@@ -65,16 +65,16 @@ When TALOS needs your yes, a card shows what it wants to do (for a command, the 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="harness-ui/docs/immagini/readme-pc-scuro.png">
-    <img src="harness-ui/docs/immagini/readme-pc-chiaro.png" alt="TALOS Desktop on «Asks first»: a card shows the exact command, with Allow once, For this session and Deny" width="900">
+    <img src="harness-ui/docs/immagini/readme-pc-chiaro.png" alt="TALOS Desktop on “Asks first”: a card shows the exact command, with Allow once, For this session and Deny" width="900">
   </picture>
-  <br><em>TALOS Desktop on «Asks first»: the card shows the exact command and waits for your answer.</em>
+  <br><em>TALOS Desktop on “Asks first”: the card shows the exact command and waits for your answer.</em>
 </p>
 
-If you say no, nothing runs. The chat shows «You said no», and the model is told that you said no, that it must not ask
+If you say no, nothing runs. The chat shows “You said no”, and the model is told that you said no, that it must not ask
 again unless you bring it up, and that it should go on without it or tell you in one line what it can do instead. In an
 automatic session where nobody can answer, the action is refused.
 
-In Full access, a folder TALOS has not asked about brings the question «Trust this folder?» before the first turn; if you
+In Full access, a folder TALOS has not asked about brings the question “Trust this folder?” before the first turn; if you
 say No, it works there as in Asks first, and that folder's instructions, hooks and connected tools stay off.
 
 **Computer use** on the PC (TALOS working other apps on your screen) is a Preview and is off by default: it runs only
@@ -90,8 +90,8 @@ the files a turn changed, from checkpoints kept outside your repository and outs
   <br><em>The CLI asks the same way: the command, then your choice.</em>
 </p>
 
-**On the phone**, Code has the levels of the PC with the same names, on the core of the PC app 0.2.5: with «Writes to the
-project», a command that writes or deletes outside the project asks you. In the rest of the app every tool declares
+**On the phone**, Code has the levels of the PC with the same names, on the core of the PC app 0.2.5: with “Writes to the
+project”, a command that writes or deletes outside the project asks you. In the rest of the app every tool declares
 whether it reads, writes or sends something out, with allow, ask or deny for each, and where the result can be observed,
 success depends on what actually happened.
 
@@ -123,7 +123,7 @@ Get-FileHash -Algorithm SHA256 .\TALOS-Setup-<version>.exe
 gh attestation verify .\TALOS-Setup-<version>.exe --repo Ninozzz95/talos
 ```
 
-The installer is not code-signed: Windows may show «Windows protected your PC». After checking the hash, choose
+The installer is not code-signed: Windows may show “Windows protected your PC”. After checking the hash, choose
 **More info → Run anyway**; keep SmartScreen and Defender on. [Desktop guide →](harness-ui/desktop/README.md)
 
 **CLI** — with Node.js 24:
