@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import {
+    mascheraDeiSegretiPronta,
     TALOS_TOOL_ICONS,
     TALOS_TOOL_LABELS,
     TALOS_TOOL_LABEL_KEYS,
@@ -39,6 +40,9 @@ import { talosTestT } from '../../helpers/talosTestI18n'
 function everyToolName(): readonly string[] {
     return TALOS_AGENT_TOOL_IDS
 }
+
+// Phone 0.1.51, giro 2: the secret masks load lazily; the detail exists only once they have.
+beforeAll(() => mascheraDeiSegretiPronta())
 
 describe('tool activity labels', () => {
     it('P1-LIB-LABEL-01 owns a human label and icon for Library browsing', () => {

@@ -10,6 +10,22 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/*
+ * Tailwind v4 scans every non-ignored file under mobile/ for class names, so
+ * whatever sits there pays rent in the render-blocking first sheet.
+ * Measured 06/11/2026 (gate at 240138 > 240000): the lane head alone is
+ * 154024 bytes; the llama.cpp submodule, checked out wherever the APK is built,
+ * ships its own shadcn + Tailwind web UI (tools/ui) and added 657 utilities
+ * (+85961). It is not the app. Pattern: opencode
+ * packages/ui/src/styles/tailwind/index.css:4-19.
+ * ⛔ mockup/ stays scanned: every mockup imports THIS sheet (mockup.css,
+ * `@import "../../src/style.css"`) and gets its classes from this scan; a
+ * `@source not "../mockup"` would leave the approved mockups unstyled (cost
+ * of keeping them: 1550 bytes). Guarded by
+ * tests/unit/theme/tailwindSourceScope.test.ts.
+ */
+@source not "../third_party";
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {

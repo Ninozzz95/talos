@@ -29,15 +29,15 @@
 | | **TALOS Desktop** (PC) | **TALOS CLI** (terminal) | **TALOS Mobile** (phone) |
 |---|---|---|---|
 | What it is | A Windows app for coding and everyday work: chat, terminal, review, browser, notes, library | A coding agent in your terminal: it reads, edits and runs code in your project | A personal agent for Android that reasons, remembers, researches and acts on the device; it also has a coding agent, Code |
-| Latest release | **0.2.5** (25 November 2026) | **0.7.1** (25 November 2026) | **0.1.50** (26 November 2026) |
-| Where to get it | [Release `desktop-v0.2.5`](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.5) | npm package [`talos-code`](https://www.npmjs.com/package/talos-code), command `talos` ([release `talos-cli-v0.7.1`](https://github.com/Ninozzz95/talos/releases/tag/talos-cli-v0.7.1)) | [Release `mobile-v0.1.50`](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.50) |
+| Latest release | **0.2.5** (25 November 2026) | **0.7.1** (25 November 2026) | **0.1.51** (30 November 2026) |
+| Where to get it | [Release `desktop-v0.2.5`](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.5) | npm package [`talos-code`](https://www.npmjs.com/package/talos-code), command `talos` ([release `talos-cli-v0.7.1`](https://github.com/Ninozzz95/talos/releases/tag/talos-cli-v0.7.1)) | [Release `mobile-v0.1.51`](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.51) |
 | Runs on | Windows 11 x64 (Windows 10 1809 or later declared, not yet tested); Node.js is included | Node.js 24 (24.18 or later in the 24 line); tested on Windows 11 x64 only | Android 8.0 or later, `arm64-v8a` |
 | Models | The provider you choose, or a local GGUF model | OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter and 17 more cloud providers; Ollama, LM Studio and llama.cpp locally, with no key | A GGUF model on the device, or the cloud model you choose |
 | What changed | [Desktop changelog](harness-ui/desktop/CHANGELOG.md) | [CLI changelog](cli/CHANGELOG.md) | [Mobile changelog](CHANGELOG.md) |
 
 **What they share.** The PC app, the CLI and Code on the phone are built on one core: the part that decides whether an
 action may run, shows you the permission card and tells the model what happened. The current releases carry the same
-version of it: the CLI 0.7.1 and Code in the phone app 0.1.50 both run on the core of the PC app 0.2.5. On the phone only
+version of it: the CLI 0.7.1 and Code in the phone app 0.1.51 both run on the core of the PC app 0.2.5. On the phone only
 Code uses this core; the Chat runs on its own engine, with its own checks.
 
 **What changes.** The screen and the place it lives: a window on the PC, a terminal, a phone. The phone also acts on the
@@ -106,7 +106,7 @@ Each release lists what it still does not do in its notes. The main ones today:
 - **CLI 0.7.1.** Only Windows 11 x64 is tested; macOS and Linux are not tested yet. The permission check reads a command
   as it is written; it is not a sandbox, and `bypassPermissions` should run only inside an isolation boundary you control.
   Context compaction with a local Ollama model is not yet verified end to end.
-- **Phone 0.1.50.** The Chat still runs on its own engine, with its own checks. If the keyboard is open when a permission
+- **Phone 0.1.51.** The Chat still runs on its own engine, with its own checks. If the keyboard is open when a permission
   card appears, the card can scroll out of view and show only its buttons: close the keyboard and read the whole card
   before you choose. A tool result that contains a secret in its text is shown as it is (also on the PC).
 - **Privacy policy.** [PRIVACY.md](PRIVACY.md) covers the PC app only; the phone app and the CLI are not covered yet.
@@ -137,7 +137,7 @@ The first time, a short guided setup asks only what is missing: whether to trust
 a model. [CLI guide →](cli/README.md)
 
 **Phone** — download the signed APK from the
-[latest mobile release](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.50) (all releases: tags `mobile-v*`),
+[latest mobile release](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.51) (all releases: tags `mobile-v*`),
 check it, and confirm the install from an unknown source. An app already on 0.1.46 or later updates itself.
 
 ```bash

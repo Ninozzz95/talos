@@ -6,6 +6,45 @@ signed APK under [Releases](../../releases).
 
 Numbers in this file are measured on a device unless a version says otherwise.
 
+## mobile-v0.1.51
+
+A faster start, a model's text that is never run as a command, long chats from the PC that open on their last message,
+and secrets hidden in the short tool line of the Chat. Code stays on the core of the computer app 0.2.5.
+
+### Changed
+
+- **The app starts faster.** The styles loaded at start went from 240,138 to 154,177 bytes and the masks for secrets load
+  after the first screen. Measured on a tablet from a cold start: 1,517 to 1,598 ms in three starts, and at 2 seconds the
+  chat is already drawn, at its bottom.
+- **A long chat from the PC opens on its last message.** While the history arrives you see «Loading…» and nothing
+  scrolls; then the last messages appear with one jump to the bottom. Before, the history was drawn piece by piece and
+  the screen jumped to the bottom at every piece. Going up loads the earlier messages without moving what you are
+  reading, and a new message scrolls the chat only when you are already at the bottom.
+
+### Security
+
+- **A model's text is never run as a command.** When a cloud model wrote a tool call as text in its answer instead of
+  making a real call, the Chat ran it as if it were real. Now that text is not run and not shown; the app asks the model
+  once for a real call, and if the model writes it as text again the turn says that nothing was done.
+- **The short tool line of the Chat hides secrets before it shortens the text.** The line under a reply that says what a
+  tool did showed the search or the address of a call as it was, a key included, and cut it to 48 characters first, so
+  half a key could stay readable. Now the arguments pass through the same masks as the computer app before the line is
+  cut; until the masks have loaded the line shows no detail at all.
+- **The public release checks the core of Code.** The release of the phone app now checks, on the source it builds,
+  that Code runs on the core of the released computer app 0.2.5, and stops if it does not. In 0.1.50 this
+  check ran only when the release was prepared, in the private repository.
+
+### Known limits
+
+- **Raw arguments that are not JSON.** While the arguments of a call arrive as plain text, the end of a Z.AI key or of
+  `user:password@` in an address can show until it is complete. The same happens on the computer app.
+- **The result of a tool is not masked.** A tool result that contains a secret in its text is shown as it is, also on the
+  computer app.
+- **The keyboard over a permission card.** If the keyboard is open when a permission card appears, the card can scroll
+  out of view and show only its buttons. Close the keyboard and read the whole card before you choose.
+- The Chat still runs on its own engine and checks; the change above about a model's text is the only one in this
+  version.
+
 ## mobile-v0.1.50
 
 A new top bar, Code on the same core as the computer app 0.2.5, and secrets hidden in the activity rows of Code.

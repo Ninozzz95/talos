@@ -3619,6 +3619,96 @@ describe('chatController', () => {
         }
     }, 20_000)
 
+    /*
+     * Telefono 0.1.51, giro 2 (controllore del 30/11, rilievo MEDIO 3): con la guardia della Libreria armata, una bozza che
+     * scrive una chiamata nel TESTO (PAR-087) passa al ciclo, che chiede una volta la chiamata vera; non finisce mai nella
+     * correzione pagata (`chatController.ts`, `|| firstDraft.chiamataNelTesto`), come una chiamata vera.
+     */
+    it('PAR-087-GUARD-01 a guarded draft that writes a tool call as text goes back to the loop, never to the paid correction', async () => {
+        const { deps, store, settings, request, chatRepository } = makeDeps()
+        store.set('openrouter', 'router-key')
+        Object.assign(settings.state, {
+            shell: {
+                library_context_enabled: true,
+                library_context_policy: null,
+                library_autosave_generated: false,
+                debug_diagnostics: false,
+            },
+        })
+        let providerRound = 0
+        let nomeScritto = ''
+        request.mockImplementation(async ({ url, data }: {
+            url: string
+            data?: { tools?: Array<{ function?: { name?: string }; name?: string }> }
+        }) => {
+            if (url === 'https://openrouter.ai/api/v1/models') {
+                return {
+                    status: 200,
+                    data: {
+                        data: [{
+                            id: 'z-ai/glm-5.3-flash',
+                            name: 'GLM 5.3 Flash',
+                            architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+                            supported_parameters: ['tools'],
+                        }],
+                    },
+                }
+            }
+            if (url !== 'https://openrouter.ai/api/v1/chat/completions') {
+                return { status: 500, data: { error: { message: 'unexpected test request' } } }
+            }
+            providerRound += 1
+            if (providerRound === 3) {
+                // Progressive disclosure: the draft writes as text a tool this guarded request really OFFERS.
+                const primo = data?.tools?.[0]
+                nomeScritto = primo?.function?.name ?? primo?.name ?? 'tool_details'
+            }
+            const content = providerRound === 1
+                ? 'OmniRouter può indicare più prodotti.'
+                : providerRound === 2
+                    ? 'Il secondo è OmniRoute.'
+                    : providerRound === 3
+                        ? `Cerco.\n<tool_call>${nomeScritto}\n</tool_call>`
+                        : 'OmniRoute coordina il routing tra servizi.'
+            return {
+                status: 200,
+                data: { model: 'z-ai/glm-5.3-flash', choices: [{ message: { content }, finish_reason: 'stop' }] },
+            }
+        })
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('stream unavailable')))
+
+        try {
+            const controller = createChatController(deps)
+            await controller.init()
+            await controller.selectModel('openrouter:z-ai/glm-5.3-flash')
+            request.mockClear()
+            await controller.send('Parlami di omnirouter')
+            await controller.send('Il secondo')
+            await createBroadAnswerGuardDocuments(chatRepository)
+
+            await controller.send('Si spiegami')
+
+            const chiamate = request.mock.calls
+                .map(([call]) => call)
+                .filter((call) => call.url === 'https://openrouter.ai/api/v1/chat/completions')
+            const payloads = chiamate.map((call) => JSON.stringify(call.data.messages))
+            // Only an OFFERED tool written as text is flagged: the draft wrote one the guarded request offers.
+            const offerti = ((chiamate[2]?.data.tools ?? []) as Array<{ function?: { name?: string }; name?: string }>)
+                .map((tool) => tool.function?.name ?? tool.name)
+            expect(nomeScritto).not.toBe('')
+            expect(offerti).toContain(nomeScritto)
+            expect(payloads).toHaveLength(4)
+            expect(payloads[2]).toContain('OMNIROUTE_GUARD_SENTINEL')
+            expect(payloads.some((payload) => payload.includes('TALOS_LIBRARY_TOPIC_CORRECTION'))).toBe(false)
+            expect(payloads[3]).toContain('your last tool call arrived as plain text')
+            const assistant = controller.chat.messages.filter((message) => message.role === 'assistant').at(-1)
+            expect(assistant?.content).toContain('OmniRoute coordina')
+            expect(assistant?.content).not.toContain('tool_call')
+        } finally {
+            vi.unstubAllGlobals()
+        }
+    }, 20_000)
+
     it('P1-CTX-ISO-07 exposes a failed guarded stream once and never corrects after its partial', async () => {
         const { deps, store, settings, request, chatRepository } = makeDeps()
         store.set('anthropic', 'sk-ant')

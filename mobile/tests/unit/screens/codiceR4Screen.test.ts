@@ -331,7 +331,10 @@ describe('il Codice su r4 coi pezzi della chat (K3-B2)', () => {
         const evento = (dati: Record<string, unknown>) => `data: ${JSON.stringify(dati)}
 
 `
-        consegna(evento({ type: 'RunStarted', runId: 'g1', input: { consegna: 'Leggi NOTA.md' }, timestamp: 1792045692189, _sequenza: 1 })
+        // r4 opens every subscription with the end of its replay (here an empty history, as in `r4-701c6c0d2-revisione-vivo.sse`):
+        // a reopened session stays hidden until then (owner 05/11/2026, `codiceR4AperturaLunga.test.ts`)
+        consegna(evento({ type: 'CUSTOM', name: 'talos.fine-rigiocata', value: null })
+            + evento({ type: 'RunStarted', runId: 'g1', input: { consegna: 'Leggi NOTA.md' }, timestamp: 1792045692189, _sequenza: 1 })
             + evento({ type: 'RunError', code: 'PROVIDER_OUTCOME_UNKNOWN', classe: 'rete', messageChiave: 'server.providerOutcome.interrupted',
                 message: 'The provider response was interrupted and the outcome of the request is uncertain. Resume explicitly when you want to continue: a new request may incur another cost.',
                 timestamp: 1792045692406, _sequenza: 2 }))

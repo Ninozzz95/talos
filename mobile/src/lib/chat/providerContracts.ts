@@ -116,6 +116,8 @@ export interface TalosMobileCompletionResult {
     toolCallMissed?: boolean
     /** Tools the model asked to run, in the shared representation. */
     toolCalls?: TalosToolCall[]
+    /** PAR-087: il modello ha scritto una chiamata a uno strumento offerto come testo. Non si esegue. */
+    chiamataNelTesto?: boolean
     /**
      * ⭐⭐ Blocchi che il fornitore pretende indietro IMMUTATI al giro dopo.
      *

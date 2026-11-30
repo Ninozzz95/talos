@@ -1,0 +1,22 @@
+{
+    "en": [
+        "The app starts faster: the styles loaded at start are about a third smaller and the masks for secrets load after the first screen.",
+        "A long chat from the PC opens on its last message: while the history arrives nothing scrolls, then the last messages appear with one jump to the bottom.",
+        "Going up in a long chat loads the earlier messages without moving what you are reading, and a new message scrolls only when you are already at the bottom.",
+        "A model's text is never run as a command: if a cloud model writes a tool call as text, the app asks once for a real call, otherwise the turn says nothing was done.",
+        "The short tool line of the Chat hides secrets before it shortens the text, with the same masks as the computer app; until the masks load it shows no detail.",
+        "The public release now checks that Code runs on the core of the released computer app 0.2.5, and stops if it does not.",
+        "Known limit: while the arguments of a call arrive as plain text, not JSON, the end of a key can show until it is complete. A tool result with a secret in it is shown as it is, also on the computer app.",
+        "Known limit: if the keyboard is open when a permission card appears, the card can scroll out of view. Close the keyboard and read the whole card before you choose."
+    ],
+    "it": [
+        "L'app parte più in fretta: gli stili caricati all'avvio sono circa un terzo più piccoli e le maschere dei segreti si caricano dopo la prima schermata.",
+        "Una chat lunga dal PC si apre sull'ultimo messaggio: mentre arriva la storia non scorre niente, poi gli ultimi messaggi compaiono con un solo salto in fondo.",
+        "Salendo in una chat lunga si caricano i messaggi di prima senza spostare ciò che stai leggendo, e un messaggio nuovo fa scorrere solo se sei già in fondo.",
+        "Il testo di un modello non si esegue mai come comando: se un modello in rete scrive una chiamata come testo, l'app chiede una volta una chiamata vera, altrimenti il giro dice che non è stato fatto niente.",
+        "La riga breve degli strumenti nella Chat nasconde i segreti prima di accorciare il testo, con le stesse maschere dell'app del computer; finché le maschere non sono caricate non mostra dettagli.",
+        "L'uscita pubblica ora controlla che il Codice giri sul nucleo dell'app del computer 0.2.5 uscita, e si ferma se non è così.",
+        "Limite noto: mentre gli argomenti di una chiamata arrivano come testo semplice, non JSON, la fine di una chiave può vedersi finché non è completa. Il risultato di uno strumento con un segreto si mostra così com'è, anche sul computer.",
+        "Limite noto: se la tastiera è aperta quando compare una carta dei permessi, la carta può scorrere fuori vista. Chiudi la tastiera e leggi tutta la carta prima di scegliere."
+    ]
+}

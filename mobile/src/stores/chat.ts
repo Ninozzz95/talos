@@ -239,6 +239,8 @@ export interface ChatCompletionResult {
      * resterebbe una risposta bianca senza spiegazione.
      */
     toolCallMissed?: boolean
+    /** PAR-087: una chiamata scritta come testo: non si esegue, il ciclo chiede una volta di rifarla. */
+    chiamataNelTesto?: boolean
     /**
      * Token accounting exactly as the provider reported it.
      *

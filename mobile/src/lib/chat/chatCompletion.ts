@@ -207,6 +207,8 @@ export function buildChatCompletion(
              * vede una risposta bianca senza sapere perche'.
              */
             toolCallMissed: result.toolCallMissed,
+            // PAR-087: stesso rischio, un oggetto costruito campo per campo; senza, la ripresa non scatterebbe mai e la bolla resterebbe vuota
+            chiamataNelTesto: result.chiamataNelTesto,
             /*
              * ⛔ Copiato A MANO, e il typecheck NON poteva accorgersene.
              *

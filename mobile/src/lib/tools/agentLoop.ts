@@ -43,11 +43,16 @@ export const TALOS_AGENT_MAX_CALLS = 12
  */
 export const TALOS_AGENT_MAX_PARALLEL = 4
 
+/** PAR-087, decisione 44: le parole di `NOTA_CHIAMATA_NEL_TESTO` del nucleo. */
+export const TALOS_NOTA_CHIAMATA_NEL_TESTO = '[TALOS: your last tool call arrived as plain text inside your answer, not as a tool call, so it was NOT run. If you still need it, call the tool again now with a real tool call; otherwise give your final answer.]'
+
 export interface TalosAgentCompletion {
     text: string
     finishReason?: string | null
     reasoning?: string
     toolCalls?: TalosToolCall[]
+    /** PAR-087: un modello di rete ha scritto una chiamata come testo. Non si esegue mai: si chiede una volta di rifarla. */
+    chiamataNelTesto?: boolean
     /**
      * ⛔ Il modello ha nominato uno strumento che non esiste.
      *
@@ -267,6 +272,7 @@ export interface TalosAgentLoopCheckpointV1 {
      * OPZIONALE: un checkpoint salvato prima non ce l'ha, e assente vale «no».
      */
     riprovaAzioneDichiarata?: boolean
+    ripresaChiamataNelTesto?: boolean
     /** ⛔ D-LOC-1: quante risposte del turno si sono fermate al tetto dentro una chiamata. OPZIONALE: assente vale 0. */
     chiamateTroncate?: number
     /** ⭐ Il corpo html che `artifact_create` del motore locale aspetta. OPZIONALE: assente vale «nessuno». */
@@ -358,6 +364,7 @@ interface MutableAgentLoopState {
     blocchiDelFornitore: unknown[]
     /** ⭐ P4-quinquies: UN solo sollecito per turno, mai un secondo. */
     riprovaAzioneDichiarata: boolean
+    ripresaChiamataNelTesto: boolean
     azioneNonEseguita: boolean
     /** ⛔ D-LOC-1: risposte del turno fermate al tetto dentro una chiamata. */
     chiamateTroncate: number
@@ -475,6 +482,7 @@ function checkpointOf(
             ? { blocchiDelFornitore: [...state.blocchiDelFornitore] }
             : {}),
         ...(state.riprovaAzioneDichiarata ? { riprovaAzioneDichiarata: true } : {}),
+        ...(state.ripresaChiamataNelTesto ? { ripresaChiamataNelTesto: true } : {}),
         ...(state.chiamateTroncate ? { chiamateTroncate: state.chiamateTroncate } : {}),
         ...(state.bloccoAtteso ? { bloccoAtteso: { ...state.bloccoAtteso } } : {}),
     }
@@ -774,8 +782,29 @@ async function continueTalosAgentLoop(
             }
         }
 
+        if (completion.toolCalls?.length) state.ripresaChiamataNelTesto = false
         if (!completion.toolCalls?.length) {
             say(completion.text)
+            /*
+             * PAR-087, decisione 44: la chiamata scritta come testo non parte. Una ripresa di fila, come `RIPRESE_CHIAMATA_NEL_TESTO` del
+             * nucleo; se il modello insiste si dice che non è stata fatta, mai una bolla vuota.
+             */
+            if (completion.chiamataNelTesto) {
+                if (!state.ripresaChiamataNelTesto) {
+                    state.ripresaChiamataNelTesto = true
+                    state.turns = [
+                        ...state.turns,
+                        ...(completion.text ? [{ role: 'assistant' as const, content: completion.text }] : []),
+                        { role: 'user', content: TALOS_NOTA_CHIAMATA_NEL_TESTO },
+                    ]
+                    state.completion = null
+                    await persistBeforeModel(state, deps)
+                    state.completion = await deps.complete(state.turns)
+                    raccogliIBlocchi(state)
+                    continue
+                }
+                state.azioneNonEseguita = true
+            }
             /*
              * ⭐⭐ P4-quinquies — owner 02/10/2026: «Riprova, poi avviso», per TUTTI i modelli. Caso del Pad: Spark,
              * «salvami una nota…» ⇒ «Salvato la nota ✅» senza nessuna chiamata. Solo se nel turno non è partito
@@ -1121,6 +1150,7 @@ export async function runTalosAgentLoop(
         // modello scopre quale strumento gli serve, quindi accade subito.
         blocchiDelFornitore: [...(completion.providerBlocks ?? [])],
         riprovaAzioneDichiarata: false,
+        ripresaChiamataNelTesto: false,
         azioneNonEseguita: false,
         chiamateTroncate: 0,
         chiamataTroncata: false,
@@ -1152,6 +1182,7 @@ export async function resumeTalosAgentLoop(
         // anche vero — sono nati prima che la ricerca lato server esistesse.
         blocchiDelFornitore: [...(checkpoint.blocchiDelFornitore ?? [])],
         riprovaAzioneDichiarata: checkpoint.riprovaAzioneDichiarata === true,
+        ripresaChiamataNelTesto: checkpoint.ripresaChiamataNelTesto === true,
         azioneNonEseguita: false,
         chiamateTroncate: checkpoint.chiamateTroncate ?? 0,
         chiamataTroncata: false,
