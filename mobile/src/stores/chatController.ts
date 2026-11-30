@@ -4502,6 +4502,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     if (
                         stream?.signal?.aborted
                         || (firstDraft.toolCalls?.length ?? 0) > 0
+                        || firstDraft.chiamataNelTesto
                     ) {
                         firstBuffer.flush()
                         return firstDraft

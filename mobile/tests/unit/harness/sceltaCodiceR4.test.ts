@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { apriCodiceR4SeDisponibile, apriCodiceSulTabletR4, ROTTA_RIPIEGO_R4 } from '@/lib/harness/r4/sceltaCodiceR4'
+import { apriCodiceR4SeDisponibile, apriCodiceSulTabletR4, CHIAVE_RIPIEGO_VECCHIO, contaRipiegoVecchio, ROTTA_RIPIEGO_R4 } from '@/lib/harness/r4/sceltaCodiceR4'
 import { TALOS_EN_MESSAGES } from '@/i18n/locales/en'
 import { TALOS_IT_MESSAGES } from '@/i18n/locales/it'
 
@@ -60,6 +60,23 @@ describe('quale Codice apre la voce «Codice» (K4-E)', () => {
             sessioniVecchie, sessioniR4: async () => [],
         })
         expect(gara.replace).not.toHaveBeenCalled()
+    })
+
+    it('RIP-06 D2 «contare, poi togliere» (riga 57): ogni apertura del Codice vecchio di ripiego si conta, con il motivo; r4 non conta', async () => {
+        const dati = new Map<string, string>()
+        const archivio = { getItem: (k: string) => dati.get(k) ?? null, setItem: (k: string, v: string) => void dati.set(k, v) }
+        const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+        const elenco = () => ({ name: 'harness', query: {} })
+        await apriCodiceSulTabletR4({ rottaAttuale: elenco, router: router(), disponibile: async () => true, sessioniVecchie: async () => [], sessioniR4: async () => [], archivio })
+        expect(dati.get(CHIAVE_RIPIEGO_VECCHIO)).toBeUndefined()
+        await apriCodiceSulTabletR4({ rottaAttuale: elenco, router: router(), disponibile: async () => false, sessioniVecchie: async () => [], sessioniR4: async () => [], archivio })
+        expect(contaRipiegoVecchio('elenco', archivio)).toBe(2)
+        expect(JSON.parse(dati.get(CHIAVE_RIPIEGO_VECCHIO) ?? '{}')).toMatchObject({ volte: 2, motivo: 'elenco' })
+        expect(info).toHaveBeenCalledWith(expect.stringContaining('Codice vecchio di ripiego'))
+        // un archivio rotto o pieno non ferma l'apertura: si conta da 1 e lo dice il registro
+        const rotto = { getItem: () => '{non json', setItem: () => { throw new Error('pieno') } }
+        expect(contaRipiegoVecchio('tablet', rotto)).toBe(1)
+        info.mockRestore()
     })
 
     it('RIP-03 r4 assente, o una sessione del Codice vecchio aperta per indirizzo: si resta', async () => {

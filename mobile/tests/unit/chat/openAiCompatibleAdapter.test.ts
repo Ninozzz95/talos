@@ -615,7 +615,7 @@ describe('chiamate scritte nel testo (D-F1-2)', () => {
         supportedParameters: ['tools'],
     }
 
-    it('nella risposta bufferizzata il blocco GLM diventa una chiamata vera e non resta nel testo', async () => {
+    it('nella risposta bufferizzata il blocco GLM non diventa una chiamata, si segnala e non resta nel testo (PAR-087)', async () => {
         const { transport } = transportWith({
             status: 200,
             data: { model: 'z-ai/glm-5.3-flash', choices: [{
@@ -629,7 +629,8 @@ describe('chiamate scritte nel testo (D-F1-2)', () => {
             tools: [libraryTool],
         } as never, { apiKey: 'k', endpoint: null } as never, transport)
         expect(esito.text).toBe('Cerco nella Libreria.\n')
-        expect(esito.toolCalls).toEqual([{ id: 'inline-0', name: 'library_list', arguments: '{"limit":3}' }])
+        expect(esito.toolCalls).toBeUndefined()
+        expect(esito.chiamataNelTesto).toBe(true)
     })
 
     it('al contrario: senza blocchi nel testo, il testo e le chiamate del campo restano quelli di prima', async () => {

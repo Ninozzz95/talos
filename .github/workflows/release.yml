@@ -70,6 +70,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
+          # ⛔ Riga 28: la guardia del nucleo confronta col commit del PC uscito, che un checkout corto non porta (uscirebbe 2).
+          fetch-depth: 0
 
       # ⛔ Il primo passo è il controllo che evita l'artefatto inutile. Se la
       # chiave non c'è, meglio saperlo in dieci secondi che dopo otto minuti di
@@ -448,6 +450,12 @@ jobs:
         run: |
           node scripts/r4-mobile/verifica-r4-nell-apk.mjs \
             "$GITHUB_WORKSPACE/${{ steps.apk.outputs.nome }}" "$GITHUB_SHA"
+
+      # ⛔ Riga 28 (giudice v2956): il telefono esce solo col nucleo del PC uscito, byte per byte. Il commit del PC sta in
+      # mobile/nucleo-del-pc-uscito.json; un file del nucleo diverso o assente ferma l'uscita (1), un riferimento rotto anche (2).
+      - name: ⛔ il nucleo è quello del PC uscito
+        working-directory: ${{ steps.dove.outputs.dir }}
+        run: node scripts/guardia-nucleo-pc.mjs --telefono git:HEAD
 
       # ⛔ L'aggiornamento automatico: il manifesto `latest-android.yml` (forma `latest.yml` di electron-builder, come il desktop)
       # e le novità in due lingue `note-android.json`, firmati Ed25519. Lo script si ferma se il segreto manca, se non è il
