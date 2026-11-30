@@ -81,7 +81,7 @@ import { fetchTalosHarnessSessionsStatus, type TalosHarnessSessionStatus } from 
 import type { TalosLocalChatSession } from '@/repositories/chatRepository'
 import { avvisaSePonteStaccato } from '@/lib/harness/avvisoPonteCodice'
 import { talosCodiceInCasa, talosR4Disponibile, talosR4Pronto } from '@/lib/harness/terminalePonte'
-import { ROTTA_RIPIEGO_R4 } from '@/lib/harness/r4/sceltaCodiceR4'
+import { contaRipiegoVecchio, ROTTA_RIPIEGO_R4 } from '@/lib/harness/r4/sceltaCodiceR4'
 import { RifiutoSessioneR4, eliminaSessioneR4, fraseRifiutoSessioneR4, leggiSessioniR4, rinominaSessioneR4, type TalosRigaSessioneR4 } from '@/lib/harness/r4/elencoSessioniR4'
 import { annunciaCambioSessioneR4, talosCambiSessioniR4 } from '@/lib/harness/r4/avvisiSessioniR4'
 import { talosClienteR4 } from '@/lib/harness/r4/clienteR4'
@@ -140,8 +140,13 @@ const serverStatus = ref<Map<string, TalosHarnessSessionStatus>>(new Map())
  * Vero se l'elenco viene da r4: l'APK lo porta, non si è sul ripiego, e r4 si accende (`talosR4Pronto`, idempotente). Se non si
  * accende, la pagina torna al Codice classico dicendolo, come fa la sessione su r4 (`CodiceR4Screen.vue`).
  */
+let ripiegoContato = false
 async function sorgenteR4(): Promise<boolean> {
-    if (route.query?.ripiego === '1' || !(await talosR4Disponibile())) return false
+    if (route.query?.ripiego === '1' || !(await talosR4Disponibile())) {
+        // D2 «contare, poi togliere» (riga 57): una volta per pagina, mai dalla colonna del tablet che monta insieme
+        if (!props.embedded && !ripiegoContato) { ripiegoContato = true; contaRipiegoVecchio('elenco') }
+        return false
+    }
     if (await talosR4Pronto()) return true
     // REV-ELENCO-04: lo dice la pagina, una volta; la colonna del tablet (`embedded`) monta insieme a lei e non ripete né sposta
     if (route.name === 'harness' && !props.embedded) {

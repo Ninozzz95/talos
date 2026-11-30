@@ -1,6 +1,23 @@
 ﻿import type { TalosTranslate } from '@/i18n/contracts'
 import { dynamicToolIdFromName } from '@/lib/tools/dynamic/ids'
 
+/*
+ * Phone 0.1.51, giro 2: the PC's secret masks load LAZILY, in a chunk of their own. A static import put
+ * them in the start chunk (677.462 bytes on a ceiling of 669.000, `scripts/verify-initial-chunk.mjs`) and
+ * stopped `npm run build`. The load starts here, in the background, long before a tool call can arrive;
+ * until it has finished the short line shows no detail at all, never an unmasked one.
+ */
+let oscuraPerStruttura: ((valore: unknown) => unknown) | null = null
+const mascheraPronta: Promise<void> = import('../../../../harness-ui/src/forme-di-segreto.mjs').then(
+    (modulo) => { oscuraPerStruttura = modulo.oscuraPerStruttura },
+    () => undefined,
+)
+
+/** Resolves once the secret masks are loaded (or failed to load: then the detail stays empty). */
+export function mascheraDeiSegretiPronta(): Promise<void> {
+    return mascheraPronta
+}
+
 /**
  * What a running tool is called, in the user's words.
  *
@@ -113,83 +130,90 @@ export const TALOS_TOOL_LABELS: Record<string, string> = {
     tool_create: 'Creating a custom tool',
 }
 
+/*
+ * Phone 0.1.51, giro 2: the shared `toolActivity.` prefix is written once, here, instead of 76 times. The keys are the
+ * same, one by one (the table stays explicit), and the start chunk is ~700 bytes lighter: it pays for the secret masks
+ * that now load lazily above.
+ */
+const attivita = (chiave: string): string => `toolActivity.${chiave}`
+
 export const TALOS_TOOL_LABEL_KEYS: Record<string, string> = {
-    library_list: 'toolActivity.libraryList',
-    library_search: 'toolActivity.librarySearch',
-    library_read: 'toolActivity.libraryRead',
-    library_file_origin: 'toolActivity.libraryFileOrigin',
-    notes_list: 'toolActivity.notesList',
-    notes_create: 'toolActivity.notesCreate',
-    notes_update: 'toolActivity.notesUpdate',
-    notes_delete: 'toolActivity.notesDelete',
-    tasks_create: 'toolActivity.tasksCreate',
-    tasks_complete: 'toolActivity.tasksComplete',
-    tasks_update: 'toolActivity.tasksUpdate',
-    tasks_delete: 'toolActivity.tasksDelete',
-    tasks_list: 'toolActivity.tasksList',
-    memory_write: 'toolActivity.memoryWrite',
-    memory_update: 'toolActivity.memoryUpdate',
-    memory_delete: 'toolActivity.memoryDelete',
-    library_rename: 'toolActivity.libraryRename',
-    library_delete: 'toolActivity.libraryDelete',
-    memory_search: 'toolActivity.memorySearch',
-    time_now: 'toolActivity.timeNow',
-    calendar_read: 'toolActivity.calendarRead',
-    calendar_write: 'toolActivity.calendarWrite',
-    web_search: 'toolActivity.webSearch',
-    web_read: 'toolActivity.webRead',
-    document_create: 'toolActivity.documentCreate',
-    generate_image: 'toolActivity.generateImage',
-    artifact_create: 'toolActivity.artifactCreate',
-    library_export: 'toolActivity.libraryExport',
-    library_context_policy_update: 'toolActivity.libraryContextPolicyUpdate',
-    research_list: 'toolActivity.researchList',
-    research_start: 'toolActivity.researchStart',
-    research_read: 'toolActivity.researchRead',
-    research_rename: 'toolActivity.researchRename',
-    research_pause: 'toolActivity.researchPause',
-    research_resume: 'toolActivity.researchResume',
-    research_cancel: 'toolActivity.researchCancel',
-    research_delete: 'toolActivity.researchDelete',
-    device_status: 'toolActivity.deviceStatus',
-    device_location: 'toolActivity.deviceLocation',
-    device_torch: 'toolActivity.deviceTorch',
-    device_media: 'toolActivity.deviceMedia',
-    device_airplane: 'toolActivity.deviceAirplane',
-    device_power_saving: 'toolActivity.devicePowerSaving',
-    device_vibrate: 'toolActivity.deviceVibrate',
-    device_volume: 'toolActivity.deviceVolume',
-    device_alarm: 'toolActivity.deviceAlarm',
-    device_open_app: 'toolActivity.deviceOpenApp',
-    device_open_settings: 'toolActivity.deviceOpenSettings',
-    device_compose: 'toolActivity.deviceCompose',
-    device_speak: 'toolActivity.deviceSpeak',
-    device_wallpaper: 'toolActivity.deviceWallpaper',
-    device_keep_awake: 'toolActivity.deviceKeepAwake',
-    device_unread_mail: 'toolActivity.deviceUnreadMail',
-    device_screenshot: 'toolActivity.deviceScreenshot',
-    device_wifi: 'toolActivity.deviceWifi',
-    device_bluetooth: 'toolActivity.deviceBluetooth',
-    device_do_not_disturb: 'toolActivity.deviceDnd',
-    device_system_setting: 'toolActivity.deviceSystemSetting',
-    device_app_usage: 'toolActivity.deviceAppUsage',
-    device_list_apps: 'toolActivity.deviceListApps',
-    device_notifications_list: 'toolActivity.deviceNotificationsList',
-    device_notification_reply: 'toolActivity.deviceNotificationReply',
-    device_notification_dismiss: 'toolActivity.deviceNotificationDismiss',
-    device_screen_drive: 'toolActivity.deviceScreenDrive',
-    app_azione: 'toolActivity.appAzione',
-    invia_file: 'toolActivity.inviaFile',
-    local_models_search: 'toolActivity.localModelsSearch',
-    local_model_inspect: 'toolActivity.localModelInspect',
-    local_model_download: 'toolActivity.localModelDownload',
-    local_models_status: 'toolActivity.localModelsStatus',
-    tool_details: 'toolActivity.toolDetails',
+    library_list: attivita('libraryList'),
+    library_search: attivita('librarySearch'),
+    library_read: attivita('libraryRead'),
+    library_file_origin: attivita('libraryFileOrigin'),
+    notes_list: attivita('notesList'),
+    notes_create: attivita('notesCreate'),
+    notes_update: attivita('notesUpdate'),
+    notes_delete: attivita('notesDelete'),
+    tasks_create: attivita('tasksCreate'),
+    tasks_complete: attivita('tasksComplete'),
+    tasks_update: attivita('tasksUpdate'),
+    tasks_delete: attivita('tasksDelete'),
+    tasks_list: attivita('tasksList'),
+    memory_write: attivita('memoryWrite'),
+    memory_update: attivita('memoryUpdate'),
+    memory_delete: attivita('memoryDelete'),
+    library_rename: attivita('libraryRename'),
+    library_delete: attivita('libraryDelete'),
+    memory_search: attivita('memorySearch'),
+    time_now: attivita('timeNow'),
+    calendar_read: attivita('calendarRead'),
+    calendar_write: attivita('calendarWrite'),
+    web_search: attivita('webSearch'),
+    web_read: attivita('webRead'),
+    document_create: attivita('documentCreate'),
+    generate_image: attivita('generateImage'),
+    artifact_create: attivita('artifactCreate'),
+    library_export: attivita('libraryExport'),
+    library_context_policy_update: attivita('libraryContextPolicyUpdate'),
+    research_list: attivita('researchList'),
+    research_start: attivita('researchStart'),
+    research_read: attivita('researchRead'),
+    research_rename: attivita('researchRename'),
+    research_pause: attivita('researchPause'),
+    research_resume: attivita('researchResume'),
+    research_cancel: attivita('researchCancel'),
+    research_delete: attivita('researchDelete'),
+    device_status: attivita('deviceStatus'),
+    device_location: attivita('deviceLocation'),
+    device_torch: attivita('deviceTorch'),
+    device_media: attivita('deviceMedia'),
+    device_airplane: attivita('deviceAirplane'),
+    device_power_saving: attivita('devicePowerSaving'),
+    device_vibrate: attivita('deviceVibrate'),
+    device_volume: attivita('deviceVolume'),
+    device_alarm: attivita('deviceAlarm'),
+    device_open_app: attivita('deviceOpenApp'),
+    device_open_settings: attivita('deviceOpenSettings'),
+    device_compose: attivita('deviceCompose'),
+    device_speak: attivita('deviceSpeak'),
+    device_wallpaper: attivita('deviceWallpaper'),
+    device_keep_awake: attivita('deviceKeepAwake'),
+    device_unread_mail: attivita('deviceUnreadMail'),
+    device_screenshot: attivita('deviceScreenshot'),
+    device_wifi: attivita('deviceWifi'),
+    device_bluetooth: attivita('deviceBluetooth'),
+    device_do_not_disturb: attivita('deviceDnd'),
+    device_system_setting: attivita('deviceSystemSetting'),
+    device_app_usage: attivita('deviceAppUsage'),
+    device_list_apps: attivita('deviceListApps'),
+    device_notifications_list: attivita('deviceNotificationsList'),
+    device_notification_reply: attivita('deviceNotificationReply'),
+    device_notification_dismiss: attivita('deviceNotificationDismiss'),
+    device_screen_drive: attivita('deviceScreenDrive'),
+    app_azione: attivita('appAzione'),
+    invia_file: attivita('inviaFile'),
+    local_models_search: attivita('localModelsSearch'),
+    local_model_inspect: attivita('localModelInspect'),
+    local_model_download: attivita('localModelDownload'),
+    local_models_status: attivita('localModelsStatus'),
+    tool_details: attivita('toolDetails'),
     // D-0145-5 (Desktop 25/10): l'attrezzo di r4 che legge lo schema di un attrezzo tenuto da parte (`ponte-attrezzi.mjs`), come
     // `tool_details`: la stessa parola, mai il nome grezzo accanto a «Cerco lo strumento giusto»
-    tool_describe: 'toolActivity.toolDetails',
-    tool_search: 'toolActivity.toolSearch',
-    tool_create: 'toolActivity.toolCreate',
+    tool_describe: attivita('toolDetails'),
+    tool_search: attivita('toolSearch'),
+    tool_create: attivita('toolCreate'),
 }
 
 export interface TalosToolConsentCopy {
@@ -499,8 +523,14 @@ export function talosToolActivityLabel(
  * Deliberately narrow: a hostname or a query, never the whole argument object.
  * This ends up on screen while the model is working, and a wall of JSON there is
  * noise — and could leak more of a document's content than the row intends.
+ *
+ * F5, phone 0.1.51: the arguments go through the PC's secret masks first, the same
+ * ones the Code row uses (`eventiR4.ts`), and only then are they cut short: a cut
+ * made before the mask would leave half a key that the mask no longer recognises.
+ * Until the masks have loaded (see `mascheraDeiSegretiPronta`) there is no detail.
  */
 export function talosToolActivityDetail(name: string, argumentsJson: string): string | null {
+    if (!oscuraPerStruttura) return null
     let parsed: unknown
     try {
         parsed = JSON.parse(argumentsJson || '{}')
@@ -508,7 +538,7 @@ export function talosToolActivityDetail(name: string, argumentsJson: string): st
         return null
     }
     if (!parsed || typeof parsed !== 'object') return null
-    const input = parsed as Record<string, unknown>
+    const input = oscuraPerStruttura(parsed) as Record<string, unknown>
 
     if (name === 'library_export') {
         const reference = input.reference

@@ -70,6 +70,7 @@ import { fraseErroreRemoto } from '@/lib/remoto/frasiRemoto'
 import { ponteDifferito } from '@/lib/remoto/ponteDifferito'
 import { leggiModelliDelPc, type ModelliDelPc } from '@/lib/remoto/modelliDelPc'
 import { pluginRemoto } from '@/lib/remoto/pluginRemoto'
+import { talosPrefersReducedMotion } from '@/composables/useTalosDrawerSpring'
 import { carteAperteR4, creaSegnaleVista } from '@/lib/remoto/cartaVista'
 import { TALOS_APPROVAZIONI_R4 } from '@/lib/harness/r4/approvazioniPonte'
 import { talosR4Pronto } from '@/lib/harness/terminalePonte'
@@ -647,6 +648,7 @@ async function apriSessione(id: string | null): Promise<void> {
     prompt.value = ''
     memoriaPannello.value = creaMemoriaPannelloR4()
     allegati.svuota()
+    preparaLaFinestra(id !== null)
     conversazione.value = scope.run(() => useConversazioneR4({
         cliente: clienteR4(), cartella: cartellaDiLavoro, sessioneId: id, cartellaId: id ? null : cartellaRemota,
         // K3-C Scelta del modello (owner 16/10 «alla scelta e a ogni invio»): la chiave dell'app in r4 prima di ogni giro
@@ -1221,18 +1223,125 @@ function fineDelTocco(evento: Event): void {
 }
 document.addEventListener('touchend', fineDelTocco, { capture: true, passive: true })
 document.addEventListener('touchcancel', fineDelTocco, { capture: true, passive: true })
+/*
+ * ⛔ Owner 05/11/2026 («in remoto, se tocco una sessione molto lunga scorre tutta la conversazione … secondi, se non minuti»).
+ * Misurato su una storia di 1000 giri dal flusso r4 vero (`codiceR4AperturaLunga.test.ts`): il PC rigioca TUTTA la storia e il ponte
+ * la consegna a pezzi; ogni pezzo rifaceva l'intera lista (61 → 2000 messaggi su 33 pezzi) e la portava in fondo, 33 salti a vista.
+ * Come le app di Claude e ChatGPT: mentre la storia arriva non si mostra niente; detta la fine (`talos.fine-rigiocata`) si mostra
+ * l'ULTIMA pagina con UN salto istantaneo in fondo; le pagine prima arrivano salendo, tenendo ferma la distanza dal fondo.
+ * Fonti (lette il 2026-11-05): https://mui.com/x/react-chat/behavior/scrolling/ (in fondo solo chi è già vicino, i precedenti in
+ * cima), https://tanstack.com/blog/tanstack-virtual-chat (ancorare al fondo, i precedenti senza spostare ciò che si legge),
+ * https://neoito.com/?p=9288 (scrollHeight − scrollTop salvato e rimesso dopo l'aggiunta).
+ */
+const PAGINA_CODICE_R4 = 40
+// come la chat (`ChatScreen.vue`, OLDER_PAGE_TRIGGER_PX): un margine fisso, non «uno schermo», che su una storia corta resta sempre vero
+const SOGLIA_PAGINA_PRECEDENTE_PX = 320
+// un r4 che non dicesse mai la fine della storia non deve lasciare la conversazione nascosta: dopo questa quiete si mostra lo stesso.
+// ⛔ Revisione 06/11 (D1): la quiete conta dal PRIMO evento, non dall'apertura: tre riconnessioni (0,5 + 1 + 2 s) superavano i 4 s
+// senza un evento, e il resto della storia scorreva poi a vista, morbido. Hermes fa lo stesso con un tetto dall'apertura
+// (`web/src/lib/pty-resume-loading.ts:7`, 30 s, «a wedged resume cannot leave the wait notice up forever»): ce l'ha anche questo.
+const QUIETE_FINE_STORIA_MS = 4000
+const TETTO_STORIA_MS = 30_000
+const storiaInArrivo = ref(false)
+// Riaperta e senza ancora `talos.fine-rigiocata`: tutto ciò che arriva è STORIA, anche dopo una rivelazione di sicurezza.
+const rigiocataInCorso = ref(false)
+// `SEGUI_LA_CODA`: la finestra sono le ultime 40 e segue la storia che cresce (`inizioMostrato` la riporta a len−40)
+const SEGUI_LA_CODA = Number.POSITIVE_INFINITY
+const inizioFinestra = ref(0)
+const inizioMostrato = computed(() => Math.min(inizioFinestra.value, Math.max(0, messaggi.value.length - PAGINA_CODICE_R4)))
+const messaggiMostrati = computed(() => {
+    if (storiaInArrivo.value) return []
+    return inizioMostrato.value === 0 ? messaggi.value : messaggi.value.slice(inizioMostrato.value)
+})
+const ciSonoPrecedenti = computed(() => !storiaInArrivo.value && inizioMostrato.value > 0)
+let quieteStoria: ReturnType<typeof setTimeout> | null = null
+let tettoStoria: ReturnType<typeof setTimeout> | null = null
+let caricandoPrecedenti = false
+// Quanti messaggi c'erano quando la conversazione si è mostrata: solo quelli arrivati DOPO sono «nuovi» e scorrono morbidi.
+// ⛔ Misurato (APL-01 col movimento acceso): l'ultimo pezzo porta insieme messaggi e fine della storia, e l'osservatore della
+// lunghezza girava subito dopo l'apertura chiedendo uno scorrimento morbido proprio all'apertura.
+let lunghezzaAllApertura = 0
+function nuoviDalVivo(prima: number, adesso: number): boolean {
+    return adesso > prima && prima >= lunghezzaAllApertura
+}
+function fermaQuiete(): void {
+    if (quieteStoria !== null) clearTimeout(quieteStoria)
+    if (tettoStoria !== null) clearTimeout(tettoStoria)
+    quieteStoria = tettoStoria = null
+}
+function riarmaQuiete(): void {
+    if (quieteStoria !== null) clearTimeout(quieteStoria)
+    quieteStoria = storiaInArrivo.value ? setTimeout(mostraLaStoria, QUIETE_FINE_STORIA_MS) : null
+}
+/** Una sessione che il PC (o r4 sul telefono) ha già: la storia si aspetta intera. Una nuova parte subito dal vivo. */
+function preparaLaFinestra(riapertura: boolean): void {
+    fermaQuiete()
+    inizioFinestra.value = 0
+    storiaInArrivo.value = riapertura
+    rigiocataInCorso.value = riapertura
+    lunghezzaAllApertura = riapertura ? Number.POSITIVE_INFINITY : 0
+    if (riapertura) tettoStoria = setTimeout(mostraLaStoria, TETTO_STORIA_MS)
+}
+/** Rivela la conversazione: in fondo, con un salto solo. Prima del marcatore la finestra resta sulle ultime 40 e le segue. */
+function mostraLaStoria(): void {
+    fermaQuiete()
+    if (!storiaInArrivo.value) return
+    inizioFinestra.value = SEGUI_LA_CODA
+    storiaInArrivo.value = false
+    bordoVivo.rejoin()
+    // un salto solo, istantaneo: niente animazione all'apertura
+    void nextTick(() => scorriInFondo('auto'))
+}
+/** Il marcatore: da qui in poi è dal vivo. La finestra si ferma dov'è e cresce coi messaggi nuovi, che scorrono morbidi. */
+function fineDellaStoria(): void {
+    mostraLaStoria()
+    if (!rigiocataInCorso.value) return
+    rigiocataInCorso.value = false
+    lunghezzaAllApertura = messaggi.value.length
+    if (inizioFinestra.value === SEGUI_LA_CODA) inizioFinestra.value = inizioMostrato.value
+}
+watch(() => [conversazione.value?.storiaFinita.value === true, conversazione.value?.errore.value != null] as const, ([finita, errore]) => {
+    if (finita) fineDellaStoria()
+    else if (errore) mostraLaStoria()
+})
+// il primo evento arma la quiete, ogni evento la riarma (`null` = la conversazione appena cambiata, nessun evento ancora)
+watch(() => conversazione.value?.ultimaSequenza.value, (sequenza) => { if (sequenza != null && storiaInArrivo.value) riarmaQuiete() })
+onBeforeUnmount(fermaQuiete)
+/** Salendo: la pagina prima si aggiunge sopra e la distanza dal fondo resta quella di prima, così ciò che si legge non si sposta. */
+async function mostraPrecedenti(): Promise<void> {
+    const el = scorrimento.value
+    if (!el || caricandoPrecedenti || !ciSonoPrecedenti.value) return
+    caricandoPrecedenti = true
+    const ancora = el.scrollHeight - el.scrollTop
+    inizioFinestra.value = Math.max(0, inizioMostrato.value - PAGINA_CODICE_R4)
+    await nextTick()
+    const dopo = scorrimento.value
+    if (dopo) dopo.scrollTop = dopo.scrollHeight - ancora
+    caricandoPrecedenti = false
+}
 function suScorrimento(): void {
     const el = scorrimento.value
-    if (el) bordoVivo.onScroll({ scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight })
+    if (!el) return
+    bordoVivo.onScroll({ scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight })
+    // chi sale a rileggere mentre la storia arriva ancora: la finestra smette di seguire la coda, ciò che legge non si sposta
+    if (inizioFinestra.value === SEGUI_LA_CODA && !bordoVivo.canAutoScroll()) inizioFinestra.value = inizioMostrato.value
+    if (el.scrollTop < SOGLIA_PAGINA_PRECEDENTE_PX && ciSonoPrecedenti.value) void mostraPrecedenti()
 }
-function inFondo(): void {
+function scorriInFondo(comportamento: ScrollBehavior): void {
     const el = scorrimento.value
     if (!el) return
+    bordoVivo.markAutoScroll(Math.max(0, el.scrollHeight - el.clientHeight))
+    if (comportamento === 'smooth' && typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    else el.scrollTop = el.scrollHeight
+}
+function inFondo(comportamento: ScrollBehavior = 'auto'): void {
+    const el = scorrimento.value
+    // mentre la storia arriva non si scorre: sarebbe la conversazione che passa a vista, pezzo dopo pezzo
+    if (!el || storiaInArrivo.value) return
     // ⛔ Pad 17/10 (CPI-09): staccati, il contenuto che cresce senza scorrimento (una carta aggiornata sul posto) non mandava eventi,
     // e la pillola «torna in fondo» restava spenta a 380 px dal fondo. Si ricalcola con le misure di adesso.
     if (!bordoVivo.canAutoScroll()) { suScorrimento(); return }
-    bordoVivo.markAutoScroll(Math.max(0, el.scrollHeight - el.clientHeight))
-    el.scrollTop = el.scrollHeight
+    scorriInFondo(comportamento)
 }
 /**
  * ⛔ Owner 17/10 («quando invio una domanda la risposta passa sotto il composer … come fa la chat»; SCR4-19, misurato sul Pad: chi
@@ -1243,16 +1352,22 @@ function tornaInFondo(): void {
     bordoVivo.rejoin()
     inFondo()
 }
-watch([() => messaggi.value.length, () => sorgente.testo.value.length, () => sorgente.ragionamento.value.length], () => {
-    void nextTick(inFondo)
+// Owner 05/11/2026: lo scorrimento morbido resta solo per un messaggio NUOVO a chat aperta, e solo per chi è già in fondo (`inFondo`
+// guarda il bordo vivo); col movimento ridotto tutto è istantaneo. Il testo che cresce dentro una risposta segue istantaneo, come prima.
+watch(() => messaggi.value.length, (adesso, prima) => {
+    const nuovo = nuoviDalVivo(prima, adesso) && !talosPrefersReducedMotion()
+    void nextTick(() => inFondo(nuovo ? 'smooth' : 'auto'))
+})
+watch([() => sorgente.testo.value.length, () => sorgente.ragionamento.value.length], () => {
+    void nextTick(() => inFondo())
 })
 let osservatoreContenuto: ResizeObserver | null = null
-watch([scorrimento, () => messaggi.value.length], ([el]) => {
+watch([scorrimento, () => messaggiMostrati.value.length], ([el]) => {
     osservatoreContenuto?.disconnect()
     osservatoreContenuto = null
     const contenuto = el?.firstElementChild
     if (!el || !contenuto || typeof ResizeObserver !== 'function') return
-    osservatoreContenuto = new ResizeObserver(inFondo)
+    osservatoreContenuto = new ResizeObserver(() => inFondo())
     osservatoreContenuto.observe(contenuto)
     // anche lo scorrimento: la colonna ▤ che si apre restringe la conversazione e la allunga
     osservatoreContenuto.observe(el)
@@ -1473,9 +1588,20 @@ onBeforeUnmount(() => {
                 @scroll.passive="suScorrimento"
                 @touchstart.passive="bordoVivo.touchStart()"
             >
+                <!-- ancora in collegamento (nessun messaggio, nessun errore): «caricamento», mai il suggerimento di una chat nuova -->
+                <div
+                    v-if="storiaInArrivo || (rigiocataInCorso && !messaggi.length && !errore)"
+                    data-testid="talos-codice-r4-storia-in-arrivo"
+                    role="status"
+                    :class="TALOS_CLASSE_COLONNA_CHAT"
+                    class="flex h-full flex-col items-center justify-center text-center"
+                >
+                    <p class="text-xs leading-5 text-[var(--talos-muted)]">{{ t('common.loading') }}</p>
+                </div>
                 <TalosMobileMessageList
-                    v-if="messaggi.length"
-                    :messages="messaggi"
+                    v-else-if="messaggi.length"
+                    :messages="messaggiMostrati"
+                    :has-older-messages="ciSonoPrecedenti"
                     :sending="sending"
                     :message-style="settings.state.chat_layout.message_style"
                     :text-scale="settings.state.chat_layout.bubble_scale"

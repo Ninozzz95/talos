@@ -29,22 +29,20 @@ import { talosToolsForOpenAi } from '@/lib/tools/registry'
 import { createOpenAiToolCallAccumulator, parseOpenAiToolCalls } from '@/lib/tools/wire'
 import { talosCreateThinkSplitter, talosSplitFinalThink } from '@/lib/chat/thinkStream'
 import { talosParseInlineToolCall } from '@/lib/chat/inlineToolCall'
-import type { TalosToolCall } from '@/stores/chat'
 import { clampMobileEffort } from '@/lib/mobileEffort'
 
 /**
- * D-F1-2 (12/09/2026): i blocchi `<tool_call>` che il modello scrive nel TESTO
- * (GLM 5.3 Flash via OpenRouter lo fa, nella forma `nome<arg_key>…<arg_value>…`)
- * non vanno a schermo: diventano chiamate vere, in coda a quelle arrivate nel
- * campo `tool_calls`. Gli id sono nostri, perché il fornitore non ne ha dati.
+ * D-F1-2 (12/09/2026): i blocchi `<tool_call>` che il modello scrive nel TESTO (GLM 5.3 Flash via OpenRouter lo fa, nella forma
+ * `nome<arg_key>…<arg_value>…`) non vanno a schermo.
+ *
+ * ⛔ PAR-087, decisione 44 dell'owner: non diventano mai chiamate. Se nominano uno strumento offerto si segnala, e il ciclo chiede una
+ * volta di rifarla (`TALOS_NOTA_CHIAMATA_NEL_TESTO`). Un blocco illeggibile o uno strumento non offerto non è una chiamata.
  */
-function chiamateDalTesto(blocchi: readonly string[] | undefined, giaPresenti: number): TalosToolCall[] {
-    const trovate: TalosToolCall[] = []
-    for (const blocco of blocchi ?? []) {
+function chiamataNelTesto(blocchi: readonly string[] | undefined, offerti: readonly { name: string }[] | undefined): boolean {
+    return (blocchi ?? []).some((blocco) => {
         const letta = talosParseInlineToolCall(blocco)
-        if (letta) trovate.push({ id: `inline-${giaPresenti + trovate.length}`, name: letta.name, arguments: letta.arguments })
-    }
-    return trovate
+        return letta !== null && (offerti ?? []).some((attrezzo) => attrezzo.name === letta.name)
+    })
 }
 import {
     TalosMobileProviderError,
@@ -693,7 +691,8 @@ function createOpenAiCompatibleAdapter(config: OpenAiCompatibleConfig): TalosMob
             const ripulito = talosSplitFinalThink(answerText(choice.message), null)
             const text = ripulito.text
             const dalCampo = parseOpenAiToolCalls(choice.message)
-            const toolCalls = [...dalCampo, ...chiamateDalTesto(ripulito.calls, dalCampo.length)]
+            const toolCalls = dalCampo
+            const scrittaComeTesto = dalCampo.length === 0 && chiamataNelTesto(ripulito.calls, input.tools)
             // A tool-calling turn legitimately has NO text: refusing it as
             // malformed would break the loop before it started.
             //
@@ -702,7 +701,7 @@ function createOpenAiCompatibleAdapter(config: OpenAiCompatibleConfig): TalosMob
             // not a hypothesis — the answer ARRIVED and was well formed. It was
             // empty. Calling that "malformed" sends the reader looking for a
             // broken provider instead of a model that needs more room.
-            if (!text && toolCalls.length === 0) {
+            if (!text && toolCalls.length === 0 && !scrittaComeTesto) {
                 throw emptyProviderResponse(config.provider, 'complete', choice.finish_reason ?? null)
             }
             return {
@@ -711,6 +710,7 @@ function createOpenAiCompatibleAdapter(config: OpenAiCompatibleConfig): TalosMob
                 finishReason: choice.finish_reason ?? null,
                 usage: talosNumericUsage(parsed.data.usage),
                 ...(toolCalls.length ? { toolCalls } : {}),
+                ...(scrittaComeTesto ? { chiamataNelTesto: true } : {}),
             }
         },
         // F2-T4: native fetch SSE (`choices[0].delta.content`). OpenAI blocks
@@ -872,9 +872,9 @@ function createOpenAiCompatibleAdapter(config: OpenAiCompatibleConfig): TalosMob
                 onReasoning: handlers.onReasoning,
             }))
             accogli(separatore.flush())
-            const dalCampo = toolCalls.calls()
-            const calls = [...dalCampo, ...chiamateDalTesto(blocchiDalTesto, dalCampo.length)]
-            if (!testoPulito && calls.length === 0) throw malformedProviderResponse(config.provider, 'complete', { received: { text: stream.text, calls: calls.length }, note: 'stream ended with no text and no tool calls' })
+            const calls = toolCalls.calls()
+            const scrittaComeTesto = calls.length === 0 && chiamataNelTesto(blocchiDalTesto, input.tools)
+            if (!testoPulito && calls.length === 0 && !scrittaComeTesto) throw malformedProviderResponse(config.provider, 'complete', { received: { text: stream.text, calls: calls.length }, note: 'stream ended with no text and no tool calls' })
             return {
                 text: testoPulito,
                 model: input.model.id,
@@ -882,6 +882,7 @@ function createOpenAiCompatibleAdapter(config: OpenAiCompatibleConfig): TalosMob
                 callId,
                 reasoning: stream.reasoning || undefined,
                 ...(calls.length ? { toolCalls: calls, finishReason: 'tool_calls' } : { finishReason: motivoDiFine }),
+                ...(scrittaComeTesto ? { chiamataNelTesto: true } : {}),
             }
         },
     }

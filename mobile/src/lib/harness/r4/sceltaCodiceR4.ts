@@ -9,6 +9,22 @@
  */
 export const ROTTA_RIPIEGO_R4 = Object.freeze({ name: 'harness', query: Object.freeze({ ripiego: '1' }) })
 
+/**
+ * ⛔ D2 «contare, poi togliere» (riga 57, BRIEF-LETTORE-LINEA-PASSO-6-TELEFONO:24): il Codice vecchio di ripiego resta una versione,
+ * e ogni volta che si apre si conta, col motivo, in un archivio locale e in una riga del registro. Se nella 0.1.51 il conto resta a
+ * zero, nella versione dopo si toglie. Un archivio rotto o pieno non ferma mai l'apertura.
+ */
+export const CHIAVE_RIPIEGO_VECCHIO = 'talos.codice.ripiegoVecchio'
+type ArchivioRipiego = Pick<Storage, 'getItem' | 'setItem'>
+export function contaRipiegoVecchio(motivo: 'tablet' | 'elenco', archivio: ArchivioRipiego | undefined = globalThis.localStorage): number {
+    let volte = 0
+    try { volte = Number(JSON.parse(archivio?.getItem(CHIAVE_RIPIEGO_VECCHIO) ?? '{}').volte) || 0 } catch { volte = 0 }
+    volte += 1
+    try { archivio?.setItem(CHIAVE_RIPIEGO_VECCHIO, JSON.stringify({ volte, motivo, ultima: new Date().toISOString() })) } catch { /* resta il registro */ }
+    console.info(`[talos] Codice vecchio di ripiego aperto (${motivo}): ${volte} volte`)
+    return volte
+}
+
 interface RottaR4 { name?: unknown; query?: Record<string, unknown> }
 interface RouterR4 { replace: (destinazione: { name: string; params?: Record<string, string> }) => unknown }
 
@@ -19,13 +35,15 @@ interface RouterR4 { replace: (destinazione: { name: string; params?: Record<str
  * ⛔ La rotta si RILEGGE (`rottaAttuale`) dopo ogni attesa: sul Pad, mentre si chiedeva al ponte, `HarnessScreen` aveva già mandato a
  * r4, e la rotta letta all'inizio diceva ancora `harness`: la sessione vecchia si apriva 57 ms dopo, sopra r4.
  */
-export async function apriCodiceSulTabletR4({ rottaAttuale, router, disponibile, sessioniVecchie, sessioniR4 }: {
+export async function apriCodiceSulTabletR4({ rottaAttuale, router, disponibile, sessioniVecchie, sessioniR4, archivio }: {
     rottaAttuale: () => RottaR4
     router: { replace: (destinazione: { name: string; params?: Record<string, string> }) => unknown }
     disponibile: () => Promise<boolean>
     sessioniVecchie: () => Promise<{ id: string }[]>
     /** ELENCO-R4 (18/10): le sessioni r4 dalla più recente; come il classico, il tablet apre l'ultima. Un guasto apre la bozza. */
     sessioniR4: () => Promise<{ id: string }[]>
+    /** Solo per le prove: dove si conta il ripiego (di serie `localStorage`). */
+    archivio?: ArchivioRipiego
 }): Promise<void> {
     const ultimaR4 = async (): Promise<string | null> => {
         try { return (await sessioniR4())[0]?.id ?? null } catch { return null }
@@ -34,6 +52,7 @@ export async function apriCodiceSulTabletR4({ rottaAttuale, router, disponibile,
     if (rottaAttuale().name !== 'harness') return
     const sessioni = await sessioniVecchie()
     if (rottaAttuale().name !== 'harness') return
+    contaRipiegoVecchio('tablet', archivio ?? globalThis.localStorage)
     await router.replace({ name: 'harness-session', params: { id: sessioni[0]?.id ?? 'new' } })
 }
 
