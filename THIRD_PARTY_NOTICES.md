@@ -616,9 +616,14 @@ exact version, the origin and the checksum of each one.
 ── Wake word ────────────────────────────────────────────────────────────────
 
   openWakeWord — David Scripka (dscripka)
-  Apache License 2.0
+  Code: Apache License 2.0
+  Pre-trained models: Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+  International (CC BY-NC-SA 4.0), https://creativecommons.org/licenses/by-nc-sa/4.0/
   https://github.com/dscripka/openWakeWord
-  The mel-spectrogram frontend and the speech-embedding pipeline.
+  The mel-spectrogram frontend and the speech-embedding pipeline. The two model
+  files shipped in the APK, melspectrogram.onnx and embedding_model.onnx, are
+  openWakeWord pre-trained models: they are licensed under CC BY-NC-SA 4.0, not
+  Apache 2.0, as stated in the "License" section of the openWakeWord README.
 
   speech_embedding — Google
   Apache License 2.0
