@@ -74,7 +74,7 @@ async function prepared(input:Input){
   const paths=input.paths??resolveCliPaths(process.env,process.platform,homedir());
   await ensureCliPaths(paths);
   if(!input.trustVerified)await assertProjectTrusted({projectRoot:input.projectRoot,trustRoot:paths.trust.projects});
-  return{...(input.projectUntrusted?{projectUntrusted:true}:{}),repoRoot:root,projectRoot:input.projectRoot,paths,model:input.model??'openai:gpt-5-mini',...(input.keyring!==undefined?{keyring:input.keyring}:{}),...resolveExecutionBrokerFactory(input)};
+  return{...(input.projectUntrusted?{projectUntrusted:true}:{}),repoRoot:root,projectRoot:input.projectRoot,paths,model:input.model??'openai:gpt-6.2-sol',...(input.keyring!==undefined?{keyring:input.keyring}:{}),...resolveExecutionBrokerFactory(input)};
 }
 /**
  * ⭐ B1 slice 18 — WHO USES AN ENVIRONMENT KEY WITHOUT ASKING.

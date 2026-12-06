@@ -39,6 +39,9 @@ export const SCHEMA_CHIAVI_ESEGUIBILI = [
   'sequence\\.editor',
   'pager\\..+)$',
 ].join('|');
+/* Per la carta della shell (lavoro 06g): lo stesso elenco, più le chiavi che avviano un programma solo quando la persona usa git
+   (alias col «!», inclusioni di un altro file, aiutanti per indirizzo). Non entrano sopra: spegnerle con `-c` cambierebbe le letture. */
+export const SCHEMA_CHIAVI_DA_CARTA = `^(?:alias\\..+|include\\.path|includeif\\..+\\.path|credential\\..+\\.helper|core\\.gitproxy)$|${SCHEMA_CHIAVI_ESEGUIBILI}`;
 
 /* Sempre, nelle letture automatiche (revisione 2): un repo nudo non si scopre da solo (Copilot CLI); i sottomoduli non si guardano
    (Mobile, misurato: il fsmonitor di un sottomodulo lo esegue lo `status` del padre, che non ha chiavi sue); `log` non verifica firme

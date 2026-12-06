@@ -344,7 +344,8 @@ export function descriviAttrezzi(differiti, argomenti) {
  * in this session»). Gli argomenti si controllano contro lo schema: il ponte nasconde lo schema vero al fornitore.
  * → `{ nome, argomenti }` oppure `{ rifiuto }` (testo per il modello, già col «Nothing was done»).
  */
-export function risolviChiamataDelPonte(argomenti, offerti) {
+export function risolviChiamataDelPonte(grezzi, offerti) {
+    const argomenti = srotolaUnLivello(grezzi, offerti)
     const nome = typeof argomenti?.name === 'string' ? argomenti.name.trim() : ''
     if (!nome) return { rifiuto: `REFUSED. ${NOME_CHIAMATA_ATTREZZO} needs \`name\`: an exact tool name listed in ${NOME_RICERCA_ATTREZZI}. Nothing was done.` }
     if (NOMI_DEL_PONTE.includes(nome)) return { rifiuto: `REFUSED. ${nome} is called directly, not through ${NOME_CHIAMATA_ATTREZZO}. Nothing was done.` }
@@ -364,6 +365,25 @@ export function risolviChiamataDelPonte(argomenti, offerti) {
 }
 
 /*
+ * 11d (giudice v2911, 30/11/2026) — UN livello di involucro uguale. gemma-4-26B su llama-server (banco 11c) scrive
+ * `{"arguments":{"name":…,"arguments":{…}}}`: vale come `{"name":…,"arguments":{…}}` solo se dentro ci sono SOLO `name`
+ * (testo) e `arguments` (oggetto), fuori SOLO `arguments` e, se c'è, un `name` uguale; se dentro non c'è un secondo
+ * involucro; e se l'attrezzo non ha un vero parametro `arguments`. Altrimenti passa com'è e resta l'errore di prima.
+ * Hermes tollera altri involucri (`calls` singolo, `arguments` in JSON-testo: tools/tool_search_validation.py:156-188).
+ */
+const oggetto = (o) => o !== null && typeof o === 'object' && !Array.isArray(o)
+const involucro = (o) => oggetto(o) && Object.keys(o).length === 2 && typeof o.name === 'string' && oggetto(o.arguments)
+function srotolaUnLivello(grezzi, offerti) {
+    if (!oggetto(grezzi) || Object.keys(grezzi).some((k) => k !== 'name' && k !== 'arguments')) return grezzi
+    const dentro = grezzi.arguments
+    if (!involucro(dentro) || involucro(dentro.arguments)) return grezzi
+    if (grezzi.name !== undefined && (typeof grezzi.name !== 'string' || grezzi.name.trim() !== dentro.name.trim())) return grezzi
+    const attrezzo = (Array.isArray(offerti) ? offerti : []).find((a) => nomeDi(a) === dentro.name.trim())
+    if (attrezzo?.function?.parameters?.properties?.arguments !== undefined) return grezzi
+    return dentro
+}
+
+/*
  * Per CHI GUARDA (eventi dell'interfaccia, schede): una chiamata al ponte si mostra come l'attrezzo vero, come il feed delle
  * attività di Hermes (`_unwrap_tool_search_call`: «downstream hooks… activity feed see the underlying tool»). Argomenti
  * illeggibili ⇒ la chiamata resta com'è. Non tocca mai ciò che va verso il modello.
@@ -372,6 +392,7 @@ export function chiamataPerChiGuarda(nome, argomentiGrezzi) {
     if (nome !== NOME_CHIAMATA_ATTREZZO) return { nome, argomenti: argomentiGrezzi }
     let dati
     try { dati = JSON.parse(argomentiGrezzi || '{}') } catch { return { nome, argomenti: argomentiGrezzi } }
+    if (dati?.name === undefined) dati = srotolaUnLivello(dati) // 11d: solo quando fuori manca il nome, come il ponte
     const vero = typeof dati?.name === 'string' ? dati.name.trim() : ''
     if (!vero || NOMI_DEL_PONTE.includes(vero)) return { nome, argomenti: argomentiGrezzi }
     const interni = dati.arguments && typeof dati.arguments === 'object' && !Array.isArray(dati.arguments) ? dati.arguments : {}

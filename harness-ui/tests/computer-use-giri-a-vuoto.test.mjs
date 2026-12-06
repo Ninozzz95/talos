@@ -21,6 +21,7 @@ import { eseguiCompito, EVENTI, SUGGERIMENTI, LIMITI_PREDEFINITI } from '../src/
 import { POLITICHE } from '../src/computer-use/protezioni.mjs';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE, fraseFinale } from '../src/computer-use/attrezzo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 const schermo = (over = {}) => ({ frenoArmato: true, app: 'blocco note', titolo: 'Senza titolo', elementi: [{ ref: 'b1', ruolo: 'pulsante', nome: 'Avanti' }, { ref: 'c1', ruolo: 'campo', nome: 'Nome' }], ...over });
 const FANTASMA = { tipo: 'premi', ref: 'e9' }; // not on the screen
@@ -259,7 +260,7 @@ async function ospite(aiutante, modello, livello = 'accesso-pieno') {
     chiediModello: async () => { const x = modello(n); n += 1; return { testo: JSON.stringify(x), usage: null }; },
     chiediDomanda: async (q) => { validaDomandeUtente(q); carte.push(q[0].question); return { status: 'answered', answers: { [q[0].id]: q[0].options[0].label } }; },
     emetti: () => {} };
-  const esito = await creaOspiteComputerUse({ aiutante })(NOME_COMPUTER_USE, { task: 'explore the desktop' },
+  const esito = await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) })(NOME_COMPUTER_USE, { task: 'explore the desktop' },
     { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: livello, sessione });
   return { testo: esito.testo, richieste: n, carte: carte.filter((c) => !PER_APP.test(c)).length, azioni: aiutante.azioni };
 }
@@ -318,7 +319,7 @@ async function lunga(def, politica) {
     },
     chiediDomanda: async (q) => ({ status: 'answered', answers: { [q[0].id]: q[0].options[0].label } }),
     emetti: (nm, dati) => { eventi.push({ nome: nm, dati }); } };
-  await creaOspiteComputerUse({ aiutante: a })(NOME_COMPUTER_USE, { task: def.compito },
+  await creaOspiteComputerUse({ aiutante: conPrimoPiano(a) })(NOME_COMPUTER_USE, { task: def.compito },
     { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: 'accesso-pieno', sessione });
   const fine = eventi.find((e) => e.nome === EVENTI.fermato || e.nome === EVENTI.esito)?.dati ?? {};
   return { esito: fine.esito, motivo: fine.motivo, passi: fine.passi, richieste: fine.richieste, fatto: def.fatto(a.st) };

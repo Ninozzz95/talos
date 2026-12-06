@@ -168,7 +168,8 @@ test('P2-11 (Desktop S1) il «sì solo» NON salta mai una carta FORZATA: ogni s
   const { SEGNI_DI_CARTA_FORZATA, chiediConUnSiSolo } = nucleo
   /* REV8-01 (revisione della fase 8, 01/11/2026): la carta SEMPRE, un segno interno (simbolo) — prove in impostazioni-carta-sempre */
   /* decisione 155 (04/11/2026): la cancellazione critica è una carta forzata anche lei */
-  assert.deepEqual([...SEGNI_DI_CARTA_FORZATA], ['segreto', 'trifecta', 'fuoriDalProgetto', 'contenutoSospetto', 'wslRoot', 'percorsoDiRete', 'fileDiControllo', 'cancellazioneCritica', nucleo.CARTA_SEMPRE])
+  /* G3 (giudice v3193, 05/12/2026): la lettura di git che la cartella fa eseguire si approva una per una */
+  assert.deepEqual([...SEGNI_DI_CARTA_FORZATA], ['segreto', 'trifecta', 'fuoriDalProgetto', 'contenutoSospetto', 'wslRoot', 'percorsoDiRete', 'fileDiControllo', 'cancellazioneCritica', 'gitEsegue', nucleo.CARTA_SEMPRE])
   const arrivate = []
   const chiedi = chiediConUnSiSolo(async (a) => { arrivate.push(a); return 'dalla persona' }, new Set(['daTesto-x-1']))
   assert.equal(await chiedi({ tipo: 'shell', toolCallId: 'daTesto-x-1', comando: 'echo' }), true, 'la carta ordinaria della chiamata approvata: sì da sé')
@@ -204,18 +205,26 @@ test('P2-15 (Desktop S1, il giro intero) una chiamata dal testo APPROVATA che le
 function chiaviDiPrimoLivello(sorgente, inizio) {
   const chiavi = new Set()
   let profondita = 0
-  const aperture = [] // per ogni graffa aperta: vale come primo livello?
+  /* per ogni graffa o tonda aperta: vale come primo livello? Una tonda vale solo se apre uno spread (`...(`) dentro una graffa di
+     primo livello; una graffa dopo `?` vale solo se sta subito in quella tonda. Così `segreto: c ? { …, senzaSessione } : segreto`
+     (P1, 0.2.6) resta il VALORE di `segreto`, non una chiave nuova (giudice v2939). */
+  const aperture = []
   for (let i = inizio; i < sorgente.length; i++) {
     const ch = sorgente[i]
+    if (ch === '(') {
+      aperture.push({ tonda: true, primo: aperture.at(-1)?.primo === true && !aperture.at(-1).tonda && sorgente.slice(Math.max(0, i - 3), i) === '...' })
+      continue
+    }
+    if (ch === ')') { if (aperture.at(-1)?.tonda) aperture.pop(); continue }
     if (ch === '{') {
       const prima = sorgente.slice(Math.max(0, i - 3), i)
-      aperture.push(profondita === 0 || (aperture.at(-1) === true && /\?\s*$/u.test(prima)))
+      aperture.push({ tonda: false, primo: profondita === 0 || (aperture.at(-1)?.tonda === true && aperture.at(-1).primo === true && /\?\s*$/u.test(prima)) })
       profondita += 1
       continue
     }
-    if (ch === '}') { profondita -= 1; aperture.pop(); if (profondita === 0) break; continue }
+    if (ch === '}') { while (aperture.at(-1)?.tonda) aperture.pop(); profondita -= 1; aperture.pop(); if (profondita === 0) break; continue }
     /* una chiave comincia dove, saltati gli spazi, prima c'è `{` o `,` (mai dopo `:`, che è un valore; mai uno `...`) */
-    if (aperture.at(-1) === true && /[A-Za-z_]/u.test(ch) && !/[\w.]/u.test(sorgente[i - 1])) {
+    if (aperture.at(-1)?.tonda === false && aperture.at(-1).primo === true && /[A-Za-z_]/u.test(ch) && !/[\w.]/u.test(sorgente[i - 1])) {
       const primaNonSpazio = /\S(?=\s*$)/u.exec(sorgente.slice(Math.max(0, i - 40), i))?.[0]
       const m = /^([A-Za-z_]\w*)\s*(?::|,|\})/u.exec(sorgente.slice(i, i + 80))
       if (m && (primaNonSpazio === '{' || primaNonSpazio === ',')) chiavi.add(m[1])

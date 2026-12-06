@@ -198,7 +198,10 @@ export function creaPilaToast(regione, { animaUscita = (el, fine) => fine(), ent
     if (pulsante && regione.contains(pulsante)) rimuovi(pulsante.closest('.talos-toast'));
   });
 
-  return function mostra(titolo, messaggio = '', opzioni = {}) {
+  /* 0.2.6 (2b of the 4174 acceptance): a named notice whose cause is over goes away (Hermes `use-resume-reattach.ts:56-60`) */
+  mostra.chiudi = (chiave) => { for (const vecchio of vivi()) if (vecchio.dataset.toastChiave === chiave) rimuovi(vecchio); };
+  return mostra;
+  function mostra(titolo, messaggio = '', opzioni = {}) {
     /* ⛔ 26/09 — trovato guardando la foto della prova dell'ombra: TRE «Collegato di nuovo» identici in pila per tre
        riprese di fila, che non dicono niente più di uno. Letto nel codice di Hermes (`apps/desktop/src/store/
        notifications.ts:243-246`, clone 65ad529): «A caller that can fire again for the same cause names its toast, so the
@@ -231,5 +234,5 @@ export function creaPilaToast(regione, { animaUscita = (el, fine) => fine(), ent
       avvia();
     }
     return scheda;
-  };
+  }
 }

@@ -25,6 +25,9 @@ export const approval={
   'approval.choice.thisChat':'Allow for this chat',
   'approval.choice.session':'Allow for this session',
   'approval.choice.always':'Always allow',
+  /* desktop 0.2.6, the PC's words (frontend i18n/testi/app.js:2855 `approval.allowExactCommand`; it: «Sempre per questo comando esatto»):
+     that exact line in that folder, for this session only; nothing is written in the settings */
+  'approval.choice.exactCommand':'Always for this exact command',
   'approval.choice.deny':'Deny',
   'approval.choice.denyAlways':'Deny always',
   /* A5j (owner 13/11/2026 04:35, road B): the PC's words, desktop 0.2.3 chat.js:1498 `approval.noToTool` */
@@ -95,6 +98,10 @@ export const approval={
   'approval.change.newFile':'new file · {lines} lines',
   'approval.change.counts':'+{added} −{removed}',
   'approval.change.none':'no change to the file',
+  /* judge v3003: a secret file's card comes before any read: the text shown is the model's, the file itself was not read */
+  'approval.change.modelAppend.one':'text the model adds at the end · {count} line · the file was not read','approval.change.modelAppend.other':'text the model adds at the end · {count} lines · the file was not read',
+  'approval.change.modelReplace.one':'text the model writes in place of the file · {count} line · the file was not read','approval.change.modelReplace.other':'text the model writes in place of the file · {count} lines · the file was not read',
+  'approval.change.modelEdit':'the model’s old text → new text · +{added} −{removed} · the file was not read','approval.change.modelEditAll':'the model’s old text → new text, in all its occurrences · +{added} −{removed} · the file was not read', // judge v3013: replace_all
   'approval.change.more':'… {count} more diff lines — press v to review in full',
   /* twin repair of desktop 0.2.2 (0.6.15): what a connector, plugin or Tool Forge call sends, masked and cut by TALOS */
   'approval.arguments.title':'What it sends:',

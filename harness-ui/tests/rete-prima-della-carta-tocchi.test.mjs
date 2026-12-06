@@ -365,7 +365,8 @@ test('RPC-CONTROPROVA: progetto su una condivisione — dentro nessuna carta e s
   const carte = [];
   for (const comando of [`copy a.txt sub${B}x.txt`, `copy a.txt ${unc(NAS, 'lavoro', 'sub', 'x.txt')}`, `echo x > ${unc(NAS, 'lavoro', 'y.txt')}`]) {
     const chieste = [];
-    const r = await verificaPermessoScrittura({ toolCallId: 'r', tipo: 'shell', comando }, { livelloAccesso: 'scrittura-progetto', cartella: nas, consensiSessione: {}, permessiPerAttrezzo: { shell: 'sempre' }, chiediApprovazioneFn: async (a) => { chieste.push(a); return false; } });
+    /* rete sicura 0.2.6: col «sempre» ogni scrittura chiede; la misura del confine si prova senza mappa, dove dentro non chiede */
+    const r = await verificaPermessoScrittura({ toolCallId: 'r', tipo: 'shell', comando }, { livelloAccesso: 'scrittura-progetto', cartella: nas, consensiSessione: {}, chiediApprovazioneFn: async (a) => { chieste.push(a); return false; } });
     carte.push(...chieste);
     assert.equal(r.consentito, true, comando);
   }
@@ -482,7 +483,8 @@ test('RPC-MAIUSCOLE: in una cartella che distingue le maiuscole, `sub\\link` car
   azzera();
   const carta = async (comando) => {
     const chieste = [];
-    const r = await verificaPermessoScrittura({ toolCallId: 'r', tipo: 'shell', comando }, { livelloAccesso: 'scrittura-progetto', cartella: c, consensiSessione: {}, permessiPerAttrezzo: { shell: 'sempre' }, chiediApprovazioneFn: async (a) => { chieste.push(a); return false; } });
+    /* rete sicura 0.2.6: senza mappa, così una scrittura dentro non chiede e si vede solo la carta del confine */
+    const r = await verificaPermessoScrittura({ toolCallId: 'r', tipo: 'shell', comando }, { livelloAccesso: 'scrittura-progetto', cartella: c, consensiSessione: {}, chiediApprovazioneFn: async (a) => { chieste.push(a); return false; } });
     return { r, chieste };
   };
   /* prima la cartella vera, poi il collegamento con le maiuscole diverse (stessa madre, stesso comando) */
@@ -509,7 +511,8 @@ test('RPC-PEZZI: nello stesso comando i pezzi del percorso già letti non si ril
   lstatDelProgetto.length = 0;
   marcaLstat = '';
   let r;
-  try { r = await verificaPermessoScrittura({ toolCallId: 'r', tipo: 'shell', comando }, { livelloAccesso: 'scrittura-progetto', cartella: c, consensiSessione: {}, permessiPerAttrezzo: { shell: 'sempre' }, chiediApprovazioneFn: async () => false }); }
+  /* rete sicura 0.2.6: senza mappa (col «sempre» la scrittura chiederebbe comunque); si misurano le letture del disco del confine */
+  try { r = await verificaPermessoScrittura({ toolCallId: 'r', tipo: 'shell', comando }, { livelloAccesso: 'scrittura-progetto', cartella: c, consensiSessione: {}, chiediApprovazioneFn: async () => false }); }
   finally { marcaLstat = null; }
   t.diagnostic(`lstat: ${lstatDelProgetto.length} per 60 cartelle`);
   assert.equal(r.consentito, true, 'dentro il progetto: nessuna carta');

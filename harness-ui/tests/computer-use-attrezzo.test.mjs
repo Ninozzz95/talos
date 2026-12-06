@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { creaOspiteComputerUse, pianoDallaFrase, segnaRiservati, NOME_COMPUTER_USE, LATO_MASSIMO_SCHERMATA } from '../src/computer-use/attrezzo.mjs';
 import { NON_DISPONIBILE } from '../src/computer-use/aiutante-mcp.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 /** I primi 24 byte di un PNG: firma, IHDR, larghezza e altezza. Bastano per leggerne le dimensioni. */
 function png(larghezza, altezza) {
@@ -88,7 +89,7 @@ const SCRIVI_E_FINISCI = [{ actions: [{ type: 'type', ref: 'e1', text: 'ciao' }]
 
 test('ATT-01: compito normale in permesso Normale ⇒ UNA carta (il consenso del compito), dal canale delle domande', async () => {
   const aiutante = aiutanteFinto();
-  const ospite = creaOspiteComputerUse({ aiutante });
+  const ospite = creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) });
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI });
   const r = await esegui(ospite, s);
   assert.equal(r.ok, true, r.testo);
@@ -97,24 +98,24 @@ test('ATT-01: compito normale in permesso Normale ⇒ UNA carta (il consenso del
   assert.deepEqual(aiutante.azioni.map((a) => a.nome), ['type_text']);
   assert.equal(aiutante.azioni[0].argomenti.text, 'ciao');
   assert.equal(aiutante.azioni[0].argomenti.element_token, 't1');
-  assert.match(r.testo, /^Computer use finished: succeeded/u);
+  assert.match(r.testo, /^Task NOT verified[^\n]* Computer use finished: succeeded/u); // cure of 27/11: no check of the result ⇒ said first
   assert.doesNotMatch(r.testo, /base64|data:image/u, 'testo per il modello senza schermate');
   assert.equal(aiutante.compitiAperti(), 0, 'il compito si chiude: l\'aiutante può spegnersi');
 });
 
 test('ATT-02: Accesso pieno ⇒ zero carte; luoghi tutti ricordati ⇒ la carta iniziale resta (decisione 239); «Consenti sempre» salva il luogo', async () => {
   const pieno = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI });
-  const r1 = await esegui(creaOspiteComputerUse({ aiutante: aiutanteFinto() }), pieno, { livello: 'accesso-pieno' });
+  const r1 = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto()) }), pieno, { livello: 'accesso-pieno' });
   assert.equal(r1.ok, true, r1.testo);
   assert.equal(pieno.domande.length, 0);
   const ricordati = []; const registroLuoghi = { perIlCiclo: async () => ({ domini: [], app: ['notepad'] }), ricorda: async (l) => { ricordati.push(l); } };
   const ricordato = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI });
-  const r2 = await esegui(creaOspiteComputerUse({ aiutante: aiutanteFinto(), registroLuoghi }), ricordato);
+  const r2 = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto()), registroLuoghi }), ricordato);
   assert.equal(r2.ok, true, r2.testo);
   assert.equal(ricordato.domande.length, 1, 'decisione 239 (owner 05/11): coi luoghi ricordati la carta iniziale resta');
   const sempre = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI, rispostaCarta: 'Always allow' });
   const vuoto = { perIlCiclo: async () => ({ domini: [], app: [] }), ricorda: async (l) => { ricordati.push(l); } };
-  await esegui(creaOspiteComputerUse({ aiutante: aiutanteFinto(), registroLuoghi: vuoto }), sempre);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto()), registroLuoghi: vuoto }), sempre);
   assert.deepEqual(ricordati, [{ domini: [], app: ['notepad'] }]);
 });
 
@@ -127,7 +128,7 @@ test('ATT-03: il task del modello dice «pay», la persona no ⇒ carta del paga
     ] };
   const aiutante = aiutanteFinto({ finestre: [BROWSER], stati: [stato] });
   const s = sessione({ testoDellaPersona: 'metti il libro nel carrello su amazon.it', risposte: [{ actions: [{ type: 'press', ref: 'e2' }] }], rispostaCarta: 'Stop' });
-  const r = await esegui(creaOspiteComputerUse({ aiutante }), s, { livello: 'accesso-pieno', task: 'buy the book and pay for it now' });
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno', task: 'buy the book and pay for it now' });
   assert.equal(r.ok, false);
   assert.equal(s.domande.length, 1, 'una carta sola, quella del pagamento (in Accesso pieno niente carta del compito)');
   assert.match(s.domande[0][0].question, /pay/iu, s.domande[0][0].question);
@@ -143,7 +144,7 @@ test('ATT-04: campo password col testo ⇒ il testo non compare nell\'osservazio
   ]);
   const aiutante = aiutanteFinto({ stati: [stato] });
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI });
-  const r = await esegui(creaOspiteComputerUse({ aiutante }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
   const tutto = JSON.stringify({ richieste: s.modello.richieste.map((c) => c.filter((p) => p.type === 'text')), eventi: s.eventi, testo: r.testo, domande: s.domande });
   assert.ok(!tutto.includes(SEGRETO), 'il segreto non esce');
   const marcati = segnaRiservati(stato.elements);
@@ -161,7 +162,7 @@ test('ATT-05: al terzo passo nel contesto di chiedi c\'è UNA immagine, col lato
     { actions: [{ type: 'type', ref: 'e1', text: 'c' }] },
     { done: { success: true } },
   ] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, ridimensiona }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), ridimensiona }), s);
   assert.equal(r.ok, true, r.testo);
   assert.ok(s.modello.richieste.length >= 3);
   const terza = s.modello.richieste[2];
@@ -194,7 +195,7 @@ test('ATT-06: freno durante un gruppo di mosse ⇒ nessuna azione dopo', async (
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: [
     { actions: [{ type: 'type', ref: 'e1', text: 'uno' }, { type: 'type', ref: 'e1', text: 'due' }, { type: 'type', ref: 'e1', text: 'tre' }] },
   ] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante }), s, { segnale: ctl.signal });
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { segnale: ctl.signal });
   assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.text), ['uno']);
   assert.match(r.testo, /stopped/u);
 });
@@ -207,14 +208,14 @@ test('ATT-07: il vocabolario arriva all\'aiutante coi nomi letti nel suo sorgent
     { actions: [{ type: 'click', x: 640, y: 360 }] },
     { done: { success: true } },
   ] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
   assert.equal(r.ok, true, r.testo);
   assert.deepEqual(aiutante.azioni, [
     // revisione O e T: un tasto con ref su un CAMPO va all'elemento valutato dalla politica (element_token, senza window_id); una
     // combinazione passa da press_key con `modifiers`, perché `hotkey` in sottofondo non mette a fuoco l'elemento (hotkey.rs:362-380)
-    { nome: 'press_key', argomenti: { key: 'escape', pid: 4242, element_token: 't1' } },
-    { nome: 'press_key', argomenti: { key: 's', modifiers: ['ctrl'], pid: 4242, element_token: 't1' } },
-    { nome: 'click', argomenti: { pid: 4242, window_id: 101, x: 640, y: 360 } },
+    { nome: 'press_key', argomenti: { key: 'escape', pid: 4242, element_token: 't1', delivery_mode: 'foreground' } },
+    { nome: 'press_key', argomenti: { key: 's', modifiers: ['ctrl'], pid: 4242, element_token: 't1', delivery_mode: 'foreground' } },
+    { nome: 'click', argomenti: { pid: 4242, window_id: 101, x: 640, y: 360, delivery_mode: 'foreground' } },
   ]);
 });
 
@@ -222,7 +223,7 @@ test('ATT-08: aiutante assente o impronta diversa ⇒ «not available on this co
   for (const motivo of ['binario', 'impronta', 'impronta-non-fissata']) {
     const aiutante = aiutanteFinto({ apri: { ok: false, motivo } });
     const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI });
-    const r = await esegui(creaOspiteComputerUse({ aiutante }), s);
+    const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
     assert.equal(r.ok, false);
     assert.ok(r.testo.startsWith(NON_DISPONIBILE), r.testo);
     assert.equal(s.modello.richieste.length, 0);
@@ -230,13 +231,13 @@ test('ATT-08: aiutante assente o impronta diversa ⇒ «not available on this co
     assert.deepEqual(aiutante.chiamate, []);
   }
   const senza = sessione({ testoDellaPersona: 'x', risposte: SCRIVI_E_FINISCI });
-  const r = await esegui(creaOspiteComputerUse({ aiutante: null }), senza);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(null) }), senza);
   assert.ok(r.testo.startsWith(NON_DISPONIBILE));
 });
 
 test('ATT-09: senza parole della persona in questo giro, in sola lettura o con argomenti storti ⇒ rifiuto, nessun aiutante', async () => {
   const aiutante = aiutanteFinto();
-  const ospite = creaOspiteComputerUse({ aiutante });
+  const ospite = creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) });
   const vuoto = await esegui(ospite, sessione({ testoDellaPersona: '', risposte: SCRIVI_E_FINISCI }));
   assert.match(vuoto.testo, /^REFUSED\./u);
   const lettura = await esegui(ospite, sessione({ testoDellaPersona: 'scrivi ciao nel Blocco note', risposte: SCRIVI_E_FINISCI }), { livello: 'lettura' });
@@ -255,7 +256,7 @@ test('ATT-10: il piano dalla frase della persona: siti e programmi nominati, i n
 test('ATT-11: «Ferma» sulla carta del compito ⇒ la frase di serie del no (sulla candidata DECLINED); il freno e i rifiuti di sicurezza no', async () => {
   const aiutante = aiutanteFinto();
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI, rispostaCarta: 'Stop' });
-  const r = await esegui(creaOspiteComputerUse({ aiutante }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
   assert.equal(r.ok, false);
   assert.ok(r.testo.startsWith('REFUSED. the person did not approve it. '), r.testo);
   assert.match(r.testo, /nothing more was done on the screen/u);
@@ -264,16 +265,16 @@ test('ATT-11: «Ferma» sulla carta del compito ⇒ la frase di serie del no (su
   // in italiano: la stessa cosa con «Ferma»
   const it = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI, rispostaCarta: 'Ferma' });
   it.valore.lingua = 'it';
-  const rIt = await esegui(creaOspiteComputerUse({ aiutante: aiutanteFinto() }), it);
+  const rIt = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto()) }), it);
   assert.ok(rIt.testo.startsWith('REFUSED. the person did not approve it. '), rIt.testo);
   // il freno a metà compito non è un no a una carta: resta «stopped», il modello può dire alla persona dove si è fermato
   const ctl = new AbortController();
   const frenato = aiutanteFinto();
   const chiamaVera = frenato.chiama;
   frenato.chiama = async (nome, argomenti) => { const x = await chiamaVera(nome, argomenti); if (nome === 'type_text') ctl.abort(); return x; };
-  const rFreno = await esegui(creaOspiteComputerUse({ aiutante: frenato }), sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI }), { segnale: ctl.signal });
-  assert.match(rFreno.testo, /^Computer use stopped: the person pressed Stop/u);
+  const rFreno = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(frenato) }), sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI }), { segnale: ctl.signal });
+  assert.match(rFreno.testo, /^Task NOT completed[^\n]* Computer use stopped: the person pressed Stop/u);
   // un rifiuto di sicurezza dell'ospite non usa la frase del no
-  const vuoto = await esegui(creaOspiteComputerUse({ aiutante: aiutanteFinto() }), sessione({ testoDellaPersona: '', risposte: SCRIVI_E_FINISCI }));
+  const vuoto = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto()) }), sessione({ testoDellaPersona: '', risposte: SCRIVI_E_FINISCI }));
   assert.ok(!vuoto.testo.startsWith('REFUSED. the person did not approve it.'), vuoto.testo);
 });

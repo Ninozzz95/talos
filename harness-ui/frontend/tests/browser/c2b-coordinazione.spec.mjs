@@ -62,11 +62,12 @@ for (const modo of ['light', 'dark']) {
      * la risposta di `/settings` (o `{ status }` per un errore), `figli` = `/children`, `pending` = `/pending` della figlia.
      * `sessione: false` = nessuna conversazione aperta.
      */
-    async function prepara(page, { permessi = {}, lingua = 'it', elenco = null, impostazioni = { updated: true }, figli = [], pending = null, sessione = true, conclusa = false, ritardoPrimaImpostazioneMs = 0 } = {}) {
+    async function prepara(page, { permessi = {}, lingua = 'it', elenco = null, impostazioni = { updated: true }, figli = [], pending = null, sessione = true, conclusa = false, ritardoPrimaImpostazioneMs = 0, chat = null } = {}) {
       const traffico = { settings: [], approve: [], custom: [], scritture: [] };
-      await page.addInitScript(({ colorMode, uiLanguage }) => {
-        localStorage.setItem('talos.harness.desktop.settings.v1', JSON.stringify({ appearance: { colorMode, uiLanguage } }));
-      }, { colorMode: modo, uiLanguage: lingua });
+      /* `chat`: il predefinito delle chat nuove già salvato (cura di sicurezza 03/12/2026, REV-SIC-05 e -06) */
+      await page.addInitScript(({ colorMode, uiLanguage, chat }) => {
+        localStorage.setItem('talos.harness.desktop.settings.v1', JSON.stringify({ appearance: { colorMode, uiLanguage }, ...(chat ? { chat } : {}) }));
+      }, { colorMode: modo, uiLanguage: lingua, chat });
       /* ogni scrittura che la prova non risponde da sé si FERMA e si conta */
       await page.route('**/api/**', (rotta) => {
         if (rotta.request().method() === 'GET') return rotta.fallback();
@@ -225,9 +226,26 @@ for (const modo of ['light', 'dark']) {
       await expect(sotto(page)).toHaveText('Si accende quando la conversazione è partita.');
     });
 
-    test('C2B-NUOVA-01 — una sessione NUOVA non porta Coordinazione da quella aperta; le altre scelte sì', async ({ page }) => {
-      // la sessione di prima è conclusa: con un giro in corso il messaggio andrebbe in coda invece di aprire la nuova
-      const traffico = await prepara(page, { permessi: { delega_sottotask: 'sempre', shell: 'chiedi' }, conclusa: true });
+    /*
+     * C2B-NUOVA-01, rifatta il 03/12/2026 (suite della 0.2.6, ordine del giudice v3110 punto 3). Era rossa da quando la riga 224 del registro
+     * delle richieste dell'owner («una chat nuova parte pulita»: giudice/REGISTRO-RICHIESTE-OWNER.md, D1, 6419143a3 del 23/11, già nella 0.2.5)
+     * fa nascere la chat nuova dal PREDEFINITO salvato, mai dalla chat aperta (app.js:30794 e :31754; il predefinito lo scrive solo una scelta
+     * fatta a mano, app.js:28660). La prova pretendeva ancora che la chat nuova copiasse le scelte della chat aperta: era la fuga che la
+     * riga 224 ha chiuso. Ora i due versi:
+     *   - 01: una scelta fatta A MANO (la shell su «Chiedi conferma» nel velo) passa alla chat nuova; Coordinazione no (C2b, «spenta di serie»);
+     *   - 01b: ciò che la chat aperta aveva e basta non passa, nemmeno la shell su «chiedi»: la chat nuova manda solo il permesso di serie.
+     * ⛔ Chi chiede, allora, per la shell della chat nuova: il cancello del nucleo col livello di serie, «Scrive nel progetto»
+     *   (session-registry.mjs:11019; talosHarness.mjs:13438 `verificaPermessoScrittura`): chiede per un comando che scrive o cancella
+     *   FUORI dalla cartella (:13622), per un segreto, per una cancellazione critica e per Linux come amministratore (:15219), e chiede sempre
+     *   con «Chiede prima» (:13667) o con la shell su «chiedi» nel predefinito (:13684); un comando che resta nella cartella parte da solo
+     *   (:13694), come promette il testo del livello. Provato sul server vero il 03/12 (CURA-ROSSE-NUOVE-026-2026-12-03.md).
+     */
+    async function apriChatNuova(page, traffico) {
+      /* 03/12: la finestra «Nuova sessione» non parte con «Manca la chiave di OpenRouter» (components/avviso-modello.js:110, blocca). Senza
+         questa riga la prova passava solo dove il server di prova vedeva una chiave: con il portachiavi in memoria e nessuna chiave, anche la
+         versione di prima si ferma qui (misurato, 2 su 2). Il fornitore si dice collegato, come in continua-adesso-con.spec.mjs:32. */
+      await page.route((url) => url.pathname === '/api/v1/providers', (route) => (route.request().method() === 'GET'
+        ? route.fulfill({ contentType: 'application/json', body: busta({ items: [{ id: 'openrouter', keyConfigured: true }] }) }) : route.fallback()));
       await page.route('**/api/v1/workspace-browser**', (route) => route.fulfill({ contentType: 'application/json', body: busta({
         root: 'C:\\', path: 'C:\\', parent: null, items: [],
         recommended: [{ label: 'progetto-c2b', path: 'C:\\progetti\\progetto-c2b', kind: 'project', projectId: 'default' }],
@@ -243,7 +261,120 @@ for (const modo of ['light', 'dark']) {
       await expect(page.locator('#composerInput')).toHaveValue('Controlla il progetto');
       await page.locator('#composerForm').evaluate((form) => form.requestSubmit());
       await expect.poll(() => traffico.custom.length, { message: `scritture fermate: ${JSON.stringify(traffico.scritture)}` }).toBe(1);
-      expect(traffico.custom[0].permessiPerAttrezzo).toEqual({ shell: 'chiedi' });
+      return traffico.custom[0];
+    }
+
+    /*
+     * Cura di sicurezza del 03/12/2026 (revisione REV-SIC-01, ordine del giudice v3116): il velo con una chat aperta dice «Permesso per
+     *   strumento · vince su quello della sessione»: la scelta è della CHAT aperta. Prima la mappa INTERA della chat aperta diventava il
+     *   predefinito delle chat nuove a ogni cambio a mano (anche la shell «sempre» data da una carta). Ora il cambio vale solo per la chat
+     *   aperta; il predefinito degli strumenti si sceglie dal velo senza chat aperta («nessuna aperta: valgono i valori predefiniti»).
+     * Giro 2, DECISO dal giudice (v3126 punto 3) secondo la riga 224 dell'owner (22/11 16:56, `giudice/REGISTRO-RICHIESTE-OWNER.md`: «se
+     *   inizio una nuova sessione non rimane altro di un'altra sessione … deve essere legata a QUELLA sessione»): la chat nuova non porta
+     *   NIENTE della chat aperta, nemmeno un «chiedi» o un «nega» messo a mano (supera B-05 del giro 223-224, che portava la scelta a
+     *   mano). Parte dal predefinito del suo livello; il predefinito si cambia solo dal velo senza chat aperta (REV-SIC-05, -05b, -05c).
+     */
+    test('C2B-NUOVA-01 — riga 224: un «chiedi» e un «nega» messi a mano nella chat aperta restano suoi; la chat nuova non porta niente di lei', async ({ page }) => {
+      // la sessione di prima è conclusa: con un giro in corso il messaggio andrebbe in coda invece di aprire la nuova
+      const traffico = await prepara(page, { permessi: { delega_sottotask: 'sempre', shell: 'sempre' }, conclusa: true });
+      await apriVelo(page);
+      await page.locator('#veloPermessi [data-tool-permission-select="shell"]').selectOption('chiedi');
+      await expect.poll(() => traffico.settings.length).toBe(1);
+      expect(traffico.settings[0]).toEqual({ path: `/api/v1/sessions/${MADRE}/settings`, corpo: { permessiPerAttrezzo: { delega_sottotask: 'sempre', shell: 'chiedi' } } });
+      await page.locator('#veloPermessi [data-tool-permission-select="scrivi"]').selectOption('nega');
+      await expect.poll(() => traffico.settings.length).toBe(2);
+      expect(traffico.settings[1].corpo).toEqual({ permessiPerAttrezzo: { delega_sottotask: 'sempre', shell: 'chiedi', scrivi: 'nega' } });
+      await page.locator('#veloPermessi [data-chiudi="veloPermessi"]').first().click();
+      const corpo = await apriChatNuova(page, traffico);
+      expect(corpo.permessiPerAttrezzo, 'né il «chiedi» né il «nega» della chat aperta').toBeUndefined();
+      expect(corpo.permessi).toBe('Workspace write');
+      const salvato = await page.evaluate(() => JSON.parse(localStorage.getItem('talos.harness.desktop.settings.v1') || '{}').chat?.permessiPerAttrezzo ?? {});
+      expect(salvato, 'il predefinito non cambia da una chat aperta').toEqual({});
+    });
+
+    test('REV-SIC-05c — senza chat aperta, una shell «sempre» del predefinito torna «come il livello»: il «sempre» esce dal predefinito', async ({ page }) => {
+      const traffico = await prepara(page, { sessione: false, chat: { model: 'z-ai/glm-5.3-flash', permessiPerAttrezzo: { shell: 'sempre', prova: 'chiedi' }, attrezziVersione: 2 } });
+      await apriVelo(page);
+      await expect(page.locator('#veloPermessi [data-tool-permission-select="shell"]')).toHaveValue('sempre');
+      await page.locator('#veloPermessi [data-tool-permission-select="shell"]').selectOption('');
+      await page.locator('#veloPermessi [data-chiudi="veloPermessi"]').first().click();
+      const salvato = await page.evaluate(() => JSON.parse(localStorage.getItem('talos.harness.desktop.settings.v1') || '{}').chat?.permessiPerAttrezzo);
+      expect(salvato).toEqual({ prova: 'chiedi' });
+      const corpo = await apriChatNuova(page, traffico);
+      expect(corpo.permessiPerAttrezzo).toEqual({ prova: 'chiedi' });
+    });
+
+    test('REV-SIC-01 — chat aperta con la shell su «sempre» (dalla carta); a mano si cambia SOLO «scrivi»: la chat nuova non porta la shell «sempre»', async ({ page }) => {
+      const traffico = await prepara(page, { permessi: { shell: 'sempre' }, conclusa: true });
+      await apriVelo(page);
+      await page.locator('#veloPermessi [data-tool-permission-select="scrivi"]').selectOption('chiedi');
+      await expect.poll(() => traffico.settings.length).toBe(1);
+      expect(traffico.settings[0].corpo, 'la chat aperta riceve la sua scelta').toEqual({ permessiPerAttrezzo: { shell: 'sempre', scrivi: 'chiedi' } });
+      await page.locator('#veloPermessi [data-chiudi="veloPermessi"]').first().click();
+      const corpo = await apriChatNuova(page, traffico);
+      expect(corpo.permessiPerAttrezzo?.shell, 'niente shell «sempre» nella chat nuova').toBeUndefined();
+      expect(corpo.permessiPerAttrezzo, 'niente della chat aperta').toBeUndefined();
+      const salvato = await page.evaluate(() => JSON.parse(localStorage.getItem('talos.harness.desktop.settings.v1') || '{}').chat?.permessiPerAttrezzo ?? {});
+      expect(salvato, 'il predefinito salvato resta vuoto').toEqual({});
+    });
+
+    test('REV-SIC-01c — «Consenti sempre» su una carta arriva con la fotografia del server; poi «chiudi le altre vie»: la chat nuova resta pulita', async ({ page }) => {
+      const traffico = await prepara(page, { permessi: { scrivi: 'chiedi' }, conclusa: true });
+      /* l'evento come lo manda `annunciaImpostazioni` (session-registry.mjs:6832-6838) dopo il sì «sempre» della carta */
+      await manda(page, [{ type: 'CUSTOM', name: 'talos.impostazioni-sessione', value: { modalitaOperativa: 'normale', permessi: 'Workspace write', motivo: 'impostazioni',
+        istantanea: { modello: 'z-ai/glm-5.3-flash', modelId: 'z-ai/glm-5.3-flash', provider: 'cloud', reasoning: null, fasciaVeloce: false, permessi: 'Workspace write',
+          permessiPerAttrezzo: { scrivi: 'chiedi', shell: 'sempre' }, modalitaOperativa: 'normale', fallbackProviders: [], doveGiranoIComandi: null, comandiNellaConversazione: false, nome: null, versione: 7 } }, _sequenza: 2 }]);
+      await apriVelo(page);
+      await expect(page.locator('#veloPermessi [data-tool-permission-select="shell"]')).toHaveValue('sempre');
+      const chiudi = page.locator('#veloPermessi [data-chiudi-porte-laterali]');
+      await expect(chiudi).toHaveCount(1);
+      await chiudi.click();
+      await expect.poll(() => traffico.settings.length).toBe(1);
+      await page.locator('#veloPermessi [data-chiudi="veloPermessi"]').first().click();
+      const corpo = await apriChatNuova(page, traffico);
+      expect(corpo.permessiPerAttrezzo, 'niente della chat aperta, nemmeno la shell «sempre» della carta').toBeUndefined();
+    });
+
+    test('REV-SIC-05 — senza chat aperta il velo sceglie il predefinito: entra SOLO lo strumento cambiato, accanto a ciò che c\'era', async ({ page }) => {
+      const traffico = await prepara(page, { sessione: false, chat: { model: 'z-ai/glm-5.3-flash', permessiPerAttrezzo: { prova: 'chiedi' }, attrezziVersione: 2 } });
+      await apriVelo(page);
+      await page.locator('#veloPermessi [data-tool-permission-select="shell"]').selectOption('nega');
+      await page.locator('#veloPermessi [data-chiudi="veloPermessi"]').first().click();
+      const corpo = await apriChatNuova(page, traffico);
+      expect(corpo.permessiPerAttrezzo, 'la scelta fatta senza chat aperta è il predefinito').toEqual({ prova: 'chiedi', shell: 'nega' });
+    });
+
+    test('REV-SIC-05b — la scelta ESPLICITA resta e funziona: senza chat aperta la shell «sempre» diventa il predefinito, col timbro', async ({ page }) => {
+      const traffico = await prepara(page, { sessione: false, chat: { model: 'z-ai/glm-5.3-flash', permessiPerAttrezzo: { scrivi: 'chiedi' }, attrezziVersione: 2 } });
+      await apriVelo(page);
+      await page.locator('#veloPermessi [data-tool-permission-select="shell"]').selectOption('sempre');
+      await page.locator('#veloPermessi [data-chiudi="veloPermessi"]').first().click();
+      const salvato = await page.evaluate(() => JSON.parse(localStorage.getItem('talos.harness.desktop.settings.v1') || '{}').chat);
+      expect(salvato.attrezziVersione, 'il timbro: il prossimo avvio non lo scambia per un predefinito della 0.2.5').toBe(2);
+      expect(salvato.permessiPerAttrezzo).toEqual({ scrivi: 'chiedi', shell: 'sempre' });
+      const corpo = await apriChatNuova(page, traffico);
+      expect(corpo.permessiPerAttrezzo).toEqual({ scrivi: 'chiedi', shell: 'sempre' });
+    });
+
+    test('REV-SIC-06 — un predefinito salvato dalla 0.2.5 con «sempre»: all\'aggiornamento i «sempre» cadono, «chiedi» e «nega» restano', async ({ page }) => {
+      /* com'era scritto dalla 0.2.5: senza `attrezziVersione` */
+      const traffico = await prepara(page, { conclusa: true, chat: { permissions: 'Workspace write', permessiPerAttrezzo: { shell: 'sempre', scrivi: 'sempre', prova: 'chiedi', generate_image: 'nega' } } });
+      /* riscritto all'avvio, prima di qualunque gesto */
+      const allAvvio = await page.evaluate(() => JSON.parse(localStorage.getItem('talos.harness.desktop.settings.v1') || '{}').chat);
+      expect(allAvvio.permessiPerAttrezzo).toEqual({ prova: 'chiedi', generate_image: 'nega' });
+      expect([allAvvio.attrezziVersione, allAvvio.permissions]).toEqual([2, 'Workspace write']);
+      const corpo = await apriChatNuova(page, traffico);
+      expect(corpo.permessiPerAttrezzo).toEqual({ prova: 'chiedi', generate_image: 'nega' });
+      const salvato = await page.evaluate(() => JSON.parse(localStorage.getItem('talos.harness.desktop.settings.v1') || '{}').chat);
+      expect(salvato.permessiPerAttrezzo, 'il predefinito riscritto senza i «sempre»').toEqual({ prova: 'chiedi', generate_image: 'nega' });
+    });
+
+    test('C2B-NUOVA-01b — AL CONTRARIO: ciò che la chat aperta aveva e basta non passa (riga 224, «una chat nuova parte pulita»)', async ({ page }) => {
+      const traffico = await prepara(page, { permessi: { delega_sottotask: 'sempre', shell: 'chiedi' }, conclusa: true });
+      const corpo = await apriChatNuova(page, traffico);
+      expect(corpo.permessiPerAttrezzo, 'la chat nuova non copia le scelte della chat aperta').toBeUndefined();
+      expect(corpo.permessi, 'la chat nuova parte dal permesso di serie: per la shell decide il suo livello sul server').toBe('Workspace write');
+      expect(traffico.settings, 'aprire una chat non scrive niente').toEqual([]);
     });
 
     test('C2B-CARTA-01 — la carta d\'avvio: cosa chiede, il compito, il perché; «Per questa sessione» la accende', async ({ page }) => {

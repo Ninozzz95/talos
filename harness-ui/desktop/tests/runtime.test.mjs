@@ -137,7 +137,8 @@ test('R02-MOTORE — Vulkan verificato, ripiego CPU e override esplicito', async
   assert.equal(scegliMotoreLocale({ percorsi, env: {}, sonda: p => ({ status: 0, stdout: p === percorsi.localRuntime.vulkan ? 'Available devices:\n  Vulkan0: Scheda di prova (16304 MiB, 15416 MiB free)\n' : '' }) }).percorso, percorsi.localRuntime.vulkan);
   assert.equal(scegliMotoreLocale({ percorsi, env: {}, sonda: () => ({ status: 0, stdout: 'Available devices:\n  (none)\n' }) }).percorso, percorsi.localRuntime.cpu);
   assert.equal(scegliMotoreLocale({ percorsi, env: {}, sonda: p => ({ status: p === percorsi.localRuntime.cpu ? 0 : 1, stdout: '' }) }).variante, 'cpu');
-  assert.throws(() => scegliMotoreLocale({ percorsi, env: {}, sonda: () => ({ status: 1 }) }), /motore/i);
+  // Cure B of 0.2.6 (03/12/2026): both probes failing no longer throws (TALOS did not open at all); the server starts without the engine.
+  assert.deepEqual(scegliMotoreLocale({ percorsi, env: {}, sonda: () => ({ status: 1 }) }), { percorso: null, variante: 'assente', disponibile: false, dispositivi: [], causa: 'sonda', codiceUscita: 1, errore: null, motivo: 'Il motore locale incluso non si avvia (codice 1). TALOS parte senza motore locale.' });
   const manuale = scegliMotoreLocale({ percorsi, env: { TALOS_LLAMA_SERVER_PATH: resolve('manuale.exe') }, sonda: () => { throw Error('Non deve sondare override.'); } });
   assert.equal(manuale.percorso, resolve('manuale.exe')); assert.equal(manuale.variante, 'personalizzato');
   assert.equal(scegliMotoreLocale({ percorsi: {}, env: {} }), undefined);

@@ -27,6 +27,13 @@ export function publicCatalogOffByEnvironment(raw:string|undefined):boolean{
   return true;
 }
 
+/* Owner row 74 (11/11 13:56): `TALOS_OFFLINE`, one switch for "no network unless needed", as on the PC (and pi's `PI_OFFLINE`).
+   Empty, `0`, `off`, `false`, `no` leave it off; any other value, a typo too, keeps the network off. */
+export const OFFLINE_VARIABLE='TALOS_OFFLINE';
+export function offlineByEnvironment(env:Record<string,string|undefined>):boolean{
+  return !/^(|0|off|false|no)$/iu.test(String(env[OFFLINE_VARIABLE]??'').trim());
+}
+
 type Saved={acceso?:boolean;openrouterScelto?:boolean};
 function readSaved(dataRoot:string|undefined):Saved|null{
   if(!dataRoot)return{};
@@ -42,7 +49,7 @@ function readSaved(dataRoot:string|undefined):Saved|null{
 /** Whether the public list may be read NOW (called at every request). */
 export function publicCatalogAllowed({dataRoot,env=process.env,hasOpenRouterKey=()=>false}:{dataRoot?:string;env?:Record<string,string|undefined>;hasOpenRouterKey?:()=>boolean}):boolean{
   /* judge v1584: the administrator's variable first, as `if (bloccato) return false` on the PC */
-  if(publicCatalogOffByEnvironment(env[PUBLIC_CATALOG_VARIABLE]))return false;
+  if(publicCatalogOffByEnvironment(env[PUBLIC_CATALOG_VARIABLE])||offlineByEnvironment(env))return false;
   try{if(hasOpenRouterKey()===true)return true;}catch{/* a store that cannot answer opens nothing */}
   /* with no data folder (http-deps.ts `dataRoot` is optional) readSaved answers {} and never joins an undefined path: the default holds */
   const saved=readSaved(dataRoot);

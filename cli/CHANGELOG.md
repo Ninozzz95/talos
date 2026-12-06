@@ -5,6 +5,107 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions
 `src/version.ts`, and in the `talos-cli-vX.Y.Z` tag. The package is published on npm as
 [`talos-code`](https://www.npmjs.com/package/talos-code); the command is `talos`.
 
+## talos-cli-v0.7.2 — 2026-12-06
+
+The CLI 0.7.1 with the core of the TALOS PC app 0.2.6.
+
+### Security
+- **A secret file asks you before anything is read from it.** Editing or writing a file such as `.env` now shows the
+  approval card first; until you say yes, the reply tells nothing about the file. Requests that are always refused stop
+  before the file is touched.
+- **Git commands that change hooks or git settings ask you, also in Full access.** A command such as
+  `git -c core.hooksPath=…` or `git config core.hooksPath …` shows a card with only Allow once and Deny, as in the PC app.
+- **A "for this session" answer to a shell command on a secret file is kept only for known read-only commands.** A
+  command that writes the file, that writes another secret file, or that hands code to an interpreter (for example
+  `python3 -c`) is asked every time, with only Allow once and Deny, as in the PC app 0.2.6.
+- **A document is never saved in a folder blocked for the device.** Creating a document whose final path is in a folder
+  you blocked is refused before anything is written.
+- **An allow rule for every shell command no longer runs a command that writes on its own.** With `Bash(*)` in Ask before
+  edits, a command such as `touch out.txt`, `mkdir out` or `npm run build` now shows its card, as in the PC app 0.2.6 with «always»
+  on the shell. A command that only reads still runs without a card, and a rule you wrote for that exact command still
+  answers it.
+  In italiano: una regola che consente ogni comando della shell non fa più partire da solo un comando che scrive. Con
+  `Bash(*)` in «Ask before edits», un comando come `touch out.txt`, `mkdir out` o `npm run build` ora mostra la sua carta, come
+  nell'app per PC 0.2.6 con «sempre» sulla shell. Un comando che legge soltanto parte ancora senza carta, e una regola
+  scritta per quel comando esatto risponde ancora.
+- **The card of a shell command that writes offers «Always for this exact command», as in the PC app 0.2.6.** Its
+  choices are Allow once, Always for this exact command and Deny ([1], [2], [3]; Deny stays highlighted). After [2], that same
+  line (spaces at the end aside) in that same folder runs with no card until the end of the session; a line that differs
+  by one character, or the same line in another folder, asks again. Nothing is written in the settings: no `Bash(*)` rule
+  and no prefix. With nobody in front (`-p`, automations) nothing changes, and the git settings' card keeps only Allow
+  once and Deny.
+  In italiano: la carta di un comando della shell che scrive offre «Sempre per questo comando esatto», come nell'app per
+  PC 0.2.6. Le scelte sono «Consenti una volta», «Sempre per questo comando esatto» e «Nega» ([1], [2], [3]; «Nega» resta
+  evidenziato). Dopo [2], la stessa riga (spazi in fondo a parte) nella stessa cartella parte senza carta fino alla fine
+  della sessione; una riga diversa anche di un carattere, o la stessa riga in un'altra cartella, chiede di nuovo. Niente
+  viene scritto nelle impostazioni: nessuna regola `Bash(*)` e nessun prefisso. Senza nessuno davanti (`-p`, automazioni)
+  non cambia niente, e la carta delle impostazioni git resta con «Consenti una volta» e «Nega».
+- **A git command that the folder's git settings would make run a program asks you, in every mode.** When the project's
+  git configuration sets `core.fsmonitor`, `diff.external`, a textconv, a pager or a filter, a read such as `git status`
+  shows a card with Allow once and Deny, also in Full access and in Plan; no rule answers it, and with nobody in front it
+  is refused.
+  In italiano: un comando git che le impostazioni git della cartella farebbero eseguire come programma ti chiede
+  conferma, in ogni modalità. Quando la configurazione git del progetto imposta `core.fsmonitor`, `diff.external`, un
+  textconv, un pager o un filtro, una lettura come `git status` mostra una carta con «Consenti una volta» e «Nega», anche
+  in Accesso pieno e in Piano; nessuna regola risponde, e senza nessuno davanti è rifiutato.
+- **In Full access that git card asks also when the command has a form the CLI cannot split.** A git read such as
+  `git status > NUL`, `git status 2>NUL` or `(git status)` in a folder whose git settings run a program ran on its own in
+  Full access; now it shows the card, and with nobody in front it is refused.
+  In italiano: in Accesso pieno quella carta git chiede anche quando il comando ha una forma che la CLI non sa dividere.
+  Una lettura git come `git status > NUL`, `git status 2>NUL` o `(git status)` in una cartella le cui impostazioni git
+  eseguono un programma partiva da sola in Accesso pieno; ora mostra la carta, e senza nessuno davanti è rifiutata.
+
+### Fixed
+- **The CLI names in English the new reasons of the PC 0.2.6 core.** A receipt of a shell command refused because it named
+  an app that Windows kept behind during computer use now reads `foreground-app-asks` in `--protocol v2`, and the cards
+  of a command that writes and of the git settings no longer show raw Italian keys (`comandoEsatto`, `gitEsegue`).
+  In italiano: la CLI dice in inglese i motivi nuovi del nucleo del PC 0.2.6. La ricevuta di un comando della shell
+  rifiutato perché nominava un'app che Windows ha tenuto dietro durante l'uso del computer ora dice `foreground-app-asks`
+  in `--protocol v2`, e le carte di un comando che scrive e delle impostazioni git non mostrano più chiavi italiane
+  grezze (`comandoEsatto`, `gitEsegue`).
+
+### Changed
+- **Retired OpenAI models now run on their replacements.** OpenAI shuts these models down on 11 December 2026. A
+  session, setting or workflow that saved one of them now runs on the replacement instead of failing, and the labels name
+  the model actually used: gpt-5-nano → gpt-6-luna; gpt-5 → gpt-6.2-sol; gpt-5-mini → gpt-6.1-terra; gpt-5-pro →
+  gpt-6.2-sol in pro mode; o3 → gpt-6.2-sol; o3-pro → gpt-6.2-sol in pro mode. With an OpenAI API key the dated names move
+  the same way and a fine-tuned model moves to the replacement of its base model; through OpenRouter the six `openai/…`
+  names move to the same replacements, without pro mode.
+- **The default model changes from gpt-5-mini to gpt-6.2-sol.** If you never chose a model (no `model` in your settings
+  and no `--model`), the CLI now uses `openai:gpt-6.2-sol` instead of `openai:gpt-5-mini`. It is a larger model and a
+  turn can cost more: to keep costs down, choose a model with `/model` or set `model` in your settings.
+- **Faster start.** The program keeps the compiled modules in TALOS's cache folder, so starts after the first one are
+  quicker.
+
+### Added
+- **`TALOS_OFFLINE` turns off the requests the CLI makes on its own.** Any value other than empty, `0`, `off`, `false`
+  or `no` turns off the models.dev catalogue and OpenRouter's public model list, also with an OpenRouter key saved, as
+  on the PC. `talos doctor` names it when it is on.
+- **The summary backup has its field in Settings.** `/config` > Config now has a «Summary backup» field: none (a quick
+  summary without a model), the conversation's model, or the model already written in the configuration
+  (`context.summaryBackup`), when there is one. There is no box to type a model. It applies at the next launch.
+
+### Known limits
+- **A program that writes a secret file without naming it on the command line (for example `node script.mjs`) is not
+  detected yet: a "for this session" answer to it still holds.**
+- **A rule for one program, such as `Bash(npm:*)`, still answers every command of that program that writes.** It is wider
+  than the PC's «this exact command only»; `Bash(*)` no longer answers a command that writes.
+  In italiano: una regola per un programma, come `Bash(npm:*)`, risponde ancora a ogni comando di quel programma che
+  scrive. È più larga del «solo questo comando esatto» del PC; `Bash(*)` non risponde più a un comando che scrive.
+- **«Always for this exact command» is forgotten when TALOS restarts, and the line itself is what it remembers.** If that
+  line runs a script or a file, the file can be changed first and the same line then runs the new content. Until the end
+  of the session that line in that folder runs without the CLI's rules being asked again, also after a rule that denies it
+  is added or the mode changes to Don't ask.
+  In italiano: «Sempre per questo comando esatto» si dimentica al riavvio di TALOS, e ricorda la riga in sé. Se quella riga
+  lancia uno script o un file, il file può essere cambiato prima e la stessa riga lancia poi il contenuto nuovo. Fino alla
+  fine della sessione quella riga in quella cartella parte senza che le regole della CLI siano interrogate di nuovo, anche
+  dopo l'aggiunta di una regola che la nega o il passaggio alla modalità «Don't ask».
+- **The card for git hooks and git settings reads the command line.** A program or script that changes them by itself,
+  without naming them on the line (for example `node script.mjs`), is not caught by that card.
+- **ChatGPT plan: OpenAI removed GPT-5, GPT-5 Pro and o3 from the ChatGPT plan earlier this year.** A session saved with
+  one of those models on the ChatGPT plan can stop with an error. Pick a model from the list again to continue. This was
+  already the case in the previous version.
+
 ## talos-cli-v0.7.1 — 2026-11-25
 
 The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.

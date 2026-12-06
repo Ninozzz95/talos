@@ -10,6 +10,7 @@
  * ⛔ Una riga per tentativo pagato, ognuna col SUO uso (mai una somma: la somma C1b vive sull'errore, non sulla riga).
  * ⛔ `costoDichiarato`, `giro`, `runId` assenti quando non noti — mai 0 (0 = gratis / giro zero).
  */
+import { oscuraFormeDiSegreto } from '../forme-di-segreto.mjs' // voce g: le stesse forme di chiave di tutto il resto (talosHarness la importa già)
 
 export const NOME_CONSUMO_DI_SERVIZIO = 'consumo-di-servizio'
 export const SCHEMA_CONSUMO_DI_SERVIZIO = 'talos.consumo-di-servizio.v1'
@@ -23,6 +24,48 @@ const ESITI = new Set(['completato', 'interrotto', 'fermato', 'traffico'])
 
 const intero = (n) => Number.isSafeInteger(n) && n >= 0
 const stringa = (s) => typeof s === 'string' && s.trim() !== ''
+
+/*
+ * Computer use, voce g del quinto giro (giudice v2846-v2847, 28/11/2026): nelle prove col modello forte i passi finivano «interrotto» e il
+ *   giro chiudeva «errori-di-fila» senza che lo stato HTTP o il testo del fornitore restassero da nessuna parte. Una riga che FALLISCE porta
+ *   ora, solo se noti: `httpStatus` (100-599), `causaErrore` ('http' con uno stato; 'rete' senza stato, cioè la connessione; 'scadenza' per
+ *   il tetto del passo; 'fermato' solo per lo Stop della persona) e `erroreTesto`, ripulito QUI, nel costruttore unico: un chiamante che
+ *   dimentica di ripulire non fa passare una chiave. Campi in più, nessuno rinominato (regola dello schema qui sopra).
+ * ⛔ Il testo: al massimo 500 caratteri DOPO la pulizia (Hermes taglia il messaggio dell'errore a 500, `agent/error_classifier.py:1739`, e
+ *   ripulisce il corpo del fornitore prima di mostrarlo perché «may echo Authorization / x-api-key / request JSON»,
+ *   `agent/api_error_summary.py:225-227,242`); le intestazioni di credenziali e i `Bearer …` perdono il valore; le forme di chiave di
+ *   `forme-di-segreto.mjs`; e in più ogni parola `sk-…`/`sk_…` anche corta, che le forme lasciano passare apposta sotto i 20 caratteri.
+ *   Codex porta lo stato e il messaggio insieme nell'errore dell'API (`codex-rs/codex-api/src/error.rs:15-16`, `Api { status, message }`).
+ */
+export const TESTO_ERRORE_MASSIMO = 500
+export const CAUSE_DI_ERRORE = Object.freeze(['http', 'rete', 'scadenza', 'fermato'])
+const TESTO_ERRORE_GREZZO_MASSIMO = 20_000 // la pulizia lavora su un pezzo limitato; il taglio finale è a 500, ben prima
+const INTESTAZIONE_DI_CREDENZIALE = /(?<![A-Za-z0-9_-])((?:proxy-)?authorization|x-api-key|api-key|x-goog-api-key|cookie|set-cookie)(["']?\s*[:=]\s*)[^\r\n,;}]{0,4096}/giu
+const BEARER = /(?<![A-Za-z0-9])bearer[ \t]+[^\s"',;}]{1,4096}/giu
+const SOMIGLIA_A_UNA_CHIAVE = /(?<![A-Za-z0-9_-])(?:sk|rk|pk)[-_][A-Za-z0-9_-]{2,512}/gu
+export function testoDellErroreRipulito(errore) {
+  if (errore === null || errore === undefined) return ''
+  let testo = typeof errore === 'string' ? errore : (typeof errore?.message === 'string' ? errore.message : String(errore))
+  const codice = errore?.cause?.code
+  if (typeof codice === 'string' && /^[A-Z0-9_]{2,40}$/u.test(codice) && !testo.includes(codice)) testo = `${testo} (${codice})`
+  testo = testo.slice(0, TESTO_ERRORE_GREZZO_MASSIMO)
+    .replace(INTESTAZIONE_DI_CREDENZIALE, (_t, nome, separatore) => `${nome}${separatore}[redacted]`)
+    .replace(BEARER, () => 'Bearer [redacted]')
+  testo = oscuraFormeDiSegreto(testo).replace(SOMIGLIA_A_UNA_CHIAVE, () => '[redacted]').replace(/\s+/gu, ' ').trim()
+  return [...testo].slice(0, TESTO_ERRORE_MASSIMO).join('')
+}
+/**
+ * Ciò che una chiamata al modello fallita lascia nella riga di spesa e nella traccia: `{ causaErrore, httpStatus?, erroreTesto? }`.
+ * `fermatoDallaPersona` = lo Stop del giro; `scaduto` = il segnale del passo (tetto di tempo) senza Stop. Lo stato è `errore.stato`
+ * (quello di `chiamaConRitenta`) o `errore.status`.
+ */
+export function dettaglioDellErroreDelModello(errore, { fermatoDallaPersona = false, scaduto = false } = {}) {
+  const grezzo = Number.isSafeInteger(errore?.stato) ? errore.stato : errore?.status
+  const httpStatus = Number.isSafeInteger(grezzo) && grezzo >= 100 && grezzo <= 599 ? grezzo : null
+  const causaErrore = fermatoDallaPersona === true ? 'fermato' : httpStatus !== null ? 'http' : scaduto === true ? 'scadenza' : 'rete'
+  const erroreTesto = testoDellErroreRipulito(errore)
+  return { causaErrore, ...(httpStatus !== null ? { httpStatus } : {}), ...(erroreTesto ? { erroreTesto } : {}) }
+}
 
 /*
  * Spesa dei riassunti nella scheda Contesto (owner 30/10/2026 sera, contratto in-corso/CONTRATTO-SPESA-RIASSUNTI-SCHEDA-CONTESTO-2026-10-30.md,
@@ -62,13 +105,15 @@ function usoPubblico(usage) {
  * degrada in silenzio (chi emette deve saperlo subito, nelle prove).
  */
 export function valoreConsumoDiServizio({ scopo, riserva = false, fonte, modelloRemoto, usage = null, costoDichiarato, esito,
-  at, maxTokensInviato, giro, richiestaDelGiro, runId, durataMs, inPrimoPiano, jobId, tentativi, idRiassunto, stimaTokenImmagine, stimaTokenTesto }) {
+  at, maxTokensInviato, giro, richiestaDelGiro, runId, durataMs, inPrimoPiano, jobId, tentativi, idRiassunto, stimaTokenImmagine, stimaTokenTesto,
+  httpStatus, causaErrore, erroreTesto }) {
   if (!SCOPI_DI_SERVIZIO.includes(scopo)) throw new TypeError(`consumo-di-servizio: unknown scopo "${scopo}"`)
   if (!ESITI.has(esito)) throw new TypeError(`consumo-di-servizio: unknown esito "${esito}"`)
   if (typeof inPrimoPiano !== 'boolean') throw new TypeError('consumo-di-servizio: inPrimoPiano must be true or false')
   const uso = usoPubblico(usage)
   const costo = typeof costoDichiarato === 'number' && Number.isFinite(costoDichiarato) && costoDichiarato >= 0 ? costoDichiarato
     : typeof uso?.cost === 'number' && uso.cost >= 0 ? uso.cost : null
+  const testoDellErrore = typeof erroreTesto === 'string' ? testoDellErroreRipulito(erroreTesto) : '' // voce g: ripulito qui, sempre
   return {
     schema: SCHEMA_CONSUMO_DI_SERVIZIO,
     scopo,
@@ -99,6 +144,10 @@ export function valoreConsumoDiServizio({ scopo, riserva = false, fonte, modello
        immagini a parte). Assenti quando non stimati, mai 0 inventato. */
     ...(intero(stimaTokenImmagine) ? { stimaTokenImmagine } : {}),
     ...(intero(stimaTokenTesto) ? { stimaTokenTesto } : {}),
+    /* voce g (28/11): perché una chiamata è fallita, solo se noto e solo sulle righe che falliscono */
+    ...(intero(httpStatus) && httpStatus >= 100 && httpStatus <= 599 ? { httpStatus } : {}),
+    ...(CAUSE_DI_ERRORE.includes(causaErrore) ? { causaErrore } : {}),
+    ...(testoDellErrore ? { erroreTesto: testoDellErrore } : {}),
     inPrimoPiano,
   }
 }

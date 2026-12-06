@@ -9,6 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 function png(larghezza, altezza) {
   const b = Buffer.alloc(24);
@@ -23,6 +24,10 @@ const NOTEPAD = finestra(101, 4242, 'Notepad.exe', 'Compito - Blocco note', 5);
 // la seconda finestra della STESSA app (stesso nome), aperta dalla persona prima del compito: non è del compito
 const NOTEPAD_DELLA_PERSONA = finestra(102, 4343, 'Notepad.exe', 'Diario privato - Blocco note', 9);
 const POSTA = finestra(303, 7070, 'olk.exe', 'Posta in arrivo - Outlook', 9);
+// second round of the cure (RS-02): «Continue there?» only for a process born after the task start; these tests show such a process
+const NATI_DOPO = async (pids) => new Map(pids.map((p) => [p, Date.now() + 60_000]));
+// the TALOS chat (pid 1 = `pidDiTalos` of these tests), always on top where the person wrote the task
+const CHAT_DI_TALOS = finestra(600, 1, 'TALOS.exe', 'TALOS · Spazio di lavoro', 20, { x: 0, y: 0, width: 900, height: 700 });
 const stato = (f, label = 'Editor di testo', token = `t${f.window_id}`) => ({
   window_title: f.title, app_name: f.app_name, window_bounds: f.bounds, screenshot_width: 1280, screenshot_height: 720,
   elements: [{ element_index: 1, element_token: token, role: 'Document', label, frame: { x: 10, y: 60, w: 1200, h: 600 } }],
@@ -103,7 +108,7 @@ test('FB-01 (rossa del brief): una seconda finestra della STESSA app passa davan
       SCRIVI('addio'), FINE,
     ],
   });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.ok(!aiutante.letture.includes(102), `la finestra della persona non si legge mai (letture: ${aiutante.letture.join(',')})`);
   assert.ok(!s.modello.testi.some((t) => t.includes('Diario privato')), 'il suo titolo non arriva al modello');
   assert.ok(aiutante.azioni.every((a) => a.argomenti.element_token !== 't102' && a.argomenti.window_id !== 102), 'nessuna azione nella finestra della persona');
@@ -122,7 +127,7 @@ test('FB-02 (rossa del brief): un\'app con «Consenti sempre» passa davanti ⇒
     rispostaCarta: (n) => { if (n === 2) letturePrimaDelSi = [...aiutante.letture]; return n === 1 ? 'Allow' : 'Stop'; },
     risposte: [() => { scena.finestre = [POSTA, NOTEPAD]; return SCRIVI('ciao'); }, SCRIVI('ancora'), FINE],
   });
-  await esegui(creaOspiteComputerUse({ aiutante, registroLuoghi, pidDiTalos: 1 }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), registroLuoghi, pidDiTalos: 1 }), s);
   assert.equal(s.domande.length, 2, '«Consenti sempre» vale per l\'app ma non salta la carta di una finestra diversa da quella bloccata');
   assert.match(s.domande[1][0].question, /Posta in arrivo - Outlook/u);
   assert.ok(Array.isArray(letturePrimaDelSi) && !letturePrimaDelSi.includes(303), 'prima del sì la finestra nuova non si legge');
@@ -139,7 +144,7 @@ test('FB-03 (rossa del brief): la persona muove mouse o tastiera durante il comp
     risposte: [SCRIVI('ciao'), async () => { await pausa(DOPO_I_MARGINI_MS); sensore.ultimo = Date.now(); return SCRIVI('addio'); }, FINE],
   });
   sensore.ultimo = Date.now() - 60_000; // l'ultimo tocco della persona è di un minuto fa
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1, sensoreInput: sensore }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, sensoreInput: sensore }), s);
   assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.text), ['ciao'], 'dopo la mano della persona non parte nessuna azione');
   assert.equal(fermato(s)?.motivo, 'mano-della-persona', 'il motivo è quello della nota di sistema che c\'è già (computer.end.hand)');
   assert.match(r.testo, /the person took the mouse or keyboard/u);
@@ -153,7 +158,7 @@ test('FB-04: l\'input iniettato DALL\'AIUTANTE (durante una sua azione) non ferm
   // la prima azione parte DOPO il margine dell'inizio: a escluderla è solo la finestra dell'azione dell'aiutante
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao poi addio',
     risposte: [async () => { await pausa(DOPO_I_MARGINI_MS); return SCRIVI('ciao'); }, SCRIVI('addio'), FINE] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1, sensoreInput: sensore }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, sensoreInput: sensore }), s);
   assert.equal(r.ok, true, r.testo);
   assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.text), ['ciao', 'addio']);
 });
@@ -165,7 +170,8 @@ test('FB-04b: anche un tasto dell\'aiutante dopo il margine, a metà compito, no
   scena.dopoAzione = (nome) => { if (nome === 'press_key') sensore.ultimo = Date.now(); };
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao',
     risposte: [SCRIVI('ciao'), async () => { await pausa(DOPO_I_MARGINI_MS); return { actions: [{ type: 'keys', ref: 'e1', keys: 'end' }] }; }, SCRIVI('fine'), FINE] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1, sensoreInput: sensore }), s);
+  // quarto giro (voce 6): il Blocco note vero cambia a ogni testo e tasto (`ridisegna`); uno schermo sempre uguale chiuderebbe al terzo
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante, { ridisegna: true }), pidDiTalos: 1, sensoreInput: sensore }), s);
   assert.equal(r.ok, true, r.testo);
   assert.deepEqual(aiutante.azioni.map((a) => a.nome), ['type_text', 'press_key', 'type_text']);
 });
@@ -180,7 +186,7 @@ test('FB-05: il clic della persona sulla carta non è «mano della persona» (la
     rispostaCarta: async () => { await pausa(DOPO_I_MARGINI_MS); sensore.ultimo = Date.now(); return 'Allow'; },
     risposte: [SCRIVI('ciao'), FINE],
   });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1, sensoreInput: sensore }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, sensoreInput: sensore }), s);
   assert.equal(r.ok, true, r.testo);
   assert.equal(s.domande.length, 1);
 });
@@ -190,14 +196,18 @@ test('FB-06: una finestra NATA dal compito (stesso pid, dopo un\'azione: «Salva
   const scena = { finestre: [NOTEPAD] };
   scena.dopoAzione = (nome, a) => {
     if (nome === 'hotkey' || nome === 'press_key') scena.finestre = [SALVA, NOTEPAD];
-    if (nome === 'type_text' && a.element_token === 't111') scena.finestre = [NOTEPAD];
+    // a dialog of the task (with an owner) gets its file name through the Value pattern (`set_value`, part 2, technique 8 b)
+    if ((nome === 'type_text' || nome === 'set_value') && a.element_token === 't111') scena.finestre = [NOTEPAD];
   };
   const aiutante = aiutanteFinto(scena);
+  // third round (REV2-01): «Salva con nome» enters with no card because it has an OWNER (GW_OWNER), as on the PC (`sonda-2b.json`):
+  // the fake answers `debug_window_info` with the windows of the pid that have no owner, the dialog left out
+  aiutante.senzaProprietario = (pid) => scena.finestre.filter((x) => x.pid === pid && x.window_id !== SALVA.window_id).map((x) => x.window_id);
   const s = sessione({
     testoDellaPersona: 'Apri il Blocco note e salvalo',
     risposte: [{ actions: [{ type: 'keys', ref: 'e1', keys: 'ctrl+s' }] }, SCRIVI('nota.txt'), SCRIVI('fine'), FINE],
   });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.equal(r.ok, true, r.testo);
   assert.equal(s.domande.length, 1, 'nessuna carta in più per la finestra nata dal compito');
   assert.deepEqual([...new Set(aiutante.letture)], [101, 111], 'si legge la finestra nata, poi di nuovo la prima');
@@ -211,11 +221,11 @@ test('FB-07: Accesso pieno, una finestra estranea copre quella del compito ⇒ n
     testoDellaPersona: 'Apri il Blocco note e scrivi ciao poi addio',
     risposte: [() => { scena.finestre = [POSTA, NOTEPAD]; return SCRIVI('ciao'); }, SCRIVI('addio'), FINE],
   });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
   assert.equal(s.domande.length, 0, 'Accesso pieno: zero carte');
   assert.ok(!aiutante.letture.includes(303), 'la finestra estranea non si legge');
   assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.text), ['ciao']);
-  assert.equal(fermato(s)?.motivo, 'finestra-cambiata');
+  assert.equal(fermato(s)?.motivo, 'finestra-nuova'); // giro 3b (v2877): la finestra nuova dopo l'azione ha il suo perché
   assert.equal(r.ok, false);
 });
 
@@ -230,28 +240,32 @@ test('FB-08: la finestra estranea passa davanti e se ne va mentre il modello asp
       SCRIVI('addio'), FINE,
     ],
   });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, nascitaDeiProcessi: NATI_DOPO }), s);
   assert.equal(r.ok, true, r.testo);
   assert.match(s.modello.testi[1] ?? '', /covered|closed/u, 'il modello legge che la finestra del compito è coperta');
   assert.doesNotMatch(s.modello.testi[1] ?? '', /Posta in arrivo/u, 'e non il titolo di chi la copre');
   assert.equal(s.domande.length, 1);
   assert.ok(!aiutante.letture.includes(303));
-  assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.text), ['ciao', 'addio']);
+  // third round (reviewer RV2-2, R3): the window of the person came in front while the model was thinking: the action decided before does not go
+  assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.text), ['addio']);
 });
 
 test('FB-09: il piano nomina il Blocco note ma non è aperto ⇒ la finestra estranea in cima non si legge; quella aperta dal compito sì, senza carta', async () => {
-  const scena = { finestre: [POSTA], pidLanciato: 4242 };
-  scena.dopoAzione = (nome) => { if (nome === 'launch_app') scena.finestre = [NOTEPAD, POSTA]; };
+  /* third round (judge v2830, reviewer RV2-1): the REAL order after a launch. cua-driver launches with SW_SHOWNOACTIVATE and gives the
+     foreground back to the window the person was using (`tools/launch_app.rs:93-118`): the TALOS chat where the task was written stays on
+     top, the new Notepad under it, the person's mail under that. The chat is not a person's window: ONE card for the task. */
+  const scena = { finestre: [CHAT_DI_TALOS, POSTA], pidLanciato: 4242 };
+  scena.dopoAzione = (nome) => { if (nome === 'launch_app') scena.finestre = [CHAT_DI_TALOS, { ...NOTEPAD, z_index: 8 }, { ...POSTA, z_index: 7 }]; };
   const aiutante = aiutanteFinto(scena);
   const s = sessione({
     testoDellaPersona: 'Apri il Blocco note e scrivi ciao',
     risposte: [{ actions: [{ type: 'open', app: 'notepad' }] }, SCRIVI('ciao'), FINE],
   });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.equal(r.ok, true, r.testo);
   assert.ok(!aiutante.letture.includes(303), 'la posta in cima non arriva al modello');
   assert.ok(!s.modello.testi.some((t) => t.includes('Posta in arrivo')));
-  assert.equal(s.domande.length, 1);
+  assert.equal(s.domande.length, 1, `cards: ${JSON.stringify(s.domande.map((q) => q[0].question))}`);
   assert.deepEqual(aiutante.azioni.map((a) => a.nome), ['launch_app', 'type_text']);
 });
 
@@ -263,12 +277,13 @@ test('FB-10: col sì sulla carta della finestra nuova il compito passa lì, e un
     // l'azione decisa sullo schermo NON letto (la finestra coperta) non parte: dopo il sì il modello legge la finestra nuova e decide di nuovo
     risposte: [() => { scena.finestre = [POSTA, NOTEPAD]; return SCRIVI('ciao'); }, SCRIVI('addio'), SCRIVI('addio'), FINE],
   });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, nascitaDeiProcessi: NATI_DOPO }), s);
   assert.equal(r.ok, true, r.testo);
   assert.equal(s.modello.testi.length, 4);
   assert.equal(s.domande.length, 2, 'la carta iniziale e quella della finestra: non anche quella dell\'app «olk»');
   assert.ok(aiutante.letture.includes(303), 'dopo il sì si legge');
-  assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.element_token), ['t101', 't303']);
+  // third round (reviewer RV2-2, R3): the window of the person came in front while the model was thinking: the action decided before does not go
+  assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.element_token), ['t303']);
 });
 
 test('FB-11: la mano della persona si sente anche PRIMA della prima lettura dopo il modello (nessuna lettura, nessuna azione)', async () => {
@@ -276,7 +291,7 @@ test('FB-11: la mano della persona si sente anche PRIMA della prima lettura dopo
   const aiutante = aiutanteFinto(scena);
   const sensore = { ultimo: Date.now() - 60_000, async ultimoInput() { return this.ultimo; } };
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: [async () => { await pausa(DOPO_I_MARGINI_MS); sensore.ultimo = Date.now(); return SCRIVI('ciao'); }, FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1, sensoreInput: sensore }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, sensoreInput: sensore }), s);
   assert.equal(aiutante.azioni.length, 0, 'l\'azione decisa dopo la mano non parte');
   assert.equal(fermato(s)?.motivo, 'mano-della-persona');
 });
@@ -293,11 +308,12 @@ test('FB-13: il motivo nuovo «finestra-cambiata» ha la sua frase a schermo, in
 });
 
 test('FB-14: il compito chiude la sua finestra ⇒ si legge «chiusa», niente della finestra sotto, e il modello può dire fatto senza carta', async () => {
-  const scena = { finestre: [NOTEPAD, POSTA] };
-  scena.dopoAzione = (nome) => { if (nome === 'hotkey' || nome === 'press_key') scena.finestre = [POSTA]; };
+  // third round (reviewer RV2-1): the TALOS chat where the task was written is on top, the task window under it: still ONE card
+  const scena = { finestre: [CHAT_DI_TALOS, { ...NOTEPAD, z_index: 8 }, { ...POSTA, z_index: 7 }] };
+  scena.dopoAzione = (nome) => { if (nome === 'hotkey' || nome === 'press_key') scena.finestre = [CHAT_DI_TALOS, POSTA]; };
   const aiutante = aiutanteFinto(scena);
   const s = sessione({ testoDellaPersona: 'Chiudi il Blocco note', risposte: [{ actions: [{ type: 'keys', ref: 'e1', keys: 'alt+f4' }] }, FINE] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.equal(r.ok, true, r.testo);
   assert.equal(s.domande.length, 1);
   assert.ok(!aiutante.letture.includes(303), 'la posta, ora in cima, non si legge');
@@ -314,7 +330,7 @@ test('FB-15: lo stesso window_id tornato con un ALTRO pid non è la finestra del
     rispostaCarta: (n) => (n === 1 ? 'Allow' : 'Stop'),
     risposte: [() => { scena.finestre = [IMPOSTORE]; return SCRIVI('ciao'); }, SCRIVI('addio'), FINE],
   });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, nascitaDeiProcessi: NATI_DOPO }), s);
   assert.equal(aiutante.letture.length, 1, 'si è letta solo la prima volta, col pid giusto');
   assert.equal(s.domande.length, 2);
   assert.match(s.domande[1][0].question, /Altro documento/u);
@@ -329,10 +345,11 @@ test('FB-16: una finestra della persona dello STESSO pid (Blocco note a processo
     rispostaCarta: (n) => (n === 1 ? 'Allow' : 'Stop'),
     risposte: [() => { scena.ridotte = []; scena.finestre = [PRIVATA, NOTEPAD]; return SCRIVI('ciao'); }, SCRIVI('addio'), FINE],
   });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.ok(!aiutante.letture.includes(102), 'stesso pid ma c\'era già: non si legge');
   assert.equal(s.domande.length, 2, 'la carta della finestra');
-  assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.text), ['ciao']);
+  // third round (reviewer RV2-2, R3): the window of the person came in front while the model was thinking: the action decided before does not go
+  assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.text), []);
 });
 
 test('FB-05b: la risposta a una carta a METÀ compito (finestra nuova consentita) non è la mano della persona', async () => {
@@ -344,9 +361,10 @@ test('FB-05b: la risposta a una carta a METÀ compito (finestra nuova consentita
     rispostaCarta: async (n) => { if (n === 2) { await pausa(DOPO_I_MARGINI_MS); sensore.ultimo = Date.now(); } return 'Allow'; },
     risposte: [() => { scena.finestre = [POSTA, NOTEPAD]; return SCRIVI('ciao'); }, SCRIVI('addio'), SCRIVI('addio'), FINE],
   });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1, sensoreInput: sensore }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, nascitaDeiProcessi: NATI_DOPO, sensoreInput: sensore }), s);
   assert.equal(r.ok, true, r.testo);
-  assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.element_token), ['t101', 't303']);
+  // third round (reviewer RV2-2, R3): the window of the person came in front while the model was thinking: the action decided before does not go
+  assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.element_token), ['t303']);
   assert.equal(s.domande.length, 2, 'una carta per la finestra, non anche quella della sua app');
 });
 
@@ -357,7 +375,7 @@ test('FB-08b: Accesso pieno, la finestra estranea passa e se ne va mentre il mod
     testoDellaPersona: 'Apri il Blocco note e scrivi ciao poi addio',
     risposte: [() => { scena.finestre = [POSTA, NOTEPAD]; return SCRIVI('ciao'); }, () => { scena.finestre = [NOTEPAD]; return { actions: [{ type: 'wait', seconds: 0 }] }; }, SCRIVI('addio'), FINE],
   });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
   assert.equal(r.ok, true, r.testo);
   assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.text), ['ciao', 'addio']);
 });
@@ -368,7 +386,7 @@ test('FB-17b: Accesso pieno, una finestra dello stesso pid comparsa prima di ogn
   const aiutante = aiutanteFinto(scena);
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao',
     risposte: [() => { scena.finestre = [POPUP, NOTEPAD]; return { actions: [{ type: 'wait', seconds: 0 }] }; }, SCRIVI('ciao'), FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
   assert.ok(!aiutante.letture.includes(112));
   assert.equal(fermato(s)?.motivo, 'finestra-cambiata');
   assert.equal(aiutante.azioni.length, 0);
@@ -383,7 +401,7 @@ test('FB-17: una finestra dello stesso pid comparsa PRIMA di ogni azione del com
     rispostaCarta: (n) => (n === 1 ? 'Allow' : 'Stop'),
     risposte: [() => { scena.finestre = [POPUP, NOTEPAD]; return { actions: [{ type: 'wait', seconds: 0 }] }; }, SCRIVI('ciao'), FINE],
   });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.ok(!aiutante.letture.includes(112));
   assert.equal(s.domande.length, 2);
   assert.match(s.domande[1][0].question, /Aggiornamento disponibile/u);
@@ -404,7 +422,7 @@ const MANO_DI = (testo) => sessione({ testoDellaPersona: testo, risposte: [FINE]
 test('FB-18: con la finestra del compito coperta l\'ospite rifiuta da sé tasti e clic (difesa anche senza il ciclo)', async () => {
   const scena = { finestre: [NOTEPAD] };
   const aiutante = aiutanteFinto(scena);
-  const ospite = creaOspiteComputerUse({ aiutante, pidDiTalos: 1, esegui: async (a) => {
+  const ospite = creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, esegui: async (a) => {
     await a.porte.guarda(); scena.finestre = [POSTA, NOTEPAD];
     return eseguiAMano(['guarda', { tipo: 'tasti', combinazione: 'enter' }, { tipo: 'clic', x: 10, y: 10, pixel: { x: 10, y: 10 } }, { tipo: 'aspetta', secondi: 0 },
       { tipo: 'apri', app: 'notepad' }])(a);
@@ -422,7 +440,7 @@ test('FB-18: con la finestra del compito coperta l\'ospite rifiuta da sé tasti 
 test('FB-19: con la finestra del compito chiusa l\'ospite rifiuta da sé scorrimento e tasti', async () => {
   const scena = { finestre: [NOTEPAD] };
   const aiutante = aiutanteFinto(scena);
-  const ospite = creaOspiteComputerUse({ aiutante, pidDiTalos: 1, esegui: async (a) => {
+  const ospite = creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, esegui: async (a) => {
     await a.porte.guarda(); scena.finestre = [POSTA];
     return eseguiAMano(['guarda', { tipo: 'scorri', direzione: 'down', quantita: 3 }, { tipo: 'tasti', combinazione: 'ctrl+a' }, { tipo: 'apri', app: 'notepad' }])(a);
   } });
@@ -438,7 +456,7 @@ test('FB-19: con la finestra del compito chiusa l\'ospite rifiuta da sé scorrim
 test('FB-20b: nessuna finestra a schermo e nessun piano ⇒ un tasto non parte verso il primo piano', async () => {
   const scena = { finestre: [] };
   const aiutante = aiutanteFinto(scena);
-  const ospite = creaOspiteComputerUse({ aiutante, pidDiTalos: 1, esegui: eseguiAMano(['guarda', { tipo: 'tasti', combinazione: 'enter' }, { tipo: 'scorri', direzione: 'up', quantita: 1 }]) });
+  const ospite = creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, esegui: eseguiAMano(['guarda', { tipo: 'tasti', combinazione: 'enter' }, { tipo: 'scorri', direzione: 'up', quantita: 1 }]) });
   await esegui(ospite, MANO_DI('premi invio'), 'accesso-pieno');
   const [g, tasto, scorri] = eseguiAMano.ultimi;
   assert.equal(g.app, null);
@@ -450,7 +468,7 @@ test('FB-20b: nessuna finestra a schermo e nessun piano ⇒ un tasto non parte v
 test('FB-20: senza nessuna finestra letta un tasto o uno scorrimento non vanno alla finestra in primo piano; aprire un\'app sì', async () => {
   const scena = { finestre: [POSTA] };
   const aiutante = aiutanteFinto(scena);
-  const ospite = creaOspiteComputerUse({ aiutante, pidDiTalos: 1, esegui: eseguiAMano(['guarda', { tipo: 'tasti', combinazione: 'ctrl+a' },
+  const ospite = creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, esegui: eseguiAMano(['guarda', { tipo: 'tasti', combinazione: 'ctrl+a' },
     { tipo: 'scorri', direzione: 'down', quantita: 3 }, { tipo: 'apri', app: 'notepad' }]) });
   await esegui(ospite, MANO_DI('Apri il Blocco note e scrivi ciao'), 'accesso-pieno');
   const [g, tasti, scorri, apri] = eseguiAMano.ultimi;
@@ -468,7 +486,7 @@ test('FB-21: con la finestra bloccata, la finestra di un\'app aperta DAL compito
   const aiutante = aiutanteFinto(scena);
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao',
     risposte: [{ actions: [{ type: 'open', app: 'calc' }] }, SCRIVI('2+2'), SCRIVI('2+2'), FINE] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.equal(r.ok, true, r.testo);
   assert.equal(s.domande.length, 2);
   assert.match(s.domande[1][0].question, /reached "calculatorapp"/u, 'la carta dell\'app che c\'era già, non quella della finestra');
@@ -481,7 +499,7 @@ test('FB-22: in Accesso pieno la finestra di un\'app aperta dal compito si segue
   scena.dopoAzione = (nome) => { if (nome === 'launch_app') scena.finestre = [CALC, NOTEPAD]; };
   const aiutante = aiutanteFinto(scena);
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: [{ actions: [{ type: 'open', app: 'calc' }] }, SCRIVI('2+2'), FINE] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
   assert.equal(r.ok, true, r.testo);
   assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.element_token ?? a.nome), ['launch_app', 't404']);
 });
@@ -493,7 +511,7 @@ test('FB-23: la persona muove il mouse durante un\'attesa ⇒ alla lettura dopo 
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: [
     async () => { await pausa(DOPO_I_MARGINI_MS); setTimeout(() => { sensore.ultimo = Date.now(); }, 400); return { actions: [{ type: 'wait', seconds: 1 }] }; },
     SCRIVI('ciao'), FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1, sensoreInput: sensore }), s, 'accesso-pieno');
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, sensoreInput: sensore }), s, 'accesso-pieno');
   assert.equal(fermato(s)?.motivo, 'mano-della-persona');
   assert.equal(aiutante.letture.length, 1, 'dopo la mano nessuna lettura');
   assert.equal(s.modello.testi.length, 1, 'e nessuna domanda al modello');
@@ -506,7 +524,7 @@ test('FB-24: la mano durante un\'attesa a metà lotto ⇒ la rilettura per l\'az
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: [
     async () => { await pausa(DOPO_I_MARGINI_MS); setTimeout(() => { sensore.ultimo = Date.now(); }, 400); return { actions: [{ type: 'wait', seconds: 1 }, { type: 'type', ref: 'e1', text: 'ciao' }] }; },
     FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1, sensoreInput: sensore }), s, 'accesso-pieno');
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, sensoreInput: sensore }), s, 'accesso-pieno');
   assert.equal(fermato(s)?.motivo, 'mano-della-persona');
   assert.equal(aiutante.letture.length, 1);
   assert.equal(aiutante.azioni.length, 0);
@@ -521,7 +539,7 @@ test('FB-25: una finestra della persona dello stesso pid, già a schermo all\'in
     rispostaCarta: (n) => (n === 1 ? 'Allow' : 'Stop'),
     risposte: [() => { scena.finestre = [{ ...PRIVATA_SOTTO, z_index: 9, bounds: BORDI }, NOTEPAD]; return SCRIVI('ciao'); }, SCRIVI('addio'), FINE],
   });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.ok(!aiutante.letture.includes(102));
   assert.equal(s.domande.length, 2);
 });
@@ -530,7 +548,7 @@ test('FB-26: il piano nomina un sito e nessun browser è aperto ⇒ la finestra 
   const scena = { finestre: [POSTA] };
   const aiutante = aiutanteFinto(scena);
   const s = sessione({ testoDellaPersona: 'Vai su example.com e leggi il titolo', risposte: [{ done: { success: false, impossible: true, note: 'no browser' } }] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.ok(!aiutante.letture.includes(303));
   assert.doesNotMatch(s.modello.testi[0] ?? '', /Posta in arrivo/u);
 });
@@ -541,7 +559,7 @@ test('FB-27: Accesso pieno, lo stesso window_id con un altro pid ⇒ non si legg
   const IMPOSTORE = finestra(101, 6666, 'Notepad.exe', 'Altro documento - Blocco note', 9);
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao poi addio',
     risposte: [() => { scena.finestre = [IMPOSTORE]; return SCRIVI('ciao'); }, SCRIVI('addio'), FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, nascitaDeiProcessi: NATI_DOPO }), s, 'accesso-pieno');
   assert.equal(aiutante.letture.length, 1);
   assert.equal(fermato(s)?.motivo, 'finestra-cambiata');
   assert.deepEqual(aiutante.azioni.map((a) => a.argomenti.text), ['ciao']);
@@ -552,7 +570,7 @@ test('FB-12: un sensore che non risponde o lancia non ferma il compito (non si i
     const scena = { finestre: [NOTEPAD] };
     const aiutante = aiutanteFinto(scena);
     const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: [SCRIVI('ciao'), FINE] });
-    const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1, sensoreInput }), s);
+    const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1, sensoreInput }), s);
     assert.equal(r.ok, true, r.testo);
   }
 });
@@ -578,7 +596,7 @@ const tokenOppureNome = (aiutante) => aiutante.azioni.map((a) => a.argomenti.ele
 test('FB-28 (C10 del revisore C): Accesso pieno, il compito apre Esplora file (processo unico) ⇒ la finestra nuova si segue, nessuno stop', async () => {
   const aiutante = aiutanteFinto(esploraScena());
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Esplora file', risposte: [SCRIVI('ciao'), APRI('explorer'), SCRIVI('x'), FINE] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
   assert.equal(r.ok, true, r.testo);
   assert.equal(fermato(s), null);
   assert.equal(s.domande.length, 0);
@@ -589,7 +607,7 @@ test('FB-29 (C09 del revisore C): Normale, il compito apre Esplora file ⇒ solo
   const aiutante = aiutanteFinto(esploraScena());
   // il modello lo chiama col nome che vede la persona: è lo stesso programma (`explorer`, come nel piano dalla frase)
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Esplora file', risposte: [SCRIVI('ciao'), APRI('File Explorer'), SCRIVI('x'), FINE] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.equal(r.ok, true, r.testo);
   assert.equal(s.domande.length, 1, s.domande.map((q) => q[0].question).join(' | '));
   assert.ok(aiutante.letture.includes(601));
@@ -603,7 +621,7 @@ test('FB-30 (C12 del revisore C): Normale, Chrome già acceso con la finestra de
   scena.dopoAzione = (nome) => { if (nome === 'launch_app') scena.finestre = [NUOVA, NOTEPAD]; };
   const aiutante = aiutanteFinto(scena);
   const s = sessione({ testoDellaPersona: 'Scrivi ciao nel Blocco note e poi apri Chrome', risposte: [SCRIVI('ciao'), APRI('chrome'), SCRIVI('x'), FINE] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.equal(r.ok, true, r.testo);
   assert.equal(s.domande.length, 1, s.domande.map((q) => q[0].question).join(' | '));
   assert.ok(aiutante.letture.includes(701));
@@ -616,8 +634,8 @@ test('FB-31 (condizione 3): la finestra di Esplora file compare solo DOPO l\'azi
   const aiutante = aiutanteFinto(scena);
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Esplora file',
     risposte: [SCRIVI('ciao'), APRI('explorer'), SCRIVI('y'), SCRIVI('x'), FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
-  assert.equal(fermato(s)?.motivo, 'finestra-cambiata');
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
+  assert.equal(fermato(s)?.motivo, 'finestra-nuova'); // giro 3b (v2877)
   assert.ok(!aiutante.letture.includes(601));
   assert.deepEqual(tokenOppureNome(aiutante), ['t101', 'launch_app', 't101']);
 });
@@ -629,7 +647,7 @@ test('FB-32 (condizione 2): dopo «apri Esplora file» compare una finestra NUOV
   const aiutante = aiutanteFinto(scena);
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Esplora file', rispostaCarta: (n) => (n === 1 ? 'Allow' : 'Stop'),
     risposte: [SCRIVI('ciao'), APRI('explorer'), SCRIVI('x'), FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.equal(s.domande.length, 2);
   assert.match(s.domande[1][0].question, /Promemoria privato/u);
   assert.ok(!aiutante.letture.includes(304));
@@ -651,7 +669,7 @@ test('FB-33 (condizione 1): «apri Esplora file» riporta su una finestra di Esp
   const aiutante = aiutanteFinto(vecchiaScena());
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Esplora file', rispostaCarta: (n) => (n === 1 ? 'Allow' : 'Stop'),
     risposte: [SCRIVI('ciao'), APRI('explorer'), SCRIVI('x'), FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.equal(s.domande.length, 2);
   assert.ok(!aiutante.letture.includes(600));
   assert.ok(!s.modello.testi.some((t) => t.includes('Documenti privati')));
@@ -660,15 +678,15 @@ test('FB-33 (condizione 1): «apri Esplora file» riporta su una finestra di Esp
 test('FB-36 (condizione 1, Accesso pieno): la finestra di Esplora file che c\'era prima del lancio ⇒ stop, mai letta', async () => {
   const aiutante = aiutanteFinto(vecchiaScena());
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Esplora file', risposte: [SCRIVI('ciao'), APRI('explorer'), SCRIVI('x'), FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
-  assert.equal(fermato(s)?.motivo, 'finestra-cambiata');
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
+  assert.equal(fermato(s)?.motivo, 'finestra-nuova'); // giro 3b (v2877)
   assert.ok(!aiutante.letture.includes(600));
 });
 
 test('FB-35: Accesso pieno, il modello apre «Esplora file» col nome italiano ⇒ è lo stesso programma, la finestra nuova si segue', async () => {
   const aiutante = aiutanteFinto(esploraScena());
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Esplora file', risposte: [SCRIVI('ciao'), APRI('Esplora file'), SCRIVI('x'), FINE] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
   assert.equal(r.ok, true, r.testo);
   assert.deepEqual(tokenOppureNome(aiutante), ['t101', 'launch_app', 't601']);
 });
@@ -679,7 +697,7 @@ test('FB-37 (condizione 3, Normale): la finestra di Esplora file compare solo do
   const aiutante = aiutanteFinto(scena);
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Esplora file', rispostaCarta: (n) => (n === 1 ? 'Allow' : 'Stop'),
     risposte: [SCRIVI('ciao'), APRI('explorer'), SCRIVI('y'), SCRIVI('x'), FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.equal(s.domande.length, 2);
   assert.match(s.domande[1][0].question, /Esplora file/u);
   assert.ok(!aiutante.letture.includes(601));
@@ -691,8 +709,8 @@ test('FB-39 (condizione 2, Accesso pieno): dopo «apri Esplora file» una finest
   scena.dopoAzione = (nome) => { if (nome === 'launch_app') scena.finestre = [PROMEMORIA, NOTEPAD]; };
   const aiutante = aiutanteFinto(scena);
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Esplora file', risposte: [SCRIVI('ciao'), APRI('explorer'), SCRIVI('x'), FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
-  assert.equal(fermato(s)?.motivo, 'finestra-cambiata');
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
+  assert.equal(fermato(s)?.motivo, 'finestra-nuova'); // giro 3b (v2877)
   assert.ok(!aiutante.letture.includes(304));
   assert.ok(!s.modello.testi.some((t) => t.includes('Promemoria privato')));
 });
@@ -705,7 +723,7 @@ for (const livello of ['scrittura-progetto', 'accesso-pieno']) {
     scena.dopoAzione = (nome) => { if (nome === 'launch_app') scena.finestre = [CALC]; };
     const aiutante = aiutanteFinto(scena);
     const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: [APRI('calculator'), FINE] });
-    await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, livello);
+    await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, livello);
     assert.deepEqual(aiutante.letture, []);
     assert.ok(!s.modello.testi.some((t) => t.includes('Calcolatrice')));
   });
@@ -716,7 +734,7 @@ test('FB-34: dopo «apri» un\'attesa non è un\'azione sullo schermo: la finest
   const aiutante = aiutanteFinto(scena);
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Esplora file',
     risposte: [SCRIVI('ciao'), APRI('explorer'), () => { scena.finestre = [ESPLORA, NOTEPAD]; return { actions: [{ type: 'wait', seconds: 0 }] }; }, SCRIVI('x'), FINE] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
   assert.equal(r.ok, true, r.testo);
   assert.equal(fermato(s), null);
   assert.deepEqual(tokenOppureNome(aiutante), ['t101', 'launch_app', 't601']);
@@ -734,8 +752,8 @@ const altraEsploraScena = () => {
 test('FB-40: Accesso pieno, dopo Esplora file seguita la persona apre un\'altra finestra di Esplora file ⇒ stop, mai letta', async () => {
   const aiutante = aiutanteFinto(altraEsploraScena());
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Esplora file', risposte: [SCRIVI('ciao'), APRI('explorer'), SCRIVI('x'), SCRIVI('z'), FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
-  assert.equal(fermato(s)?.motivo, 'finestra-cambiata');
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
+  assert.equal(fermato(s)?.motivo, 'finestra-nuova'); // giro 3b (v2877)
   assert.ok(!aiutante.letture.includes(602));
   assert.deepEqual(tokenOppureNome(aiutante), ['t101', 'launch_app', 't601']);
 });
@@ -743,7 +761,7 @@ test('FB-41: Normale, dopo Esplora file seguita la persona apre un\'altra finest
   const aiutante = aiutanteFinto(altraEsploraScena());
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Esplora file', rispostaCarta: (n) => (n === 1 ? 'Allow' : 'Stop'),
     risposte: [SCRIVI('ciao'), APRI('explorer'), SCRIVI('x'), SCRIVI('z'), FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.equal(s.domande.length, 2);
   assert.ok(!aiutante.letture.includes(602));
   assert.ok(!s.modello.testi.some((t) => t.includes('Documenti privati')));
@@ -765,10 +783,10 @@ const dueNuove = (sopra, sotto) => {
 test('FB-42 (V9, Accesso pieno): «apri File Explorer Outlook» ⇒ la finestra nuova di Outlook (secondo programma) non è del compito: mai letta, stop', async () => {
   const aiutante = aiutanteFinto(dueNuove(POSTA_NUOVA, ESPLORA));
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Esplora file', risposte: [SCRIVI('ciao'), APRI('File Explorer Outlook'), SCRIVI('x'), FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
   assert.ok(!aiutante.letture.includes(909), 'la finestra del secondo programma non si legge');
   assert.ok(!s.modello.testi.some((t) => t.includes('Posta in arrivo privata')));
-  assert.equal(fermato(s)?.motivo, 'finestra-cambiata');
+  assert.equal(fermato(s)?.motivo, 'finestra-nuova'); // giro 3b (v2877)
   assert.deepEqual(tokenOppureNome(aiutante), ['t101', 'launch_app']);
 });
 
@@ -776,7 +794,7 @@ test('FB-43 (V9, Normale): «apri Outlook File Explorer» ⇒ conta il primo SCR
   const aiutante = aiutanteFinto(dueNuove(ESPLORA_NUOVA, POSTA_NUOVA));
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Outlook e Esplora file', rispostaCarta: (n) => (n === 1 ? 'Allow' : 'Stop'),
     risposte: [SCRIVI('ciao'), APRI('Outlook File Explorer'), SCRIVI('x'), FINE] });
-  await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s);
   assert.ok(!aiutante.letture.includes(602), 'la finestra del secondo programma non si legge');
   assert.ok(!s.modello.testi.some((t) => t.includes('Cartella privata')));
   assert.equal(s.domande.length, 2);
@@ -791,7 +809,7 @@ for (const nome of ['outlook', 'Microsoft Outlook', 'File Explorer']) {
     scena.dopoAzione = (n) => { if (n === 'launch_app') scena.finestre = [nuova, NOTEPAD]; };
     const aiutante = aiutanteFinto(scena);
     const s = sessione({ testoDellaPersona: `Apri il Blocco note, scrivi ciao, poi apri ${nome}`, risposte: [SCRIVI('ciao'), APRI(nome), SCRIVI('x'), FINE] });
-    const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
+    const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
     assert.equal(r.ok, true, r.testo);
     assert.equal(fermato(s), null);
     assert.deepEqual(tokenOppureNome(aiutante), ['t101', 'launch_app', `t${nuova.window_id}`]);
@@ -805,7 +823,7 @@ test('FB-46 (V9 al contrario, Accesso pieno): «apri Notepad++» ⇒ la finestra
   scena.dopoAzione = (n) => { if (n === 'launch_app') scena.finestre = [NUOVA, NOTEPAD]; };
   const aiutante = aiutanteFinto(scena);
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Notepad++', risposte: [SCRIVI('ciao'), APRI('Notepad++'), SCRIVI('x'), FINE] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
   assert.equal(r.ok, true, r.testo);
   assert.equal(fermato(s), null);
   assert.deepEqual(tokenOppureNome(aiutante), ['t101', 'launch_app', 't505']);
@@ -818,7 +836,7 @@ for (const [nome, nuova] of [['File Explorer Outlook', ESPLORA_NUOVA], ['Outlook
     scena.dopoAzione = (n) => { if (n === 'launch_app') scena.finestre = [nuova, NOTEPAD]; };
     const aiutante = aiutanteFinto(scena);
     const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao, poi apri Outlook e Esplora file', risposte: [SCRIVI('ciao'), APRI(nome), SCRIVI('x'), FINE] });
-    const r = await esegui(creaOspiteComputerUse({ aiutante, pidDiTalos: 1 }), s, 'accesso-pieno');
+    const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), pidDiTalos: 1 }), s, 'accesso-pieno');
     assert.equal(r.ok, true, r.testo);
     assert.equal(fermato(s), null);
     assert.deepEqual(tokenOppureNome(aiutante), ['t101', 'launch_app', `t${nuova.window_id}`]);

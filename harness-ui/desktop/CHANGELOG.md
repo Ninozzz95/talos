@@ -4,6 +4,149 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions
 [SemVer](https://semver.org/): in 0.y.z anything may still change. The version lives in
 `package.json` and in the `desktop-vX.Y.Z` tag.
 
+## desktop-v0.2.6 — 2026-12-06
+
+### Added
+
+- **TALOS picks the useful tools by itself.** You rarely need to name a tool: TALOS first decides what the finished
+  result is (an answer, a file, a page, a picture) and uses the tools that make it, including web search, pictures and
+  documents for everyday requests. Your permissions do not change: writing, sending, deleting and spending still ask as
+  before. It is on in the desktop app; the local model on the phone does not receive it.
+- **A document can hold pictures from your project.** When TALOS creates a document it can place pictures that are in
+  the project folder (PNG, JPEG, WebP, GIF, up to 12, 10 MB each) where the text says, also in PDF and Word files.
+- **A built-in skill to plan the means of a task.** TALOS lists it every turn and opens it only when it needs it.
+- **The local engine uses a fixed, checked version of llama.cpp**, the same one the release build tests.
+- **"Combine steps into a small program", off by default.** In Settings → Agent tools and permissions, the switch "Let
+  the model combine steps" lets the model write a short program that uses its tools several times in one step: less
+  waiting and fewer rounds with the model. Every action in the program asks for the same permissions, with the same
+  cards, as a direct call. It applies from the next message, with no restart. If the change cannot be saved, the switch
+  goes back where it was and says so. The model can also turn it on with its settings tool; outside Full access that
+  asks with a card first.
+
+### Changed
+
+- **Retired OpenAI models now run on their replacements.** OpenAI shuts these models down on 11 December 2026. A choice
+  saved before (a chat, the settings, the phone, the command line) now runs on the replacement instead of failing, and
+  the turn's label names the model actually used:
+  - gpt-5-nano → gpt-6-luna;
+  - gpt-5 → gpt-6.2-sol;
+  - gpt-5-mini → gpt-6.1-terra;
+  - gpt-5-pro → gpt-6.2-sol in pro mode;
+  - o3 → gpt-6.2-sol;
+  - o3-pro → gpt-6.2-sol in pro mode.
+
+  With an OpenAI API key, the dated names (for example `gpt-5-2025-08-07`) move the same way, and a fine-tuned model
+  (`ft:gpt-5-mini:…`) moves to the replacement of its base model, in pro mode when the base is gpt-5-pro or o3-pro.
+  Through OpenRouter the six names `openai/gpt-5-nano`, `openai/gpt-5`, `openai/gpt-5-mini`, `openai/gpt-5-pro`,
+  `openai/o3` and `openai/o3-pro` move to the same replacements, without pro mode.
+- **New chats start from your saved defaults, not from the chat you have open.** If you had set a tool to "Always
+  allowed" as the default for new chats, it now follows the chat's permission level again ("Same as the session"); to
+  keep it, set it again from the permissions panel with no chat open.
+- **Computer use works in its own window.** The task opens its own new window and keeps it in front, with one card per
+  task; a new window (a dialog, another program) gets its own card or stops the task, with "Back to the task window".
+  Refusals say why, outcomes are checked on the screen, and the notices are in your language.
+- **The card for a secret file shows the text TALOS wants to write**, with a real "Show all" button; when every
+  occurrence changes, the card says so.
+
+### Fixed
+
+- **Documents and generated pictures respect the folders you blocked for a remote device.** A document could take its
+  pictures from a blocked folder, and a document or a generated picture could be saved into one. Now, in a turn sent
+  from that device, pictures from a blocked folder are refused before anything is read, and a save into a blocked folder
+  is refused before anything is written, so nothing is read or created there.
+- **A branch made with Retry keeps its own model, settings and reasoning**, and its inherited history is drawn once and
+  whole.
+- **A block choice that did not start takes back its turns.**
+- **The "send failed" notice closes when a later send gets through.**
+- **A model download no longer hangs and never leaves half a file in place.**
+- **A picture written in the middle of the text no longer disappears in PDF and Word documents.**
+- **Local models that wrap a tool call twice are understood.**
+- **The activity card names the programs field in Italian too** («programmi»), instead of its raw name `apps`.
+
+### Security
+
+- **Changes to a project's git hooks and git settings ask with a card also in Full access.**
+- **Writing and editing files check the certain refusals and the secret card before touching the disk.**
+- **The Esc key is watched only while a computer use task runs.**
+- **"Allow all" covers agent cards with the same exclusions as the other cards.**
+- **The app ships only the files its build produces.**
+- **"Writes to the project", and "Asks first" with "Always", let a command through only when TALOS reads it whole.** A
+  path it names outside the project asks with the outside card (also `sort -o`, `sort -uo../x`, `cp -at..`, `certutil`,
+  `uniq a.txt b.txt`, `>& file`, a `cd` outside); one TALOS cannot work out asks with the unverified card: `${PWD%/*}`, an
+  unknown variable, `cd (Split-Path $PWD)`, `sh -c`, `cmd /c`, `xargs`, `eval`, `Invoke-Expression`. Reads like `cat`
+  still pass. On Windows a hidden NTFS stream (`> a.txt:s`, `> ..:x`, `sort -o ..:x`) asks with the unverified card too.
+  With "Always" in these two modes, a command passes on its own only if "Read only" would read it as a read: every other
+  command asks with a card, also inside the project (`npm test`, `git commit`). File edits by TALOS do not change.
+- **On Windows, a word of a command that looks like a hidden NTFS stream asks; ordinary text with a colon does not.** A
+  word made of a path, a colon and a stream name (`d/f:z`, `.\x:y`, `x/b::$DATA`, `d/f:z:$DATA`, also when the name holds
+  a space, a brace, a quote or a tab) asks with the unverified card. Text like `pytest tests/x.py::test` or
+  `git commit -m "net/http: fix"` runs with no card, as in 0.2.5.
+- **A git read (`git status`, `git diff`, `git log`…) asks with a card in every mode, "Read only" included, when the
+  folder's git settings would make it run a program** (`core.fsmonitor`, `diff.external`, a textconv, a pager, a
+  filter). After a `cd` it is no longer a read. A clean repository still reads with no card.
+- **That git card is answered one at a time.** "Allow all", also from the phone, leaves it out: it waits for its own
+  answer.
+- **The card of a shell command that writes offers "Always for this exact command"**: that same line (spaces at the end
+  aside) in that same folder then runs on its own for the session; any other line, or another folder, asks.
+
+### Known limits
+
+- **On a long secret file the approval card can fold changed lines; press Show all before you approve.**
+- **A save into a blocked folder is refused only after the approval step.** In Ask mode you may first see a card for a
+  document or picture that is then refused, and the turn shows it as failed rather than denied. A generated picture is
+  paid for before its save is refused.
+- **TALOS may create a document or a picture you did not ask for** now that it picks tools by itself; the usual
+  permissions still apply. To turn it off, start TALOS with `TALOS_STRUMENTI_DA_SOLI=0`.
+- **ChatGPT plan: OpenAI removed GPT-5, GPT-5 Pro and o3 from the ChatGPT plan earlier this year.** A chat saved with one
+  of those models on the ChatGPT plan can stop with an error. Pick a model from the list again to continue. This was
+  already the case in the previous version.
+- **Computer use: a task that names 12 or more long websites at once does not fit on the consent card**, so TALOS stops
+  before doing anything. Ask for fewer sites per task.
+- **Computer use: when Windows refuses to bring the task window to the front** (for example in a remote or virtual
+  session with no real mouse or keyboard input), TALOS does not click or type in that window: it stops the task at the
+  first refusal and tells you so. Bring the window to the front yourself and ask TALOS to try again. In Full access the
+  model can still close or reopen that app from the shell without asking.
+- **Computer use: on the first refusal to come to the front, Windows may show a Game Bar dialog.** This is still being
+  looked into.
+- **On a very slow PC, the computer-use safety sensor can take more than 15 seconds to start;** while it is starting,
+  Esc may not stop a task. The Stop button always works. A faster sensor is planned for 0.2.7.
+- **In "Writes to the project" TALOS runs shell commands without asking, and there is no operating-system sandbox around
+  them.** A command can do anything your user account can do, for example close or open apps, including the app Windows
+  refused to bring to the front after a computer use refusal. Choose "Asks first" to get a card before such commands.
+  "Read only" blocks the writes TALOS can see, but see the next entry: some git commands can still run a program.
+- **In "Read only", a git command that only reads (`git status`, `git diff`) can still run a program named in the
+  repository's own settings.** TALOS now asks before `git status` or `git diff` when the folder's settings set
+  `core.fsmonitor`, `diff.external`, a textconv filter or a pager, but other routes remain: for example a quoted spelling
+  such as `gi""t status`, `diff.<driver>.command`, `gpg.program` (also through `log.showSignature`), a submodule's own
+  fsmonitor, `core.hooksPath` or a hook of the repository such as `post-index-change`. TALOS checks the git settings of
+  the chat folder only: a git command aimed at another repository (`git -C`, `--git-dir`, `--work-tree`, `GIT_DIR`, a
+  `cd` first, or wrapped in another shell) can still run a program named there. In a partial clone, a read such as
+  `git status` or `git log -p` can fetch missing objects and run the transport programs set in that repository's config.
+  Open only folders you trust, even in "Read only".
+- **The cards for git hooks, git settings and secret files read the command line.** A program or script that writes
+  those files by itself, without naming them on the line (for example `node script.mjs`), is not caught by those cards.
+- **"Always for this exact command" remembers the exact line and folder for the session; any other line asks.** If that
+  line runs a script or a file, the file itself can be changed first (in "Writes to the project" without asking) and the
+  same line then runs the new content. TALOS forgets these approvals when it restarts.
+- **With "Always" on the test tool, the project's own test script can write outside the project without asking.**
+- **On Windows, a hidden NTFS stream whose name starts with a space** (for example `d/f: z`), only inside the project or
+  the temporary folder, cannot be told apart from a message like `a/b: works` and passes without a card.
+- **On Windows, text that holds a path, a colon and more text can ask with the unverified card**, for example a commit
+  message with `src/app.js:42`.
+- **The cards for an app that cannot come to the front and for a shell command that writes can still be approved
+  together with "Allow all".**
+- **In the activity row of a computer use call, the list of programs is shown as raw data.**
+- **On the desktop app, dictation does not work yet:** it reports that no microphone was found even when one is
+  connected. Local dictation is planned for 0.2.7.
+- **After a retired model is replaced automatically, the sidebar and the Costs page can still show the old model name.**
+  In a chat saved with a retired model, the first follow-up after reopening it can show a note saying the settings were
+  changed in another tab, and the model pill changes by itself: it is the automatic switch to the replacement model.
+- **If the local engine cannot start because the Visual C++ runtime is missing, its help text still suggests waiting
+  for a version that includes those files.** 0.2.6 already ships them next to the engine; if the message appears,
+  install the Microsoft Visual C++ Redistributable (x64).
+- **When you cancel a model download, the confirmation still says that the parts received stay available for a new
+  attempt;** in fact the partial file is removed.
+
 ## desktop-v0.2.5 — 2026-11-25
 
 ### Fixed
@@ -466,29 +609,33 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions
 - **A new chat no longer starts with the permissions of the chat you opened before.** Opening a chat, or replaying its
   history, saved its access level, work mode, model, reasoning and per-tool permissions as the default for new chats:
   opening a chat in "Full access" made the next new chat start in "Full access". The same happened with a change that
-  arrived from the server or from another window. Now only a choice you make yourself (the selectors in the chat, the new
-  chat window) becomes the default, and the new chat window starts from that default. The approvals bar and the reason
+  arrived from the server or from another window. Now only a choice you make yourself becomes the default: the selectors
+  with no chat open, or the new chat window, which saves all its choices even with a chat open and starts from that
+  default. The approvals bar and the reason
   on an approval card no longer use the access level of the chat you left until the new chat's first turn starts.
   In italiano: **Una chat nuova non parte più coi permessi della chat aperta prima.** Aprire una chat, o rigiocarne la
   storia, salvava il suo livello d'accesso, il modo di lavoro, il modello, il ragionamento e i permessi per attrezzo come
   predefinito delle chat nuove: aprire una chat in «Accesso pieno» faceva partire in «Accesso pieno» la chat nuova dopo. Lo
-  stesso succedeva con un cambio arrivato dal server o da un'altra finestra. Ora diventa predefinito solo ciò che scegli tu
-  (i selettori nella chat, la finestra della chat nuova), e la finestra della chat nuova parte da quel predefinito. La barra
+  stesso succedeva con un cambio arrivato dal server o da un'altra finestra. Ora diventa predefinito solo ciò che scegli tu:
+  i selettori senza una chat aperta, o la finestra della chat nuova, che salva tutte le sue scelte anche con una chat
+  aperta e parte da quel predefinito. La barra
   delle approvazioni e il motivo su una carta d'approvazione non usano più il livello d'accesso della chat lasciata finché
   non parte il primo giro della chat nuova.
 - **Every way of starting a new chat now starts from your saved default.** "Use as root" in the file tree, "New research",
   the sky (also when it is your "New session" view), the start with your only project and `/goal` in a chat waiting for
   its first message sent the access level, work mode and per-tool permissions of the chat open before, "Full access"
   included. They now start from the default, like the new chat window, and a chat waiting for its first message sends
-  the permissions it shows. A change you make by hand (the access level, the work mode, the model, the reasoning) now
-  saves only that choice as the default, no longer everything the open chat had.
+  the permissions it shows. A change you make by hand to the access level, work mode, model or reasoning in an open chat,
+  or in a new chat not started yet, stays in that chat and no longer becomes the default; with no chat open it saves
+  only that choice as the default.
   In italiano: **Ogni modo di cominciare una chat nuova ora parte dal tuo predefinito salvato.** «Usa come radice»
   nell'albero dei file, «Nuova ricerca», il cielo (anche quando è la tua vista «Nuova sessione»), l'avvio col tuo unico
   progetto e `/goal` in una chat che aspetta il primo messaggio mandavano il livello d'accesso, il modo di lavoro e i
   permessi per attrezzo della chat aperta prima, «Accesso pieno» compreso. Ora partono dal predefinito, come la finestra
-  della chat nuova, e una chat che aspetta il primo messaggio manda i permessi che mostra. Un cambio fatto a mano (il
-  livello d'accesso, il modo di lavoro, il modello, il ragionamento) ora salva come predefinito solo quella scelta, non più
-  tutto ciò che aveva la chat aperta.
+  della chat nuova, e una chat che aspetta il primo messaggio manda i permessi che mostra. Un cambio fatto a mano al
+  livello d'accesso, al modo di lavoro, al modello o al ragionamento in una chat aperta, o in una chat nuova non ancora
+  partita, resta in quella chat e non diventa più il predefinito; senza una chat aperta salva come predefinito solo quella
+  scelta.
 
 - **On a «Read only» card, an automatic yes becomes an automatic No.** The card of «Read only» is answered by you, once.
   A yes that does not come from a person (a rule, the work mode, the classifier) was already turned into No on the other

@@ -6,18 +6,22 @@
  * Il servizio locale è quello finto di `./servizio/server.mjs` (la prova lo indica con `TALOS_DESKTOP_HARNESS_DIR`).
  */
 import { EventEmitter } from 'node:events';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const USCITA = process.env.PROVA_USCITA;
 const CAP = 'C'.repeat(43);
-const rapporto = { switch: [], primaDiReady: null, pronta: false, finestre: 0, avvisi: [], copioni: [], dialoghi: [], errori: [], ascoltiCornici: null, fine: null };
+const rapporto = { switch: [], primaDiReady: null, pronta: false, finestre: 0, avvisi: [], copioni: [], dialoghi: [], errori: [], ascoltiCornici: null, fine: null,
+  indirizzi: [], gettoneAllaFine: null };
 const scrivi = () => { if (USCITA) writeFileSync(USCITA, JSON.stringify(rapporto, null, 1)); };
 let finito = false;
 function fine(come) {
   if (finito) return;
   finito = true;
   rapporto.fine = come;
+  /* interruttore C (giudice v2842): che cosa c'è nel file del gettone di prova un attimo prima che il processo esca */
+  const fileGettone = process.env.TALOS_PROVE_GETTONE_FILE;
+  if (fileGettone && existsSync(fileGettone)) rapporto.gettoneAllaFine = readFileSync(fileGettone, 'utf8');
   scrivi();
   setTimeout(() => process.exit(0), 50);
 }
@@ -83,6 +87,7 @@ export class BrowserWindow extends EventEmitter {
   }
   async loadURL(indirizzo) {
     this.webContents.url = indirizzo;
+    rapporto.indirizzi.push(indirizzo);
     if (this === principale) setTimeout(() => copione(this), 50);
     return undefined;
   }

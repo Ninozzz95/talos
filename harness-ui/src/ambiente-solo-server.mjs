@@ -41,6 +41,9 @@
 export const VARIABILI_SOLO_DEL_SERVER = Object.freeze([
   /* 01/11/2026: il marchio «viene dal pacchetto» vale per il server che il guscio avvia: un server lanciato a mano dal Terminale di TALOS col suo binario non deve ereditarlo */
   'TALOS_LLAMA_SERVER_DAL_PACCHETTO',
+  /* 03/12/2026, cura B della 0.2.6: «il motore incluso non parte su questo PC, ecco perché» vale per il server di QUESTO avvio del guscio;
+     un TALOS lanciato a mano dal Terminale non deve credersi senza motore */
+  'TALOS_LOCAL_ENGINE_UNAVAILABLE',
   // Il token di loopback: chi ce l'ha parla con la nostra API con l'autorità dell'interfaccia.
   'TALOS_HARNESS_UI_TOKEN',
   /*
@@ -90,6 +93,8 @@ export const VARIABILI_SOLO_DEL_SERVER = Object.freeze([
   /* Giudice v1790 (13/11/2026): il guscio dice al SUO server che il segno di TALOS si vede (`desktop/runtime.mjs`). Ereditato, la CLI o un TALOS lanciato
      dal terminale dell'app spegnerebbe il cursore dell'aiutante senza nessun cursore di TALOS sullo schermo. Si toglie. */
   'TALOS_SEGNO_ACCESO',
+  /* Sopra-talos (giudice v3146 b, 03/12/2026): le finestre del segno dette dal guscio al SUO server. Ereditate, un altro TALOS salterebbe finestre non sue. */
+  'TALOS_SEGNO_FINESTRE',
 ]);
 
 /*

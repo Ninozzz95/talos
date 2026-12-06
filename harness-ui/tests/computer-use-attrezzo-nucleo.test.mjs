@@ -41,12 +41,17 @@ async function giro(c, risposte, { ospite, vede = true, extra = {}, approvazioni
 }
 const conCu = (elenco) => elenco.filter((n) => n === NOME_COMPUTER_USE)
 
-test('CU-K-01: offerto con l\'ospite, alla radice, a un modello che vede; schema col solo «task»', async (t) => {
+/* Cura dei luoghi, giro 2 (giudice v3146-v3147, 03/12/2026; forma FORMA-ATTREZZO-COLLEGAMENTO §1): lo schema ha anche «apps», FACOLTATIVO (i
+   programmi che il modello dichiara, per la carta della persona); «task» resta il solo campo obbligatorio. */
+test('CU-K-01: offerto con l\'ospite, alla radice, a un modello che vede; schema con «task» obbligatorio e «apps» facoltativo', async (t) => {
   const c = cartella(t)
   assert.deepEqual(conCu((await giro(c, [], { ospite: ospiteFinto([]) })).offerti[0]), [NOME_COMPUTER_USE])
   const schema = ATTREZZI_ESTESI_OPENAI.find((a) => a.function?.name === NOME_COMPUTER_USE)
   assert.deepEqual(schema.function.parameters.required, ['task'])
-  assert.deepEqual(Object.keys(schema.function.parameters.properties), ['task'])
+  assert.deepEqual(Object.keys(schema.function.parameters.properties), ['task', 'apps'])
+  const apps = schema.function.parameters.properties.apps
+  assert.equal(apps.type, 'array')
+  assert.deepEqual(apps.items.required, ['name', 'exe'])
 })
 
 test('CU-K-02: assente senza ospite, a una figlia, se il modello non vede le immagini (o non si sa), in Piano', async (t) => {
@@ -67,7 +72,7 @@ test('CU-K-03: la chiamata va all\'ospite col toolCallId, il segnale e il livell
       { ospite: ospiteFinto(registro), approvazioni, extra: { livelloAccesso: livello, segnaleStop: ctl.signal } })
     assert.equal(registro.length, 1, livello)
     assert.equal(registro[0].nome, NOME_COMPUTER_USE)
-    assert.deepEqual(registro[0].argomenti, { task: 'type hello in Notepad' }, 'solo il task arriva all\'ospite')
+    assert.deepEqual(registro[0].argomenti, { task: 'type hello in Notepad' }, 'senza «apps» solo il task arriva all\'ospite')
     assert.equal(registro[0].opzioni.toolCallId, 'cu1')
     assert.equal(registro[0].opzioni.fase, 'esegui')
     assert.equal(registro[0].opzioni.segnale, ctl.signal)
@@ -98,4 +103,24 @@ test('CU-K-05 (candidata, regola DECLINED): «Ferma» della persona sulla carta 
   const sicurezza = await giro(c, [chiama('c2', NOME_COMPUTER_USE, { task: 'type hello in Notepad' })],
     { ospite: ospiteFinto([], { ok: false, testo: 'REFUSED. computer_use runs only for a request the person wrote in this turn. Nothing was done.' }) })
   assert.match(sicurezza.esito('c2'), /^REFUSED\. computer_use runs only/u)
+})
+
+test('CU-K-06 (cura dei luoghi, giro 2): «apps» arriva all\'ospite solo se è un elenco; un ospite che legge il solo task (CLI, telefono) resta identico', async (t) => {
+  const c = cartella(t)
+  const apps = [{ name: 'System Information', exe: 'msinfo32.exe' }]
+  const registro = []
+  const r = await giro(c, [chiama('a1', NOME_COMPUTER_USE, { task: 'export the report', apps }), chiama('a2', NOME_COMPUTER_USE, { task: 'export the report', apps: 'msinfo32.exe' }),
+    chiama('a3', NOME_COMPUTER_USE, { task: 'export the report', apps: Array.from({ length: 30 }, (_, i) => ({ name: `P${i}`, exe: `p${i}.exe` })) })], { ospite: ospiteFinto(registro) })
+  assert.deepEqual(registro[0].argomenti, { task: 'export the report', apps })
+  assert.deepEqual(registro[1].argomenti, { task: 'export the report' }, 'un «apps» che non è un elenco non arriva')
+  assert.equal(registro[2].argomenti.apps.length, 20, 'al massimo 20 voci arrivano all\'ospite (lui ne tiene 5)')
+  // un ospite che legge solo il task: stesso task, stesso esito, con o senza «apps»
+  const soloTask = []
+  const ospiteSoloTask = async (nome, { task }) => { soloTask.push(task); return { ok: true, testo: `done: ${task}` } }
+  const senza = await giro(c, [chiama('b1', NOME_COMPUTER_USE, { task: 'export the report' })], { ospite: ospiteSoloTask })
+  const con = await giro(c, [chiama('b2', NOME_COMPUTER_USE, { task: 'export the report', apps })], { ospite: ospiteSoloTask })
+  assert.deepEqual(soloTask, ['export the report', 'export the report'])
+  assert.equal(senza.esito('b1'), con.esito('b2'))
+  // senza ospite (la CLI, il telefono) l'attrezzo non è offerto: lo schema nuovo non arriva a nessun modello
+  assert.deepEqual(conCu((await giro(c, [])).offerti[0]), [])
 })

@@ -22,6 +22,7 @@
  */
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
+import {offlineByEnvironment} from '../remote/public-catalog.ts';
 
 export type ModelProfileSource='registry'|'provider'|'ollama-show'|'override'|'models.dev';
 export type ModelProfile={windowTokens:number;responseReserve:number;source:ModelProfileSource;date:string|null};
@@ -283,7 +284,7 @@ export type ModelsDevSwitch={enabled:boolean;reason:'on'|'config'|'environment'|
 export const MODELS_DEV_CACHE_HOURS=4;
 export function modelsDevSwitch({env,config,testProfile}:{env:Record<string,string|undefined>;config:{catalog?:{modelsDev?:boolean}}|null|undefined;testProfile:boolean}):ModelsDevSwitch{
   if(testProfile)return{enabled:false,reason:'test'};
-  if(String(env.TALOS_MODELS_DEV??'').trim().toLowerCase()==='off')return{enabled:false,reason:'environment'};
+  if(String(env.TALOS_MODELS_DEV??'').trim().toLowerCase()==='off'||offlineByEnvironment(env))return{enabled:false,reason:'environment'};/* row 74: TALOS_OFFLINE */
   if(config?.catalog?.modelsDev===false)return{enabled:false,reason:'config'};
   return{enabled:true,reason:'on'};
 }

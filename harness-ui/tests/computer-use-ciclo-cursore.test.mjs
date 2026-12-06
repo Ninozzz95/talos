@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { eseguiCompito, EVENTI, durataDelVolo } from '../src/computer-use/ciclo.mjs';
 import { PIENO_PRIMA_159 } from './computer-use-pieno-prima-159.mjs';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 const PIENO = PIENO_PRIMA_159;
 const FINESTRA = { x: 100, y: 50, w: 800, h: 600 };
@@ -239,7 +240,7 @@ test('CUR-11: dall\'attrezzo: la finestra letta dall\'aiutante arriva nell\'annu
       chiediModello: async () => ({ testo: JSON.stringify(risposte[Math.min(n++, 1)]), usage: { prompt_tokens: 10, completion_tokens: 5 } }),
       chiediDomanda: async (qs) => ({ status: 'answered', answers: Object.fromEntries(qs.map((q) => [q.id, 'Allow'])) }),
       emetti: (nome, dati) => eventi.push({ nome, dati }), ...extra };
-    const r = await creaOspiteComputerUse({ aiutante })(NOME_COMPUTER_USE, { task: 'type hello in Notepad' },
+    const r = await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) })(NOME_COMPUTER_USE, { task: 'type hello in Notepad' },
       { fase: 'esegui', toolCallId: 'call-1', segnale: new AbortController().signal, livelloAccesso: 'scrittura-progetto', sessione: valore });
     assert.equal(r.ok, true, r.testo);
     return eventi.filter((e) => e.nome === EVENTI.annuncio).map((e) => e.dati);
@@ -248,7 +249,7 @@ test('CUR-11: dall\'attrezzo: la finestra letta dall\'aiutante arriva nell\'annu
   assert.equal(lento.length, 1);
   assert.deepEqual(lento[0].finestra, { x: 0, y: 0, w: 1280, h: 720 });
   assert.deepEqual(lento[0].punto, { x: 610, y: 360 });
-  assert.equal(lento[0].durata, 850); assert.equal(lento[0].modo, 'sottofondo'); assert.equal(lento[0].toolCallId, 'call-1');
+  assert.equal(lento[0].durata, 850); assert.equal(lento[0].modo, 'preso'); assert.equal(lento[0].toolCallId, 'call-1'); // cure of 27/11: the PC host acts in front
   const ridotto = await giro({ motoRidotto: true });
   assert.equal(ridotto[0].durata, 0);
   for (const bordi of [{ x: 0, y: 0, width: 0, height: 720 }, { x: 0, y: 0, width: 1280, height: 0 }]) {
@@ -280,7 +281,7 @@ test('CUR-11b: dall\'attrezzo, la porta del moto ridotto in forma di funzione: v
       chiediModello: async () => ({ testo: JSON.stringify(risposte[Math.min(n++, 1)]), usage: { prompt_tokens: 10, completion_tokens: 5 } }),
       chiediDomanda: async (qs) => ({ status: 'answered', answers: Object.fromEntries(qs.map((q) => [q.id, 'Allow'])) }),
       emetti: (nome, dati) => eventi.push({ nome, dati }) };
-    const r = await creaOspiteComputerUse({ aiutante })(NOME_COMPUTER_USE, { task: 'type hello in Notepad' },
+    const r = await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) })(NOME_COMPUTER_USE, { task: 'type hello in Notepad' },
       { fase: 'esegui', toolCallId: 'call-1b', segnale: new AbortController().signal, livelloAccesso: 'scrittura-progetto', sessione: valore });
     assert.equal(r.ok, true, r.testo);
     return eventi.filter((e) => e.nome === EVENTI.annuncio).map((e) => e.dati.durata);

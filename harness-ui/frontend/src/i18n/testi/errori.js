@@ -44,6 +44,7 @@ export default {
     'COMPUTER_USE_SETTINGS_UNAVAILABLE.message': 'L’interruttore dell’uso del computer non è disponibile',
     'COMPUTER_USE_FILE_NOT_SET_ASIDE.message': 'Le impostazioni dell’uso del computer sono state cambiate fuori da TALOS e non si sono potute mettere da parte: niente è stato salvato', // decisione 374 giro 2 (giro 3, C4: «uso del computer»)
     'PUBLIC_CATALOG_SETTINGS_UNAVAILABLE.message': 'L’interruttore del catalogo pubblico dei modelli non è disponibile',
+    'CODE_MODE_SETTINGS_UNAVAILABLE.message': 'L’interruttore per unire i passi in un piccolo programma non è disponibile',
     'PUBLIC_CATALOG_LOCKED.message': 'Il catalogo pubblico dei modelli è spento per questo computer dalle sue impostazioni di sistema',
     'FOLDER_TRUST_UNAVAILABLE.message': 'La fiducia delle cartelle qui non è disponibile',
     'FOLDER_TRUST_TOO_WIDE.message': 'TALOS non si fida mai di un disco intero né della cartella di casa: apri la conversazione in una cartella di progetto',
@@ -1144,6 +1145,7 @@ export default {
     'COMPUTER_USE_SETTINGS_UNAVAILABLE.message': 'The computer use switch is not available',
     'COMPUTER_USE_FILE_NOT_SET_ASIDE.message': 'The computer use settings were changed outside TALOS and could not be moved aside, so nothing was saved', // decisione 374 giro 2
     'PUBLIC_CATALOG_SETTINGS_UNAVAILABLE.message': 'The public model list switch is not available',
+    'CODE_MODE_SETTINGS_UNAVAILABLE.message': 'The switch to combine steps into a small program is not available',
     'PUBLIC_CATALOG_LOCKED.message': 'The public model list is turned off for this computer by its system settings',
     'FOLDER_TRUST_UNAVAILABLE.message': 'Folder trust is not available here',
     'FOLDER_TRUST_TOO_WIDE.message': 'TALOS never trusts a whole disk or the home folder: open the conversation in a project folder',

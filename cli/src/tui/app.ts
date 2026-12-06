@@ -195,7 +195,7 @@ import {configSet,configUnset} from '../config/commands.ts';
 import {loadEffectiveConfig} from '../config/load.ts';
 import {settingsSheet,type SettingsState,type SettingsTab} from './panel/settings-sheet.ts';
 import {compactAtShare,contextOf,homePath,osName,statusLines,terminalName,usageLines,type McpRow} from './settings-rows.ts';
-import {settingChanges,settingDefs,settingFields} from './settings-config.ts';
+import {settingChanges,settingDefs,settingFields,settingPath} from './settings-config.ts';
 import {createUsageRecorder,createUsageRecordWriter,readUsageHistory,readUsageRecord,usageRecordFile} from '../sessions/usage-record.ts';
 import {homedir,release as osRelease} from 'node:os';
 import {osc52CopySequence,reduceViewport,transcriptEventAddsItem,type TranscriptViewport} from './components/transcript.ts';
@@ -527,7 +527,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
     const inkApp=Ink.useApp();
     const inkStdout=Ink.useStdout?.();
     const stdout=inkStdout?.stdout??process.stdout;
-    const baseModel=invocation.model??'openai:gpt-5-mini';
+    const baseModel=invocation.model??'openai:gpt-6.2-sol';
     const askedMode=(invocation.permissionMode??'default') as PermissionMode;
     /* decision 173: Full access in a folder the person said No to works as Normal, and the fixed line says so */
     const baseMode=modeInUntrustedFolder(askedMode,projectUntrusted);
@@ -2106,14 +2106,16 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       setSheet(settingsSheet(change(settings),{tab:current.panel.tab,prev:current.panel}));
     };
     const settingsUiRef:{current:Record<string,unknown>|undefined}=React.useRef(undefined);
+    /* owner request 10: the summary backup is a field of the Config tab too, read from and saved to `context` */
+    const settingsContextRef:{current:Record<string,unknown>|undefined}=React.useRef(undefined);
     /* the files changed in the project, as git counts them; nothing when it is not a repository or git does not answer */
     const changedFiles=():Promise<number|null>=>safeGitArgs(projectRoot).catch(()=>null).then(safe=>new Promise<number|null>(resolve=>{if(safe===null){resolve(null);return;}try{execFile('git',[...safe,'status','--porcelain'],{cwd:projectRoot,timeout:2000,windowsHide:true},(error,stdout)=>resolve(error?null:String(stdout).split('\n').filter(line=>line.trim()).length));}catch{resolve(null);}}));
     /* the Config tab from the effective settings; a file that cannot be read is said (as /config did), never shown as the defaults */
     const loadSettingsConfig=async()=>{
-      let ui:Record<string,unknown>|undefined;
-      try{ui=(await loadEffectiveConfig({paths,projectRoot})).value.ui as Record<string,unknown>|undefined;}
-      catch{settingsUiRef.current=undefined;updateSettings(current=>({...current,config:null,configError:t('screen.config.loadFailed')}));return;}
-      settingsUiRef.current=ui;updateSettings(current=>({...current,config:settingFields(ui,process.env),configError:null}));
+      let ui:Record<string,unknown>|undefined,context:Record<string,unknown>|undefined;
+      try{const value=(await loadEffectiveConfig({paths,projectRoot})).value;ui=value.ui as Record<string,unknown>|undefined;context=value.context as Record<string,unknown>|undefined;}
+      catch{settingsUiRef.current=undefined;settingsContextRef.current=undefined;updateSettings(current=>({...current,config:null,configError:t('screen.config.loadFailed')}));return;}
+      settingsUiRef.current=ui;settingsContextRef.current=context;updateSettings(current=>({...current,config:settingFields(ui,process.env,context),configError:null}));
     };
     /* C4: read once on opening and once after an action. The revision comes from the snapshot and goes back with the change; the key is new for each action (the PC's context-client.js) */
     const contextRevisionRef:{current:number|null}=React.useRef(null);
@@ -2192,12 +2194,12 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
     /* Enter on Config: only what changed, for this project (as /config did); applied at once where it can be, the rest says
        it waits for the next launch */
     const saveSettings=async(values:Record<string,string|boolean>)=>{
-      const ui=settingsUiRef.current;const changes=settingChanges(values,ui);
+      const ui=settingsUiRef.current,context=settingsContextRef.current;const changes=settingChanges(values,ui,context);
       if(!changes.length){addLocal(t('panel.settings.nothingChanged'));return;}
       try{
         for(const change of changes){
-          if(change.unset)await configUnset({paths,projectRoot,scope:'project-user',path:`ui.${change.key}`});
-          else await configSet({paths,projectRoot,scope:'project-user',path:`ui.${change.key}`,value:change.value});
+          if(change.unset)await configUnset({paths,projectRoot,scope:'project-user',path:settingPath(change.key)});
+          else await configSet({paths,projectRoot,scope:'project-user',path:settingPath(change.key),value:change.value});
         }
       }catch(error){addLocal(t('panel.settings.saveFailed',{detail:screenErrorText(codeOnly(error),act('screen.action.saveSetting'))}));return;}
       for(const change of changes){
@@ -2207,7 +2209,8 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
         if(change.key==='maxProseWidth'){proseTouched.current=true;setMaxProseWidth(change.value as number|null);}
         if(change.key==='questionTimeout'){questionTimeoutTouched.current=true;questionTimeoutRef.current=change.value as UiQuestionTimeout;}
       }
-      settingsUiRef.current={...(ui??{}),...Object.fromEntries(changes.map(change=>[change.key,change.unset?undefined:change.value]))};
+      const saved=(inContext:boolean)=>Object.fromEntries(changes.filter(change=>settingPath(change.key).startsWith('context.')===inContext).map(change=>[change.key,change.unset?undefined:change.value]));
+      settingsUiRef.current={...(ui??{}),...saved(false)};settingsContextRef.current={...(context??{}),...saved(true)};
       const later=changes.filter(change=>!change.live).map(change=>settingDefs().find(def=>def.key===change.key)!.label);
       addLocal(later.length?t('panel.settings.savedNext',{fields:later.join(', ')}):t('panel.settings.saved'));
     };
@@ -2394,7 +2397,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       const open=sheetRef.current?.name==='automations'?sheetRef.current.panel.tabs[0]!.body:null;
       /* the model the host would run one with no model of its own: as `talos automation run` picks it (advanced-cli.ts) */
       const [data,effective]=await Promise.all([automationFacade().page(),loadEffectiveConfig({paths,projectRoot}).catch(()=>null)]);
-      const defaultModel=(effective as {value?:{model?:string}}|null)?.value?.model??'openai:gpt-5-mini';
+      const defaultModel=(effective as {value?:{model?:string}}|null)?.value?.model??'openai:gpt-6.2-sol';
       setSheet(automationsSheet({...data,defaultModel},{tab,selectedId,filterAt:filterAt??(open?.kind==='list'?open.filterAt??0:0)}));
     };
     const actOnAutomation=async(action:Extract<SheetAction,{kind:'automation'}>)=>{

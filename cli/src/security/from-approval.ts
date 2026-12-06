@@ -42,7 +42,9 @@ function criticalDeleteOf(a:Record<string,unknown>):PermissionAction['criticalDe
    trifecta, suspicious content, a write outside the project, an agent start, a call written as text */
 const SIX_TOOLS:ReadonlySet<string>=new Set(['scrivi','file_edit','prova','shell','document_create','generate_image']);
 const OTHER_REASONS:ReadonlyArray<string>=['fileDiControllo','controlFile','rete','percorsoDiRete','networkPath','cancellazioneCritica','criticalDelete','segreto','sensitive',
-  'wslRoot','trifecta','contenutoSospetto','suspiciousContent','fuoriDalProgetto','outsideProject','coordinazione','coordination','semprePersona','alwaysPerson'];
+  'wslRoot','trifecta','contenutoSospetto','suspiciousContent','fuoriDalProgetto','outsideProject','coordinazione','coordination','semprePersona','alwaysPerson',
+  /* desktop 0.2.6 (8251c4cd2): the git settings' card is the person's in every mode, never only the chain's */
+  'gitEsegue','gitRuns'];
 /* The kernel's tools that take a per-tool «always» (harness-ui config.mjs ATTREZZI_CON_PERMESSO_PER_ATTREZZO) and its agent start
    (coordinazione.mjs CHIAVE_COORDINAZIONE). The kernel also marks every card of a tool outside this set (a connector, plugin, Tool
    Forge or TALOS service: session-registry.mjs, P018 round 2), where the PC keeps its own «for this tool»: not read here (A5f report). */
@@ -87,6 +89,16 @@ export function permissionActionFromApproval(data:Record<string,unknown>):Permis
      use settings file and of a write to a TALOS control file (session-registry.mjs `cancelloShellDelComputerUse`, the per-path gate).
      Only a real `true`: the kernel turns a yes from a rule or the mode into a no on that card (`MOTIVI_DEL_SI_SENZA_PERSONA`). */
   const controlFile=a.fileDiControllo===true||a.controlFile===true;
+  /* Job 06g-bis: the kernel marks the control file card of a command that changes git hooks or git configuration with `ganciDiGit`
+     (v2 `gitHooks`, session-registry.mjs `cancelloShellDeiGanciDiGit`); only on that card and only a real `true` */
+  const gitHooks=controlFile&&(a.ganciDiGit===true||a.gitHooks===true);
+  /* Desktop 0.2.6, the safety net (owner via judge v3174; kernel 0a5cc7878, 9bb0183b0): the kernel writes `comandoEsatto` (v2 `exactCommand`),
+     the exact line and its folder, on the card of a shell command that Read only would not read as a read. The engine then lets no rule for
+     every command answer it (permission-engine.ts). Only a non-empty string, on a shell card. */
+  const shellWrites=name==='shell'&&[a.comandoEsatto,a.exactCommand].some(value=>typeof value==='string'&&value!=='');
+  /* Desktop 0.2.6 (owner 04/12, kernel 8251c4cd2): `gitEsegue` (v2 `gitRuns`), a git read that the folder's git settings (core.fsmonitor,
+     diff.external, a textconv, a pager, a filter) would make run a program: the person answers it, once, in every mode. Only a real `true`. */
+  const gitRuns=name==='shell'&&(a.gitEsegue===true||a.gitRuns===true);
   /* A5f (owner 19/11/2026 09:33): the kernel's `sempreNonBasta` (v2 `alwaysNotEnough`) on the card of one of its per-tool tools or of an
      agent start: the ordinary write of a control file (`cartaPerFileDiControllo`), a child's or delegate's card whose chain would not
      keep an «always» (C2-a), an agent start Coordination would not keep (C2b). Only a real `true`. */
@@ -107,5 +119,5 @@ export function permissionActionFromApproval(data:Record<string,unknown>):Permis
      answer (talosHarness.mjs `gruppoPerLaCarta`); the registry takes «for all» only where `gruppo.totale` is 2+ (session-registry.mjs:17129) */
   const total=(a.gruppo as {totale?:unknown}|null|undefined)?.totale;const sameCalls=noToThisTool&&!onlyOnce&&!OTHER_REASONS.some(key=>a[key]!==undefined&&a[key]!==null&&a[key]!==false)/* round 2: never beside a forced sign */&&Number.isSafeInteger(total)&&(total as number)>1?total as number:0;
   const outside=name==='plugin_tool'||name==='forge_tool'?{plugin:name==='plugin_tool'?text(a.plugin):undefined,outsideTool:text(a.attrezzo)}:{};
-  return{tool,...(noToThisTool?{noToThisTool:true as const}:{}),...(sameCalls?{sameCalls}:{}),...(alwaysNotEnough?{alwaysNotEnough:true as const}:{}),...(chainOnly?{chainOnly:true as const}:{}),...(personOnly?{personOnly:true as const}:{}),...(onlyOnce?{onlyOnce:true as const}:{}),...(outside.plugin?{plugin:outside.plugin}:{}),...(outside.outsideTool?{outsideTool:outside.outsideTool}:{}),...(wslRoot?{wslRoot}:{}),...(criticalDelete?{criticalDelete}:{}),...(controlFile?{controlFile:true as const}:{}),...(name==='research_start'&&text(a.question)?{question:inertTerminalText(text(a.question))}:{}),...(shownDetail?{detail:shownDetail}:{}),...(command?{command}:{}),...(resource?{resource}:{}),...(serverId?{serverId}:{}),...(operation?{operation}:{}),...(sensitive?{sensitive}:{}),...(sensitivePath?{sensitivePath}:{}),...(secret&&typeof secret==='object'&&(secret.credenzialeDellaCasa===true||secret.homeCredential===true)?{homeCredential:true}:{}),...(a.rete===true?{networkRequested:true}:{}),...(network?{network}:{})};
+  return{tool,...(noToThisTool?{noToThisTool:true as const}:{}),...(sameCalls?{sameCalls}:{}),...(alwaysNotEnough?{alwaysNotEnough:true as const}:{}),...(chainOnly?{chainOnly:true as const}:{}),...(personOnly?{personOnly:true as const}:{}),...(onlyOnce?{onlyOnce:true as const}:{}),...(outside.plugin?{plugin:outside.plugin}:{}),...(outside.outsideTool?{outsideTool:outside.outsideTool}:{}),...(wslRoot?{wslRoot}:{}),...(criticalDelete?{criticalDelete}:{}),...(controlFile?{controlFile:true as const}:{}),...(gitHooks?{gitHooks:true as const}:{}),...(shellWrites?{shellWrites:true as const}:{}),...(gitRuns?{gitRuns:true as const}:{}),...(name==='research_start'&&text(a.question)?{question:inertTerminalText(text(a.question))}:{}),...(shownDetail?{detail:shownDetail}:{}),...(command?{command}:{}),...(resource?{resource}:{}),...(serverId?{serverId}:{}),...(operation?{operation}:{}),...(sensitive?{sensitive}:{}),...(sensitivePath?{sensitivePath}:{}),...(secret&&typeof secret==='object'&&(secret.credenzialeDellaCasa===true||secret.homeCredential===true)?{homeCredential:true}:{}),...(a.rete===true?{networkRequested:true}:{}),...(network?{network}:{})};
 }

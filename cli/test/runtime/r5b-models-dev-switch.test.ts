@@ -40,7 +40,7 @@ test('R5b: catalog accepts only modelsDev, a boolean',async t=>{
 test('R5b: talos doctor says whether models.dev is used, why not, and how to change it',()=>{
   assert.equal(catalogLine({state:'on',reason:'on',source:MODELS_DEV_URL,cacheHours:4}),'models.dev on: one request to https://models.dev/api.json for model sizes and prices, cached 4 h; talos config set catalog.modelsDev false turns it off');
   assert.equal(catalogLine({state:'off',reason:'config',source:MODELS_DEV_URL,cacheHours:4}),'models.dev off (catalog.modelsDev false in the configuration): nothing is sent');
-  assert.equal(catalogLine({state:'off',reason:'environment',source:MODELS_DEV_URL,cacheHours:4}),'models.dev off (TALOS_MODELS_DEV=off): nothing is sent');
+  assert.equal(catalogLine({state:'off',reason:'environment',source:MODELS_DEV_URL,cacheHours:4}),'models.dev off (TALOS_MODELS_DEV=off or TALOS_OFFLINE): nothing is sent');
 });
 
 /* The composed runtime always runs in the test profile here (r5a-r-network.test.ts), where models.dev is off anyway, so the

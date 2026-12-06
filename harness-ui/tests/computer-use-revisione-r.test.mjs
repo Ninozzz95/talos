@@ -12,6 +12,7 @@ import { rilevaSospetto } from '../src/computer-use/rilevatore.mjs';
 import { cambiaQualcosa } from '../src/computer-use/guardia.mjs';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 const PIENO = POLITICHE.pcAccessoPieno;
 const SEMPRE = POLITICHE.pcConsentiSempre;
@@ -357,7 +358,7 @@ async function scriviCon(st, text, testo) {
     chiediModello: async ({ contenuto }) => { contenuti.push(contenuto); const r = risposte[Math.min(n, risposte.length - 1)]; n += 1; return { testo: JSON.stringify(r), usage: null }; },
     chiediDomanda: async (q) => { validaDomandeUtente(q); return { status: 'answered', answers: Object.fromEntries(q.map((x) => [x.id, 'Allow'])) }; },
     emetti: () => {} };
-  await creaOspiteComputerUse({ aiutante })(NOME_COMPUTER_USE, { task: 'do it' }, { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: 'accesso-pieno', sessione });
+  await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) })(NOME_COMPUTER_USE, { task: 'do it' }, { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: 'accesso-pieno', sessione });
   return { azioni, secondo: JSON.stringify(contenuti[1] ?? '') };
 }
 test('REV-R-30 (M-C): l\'ospite del PC scrive l\'a capo in mezzo nel corpo di una mail; in una cassa lo scarta con l\'avviso', async () => {
@@ -388,7 +389,7 @@ async function tastiCon(keys) {
     chiediModello: async ({ contenuto }) => { contenuti.push(contenuto); const r = risposte[Math.min(n, risposte.length - 1)]; n += 1; return { testo: JSON.stringify(r), usage: null }; },
     chiediDomanda: async (q) => { validaDomandeUtente(q); return { status: 'answered', answers: Object.fromEntries(q.map((x) => [x.id, 'Allow'])) }; },
     emetti: () => {} };
-  await creaOspiteComputerUse({ aiutante })(NOME_COMPUTER_USE, { task: 'do it' }, { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: 'accesso-pieno', sessione });
+  await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) })(NOME_COMPUTER_USE, { task: 'do it' }, { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: 'accesso-pieno', sessione });
   return { azioni, secondo: JSON.stringify(contenuti[1] ?? '') };
 }
 test('REV-R-31 (Q4-A): «alt+ś» e «alt+browserback» non partono (cua-driver li cambierebbe in un altro tasto); «ctrl+right» e «tab» sì', async () => {

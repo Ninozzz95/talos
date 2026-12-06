@@ -200,6 +200,9 @@ export default {
     'doctor.catalog.notObserved': 'Elenco attività predefinite non osservato.',
     'doctor.catalog.available': 'Elenco attività predefinite disponibile.',
     'doctor.catalog.unavailable': 'L’elenco delle attività predefinite non è disponibile in questa installazione.',
+    // cura B della 0.2.6 (03/12/2026): il motore locale incluso non parte su questo PC (`src/doctor.mjs`)
+    'doctor.localEngine.visualC': 'Il motore locale non può partire su questo PC: manca «Microsoft Visual C++ Redistributable». Installalo, oppure aggiorna TALOS quando uscirà una versione che include questi file. I modelli online funzionano.',
+    'doctor.localEngine.cannotStart': 'Il motore locale non può partire su questo PC. I modelli online funzionano; il registro di TALOS dice cosa è successo.',
     'tools.search.notConfigured': 'Nessuna fonte di ricerca pronta: sceglila in Impostazioni → Ricerca web.',
     'tools.search.keyless': 'Fonte: DuckDuckGo, senza chiave',
     'tools.search.source': 'Fonte: {provider}',
@@ -535,6 +538,9 @@ export default {
     'doctor.catalog.notObserved': 'Preset tasks list not observed.',
     'doctor.catalog.available': 'Preset tasks list available.',
     'doctor.catalog.unavailable': 'The preset tasks list is not available in this installation.',
+    // cure B of 0.2.6 (03/12/2026): the packaged local engine cannot start on this PC (`src/doctor.mjs`)
+    'doctor.localEngine.visualC': 'The local engine cannot start on this PC: the Microsoft Visual C++ Redistributable is missing. Install it, or update TALOS when a version with these files included is out. Online models work.',
+    'doctor.localEngine.cannotStart': 'The local engine cannot start on this PC. Online models work; the TALOS log says what happened.',
     'tools.search.notConfigured': 'No search source is ready: choose one in Settings → Web search.',
     'tools.search.keyless': 'Source: DuckDuckGo, no key',
     'tools.search.source': 'Source: {provider}',

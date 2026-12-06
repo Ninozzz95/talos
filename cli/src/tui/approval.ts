@@ -3,7 +3,10 @@ import type {ToolDecision} from './tool-facts.ts';
 /* A5j: `deny-tool` is «No to this tool until your next message»: the engine hears a deny once, the kernel a no with the tool's scope */
 /* Row 126, road A: `allow-calls` is «Allow all the same calls of this answer»: the engine hears an allow once, the kernel a yes with
    `{ambito:'risposta'}` (session-registry.mjs:17129), only on a card the kernel grouped (`sameCalls`) */
-export type UserApprovalChoice='allow-once'|'allow-session'|'allow-always'|'deny-once'|'deny-always'|'deny-tool'|'allow-calls';
+/* Desktop 0.2.6 (owner 04/12, judge v3185): `allow-command` is «Always for this exact command»: the engine hears an allow once (no rule,
+   no grant, nothing in the settings), the kernel a yes with `{ambito:'comando'}`, which keeps the line and folder its own card carries
+   (`comandoEsatto`) for the session (session-registry.mjs `comandiEsatti`), only on a card it marked (`shellWrites`) */
+export type UserApprovalChoice='allow-once'|'allow-session'|'allow-always'|'deny-once'|'deny-always'|'deny-tool'|'allow-calls'|'allow-command';
 export type ApprovalRequestResult=
  | {pending:false;allowed:true;source:string}
  | {pending:false;allowed:false;code:string;message:string}
@@ -14,7 +17,7 @@ export type ApprovalRequestResult=
    told as the person's act. Only on a yes: on a no the kernel hands this field to the model as the reason. */
 export type ApprovalMotive={motivo:'regola'|'modalita'|'classificatore'};
 /** The owner, 02/11: the person's own words for the research card's question. */
-export type ApprovalAnswerExtra={domandaModificata:string}|{ambito:'volta'}|{ambito:'strumento'}|{ambito:'risposta'};
+export type ApprovalAnswerExtra={domandaModificata:string}|{ambito:'volta'}|{ambito:'strumento'}|{ambito:'risposta'}|{ambito:'comando'};
 export function automaticApproval(source:string):ApprovalMotive{
   if(source==='auto')return{motivo:'classificatore'};
   return{motivo:source==='acceptEdits'||source==='bypassPermissions'?'modalita':'regola'};
@@ -23,12 +26,16 @@ export function automaticApproval(source:string):ApprovalMotive{
 export function createApprovalCoordinator({engine,answer,interactive,mode,beforeDeny,onDecided}:{engine:PermissionEngine;answer:(sessionId:string,requestId:string,approved:boolean,motive?:ApprovalMotive|ApprovalAnswerExtra)=>Promise<void>;interactive:boolean;mode:PermissionMode|(()=>PermissionMode);beforeDeny?:(talosRequestId:string,decision:{code:string;message:string})=>void;onDecided?:(decision:{action:PermissionAction;choice:UserApprovalChoice|'blocked';code?:string})=>void}){const pending=new Map<string,{engineId:string;sessionId:string;action:PermissionAction}>();const decided=(decision:Parameters<NonNullable<typeof onDecided>>[0])=>{try{onDecided?.(decision);}catch{/* a listener never changes the answer */}};return{async request(sessionId:string,talosRequestId:string,action:PermissionAction,/* A5h: a child's or delegate's card */options?:{child?:boolean}):Promise<ApprovalRequestResult>{const currentMode=typeof mode==='function'?mode():mode;const d=await engine.decide(action,{interactive,mode:currentMode,sessionId,...(options?.child===true?{child:true}:{})});if(d.kind==='allow'){await answer(sessionId,talosRequestId,true,automaticApproval(d.source));return{pending:false,allowed:true,source:d.source};}if(d.kind==='deny'){try{beforeDeny?.(talosRequestId,{code:d.code,message:d.message});}catch{/* a listener never changes the answer */}decided({action,choice:'blocked',code:d.code});await answer(sessionId,talosRequestId,false);return{pending:false,allowed:false,code:d.code,message:d.message};}pending.set(talosRequestId,{engineId:d.requestId,sessionId,action:d.action});return{pending:true,allowed:false,action:d.action,reason:d.reason,...(d.rule?{rule:d.rule}:{})};},async resolve(talosRequestId:string,choice:UserApprovalChoice,extra?:ApprovalAnswerExtra){const p=pending.get(talosRequestId);if(!p)throw new Error('APPROVAL_NOT_PENDING');
   /* A5j, the judge's first post: the tool's scope with a yes is «yes for this tool» for the whole session (session-registry.mjs:17107,
      :17129), so it is never taken from a caller; it is written below, only with a no, only on an outside tool's card */
-  if(extra&&'ambito' in extra&&(extra.ambito==='strumento'||extra.ambito==='risposta'))throw new Error('APPROVAL_SCOPE_NOT_ALLOWED');
-  pending.delete(talosRequestId);const engineChoice=choice==='deny-tool'?'deny-once':choice==='allow-calls'?'allow-once':choice;await engine.resolve(p.engineId,engineChoice);decided({action:p.action,choice:engineChoice});/* decision 41: «Allow once» on the root card is a yes the kernel does not remember */if(!extra&&p.action.wslRoot&&choice==='allow-once')extra={ambito:'volta'};
+  /* desktop 0.2.6: nor the exact command's scope: only the choice sends it, below */
+  if(extra&&'ambito' in extra&&(extra.ambito==='strumento'||extra.ambito==='risposta'||extra.ambito==='comando'))throw new Error('APPROVAL_SCOPE_NOT_ALLOWED');
+  pending.delete(talosRequestId);const engineChoice=choice==='deny-tool'?'deny-once':choice==='allow-calls'||choice==='allow-command'?'allow-once':choice;await engine.resolve(p.engineId,engineChoice);decided({action:p.action,choice:engineChoice});/* decision 41: «Allow once» on the root card is a yes the kernel does not remember */if(!extra&&p.action.wslRoot&&choice==='allow-once')extra={ambito:'volta'};
   /* A5j: a refused scope (QUERY_INVALID) sends a plain no at once, so the no is never lost */
   if(choice==='deny-tool'&&p.action.noToThisTool===true){try{await answer(p.sessionId,talosRequestId,false,{ambito:'strumento'});return;}catch(error){if((error as {code?:unknown})?.code!=='QUERY_INVALID')throw error;}}
   /* row 126: «for all» only where the kernel grouped; a refused scope sends a plain yes for this call, never more */
   if(choice==='allow-calls'&&(p.action.sameCalls??0)>1){try{await answer(p.sessionId,talosRequestId,true,{ambito:'risposta'});return;}catch(error){if((error as {code?:unknown})?.code!=='QUERY_INVALID')throw error;}}
+  /* desktop 0.2.6: «this exact command» only on a shell card the kernel marked, never on the git settings' card; a refused scope sends a
+     plain yes for this call, never more (the kernel checks the card again: the person's yes, a line on the card) */
+  if(choice==='allow-command'&&p.action.tool==='Bash'&&p.action.shellWrites===true&&!p.action.gitRuns){try{await answer(p.sessionId,talosRequestId,true,{ambito:'comando'});return;}catch(error){if((error as {code?:unknown})?.code!=='QUERY_INVALID')throw error;}}
   if(extra&&choice.startsWith('allow-'))await answer(p.sessionId,talosRequestId,true,extra);else await answer(p.sessionId,talosRequestId,choice.startsWith('allow-'));}};}
 /*
  * R3 gate E4, owner decision Q-R3-3: why a tool was allowed to run. The engine's allow `source` (permission-engine.ts:38-42)
@@ -45,5 +52,5 @@ export function decisionFromSource(source:string):ToolDecision|null{
   return{kind:'rule',rule:source};
 }
 export function decisionFromChoice(choice:UserApprovalChoice):ToolDecision|null{
-  return choice==='allow-once'||choice==='allow-calls'?{kind:'once'}:choice==='allow-session'?{kind:'session'}:choice==='allow-always'?{kind:'always'}:null;
+  return choice==='allow-once'||choice==='allow-calls'?{kind:'once'}:choice==='allow-session'?{kind:'session'}:choice==='allow-always'?{kind:'always'}:choice==='allow-command'?{kind:'command'}:null;
 }

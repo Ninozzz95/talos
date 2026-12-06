@@ -424,8 +424,9 @@ function parseLlamaServerPath(raw, moduleUrl, sondaMotore) {
    * perché chi sa cosa sta facendo deve poter scegliere.
    */
   /* L2 (20/10/2026): prima la build fissata nel pacchetto (b11669 = v0.7.0), poi quella di prima, per i cloni di sviluppo che hanno
-     ancora la vecchia (ognuno resta un DEFAULT: `TALOS_LLAMA_SERVER_PATH` vince sempre) */
-  for (const cartella of [`.local-runtime/b${MOTORE_FISSATO.build}-vulkan/`, `.local-runtime/b${MOTORE_FISSATO.build}/`, '.local-runtime/b10517-vulkan/', '.local-runtime/b10517/']) {
+     ancora la vecchia (ognuno resta un DEFAULT: `TALOS_LLAMA_SERVER_PATH` vince sempre). 29/11/2026: b11669 è il pin di prima. */
+  const build = [...new Set([MOTORE_FISSATO.build, 11669, 10517])];
+  for (const cartella of build.flatMap(b => [`.local-runtime/b${b}-vulkan/`, `.local-runtime/b${b}/`])) {
     try {
       const candidate = fileURLToPath(new URL(`${cartella}llama-server.exe`, moduleUrl));
       if (!statSync(candidate).isFile()) continue;
@@ -439,6 +440,18 @@ function parseLlamaServerPath(raw, moduleUrl, sondaMotore) {
     }
   }
   return undefined;
+}
+
+/**
+ * 03/12/2026, cure B of 0.2.6 — `TALOS_LOCAL_ENGINE_UNAVAILABLE`, set only by the desktop shell (`motivoDelMotoreAssente`):
+ * `runtime-visual-c[:<exit code>]` (the Windows loader did not find the Visual C++ runtime) or `sonda[:<exit code>]` (the probe failed
+ * for another reason). Any other shape is ignored: the server then says nothing it was not told.
+ */
+export function parseMotoreLocaleNonDisponibile(raw) {
+  const m = typeof raw === 'string' ? /^(runtime-visual-c|sonda)(?::(\d{1,10}))?$/u.exec(raw.trim()) : null;
+  if (!m) return null;
+  const codice = m[2] === undefined ? null : Number(m[2]);
+  return Object.freeze({ causa: m[1], codice: Number.isSafeInteger(codice) ? codice : null });
 }
 
 /**
@@ -488,6 +501,12 @@ function parseCatalogoPubblico(raw) {
   if (valore === '' || ['on', '1', 'true', 'yes'].includes(valore)) return false;
   if (['off', '0', 'false', 'no'].includes(valore)) return true;
   fail('TALOS_HARNESS_UI_CATALOGO_PUBBLICO must be on or off');
+}
+
+/* Riga 74 (owner 11/11 13:56): `TALOS_OFFLINE` spegne insieme catalogo pubblico e aggiornamenti (`desktop/aggiornamenti.mjs`).
+   Vuota, `0`, `off`, `false`, `no`: niente; ogni altro valore, anche sbagliato, tiene la rete spenta invece di fermare l'avvio. */
+export function fuoriLineaDallAmbiente(raw) {
+  return !/^(|0|off|false|no)$/iu.test(String(raw ?? '').trim());
 }
 
 /*
@@ -677,13 +696,16 @@ export function loadConfig(
     workflowAltroArchivio: parseWorkflowAltroArchivio(env),
     modelsDevUrl: parseModelsDevUrl(env.TALOS_HARNESS_UI_MODELS_DEV_URL),
     /* 0.2.2 (SignPath, brief «rete spegnibile»): `off` spegne il catalogo pubblico di OpenRouter e lo tiene spento (`catalogo-pubblico.mjs`) */
-    catalogoPubblicoSpento: parseCatalogoPubblico(env.TALOS_HARNESS_UI_CATALOGO_PUBBLICO),
+    catalogoPubblicoSpento: parseCatalogoPubblico(env.TALOS_HARNESS_UI_CATALOGO_PUBBLICO) || fuoriLineaDallAmbiente(env.TALOS_OFFLINE),
     llamaServerPath: parseLlamaServerPath(env.TALOS_LLAMA_SERVER_PATH, moduleUrl, sondaMotore),
     llamaServerFallbackPath: typeof env.TALOS_LLAMA_SERVER_FALLBACK_PATH === 'string' && env.TALOS_LLAMA_SERVER_FALLBACK_PATH.trim()
       ? resolve(env.TALOS_LLAMA_SERVER_FALLBACK_PATH.trim())
       : (!env.TALOS_LLAMA_SERVER_PATH?.trim() ? parseLlamaServerPath(undefined, moduleUrl, () => ({ status: 1 })) : undefined),
     /* 01/11/2026: the engine path was set by a person, not chosen by the desktop shell among the packaged engines (`versione-del-motore.mjs`). */
     llamaServerManuale: Boolean(env.TALOS_LLAMA_SERVER_PATH?.trim()) && env.TALOS_LLAMA_SERVER_DAL_PACCHETTO !== '1',
+    /* 03/12/2026, cure B of 0.2.6: the desktop shell found that the packaged engine cannot start on this PC (`desktop/runtime.mjs`,
+       `scegliMotoreLocale`) and started the server without it. The reason, for the Doctor and the engine card; null when unset or malformed. */
+    motoreLocaleNonDisponibile: parseMotoreLocaleNonDisponibile(env.TALOS_LOCAL_ENGINE_UNAVAILABLE),
     /* Router mode of the local engine (owner 26/10/2026 night, decision 3): behind a switch, OFF by default, until the bench promotes
        it. Only the exact value `1` turns it on; anything else (absent, `0`, `true`) leaves today's engine. `llama-router-supervisor.mjs`. */
     motoreLocaleRouter: env.TALOS_LOCAL_ROUTER === '1',

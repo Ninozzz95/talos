@@ -117,7 +117,7 @@ export function creaFonteFiducia(fiduciaCartelle, registroFn) {
  * magazzino che quell'ospite non ha) non c'è: le sue voci non si offrono.
  */
 export function creaFontiDelServer({ impostazioniContesto = null, impostazioniComandi = null, finestraPienaFn = null, preferenzeWslStore = null,
-  searchSourceStore = null, registroFn = null, impostazioniChat = null, fiduciaCartelle = null, impostazioneComputerUse = null, catalogoPubblico = null } = {}) {
+  searchSourceStore = null, registroFn = null, impostazioniChat = null, fiduciaCartelle = null, impostazioneComputerUse = null, catalogoPubblico = null, impostazioneCodeMode = null } = {}) {
   const fonti = {};
   if (impostazioniContesto) {
     fonti.contesto = {
@@ -138,6 +138,10 @@ export function creaFontiDelServer({ impostazioniContesto = null, impostazioniCo
   /* decisione 310 (06/11/2026): «Uso del computer (Anteprima)», spento di serie (`computer-use/impostazione.mjs`), voce `tools.computerUse` */
   if (impostazioneComputerUse) {
     fonti.computerUse = { leggi: () => impostazioneComputerUse.leggi(), scrivi: (patch) => impostazioneComputerUse.scrivi(patch) };
+  }
+  /* CodeMode (decisione 265): «Unisci i passi in un piccolo programma» (`impostazione-codemode.mjs`), voce `tools.codeMode` */
+  if (impostazioneCodeMode) {
+    fonti.codeMode = { leggi: () => impostazioneCodeMode.leggi(), scrivi: (patch) => impostazioneCodeMode.scrivi(patch) };
   }
   /* 0.2.2 (SignPath): «Catalogo pubblico dei modelli» (`catalogo-pubblico.mjs`), voce `models.publicCatalog`. Spento dalla variabile, la fonte
      rifiuta di accenderlo (`PUBLIC_CATALOG_LOCKED`): niente si salva come acceso se non lo sarebbe */

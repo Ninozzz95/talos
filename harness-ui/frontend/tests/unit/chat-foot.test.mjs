@@ -155,9 +155,13 @@ test('CHIP-PERMESSI-03: «Chiede prima» chiede tutto; un «Per questa sessione�
   assert.doesNotMatch(riassuntoSenzaChiedere('On request', { scrivi: 'sempre' }).suggerimento, /cancellare un disco/u);
 });
 
-test('CHIP-PERMESSI-04: «Solo lettura» resta il suo nome; un sempre passa anche lì (il suo ramo nel cancello viene prima)', () => {
+test('CHIP-PERMESSI-04: «Solo lettura» resta il suo nome; un sempre lì AVVISA ancora (giudice v3134 punto 4: finché il revisore non è verde)', () => {
   assert.equal(riassuntoSenzaChiedere('Read only', {}).testo, 'Solo lettura');
   assert.equal(riassuntoSenzaChiedere('Read only', { scrivi: 'sempre' }).testo, 'Senza chiedere: file (solo scrittura)');
+  assert.ok(riassuntoSenzaChiedere('Read only', { scrivi: 'sempre', shell: 'sempre' }).gruppi.length > 0);
+  /* «Chiede prima» con un «sempre» su file o comandi: scrivere fuori dal progetto chiede, e il suggerimento lo dice */
+  assert.match(riassuntoSenzaChiedere('On request', { scrivi: 'sempre' }).suggerimento, /fuori/u);
+  assert.doesNotMatch(riassuntoSenzaChiedere('On request', { generate_image: 'sempre' }).suggerimento, /fuori/u);
   assert.equal(riassuntoSenzaChiedere('Research', {}).testo, 'Solo ricerca');
   // un valore sconosciuto non inventa niente
   assert.equal(riassuntoSenzaChiedere(undefined, {}).testo, 'Permesso non scelto');
@@ -203,8 +207,11 @@ test('CHIP-PERMESSI-07 (contro il CANCELLO VERO, review Y1/Y2): modalità × pol
             chiediApprovazioneFn: async () => { chiesto = true; return false; } });
           passaNelCancello[attrezzo] = esito?.consentito === true && !chiesto;
         }
-        const attesi = GRUPPI_SENZA_CHIEDERE.filter((g) => g.attrezzi.some((a) => passaNelCancello[a])).map((g) => g.chiave);
-        const parziali = GRUPPI_SENZA_CHIEDERE.filter((g) => g.attrezzi.some((a) => passaNelCancello[a]) && !g.attrezzi.every((a) => passaNelCancello[a])).map((g) => g.chiave);
+        /* giro 3 (giudice v3134 punto 4): in «Solo lettura» il cancello sospende un «sempre», ma la pillola lo nomina ancora (avvisa di più,
+           mai di meno) finché il revisore non dà VERDE all'elenco delle letture della shell */
+        const avvisa = (a) => passaNelCancello[a] || (livello === 'lettura' && modalitaOperativa === 'normale' && scelte[a] === 'sempre');
+        const attesi = GRUPPI_SENZA_CHIEDERE.filter((g) => g.attrezzi.some(avvisa)).map((g) => g.chiave);
+        const parziali = GRUPPI_SENZA_CHIEDERE.filter((g) => g.attrezzi.some(avvisa) && !g.attrezzi.every(avvisa)).map((g) => g.chiave);
         const r = riassuntoSenzaChiedere(politica, scelte, { modalitaOperativa });
         const etichetta = `${modalitaOperativa} · ${politica} · ${JSON.stringify(scelte)} · cancello ${JSON.stringify(passaNelCancello)}`;
         assert.deepEqual(r.gruppi, attesi, etichetta);
@@ -270,7 +277,7 @@ test('CHIP-BREVE-01 nome breve del livello; la frase di C1 apre il suggerimento,
 test('CHIP-BREVE-02 le eccezioni per strumento restano a schermo (un «sempre» su Solo lettura non si nasconde)', () => {
   const c = chipDelPermesso('Read only', { scrivi: 'sempre' });
   assert.equal(c.testo, 'Solo lettura · 1 eccezione');
-  assert.ok(c.suggerimento.startsWith('Senza chiedere: file (solo scrittura)\n'), c.suggerimento);
+  assert.ok(c.suggerimento.startsWith('Senza chiedere: file (solo scrittura)\n'), c.suggerimento); // giro 3: la pillola avvisa di nuovo
   assert.equal(chipDelPermesso('Full access', { shell: 'chiedi', prova: 'chiedi' }).testo, 'Accesso pieno · 2 eccezioni');
   assert.equal(chipDelPermesso('Workspace write', { delega_sottotask: 'chiedi' }).testo, 'Scrive nel progetto', 'la Coordinazione non è un\'eccezione');
 });

@@ -129,6 +129,7 @@ import { creaRegistroNotifiche } from './src/notifiche-registro.mjs';
 import { porteDelComputerUse } from './src/computer-use/interruttore.mjs';
 import { creaCustodeFileComputerUse } from './src/computer-use/file-approvati.mjs'; // decisione 374 (07/11): la versione approvata dei due file
 import { creaImpostazioneComputerUse } from './src/computer-use/impostazione.mjs'; // decisione 310 (06/11): «Anteprima», spento di serie, acceso solo a mano
+import { creaImpostazioneCodeMode } from './src/impostazione-codemode.mjs'; // CodeMode (decisione 265): spenta di serie
 import { FILE_CATALOGO_PUBBLICO, creaImpostazioneCatalogoPubblico } from './src/catalogo-pubblico.mjs'; // 0.2.2 (SignPath): il catalogo pubblico si spegne
 import { chiudiTuttiGliAiutanti } from './src/computer-use/aiutante-mcp.mjs'; // 04/11/2026: l'aiutante nativo si spegne con l'app
 import { creaScrittoriNotifiche } from './src/notifiche-scrittori.mjs';
@@ -269,6 +270,8 @@ async function startServer() {
   /* Giro 3 (decisione 387, B2): il primo controllo subito all'avvio, non al primo comando; l'esito resta per l'avviso della prima sessione. */
   custodeFileComputerUse.avvia().catch((e) => console.warn(`[computer-use-files] the startup check failed: ${e?.code ?? e?.message ?? e}`));
   const impostazioneComputerUse = creaImpostazioneComputerUse({ file: percorsoDatiDesktop('.computer-use-impostazione.json'), custode: custodeFileComputerUse });
+  /* CodeMode (decisione 265): «Unisci i passi in un piccolo programma», spenta di serie */
+  const impostazioneCodeMode = creaImpostazioneCodeMode({ file: percorsoDatiDesktop('.codemode-impostazione.json') });
   const computerUse = porteDelComputerUse({ fileLuoghi: percorsoDatiDesktop('.computer-use-luoghi.json'), acceso: impostazioneComputerUse.acceso, custode: custodeFileComputerUse });
   const registroNotifiche = creaRegistroNotifiche({ file: percorsoDatiDesktop('.notifiche.jsonl'), pulisciTesto: creaPulitoreMarkdown() });
   /* L3-1 (13/10/2026): il portachiavi di sistema è di TUTTI i processi TALOS desktop dell'utente (l'app e un server a mano):
@@ -642,6 +645,10 @@ async function startServer() {
    * non è configurata, stessa condizione già in uso per `localRuntimes['llama.cpp']`.
    */
   let localRuntimeProbe = null;
+  /* 03/12/2026, cure B of 0.2.6: the shell started this server without the packaged engine, which cannot start on this PC
+     (`desktop/runtime.mjs`, `scegliMotoreLocale`). Said only when no engine was found here either: an engine that exists wins. */
+  const motoreLocaleNonDisponibile = config.llamaServerPath ? null : config.motoreLocaleNonDisponibile;
+  if (motoreLocaleNonDisponibile) process.stderr.write(`Local engine unavailable on this PC (${motoreLocaleNonDisponibile.causa}${motoreLocaleNonDisponibile.codice !== null ? ', exit code ' + motoreLocaleNonDisponibile.codice : ''}): the server starts without it.\n`);
   if (config.llamaServerPath) {
     /*
      * ⭐⭐⭐ 03/9 — si CHIEDE AL BINARIO se ha una GPU, non lo si indovina.
@@ -1089,6 +1096,7 @@ async function startServer() {
     fonti: creaFontiDelServer({
       impostazioniContesto, impostazioniComandi, preferenzeWslStore, searchSourceStore, impostazioniChat, fiduciaCartelle,
       impostazioneComputerUse, // decisione 310: `tools.computerUse`, gruppo sicurezza ⇒ la carta c'è sempre
+      impostazioneCodeMode, // CodeMode (decisione 265): `tools.codeMode`, dietro la carta fuori dall'Accesso pieno
       catalogoPubblico, // 0.2.2: `models.publicCatalog`, gruppo sicurezza ⇒ il modello non lo riaccende da solo
       finestraPienaFn: () => finestraCheCresce ?? sceltaFinestraPienaSenzaMotore,
       registroFn: () => sessionRegistry,
@@ -1209,12 +1217,16 @@ async function startServer() {
        sul PC `research_start` resta davanti anche col ponte acceso, +267 token a richiesta misurati col contatore del ponte. Solo qui:
        il registro la tiene spenta per chi lo importa (la CLI decide con l'owner). */
     ricercaDavanti: true,
+    /* Lavoro 11 (29/11/2026, PC 0.2.6): strumenti usati da soli (P0-P5, `src/kernel/strumenti-da-soli.mjs`), acceso di serie sul PC.
+       `TALOS_STRUMENTI_DA_SOLI=0` lo spegne: la richiesta al modello torna byte per byte quella della 0.2.5. */
+    strumentiDaSoli: process.env.TALOS_STRUMENTI_DA_SOLI !== '0',
     ...(impostazioniContesto ? { motoreContestoPerNuoveFn: () => impostazioniContesto.motorePerUnaConversazioneNuova() } : {}),
     /* C6 (28/10/2026): il modello dei riassunti scelto dalla persona in Impostazioni → Memoria e contesto (salvato da ef7a6903f) arriva
        al registro (compattazione semplice, fine giro e dentro il giro); la strada del motore lo riceve da `modelloDelRiassuntoFn` più sotto */
     ...(impostazioniContesto ? { sceltaDelRiassuntoFn: () => impostazioniContesto.riassuntoPerUnGiro() } : {}),
     modelloAssistenteFn: () => impostazioniAssistente.modelloPerUnaDomanda(), // l'Assistente (decisione 1645 punto 2): null = il modello della chat
     doveComandiPerNuoveFn: () => impostazioniComandi.dovePerUnaConversazioneNuova(), // owner 27/10: Impostazioni → Strumenti
+    codeModeAccesoFn: () => impostazioneCodeMode.acceso(), // CodeMode (decisione 265): spenta di serie, letta a ogni giro
     /* decisione 140: letta UNA volta alla nascita (Performance); una conversazione nata dal telefono resta senza fino a UI-137 (Mobile) */
     blocchiViviPerNuoveFn: blocchiViviAllaNascita(() => impostazioniChat.blocchiViviPerUnaConversazioneNuova()),
     contextHooksFn: motoreContestoAttivo ? input => contextRuntime?.service.createKernelHooks(input) : undefined,
@@ -1575,6 +1587,8 @@ async function startServer() {
         : undefined,
       /* R-39 (30/10/2026): il worker del cancello delle scritture — vivo, giudizi, cadute, spento e perché */
       cancelloScritture: statoCancelloWorker(),
+      /* cure B of 0.2.6: the packaged local engine cannot start on this PC, and why (null when it can, or when there is none) */
+      motoreLocaleNonDisponibile,
     });
   };
   /*
@@ -1685,6 +1699,7 @@ async function startServer() {
     impostazioniChat, // decisione 140: GET/POST /api/v1/chat-settings
     impostazioniAssistente, // l'Assistente: GET/POST /api/v1/assistant-settings
     impostazioneComputerUse, // decisione 310 (06/11): GET/POST /api/v1/computer-use/settings
+    impostazioneCodeMode, // CodeMode (decisione 265): GET/POST /api/v1/code-mode-settings
     catalogoPubblico, // 0.2.2: GET/POST /api/v1/public-catalog/settings, e la scelta di un modello di OpenRouter dalle rotte delle sessioni
     impostazioniPcSveglio, nellAppInstallata, // 01/11/2026: GET/POST /api/v1/keep-awake-settings
     impostazioniMemoriaConversazioni, // 01/11/2026: GET/POST /api/v1/conversation-memory-settings
@@ -1749,6 +1764,7 @@ async function startServer() {
     catalogoFornitoriFn: (id, opts) => ['azure', 'bedrock', 'vertex'].includes(id) ? providerProbe.elencaModelli(id) : providerModelCatalog.ottieni(id, opts),
     capacitaMacchinaFn: () => misuraCapacitaMacchina({ storagePath: config.publicDir }),
     localRuntimes,
+    motoreLocaleNonDisponibile, // cure B of 0.2.6: `GET /api/v1/runtime` and the Doctor's engine test say why there is no local engine
     runtimeBootstrapFn: async () => {
       const observedAt = new Date().toISOString();
       const items = [];

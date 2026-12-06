@@ -107,8 +107,10 @@ test('R224-B05 — un cambio a mano del SOLO modo non salva il permesso della ch
 
 /* Desktop, mutante MD1 (23/11/2026, sopravvissuto alle prove dell'autore): il salvataggio di UN campo deve tenere gli ALTRI campi già
    salvati a mano. Col predefinito di serie la prova sopra non lo vede (il campo perso torna al valore di serie, che è lo stesso). */
-test('R224-B05-TIENE — un cambio a mano del SOLO modo tiene il permesso, il modello e gli attrezzi salvati prima a mano', async ({ page }) => {
-  const SALVATO = { permissions: 'Read only', model: MODELLO, permessiPerAttrezzo: { scrivi: 'chiedi' } };
+/* Giro 3 (giudice v3134 punto 3, riga 224): con una chat aperta il modo scelto a mano vale per lei e non entra nel predefinito; il
+   predefinito seminato ha il Piano e il gesto sceglie «normale»: prima del giro 3 il predefinito diventava «normale». */
+test('R224-B05-TIENE — con una chat aperta un cambio a mano del modo non tocca il predefinito: permesso, modello, modo e attrezzi restano', async ({ page }) => {
+  const SALVATO = { permissions: 'Read only', model: MODELLO, modalitaOperativa: 'piano', permessiPerAttrezzo: { scrivi: 'chiedi' } };
   await page.addInitScript(([k, s]) => {
     if (sessionStorage.getItem('r224-seminato')) return;
     sessionStorage.setItem('r224-seminato', '1');
@@ -124,7 +126,7 @@ test('R224-B05-TIENE — un cambio a mano del SOLO modo tiene il permesso, il mo
   await modo.selectOption('normale');
   await page.evaluate(() => new Promise((fatto) => setTimeout(fatto, 300)));
   const salvato = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{}')?.chat ?? {}, CHIAVE);
-  expect(salvato.modalitaOperativa, 'premessa: il modo scelto a mano è salvato').toBe('normale');
+  expect(salvato.modalitaOperativa, 'il modo scelto con la chat aperta non entra nel predefinito').toBe('piano');
   expect(salvato.permissions, 'il permesso salvato prima resta').toBe('Read only');
   expect(salvato.model, 'il modello salvato prima resta').toBe(MODELLO);
   expect(salvato.permessiPerAttrezzo, 'gli attrezzi salvati prima restano').toEqual({ scrivi: 'chiedi' });

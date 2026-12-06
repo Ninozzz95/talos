@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 function png(w, h) {
   const b = Buffer.alloc(24);
@@ -62,7 +63,7 @@ test('T-R1 (sicurezza, Accesso pieno): «x+enter» / «tab+enter» senza ref ⇒
     const aiutante = aiutanteFinto();
     const s = sessione({ testoDellaPersona: 'Scrivi Mario nel campo Nome del profilo',
       risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'Mario' }] }, { actions: [{ type: 'keys', keys }] }, { done: { success: true } }] });
-    const r = await esegui(creaOspiteComputerUse({ aiutante }), s, { livello: 'accesso-pieno' });
+    const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
     const conferme = aiutante.azioni.filter((a) => ['enter', 'space'].includes(tastoMandato(a)));
     assert.deepEqual(conferme, [], `${keys}: Invio/spazio partito senza bersaglio valutato (${JSON.stringify(conferme)}); esito: ${r.testo}`);
   }
@@ -72,7 +73,7 @@ test('T-R1b (Normale): «tab+enter» senza ref ⇒ almeno una carta prima che pa
   const aiutante = aiutanteFinto();
   const s = sessione({ testoDellaPersona: 'Scrivi Mario nel campo Nome del profilo',
     risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'Mario' }] }, { actions: [{ type: 'keys', keys: 'tab+enter' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
   const invii = aiutante.azioni.filter((a) => tastoMandato(a) === 'enter');
   const carteDellAzione = s.domande.map((q) => q[0].question).filter((c) => /about to do|cannot check/u.test(c));
   assert.ok(invii.length === 0 || carteDellAzione.length >= 1, `Invio partito senza carta: ${s.domande.map((q) => q[0].question).join(' | ')}`);
@@ -84,7 +85,7 @@ test('T-R2 (regola 17): nella domanda unica del gruppo un Invio senza ref NON si
   const s = sessione({ testoDellaPersona: 'Scrivi ciao nel messaggio e Mario nel nome, poi elimina l\'account',
     risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'ciao' }] },
       { actions: [{ type: 'type', ref: 'e2', text: 'Mario' }, { type: 'keys', keys: 'enter' }, { type: 'press', ref: 'e3' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
   const multiple = s.domande.map((q) => q[0].question).filter((c) => /sensitive actions/u.test(c));
   for (const c of multiple) assert.doesNotMatch(c, /a send or submit/u, `la domanda unica elenca un invio che non avverrà (l'Invio va a «Nome»): ${c}`);
 });
@@ -95,7 +96,7 @@ test('T-R3 (bassa, la regola dichiarata): la persona ha preso lo schermo (ask_pe
     risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'Mario' }] }, { actions: [{ type: 'ask_person', reason: 'check the form' }] },
       { actions: [{ type: 'keys', keys: 'enter' }] }, { done: { success: true } }] });
   s.valore.chiediDomanda = async (q) => { validaDomandeUtente(q); s.domande.push(q); const o = q[0].options.map((x) => x.label); return { status: 'answered', answers: { computer_use: o.includes('Done') ? 'Done' : 'Allow' } }; };
-  await esegui(creaOspiteComputerUse({ aiutante }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
   const invii = aiutante.azioni.filter((a) => a.nome === 'press_key' && a.argomenti.key === 'enter');
   assert.deepEqual(invii, [], `dopo la mano alla persona l'Invio senza ref è andato al campo ricordato: ${JSON.stringify(invii)}`);
 });
@@ -107,9 +108,9 @@ test('T-V1 (O-R1 chiuso): scrivi in Nome (ref), poi Invio senza ref nel passo do
   const aiutante = aiutanteFinto();
   const s = sessione({ testoDellaPersona: 'Scrivi Mario nel campo Nome e premi invio',
     risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'Mario' }] }, { actions: [{ type: 'keys', keys: 'enter' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s, { livello: 'accesso-pieno' });
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
   const tasti = aiutante.azioni.filter((a) => a.nome === 'press_key').map((a) => a.argomenti);
-  assert.deepEqual(tasti, [{ key: 'enter', pid: 4242, element_token: 't1' }], JSON.stringify(tasti));
+  assert.deepEqual(tasti, [{ key: 'enter', pid: 4242, element_token: 't1', delivery_mode: 'foreground' }], JSON.stringify(tasti));
 });
 
 test('T-V2 (O-R1 chiuso): il ricordo NON sopravvive a un\'azione fallita (il tasto dopo un «premi» rifiutato si scarta)', async () => {
@@ -118,7 +119,7 @@ test('T-V2 (O-R1 chiuso): il ricordo NON sopravvive a un\'azione fallita (il tas
   aiutante.chiama = async (nome, argomenti, segnale) => (nome === 'scroll' ? { ok: false, dati: null, immagine: null, errore: 'x' } : chiamaVera(nome, argomenti, segnale));
   const s = sessione({ testoDellaPersona: 'Scrivi Mario nel campo Nome e premi invio',
     risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'Mario' }] }, { actions: [{ type: 'scroll', direction: 'down' }] }, { actions: [{ type: 'keys', keys: 'enter' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s, { livello: 'accesso-pieno' });
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
   assert.deepEqual(aiutante.azioni.filter((a) => a.nome === 'press_key'), [], JSON.stringify(aiutante.azioni));
 });
 
@@ -128,10 +129,10 @@ test('T-V3 (ATT-07 al contrario): Invio con ref su «Elimina account»: riconosc
   const aiutante = aiutanteFinto();
   const s = sessione({ testoDellaPersona: 'Scrivi Mario nel campo Nome',
     risposte: [{ actions: [{ type: 'keys', ref: 'e3', keys: 'enter' }] }, { done: { success: true } }] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante }), s, { livello: 'accesso-pieno' });
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
   assert.equal(s.domande.length, 0, 'nessuna carta in Accesso pieno');
   assert.equal(aiutante.azioni.length, 1, r.testo);
-  assert.deepEqual(aiutante.azioni, [{ nome: 'click', argomenti: { element_token: 't3' } }], "l'Invio con ref arriva sul pulsante giusto");
+  assert.deepEqual(aiutante.azioni, [{ nome: 'click', argomenti: { element_token: 't3', delivery_mode: 'background' } }], "l'Invio con ref arriva sul pulsante giusto");
 });
 
 test('T-V4 (ATT-07 al contrario): Invio senza ref subito dopo un clic su «Elimina account» ⇒ valutato su quel pulsante (carta in Normale)', async () => {
@@ -139,6 +140,6 @@ test('T-V4 (ATT-07 al contrario): Invio senza ref subito dopo un clic su «Elimi
   const s = sessione({ testoDellaPersona: 'Scrivi Mario nel campo Nome', rispostaCarta: 'Stop',
     risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'Mario' }] }, { actions: [{ type: 'click', x: 20, y: 610 }] }, { done: { success: true } }] });
   // il clic stesso su «Elimina account» chiede (cancellazione): Stop sulla carta ⇒ nessun clic
-  await esegui(creaOspiteComputerUse({ aiutante }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
   assert.deepEqual(aiutante.azioni.filter((a) => a.nome === 'click'), [], JSON.stringify(aiutante.azioni));
 });

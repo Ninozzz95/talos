@@ -110,6 +110,20 @@ async function conStore(t, corpo) {
   return corpo(cartellaStore);
 }
 
+test('FORK-PRIMA-RAGIONAMENTO: il ramo eredita il ragionamento della madre (Off resta Off), come il modello', async (t) => conStore(t, async (cartellaStore) => {
+  const { registro, giri } = registroAGiri(cartellaStore);
+  const origine = await treGiri(registro, giri);
+  await registro.aggiornaImpostazioni(origine, { reasoning: { effort: 'none' } });
+  const fork = registro.forka(origine, { primaDelGiro: 'r2' });
+  assert.equal(fork.code, undefined, fork.erroreAvvio);
+  assert.deepEqual(registro.impostazioniCorrenti(fork.sessionId)?.reasoning, { effort: 'none' }, 'il ramo nato da «Riprova» non torna su «Auto»');
+  const stesso = registro.forka(origine, { primaDelGiro: 'r2', modelloRichiesta: registro.impostazioniCorrenti(origine).modello });
+  assert.deepEqual(registro.impostazioniCorrenti(stesso.sessionId)?.reasoning, { effort: 'none' }, 'lo stesso modello chiesto per nome tiene il ragionamento');
+  const altro = registro.forka(origine, { primaDelGiro: 'r2', modelloRichiesta: 'altro-modello' });
+  assert.equal(altro.code, undefined, altro.erroreAvvio);
+  assert.equal(registro.impostazioniCorrenti(altro.sessionId)?.reasoning ?? null, null, 'un altro modello scelto per il ramo parte senza il ragionamento della madre');
+}));
+
 test('FORK-PRIMA-01: la sessione nuova nasce ferma con la storia tagliata; il messaggio torna; l\'originale resta intatta', async (t) => conStore(t, async (cartellaStore) => {
   const { registro, giri } = registroAGiri(cartellaStore);
   assert.equal(registro.capacita?.forkPrimaDelGiro, true);

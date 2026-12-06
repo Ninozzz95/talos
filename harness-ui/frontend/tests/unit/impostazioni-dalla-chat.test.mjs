@@ -234,6 +234,23 @@ test('IMPC-06 sicurezza: il riquadro giallo dice solo ciò che apre di più, e l
   assert.equal(testiCartaImpostazioni(chiude).nota, 'Questa carta esce anche con l’Accesso pieno.', 'la carta esce lo stesso (gruppo sicurezza)');
 });
 
+/* Registro owner riga 38 (REG:554, nota S4 del Tester, 08/11): il modello prende il testo di un'opzione per la volontà della persona e
+   propone «Chiede prima → Accesso pieno». Il riquadro «Tocca la sicurezza» dice da dove arriva la proposta, una riga sola sotto l'elenco
+   (niente secondo riquadro); un cambio che chiude non ha riquadro e quindi nemmeno la riga. */
+test('IMPC-06b (riga 38) il riquadro «Tocca la sicurezza» dice che la proposta arriva dal modello, in IT e in EN', () => {
+  const apre = { tipo: 'app_settings', azione: 'set', cambi: [{ chiave: 'conversation.permissions', nome: { it: 'Permessi', en: 'Permissions' }, ambito: 'conversation', dove: 'server', gruppo: 'permessi', prima: 'onRequest', dopo: 'fullAccess' }] };
+  for (const [lingua, frase] of [['it', 'Questo cambio lo propone il modello, non tu: approva solo se l’hai chiesto tu.'],
+    ['en', 'The model proposed this change, not you: approve only if you asked for it.']]) {
+    prepara(lingua);
+    const avviso = creaBloccoCartaImpostazioni(documentoFinto(), apre).querySelector('[data-avvisi-impostazioni="sicurezza"]');
+    const riga = avviso.querySelector('[data-proposta-del-modello]');
+    assert.equal(riga?.textContent, frase, lingua);
+  }
+  prepara('it');
+  const chiude = { tipo: 'app_settings', azione: 'set', cambi: [{ chiave: 'conversation.permissions', nome: { it: 'Permessi', en: 'Permissions' }, ambito: 'conversation', dove: 'server', gruppo: 'permessi', prima: 'fullAccess', dopo: 'onRequest' }] };
+  assert.equal(creaBloccoCartaImpostazioni(documentoFinto(), chiude).querySelector('[data-proposta-del-modello]'), null);
+});
+
 test('IMPC-07 l’esito di un set: la ricevuta si legge dall’esito vero del server; un list o un Annulla del modello non la portano', () => {
   const esito = 'tools.defaultCommandShell: "windows" → "wsl2" (new conversations). Receipt set-0a1b2c3d4e5f (undo with receipt_id). Revision 10013.';
   assert.equal(ricevutaDallEsito(esito), 'set-0a1b2c3d4e5f');

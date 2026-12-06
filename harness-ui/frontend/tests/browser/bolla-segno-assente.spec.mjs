@@ -52,6 +52,8 @@ for (const [nome, viewport, locale] of [['desktop', { width: 1440, height: 900 }
     /* Trovato dalle foto (05/11): su una riga sola la frase finiva in «…» proprio prima di «segui la pillola». Si legge per intero, e la pillola non cresce. */
     const fase = bolla.locator('.fase');
     expect(await fase.evaluate((n) => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1), 'l avviso si legge per intero').toBe(false);
+    /* 03/12 (suite della 0.2.6): dal quarto giro del computer use (d93945ee9, voce 10) il campo resta mentre TALOS lavora, anche accanto all'avviso */
+    await expect(bolla.locator('textarea'), 'il campo resta accanto all avviso').toBeVisible();
     const altezzaConAvviso = (await fase.locator('xpath=..').boundingBox()).height;
     await bolla.screenshot({ path: path.join(FOTO, `avviso-${nome}.png`) });
 

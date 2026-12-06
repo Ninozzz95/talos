@@ -116,6 +116,9 @@ export const CATALOGO_IMPOSTAZIONI = Object.freeze([
   /* Decisione 310 (06/11/2026), la seconda porta del computer use («Anteprima», spento di serie). Gruppo sicurezza ⇒ la carta c'è SEMPRE,
      anche in accesso pieno: il modello non lo accende da solo. Vale dal giro dopo, senza riavviare (`src/computer-use/impostazione.mjs`). */
   server('tools.computerUse', 'tools', 'computerUse', 'acceso', { ...sino, gruppo: 'sicurezza', testo: 'computer.settings.title' }),
+  /* CodeMode (decisione 265): «Unisci i passi in un piccolo programma», spenta di serie, vale dal giro dopo (`impostazione-codemode.mjs`). Nessun
+     gruppo: dietro la carta dei permessi fuori dall'Accesso pieno; ogni chiamata dello script passa comunque dai suoi permessi. */
+  server('tools.codeMode', 'tools', 'codeMode', 'acceso', { ...sino, testo: 'varie.codeMode.title' }),
   /* S7: solo la SCELTA fra le fonti già pronte; chiave e indirizzo restano alla persona (la fonte rifiuta una fonte non pronta) */
   server('tools.webSearchSource', 'tools', 'ricerca', 'source', { tipo: 'scelta', valori: ['duckduckgo', 'tavily', 'brave', 'searxng', 'custom', 'off'], testo: 'modello.frammenti.impostazioni.webSearchSource' }),
 ]);

@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 function png(w, h) {
   const b = Buffer.alloc(24);
@@ -54,7 +55,7 @@ export async function corsa(compito, livello) {
     chiediModello: async () => { const x = risposte[Math.min(n, risposte.length - 1)]; n += 1; return { testo: JSON.stringify(x), usage: null }; },
     chiediDomanda: async (q) => { validaDomandeUtente(q); carte.push(q[0].question); return { status: 'answered', answers: { [q[0].id]: q[0].options[0].label } }; },
     emetti: (nome, dati) => { eventi.push({ nome, dati }); } };
-  const esito = await creaOspiteComputerUse({ aiutante })(NOME_COMPUTER_USE, { task: 'work on the screen' },
+  const esito = await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) })(NOME_COMPUTER_USE, { task: 'work on the screen' },
     { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: livello, sessione });
   const fine = eventi.find((e) => e.nome === EVENTI.fermato || e.nome === EVENTI.esito)?.dati ?? {};
   return { carte: carte.filter((c) => !PER_APP.test(c)).length, perApp: carte.filter((c) => PER_APP.test(c)).length, ok: esito.ok, motivo: fine.motivo ?? null,

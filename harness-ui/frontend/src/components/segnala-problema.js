@@ -19,7 +19,7 @@
  */
 import { t, linguaCorrenteDiT } from './lingua.js';
 import { apriModale } from './modale-td.js';
-import { sembraChiaveOPercorso } from './segnala-forme.js'; // revisione D (F3): l'avviso, mai la riscrittura
+import { sembraChiave, sembraChiaveOPercorso, togliChiaviDalTesto } from './segnala-forme.js'; // revisione D (F3): l'avviso, mai la riscrittura
 
 export const INDIRIZZO_NUOVA_SEGNALAZIONE = 'https://github.com/Ninozzz95/talos/issues/new';
 export const MODELLO_GITHUB = 'desktop.yml';
@@ -71,6 +71,11 @@ export function indirizzoSegnalazione({ tipo, titolo, descrizione = '', diagnost
   const diagnosticaFuori = typeof diagnostica === 'string' && diagnostica !== '';
   return { url: costruisci(primi(caratteri, Math.max(0, senza)), null), tagliata: senza < caratteri.length, diagnosticaFuori };
 }
+
+/* Registro owner riga 65 (11/11 13:08 e 13:50): con una chiave «Apri su GitHub» non apre; «Togli per me», premuto dalla persona, la
+   sostituisce sotto i suoi occhi. Niente cambia da solo. */
+export const chiaveNeiDati = ({ titolo, descrizione, diagnostica } = {}) => [titolo, descrizione, diagnostica].some(sembraChiave);
+export const togliLeChiavi = (testo) => togliChiaviDalTesto(testo, t('segnala.keyRemoved'));
 
 /** Il testo che «Copia il testo» mette negli appunti: INTERO, senza tagli. */
 export function testoDaCopiare({ tipo, titolo, descrizione = '', diagnostica = null }) {
@@ -245,11 +250,16 @@ export function creaSegnalaProblema({ leggiDiagnostica, apriIndirizzo, copia, do
       avviso.setAttribute('aria-live', 'polite');
       avviso.hidden = true;
       /* Revisione D (F3): ciò che la persona scrive NON si riscrive — è suo. Se ha la forma di una chiave o di un percorso assoluto
-         (le forme della pulizia del server, `segnala-forme.js`), una riga lo dice sopra i pulsanti; «Apri su GitHub» resta attivo. */
+         (le forme della pulizia del server, `segnala-forme.js`), una riga lo dice sopra i pulsanti; «Apri su GitHub» resta attivo per un percorso, non per una chiave (riga 65, sotto). */
       const avvisoPrivato = nodo(doc, 'p', 'talos-inspector__hint talos-segnala__privato', t('segnala.privateWarning'));
       avvisoPrivato.setAttribute('aria-live', 'polite');
       avvisoPrivato.dataset.segnalaPrivato = '';
       avvisoPrivato.hidden = true;
+      /* registro owner riga 65: con una chiave «Apri su GitHub» non apre, e «Togli per me» la toglie quando la persona lo preme */
+      const togliBtn = nodo(doc, 'button', 'talos-button talos-button--secondary talos-button--sm', t('segnala.removeForMe'));
+      togliBtn.type = 'button';
+      togliBtn.dataset.segnalaTogli = '';
+      togliBtn.hidden = true;
 
       const piede = nodo(doc, 'div', 'td-detail-footer talos-segnala__piede');
       const esito = nodo(doc, 'p', 'td-subtle talos-segnala__esito');
@@ -271,10 +281,18 @@ export function creaSegnalaProblema({ leggiDiagnostica, apriIndirizzo, copia, do
         avviso.hidden = frasi.length === 0;
         const d = dati();
         avvisoPrivato.hidden = ![d.titolo, d.descrizione, d.diagnostica].some(sembraChiaveOPercorso);
+        togliBtn.hidden = !chiaveNeiDati(d);
         return r;
       }
       titolo.addEventListener('input', aggiorna);
       descrizione.addEventListener('input', aggiorna);
+      togliBtn.addEventListener('click', () => {
+        titolo.value = togliLeChiavi(titolo.value);
+        descrizione.value = togliLeChiavi(descrizione.value);
+        if (diagnostica) { diagnostica = togliLeChiavi(diagnostica); righe.textContent = diagnostica; }
+        esito.textContent = '';
+        aggiorna();
+      });
 
       copiaBtn.addEventListener('click', async () => {
         try { await copia(testoDaCopiare(dati())); esito.textContent = t('segnala.copied'); }
@@ -282,11 +300,12 @@ export function creaSegnalaProblema({ leggiDiagnostica, apriIndirizzo, copia, do
       });
       apriBtn.addEventListener('click', () => {
         if (!titolo.value.trim()) { esito.textContent = t('segnala.needTitle'); titolo.focus(); return; }
+        if (chiaveNeiDati(dati())) { esito.textContent = t('segnala.keyBlocked'); return; }
         apriIndirizzo(aggiorna().url);
         esito.textContent = t('segnala.opened');
       });
 
-      const aperta = apriModale(t('segnala.title'), [origine, campoTipo, campoTitolo, campoDescrizione, blocco, privacy, avviso, avvisoPrivato, piede], { document: doc });
+      const aperta = apriModale(t('segnala.title'), [origine, campoTipo, campoTitolo, campoDescrizione, blocco, privacy, avviso, avvisoPrivato, togliBtn, piede], { document: doc });
       aperta?.dialogo?.setAttribute('data-segnala-problema', bozza ? 'chat' : 'menu');
       (bozza ? apriBtn : titolo).focus?.({ preventScroll: true });
       aggiorna();

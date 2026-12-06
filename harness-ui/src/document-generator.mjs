@@ -123,9 +123,56 @@ function safeFileName(title, format) {
  * `specToReport`): titoli `#`/`##`/`###`, elenchi `-`/`*`, paragrafi
  * separati da riga vuota, `rows` come tabella vera.
  */
-function specToReport(spec) {
+/*
+ * Lavoro 11, P5 (29/11/2026): le immagini di `document_create { images }`, lette dall'ospite (`immagini-del-documento.mjs`) e messe
+ *   dove il corpo scrive «[image N]»; quelle senza segnaposto vanno in fondo. Byte che non sono un Uint8Array (cioè il JSON del
+ *   modello, non l'ospite) non contano. md: un collegamento relativo; html: dentro la pagina; pdf: PNG e JPEG; docx: PNG, JPEG, GIF.
+ */
+const SEGNAPOSTO = /\[image (\d+)\]/gu;
+const SEGNAPOSTO_DA_SOLO = /^\[image (\d+)\]$/u;
+function immaginiDi(spec) {
+  return Array.isArray(spec.immagini) ? spec.immagini.filter((im) => im?.byte instanceof Uint8Array && Number.isSafeInteger(im.numero)) : [];
+}
+const perNumero = (immagini) => new Map(immagini.map((im) => [im.numero, im]));
+const dataUrl = (im) => `data:${im.mime};base64,${Buffer.from(im.byte).toString('base64')}`;
+function senzaSegnaposto(testo, immagini) {
+  const messe = new Set([...String(testo ?? '').matchAll(SEGNAPOSTO)].map((m) => Number(m[1])));
+  return immagini.filter((im) => !messe.has(im.numero));
+}
+const immagineMd = (im) => `![image ${im.numero}](${/\s/u.test(im.relativo) ? `<${im.relativo}>` : im.relativo})`;
+const immagineHtml = (im) => `<img src="${dataUrl(im)}" alt="image ${im.numero}" style="max-width:100%">`;
+const conImmaginiNelTesto = (testo, immagini, forma) => {
+  const mappa = perNumero(immagini);
+  return testo.replace(SEGNAPOSTO, (t, n) => (mappa.has(Number(n)) ? forma(mappa.get(Number(n))) : t));
+};
+/*
+ * 11d: pdf e docx. Una foto «[image N]» dentro una riga o attaccata a una riga si disegna al suo posto (il testo si spezza lì);
+ *   in un titolo, in una voce d'elenco o in una tabella il segnaposto si toglie e la foto va in fondo. Conta come messa solo una
+ *   foto disegnata davvero, così nessuna sparisce e il testo «[image N]» non resta mai senza la sua foto. Senza foto, niente cambia.
+ */
+function togliSegnaposto(testo, mappa) {
+  let tolto = false;
+  const r = String(testo ?? '').replace(SEGNAPOSTO, (t, n) => (mappa.has(Number(n)) ? ((tolto = true), '') : t));
+  return tolto ? r.replace(/[ \t]{2,}/gu, ' ').trim() : testo;
+}
+function aPezzi(testo, mappa) {
+  const pezzi = [];
+  let da = 0;
+  for (const m of testo.matchAll(SEGNAPOSTO)) {
+    const im = mappa.get(Number(m[1]));
+    if (!im) continue;
+    pezzi.push({ testo: testo.slice(da, m.index).trim() }, { im });
+    da = m.index + m[0].length;
+  }
+  pezzi.push({ testo: testo.slice(da).trim() });
+  return pezzi.filter((p) => p.im || p.testo);
+}
+
+function specToReport(spec, immagini = []) {
   const blocks = [{ t: 'h', lvl: 1, x: spec.title }];
   const body = (spec.body ?? '').replace(/\r\n/g, '\n');
+  const mappa = perNumero(immagini);
+  const disegnate = new Set();
 
   let paragraph = [];
   let bullets = [];
@@ -133,26 +180,35 @@ function specToReport(spec) {
     if (bullets.length) { blocks.push({ t: 'list', items: bullets }); bullets = []; }
     if (paragraph.length) { blocks.push({ t: 'p', x: paragraph.join(' ') }); paragraph = []; }
   };
+  const disegna = (im) => { flush(); disegnate.add(im.numero); blocks.push({ t: 'img', src: dataUrl(im) }); };
 
   for (const line of body.split('\n')) {
     const text = line.trim();
     if (text === '') { flush(); continue; }
+    const segnaposto = SEGNAPOSTO_DA_SOLO.exec(text);
+    if (segnaposto && mappa.has(Number(segnaposto[1]))) { disegna(mappa.get(Number(segnaposto[1]))); continue; }
     const heading = /^(#{1,3})\s+(.*)$/.exec(text);
     if (heading) {
       flush();
-      blocks.push({ t: 'h', lvl: heading[1].length, x: heading[2].trim() });
+      const x = togliSegnaposto(heading[2].trim(), mappa);
+      if (x) blocks.push({ t: 'h', lvl: heading[1].length, x });
       continue;
     }
     const bullet = /^[-*]\s+(.*)$/.exec(text);
     if (bullet) {
       if (paragraph.length) { blocks.push({ t: 'p', x: paragraph.join(' ') }); paragraph = []; }
-      bullets.push(bullet[1]);
+      const voce = togliSegnaposto(bullet[1], mappa);
+      if (voce) bullets.push(voce);
       continue;
     }
     if (bullets.length) { blocks.push({ t: 'list', items: bullets }); bullets = []; }
-    paragraph.push(text);
+    for (const pezzo of aPezzi(text, mappa)) {
+      if (pezzo.im) disegna(pezzo.im);
+      else paragraph.push(pezzo.testo);
+    }
   }
   flush();
+  for (const im of immagini.filter((im) => !disegnate.has(im.numero))) blocks.push({ t: 'img', src: dataUrl(im) });
 
   if (spec.rows?.length) {
     const [head, ...rest] = spec.rows;
@@ -203,10 +259,19 @@ async function pdfMakeConSuoiFont() {
 
 /** BC35: un solo adattatore DOCX per document_create e ricerca, con docx@9.5.1. */
 async function generaDocx(spec) {
-  const { Document, Packer, Paragraph, TextRun, ExternalHyperlink, HeadingLevel, LevelFormat } = await import('docx');
+  const { Document, Packer, Paragraph, TextRun, ExternalHyperlink, HeadingLevel, LevelFormat, ImageRun } = await import('docx');
   const numerazioni = [];
   const paragrafi = [new Paragraph({ text: spec.title, heading: HeadingLevel.HEADING_1 })];
-  const runs = testo => analizzaInline(testo).map(f => {
+  const immagini = immaginiDi(spec).filter((im) => /^image\/(?:png|jpeg|gif)$/u.test(im.mime));
+  const mappa = perNumero(immagini);
+  const paragrafoImmagine = (im) => {
+    const larghezza = Math.min(600, im.larghezza || 400);
+    const altezza = Math.max(1, Math.round((im.altezza || 300) * larghezza / (im.larghezza || 400)));
+    return new Paragraph({ children: [new ImageRun({ type: im.mime === 'image/jpeg' ? 'jpg' : im.mime.slice('image/'.length), data: im.byte, transformation: { width: larghezza, height: altezza } })] });
+  };
+  const disegnate = new Set();
+  const disegna = (im) => { disegnate.add(im.numero); return paragrafoImmagine(im); };
+  const runs = testo => analizzaInline(togliSegnaposto(testo, mappa)).map(f => {
     const run = new TextRun({ text: f.v, bold: f.forte, italics: f.corsivo,
       ...(f.k === 'codice' ? { font: 'Consolas' } : {}) });
     const link = f.k === 'link' ? hrefSicuro(f.href) : null;
@@ -240,14 +305,20 @@ async function generaDocx(spec) {
       case 'riga': paragrafi.push(new Paragraph({ text: '———' })); break;
       case 'tabella':
         for (const riga of [blocco.intestazione, ...blocco.righe]) {
-          paragrafi.push(new Paragraph({ text: riga.map(inlineInTestoSemplice).join(' · ') }));
+          paragrafi.push(new Paragraph({ text: riga.map((c) => togliSegnaposto(inlineInTestoSemplice(c), mappa)).join(' · ') }));
         }
         break;
       case 'citazione': paragrafi.push(new Paragraph({ children: [new TextRun('« '), ...runs(blocco.x), new TextRun(' »')] })); break;
-      case 'p': paragrafi.push(new Paragraph({ children: runs(blocco.x) })); break;
+      case 'p': {
+        const pezzi = aPezzi(String(blocco.x), mappa);
+        if (!pezzi.some((p) => p.im)) { paragrafi.push(new Paragraph({ children: runs(blocco.x) })); break; }
+        for (const p of pezzi) paragrafi.push(p.im ? disegna(p.im) : new Paragraph({ children: runs(p.testo) }));
+        break;
+      }
       default: break;
     }
   }
+  for (const im of immagini.filter((im) => !disegnate.has(im.numero))) paragrafi.push(paragrafoImmagine(im));
   // docx unisce gli stili superficialmente: il colore da solo cancellerebbe la dimensione.
   // Il livello esplicito rende la struttura leggibile anche senza inferenze sui nomi Word.
   const document = new Document({
@@ -309,8 +380,12 @@ export async function generateTalosDocument(spec) {
   }
 
   switch (spec.format) {
-    case 'md':
-      return { ...common, bytes: encode(spec.body ?? spec.title) };
+    case 'md': {
+      const immagini = immaginiDi(spec);
+      if (!immagini.length) return { ...common, bytes: encode(spec.body ?? spec.title) };
+      const corpo = conImmaginiNelTesto(spec.body ?? spec.title, immagini, immagineMd);
+      return { ...common, bytes: encode([corpo, ...senzaSegnaposto(spec.body, immagini).map(immagineMd)].join('\n\n')) };
+    }
 
     case 'csv':
       return { ...common, bytes: encode(rowsOf(spec).map((row) => row.map(csvField).join(',')).join('\r\n')) };
@@ -352,8 +427,16 @@ export async function generateTalosDocument(spec) {
      */
     case 'html': {
       const corpo = spec.body ?? '';
+      const immagini = immaginiDi(spec); // P5: nessuna immagine ⇒ i byte di sempre
+      const inPagina = (testo) => (immagini.length ? conImmaginiNelTesto(testo, immagini, immagineHtml) : testo);
+      const inFondo = senzaSegnaposto(corpo, immagini).map((im) => `<p>${immagineHtml(im)}</p>`);
       // Un BOM o spazi davanti non cambiano la risposta: e' comunque un documento completo.
-      if (/^﻿?\s*<(!doctype\s+html|html[\s>])/i.test(corpo)) return { ...common, bytes: encode(corpo) };
+      if (/^﻿?\s*<(!doctype\s+html|html[\s>])/i.test(corpo)) {
+        if (!immagini.length) return { ...common, bytes: encode(corpo) };
+        const pagina = inPagina(corpo);
+        const chiusura = pagina.search(/<\/body>/iu);
+        return { ...common, bytes: encode(chiusura === -1 ? [pagina, ...inFondo].join('\n') : `${pagina.slice(0, chiusura)}${inFondo.join('\n')}${pagina.slice(chiusura)}`) };
+      }
       return {
         ...common,
         bytes: encode([
@@ -361,7 +444,8 @@ export async function generateTalosDocument(spec) {
           '<html><head><meta charset="utf-8">',
           `<title>${escapeHtml(spec.title)}</title></head><body>`,
           `<h1>${escapeHtml(spec.title)}</h1>`,
-          ...corpo.split('\n\n').map((block) => `<p>${escapeHtml(block)}</p>`),
+          ...corpo.split('\n\n').map((block) => `<p>${inPagina(escapeHtml(block))}</p>`),
+          ...inFondo,
           '</body></html>',
         ].join('\n')),
       };
@@ -405,8 +489,10 @@ export async function generateTalosDocument(spec) {
         pdfMakeConSuoiFont(),
         import('./document-report.mjs'),
       ]);
-      const definition = adattaElenchiPdf(buildTalosReportDefinition(
-        spec.report ? { ...spec.report, meta: { title: spec.title } } : specToReport(spec),
+      const immagini = immaginiDi(spec).filter((im) => /^image\/(?:png|jpeg)$/u.test(im.mime)); // P5: pdfmake legge PNG e JPEG
+      const definition = adattaElenchiPdf(buildTalosReportDefinition(spec.report
+        ? { ...spec.report, ...(immagini.length ? { blocks: [...spec.report.blocks, ...immagini.map((im) => ({ t: 'img', src: dataUrl(im) }))] } : {}), meta: { title: spec.title } }
+        : specToReport(spec, immagini),
       ));
       const buffer = await pdfmake.createPdf(definition).getBuffer();
       return { ...common, bytes: new Uint8Array(buffer) };

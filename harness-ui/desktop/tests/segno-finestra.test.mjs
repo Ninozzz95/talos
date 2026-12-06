@@ -45,7 +45,8 @@ test('SEGNO-FINESTRA-02 la finestra: trasparente, senza cornice, senza fuoco, so
     const i = w.ordine.findIndex(([n]) => n === 'showInactive');
     assert.ok(i > 0, 'si mostra');
     const prima = w.ordine.slice(0, i);
-    assert.deepEqual(prima, [['ignora', true], ['sopra', true, 'screen-saver'], ['protetta', true]], 'le tre cose PRIMA di showInactive');
+    // quarto giro del computer use, parte 2 (voce 9): i clic passano con `forward`, così la pagina sente ancora il mouse
+    assert.deepEqual(prima, [['ignora', true, { forward: true }], ['sopra', true, 'screen-saver'], ['protetta', true]], 'le tre cose PRIMA di showInactive');
     assert.equal(w.fuoco, false, 'mai il fuoco');
     assert.equal(w.ordine.some(([n]) => n === 'show'), false, 'mai show(), che dà il fuoco');
   }
@@ -530,7 +531,8 @@ test('SEGNO-FINESTRA-21 quandoCambia(false) una volta sola quando il segno smett
 test('SEGNO-FINESTRA-22 main.mjs dice il segno al server: nell ambiente quando lo avvia, e col canale privato quando smette di vedersi', () => {
   const main = readFileSync(new URL('../main.mjs', import.meta.url), 'utf8');
   assert.match(main, /creaAvvioFiglio\(\{[^\n]*segnoAcceso: segno\.acceso\(\)[^\n]*\}\)/u, 'letto a ogni avvio del server, non una volta per sempre');
-  assert.match(main, /quandoCambia: acceso => \{ for \(const h of figli\) if \(h\.proc\.connected\) h\.proc\.send\(\{ tipo: 'segno', acceso \}, \(\) => \{\}\); \}/u);
+  // sopra-talos (giudice v3146 b): col messaggio vanno anche le finestre del segno, che lasciano passare i clic
+  assert.match(main, /quandoCambia: acceso => \{ for \(const h of figli\) if \(h\.proc\.connected\) h\.proc\.send\(\{ tipo: 'segno', acceso, finestre: segno\.finestre\(\) \}, \(\) => \{\}\); \}/u);
   const bootstrap = readFileSync(new URL('../child-bootstrap.mjs', import.meta.url), 'utf8');
   assert.match(bootstrap, /messaggio\?\.tipo === 'segno'/u);
 });

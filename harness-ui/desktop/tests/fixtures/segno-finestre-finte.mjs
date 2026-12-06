@@ -45,7 +45,7 @@ export function finti({ schermi = [PRINCIPALE, SECONDO], windows = true, protezi
     emetti(nome, ...a) { for (const f of this.eventi[nome] ?? []) f(...a); }
     emettiContenuto(nome, ...a) { for (const f of this.contenuto[nome] ?? []) f(...a); }
     async loadURL(u) { this.caricati.push(u); }
-    setIgnoreMouseEvents(si) { this.ordine.push(['ignora', si]); }
+    setIgnoreMouseEvents(si, opzioni) { this.ordine.push(['ignora', si, ...(opzioni ? [opzioni] : [])]); }
     setAlwaysOnTop(si, livello) { this.ordine.push(['sopra', si, livello]); }
     setContentProtection(si) { if (!protezione) throw new Error('non disponibile'); this.ordine.push(['protetta', si]); this.protetta = si && (typeof protezioneTiene === 'function' ? protezioneTiene(this.opzioni) : protezioneTiene); }
     /* Electron: `setContentProtection` è void e tace se SetWindowDisplayAffinity fallisce; si legge dopo */

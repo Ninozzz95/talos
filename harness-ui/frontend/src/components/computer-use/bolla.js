@@ -144,7 +144,12 @@ export function creaBolla({ document: doc, finestra, canale, timer = globalThis,
     const protezione = stato.motivoSegno === 'protezione';
     fase.className = avviso ? (protezione ? 'fase fase--avviso fase--intera' : 'fase fase--avviso') : 'fase';
     fase.textContent = avviso ? t(protezione ? 'computer.pill.noCursorProtection' : 'computer.pill.noCursorOldWindows') : stato.pillola.fase;
-    forma.replaceChildren(...(lavora ? [orlo, fase, sec, ferma] : [orlo, campo, invia]));
+    /* Quarto giro del computer use, parte 2 (voce 10): mentre TALOS lavora il campo RESTA, così la persona può scrivere «fermati» o una
+       correzione; l'ospite la legge prima di ogni azione. I pezzi si rimettono solo se cambiano: un passo nuovo non toglie il fuoco a chi
+       sta scrivendo. */
+    const pezzi = lavora ? [orlo, fase, sec, campo, invia, ferma] : [orlo, campo, invia];
+    forma.dataset.lavora = lavora ? 'true' : 'false';
+    if (pezzi.length !== forma.children.length || pezzi.some((p, i) => forma.children[i] !== p)) forma.replaceChildren(...pezzi);
     if (lavora && !fermo && inizio === null) {
       inizio = adesso();
       orologio ??= timer.setInterval(segnaSecondi, 1000);

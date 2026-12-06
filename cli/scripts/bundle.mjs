@@ -44,6 +44,11 @@ export const EXTERNAL=Object.freeze([
      Bundled, esbuild stops on its .node file and `npm run build` fails. Hermes does the same with Pillow (agent/image_routing.py:
      442-450, `except ImportError: … return None`); esbuild docs, «external»: the import is preserved and resolved at run time. */
   '@napi-rs/canvas',
+  /* 0.7.2 with the core of desktop 0.2.6: the JavaScript engine (WASM) of run_script (CodeMode, kernel/esegui-script.mjs). The kernel imports
+     that module on use, inside a try (talosHarness.mjs `import('./esegui-script.mjs')`), and only a host that lists run_script in
+     `strumentiEstesi` offers the tool; the CLI lists it nowhere and does not install the package. Bundled, esbuild stops on it and
+     `npm run build` fails («Could not resolve "quickjs-emscripten"», measured 05/12/2026 on 1b2d88cc4). Left outside, as the canvas above. */
+  'quickjs-emscripten',
 ]);
 
 /* 0.6.8 (second review of 0.6.8, finding 6): main.ts's first import (security/exe-search-defence.ts) ran AFTER the ~20 chunks

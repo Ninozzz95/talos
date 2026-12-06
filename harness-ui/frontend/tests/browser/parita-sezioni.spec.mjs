@@ -101,8 +101,12 @@ test.beforeEach(async ({ page }) => {
    `modelloDelRiassunto`. La sua parità, misurata il 12/11: sul PC questa riga, più le tre scelte nel pannello dell'Assistente (`a-lato.js`),
    che scrivono lo stesso dato; sul telefono nessuna riga (`mobile/` non nomina `assistant-settings`: l'Assistente sul telefono arriva dopo
    la 0.2.2, owner 11/11 17:25); nella CLI nessuna riga e nessun comando (`cli/src` non nomina né l'Assistente né `assistant-settings`). */
+/* 03/12/2026 (suite della 0.2.6): «Unisci i passi in un piccolo programma» (`codeModeToggle`, CodeMode, decisione 265; f59140938 con
+   658583e48), la riga della carta in Impostazioni → Strumenti. Scrive un'impostazione del SERVER (`/api/v1/code-mode-settings`; la seconda
+   porta è `app_settings`, voce `tools.codeMode`), non `values[field.chiave]`: fuori dal contratto, come `computerUseToggle`. Sul telefono e
+   nella CLI nessuna riga (misurato il 03/12: `mobile/src` e `cli/src` non nominano `code-mode-settings`). */
 const FUORI_CONTRATTO = ['workspaceRestore', 'motoreContesto', 'linkDove', 'modelloDelRiassunto', 'riservaDelRiassunto', 'liveBlocksToggle', 'computerUseToggle',
-  'publicCatalogToggle', 'memoriaModello', 'modelloDellAssistente'];
+  'publicCatalogToggle', 'memoriaModello', 'modelloDellAssistente', 'codeModeToggle'];
 async function aspettaFuoriContratto(page) {
   await page.waitForFunction((ids) => ids.every((id) => document.querySelector(`#schermoImpostazioni [data-setting-row="${id}"]`)), FUORI_CONTRATTO, { timeout: 8000 }).catch(() => {});
 }

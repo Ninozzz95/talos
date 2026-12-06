@@ -37,7 +37,18 @@ export function dettaglioRuntime(grezzo){
  if(codiceNudo.test(grezzo))return t('modelli.runtime.unexpectedResponse');
  return grezzo;
 }
+/*
+ * Cura B della 0.2.6 (giudice v3122, 03/12/2026): il motore locale incluso non parte su questo PC (su un Windows pulito manca il runtime
+ * Visual C++) e TALOS si è aperto senza. Il server lo dice ACCANTO all'elenco (`motoreLocale` di `GET /api/v1/runtime`), mai dentro: la carta
+ * di llama.cpp, che senza motore non c'era affatto, torna con l'esito e cosa fare, nella stessa forma delle altre carte.
+ */
+function datiMotoreCheNonParte(nonParte){
+ const vc=nonParte.causa==='runtime-visual-c';
+ return {nome:nomi['llama.cpp'],stato:t('modelli.runtime.cannotStart'),tono:'warning',motore:'',avvisoMotore:t(vc?'modelli.runtime.cannotStartVisualCHelp':'modelli.runtime.cannotStartHelp'),riprovaGrafica:false,
+  modelli:t(vc?'modelli.runtime.cannotStartVisualC':'modelli.runtime.cannotStartDetail'),nomi:[],caricamento:'',indirizzo:'',data:'',errore:'',nonParte:true};
+}
 export function datiRuntimeModello(r={}){
+ if(r.runtimeId==='llama.cpp'&&r.nonDisponibile&&typeof r.nonDisponibile==='object')return datiMotoreCheNonParte(r.nonDisponibile);
  const raggiunto=r.state==='observed',models=Array.isArray(r.models)?r.models:[];
  const errore=r.modelsError||r.failureReason||'';
  /* Revisione d'uso della candidata 04/11/2026, reperto 12: «Disponibilità non verificata» due righe sopra «Verifica 16:37:56 ·
@@ -65,14 +76,16 @@ export function creaRuntimeModello(runtime){
  const head=el('div','talos-cluster'),name=el('h3','talos-lab__heading',d.nome);name.dataset.runtimeName='';const badge=el('span','talos-badge talos-badge--sm talos-badge--'+d.tono,d.stato);badge.dataset.c='Badge';head.append(name,badge);card.append(head);
  const status=el('p','talos-muted',d.modelli);status.dataset.runtimeModels='';card.append(status);
  if(d.nomi.length){const list=el('ul','talos-runtime-card__models');for(const name of d.nomi)list.append(el('li','',name));card.append(list);}
- for(const [label,value,key]of [[t('modelli.runtime.loadingLabel'),d.caricamento,'loaded'],[t('modelli.runtime.addressLabel'),d.indirizzo,'address'],[t('modelli.runtime.checkLabel'),d.data,'date']]){const row=el('div','talos-kv'),v=el('span','talos-kv__v',value);v.dataset.runtimeValue=key;row.append(el('span','talos-kv__k',label),v);card.append(row);}
+ for(const [label,value,key]of d.nonParte?[]:[[t('modelli.runtime.loadingLabel'),d.caricamento,'loaded'],[t('modelli.runtime.addressLabel'),d.indirizzo,'address'],[t('modelli.runtime.checkLabel'),d.data,'date']]){const row=el('div','talos-kv'),v=el('span','talos-kv__v',value);v.dataset.runtimeValue=key;row.append(el('span','talos-kv__k',label),v);card.append(row);}
  if(d.motore){const row=el('div','talos-kv'),v=el('span','talos-kv__v',d.motore.replace(t('modelli.runtime.enginePrefix'), ''));v.dataset.runtimeValue='engine';row.append(el('span','talos-kv__k',t('modelli.runtime.localEngineLabel')),v);card.append(row);}
  if(d.avvisoMotore){const avviso=el('p','talos-muted talos-runtime-card__avviso',d.avvisoMotore);avviso.setAttribute('role','status');avviso.dataset.runtimeEngineNotice='';card.append(avviso);}
  if(d.riprovaGrafica){const riprova=el('button','talos-button talos-button--secondary talos-button--sm',t('modelli.runtime.retryGpu'));riprova.type='button';riprova.dataset.c='Button';riprova.dataset.runtimeRetryGpu='';riprova.addEventListener('click',()=>{riprova.disabled=true;card.dispatchEvent(new CustomEvent('talos:riprova-motore',{bubbles:true,detail:{runtimeId:runtime.runtimeId,modelId:runtime.modelId||null}}));});card.append(riprova);}
  if(d.errore){const error=el('p','talos-muted talos-runtime-card__error',t('modelli.runtime.errorDetail', { detail: dettaglioRuntime(d.errore) }));error.dataset.runtimeError='';error.title=d.errore;card.append(error);}return card;
 }
-export function aggiornaElencoRuntime(list,runtimes=[],{caricamento=false,errore=null}={}){
+export function aggiornaElencoRuntime(list,runtimes=[],{caricamento=false,errore=null,motoreLocale=null}={}){
  if(!list)return;list.className='talos-runtime-list';list.setAttribute('aria-busy',String(caricamento));
+ /* cura B della 0.2.6: la carta del motore incluso che non parte su questo PC, prima delle altre (solo quando l'elenco non ha già llama.cpp) */
+ if(motoreLocale&&typeof motoreLocale==='object'&&motoreLocale.disponibile===false&&!runtimes.some(r=>r?.runtimeId==='llama.cpp'))runtimes=[{runtimeId:'llama.cpp',state:'unavailable',models:[],nonDisponibile:motoreLocale},...runtimes];
  if(caricamento||errore||!runtimes.length){const empty=el('p','talos-muted',caricamento?t('modelli.runtime.checkingEngines'):errore?t('modelli.runtime.readFailed', { error: errore.message||errore }):t('modelli.runtime.noConfiguredEngines'));empty.dataset.c='EmptyState';if(errore)empty.setAttribute('role','alert');list.replaceChildren(empty);return;}
  list.replaceChildren(...runtimes.map(creaRuntimeModello));
 }

@@ -64,7 +64,8 @@ test('R199-4.1-QUESTA: la condivisione amministrativa di QUESTA macchina resta i
   const dentro = c.slice(2);
   S.azzera();
   for (const nome of ['localhost', hostname()]) {
-    assert.deepEqual(await carte(c, `copy a.txt ${B}${B}${nome}${B}C$${dentro}${B}x.txt`), [], `\\\\${nome}\\C$ dentro il progetto: nessuna carta, come prima`);
+    /* rete sicura 0.2.6: col «sempre» la scrittura ha la carta del comando; dentro il progetto mai quella del confine */
+    assert.deepEqual((await carte(c, `copy a.txt ${B}${B}${nome}${B}C$${dentro}${B}x.txt`)).filter((a) => a.fuoriDalProgetto), [], `\\\\${nome}\\C$ dentro il progetto: nessuna carta del confine, come prima`);
   }
   for (const comando of [`rm -rf ${B}${B}${OSPITE}${B}C$${B}`, `Remove-Item -Recurse ${B}${B}${hostname()}.${OSPITE}.example${B}C$${B}Windows`]) {
     dimenticaPercorsiVeri();

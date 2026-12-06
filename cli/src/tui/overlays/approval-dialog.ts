@@ -4,11 +4,11 @@ import type {StyledSegment} from '../components/styled-rows.ts';
 import type {UserApprovalChoice} from '../approval.ts';
 import {compileRules,PATH_BOUNDARY_RULE,patternNamesOnlyAVerb} from '../../security/evaluate.ts';
 import {explainPermission,simulatePermission,type PermissionExplanation,type PermissionSegmentExplanation,type PermissionSimulation} from '../../security/permission-explanation.ts';
-import {mcpWithoutItsTool,permissionActionToRule} from '../../security/persist.ts';
+import {mcpWithoutItsTool,opaqueSecretCommand,permissionActionToRule} from '../../security/persist.ts';
 import {displayWidth,splitGraphemes} from '../text-width.ts';
 import {sliceByHeights} from './scroll-window.ts';
 import type {PermissionAction,PermissionEffect,RuleSetInput} from '../../security/types.ts';
-import {t,tn,type MessageId} from '../../i18n/index.ts';
+import {t,tn,type MessageId,type PluralId} from '../../i18n/index.ts';
 import {lineDiff} from '../line-diff.ts';
 import type {HitRegister} from '../components/styled-rows.ts';
 import {isKnownTool,permissionToolFor,toolDisplay} from '../tool-display.ts';
@@ -117,6 +117,14 @@ const OUTSIDE_TOOL_CHOICES:ReadonlyArray<ApprovalChoiceRow>=Object.freeze([...AP
    {count}»); the key is 7, read by app.ts beside the research card's «e» (a new keybinding would change the generated reference) */
 const ALL_CALLS_CHOICES:ReadonlyArray<ApprovalChoiceRow>=Object.freeze([...OUTSIDE_TOOL_CHOICES,{action:'approval-all-calls',digit:'7',label:'approval.choice.allCalls'}]);
 const NETWORK_SESSION:ReadonlyArray<ApprovalChoiceRow>=Object.freeze([{action:'approval-session',digit:'1',label:'approval.choice.session'},{action:'approval-deny-once',digit:'2',label:'approval.choice.deny'}]);
+/* Desktop 0.2.6 (owner 04/12, judge v3185): the card of a shell command that writes (the kernel's `comandoEsatto`, `shellWrites` here)
+   offers «Always for this exact command» where the PC has «for this session» (frontend legacy/app.js:18854): once, that exact line in
+   that folder for the session (the kernel keeps it, `ambito: 'comando'`), Deny. Numbered as the root card of WSL: [2] and [3] */
+const EXACT_COMMAND_CARD:ReadonlyArray<ApprovalChoiceRow>=Object.freeze([{action:'approval-once',digit:'1',label:'approval.choice.once'},{action:'approval-exact-command',digit:'2',label:'approval.choice.exactCommand'},{action:'approval-deny-once',digit:'3',label:'approval.choice.deny'}]);
+/* only on a shell card the kernel marked, and never beside a mark that asks the person once (the git settings, a call written as text,
+   the Read only card), a secret, the network, or a command that may write to a secret: those keep their own choices */
+const exactCommandCard=(action:PermissionAction)=>action.tool==='Bash'&&action.shellWrites===true&&!action.gitRuns&&!action.personOnly&&!action.onlyOnce
+  &&!action.sensitive&&!action.sensitivePath&&!action.homeCredential&&!action.networkRequested&&!action.network&&!opaqueSecretCommand(action);
 /* Owner 09/10/2026 («Sì, con la carta»): a change of OpenRouter's excluded providers is asked every time, so no «session» or «always». */
 const PROVIDER_CHANGES=new Set(['provider_exclude','provider_allow']);
 export function approvalChoicesFor(action:PermissionAction|null|undefined):ReadonlyArray<ApprovalChoiceRow>{
@@ -126,6 +134,8 @@ export function approvalChoicesFor(action:PermissionAction|null|undefined):Reado
   /* decision 373: a control file's card too (the kernel's `sempreNonBasta`: «always» is not enough there) */
   if(action?.controlFile)return NETWORK_ONCE;
   if(action?.wslRoot)return WSL_ROOT_CARD;
+  /* desktop 0.2.6: before A5f's two choices below, which the kernel's `sempreNonBasta` on the same card would give */
+  if(action&&exactCommandCard(action))return EXACT_COMMAND_CARD;
   /* A5f: where the kernel says «always» is not enough (a child's or delegate's card, a control file's ordinary write), once or deny */
   if(action?.alwaysNotEnough===true)return NETWORK_ONCE;
   /* R-34 part 2: a call the model wrote as text is answered once, every time; riga 91: so is the kernel's «only once» card (before
@@ -133,6 +143,8 @@ export function approvalChoicesFor(action:PermissionAction|null|undefined):Reado
   if(action?.personOnly===true||action?.onlyOnce===true)return NETWORK_ONCE;
   /* riga 72: an MCP card without its tool, once or no (persist.ts mcpWithoutItsTool) */
   if(action&&mcpWithoutItsTool(action))return NETWORK_ONCE;
+  /* row 252: a command that may write to a secret, once or no */
+  if(action&&opaqueSecretCommand(action))return NETWORK_ONCE;
   /* A5h cure round 1 (giudice, G3): a child's card in acceptEdits or Full access, once, for this session, Deny; never «always» */
   if(action?.sessionOnly===true)return CHILD_SESSION_CARD;
   if(action?.networkRequested===true||(action?.operation&&(PROVIDER_CHANGES.has(action.operation)||action.operation==='giri-in-tondo'||action.operation==='chatgpt_account')))return NETWORK_ONCE;
@@ -294,13 +306,15 @@ function approvalLabel(action:PermissionAction,name:unknown):string{
  * named in English; the before/after texts become the diff below; a field this table does not know yet is still shown,
  * under "Other details", so nothing the approval covers is hidden from the person who answers it.
  */
-const REVIEW_SKIPPED=new Set(['tool','tipo','toolCallId','displayName','contenutoPrima','contenutoProposto','contentBefore','proposedContent','trifecta','path','percorso','command','comando','format','formato','url','serverId','operation','sensitive','segreto',
+const REVIEW_SKIPPED=new Set(['tool','tipo','toolCallId','displayName','contenutoPrima','contenutoProposto','contentBefore','proposedContent','modelText','testoDelModello','trifecta','path','percorso','command','comando','format','formato','url','serverId','operation','sensitive','segreto',
   /* twin repair of desktop 0.2.2: the arguments have their own rows (approvalArguments), never raw JSON here */
   'arguments','argomenti','argumentsCut','argomentiTagliati',
   /* decision 373: the control file's mark is said by the card's reason, never as a raw kernel key */
-  'fileDiControllo','controlFile',
+  'fileDiControllo','controlFile','ganciDiGit','gitHooks',
   /* A5f: nor «always is not enough»: the choices on the card say it */
   'sempreNonBasta','alwaysNotEnough',
+  /* desktop 0.2.6: nor the safety net's exact line (the command is already its own row) nor the git settings' mark (the card's reason says it) */
+  'comandoEsatto','exactCommand','gitEsegue','gitRuns',
   /* row 126: the group has its own rows (approvalGroup) */
   'gruppo']);
 const OUTSIDE_TOOL_CARDS=new Set(['mcp_tool','plugin_tool','forge_tool']);
@@ -416,6 +430,7 @@ function approvalGroup(pending:PendingTuiApproval):ApprovalArguments|undefined{
   const more=Number(group.nonMostrate);
   return{rows,cut:0,title:t('approval.group.title',{count}),...(Number.isSafeInteger(more)&&more>0?{note:tn('approval.group.more',more)}:{})};
 }
+const MODEL_TEXT:Readonly<Record<string,MessageId|PluralId>>={append:'approval.change.modelAppend',accoda:'approval.change.modelAppend',replace:'approval.change.modelReplace',sostituisce:'approval.change.modelReplace',edit:'approval.change.modelEdit',modifica:'approval.change.modelEdit'};
 /* Q-R3-4: a write or an edit carries the text before and the text proposed (talosHarness.mjs:8252-8256, 8449-8451). */
 function approvalChange(pending:PendingTuiApproval):ApprovalChange|undefined{
   /* 0.6.15: the v2 action names them `proposedContent`/`contentBefore`; the kernel's names stay readable */
@@ -423,7 +438,9 @@ function approvalChange(pending:PendingTuiApproval):ApprovalChange|undefined{
   if(typeof proposed!=='string'||(pending.action.tool!=='Write'&&pending.action.tool!=='Edit'))return undefined;
   const beforeText=payload.contentBefore??payload.contenutoPrima;const before=typeof beforeText==='string'?beforeText:null;
   const diff=lineDiff(before,proposed,{path:field(payload,'path','percorso')??'file'});
-  const counts=before===null?t('approval.change.newFile',{lines:diff.added}):diff.added===0&&diff.removed===0?t('approval.change.none'):t('approval.change.counts',{added:diff.added,removed:diff.removed});
+  /* judge v3003: a secret's card is asked before any read, so its texts are the model's own: never «new file», always «not read» */
+  const modelText=MODEL_TEXT[String(payload.modelText??payload.testoDelModello)];
+  const counts=modelText==='approval.change.modelEdit'?t(payload.allOccurrences===true?'approval.change.modelEditAll':modelText,{added:diff.added,removed:diff.removed}):modelText?tn(modelText as PluralId,diff.added):before===null?t('approval.change.newFile',{lines:diff.added}):diff.added===0&&diff.removed===0?t('approval.change.none'):t('approval.change.counts',{added:diff.added,removed:diff.removed});
   const rows=[...diff.model.plain,...diff.model.files.flatMap(file=>file.rows)].map(row=>({kind:row.kind==='add'||row.kind==='remove'||row.kind==='context'?row.kind:'meta' as const,text:row.text}));
   return{counts,rows};
 }
@@ -897,7 +914,7 @@ export function renderApprovalDialog(h:(...args:any[])=>unknown,Ink:{Box:unknown
 const APPROVAL_ACTIONS:Record<string,UserApprovalChoice>={
   'approval-once':'allow-once','approval-session':'allow-session','approval-always':'allow-always',
   'approval-deny-once':'deny-once','approval-deny-always':'deny-always','approval-cancel':'deny-once','interrupt':'deny-once','approval-deny-tool':'deny-tool',
-  'approval-all-calls':'allow-calls',
+  'approval-all-calls':'allow-calls','approval-exact-command':'allow-command',
 };
 export function approvalChoiceForAction(action:string):UserApprovalChoice|undefined{return APPROVAL_ACTIONS[action];}
 /** Stage 6c: a click on a choice (`aopt:i`, the i-th choice shown) answers it, as its digit does; null for anything else. */

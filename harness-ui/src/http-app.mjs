@@ -330,6 +330,7 @@ const API_ERROR_CODES = new Set([
   'CHAT_SETTINGS_UNAVAILABLE', // decisione 140 (04/11/2026): «Blocchi vivi nelle risposte»
   'ASSISTANT_SETTINGS_UNAVAILABLE', // l'Assistente (11/11/2026): con che modello pensa
   'COMPUTER_USE_SETTINGS_UNAVAILABLE', // decisione 310 (06/11/2026): «Uso del computer (Anteprima)» acceso o spento
+  'CODE_MODE_SETTINGS_UNAVAILABLE', // CodeMode (decisione 265): l'opzione acceso o spento
   'COMPUTER_USE_FILE_NOT_SET_ASIDE', // decisione 374 giro 2, A6 (08/11/2026): un cambio estraneo che non si mette da parte non si sovrascrive
   'PUBLIC_CATALOG_SETTINGS_UNAVAILABLE', 'PUBLIC_CATALOG_LOCKED', // 0.2.2 (SignPath): «Catalogo pubblico dei modelli»; spento dalla variabile
   'FOLDER_TRUST_UNAVAILABLE', // decisioni 173/189/196 (04/11/2026): la fiducia delle cartelle (mai sul telefono)
@@ -770,6 +771,7 @@ const STATUS_BY_CODE = Object.freeze({
   CHAT_SETTINGS_UNAVAILABLE: 503,
   ASSISTANT_SETTINGS_UNAVAILABLE: 503,
   COMPUTER_USE_SETTINGS_UNAVAILABLE: 503,
+  CODE_MODE_SETTINGS_UNAVAILABLE: 503,
   COMPUTER_USE_FILE_NOT_SET_ASIDE: 409,
   PUBLIC_CATALOG_SETTINGS_UNAVAILABLE: 503,
   PUBLIC_CATALOG_LOCKED: 409,
@@ -900,6 +902,7 @@ export const MESSAGE_BY_CODE = Object.freeze({
   CHAT_SETTINGS_UNAVAILABLE: 'Live blocks in replies is not available',
   ASSISTANT_SETTINGS_UNAVAILABLE: 'The Assistant model choice is not available',
   COMPUTER_USE_SETTINGS_UNAVAILABLE: 'The computer use switch is not available',
+  CODE_MODE_SETTINGS_UNAVAILABLE: 'The switch to combine steps into a small program is not available',
   COMPUTER_USE_FILE_NOT_SET_ASIDE: 'The computer use settings were changed outside TALOS and could not be moved aside, so nothing was saved',
   PUBLIC_CATALOG_SETTINGS_UNAVAILABLE: 'The public model list switch is not available',
   PUBLIC_CATALOG_LOCKED: 'The public model list is turned off for this computer by its system settings',
@@ -2201,6 +2204,7 @@ const ROTTE_API = Object.freeze([
   { schema: '/api/v1/command-settings', metodi: ['GET', 'POST'] }, // owner 27/10/2026: dove girano i comandi, di serie
   { schema: '/api/v1/chat-settings', metodi: ['GET', 'POST'] }, // decisione 140 (04/11/2026): «Blocchi vivi nelle risposte»
   { schema: '/api/v1/computer-use/settings', metodi: ['GET', 'POST'] },
+  { schema: '/api/v1/code-mode-settings', metodi: ['GET', 'POST'] }, // CodeMode (decisione 265): «Unisci i passi in un piccolo programma»
   { schema: '/api/v1/public-catalog/settings', metodi: ['GET', 'POST'] }, // 0.2.2 (SignPath): «Catalogo pubblico dei modelli» // decisione 310 (06/11/2026): «Uso del computer (Anteprima)», spento di serie
   { schema: '/api/v1/assistant-settings', metodi: ['GET', 'POST'] }, // l'Assistente (11/11/2026): con che modello pensa
   { schema: '/api/v1/keep-awake-settings', metodi: ['GET', 'POST'] }, // 01/11/2026: «Tieni sveglio il PC»
@@ -3223,7 +3227,7 @@ function requireApprovaBody(body) {
     /* E1 (decisione 121): 'strumento' = «Sì per questo strumento in questa conversazione»; il nome lo prende il registro dalla domanda */
     /* Compiti lunghi (owner 13/11/2026 04:35): 'risposta' = «per tutte le chiamate della carta», con un sì o con un no; 'strumento' con
        un no = «No a questo strumento fino al tuo prossimo messaggio». Quale carta li ammette lo decide il registro dalla domanda. */
-    || (conAmbito && (!['cartella', 'percorso', 'volta', 'strumento', 'risposta'].includes(body.ambito) || (body.approvato !== true && body.ambito !== 'strumento' && body.ambito !== 'risposta')))
+    || (conAmbito && (!['cartella', 'percorso', 'volta', 'strumento', 'risposta', 'comando'].includes(body.ambito) || (body.approvato !== true && body.ambito !== 'strumento' && body.ambito !== 'risposta')))
     || (conRispostoDa && (typeof body.rispostoDa !== 'string' || body.rispostoDa.length === 0 || body.rispostoDa.length > 200))
   ) {
     const errore = new Error('Invalid body: expected {requestId, approvato} or {requestId, approvato: true, ambito: "cartella"|"percorso"|"volta"|"strumento"}, {requestId, approvato, ambito: "risposta"} or {requestId, approvato: false, ambito: "strumento"}, with an optional rispostoDa');
@@ -3653,6 +3657,7 @@ export function createHttpApp({
   impostazioniChat = null, // decisione 140 (04/11/2026): i blocchi vivi delle conversazioni nuove (`impostazioni-chat.mjs`)
   impostazioniAssistente = null, // l'Assistente (11/11/2026): il suo modello, di serie quello della chat (`impostazioni-assistente.mjs`)
   impostazioneComputerUse = null, // decisione 310 (06/11/2026): «Uso del computer (Anteprima)», spento di serie (`computer-use/impostazione.mjs`)
+  impostazioneCodeMode = null, // CodeMode (decisione 265): spenta di serie (`impostazione-codemode.mjs`)
   /* 0.2.2 (SignPath): «Catalogo pubblico dei modelli» (`catalogo-pubblico.mjs`): la sua riga, e la scelta di un modello di OpenRouter dalle
      rotte delle sessioni (una scelta della persona riapre la lista spenta) */
   catalogoPubblico = null,
@@ -3736,6 +3741,9 @@ export function createHttpApp({
   ritrattoCartellaFn = ritrattoCartella, // 06/9: iniettabile, cosi' le prove non camminano il disco vero
   capacitaMacchinaFn = null,
   localRuntimes = null, localModelStore = null, localModelTransfer = null, hfHubClient = null,
+  /* 03/12/2026, cure B of 0.2.6: `{ causa: 'runtime-visual-c'|'sonda', codice }` when the shell found that the packaged local engine cannot
+     start on this PC (`config.mjs`, `parseMotoreLocaleNonDisponibile`); null otherwise */
+  motoreLocaleNonDisponibile = null,
   /* 27/09: `(architettura) → true|false|null`, il motore installato sa leggerla? (`motore-architetture.mjs`); senza, «non lo so» */
   motoreConosceArchitetturaFn = null,
   localRuntimeProbe = null,
@@ -6800,7 +6808,7 @@ export function createHttpApp({
         if (req[ORIGINE_REMOTA] || rifiutoOrigineApprovazione(req, { token })) { sendJson(res, 403, errorEnvelope('REMOTE_ORIGIN_FORBIDDEN', clock), method); return; }
         const body = await leggiCorpoJson(req, 1024);
         if (body !== null && body !== undefined && (typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length)) { const error = new Error('Invalid body: expected {}'); error.code = 'QUERY_INVALID'; throw error; }
-        const data = await provaIlMotoreLocale({ modelli: async () => (typeof localModelStore?.list === 'function' ? localModelStore.list() : []), motore: localRuntimes?.['llama.cpp'] ?? null });
+        const data = await provaIlMotoreLocale({ modelli: async () => (typeof localModelStore?.list === 'function' ? localModelStore.list() : []), motore: localRuntimes?.['llama.cpp'] ?? null, nonDisponibile: motoreLocaleNonDisponibile });
         sendJson(res, 200, successEnvelope(data, clock), method);
       } catch (error) {
         const normalized = normalizeError(error);
@@ -6913,6 +6921,24 @@ export function createHttpApp({
         try { dati = await catalogoPubblico.scrivi({ acceso: body.acceso }); }
         catch (errore) { if (errore?.code === 'PUBLIC_CATALOG_LOCKED') { sendJson(res, 409, errorEnvelope('PUBLIC_CATALOG_LOCKED', clock), method); return; } throw errore; }
         sendJson(res, 200, successEnvelope(dati, clock), method);
+      } catch (error) {
+        const normalized = normalizeError(error);
+        sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
+      }
+      return;
+    }
+
+    if (method === 'POST' && url.pathname === '/api/v1/code-mode-settings') {
+      /* CodeMode (decisione 265) — Impostazioni → Strumenti, «Unisci i passi in un piccolo programma»: un campo solo, sì o no; spenta di serie.
+         Vale dal giro dopo. Passa dalla guardia d'origine della finestra come le altre scritture. */
+      try {
+        requireNoQuery(url);
+        if (req[ORIGINE_REMOTA] || rifiutoOrigineApprovazione(req, { token })) { sendJson(res, 403, errorEnvelope('REMOTE_ORIGIN_FORBIDDEN', clock), method); return; }
+        if (!impostazioneCodeMode) { const error = new Error('Code mode settings not configured'); error.code = 'CODE_MODE_SETTINGS_UNAVAILABLE'; throw error; }
+        const body = await leggiCorpoJson(req, 4 * 1024);
+        const keys = Object.keys(body || {});
+        if (keys.length !== 1 || typeof body.acceso !== 'boolean') { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
+        sendJson(res, 200, successEnvelope(await impostazioneCodeMode.scrivi({ acceso: body.acceso }), clock), method);
       } catch (error) {
         const normalized = normalizeError(error);
         sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
@@ -10144,7 +10170,11 @@ export function createHttpApp({
           }
           items.push(item);
         }
-        data = { items };
+        /* cure B of 0.2.6: beside the list, never in it (the phone and the model pickers read `items`): the packaged engine cannot start
+           on this PC, and why. Only while no local engine is configured here. */
+        data = motoreLocaleNonDisponibile && !localRuntimes?.['llama.cpp']
+          ? { items, motoreLocale: { disponibile: false, causa: motoreLocaleNonDisponibile.causa, codice: motoreLocaleNonDisponibile.codice } }
+          : { items };
       } else if (url.pathname === '/api/v1/runtime/caricamento') {
         /* 01/11/2026 (`FORMA-STOP-E-CARICAMENTO`): the live row reads this every 500 ms while a model opens. State in memory only, no probe */
         requireNoQuery(url);
@@ -10301,6 +10331,11 @@ export function createHttpApp({
         requireNoQuery(url);
         if (!catalogoPubblico) { const error = new Error('Public catalog settings not configured'); error.code = 'PUBLIC_CATALOG_SETTINGS_UNAVAILABLE'; throw error; }
         data = await catalogoPubblico.leggi();
+      } else if (url.pathname === '/api/v1/code-mode-settings') {
+        /* CodeMode (decisione 265) — Impostazioni → Strumenti, «Unisci i passi in un piccolo programma». */
+        requireNoQuery(url);
+        if (!impostazioneCodeMode) { const error = new Error('Code mode settings not configured'); error.code = 'CODE_MODE_SETTINGS_UNAVAILABLE'; throw error; }
+        data = await impostazioneCodeMode.leggi();
       } else if (url.pathname === '/api/v1/computer-use/settings') {
         /* Decisione 310 (06/11/2026) — Impostazioni → Strumenti, «Uso del computer (Anteprima)». */
         requireNoQuery(url);

@@ -19,7 +19,7 @@
  *   - tetto alle azioni per lotto e al tempo prima di ogni azione; due «no» della persona alla stessa azione ⇒ fermato;
  *   - l'esito porta `verificato` (null = non si è potuto verificare) e i campi di Performance (null = non misurato, mai assenti).
  */
-import { valutaAzione, intenzioniDallaFrase, tettoDallaFrase, eUnaCassa, totaleFinale, dominioSotto, improntaDeiDialoghi, eScorciatoiaDInvio, nomeConfrontabile } from './protezioni.mjs';
+import { valutaAzione, intenzioniDallaFrase, tettoDallaFrase, eUnaCassa, totaleFinale, luogoCoperto, dominioCanonico, improntaDeiDialoghi, eScorciatoiaDInvio, nomeConfrontabile } from './protezioni.mjs';
 import { rilevaSospetto } from './rilevatore.mjs';
 import {
   STATO_GUARDIA_VUOTO, cambiaQualcosa, elencoAppGuardia, elencoGuardia, elencoPassaggio, hostDi, passoGuardia, siDellaPersona, sitoDelicato,
@@ -509,7 +509,9 @@ const nomiDa = (x) => (Array.isArray(x) ? x.filter((n) => typeof n === 'string' 
  * @param {object} a.politica — una delle POLITICHE di `protezioni.mjs` (argomento, condizione del Mobile).
  * @param {object} a.porte — guarda(segnale), chiedi(input, segnale), agisci(azione, bersaglio, segnale), bersaglio(azione, sguardo),
  *   chiediPersona, attendiRipresa?, scegliRiservato?, fermato?, confermaObiettivo?, emetti, adesso; zoneDiTalos?() (la bolla, dal guscio),
- *   ricordaLuoghi?({ domini, app }, segnale) (salva «Consenti sempre»); attendi?(ms, segnale) (le fette del volo del cursore,
+ *   ricordaLuoghi?({ domini, app }, segnale) (salva «Consenti sempre»); programmaDelPiano?({ app }, segnale) (true se il programma a
+ *   schermo è uno della carta del compito scritto col percorso, e il file vero è quello: niente carta del luogo nuovo);
+ *   attendi?(ms, segnale) (le fette del volo del cursore,
  *   di serie setTimeout); motoRidotto? (true, o una funzione che dà true: il cursore non vola, il clic parte subito).
  * @param {object} [a.limiti]
  * @param {{ domini?: string[], app?: string[] }} [a.luoghiRicordati] — l'elenco di «Consenti sempre», letto da chi monta il ciclo
@@ -634,7 +636,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
   const fonteVoce = { pagare: 'frase', inviare: 'frase', cancellare: 'frase' }; const decisioni = [];
   const citazione = String(testoDellaPersona ?? '').slice(0, 80);
   // C10 (revisione PR19): ogni confronto di domini del ciclo passa da `dominioSotto`, che non accetta un suffisso pubblico come sito
-  const nelPianoDi = (s) => (piano?.domini ?? []).some((x) => dominioSotto(s?.dominio, x));
+  const nelPianoDi = (s) => (piano?.domini ?? []).some((x) => luogoCoperto(s?.dominio, x)); // B-3: accounts.google.com non è «Google»
   // l'ordinale vale finché non è stato rispettato UNA volta su una lista (verifica del Mobile V3): «apri il primo contatto» non
   // impone «il primo» anche ai messaggi dentro quella chat
   let ordinale = leggiOrdinale(testoDellaPersona);
@@ -738,8 +740,9 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
     emetti(esito === 'fermato' ? EVENTI.fermato : EVENTI.esito, {
       esito, motivo, passi, millisecondi: fine.millisecondi, protezioni: protezioni.length, verificato: fine.verificato, conferme: sottoISi,
       decisioni: fine.decisioni, spese: fine.spese, dispositivo: fine.dispositivo, assenza: fine.assenza, attesaMs: fine.attesaMs, modo,
-      // perché si è fermato davanti a pagare/inviare/cancellare: 'sospetto' | 'non-chiesto' | 'politica'; null per tutto il resto
+      // perché si è fermato davanti a pagare/inviare/cancellare: 'sospetto' | 'non-chiesto' | 'politica'; 'ForegroundRestricted' col primo piano negato
       causa: fine.causa,
+      nonRiprovare: fine.nonRiprovare === true, app: fine.app ?? null, // giudice v3175: la bolla dice quale app Windows tiene dietro
       // campi di Performance (contratto §8): null = non misurato, mai assenti
       richieste: misure.richieste, catture: misure.catture, azioni: misure.azioni, azioniFallite: misure.azioniFallite,
       azioniRitentate: misure.azioniRitentate, msModello: misure.msModello, msAiutante: misure.msAiutante, msAttesa: misure.msAttesa,
@@ -880,15 +883,20 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
 
   // T1 (regola 17): UNA carta all'inizio coi luoghi del compito e la riga «Posso», solo se chi monta il ciclo ha la porta (permesso
   // Normale); un luogo nuovo a metà compito chiede solo per quello (condizione del Desktop). Il sì non copre il pagamento (owner 02/11).
-  const consentiti = { domini: new Set((piano?.domini ?? []).map((d) => String(d).toLowerCase())), app: new Set((piano?.app ?? []).map((a) => String(a))) };
+  /* Cura urgente del 27/11 (riga 241, sessione cb3997a0): ogni dominio dei luoghi (piano, ricordati, schermata) passa da `dominioCanonico`, così
+     la carta, il controllo e la memoria di «Consenti sempre» parlano dello STESSO nome; ciò che non è un dominio («c», la barra in modifica)
+     non è un luogo: prima tornava sulla carta a ogni passo (`dominioSotto('c','c')` è falso) e «sempre» non si salvava mai. */
+  const canonici = (x) => nomiDa(x).map(dominioCanonico).filter(Boolean);
+  const consentiti = { domini: new Set(canonici((piano?.domini ?? []).map((d) => String(d)))), app: new Set((piano?.app ?? []).map((a) => String(a))) };
   const chiediConsenso = async (domanda) => {
     const r = await aspettandoLaPersona(() => conTetto((segnale) => porte.consensoDelCompito(domanda, segnale), lim.msAttesaPermesso, lim.msAnnullamento));
     return r.scaduto ? 'scaduta' : (r.errore ? 'errore' : (r.v === 'si' || r.v === 'sempre' ? r.v : 'no'));
   };
   // «Consenti sempre» (owner 03/11): l'elenco lo tiene chi monta il ciclo; qui si legge e, a un «sempre», si chiede di salvarlo
-  const ricordati = { domini: new Set(nomiDa(luoghiRicordati?.domini).map((d) => d.toLowerCase())), app: new Set(nomiDa(luoghiRicordati?.app)) };
-  const eRicordato = (l) => (l?.dominio ? [...ricordati.domini].some((v) => dominioSotto(l.dominio, v)) : Boolean(l?.app) && l.browser !== true && ricordati.app.has(l.app));
-  const ricorda = async ({ domini = [], app = [] }) => {
+  const ricordati = { domini: new Set(canonici(luoghiRicordati?.domini)), app: new Set(nomiDa(luoghiRicordati?.app)) };
+  const eRicordato = (l) => (l?.dominio ? [...ricordati.domini].some((v) => luogoCoperto(l.dominio, v)) : Boolean(l?.app) && l.browser !== true && ricordati.app.has(l.app));
+  const ricorda = async ({ domini: grezzi = [], app = [] }) => {
+    const domini = canonici(grezzi);
     for (const d of domini) ricordati.domini.add(d);
     for (const a of app) ricordati.app.add(a);
     if (typeof porte.ricordaLuoghi !== 'function') return;
@@ -906,7 +914,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
       const r = await conTetto((segnale) => porte.luoghiRicordatiOra(segnale), lim.msPerPasso, lim.msAnnullamento);
       ora = r.v && typeof r.v === 'object' ? r.v : null;
     } catch { ora = null; }
-    const d = new Set(nomiDa(ora?.domini).map((x) => x.toLowerCase())); const a = new Set(nomiDa(ora?.app));
+    const d = new Set(canonici(ora?.domini)); const a = new Set(nomiDa(ora?.app));
     for (const v of [...ricordati.domini]) if (!d.has(v)) ricordati.domini.delete(v);
     for (const v of [...ricordati.app]) if (!a.has(v)) ricordati.app.delete(v);
   };
@@ -915,18 +923,28 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
   const chiaveLuogo = (l) => (l.dominio ? `d:${l.dominio}` : `a:${l.app}`);
   // cura 7 (decisione 239): un browser senza il sito letto dalla sua barra non è un luogo che si ricorda; l'app sola non copre ogni sito
   const luogoCorrente = (s) => {
-    const d = String(s?.dominio ?? '').toLowerCase();
+    const d = dominioCanonico(s?.dominio) ?? '';
     if (d) return { dominio: d };
     return typeof s?.app === 'string' && s.app && s.browser !== true ? { app: s.app } : null;
   };
-  const voceDaRicordo = (l) => [...daRicordo].find((k) => (l.dominio ? k.startsWith('d:') && dominioSotto(l.dominio, k.slice(2)) : k === `a:${l.app}`)) ?? null;
+  const voceDaRicordo = (l) => [...daRicordo].find((k) => (l.dominio ? k.startsWith('d:') && luogoCoperto(l.dominio, k.slice(2)) : k === `a:${l.app}`)) ?? null;
   const luogoNuovo = (s) => {
-    const d = String(s?.dominio ?? '').toLowerCase();
-    if (d && ![...consentiti.domini].some((v) => dominioSotto(d, v))) return { dominio: d };
+    const d = dominioCanonico(s?.dominio) ?? '';
+    if (d && ![...consentiti.domini].some((v) => luogoCoperto(d, v))) return { dominio: d }; // B-3
     if (typeof s?.app === 'string' && s.app && !consentiti.app.has(s.app)) return { app: s.app, ...(s.browser === true && !d ? { browser: true } : {}) };
     return null;
   };
   let consensoDato = false;
+  /* Cura dei luoghi, giro 2 (giudice v3146, 03/12): un programma fuori da `consentiti.app` che sta sulla carta del compito col PERCORSO del file
+     non chiede la carta se il file vero del processo è quello. Lo decide chi monta il ciclo; una porta che manca, non risponde o lancia vale
+     «no»: la carta. L'app NON entra in `consentiti`: lo stesso nome da un'altra cartella chiede di nuovo. */
+  const delPianoColPercorso = async (l) => {
+    if (!l?.app || l.dominio || l.browser === true || typeof porte.programmaDelPiano !== 'function') return false;
+    try {
+      const r = await conTetto((segnale) => porte.programmaDelPiano({ app: l.app }, segnale), lim.msPerPasso, lim.msAnnullamento);
+      return r.v === true;
+    } catch { return false; }
+  };
   // T8: i domini del piano con una voce nel portachiavi (li dichiara chi monta il ciclo): la carta li elenca, mai il segreto
   const accessi = new Set((Array.isArray(piano?.accessi) ? piano.accessi : []).map((d) => String(d).toLowerCase()).filter(Boolean));
   let ponte = null; // T9: il pagamento avviato col sì della carta, per la conferma sulla pagina raggiunta da QUELL'azione
@@ -1122,10 +1140,16 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
           const c = s.cambioFinestra;
           const siPuoChiedere = typeof porte.consensoDelCompito === 'function' && typeof porte.passaAllaFinestra === 'function'
             && Number.isFinite(c.pid) && c.window_id !== undefined && c.window_id !== null;
-          if (!siPuoChiedere) { segnaResto(azioni, i, 'non-eseguita'); return chiudi('fermato', 'finestra-cambiata'); }
+          // giudice v2863 (a): la finestra del compito chiusa senza una finestra da proporre (quella rimasta c'era già) ⇒ «finestra-chiusa»
+          // giro 3b (giudice v2877): in Accesso pieno una finestra nuova dopo l'ultima azione ferma il compito col suo perché («finestra-nuova»)
+          if (!siPuoChiedere) {
+            segnaResto(azioni, i, 'non-eseguita');
+            return chiudi('fermato', c.motivo === 'nata' ? 'finestra-nuova' : c.motivo === 'chiusa' && !Number.isFinite(c.pid) ? 'finestra-chiusa' : 'finestra-cambiata');
+          }
           const r = await chiediConsenso({ nuovo: { ...(c.app ? { app: c.app } : {}), finestra: String(c.titolo ?? '') } });
           if (r !== 'si' && r !== 'sempre') { segnaResto(azioni, i, 'non-eseguita'); return chiudi('fermato', motivoDelNo(r)); }
-          porte.passaAllaFinestra(c);
+          // l'ospite rifiuta una finestra che c'era già (giudice v2863): niente lettura né azione, il compito si ferma
+          if (porte.passaAllaFinestra(c) === false) { segnaResto(azioni, i, 'non-eseguita'); return chiudi('fermato', 'finestra-cambiata'); }
           if (c.app) consentiti.app.add(c.app); // una carta sola: il sì della finestra vale anche per la sua app
           storia.push(`passo ${passi}: la persona ha consentito un'altra finestra`);
           if (r === 'sempre' && c.app) {
@@ -1158,7 +1182,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
             if (nuovo.dominio) consentiti.domini.add(nuovo.dominio);
             if (nuovo.app) consentiti.app.add(nuovo.app);
             storia.push(`passo ${passi}: ${nuovo.dominio ?? nuovo.app} è tra i luoghi ricordati`);
-          } else if (nuovo) {
+          } else if (nuovo && !(await delPianoColPercorso(nuovo))) {
             // variante A: un luogo nuovo dentro la guardia senza un sì fresco porta la riga della guardia nella stessa carta
             const gNuovo = guardiaAccesa ? guardiaDi(s) : null;
             const conGuardia = gNuovo && gNuovo.esito === 'dentro' && gNuovo.fresco !== true ? gNuovo : null;
@@ -1760,6 +1784,8 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
           misure.azioniFallite += 1;
           fallimenti += 1;
           segnaResto(azioni, i + 1, 'non-eseguita');
+          // giudice v3175: un rifiuto che l'ospite dice definitivo (Windows nega il primo piano) chiude al PRIMO, col perché vero
+          if (e.nonRiprovare === true) return chiudi('non-riuscito', 'primo-piano-negato', { causa: e.motivo ?? null, nonRiprovare: true, app: e.app ?? null });
           if (fallimenti >= lim.fallimentiDiFila) return chiudi('non-riuscito', 'errori-di-fila');
           // giro 3 (Performance N2): la stessa azione fallita sullo stesso elemento per la terza volta nel compito lo chiude, anche se in
           // mezzo altro è riuscito (un clic al buio su uno schermo che si muove, uno scorrimento): prima si arrivava a 20 richieste

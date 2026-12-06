@@ -67,6 +67,8 @@ export const DISPLAY_CODES:Readonly<Record<string,string>>=Object.freeze({
   SCELTA_NON_VALIDA:'CHOICE_INVALID',
   /* 13/10/2026: one source of the list of models a sub-agent may be given did not answer in time (modelli-utilizzabili.mjs) */
   MODELLI_TEMPO:'MODEL_LIST_TIMEOUT',
+  /* row 212 of desktop 0.2.6 (session-registry.mjs `diarioSparitoDalDisco`): the chats folder is not the one a waiting line was kept in */
+  CARTELLA_CAMBIATA:'CHAT_FOLDER_CHANGED',
   /* Core block 2 (decision 374, computer-use/file-approvati.mjs): the approved version was written back and the file read differently */
   NON_UGUALE:'FILE_CHANGED_AFTER_WRITE',
   /* Desktop phase B (87b81b202, «casa di esecuzione»): the Linux environment the file tools and the shell run in under WSL
@@ -129,7 +131,9 @@ export const RECEIPT_VIA:Readonly<Record<string,string>>=Object.freeze({
   'credenziale-della-casa':'host-credential','fermato-su-richiesta':'stopped-on-request','floor-comando-senza-recupero':'unrecoverable-command',
   'pre-mutation-guard':'pre-mutation-guard','wsl-root':'wsl-root','segreto-forza-conferma':'secret-asks',
   'fuori-dal-progetto':'outside-project','contenuto-sospetto':'suspicious-content','attrezzo-sempre-da-confermare':'tool-always-asks',
-  'trifecta-forza-conferma':'trifecta-asks',
+  'trifecta-forza-conferma':'trifecta-asks','shell-che-scrive':'shell-write-asks', /* desktop 0.2.6: with always, a command that does not just read asks */
+  /* desktop 0.2.6 (9e10e634a, foreground refusal): a shell command that names the app Windows kept behind during computer use asks the person */
+  'app-senza-primo-piano':'foreground-app-asks',
   /* blocked folders step B (Desktop e33e35efe): a device's turn reaching a folder the person blocked for it — a hard deny, no card */
   'cartella-bloccata':'blocked-folder',
   /* r4 blocks 13-18: a shell wait the kernel stopped, and a command that would touch the person's own work */
@@ -169,7 +173,7 @@ const REFUSAL_VIA_KERNEL:Readonly<Record<string,RefusalKind>>={
   /* desktop F4-03 (75108d7ee): a write whose real path ends outside the session folder asks, whatever the level */
   'fuori-dal-progetto':'notApproved',
   /* decision 155: a critical deletion refused on its card is the person's no, like every other asked via */
-  'cancellazione-critica':'notApproved',
+  'cancellazione-critica':'notApproved','shell-che-scrive':'notApproved','app-senza-primo-piano':'notApproved',
   'permesso-per-attrezzo-nega':'toolOff','livello-lettura':'readOnly','livello-ricerca':'research','livello-scrittura-area':'workspaceWrite',
   'fermato-su-richiesta':'stopped','floor-comando-senza-recupero':'noRecovery','pre-mutation-guard':'checkpoint',
   'cartella-bloccata':'blockedFolder',

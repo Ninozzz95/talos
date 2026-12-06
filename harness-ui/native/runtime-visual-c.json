@@ -1,0 +1,21 @@
+{
+  "nota": "Cure A of 0.2.6 (judge v3122, 03/12/2026). The Microsoft Visual C++ runtime the package puts next to every binary that imports it (desktop/scripts/runtime-visual-c.mjs). Only the archive and the three files fixed here go in: another version stops the package until a new entry is written here, after checking it the same way.",
+  "versione": "14.51.36247.0",
+  "toolset": "14.51",
+  "archivio": {
+    "nome": "Microsoft.VC.14.51.CRT.Redist.X64.base.vsix",
+    "url": "https://download.visualstudio.microsoft.com/download/pr/3984a6ef-2ffc-4c07-962e-bf9e9b862819/24a1c8dba0376d9b008ac2ba430d13c06664fc6f163511fd7866485030e289af/Microsoft.VC.14.51.CRT.Redist.X64.base.vsix",
+    "sha256": "24a1c8dba0376d9b008ac2ba430d13c06664fc6f163511fd7866485030e289af"
+  },
+  "cartella": "Contents/VC/Redist/MSVC/14.51.36231/x64/Microsoft.VC145.CRT/",
+  "file": {
+    "vcruntime140.dll": { "sha256": "d1f4225df2cd877dbf130d5668a021dce3f94118455ff5ec952061c30afc9ce7", "byte": 178616 },
+    "vcruntime140_1.dll": { "sha256": "a7146c08f89fe5b04541ab507cdb59ff7b44534d4ba3c668a426c6450a03434e", "byte": 50112 },
+    "msvcp140.dll": { "sha256": "7c26614e1d733892c2deac7e245ce115504b1d80592dd0a01b08e3e5a55f89ca", "byte": 643512 }
+  },
+  "fonte": "Package Microsoft.VC.14.51.CRT.Redist.X64.base 14.51.36247 of the Visual Studio 2026 18.12.1 manifest (channel https://aka.ms/vs/18/stable/channel, VisualStudio.vsman), read 03/12/2026: the files Visual Studio installs in VC\\Redist\\MSVC. The three sha256 are also those of the 14.51.36247.0 copies installed in System32 of the build PC.",
+  "licenza": [
+    "https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution",
+    "https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files"
+  ]
+}

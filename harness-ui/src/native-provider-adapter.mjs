@@ -294,7 +294,17 @@ export function googleRifiutaStore(testo) {
   return violazioni.some((v) => v?.field === 'store' || (typeof v?.description === 'string' && SCONOSCIUTO_STORE.test(v.description.trim())));
 }
 
-export async function nativeProviderResponse({ provider, model, apiKey, baseURL, body, fetchFn = fetch, signal, soloCompilazione = false }) {
+/* Coda API 02c (29/11/2026): il sostituto di gpt-5-pro è «gpt-6.1-sol (reasoning.mode: pro) in the Responses API»
+   (developers.openai.com/api/docs/deprecations). L'SDK fissato non conosce il campo: lo aggiunge qui al solo corpo `/responses`. */
+export function fetchInModoPro(fetchFn) {
+  return (indirizzo, opzioni = {}) => {
+    if (typeof opzioni.body !== 'string' || !/\/responses(?:\?|$)/u.test(String(indirizzo))) return fetchFn(indirizzo, opzioni);
+    const corpo = JSON.parse(opzioni.body);
+    return fetchFn(indirizzo, { ...opzioni, body: JSON.stringify({ ...corpo, reasoning: { ...(corpo.reasoning ?? {}), mode: 'pro' } }) });
+  };
+}
+
+export async function nativeProviderResponse({ provider, model, modoRagionamento = null, apiKey, baseURL, body, fetchFn = fetch, signal, soloCompilazione = false }) {
   signal?.throwIfAborted();
   /* ⛔ 12/09 — P-A: la mappa resta (un pacchetto npm non si deriva da un dato), ma il registro
      dichiara CHI passa di qui: se le due divergono, si ferma subito invece di costruire un client
@@ -311,7 +321,8 @@ export async function nativeProviderResponse({ provider, model, apiKey, baseURL,
   }
   const credenziale = wireAnthropic && record.auth.tipo === 'bearer' ? { authToken: apiKey } : { apiKey };
   /* S5: solo la Gemini nativa; la compilazione locale (conteggio dei token, `context-provider-adapter.mjs`) resta il corpo dell'SDK. */
-  const fetchDelFilo = factory === createGoogleGenerativeAI && !soloCompilazione ? fetchGeminiSenzaConservazione(fetchFn) : fetchFn;
+  const fetchDelFiloBase = factory === createGoogleGenerativeAI && !soloCompilazione ? fetchGeminiSenzaConservazione(fetchFn) : fetchFn;
+  const fetchDelFilo = wireResponses && modoRagionamento === 'pro' ? fetchInModoPro(fetchDelFiloBase) : fetchDelFiloBase;
   const client = factory({ ...credenziale, ...(wireAnthropic ? { baseURL: baseURL || record.baseUrl } : baseURL ? { baseURL } : {}), fetch: fetchDelFilo });
   // P-J — FINE scelta del trasporto.
   const languageModel = wireResponses ? client.responses(model) : client.chat(model);

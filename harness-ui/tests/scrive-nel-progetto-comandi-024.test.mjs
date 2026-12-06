@@ -110,7 +110,9 @@ test('B3-03 «shell: sempre» non scavalca il confine; «nega» vince per primo;
   const { progetto } = radice(t);
   const sempre = await cancello('echo x > ~/note.txt', { cartella: progetto, permessiPerAttrezzo: { shell: 'sempre' } });
   assert.equal(sempre.domande.length, 1);
-  assert.equal((await cancello('echo x > out.txt', { cartella: progetto, permessiPerAttrezzo: { shell: 'sempre' } })).esito.via, 'permesso-per-attrezzo-sempre');
+  /* rete sicura 0.2.6 (giudice v3174): col «sempre» una scrittura dentro chiede la carta del comando; una lettura passa da sola */
+  assert.equal((await cancello('echo x > out.txt', { cartella: progetto, permessiPerAttrezzo: { shell: 'sempre' } })).esito.via, 'shell-che-scrive');
+  assert.equal((await cancello('cat out.txt', { cartella: progetto, permessiPerAttrezzo: { shell: 'sempre' } })).esito.via, 'permesso-per-attrezzo-sempre');
   const nega = await cancello('echo x > ~/note.txt', { cartella: progetto, permessiPerAttrezzo: { shell: 'nega' } });
   assert.deepEqual([nega.domande.length, nega.esito.via], [0, 'permesso-per-attrezzo-nega']);
   const nessuno = await verificaPermessoScrittura({ tipo: 'shell', comando: 'echo x > ~/note.txt' }, { livelloAccesso: 'scrittura-progetto', cartella: progetto });
@@ -188,7 +190,9 @@ test('B3-06 dove non si sa: chiede «non so dove», senza cartella da consentire
   assert.ok(codificato.domande[0].cancellazioneCritica || codificato.domande[0].fuoriDalProgetto?.verificato === false);
   assert.deepEqual(scrittureDelComando('powershell -EncodedCommand !!!', { cartella: progetto }).illeggibili.map((x) => x.scritto), ['-EncodedCommand']);
   /* AL CONTRARIO: un comando illeggibile che non scrive non chiede (rumore) */
-  for (const c of ['cd "$(boh)" && ls', 'echo "$(date)"', 'find . -name x | xargs grep y']) assert.equal((await cancello(c, { cartella: progetto })).domande.length, 0, c);
+  for (const c of ['cd "$(boh)" && ls', 'echo "$(date)"', 'find . -name x | grep y']) assert.equal((await cancello(c, { cartella: progetto })).domande.length, 0, c);
+  /* 0.2.6 giro 7 (giudice v3156): gli argomenti di xargs vengono dallo stdin, anche opzioni che scrivono (`-o../x`): chiede, anche con grep */
+  assert.equal((await cancello('find . -name x | xargs grep y', { cartella: progetto })).domande.length, 1);
 });
 
 test('B3-07 una carta sola: la cancellazione critica vince sul fuori; segreto e fuori nella stessa carta', async (t) => {
@@ -557,7 +561,7 @@ test('B3-20 collegamento creato e usato nello stesso comando: la scrittura dopo 
   assert.deepEqual(dove('echo x > link/a && ln -s ../fuori link', L2), ['/p/progetto/link/a', '/p/progetto/link']);
   assert.deepEqual(dove('ln -s src/a lnk && echo x > lnk/b', L2), ['/p/progetto/lnk', '/p/progetto/src/a/b', '/p/progetto/lnk/b']);
   const { progetto, fuori, r } = radice(t);
-  for (const [c, cartella] of [['ln -sf ../fuori link && echo x > link/a', fuori], ['ln -s .. $TEMP/su && echo x > $TEMP/su/x', r],
+  for (const [c, cartella] of [['ln -sf ../fuori link && echo x > link/a', fuori], ['ln -s .. $TEMP/su && echo x > $TEMP/su/x', `${r}, ${join(r, 'lavori')}`], // chiusura (v3151): anche l'operando `..` fuori
     ['mklink /J giunz ..\\fuori && echo x > giunz\\a', fuori]].filter(([c]) => process.platform === 'win32' || !c.includes('\\'))) {
     const { domande } = await cancello(c, { cartella: progetto });
     assert.equal(domande.length, 1, c);

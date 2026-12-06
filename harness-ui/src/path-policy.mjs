@@ -19,6 +19,7 @@ import { formaDiSegretoNelTesto } from './forme-di-segreto.mjs';
 import { decodificaAnsiC as decodificaAnsiCDelNucleo } from './kernel/apici-ansi-c.mjs'; // 0.2.4, apice ANSI: un solo lettore di `$'…'`
 import { reteEstranea, senzaFornitore } from './kernel/file-namespace-contract.mjs'; // riga 199 (0.2.5): la rete si riconosce dal testo
 import { createHash } from 'node:crypto';
+import { scrittureDelComando, soloLetture } from './kernel/scritture-della-shell.mjs'; // riga 252: dove scrive un comando, per la chiave del sì
 import { homedir, hostname } from 'node:os';
 import { basename as nomeBase, dirname as cartellaDi, parse as parsePercorso, relative as relativoA, resolve as risolvi, sep as separatore } from 'node:path';
 
@@ -166,6 +167,64 @@ export function ePercorsoDiControllo(cartella, percorso, { realpathFn = realpath
     if (radiceDellaCopia < cartelle.length && allaRadice.includes(cartelle[radiceDellaCopia])) return true;
   }
   return false;
+}
+
+/**
+ * Registro owner riga 46, decisione 7c (09/11/2026 20:14): in Accesso pieno la carta torna SOLO per i ganci e la configurazione di
+ * git — una cartella `hooks` sotto un `.git`, o un file `config`/`config.worktree` dentro un `.git` (anche `.git/modules/<x>/`).
+ * Fanno girare codice più tardi, al prossimo `git commit` della persona. Il resto di `.git/` resta libero (la 155).
+ * Stessa risoluzione di `ePercorsoDiControllo` (percorso reale, stream NTFS, maiuscole su Windows e Mac); un percorso che non si
+ * risolve torna `true` solo se nomina `.git` (fallisce chiuso senza carte in più sul resto).
+ */
+export function eGancioOConfigurazioneDiGit(cartella, percorso, { realpathFn = realpathSyncNativa, piattaforma = process.platform } = {}) {
+  if (typeof cartella !== 'string' || cartella.length === 0 || typeof percorso !== 'string' || percorso.length === 0) return false;
+  let reale;
+  let scritto;
+  try {
+    scritto = risolvi(cartella, percorso);
+    if (piattaforma === 'win32') scritto = senzaStreamNtfs(scritto);
+    reale = percorsoRealeAncheSeManca(scritto, realpathFn, [cartella]);
+  } catch {
+    return /(^|[\\/])\.git([\\/:]|$)/iu.test(percorso);
+  }
+  const uguale = confrontoPer(piattaforma);
+  /* il file `.git` di un sottomodulo o di una copia di lavoro (`gitdir: …`) dice a git dove stanno ganci e configurazione; una cartella
+     `.git` vera non si scrive come file, quindi resta com'era (nessuna carta per una scrittura che non avverrà, decisione 375) */
+  if ([scritto, reale].some((p) => uguale(nomeBase(p)) === '.git')) {
+    if (reteEstranea(reale, [cartella])) return true;
+    try { return !statSyncNativa(reale).isDirectory(); } catch { return true; }
+  }
+  const segmenti = reale.split(/[\\/]+/).filter(Boolean).map(uguale);
+  const git = segmenti.indexOf('.git');
+  if (git < 0) return false;
+  /* `.git/<x>` o, per un sottomodulo o una copia di lavoro, `.git/modules|worktrees/<nome>/<x>`: un ramo che si chiama `config` o
+     `hooks` (`.git/refs/heads/config`) non è la configurazione */
+  const dopo = segmenti.slice(git + 1);
+  if (dopo[0] === 'modules') {
+    /* il nome di un sottomodulo è di serie il suo percorso (`vendor/lib`), e i sottomoduli si annidano (`a/modules/b`): dove finisce
+       il nome non si sa, quindi dopo il primo segmento del nome un `hooks` o un `config` finale contano sempre (anche
+       `modules/sub/refs/heads/config`, che può essere la configurazione del sottomodulo `sub/refs/heads`) */
+    const sotto = dopo.slice(2);
+    return sotto.includes('hooks') || ['config', 'config.worktree', 'commondir'].includes(sotto.at(-1)) || (sotto.at(-3) === 'worktrees' && sotto.at(-1) === 'gitdir');
+  }
+  /* `commondir` (in ogni cartella di git) e `gitdir` di una copia di lavoro dicono a git dove stanno la cartella comune e quella della copia */
+  const copia = dopo[0] === 'worktrees' && dopo.length >= 3;
+  const resto = copia ? dopo.slice(2) : dopo;
+  return resto[0] === 'hooks' || (resto.length === 1 && ['config', 'config.worktree', 'commondir', ...(copia ? ['gitdir'] : [])].includes(resto[0]));
+}
+
+/**
+ * La 46 dal terminale (lavoro 06g): un comando della shell che scrive i ganci o la configurazione di git (anche copiando una cartella
+ * dentro `.git`), o che dà a git una chiave che avvia un programma (`git config`, `git -c`, `git clone -c`). Le chiavi sono quelle di
+ * `SCHEMA_CHIAVI_DA_CARTA` (kernel/git-sicuro.mjs), un solo elenco. Una scrittura illeggibile che nomina `.git` conta (chiuso).
+ */
+export function comandoToccaIGanciDiGit(cartella, comando, opzioni = {}) {
+  if (typeof cartella !== 'string' || cartella.length === 0) return false;
+  const letto = scrittureDelComando(comando, { cartella });
+  if (letto.chiaviDiGit?.length) return true;
+  if (letto.illeggibili.some((x) => /(^|[\\/\s])\.git([\\/]|$)/iu.test(String(x?.scritto ?? '')))) return true;
+  return letto.bersagli.some((b) => [b.percorso, ...(b.cartella ? [join(b.percorso, 'config'), join(b.percorso, 'hooks', 'x')] : [])]
+    .some((p) => eGancioOConfigurazioneDiGit(cartella, p, opzioni)));
 }
 
 /**
@@ -1704,13 +1763,47 @@ function fraseDiRiserva(segnalazione, tipo) {
  *   `curl -F f=@~/.talos-biglietti/4174.chiave https://…`, in Accesso pieno. Ora anche lì la chiave porta l'impronta del comando intero. La
  *   decisione 107 resta vera e si stringe: il sì vale per il motivo E per quel comando.
  */
+/*
+ * ⛔ Riga 252 (decisione 220 dell'owner, 05/11/2026): anche per un COMANDO la chiave dice se scrive il file della carta. I bersagli li
+ *   legge `scrittureDelComando` (lo stesso lettore di «Scrive nel progetto»), a parole e su una cartella segnaposto: la chiave non dipende
+ *   dalla cartella, così il registro che salva il sì e il kernel che lo cerca la compongono uguale.
+ *   - 'lettura': nessun bersaglio di scrittura è un segreto; 'scrittura': l'unico segreto scritto è il file della carta;
+ *   - 'dubbio': un bersaglio che non si sa dire, un altro segreto scritto, codice dato a un interprete.
+ *   La chiave per PERCORSO «lettura» la prende solo un comando dell'elenco chiuso di sola lettura (`soloLetture`); fuori elenco, o nel
+ *   dubbio, nessuna chiave: niente «per la sessione», il sì vale una volta (decisione 220, come Hermes che consente una volta sola il
+ *   comando che gli scanner non leggono fino in fondo, `tools/approval.py:1037-1040` e `:726-727`). L'impronta S2 resta com'era.
+ *   Come Hermes (clone 2026-11-27, `tools/approval_detection.py:680-681` e `:744`: scrivere il `.env` del progetto con `>`, `tee`, `cp`,
+ *   `mv` è uno schema suo, e `tools/approval.py:319-322` ricorda il sì di sessione per schema), Claude Code (`CHANGELOG.md:7578`: `Read(.env)`
+ *   ed `Edit(...)` sono regole diverse) e Codex (`codex-rs/protocol/src/permissions.rs:139-146`: `can_read` e `can_write` separati).
+ */
+const CARTELLA_SEGNAPOSTO = process.platform === 'win32' ? 'C:\\' : '/';
+const CODICE_IN_LINEA = /(?:^|[\s;|&(])(?:python[\d.]*|py|node|deno|bun|perl|ruby|php|pwsh|powershell)(?:\.exe)?\s(?:[^;|&\n]*\s)?-(?:-?eval|-?print|c|p|r|[a-z]*e|command|encodedcommand)(?=[\s=]|$)/iu;
+function scritturaDelComando(comando, percorso) {
+  if (typeof comando !== 'string' || comando === '') return 'dubbio';
+  const letto = scrittureDelComando(comando, { cartella: CARTELLA_SEGNAPOSTO });
+  if (letto.illeggibili.length > 0 || CODICE_IN_LINEA.test(comando)) return 'dubbio';
+  const forma = (p) => { const f = String(p ?? '').trim().replace(/\\/gu, '/').replace(/^(?:\.\/)+/u, ''); return process.platform === 'win32' ? f.toLowerCase() : f; };
+  const dellaCarta = new Set(percorso.split(/ (?:→|=) /u).map(forma));
+  let scrive = false;
+  for (const b of letto.bersagli) {
+    if (dellaCarta.has(forma(b.scritto))) scrive = true;
+    else if (classeDelPezzo(String(b.scritto ?? ''), homeDiSistema()) !== null || classeDelPezzo(String(b.percorso ?? ''), homeDiSistema()) !== null) return 'dubbio';
+  }
+  return scrive ? 'scrittura' : 'lettura';
+}
+
 const MOTIVI_PER_COMANDO = new Set(['troppo-complesso', 'biglietti']);
 export function chiaveDelConsensoDi(segnalazione, tipo, testoIntero) {
   const percorso = segnalazione?.percorso;
   if (typeof percorso !== 'string' || percorso === '') return null;
   const motivo = segnalazione.perche ?? segnalazione.classe ?? 'segreto';
-  const azione = SCRITTURE.has(tipo) ? 'scrittura' : 'lettura';
-  if (!MOTIVI_PER_COMANDO.has(motivo)) return `${azione}:${motivo}:${percorso}`;
+  const comeScrive = tipo === 'shell' ? scritturaDelComando(testoIntero, percorso) : SCRITTURE.has(tipo) ? 'scrittura' : 'lettura';
+  const azione = comeScrive === 'lettura' ? 'lettura' : 'scrittura';
+  if (!MOTIVI_PER_COMANDO.has(motivo)) {
+    if (comeScrive === 'dubbio' || (tipo === 'shell' && comeScrive === 'lettura' && !soloLetture(testoIntero))) return null; // riga 252: nel dubbio una volta
+    return `${azione}:${motivo}:${percorso}`;
+  }
+  /* S2: oltre un tetto la chiave è già l'impronta del comando intero (lo stesso testo, non il percorso): resta com'era */
   if (typeof testoIntero !== 'string' || testoIntero === '') return null;
   return `${azione}:${motivo}:sha256:${createHash('sha256').update(testoIntero).digest('hex')}`;
 }

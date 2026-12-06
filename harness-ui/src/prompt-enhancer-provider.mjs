@@ -88,6 +88,7 @@ export async function chiediMiglioramentoAlProvider({ modello, messaggi, provide
       risposta = await nativeProviderResponse({
         provider: destinazione.fonte,
         model: destinazione.modelloRemoto,
+        modoRagionamento: destinazione.modoRagionamento,
         apiKey: apiKeyNativa,
         baseURL: destinazione.baseURL,
         body,

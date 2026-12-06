@@ -38,6 +38,7 @@
 import { ID_DESTINAZIONE_CHAT, ID_NATIVI_SDK, REGISTRO_FORNITORI, idPerWire } from './provider-registry.mjs';
 // P-K
 import { destinazioneCloud } from './provider-auth-cloud.mjs';
+import { sostituisciRitirato } from './modelli-ritirati.mjs';
 // P-K — fine
 import { OpenAiCompatibleRuntimeError, preparaRichiestaCompatibile } from './openai-compatible-runtime.mjs'; // A9: il livello del filo lo misura il traduttore stesso
 
@@ -70,10 +71,13 @@ export function separaFonteModello(modello) {
   const taglio = modello.indexOf(':');
   if (taglio > 0) {
     const fonte = modello.slice(0, taglio);
-    if (FONTI_MODELLO.includes(fonte)) return { fonte, modelloRemoto: modello.slice(taglio + 1) };
+    if (FONTI_MODELLO.includes(fonte)) return sostituisciRitirato(fonte, modello.slice(taglio + 1));
   }
-  return { fonte: 'openrouter', modelloRemoto: modello };
+  return sostituisciRitirato('openrouter', modello);
 }
+
+/* Coda API 02 (29/11/2026): gli id ritirati vanno al sostituto prima del filo; la tabella e `sostituisciRitirato` stanno in
+   `modelli-ritirati.mjs` (giudice v2998 cond. 1, 01/12/2026), dove le leggono anche le etichette. */
 
 /**
  * ⛔ BUG-7 cura3 (05/10/2026, revisore D2): i livelli di ragionamento documentati per le
@@ -212,7 +216,7 @@ export function risolviDestinazioneModello(modello, { leggiChiave, leggiRuntime,
   if (typeof leggiChiave !== 'function' || typeof leggiRuntime !== 'function') {
     throw new ModelDestinationError('destination dependencies are invalid', 'MODEL_DESTINATION_MISCONFIGURED');
   }
-  const { fonte, modelloRemoto } = separaFonteModello(modello);
+  const { fonte, modelloRemoto, modoRagionamento } = separaFonteModello(modello);
 
   // P-L · nessuna chiave, nessun endpoint scelto dal browser e nessun ripiego remoto.
   if (REGISTRO_FORNITORI[fonte]?.wire === 'acp') {
@@ -297,7 +301,7 @@ export function risolviDestinazioneModello(modello, { leggiChiave, leggiRuntime,
   // P-K — lo stesso contratto di autenticazione per chat e sonda.
   if (record.cloud) return destinazioneCloud(fonte, runtime, chiave, modelloRemoto);
   // P-K — fine
-  if (NATIVI.includes(fonte)) return { fonte, modelloRemoto, native: true, baseURL: base, apiKey: chiave };
+  if (NATIVI.includes(fonte)) return { fonte, modelloRemoto, native: true, baseURL: base, apiKey: chiave, ...(modoRagionamento ? { modoRagionamento } : {}) };
   const headers = { 'Content-Type': 'application/json' };
   if (chiave) headers.Authorization = `Bearer ${chiave}`;
   /* ⛔ Ollama e LM Studio espongono il protocollo OpenAI sotto /v1, il loro indirizzo base no:

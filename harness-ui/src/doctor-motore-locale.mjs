@@ -60,10 +60,14 @@ const MESSAGGI = Object.freeze([Object.freeze({ role: 'user', content: 'Reply wi
  * @param {object} opzioni
  * @param {() => Promise<Array<{id:string, repo?:string, state:string}>>} opzioni.modelli i modelli locali installati (`localModelStore.list`)
  * @param {{ detect: Function, generateStream: Function, statoDelMotore?: Function } | null} opzioni.motore `localRuntimes['llama.cpp']`, o null senza motore
- * @returns {Promise<{esito:'nessunModello'|'nessunMotore'|'nessunCaricato'} | {esito:'dorme'|'statoIgnoto', modelId:string, nome:string}
- *   | {esito:'risponde'|'errore', modelId:string, nome:string, ms:number, codice?:string}>}
+ * @param {{causa:'runtime-visual-c'|'sonda', codice:number|null} | null} [opzioni.nonDisponibile] il motore incluso non parte su questo PC (cura B della 0.2.6)
+ * @returns {Promise<{esito:'nessunModello'|'nessunMotore'|'nessunCaricato'} | {esito:'nessunMotore', causa:string, codice:number|null}
+ *   | {esito:'dorme'|'statoIgnoto', modelId:string, nome:string} | {esito:'risponde'|'errore', modelId:string, nome:string, ms:number, codice?:string}>}
  */
-export async function provaIlMotoreLocale({ modelli, motore, adessoMs = () => performance.now(), attesaMs = ATTESA_DELLA_PROVA_MS, attesaStatoMs = ATTESA_DELLO_STATO_MS } = {}) {
+export async function provaIlMotoreLocale({ modelli, motore, nonDisponibile = null, adessoMs = () => performance.now(), attesaMs = ATTESA_DELLA_PROVA_MS, attesaStatoMs = ATTESA_DELLO_STATO_MS } = {}) {
+  /* cura B della 0.2.6 (03/12/2026): il motore incluso non parte su questo PC. Si dice per primo, prima dei modelli: scaricarne uno non
+     servirebbe, e «nessun modello installato» manderebbe la persona dalla parte sbagliata. Niente parte verso nessuno. */
+  if (nonDisponibile && typeof motore?.generateStream !== 'function') return { esito: 'nessunMotore', causa: nonDisponibile.causa, codice: nonDisponibile.codice ?? null };
   const pronti = (typeof modelli === 'function' ? await modelli() : []).filter((m) => m && m.state === 'ready' && typeof m.id === 'string');
   if (!pronti.length) return { esito: 'nessunModello' };
   if (typeof motore?.detect !== 'function' || typeof motore.generateStream !== 'function') return { esito: 'nessunMotore' };

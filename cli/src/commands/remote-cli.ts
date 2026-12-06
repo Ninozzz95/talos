@@ -46,7 +46,7 @@ const fail=(code:string)=>Object.assign(new Error(code),{code});
 export async function remoteHostModel(ctx:Pick<CommandContext,'paths'|'projectRoot'|'invocation'>,{projectTrusted=true}:{projectTrusted?:boolean}={}):Promise<string>{
   if(ctx.invocation.model)return ctx.invocation.model;
   try{const effective=await loadEffectiveConfig({paths:ctx.paths,projectRoot:ctx.projectRoot,cli:{},projectTrusted});if(effective.value.model)return effective.value.model;}catch{/* an unreadable configuration keeps the default */}
-  return 'openai:gpt-5-mini';
+  return 'openai:gpt-6.2-sol';
 }
 export async function openHost(ctx:CommandContext,deps:{httpDeps?:typeof cliHttpDeps;createHost?:typeof createRemoteHost}={}):Promise<{host:RemoteHost;context:any}>{
   /* judge v1534 point 2: the host does not stop on trust; in a folder nobody decided it takes nothing from the folder's settings (its

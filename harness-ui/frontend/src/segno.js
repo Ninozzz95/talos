@@ -3,7 +3,7 @@
  * Gli eventi arrivano sul canale della bolla; il ripiego (la posizione vera del mouse) lo manda il guscio con `postMessage` dentro questa pagina.
  */
 import { CANALE_BOLLA, INDIRIZZO_BATTITO, INDIRIZZO_RIPIEGO, MS_BATTITO, motoRidottoDa } from './components/computer-use/bolla-messaggi.js'; // FE-072: il segno resta leggero
-import { creaBattito, creaSegno, leggiSchermo } from './components/computer-use/segno.js';
+import { creaBattito, creaSegno, leggiSchermo, linguaDelSegno } from './components/computer-use/segno.js';
 
 /* reperto 17 (13/11): «Riduci movimento» di TALOS, dallo stesso archivio della pagina principale (la chiave di `bolla.js`, CHIAVE_IMPOSTAZIONI; qui scritta di nuovo
    per non portare la bolla dentro il segno, FE-072) */
@@ -11,6 +11,15 @@ const CHIAVE_IMPOSTAZIONI = 'talos.harness.desktop.settings.v1';
 const impostazioniSalvate = () => { try { return JSON.parse(window.localStorage.getItem(CHIAVE_IMPOSTAZIONI) ?? 'null'); } catch { return null; } };
 const media = matchMedia('(prefers-reduced-motion: reduce)');
 const ridottoOra = () => motoRidottoDa({ impostazioni: impostazioniSalvate(), mediaRidotto: media.matches });
+/* Revisione 0.2.6 (M-1): la lingua della app (`uiLanguage` salvata, poi il browser, poi l'inglese), riletta a ogni bordo e scritta nel `lang` della pagina */
+const linguaOra = () => {
+  let salvate = null;
+  try { salvate = window.localStorage.getItem(CHIAVE_IMPOSTAZIONI); } catch { salvate = null; }
+  const l = linguaDelSegno({ salvate, lingueBrowser: globalThis.navigator?.languages ?? globalThis.navigator?.language ?? [] });
+  if (document.documentElement) document.documentElement.lang = l;
+  return l;
+};
+linguaOra();
 
 const segno = creaSegno({
   document,
@@ -20,6 +29,7 @@ const segno = creaSegno({
   timer: { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (id) => clearTimeout(id) },
   anima: (el, fotogrammi, opzioni) => el.animate(fotogrammi, opzioni),
   ridotto: motoRidottoDa({ impostazioni: impostazioniSalvate(), mediaRidotto: matchMedia('(prefers-reduced-motion: reduce)').matches }),
+  lingua: linguaOra,
   chiedi: () => window.open(INDIRIZZO_RIPIEGO), // FE-074: il guscio nega la finestra e risponde con la posizione vera del mouse
 });
 document.body.append(segno.nodo);

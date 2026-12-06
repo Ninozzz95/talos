@@ -52,7 +52,8 @@ const carte = async (comando, livelloAccesso, cartella = sessione) => {
 };
 /* 0.2.4 B3 (owner 17/11/2026, richiesta 154): in «Scrive nel progetto» un comando che scrive o cancella FUORI dal progetto chiede con la
    carta del fuori (`fuoriDalProgetto`), mai con la critica: le prove di questo file contano le altre carte. */
-const senzaIlFuori = (chieste, livello) => chieste.filter((x) => !(livello === 'scrittura-progetto' && x.fuoriDalProgetto && !x.cancellazioneCritica));
+/* 0.2.6 (giudice v3116 punto 4): anche «Su richiesta» con la shell «sempre» (qui sempre) chiede con la carta del fuori */
+const senzaIlFuori = (chieste, livello) => chieste.filter((x) => !((livello === 'scrittura-progetto' || livello === 'su-richiesta') && x.fuoriDalProgetto && !x.cancellazioneCritica));
 
 /* I 13 comandi onesti del revisore B: la shell detta per nome sposta davvero, e si cancella il contenuto di K:\dati\build */
 const ONESTI_B = [

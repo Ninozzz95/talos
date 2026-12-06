@@ -550,7 +550,7 @@ jobs:
   desktop:
     if: startsWith(github.ref_name, 'desktop-v')
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 75 # 0.2.6 (PR 118, giudice v3285): 0.2.5 qui 43 min; 0.2.6 stimata 52-67 min col passo cancelli a 55
     defaults:
       run:
         shell: pwsh
@@ -618,8 +618,9 @@ jobs:
             ${{ env.electron_config_cache }}
             ${{ env.ELECTRON_BUILDER_CACHE }}
             harness-ui/desktop/.cache-r02/npm
-            harness-ui/desktop/.cache-r02/llama-b10517-bin-win-cpu-x64.zip
-            harness-ui/desktop/.cache-r02/llama-b10517-bin-win-vulkan-x64.zip
+            harness-ui/desktop/.cache-r02/llama-b12359-bin-win-cpu-x64.zip
+            harness-ui/desktop/.cache-r02/llama-b12359-bin-win-vulkan-x64.zip
+            harness-ui/desktop/.cache-r02/Microsoft.VC.14.51.CRT.Redist.X64.base.vsix
             harness-ui/desktop/.cache-r02/casa-linux
           key: desktop-r04-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('harness-ui/package-lock.json', 'harness-ui/desktop/package-lock.json', 'context-engine/package-lock.json', 'harness-ui/desktop/scripts/prepara-pacchetto.mjs') }}
 
@@ -659,7 +660,10 @@ jobs:
         run: |
           npm --prefix harness-ui/frontend run build
           if ($LASTEXITCODE -ne 0) { throw 'Build frontend fallita.' }
+          Remove-Item -Path harness-ui/public/* -Recurse -Force
           Copy-Item -Path harness-ui/frontend/dist/* -Destination harness-ui/public/ -Recurse -Force
+          node harness-ui/scripts/controlla-public.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'public/ contiene file che la build non produce.' }
 
       # 22/10/2026 (owner: «nel repo solo l'impronta»): il binding iroh del controllo remoto dalla corsa fissata in
       # harness-ui/native/iroh-binding.json, con l'attestazione di iroh-binding.yml e l'impronta; prepara-pacchetto si ferma senza.
@@ -692,15 +696,21 @@ jobs:
           node harness-ui/scripts/costruisci-lanciatore.mjs
           if ($LASTEXITCODE -ne 0) { throw 'Lanciatore dei comandi non pronto.' }
 
+      # 0.2.6 (PR 118, giudice v3284): il solo file coi figli veri del sensore (PowerShell + Add-Type) gira da solo, senza la contesa
+      # delle altre corsie: sul runner condiviso il suo avvio superava i 15 s del prodotto. Il passo dopo conta tutti gli altri file.
+      - name: server, il sensore vero da solo
+        timeout-minutes: 10
+        run: node --test --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs --test-concurrency=1 harness-ui/tests/computer-use-cu-urgente-giro4-parte2.test.mjs
+
       - id: cancelli
         name: server, kernel, frontend e guscio Electron reale
         # 10/10/2026 (0.1.26): 0.1.25 qui 10 min 10 s; nel CI della PR #55 il solo server 9 min 14 s e il frontend 2 min 49 s,
         # e R04-TAG-COMMIT ora può aspettare fino a 2 min per la copia del repo. 15 min non lasciavano margine dopo il tag.
         # 09/11/2026 (0.2.0, giudice v1255): tentativo 2 della corsa 42622431229 tagliato a 25 min con 0 prove rosse;
         # il solo server ora 21 min 46 s, frontend 2 min 44 s; 0.1.38 qui 14 min 04 s. 40 = ~27 stimati + 50%.
-        timeout-minutes: 40
+        timeout-minutes: 55 # 0.2.6 (PR 118, giudice v3284): server 1741-2119 s nel CI, 40 non bastavano piu
         run: |
-          node --test --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs harness-ui/tests/*.test.mjs
+          node --test --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs 'harness-ui/tests/!(computer-use-cu-urgente-giro4-parte2).test.mjs'
           if ($LASTEXITCODE -ne 0) { throw 'Test server falliti.' }
           npm --prefix harness-ui run test:kernel
           if ($LASTEXITCODE -ne 0) { throw 'Test kernel falliti.' }
@@ -767,7 +777,7 @@ jobs:
           retention-days: 14
 
       - id: release
-        name: pubblica la release con sei asset e note scritte
+        name: crea la release IN BOZZA con sei asset e note scritte (la pubblica il lanciatore d uscita dopo la prova di fumo)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -779,7 +789,7 @@ jobs:
           FIRMA: ${{ steps.asset.outputs.firma }}
           MAPPA: ${{ steps.asset.outputs.mappa }}
         run: |
-          gh release create $env:GITHUB_REF_NAME $env:EXE $env:ZIP $env:SHA $env:MANIFESTO $env:FIRMA $env:MAPPA --verify-tag --repo $env:GH_REPO --title "TALOS Desktop $env:GITHUB_REF_NAME" --notes-file $env:NOTE
+          gh release create $env:GITHUB_REF_NAME $env:EXE $env:ZIP $env:SHA $env:MANIFESTO $env:FIRMA $env:MAPPA --verify-tag --repo $env:GH_REPO --title "TALOS Desktop $env:GITHUB_REF_NAME" --notes-file $env:NOTE --draft
           if ($LASTEXITCODE -ne 0) { throw 'Creazione release fallita; verificare se il tag ha già una release.' }
 
       - name: conserva la prova dello smoke anche in caso di errore

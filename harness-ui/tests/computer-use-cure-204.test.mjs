@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { valutaAzione, POLITICHE } from '../src/computer-use/protezioni.mjs';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 const { pcNormale: NORMALE, pcAccessoPieno: PIENO } = POLITICHE;
 const el = (ref, ruolo, nome, extra = {}) => ({ ref, ruolo, nome, ...extra });
@@ -73,7 +74,7 @@ async function compito({ frase, mossa, dialogo, livello = 'scrittura-progetto', 
     },
     emetti: () => {},
   };
-  await creaOspiteComputerUse({ aiutante, registroLuoghi })(NOME_COMPUTER_USE, { task: frase }, { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: livello, sessione });
+  await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), registroLuoghi })(NOME_COMPUTER_USE, { task: frase }, { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: livello, sessione });
   return { carte: carte.length, azioni };
 }
 const NON_CHIESTA = "Apri l'elemento selezionato";

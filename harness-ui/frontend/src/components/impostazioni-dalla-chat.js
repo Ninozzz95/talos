@@ -300,7 +300,10 @@ export function creaBloccoCartaImpostazioni(doc, azione) {
     corpo.append(el(doc, 'b', '', t('appSettings.card.securityTitle')));
     const lista = el(doc, 'ul', 'talos-approval__avvisi-lista');
     for (const f of frasi) lista.append(el(doc, 'li', '', f));
-    corpo.append(lista);
+    /* registro owner riga 38 (REG:554): da dove arriva la proposta. La carta nasce da una chiamata del modello, mai dalla persona */
+    const origine = el(doc, 'p', 'talos-approval__avvisi-fine', t('appSettings.card.proposedByModel'));
+    origine.dataset.propostaDelModello = '';
+    corpo.append(lista, origine);
     r.append(corpo);
     blocco.append(r);
   }

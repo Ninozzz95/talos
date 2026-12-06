@@ -10,6 +10,7 @@ import { valutaAzione, POLITICHE } from '../src/computer-use/protezioni.mjs';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE, segnaDialoghi, formaDiDialogo } from '../src/computer-use/attrezzo.mjs';
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 const PIENO = POLITICHE.pcAccessoPieno;
 const NORMALE = POLITICHE.pcNormale;
@@ -214,7 +215,7 @@ const ricordaOutlook = () => ({ perIlCiclo: async () => ({ domini: [], app: ['ol
 async function giro({ righe, testo, azione, livello = 'scrittura-progetto', registroLuoghi = null }) {
   const aiutante = aiutanteFinto(statoDa(righe));
   const s = sessione(testo, [{ actions: [azione] }, { done: { success: true } }]);
-  await creaOspiteComputerUse({ aiutante, registroLuoghi })(NOME_COMPUTER_USE, { task: 'work on the screen' },
+  await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), registroLuoghi })(NOME_COMPUTER_USE, { task: 'work on the screen' },
     { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: livello, sessione: s.valore });
   return { carte: s.domande.filter((q) => !INIZIALE.test(q)), iniziali: s.domande.filter((q) => INIZIALE.test(q)), azioni: aiutante.azioni,
     protezioni: s.eventi.filter((e) => e.nome === EVENTI.protezione && e.dati?.protezione).map((e) => `${e.dati.protezione}/${e.dati.motivo ?? ''}→${e.dati.decisione}`) };

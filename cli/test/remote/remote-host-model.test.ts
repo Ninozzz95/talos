@@ -17,7 +17,7 @@ test('the host\'s model for a device session: --model, else the configured one, 
     for(const d of ['r','l','u','proj'])mkdirSync(join(base,d),{recursive:true});
     const paths=resolveCliPaths({APPDATA:join(base,'r'),LOCALAPPDATA:join(base,'l'),USERPROFILE:join(base,'u'),HOME:join(base,'u')},'win32',join(base,'u'));
     const ctx=(model?:string)=>({paths,projectRoot:join(base,'proj'),invocation:{...(model?{model}:{})}} as any);
-    assert.equal(await remoteHostModel(ctx()),'openai:gpt-5-mini','nothing configured: the default');
+    assert.equal(await remoteHostModel(ctx()),'openai:gpt-6.2-sol','nothing configured: the default');
     mkdirSync(paths.configRoot,{recursive:true});
     writeFileSync(join(paths.configRoot,'config.json'),JSON.stringify({model:'ollama:qwen3-coder-test'}));
     assert.equal(await remoteHostModel(ctx()),'ollama:qwen3-coder-test','the configured model');

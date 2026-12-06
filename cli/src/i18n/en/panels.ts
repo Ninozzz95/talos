@@ -335,6 +335,11 @@ export const panels={
   'panel.settings.help.mouse':'Click, wheel and drag-to-select inside TALOS. Off: your terminal selects as before.',
   'panel.settings.help.notify':"Desktop uses your terminal's own notifications where it has them, else the bell.",
   'panel.settings.help.editor':'Opened by Ctrl+G. Empty: $VISUAL or $EDITOR.',
+  /* owner request 10: the summary backup, in the words of the PC's compaction card */
+  'panel.settings.field.summaryBackup':'Summary backup',
+  'panel.settings.summaryBackup.none':'None: a quick summary without a model',
+  'panel.settings.summaryBackup.conversation':'The conversation’s model',
+  'panel.settings.help.summaryBackup':'Used only when the summary model is blocked or does not answer. It is never chosen for you.',
   'panel.settings.thinking.collapsed':'collapsed',
   'panel.settings.thinking.expanded':'expanded',
   'panel.settings.thinking.hidden':'hidden',
@@ -721,6 +726,12 @@ export const panels={
   'panel.context.sent.calls':'asks for: {names}','panel.context.sent.more':'… {count} more rows','panel.context.sent.role.system':'Instructions','panel.context.sent.part':'{role} {n} of {count}','panel.context.sent.counts':'{messages} messages · {tools} tools','panel.context.sent.role.user':'You',
   'panel.context.sent.role.assistant':'TALOS','panel.context.sent.role.tool':'Tool result',
   /* C12d: the Processes page */
+  /* owner request 47, C12b: /git in reading (the Frontend's words of 01/11) */
+  'panel.git.title':'Git','panel.git.sub':'This folder as Git knows it now · nothing is fetched','panel.git.branch':'Branch: {name}','panel.git.detached':'detached',
+  'panel.git.noUpstream':'no remote branch','panel.git.more':'{count} more','panel.git.reading':'Reading…','panel.git.readAgain':'read again',
+  'panel.git.notRepository':'This folder is not a Git repository.','panel.git.unsafe':'TALOS could not check what this folder’s Git settings would run, so it did not read it.',
+  'panel.git.failed':'Git did not answer.','panel.git.staged':'Staged','panel.git.modified':'Modified','panel.git.untracked':'New','panel.git.stashed':'Stashed',
+  'panel.git.commits':'Recent commits','panel.git.clean':'Nothing to commit: the files match the last commit.',
   'panel.processes.title':'Processes','panel.processes.sub':'Commands the chats of this window ran','panel.processes.filter.running':'Running {count}','panel.processes.filter.finished':'Finished {count}','panel.processes.filter.all':'All {count}',
   'panel.processes.empty':'Nothing has run in the chats of this window yet.','panel.processes.emptyRunning':'Nothing runs now.','panel.processes.emptyRunningFinished':'Nothing runs now. {count} finished: tab shows them.','panel.processes.emptyFinished':'Nothing finished yet.','panel.processes.noCommand':'(command not recorded)',
   'panel.processes.state.running':'running','panel.processes.state.background':'in background','panel.processes.state.done':'done','panel.processes.state.failed':'failed','panel.processes.state.stopped':'stopped','panel.processes.state.stopping':'stopping…','panel.processes.state.notStopping':'still running',

@@ -837,6 +837,7 @@ export default {
     // 27/10/2026: i nomi degli argomenti degli attrezzi nel corpo dell'attività (parità col Mobile, T8): i campi degli schemi del kernel
     'activity.arg.access': 'accesso',
     'activity.arg.action': 'azione',
+    'activity.arg.apps': 'programmi',
     'activity.arg.around_message': 'intorno al messaggio',
     'activity.arg.azione': 'azione',
     'activity.arg.browse_every_page': 'ogni pagina',
@@ -844,6 +845,7 @@ export default {
     'activity.arg.byteOffset': 'dal byte',
     'activity.arg.cartella': 'cartella',
     'activity.arg.childId': 'sotto-agente',
+    'activity.arg.code': 'programma',
     'activity.arg.comando': 'comando',
     'activity.arg.command': 'comando',
     'activity.arg.content': 'contenuto',
@@ -863,6 +865,7 @@ export default {
     'activity.arg.device': 'dispositivo',
     'activity.arg.enabled': 'attivo',
     'activity.arg.encoding': 'codifica',
+    'activity.arg.exe': 'file del programma',
     'activity.arg.exit_code': 'codice di uscita',
     'activity.arg.expected_revision': 'revisione attesa',
     'activity.arg.fact': 'fatto',
@@ -1078,6 +1081,7 @@ export default {
     'approval.appliesOnceOrTool': 'Una volta: solo questa chiamata. Per questo strumento: tutta la sessione', // P018 nella 0.2.2, revisore C
     'approval.trifectaTitle': 'I tuoi dati privati potrebbero uscire da questo PC', // P018 nella 0.2.2, revisore C: il caso più grave ha il suo riquadro
     'approval.allowFolderSession': 'Consenti in questa cartella per la sessione',
+    'approval.allowExactCommand': 'Sempre per questo comando esatto',
     'approval.allowSecretSession': 'Consenti questo percorso per la sessione',
     'approval.responseFailed': 'Risposta non riuscita',
     'approval.browserDenied': 'Permesso negato',
@@ -1092,6 +1096,7 @@ export default {
     'approval.wantsListFolder': 'Vuole vedere i file di questa cartella:',
     'approval.wantsRunCommand': 'Vuole eseguire questo comando nel terminale:',
     'approval.wantsRunCommandControlFile': 'Vuole eseguire un comando che tocca le impostazioni di Uso del computer (cosa TALOS può fare su questo computer). Solo tu puoi consentirlo, una volta:',
+    'approval.wantsRunCommandGitHooks': 'Vuole eseguire un comando che cambia le impostazioni di git di questo progetto: possono far partire programmi più tardi, quando usi git. Solo tu puoi consentirlo, una volta:',
     'approval.wantsUseConnectorTool': 'Vuole usare uno strumento di un connettore:', // P018, 11/11/2026
     'approval.wantsUsePluginTool': 'Vuole usare uno strumento di un plugin:', // P018 giro 2, 11/11/2026
     'approval.wantsUseForgeTool': 'Vuole usare uno strumento di Tool Forge:', // P018 giro 2
@@ -2603,6 +2608,7 @@ export default {
     // 27/10/2026: the names of the tool arguments in the activity body (Mobile parity, T8): fields from the kernel schemas
     'activity.arg.access': 'access',
     'activity.arg.action': 'action',
+    'activity.arg.apps': 'apps',
     'activity.arg.around_message': 'around message',
     'activity.arg.azione': 'action',
     'activity.arg.browse_every_page': 'every page',
@@ -2610,6 +2616,7 @@ export default {
     'activity.arg.byteOffset': 'from byte',
     'activity.arg.cartella': 'folder',
     'activity.arg.childId': 'sub-agent',
+    'activity.arg.code': 'program',
     'activity.arg.comando': 'command',
     'activity.arg.command': 'command',
     'activity.arg.content': 'content',
@@ -2629,6 +2636,7 @@ export default {
     'activity.arg.device': 'device',
     'activity.arg.enabled': 'enabled',
     'activity.arg.encoding': 'encoding',
+    'activity.arg.exe': 'program file',
     'activity.arg.exit_code': 'exit code',
     'activity.arg.expected_revision': 'expected revision',
     'activity.arg.fact': 'fact',
@@ -2844,6 +2852,7 @@ export default {
     'approval.appliesOnceOrTool': 'Once: only this call. For this tool: the whole session', // P018 in 0.2.2, reviewer C
     'approval.trifectaTitle': 'Your private data could leave this PC', // P018 in 0.2.2, reviewer C: the most serious case has its own box
     'approval.allowFolderSession': 'Allow in this folder for the session',
+    'approval.allowExactCommand': 'Always for this exact command',
     'approval.allowSecretSession': 'Allow this path for the session',
     'approval.responseFailed': 'Response failed',
     'approval.browserDenied': 'Permission denied',
@@ -2858,6 +2867,7 @@ export default {
     'approval.wantsListFolder': 'It wants to see the files in this folder:',
     'approval.wantsRunCommand': 'It wants to run this command in the terminal:',
     'approval.wantsRunCommandControlFile': 'It wants to run a command that touches the Computer use settings (what TALOS may do on this computer). Only you can allow it, one time:',
+    'approval.wantsRunCommandGitHooks': 'It wants to run a command that changes the git settings of this project: they can start programs later, when you use git. Only you can allow it, one time:',
     'approval.wantsUseConnectorTool': 'It wants to use a tool of a connector:', // P018, 11/11/2026
     'approval.wantsUsePluginTool': 'It wants to use a tool of a plugin:', // P018 round 2, 11/11/2026
     'approval.wantsUseForgeTool': 'It wants to use a Tool Forge tool:', // P018 round 2

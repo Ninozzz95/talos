@@ -84,6 +84,9 @@ const SEZIONI = [
       // delle sorelle data da cdb475867 (decisioni 331, 335, 339): titolo, distintivo, interruttore, sua copia calma e suo aiuto.
       'settings-group-tools-computer-use', 'settings-group-tools-computer-use-segno',
       'setting-computerUseToggle', 'setting-computerUseToggle--calm', 'settingsHelp-computerUseToggle',
+      // 03/12/2026 (suite della 0.2.6): «Unisci i passi in un piccolo programma», CodeMode (decisione 265; f59140938 con 658583e48, testi en/it
+      // di 29af99685): la carta, l'interruttore con la sua copia calma e il suo aiuto, come «Uso del computer»
+      'settings-group-tools-code-mode', 'setting-codeModeToggle', 'setting-codeModeToggle--calm', 'settingsHelp-codeModeToggle',
     ],
   },
 ];
@@ -138,7 +141,7 @@ test('FORME-01 · ogni carta delle tre sezioni ha la sua TESTATA, col titolo dal
     privacy: ['Link dalla chat', 'Catalogo pubblico dei modelli', 'Dati locali del browser', 'Trasferisci le preferenze'],
     /* «Dove girano i comandi» (owner 27/10) arriva dopo una lettura dal server: la prova leggeva le carte prima, e passava per tempismo
        (rossa nel blocco 12 quando la risposta è arrivata prima). Si aspetta la carta, poi si contano tutte. */
-    tools: ['Policy della sessione', 'Dove girano i comandi · conversazioni nuove', 'Tieni sveglio il PC', 'Uso del computer', 'Origine della ricerca web'], // 01/11: «Tieni sveglio il PC» (77bf7608e)
+    tools: ['Policy della sessione', 'Dove girano i comandi · conversazioni nuove', 'Tieni sveglio il PC', 'Uso del computer', 'Unisci i passi in un piccolo programma', 'Origine della ricerca web'], // 01/11: «Tieni sveglio il PC» (77bf7608e); 03/12: CodeMode (f59140938)
   };
   for (const sezione of Object.keys(attese)) {
     await apriSezione(page, sezione);
@@ -149,6 +152,8 @@ test('FORME-01 · ogni carta delle tre sezioni ha la sua TESTATA, col titolo dal
     if (sezione === 'tools') {
       await expect(page.locator('#setting-panel-tools [data-settings-card="tools-dove-girano"]')).toBeAttached();
       await expect(page.locator('#setting-panel-tools [data-settings-card="tools-pc-sveglio"]')).toBeAttached(); // anche lei dopo una lettura dal server
+      await expect(page.locator('#setting-panel-tools [data-settings-card="tools-computer-use"]')).toBeAttached(); // 03/12: anche queste due
+      await expect(page.locator('#setting-panel-tools [data-settings-card="tools-code-mode"]')).toBeAttached();
     }
     const carte = await page.evaluate((s) => [...document.querySelectorAll(`#setting-panel-${s} [data-settings-card]`)].map((carta) => ({
       chiave: carta.dataset.settingsCard,
@@ -297,12 +302,12 @@ test('FORME-05 · la copia che la testata ha spostato c\'è ancora, in italiano 
     /* 23/09/2026, decisione owner: «Provider e accessi» è tolta del tutto dalle Impostazioni: niente più «Stato degli accessi» / «Access state». */
     it: {
       privacy: ['Link dalla chat', 'Catalogo pubblico dei modelli', 'Dati locali del browser', 'Trasferisci le preferenze'], // 12/11: la carta della rete (965f53023)
-      tools: ['Policy della sessione', 'Dove girano i comandi · conversazioni nuove', 'Tieni sveglio il PC', 'Uso del computer', 'Origine della ricerca web'], // 27/10: la carta di serie dei comandi; 01/11: il PC sveglio
+      tools: ['Policy della sessione', 'Dove girano i comandi · conversazioni nuove', 'Tieni sveglio il PC', 'Uso del computer', 'Unisci i passi in un piccolo programma', 'Origine della ricerca web'], // 27/10: la carta di serie dei comandi; 01/11: il PC sveglio; 03/12: CodeMode
       costi: ['Consumo registrato'],
     },
     en: {
       privacy: ['Links from chat', 'Public model list', 'Local browser data', 'Transfer preferences'],
-      tools: ['Session policy', 'Where commands run · new conversations', 'Keep the PC awake', 'Computer use', 'Web search source'],
+      tools: ['Session policy', 'Where commands run · new conversations', 'Keep the PC awake', 'Computer use', 'Combine steps into a small program', 'Web search source'],
       costi: ['Recorded usage'],
     },
   };
@@ -321,19 +326,23 @@ test('FORME-05 · la copia che la testata ha spostato c\'è ancora, in italiano 
  * Il revisore della vista l'ha vista finire sotto «Origine della ricerca web» 3 volte su 3 rallentando di 400 ms le letture delle
  * sorelle (`c331-revisione-vista.md`). Si prova nei due versi: sorelle lente, poi la carta lenta lei. L'ordine atteso è quello di FORME-01.
  */
-const ORDINE_STRUMENTI = ['tools-policy', 'tools-dove-girano', 'tools-pc-sveglio', 'tools-computer-use', 'tools-search'];
+/* 03/12/2026 (suite della 0.2.6): «Unisci i passi in un piccolo programma» (CodeMode, f59140938) sta fra «Uso del computer» e la ricerca, e si
+   ancora anche lei alla ricerca: senza la cura di `computer-use-impostazione.js` la carta lenta finiva DOPO di lei (rossa nella suite, 2 su 2).
+   È una sorella: nel primo verso risponde tardi con le altre, nel secondo prima della carta. */
+const ORDINE_STRUMENTI = ['tools-policy', 'tools-dove-girano', 'tools-pc-sveglio', 'tools-computer-use', 'tools-code-mode', 'tools-search'];
 for (const [nome, lente] of [
-  ['le sorelle rispondono 400 ms dopo', ['**/api/v1/keep-awake-settings', '**/api/v1/command-settings']],
+  ['le sorelle rispondono 400 ms dopo', ['**/api/v1/keep-awake-settings', '**/api/v1/command-settings', '**/api/v1/code-mode-settings']],
   ['la carta risponde 400 ms dopo', ['**/api/v1/computer-use/settings']],
 ]) {
   test(`FORME-07 · il posto della carta «Uso del computer» è fisso: ${nome}`, async ({ page }) => {
     const tentate = await avvia(page, { lente });
     await apriSezione(page, 'tools');
-    for (const chiave of ['tools-dove-girano', 'tools-pc-sveglio', 'tools-computer-use']) {
+    for (const chiave of ['tools-dove-girano', 'tools-pc-sveglio', 'tools-computer-use', 'tools-code-mode']) {
       await expect(page.locator(`#setting-panel-tools [data-settings-card="${chiave}"]`)).toBeAttached({ timeout: 8000 });
     }
     /* le letture lente devono essere finite: l'interruttore si accende e il menu del PC sveglio ha il suo valore solo dopo la risposta */
     await expect(page.locator('#setting-computerUseToggle')).toBeEnabled({ timeout: 8000 });
+    await expect(page.locator('#setting-codeModeToggle')).toBeEnabled({ timeout: 8000 });
     await page.waitForTimeout(500);
     const ordine = await page.evaluate(() => [...document.querySelectorAll('#setting-panel-tools > [data-settings-card]')].map((c) => c.dataset.settingsCard));
     expect(ordine).toEqual(ORDINE_STRUMENTI);

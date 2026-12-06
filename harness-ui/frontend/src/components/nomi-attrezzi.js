@@ -47,6 +47,7 @@ export const NOMI_UMANI_ATTREZZI = Object.freeze({
   local_page: 'varie.tools.name.localPage', // owner 27/10/2026 (server locali)
   browser_page: 'varie.tools.name.browserPage', // decisione 201 (04/11/2026): le due frasi vanno anche al Mobile
   computer_use: 'varie.tools.name.computerUse', // decisioni 331/335 (07/11/2026): l'attrezzo del computer use non mostra più il nome tecnico
+  run_script: 'varie.tools.name.runScript', // CodeMode (decisione 265): lo script del modello non mostra il nome tecnico
   computer_use_places_list: 'varie.tools.name.computerUsePlacesList', // 03/11/2026: computer use, i luoghi di «Consenti sempre»
   computer_use_places_remove: 'varie.tools.name.computerUsePlacesRemove', // 03/11/2026: computer use, i luoghi di «Consenti sempre»
   delega_sottotask: 'varie.tools.name.delegateSubtask',

@@ -88,14 +88,15 @@ const DI_CONTROLLO = ['CLAUDE.md', 'AGENTS.md', 'sotto/CLAUDE.md', '.claude/sett
 const DI_GIT = ['.git/hooks/pre-commit', '.git/config', '.git/info/exclude'];
 const SEGRETI_DEL_PROGETTO = ['.env', '.env.local'];
 
-test('155 ROSSA→VERDE — in Accesso pieno nessuna carta per file di controllo, `.git` e segreti del progetto: tutto scritto', async () => {
+/* Decisione 7c (09/11, registro owner riga 46): ganci e configurazione di git tornano a chiedere in Accesso pieno; `.git/info/exclude` no */
+test('155 ROSSA→VERDE — in Accesso pieno nessuna carta per file di controllo, il resto di `.git` e segreti del progetto: tutto scritto', async () => {
   const cartella = progetto();
   mkdirSync(join(cartella, '.git', 'hooks'), { recursive: true });
   const tutti = [...DI_CONTROLLO, ...DI_GIT, ...SEGRETI_DEL_PROGETTO];
   const esito = await giro(cartella, tutti, 'Full access');
   assert.equal(esito.livello, 'accesso-pieno');
-  assert.deepEqual(esito.carte.map((c) => c.azione?.percorso), [], 'nessuna carta');
-  for (const p of tutti) assert.equal(esito.scritti.get(p), true, `${p} scritto`);
+  assert.deepEqual(esito.carte.map((c) => c.azione?.percorso), ['.git/hooks/pre-commit', '.git/config'], 'carte solo per ganci e configurazione di git (7c)');
+  for (const p of tutti.filter((x) => !['.git/hooks/pre-commit', '.git/config'].includes(x))) assert.equal(esito.scritti.get(p), true, `${p} scritto`);
 });
 
 for (const [permessiScelto, scrive] of [['On request', true], ['Workspace write', true], ['Read only', false], ['Research', false]]) {
@@ -304,7 +305,9 @@ test('155 (a) / 208 — nelle altre modalità la cancellazione critica porta il 
     const r = await davanti({ tipo: 'shell', comando: 'rm -rf .' }, { livelloAccesso, cartella, permessiPerAttrezzo: { shell: 'sempre' } });
     assert.equal(r.carte.length, 1, `${livelloAccesso} con «sempre»: 208, una carta`);
     for (const comando of ['rm -rf node_modules', 'rm -rf dist', 'git clean -fdx']) {
-      assert.equal((await davanti({ tipo: 'shell', comando }, { livelloAccesso, cartella, permessiPerAttrezzo: { shell: 'sempre' } })).carte.length, 0, `${livelloAccesso}: ${comando}`);
+      /* rete sicura 0.2.6: col «sempre» la scrittura ha la carta del comando, senza il segno della critica */
+      const { carte: c2 } = await davanti({ tipo: 'shell', comando }, { livelloAccesso, cartella, permessiPerAttrezzo: { shell: 'sempre' } });
+      assert.deepEqual([c2.length, c2[0]?.cancellazioneCritica], [1, undefined], `${livelloAccesso}: ${comando}`);
     }
   }
 });

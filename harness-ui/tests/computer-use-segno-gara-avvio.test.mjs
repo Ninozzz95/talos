@@ -14,6 +14,7 @@ import { creaAiutanteMcp, NON_DISPONIBILE } from '../src/computer-use/aiutante-m
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
 import { processoAiutanteInMemoria } from './fixtures/processo-aiutante-in-memoria.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 const VARIABILE = 'TALOS_SEGNO_ACCESO';
 const BYTE = Buffer.from('aiutante finto in memoria');
@@ -145,10 +146,10 @@ const SCRIVI = { actions: [{ type: 'type', ref: 'e1', text: 'ciao' }] };
 test('GARA-04 compito intero col segno spento durante il secondo controllo: il compito finisce sul cursore dell\'aiutante, il modello non legge mai «not available»', async () => {
   const c = cliente({ alSecondoControllo: () => c.segnoSpento() });
   const s = sessione([SCRIVI, { done: { success: true, note: 'typed' } }]);
-  const r = await esegui(creaOspiteComputerUse({ aiutante: c.a, ridimensiona: null }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s);
   assert.equal(r.ok, true, r.testo);
   assert.doesNotMatch(r.testo, /not available on this computer/u);
-  assert.match(r.testo, /^Computer use finished: succeeded/u);
+  assert.match(r.testo, /^Task NOT verified[^\n]* Computer use finished: succeeded/u);
   assert.deepEqual(c.avvii, [['mcp', '--no-overlay'], ['mcp']]);
   assert.deepEqual(strumenti(c.processi[0]), [], 'nessuna azione senza cursore');
   assert.ok(strumenti(c.processi[1]).includes('type_text'), 'la scrittura sul nuovo aiutante');
@@ -158,9 +159,9 @@ test('GARA-04 compito intero col segno spento durante il secondo controllo: il c
 test('GARA-05 segno spento durante il secondo controllo e riavvio che fallisce: il compito si ferma con la frase del cursore, mai «not available», nessuna azione', async () => {
   const c = cliente({ alSecondoControllo: () => c.segnoSpento(), riavvioRotto: true });
   const s = sessione([SCRIVI, { done: { success: true, note: 'typed' } }]);
-  const r = await esegui(creaOspiteComputerUse({ aiutante: c.a, ridimensiona: null }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s);
   assert.equal(r.ok, false, r.testo);
-  assert.match(r.testo, /^Computer use stopped: the helper's cursor could not be put back on the screen/u, r.testo);
+  assert.match(r.testo, /^Task NOT completed[^\n]* Computer use stopped: the helper's cursor could not be put back on the screen/u, r.testo);
   assert.doesNotMatch(r.testo, /not available on this computer/u);
   assert.equal(c.processi.flatMap((p) => p.ricevute).filter((x) => x.nome === 'type_text').length, 0);
   const fine = s.eventi.filter((e) => e.nome === EVENTI.esito || e.nome === EVENTI.fermato);

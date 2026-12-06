@@ -16,7 +16,7 @@
  *   Si è nella guardia se il sito O l'app è delicato (vale il sito se lo sono tutti e due). Confronto esatto, senza prefissi; un'app
  *   illeggibile (null) non fa uscire. Pacchetti verificati sul Play Store il 04/11; forma da developer.android.com/build/configure-app-module.
  */
-import { dominioValido, dominioSotto, tastiSenzaEffetto } from './protezioni.mjs';
+import { dominioValido, dominioSotto, luogoCoperto, tastiSenzaEffetto } from './protezioni.mjs';
 
 export const GUARDIA_MINUTI = 5;
 const MS = GUARDIA_MINUTI * 60 * 1000;
@@ -233,7 +233,7 @@ export function cambiaQualcosa(azione, bersaglio, v, politica, piano) {
     const h = typeof azione.indirizzo === 'string' ? hostDi(azione.indirizzo) : null;
     const domini = Array.isArray(piano?.domini) ? piano.domini : [];
     // R8 (revisione R): lo stesso confronto del ciclo, che non prende «github.io» o «co.uk» per un sito del piano
-    return !(h && domini.some((d) => { const x = hostDi(d); return x !== null && dominioSotto(h, x); }));
+    return !(h && domini.some((d) => { const x = hostDi(d); return x !== null && luogoCoperto(h, x); })); // B-3: lo stesso confronto del ciclo
   }
   return true;
 }

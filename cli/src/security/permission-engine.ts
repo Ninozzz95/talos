@@ -9,7 +9,7 @@ import {namesControlFile} from './control-path.ts';
 import {cmdUnreadableFileCommand,SHELL_IS_CMD} from './cmd-reading.ts';
 import {commandNamesAnotherComputer,commandNamesHomeCredential,isAnotherComputer,isHomeCredential} from './home-credentials.ts';
 import {remoteToLocalLinks,type RemoteToLocalLinks} from './remote-to-local-links.ts';
-import {mcpWithoutItsTool,ruleToPersist,unreadableRulesError} from './persist.ts';
+import {mcpWithoutItsTool,opaqueSecretCommand,ruleToPersist,unreadableRulesError} from './persist.ts';
 import {isReadOnlyShellCommand,parseRule,tokenizeCommand} from './rule-parser.ts';
 import type {CompiledRule,PermissionAction,PermissionMode,RuleSetInput} from './types.ts';
 export type AutoClassifier=(input:{action:PermissionAction;projectRoot:string})=>Promise<'allow'|'deny'|'ask'>;
@@ -135,7 +135,10 @@ const PERSON_ONLY_WORDS:Readonly<Record<string,readonly [string,string]>>=Object
 /* Decision 373 (owner 07/11/2026): the card of a TALOS control file, [refused with nobody to ask, why it is asked]. The words are the
    kernel's refusal for the shell (session-registry.mjs `cancelloShellDelComputerUse`) and the desktop's card for a write
    (frontend i18n `app.approval.wantsWriteControlFile`). */
-const CONTROL_FILE_WORDS:Readonly<Record<'shell'|'write',readonly [string,string]>>=Object.freeze({
+/* Job 06g-bis: the card of a command that changes the project's git hooks or git configuration (`gitHooks`) has the desktop's reason
+   for it (frontend i18n `app.approval.wantsRunCommandGitHooks`), never the computer use one */
+const CONTROL_FILE_WORDS:Readonly<Record<'shell'|'gitHooks'|'write',readonly [string,string]>>=Object.freeze({
+  gitHooks:['It wants to run a command that changes the git settings of this project: they can start programs later, when you use git. Only the person can allow it, and nobody is asked in this mode.','It wants to run a command that changes the git settings of this project: they can start programs later, when you use git. Only you can allow it, one time.'],
   shell:['This command names a TALOS computer use settings file (.computer-use-impostazione.json or .computer-use-luoghi.json): only the person can allow it, and nobody is asked in this mode.','This command names a TALOS computer use settings file (.computer-use-impostazione.json or .computer-use-luoghi.json): only the person can allow it, once.'],
   write:['It wants to write a TALOS control file: an agent rule (hook, MCP, instructions, memory), not a project file. Only the person can allow it, and nobody is asked in this mode.','It wants to write a TALOS control file: an agent rule (hook, MCP, instructions, memory), not a project file. Only the person can allow it, once.'],
 });
@@ -146,6 +149,11 @@ const PROVIDER_WORDS:readonly [string,string]=["a change of the excluded provide
 export type SecretRecheck=(action:PermissionAction)=>Promise<PermissionAction['sensitive']|null>;
 /** Owner's decision 173 (04/11/2026): after a No to «Do you trust this folder?» Full access works there as Normal («Ask before
  *  edits»); every other mode keeps its own. Codex core/src/config/mod.rs:3708-3716: an untrusted project defaults to asking. */
+/* Desktop 0.2.6: the words of the safety net and of the git settings' card, the kernel's own reasons (talosHarness.mjs `verificaPermessoScrittura`) */
+const SHELL_WRITES_WHY='this command may change something, and an «always» for every shell command lets through on its own only the commands that just read';
+const GIT_RUNS_WHY='the git settings of this folder can run a program on this git command: core.fsmonitor, diff.external, a textconv, a pager or a filter';
+/* the patterns of a Bash rule that names every command, the CLI's spelling of the PC's «always» on the shell */
+const EVERY_COMMAND:ReadonlySet<string>=new Set(['','*','**']);
 export function modeInUntrustedFolder(mode:PermissionMode,untrusted:boolean):PermissionMode{return untrusted&&mode==='bypassPermissions'?'default':mode;}
 export function createPermissionEngine({projectRoot,rules,mode,classifier,persistRule,toolOutputRoot,secretRecheck,askEverything=false,remoteToLocalLinks:linksBack=remoteToLocalLinks,conversation}:{/** Riga 224: the conversation open now, whose «for this session» yeses count; omitted, one for the whole engine */conversation?:()=>string|null;/** Riga 202: whether Windows follows a share's links back to this computer (by default the process's reader; tests pass a fake). */remoteToLocalLinks?:()=>RemoteToLocalLinks;/** Form B, No (a): the folder is not trusted, every change and command asks. R2-F1 (cure 208 bis): a function is
   read at every decision, so trust taken away while the conversation is open counts from the next command. */askEverything?:boolean|(()=>boolean);projectRoot:string;toolOutputRoot?:string;rules:RuleSetInput;mode?:PermissionMode;classifier?:AutoClassifier;persistRule?:(effect:'allow'|'deny',action:PermissionAction)=>Promise<void>;secretRecheck?:SecretRecheck}):PermissionEngine{
@@ -177,8 +185,11 @@ export function createPermissionEngine({projectRoot,rules,mode,classifier,persis
       /* Decision 373: nor a control file's card — the kernel turns a yes of the mode into a no there, so in Full access it asks below.
          Final review of riga 206 (20/11): nor a command that names another computer's share, which goes on to the shell check below
          first, and asks (or refuses with nobody in front) when Windows follows a share's links back here or TALOS cannot tell.
-         In every other mode the refusal stays as it was */
-      if(!action.criticalDelete){if(m==='bypassPermissions'){if(!action.controlFile&&!shellToAnotherComputer(action))return{kind:'allow',source:'bypassPermissions'};}else return{kind:'deny',code:'PERMISSION_DENIED',message:base.reason};}
+         In every other mode the refusal stays as it was.
+         Desktop 0.2.6 cross check (judge, 05/12): nor the git settings' card (`gitRuns`): `git status > NUL`, `git status 2>NUL` or
+         `(git status)` are reads to the kernel, which marks them, and forms this splitter cannot split; the card goes on to its branch
+         below and asks, or is refused with nobody in front, as in every mode */
+      if(!action.criticalDelete){if(m==='bypassPermissions'){if(!action.controlFile&&!action.gitRuns&&!shellToAnotherComputer(action))return{kind:'allow',source:'bypassPermissions'};}else return{kind:'deny',code:'PERMISSION_DENIED',message:base.reason};}
     }
     /* Owner's decisions 155, 157 and 158 (04/11/2026): Full access is Claude Code's bypassPermissions («Permission modes»: only rm on
        critical paths and explicit `ask` rules prompt; Hermes tools/approval.py:1051-1072, only the floor stands before yolo). A write
@@ -213,10 +224,20 @@ export function createPermissionEngine({projectRoot,rules,mode,classifier,persis
        it is refused saying why. Hermes tools/approval_detection.py:24-25 (the config file IS the security policy); Codex
        codex-rs/protocol/src/approvals.rs:365-376 (the client offers only the decisions the sender allows). */
     if(action.controlFile){
-      const [refused,why]=CONTROL_FILE_WORDS[action.tool==='Bash'?'shell':'write'];
+      const [refused,why]=CONTROL_FILE_WORDS[action.tool==='Bash'?action.gitHooks?'gitHooks':'shell':'write'];
       if(m==='dontAsk'||!context.interactive)return{kind:'deny',code:'CONTROL_FILE_NEEDS_PERSON',message:refused};
       const requestId=randomUUID();pending.set(requestId,action);
       return{kind:'ask',requestId,action,reason:why};
+    }
+    /* Desktop 0.2.6 (owner 04/12, judge v3185; kernel 8251c4cd2): a git read that the folder's git settings would make run a program
+       (core.fsmonitor, diff.external, a textconv, a pager, a filter) asks the person in every mode, Read only and Full access included, as on
+       the PC (`gitEsegue`, one of the kernel's «only you» cards). No allow rule, session grant or mode answers it; a deny rule above still
+       refuses; with nobody to ask it is refused saying why. Codex git-utils/src/fsmonitor.rs:3 (repository configuration cannot select an
+       executable helper); Claude Code CHANGELOG.md:7218 (diff views ignore workspace-configured diff drivers and textconv). */
+    if(action.tool==='Bash'&&action.gitRuns){
+      if(m==='dontAsk'||!context.interactive)return{kind:'deny',code:'GIT_SETTINGS_NEED_PERSON',message:`${GIT_RUNS_WHY}; only the person can allow it, and nobody is asked in this mode`};
+      const requestId=randomUUID();pending.set(requestId,action);
+      return{kind:'ask',requestId,action,reason:GIT_RUNS_WHY};
     }
     /* A network path (owner 02/10 «Solo tu, sempre»; desktop 53e123cf9…8da51c958): opening it sends the Windows credentials to that
        computer, so only a person answers — no allow rule, session grant or mode (bypassPermissions included) says yes; a deny
@@ -287,6 +308,17 @@ export function createPermissionEngine({projectRoot,rules,mode,classifier,persis
        marked secret — and unlike a project secret, Full access does not lift them either (home-credentials.ts). */
     const homeCredential=action.homeCredential===true||['Read','Write','Edit','Bash'].includes(action.tool)&&(isHomeCredential(action.sensitivePath,{cwd:projectRoot})||isHomeCredential(action.resource,{cwd:projectRoot})||(action.tool==='Bash'&&commandNamesHomeCredential(action.command,{cwd:projectRoot})));
     const plain=bypassable&&!homeCredential;
+    /* Desktop 0.2.6, the safety net (owner via judge v3174, 9bb0183b0): on the PC «always» on the shell lets a command run on its own only
+       when Read only reads it as a read; a command that writes asks, and only «Always for this exact command» answers it. The CLI's «always»
+       for the shell is a rule for every command (`Bash(*)`, `Bash(**)`): on the kernel's card of a command that writes (`shellWrites`) it does
+       not answer, nor does the CLI's own list of reads when the kernel reads the command as a write. A rule the person wrote for this command
+       (a narrower one) still answers. What is left is an ask without a rule: Full access, accept edits and the classifier judge it as before.
+       Hermes approval/floors.py:240 (an allowlist entry matches the exact command text); Codex shell-command/src/bash.rs:27 (redirections
+       and substitutions make a command unknown, so it is not auto-approved). */
+    if(base.effect==='allow'&&action.tool==='Bash'&&action.shellWrites){
+      const narrow=evaluateRules({...compiled,allow:compiled.allow.filter(rule=>!(rule.tool==='Bash'&&EVERY_COMMAND.has(rule.pattern.trim())))},action,{projectRoot,readableRoots,fullAccess:context.mode==='bypassPermissions'});
+      if(narrow.effect!=='allow'||!narrow.rule)base={effect:'ask',reason:SHELL_WRITES_WHY};
+    }
     if(base.effect==='allow'){if(base.rule||plain)return{kind:'allow',source:base.rule??'rule'};base={effect:'ask',reason:homeCredential?'the file holds a login credential of this computer':'the operation touches a file that may contain keys or passwords'};}
     if(m==='acceptEdits'&&plain&&base.effect==='ask'&&!base.rule&&!protectedProjectMutation(action,projectRoot)&&(['Write','Edit'].includes(action.tool)||(action.tool==='Bash'&&acceptEditsFilesystemCommand(action.command??'',projectRoot)&&!acceptEditsWritesControlFile(action.command??'',projectRoot))))return{kind:'allow',source:'acceptEdits'};
     /* C-005 (owner 01/10, «bypass vero»): bypass also lifts the path boundary (a read outside the project, a hidden folder
@@ -304,7 +336,7 @@ export function createPermissionEngine({projectRoot,rules,mode,classifier,persis
     if(m==='auto'&&plain&&base.effect==='ask'&&!base.rule&&!protectedProjectMutation(action,projectRoot)){if(!classifier)throw new Error('PERMISSION_AUTO_UNAVAILABLE');const c=await classifier({action,projectRoot});if(c==='allow')return{kind:'allow',source:'auto'};if(c==='deny')return{kind:'deny',code:'PERMISSION_AUTO_DENIED',message:'Automatic classifier denied operation'};base={effect:'ask',reason:'automatic classifier requested confirmation'};}
     if(m==='dontAsk'||!context.interactive)return{kind:'deny',code:'PERMISSION_REQUIRED',message:'Operation requires approval in non-interactive mode'};
     const requestId=randomUUID();pending.set(requestId,action);return{kind:'ask',requestId,action,reason:base.reason,...(base.rule?{rule:base.rule}:{})};
-  },async resolve(requestId,decision){const action=pending.get(requestId);if(!action)throw new Error('APPROVAL_NOT_PENDING');const askedIn=pending.askedIn.get(requestId);pending.askedIn.delete(requestId);pending.delete(requestId);/* a network path is answered once, every time: nothing is kept */if(action.sensitive==='network')return;/* the root card: the kernel keeps the chat's yes itself */if(action.wslRoot)return;/* decision 155: a critical deletion is asked every time */if(action.criticalDelete)return;/* decision 373: so is a control file's card */if(action.controlFile)return;/* A5f: and a card where «always» is not enough keeps no grant and no rule, whatever arrives (Hermes tools/approval.py:838-840) */if(action.alwaysNotEnough)return;/* the same for what only the person answers (riga 91: and the «only once» card of Read only): no grant and no rule is kept, whatever decision arrives */if(action.personOnly===true||action.onlyOnce===true||(action.tool==='TalosService'&&action.operation&&PERSON_ONLY_OPERATIONS.has(action.operation)))return;/* riga 72: an MCP card without its tool keeps no grant and no rule for the whole server */if(mcpWithoutItsTool(action))return;/* cure round 1 (G3): a child's card offers «for this session» at most; an «always» that arrives keeps nothing */if(action.sessionOnly&&decision!=='allow-session')return;if(decision==='allow-session'){const {sessionOnly:_once,...kept}=action;grants(askedIn).push(kept);}
+  },async resolve(requestId,decision){const action=pending.get(requestId);if(!action)throw new Error('APPROVAL_NOT_PENDING');const askedIn=pending.askedIn.get(requestId);pending.askedIn.delete(requestId);pending.delete(requestId);/* a network path is answered once, every time: nothing is kept */if(action.sensitive==='network')return;/* the root card: the kernel keeps the chat's yes itself */if(action.wslRoot)return;/* decision 155: a critical deletion is asked every time */if(action.criticalDelete)return;/* decision 373: so is a control file's card */if(action.controlFile)return;/* A5f: and a card where «always» is not enough keeps no grant and no rule, whatever arrives (Hermes tools/approval.py:838-840) */if(action.alwaysNotEnough)return;/* the same for what only the person answers (riga 91: and the «only once» card of Read only): no grant and no rule is kept, whatever decision arrives */if(action.personOnly===true||action.onlyOnce===true||(action.tool==='TalosService'&&action.operation&&PERSON_ONLY_OPERATIONS.has(action.operation)))return;/* riga 72: an MCP card without its tool keeps no grant and no rule for the whole server */if(mcpWithoutItsTool(action))return;/* row 252: a command that may write to a secret keeps nothing */if(opaqueSecretCommand(action))return;/* cure round 1 (G3): a child's card offers «for this session» at most; an «always» that arrives keeps nothing */if(action.sessionOnly&&decision!=='allow-session')return;if(decision==='allow-session'){const {sessionOnly:_once,...kept}=action;grants(askedIn).push(kept);}
     if((decision==='allow-always'||decision==='deny-always')&&persistRule){
       const effect=decision==='allow-always'?'allow':'deny';
       // B1 slice 21. A rule the writing path refuses — a compound command, a line break, a rule that would

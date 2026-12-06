@@ -33,12 +33,14 @@ function funzioneDa(sorgente, nome, contesto) {
 
 /** A bench around the REAL `resumeSession` and the REAL `runRealeAttivo`; the network and the DOM are stubs that count. */
 function banco(sorgente = APP, { chiusaDalServer = true, eventoTerminaleVisto = true, rifiuto = null, attesa = null } = {}) {
-  const conti = { mostra: [], nascondi: 0, toast: [], post: [], generazioni: 0, collegate: 0 };
+  const conti = { mostra: [], nascondi: 0, toast: [], post: [], generazioni: 0, collegate: 0, chiusi: [] };
   const state = { model: 'm', realSession: { id: 's1', taskId: 't1', generation: 4, chiusaDalServer, eventoTerminaleVisto,
     attesaBubble: attesa, followUpBubbleInAttesa: false, deferHistoricalRendering: false } };
   const contesto = {
     state, console,
     toast: (...a) => conti.toast.push(a), tr: (k) => k,
+    /* 0.2.6 (2b): a send the server took closes a stale «Send failed» / «Resume failed» through the toast stack's `chiudi` */
+    mostraToast: Object.assign(() => {}, { chiudi: (chiave) => conti.chiusi.push(chiave) }),
     iniziaMisuraLatenza() {}, segnaTappaLatenza() {}, dimenticaDettato() {},
     appendUserFollowUp() {}, appendStatusNote() {}, rimettiInvioFallito() {}, ripristinaImmagini() {},
     linguaDelMessaggioDettato: () => null, payloadImmagini: (x) => x, fraseDelMotivo: (e) => e?.message ?? '',
@@ -68,6 +70,7 @@ test('RB-01 — ▶ after a finished answer: once the server says yes, the turn 
   assert.equal(JSON.stringify(b.conti.post.map((p) => [p.url, p.corpo])), '[["/api/v1/sessions/s1/resume",{}]]', 'the same body as always: {}');
   assert.equal(b.state.realSession.chiusaDalServer, false, 'the stale «closed by the server» flag does not outlive the yes');
   assert.equal(b.runRealeAttivo(), true, 'the composer offers Stop for the resumed turn');
+  assert.deepEqual(b.conti.chiusi, ['invioNonRiuscito', 'ripresaNonRiuscita'], 'the server said yes: a stale «Send failed» / «Resume failed» goes away');
 });
 
 test('RB-02 — the same for every caller without a message: «Continue now with…» and the 116 resume (`ripresaDopo`)', async () => {

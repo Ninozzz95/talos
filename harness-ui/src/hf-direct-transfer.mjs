@@ -28,7 +28,13 @@ function validateManifest(value) {
 
 async function digest(path) { const hash = createHash('sha256'); let bytes = 0; const stream = (await import('node:fs')).createReadStream(path); for await (const chunk of stream) { hash.update(chunk); bytes += chunk.length; } return { bytes, sha256: hash.digest('hex') }; }
 
-export function createHfDirectTransfer({ rootDir, modelStore, hubClient, fetchImpl = fetch, now = () => new Date(), maxConcurrent = 2, maxImportBytes = MAX_LOCAL_IMPORT_BYTES_DEFAULT } = {}) {
+/*
+ * Row 58 (owner 11/11/2026): no byte for `stallMs` stops the attempt (HF_DOWNLOAD_STALLED); a body shorter than the file keeps its
+ * `.partial` (HF_DOWNLOAD_INCOMPLETE) instead of publishing it. Both, and a dropped connection, retry `retries` times from the bytes
+ * already on disk, as Hermes' PM downloader resumes its partials (`tools/transcription_whisper_cpp.py:79-81`).
+ */
+const RIPROVABILE = (error) => ['HF_DOWNLOAD_STALLED', 'HF_DOWNLOAD_INCOMPLETE'].includes(error?.code) || error?.name === 'TypeError';
+export function createHfDirectTransfer({ rootDir, modelStore, hubClient, fetchImpl = fetch, now = () => new Date(), maxConcurrent = 2, maxImportBytes = MAX_LOCAL_IMPORT_BYTES_DEFAULT, stallMs = 60_000, retries = 3, retryDelayMs = 2_000 } = {}) {
   if (typeof rootDir !== 'string' || !isAbsolute(rootDir) || !modelStore || typeof modelStore.inspect !== 'function' || typeof modelStore.register !== 'function' || typeof modelStore.setState !== 'function' || !hubClient || typeof hubClient.resolveDownload !== 'function') fail('direct transfer dependencies are invalid', 'HF_TRANSFER_MISCONFIGURED');
   const records = new Map(); const queue = []; let active = 0;
   if (!Number.isSafeInteger(maxImportBytes) || maxImportBytes <= 0) fail('local import limit is invalid', 'HF_TRANSFER_MISCONFIGURED');
@@ -40,29 +46,47 @@ export function createHfDirectTransfer({ rootDir, modelStore, hubClient, fetchIm
     }
     return modelStore.setState(request.id, 'ready');
   }
+  async function downloadFile(record, file) {
+    const { request } = record;
+    if (record.abort.signal.aborted) throw new HfDirectTransferError('download cancelled', 'CANCELLED_BY_OWNER');
+    const target = inside(rootDir, join(request.path, file.path)); await mkdir(resolve(target, '..'), { recursive: true });
+    let offset = 0; try { offset = (await stat(`${target}.partial`)).size; } catch {}
+    const signed = await hubClient.resolveDownload(request.repo, request.revision, file.path);
+    const parsed = new URL(signed.url); if (parsed.protocol !== 'https:' || !HOST_OK(parsed.hostname)) fail('download host is not official', 'HF_REDIRECT_HOST_REJECTED');
+    const headers = offset > 0 && offset < file.bytes ? { Range: `bytes=${offset}-` } : {};
+    if (offset >= file.bytes) offset = 0;
+    let timer; const attempt = new AbortController(); const signal = AbortSignal.any([record.abort.signal, attempt.signal]);
+    const watch = () => { clearTimeout(timer); timer = setTimeout(() => attempt.abort(new HfDirectTransferError(`no data from Hugging Face for ${stallMs} ms`, 'HF_DOWNLOAD_STALLED')), stallMs); };
+    let output; watch();
+    try {
+      const response = await fetchImpl(signed.url, { headers, signal });
+      if (!response.ok || !response.body) fail(`Hugging Face download HTTP ${response.status}`, 'HF_DOWNLOAD_FAILED');
+      if (offset > 0 && response.status !== 206) { await rm(`${target}.partial`, { force: true }); offset = 0; }
+      output = createWriteStream(`${target}.partial`, { flags: offset > 0 ? 'a' : 'w' });
+      let received = offset; const reader = response.body.getReader ? response.body.getReader() : null;
+      // a body longer than the file is another file: it stops at the first extra byte, before writing it (review 01/12, G2)
+      const piece = async (bytes) => { watch(); if (received + bytes.length > file.bytes) fail(`download is longer than ${file.bytes} bytes`, 'CHECKSUM_MISMATCH'); if (!output.write(bytes)) await new Promise((resolveWrite) => output.once('drain', resolveWrite)); received += bytes.length; record.bytes = record.baseBytes + received; record.progress = Math.min(99, Math.round((record.bytes / request.bytes) * 100)); };
+      if (reader) { while (true) { const { value, done } = await reader.read(); if (done) break; if (value?.byteLength) await piece(Buffer.from(value)); } } else { for await (const chunk of response.body) await piece(Buffer.from(chunk)); }
+      await new Promise((resolveClose, rejectClose) => { output.once('close', resolveClose); output.once('error', rejectClose); output.end(); });
+      if (received !== file.bytes) fail(`download ended at ${received} of ${file.bytes} bytes`, 'HF_DOWNLOAD_INCOMPLETE');
+    } catch (error) {
+      attempt.abort(error);
+      if (output && !output.closed) await new Promise((resolveClose) => { output.once('close', resolveClose); output.destroy(); });
+      if (error?.code === 'CHECKSUM_MISMATCH') await rm(`${target}.partial`, { force: true }); // nothing of another file is worth resuming
+      throw error; // Node's fetch rejects with the abort reason, so a stall arrives here as HF_DOWNLOAD_STALLED
+    } finally { clearTimeout(timer); }
+    await (await import('node:fs/promises')).rename(`${target}.partial`, target); record.baseBytes += file.bytes;
+  }
   async function download(record) {
     const { request } = record;
     for (const file of request.files) {
-      if (record.abort.signal.aborted) throw new HfDirectTransferError('download cancelled', 'CANCELLED_BY_OWNER');
-      const target = inside(rootDir, join(request.path, file.path)); await mkdir(resolve(target, '..'), { recursive: true });
-      let offset = 0; try { offset = (await stat(`${target}.partial`)).size; } catch {}
-      const signed = await hubClient.resolveDownload(request.repo, request.revision, file.path);
-      const parsed = new URL(signed.url); if (parsed.protocol !== 'https:' || !HOST_OK(parsed.hostname)) fail('download host is not official', 'HF_REDIRECT_HOST_REJECTED');
-      const headers = offset > 0 && offset < file.bytes ? { Range: `bytes=${offset}-` } : {};
-      if (offset >= file.bytes) offset = 0;
-      const response = await fetchImpl(signed.url, { headers, signal: record.abort.signal });
-      if (!response.ok || !response.body) fail(`Hugging Face download HTTP ${response.status}`, 'HF_DOWNLOAD_FAILED');
-      if (offset > 0 && response.status !== 206) { await rm(`${target}.partial`, { force: true }); offset = 0; }
-      const output = createWriteStream(`${target}.partial`, { flags: offset > 0 ? 'a' : 'w' });
-      let received = offset; const reader = response.body.getReader ? response.body.getReader() : null;
-      try {
-        if (reader) { while (true) { const { value, done } = await reader.read(); if (done) break; if (value) { if (!output.write(Buffer.from(value))) await new Promise((resolveWrite) => output.once('drain', resolveWrite)); received += value.byteLength; record.bytes = record.baseBytes + received; record.progress = Math.min(99, Math.round((record.bytes / request.bytes) * 100)); } } } else { for await (const chunk of response.body) { if (!output.write(Buffer.from(chunk))) await new Promise((resolveWrite) => output.once('drain', resolveWrite)); received += chunk.length; record.bytes = record.baseBytes + received; record.progress = Math.min(99, Math.round((record.bytes / request.bytes) * 100)); } }
-        await new Promise((resolveClose, rejectClose) => { output.once('close', resolveClose); output.once('error', rejectClose); output.end(); });
-      } catch (error) {
-        output.destroy();
-        throw error;
+      for (let tentativo = 0; ; tentativo += 1) {
+        try { await downloadFile(record, file); break; } catch (error) {
+          if (record.abort.signal.aborted || !RIPROVABILE(error)) throw error;
+          if (tentativo >= retries) throw error.code ? error : new HfDirectTransferError('download interrupted', 'HF_DOWNLOAD_INCOMPLETE');
+          await new Promise((resolveWait) => setTimeout(resolveWait, retryDelayMs));
+        }
       }
-      await (await import('node:fs/promises')).rename(`${target}.partial`, target); record.baseBytes += file.bytes;
     }
     record.state = 'verifying'; await verify(request); record.state = 'ready'; record.progress = 100; record.bytes = request.bytes; record.finishedAt = now().toISOString();
   }

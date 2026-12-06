@@ -91,6 +91,18 @@ export function destinazioneDellaSecondaria({ effettivo = null, modello, modello
   return modelloProprio ? proprio : (effettivo ?? proprio);
 }
 
+/**
+ * L'id che il ripiego passa al kernel per una destinazione. ⛔ Controllo 02c (02/12/2026, ALTO): ricostruito sempre come `fornitore:modello`
+ * perdeva ciò che la lettura dell'id SALVATO porta oltre al nome, cioè il modo pro del sostituto di gpt-5-pro (`modoRagionamento`,
+ * `model-destination.mjs`): sulla strada dell'app partiva gpt-6.1-sol senza `reasoning.mode`, nel giro e nelle secondarie. Se la
+ * destinazione è proprio il modello salvato, passa l'id salvato com'è; una riserva della catena resta `fornitore:modello`. Come Hermes,
+ * dove il `reasoning_config` viaggia con l'identità del modello e non si ricava dal solo nome (`agent/primary_runtime_snapshot.py:63`).
+ */
+function idDellaDestinazione(destinazione, modello) {
+  const iniziale = separaFonteModello(modello);
+  return destinazione.provider === iniziale.fonte && destinazione.model === iniziale.modelloRemoto ? modello : `${destinazione.provider}:${destinazione.model}`;
+}
+
 /** La chiamata secondaria (il riassunto preparato in sottofondo): la richiesta e UN ritentativo (IST2-REV-02, vedi `eseguiConFallback`). */
 const TENTATIVI_DELLA_SECONDARIA = 2;
 /** IST3-REV-01 (16/10): un `Retry-After: 3600` teneva il riassunto «in volo» un'ora, e all'emergenza il giro aspettava lui. Se il
@@ -1153,7 +1165,7 @@ function creaFetchInstradata(fetchDiRete = fetch, { risolvi = risolviDestinazion
           dipendenze.registraLimitiDelPiano({ limiti: leggiLimitiDelPiano(intestazioni), nomi: nomiVisti(intestazioni), stato });
         } });
       }
-      return sorveglia(await nativeProviderResponse({ provider: destinazione.fonte, model: destinazione.modelloRemoto, apiKey: apiKeyNativa, baseURL: destinazione.baseURL, body: corpo, fetchFn: fetchNativa, signal: opzioni.signal }));
+      return sorveglia(await nativeProviderResponse({ provider: destinazione.fonte, model: destinazione.modelloRemoto, modoRagionamento: destinazione.modoRagionamento, apiKey: apiKeyNativa, baseURL: destinazione.baseURL, body: corpo, fetchFn: fetchNativa, signal: opzioni.signal }));
     }
     if (corpo.messages?.some(m => m.talos_provider_state)) {
       corpo = { ...corpo, messages: stripNativeMetadata(corpo.messages) };
@@ -2215,7 +2227,7 @@ export function creaFetchMultiProvider(fetchDiRete = fetch, {
       const contesto = { guastiHttp: new Map() };
       let risultato;
       try {
-        risultato = await chiama({ modello: `${destinazione.provider}:${destinazione.model}`, fetchDiRete: (url, init) => invia(url, init, contesto), tentativiMassimi: TENTATIVI_DELLA_SECONDARIA, attesaRitentaMassimaMs: ATTESA_MASSIMA_DELLA_SECONDARIA_MS });
+        risultato = await chiama({ modello: idDellaDestinazione(destinazione, opzioni.modello), fetchDiRete: (url, init) => invia(url, init, contesto), tentativiMassimi: TENTATIVI_DELLA_SECONDARIA, attesaRitentaMassimaMs: ATTESA_MASSIMA_DELLA_SECONDARIA_MS });
       } catch (error) {
         if (contesto.scelta && (typeof onConsumoFornitore === 'function' || typeof onConsumoDiServizio === 'function')) {
           const fermato = Boolean(opzioni.segnaleStop?.aborted || error?.fermatoSuRichiesta || error?.name === 'AbortError');
@@ -2258,7 +2270,7 @@ export function creaFetchMultiProvider(fetchDiRete = fetch, {
         let risultato;
         try {
           risultato = await chiama({
-            modello: `${destinazione.provider}:${destinazione.model}`, fetchDiRete: fetchTentativo,
+            modello: idDellaDestinazione(destinazione, opzioni.modello), fetchDiRete: fetchTentativo,
             ...(opzioni.onDelta ? { onDelta: (...args) => { rispostaInterrotta = true; return opzioni.onDelta(...args); } } : {}),
           });
         } catch (error) {

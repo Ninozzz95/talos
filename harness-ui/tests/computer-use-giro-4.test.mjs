@@ -23,6 +23,7 @@ import assert from 'node:assert/strict';
 import { eseguiCompito, EVENTI } from '../src/computer-use/ciclo.mjs';
 import { POLITICHE, valutaAzione, improntaDeiDialoghi } from '../src/computer-use/protezioni.mjs';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 const { pcNormale: NORMALE, pcAccessoPieno: PIENO } = POLITICHE;
 const BUIO = { tipo: 'clic', x: 5, y: 5 }; // a coordinate click with no element under the point
@@ -113,7 +114,7 @@ async function viaOspite(schermo, passi, livello, frase = 'apri lo store e guard
     chiediModello: async () => { const x = risposte[Math.min(n, risposte.length - 1)]; n += 1; return { testo: JSON.stringify(x), usage: null }; },
     chiediDomanda: async (q) => { domande.push(q[0].question); return { status: 'answered', answers: { [q[0].id]: q[0].options[0].label } }; },
     emetti: (nome, dati) => { eventi.push({ nome, dati }); } };
-  await creaOspiteComputerUse({ aiutante })(NOME_COMPUTER_USE, { task: 'work on the screen' },
+  await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) })(NOME_COMPUTER_USE, { task: 'work on the screen' },
     { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: livello, sessione });
   return { carte: domande.filter((c) => !PER_APP.test(c)), clic: aiutante.azioni.filter((a) => a.nome === 'click').length,
     segni: eventi.filter((e) => e.nome === EVENTI.protezione).map((e) => e.dati?.protezione).filter(Boolean) };
@@ -125,11 +126,12 @@ const BUIO_OSPITE = { type: 'click', x: 10, y: 10 };
 
 test('G4-3 (F1 through the real host): the reviewer\'s purchase window, 3 blind clicks: payment cards, never «deletion»; Normal one per click, Full access one for the same payment', async () => {
   const normale = await viaOspite(ACQUISTO_OSPITE, [[BUIO_OSPITE], [BUIO_OSPITE], [BUIO_OSPITE]], 'scrittura-progetto');
-  assert.deepEqual([normale.carte.length, normale.clic], [3, 3], JSON.stringify(normale));
+  // fourth round part 2 (technique 3): the third identical blind click on the same unchanged screen, after two without effect, is blocked
+  assert.deepEqual([normale.carte.length, normale.clic], [3, 2], JSON.stringify(normale));
   assert.ok(normale.carte.every((c) => /a payment/u.test(c) && !/deletion/u.test(c)), JSON.stringify(normale.carte));
   assert.ok(!normale.segni.includes('cancellazione'), JSON.stringify(normale.segni));
   const pieno = await viaOspite(ACQUISTO_OSPITE, [[BUIO_OSPITE], [BUIO_OSPITE], [BUIO_OSPITE]], 'accesso-pieno');
-  assert.deepEqual([pieno.carte.length, pieno.clic], [1, 3], JSON.stringify(pieno));
+  assert.deepEqual([pieno.carte.length, pieno.clic], [1, 2], JSON.stringify(pieno));
   assert.match(pieno.carte[0], /a payment/u);
 });
 

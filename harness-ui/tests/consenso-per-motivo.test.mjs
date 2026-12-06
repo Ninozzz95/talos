@@ -113,7 +113,8 @@ test('CPM-01 un sì per la sessione su «troppo complesso» non apre i biglietti
   assert.match(b.consensi()[0], /troppo-complesso/u, 'la chiave porta il motivo, anche se il client non l\'ha mandato');
   /* AL CONTRARIO: lo stesso comando non chiede una seconda volta; un ALTRO comando troppo complesso sì (S2 di Performance: un comando
      che non si legge può nascondere qualunque cosa, quindi il sì vale per quel comando intero, non per il motivo) */
-  assert.equal((await b.davanti({ tipo: 'shell', comando: COMPLESSO })).carte.length, 0, 'lo stesso comando non richiede');
+  /* giro 7 (giudice v3156): `bash -c` chiede anche la carta «non verificato» del confine, che non si ricorda: il motivo non torna */
+  assert.deepEqual((await b.davanti({ tipo: 'shell', comando: COMPLESSO })).carte.map((c) => c.segreto?.perche ?? c.fuoriDalProgetto?.fraseChiave), ['server.approval.outsideProject.unverified'], 'lo stesso comando non richiede il motivo');
   assert.equal((await b.davanti({ tipo: 'shell', comando: COMPLESSO_2 })).carte.length, 1, 'un altro comando troppo complesso chiede');
 });
 
@@ -133,7 +134,7 @@ test('CPM-06 S2: un sì per la sessione su un comando troppo complesso innocuo n
     assert.equal(primo.carte[0].segreto?.perche, 'troppo-complesso', `premessa (${come}): è la carta «troppo complesso»`);
     const dietro = await b.davanti({ tipo: 'shell', comando: nascosto });
     assert.equal(dietro.carte.length, 1, `${come}: i biglietti veri nascosti dietro il tetto chiedono ancora`);
-    assert.equal((await b.davanti({ tipo: 'shell', comando: innocuo })).carte.length, 0, `${come}: lo stesso comando non richiede`);
+    assert.deepEqual((await b.davanti({ tipo: 'shell', comando: innocuo })).carte.map((c) => c.segreto?.perche ?? c.fuoriDalProgetto?.fraseChiave), ['server.approval.outsideProject.unverified'], `${come}: lo stesso comando non richiede il motivo`);
   }
 });
 
@@ -162,7 +163,10 @@ test('CPM-02 un sì per la sessione sui biglietti veri non apre un comando tropp
   assert.equal(primo.carte[0].segreto?.perche, 'biglietti');
   assert.equal((await b.davanti({ tipo: 'shell', comando: COMPLESSO })).carte.length, 1, 'il comando troppo complesso chiede ancora');
   assert.match(b.consensi()[0], /biglietti/u, 'la chiave porta il motivo');
-  assert.equal((await b.davanti({ tipo: 'shell', comando: BIGLIETTI })).carte.length, 0, 'lo stesso comando non richiede');
+  /* rete sicura 0.2.6: `node …` non è una lettura, col «sempre» resta la carta del comando (e quella dei biglietti non offre la sessione) */
+  assert.equal(primo.carte[0].segreto?.senzaSessione, true);
+  const stesso = await b.davanti({ tipo: 'shell', comando: BIGLIETTI });
+  assert.deepEqual([stesso.carte.length, stesso.carte[0]?.segreto], [1, undefined], 'lo stesso comando non richiede la carta dei biglietti');
   /* S2 della revisione cloud della PR 20 (04/11): il sì vale per il motivo E per quel comando; un altro comando dei biglietti chiede di nuovo */
   assert.equal((await b.davanti({ tipo: 'shell', comando: BIGLIETTI_2 })).carte.length, 1, 'un altro comando dei biglietti chiede ancora');
 });

@@ -25,19 +25,22 @@ export const turno = (i, testo) => [
   { type: 'RunFinished', threadId: ID, runId: `r${i}`, outcome: { type: 'success' } },
 ];
 
-/** `invio`: 'rete' = la richiesta del messaggio non arriva al server (Chromium: «Failed to fetch»); 'ok' = arriva */
-export async function bancoBlocco(page, { invio = 'rete' } = {}) {
+/** `invio`: 'rete' = la richiesta del messaggio non arriva al server (Chromium: «Failed to fetch»); 'ok' = arriva. La prova può cambiarlo
+ *  dopo (`page.invio`) e trattenere la risposta finché una promessa non si scioglie (`page.trattieniInvio`). */
+export async function bancoBlocco(page, { invio = 'rete', tema = 'light' } = {}) {
   page.errori = [];
   page.messaggi = [];
+  page.invio = invio;
   page.on('pageerror', (e) => page.errori.push(String(e.message)));
-  await page.route('**/*', (route) => {
+  await page.route('**/*', async (route) => {
     const req = route.request();
     if (req.method() === 'GET' || req.method() === 'HEAD') return route.fallback();
     if (new URL(req.url()).pathname.startsWith(`/api/v1/sessions/${ID}`)) {
       const corpo = req.postDataJSON?.() ?? null;
       if (typeof corpo?.messaggio === 'string') {
         page.messaggi.push(corpo.messaggio);
-        if (invio === 'rete') return route.abort('failed');
+        await page.trattieniInvio;
+        if (page.invio === 'rete') return route.abort('failed');
       }
       return route.fulfill({ json: { ok: true, data: { sessionId: ID } } });
     }
@@ -45,7 +48,7 @@ export async function bancoBlocco(page, { invio = 'rete' } = {}) {
   });
   await page.route(`**/api/v1/sessions/${ID}/events*`, () => { /* resta aperta: gli eventi li passa la prova */ });
   await page.addInitScript(([chiave, valore]) => { try { localStorage.setItem(chiave, valore); } catch { /* niente storage */ } },
-    [CHIAVE_IMPOSTAZIONI, JSON.stringify({ version: 1, appearance: { uiLanguage: 'it', colorMode: 'light' }, chat: {}, workspaces: {} })]);
+    [CHIAVE_IMPOSTAZIONI, JSON.stringify({ version: 1, appearance: { uiLanguage: 'it', colorMode: tema }, chat: {}, workspaces: {} })]);
   await page.goto('/');
   await page.waitForFunction(() => window.__talosHarnessUiRuntime);
   await page.locator('#talosAvvio').waitFor({ state: 'detached', timeout: 8000 });

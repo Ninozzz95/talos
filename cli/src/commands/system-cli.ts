@@ -83,7 +83,7 @@ async function doctorData(ctx:CommandContext,deps:SystemCommandDeps={},options:{
     providerProbe:async({active}:{active:boolean})=>{
       let runtimeContext:any=null;
       try{
-        /* judge v1534 point 2: doctor reads; in a folder nobody decided it leaves the project settings out and says so (any-folder.ts) */runtimeContext=await runtimeContextInAnyFolder(ctx,{projectRoot:ctx.projectRoot,paths:ctx.paths,repoRoot:ctx.repoRoot,model:ctx.invocation.model??'openai:gpt-5-mini',environmentKeys:'consent'});
+        /* judge v1534 point 2: doctor reads; in a folder nobody decided it leaves the project settings out and says so (any-folder.ts) */runtimeContext=await runtimeContextInAnyFolder(ctx,{projectRoot:ctx.projectRoot,paths:ctx.paths,repoRoot:ctx.repoRoot,model:ctx.invocation.model??'openai:gpt-6.2-sol',environmentKeys:'consent'});
         const control=runtimeContext?.providerControlPlane;
         /* R4 Q-R4-14: whether a turn could run now, asked the way a send asks it; the chosen local engine must answer. */
         const turn=await turnReadiness({catalog:runtimeContext?.tuiCatalog,control,model:activeModel});

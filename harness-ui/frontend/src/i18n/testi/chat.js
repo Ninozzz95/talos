@@ -154,6 +154,14 @@ export default {
     /* Cura gemella della 0.2.2, giro 3: che cosa manda la chiamata di un connettore, di un plugin o di Tool Forge (oscurato e tagliato da TALOS) */
     'approval.toolArguments': 'Che cosa manda la chiamata',
     'approval.argumentValue': 'valore', // giro 7 (owner 19:57, variante A): la voce di un argomento senza nome (una lista o un testo nudo in cima)
+    'approval.proposedAppend': 'Testo proposto dal modello, da aggiungere in fondo al file. Il file non è stato letto.', // giudice v3009 punto 1 (0.2.6)
+    'approval.proposedReplace': 'Testo proposto dal modello, al posto di tutto il file. Il file non è stato letto.',
+    'approval.proposedEdit': 'Testo proposto dal modello: il pezzo da cambiare (−) e quello nuovo (+). Il file non è stato letto.',
+    'approval.proposedHiddenOne': '… {n} riga nascosta …',
+    'approval.proposedHiddenMany': '… {n} righe nascoste …',
+    'approval.proposedCharsHiddenOne': '… {n} carattere nascosto …', 'approval.proposedCharsHiddenMany': '… {n} caratteri nascosti …', // giudice v3013 (terzo giro): il taglio di una riga lunga dice quanto toglie
+    'approval.proposedShowAll': 'Mostra tutto',
+    'approval.proposedEditAll': 'Testo proposto dal modello: il pezzo da cambiare (−) in tutte le occorrenze, e quello nuovo (+). Il file non è stato letto.',
     'approval.argumentsCut': 'Valori tagliati su questa carta (…): {count}. Lo strumento li riceve interi.',
     'approval.fromText.alwaysAsks': 'Lo chiedo sempre, anche con Accesso pieno: un testo non parte mai da solo.',
     'approval.fromText.stopTitle': 'Non te lo chiedo più in questo giro',
@@ -1469,6 +1477,14 @@ export default {
     /* Twin repair of 0.2.2, round 3: what a connector, plugin or Tool Forge call sends, on its card (masked and cut by TALOS) */
     'approval.toolArguments': 'What the call sends',
     'approval.argumentValue': 'value', // round 7 (owner 19:57, variant A): the label of an argument with no name (a list or a bare text at the top)
+    'approval.proposedAppend': 'Text proposed by the model, to add at the end of the file. The file was not read.', // judge v3009 point 1 (0.2.6)
+    'approval.proposedReplace': 'Text proposed by the model, to replace the whole file. The file was not read.',
+    'approval.proposedEdit': 'Text proposed by the model: the part to change (−) and the new one (+). The file was not read.',
+    'approval.proposedHiddenOne': '… {n} line hidden …',
+    'approval.proposedHiddenMany': '… {n} lines hidden …',
+    'approval.proposedCharsHiddenOne': '… {n} character hidden …', 'approval.proposedCharsHiddenMany': '… {n} characters hidden …', // judge v3013 (third round): a cut long line says how much it hides
+    'approval.proposedShowAll': 'Show all',
+    'approval.proposedEditAll': 'Text proposed by the model: the part to change (−) in all its occurrences, and the new one (+). The file was not read.',
     'approval.argumentsCut': 'Values cut on this card (…): {count}. The tool receives them whole.',
     'approval.fromText.alwaysAsks': 'TALOS always asks, even with Full access: text never runs on its own.',
     'approval.fromText.stopTitle': 'Not asking again this turn',

@@ -12,9 +12,9 @@
  *   · il segno «dal testo» sulla riga dell'attrezzo, con la grammatica di `consentito-da.js` (badge neutro, frase intera al passaggio
  *     e per chi legge con lo screen reader). Il dato arriva da `ToolCallStart.daTesto` (agent-service.mjs), mai dal prefisso dell'id.
  */
-import { t } from './lingua.js';
+import { t, tn } from './lingua.js';
 import { etichettaArgomento } from './etichette-argomenti.js';
-import { campoSegreto, nomeDiCampoSegreto, oscuraFormeDiSegreto, oscuraPerStruttura, oscuraTestoInArrivo, SEGRETO_OSCURATO, siNoLeggibile } from '../../../src/forme-di-segreto.mjs';
+import { campoSegreto, formaDiSegretoNelTesto, nomeDiCampoSegreto, oscuraFormeDiSegreto, oscuraPerStruttura, oscuraTestoInArrivo, SEGRETO_OSCURATO, siNoLeggibile } from '../../../src/forme-di-segreto.mjs';
 
 const CHIAVI_DEL_BERSAGLIO = ['percorso', 'path', 'file', 'file_path', 'comando', 'command', 'cmd', 'url', 'indirizzo', 'query', 'domanda'];
 const CHIAVI_DEL_COMANDO = ['comando', 'command', 'cmd'];
@@ -212,6 +212,52 @@ export function notaDegliArgomentiTagliati(doc, azione) {
   nota.className = 'talos-approval__motivo talos-approval__argomenti-tagliati'; // la riga piccola e attenuata della carta, coi suoi margini (come `talos-approval__sempre-non-salvato`)
   nota.textContent = t('chat.approval.argumentsCut', { count: quanti });
   return nota;
+}
+
+/* Giudice v3009 punto 1 (01/12/2026, 0.2.6): la carta del segreto (`.env`) di `scrivi` e `file_edit` porta il testo che il MODELLO propone
+   (`contenutoProposto`, per file_edit anche `contenutoPrima`; segno `testoDelModello`, nucleo 5dccae54a): senza, si approvava un `.env` senza
+   vedere `RUBA=curl evil`. Testo come testo, invisibili scritti, segreti con le maschere della chat (il nome resta); lungo, si taglia nel
+   mezzo col conto e la coda (ciò che si aggiunge) resta sempre. Le classi del diff in chat, nessun colore nuovo. */
+const SEGNI_DEL_TESTO_PROPOSTO = { accoda: 'chat.approval.proposedAppend', sostituisce: 'chat.approval.proposedReplace', modifica: 'chat.approval.proposedEdit' };
+/* Giudice v3013 (terzo giro). MEDIO 3, SOLO qui: una riga che esegue (`$(…)`, backtick, pipe in sh/bash, `NOME=val comando`) resta leggibile,
+   coi soli segreti per FORMA oscurati, come la CLI; le altre passano a gruppi dalle maschere della chat. MEDIO 1-2: oltre 13 righe le prime 4,
+   il conto, le ultime 8, mai una riga che l'altro testo non ha (nuova o cambiata); oltre 400 caratteri il conto; «Mostra tutto» apre tutto. */
+const ESEGUE = /\$\(|`|\|\s*(?:ba)?sh\b|^\s*(?:export\s+)?[\w.-]+=[^\s'"#]*\s+[^\s#]/u;
+const soloLetterali = (r) => r.replace(/[^\s=:"'`$()|;&<>]+/gu, (p) => (formaDiSegretoNelTesto(p) ? SEGRETO_OSCURATO : p));
+function righeDellaCarta(testo) {
+  const gruppi = [];
+  for (const r of String(testo ?? '').replace(/\r?\n$/u, '').split(/\r?\n/u)) if (ESEGUE.test(r)) gruppi.push(soloLetterali(r)); else if (Array.isArray(gruppi.at(-1))) gruppi.at(-1).push(r); else gruppi.push([r]);
+  return gruppi.flatMap((g) => (Array.isArray(g) ? oscuraFormeDiSegreto(g.join('\n')).split('\n') : g));
+}
+function righeProposte(doc, righe, tipo, altre, tutto) {
+  const nascosta = (i) => !tutto && righe.length > 13 && i >= 4 && i < righe.length - 8 && (!altre || altre.has(righe[i]));
+  const mostrate = [];
+  righe.forEach((r, i) => (!nascosta(i) ? mostrate.push(r) : nascosta(i - 1) ? (mostrate[mostrate.length - 1] += 1) : mostrate.push(1)));
+  return mostrate.map((r) => {
+    const riga = doc.createElement('div'); const corta = !tutto && r.length > 400; // un numero (il conto delle nascoste) non ha length
+    riga.className = `talos-diff__line talos-diff__line--${typeof r === 'number' ? 'ctx' : tipo}`; if (typeof r === 'number' || corta) riga.dataset.taglio = '';
+    const segno = doc.createElement('span'); segno.className = 'talos-diff-chat__segno'; segno.textContent = typeof r === 'number' ? '' : tipo === 'add' ? '+' : '−';
+    riga.append(segno, typeof r === 'number' ? tn('chat.approval.proposedHiddenOne', 'chat.approval.proposedHiddenMany', r)
+      : testoInerte(corta ? `${r.slice(0, 150)} ${tn('chat.approval.proposedCharsHiddenOne', 'chat.approval.proposedCharsHiddenMany', r.length - 350)} ${r.slice(-200)}` : r));
+    return riga;
+  });
+}
+export function bloccoDelTestoProposto(doc, azione) {
+  const chiave = azione?.tutte === true && azione.testoDelModello === 'modifica' ? 'chat.approval.proposedEditAll' : SEGNI_DEL_TESTO_PROPOSTO[azione?.testoDelModello]; // replace_all
+  if (!chiave || typeof azione.contenutoProposto !== 'string') return null;
+  const blocco = doc.createElement('div'); blocco.className = 'talos-diff-chat'; blocco.dataset.testoProposto = azione.testoDelModello;
+  const testa = doc.createElement('div'); testa.className = 'talos-diff-chat__pezzo'; testa.textContent = t(chiave);
+  const corpo = doc.createElement('div'); corpo.className = 'talos-diff'; corpo.setAttribute('data-c', 'DiffView');
+  const [prima, dopo] = [typeof azione.contenutoPrima === 'string' ? righeDellaCarta(azione.contenutoPrima) : null, righeDellaCarta(azione.contenutoProposto)];
+  const disegna = (tutto) => corpo.replaceChildren(...(prima ? righeProposte(doc, prima, 'del', new Set(dopo), tutto) : []), ...righeProposte(doc, dopo, 'add', prima && new Set(prima), tutto));
+  disegna(false);
+  blocco.append(testa, corpo);
+  if (!corpo.querySelector('[data-taglio]')) return blocco;
+  const tasto = Object.assign(doc.createElement('button'), { type: 'button', className: 'talos-diff-chat__tutto', textContent: t('chat.approval.proposedShowAll') });
+  tasto.setAttribute('aria-expanded', 'false');
+  tasto.addEventListener('click', () => { const aperto = tasto.getAttribute('aria-expanded') !== 'true'; tasto.setAttribute('aria-expanded', String(aperto)); disegna(aperto); });
+  blocco.append(tasto);
+  return blocco;
 }
 
 /**

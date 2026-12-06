@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog, globalShortcut, Menu, net, powerMonitor, powerSaveBlocker, screen, session, shell, Tray } from 'electron';
 import { bollaAccesa, creaBolla } from './bolla-finestra.mjs'; // FE-066, la bolla del computer use: spenta di serie (03/11/2026)
 import { creaSegnoFinestre } from './segno-finestra.mjs'; // FE-070, il cursore di TALOS e il bordo: una finestra trasparente per schermo (05/11/2026)
+import { creaScansa } from './scansa-finestra.mjs'; // sopra-talos (giudice v3146 b): la principale si scansa durante il computer use
 import { creaPcSveglio } from './pc-sveglio.mjs'; // il PC non dorme mentre TALOS lavora (01/11/2026, forma con l'OK del Desktop)
 import { aggiornamentiSpentiDallAmbiente, creaAggiornatore } from './aggiornamenti.mjs';
 import { applicaPreferenzeIniziali } from './preferenze-iniziali.mjs'; // 0.2.2 (SignPath): le due scelte dell'installatore, una volta sola
@@ -20,6 +21,7 @@ import { apribileNelBrowserDelSistema, consegnaSegreti, creaAvvioFiglio, rimando
 import { creaRegistro } from './log.mjs';
 import { desktopProfile } from './profile.mjs';
 import { migraDatiBrowser } from './migrazione-browser.mjs';
+import { collegaCancellazione, gettoneDiProva } from './gettone-di-prova.mjs'; // interruttore C, solo di prova (giudice v2842, 28/11/2026)
 
 const packageMetadata = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'));
 const profile = desktopProfile({ metadata: packageMetadata, env: process.env, appData: app.getPath('appData'), localAppData: process.env.LOCALAPPDATA });
@@ -100,6 +102,9 @@ function avviaGuscio() {
   const token = randomBytes(32).toString('hex');
   const segreti = Object.entries(process.env).filter(([k]) => /TOKEN|KEY|SECRET|PASSWORD/i.test(k)).map(([, v]) => v);
   const registro = creaRegistro(fileRegistro, [token, ...segreti]);
+  /* Interruttore C, SOLO DI PROVA (giudice v2842): con `TALOS_PROVE_GETTONE_FILE` e la cartella dati sotto C:\T\ il gettone di QUESTA istanza
+     va in quel file e se ne va a ogni uscita; spento di serie, nel prodotto nessun file (gettone-di-prova.mjs) */
+  collegaCancellazione({ app, cancella: gettoneDiProva({ gettone: token, registro: riga => registro.scrivi(riga) }).cancella });
   /* 0.2.2 (SignPath): le scelte dell'installatore (aggiornamenti automatici, catalogo pubblico dei modelli), lette UNA volta e SOLO dalla
      cartella dell'utente, PRIMA che partano l'aggiornatore e il server che le leggono (`preferenze-iniziali.mjs`, regole del giudice v1313). */
   try {
@@ -120,6 +125,7 @@ function avviaGuscio() {
   const figli = new Set();
   const pcSveglio = creaPcSveglio({ blocker: powerSaveBlocker, registro: riga => registro.scrivi(riga) });
   let finestra = null; let vassoio = null; let base = null;
+  const scansa = creaScansa({ finestra: () => finestra, registro: riga => registro.scrivi(riga) });
   let staUscendo = false; let uscitaPronta = false; let dialogoAperto = false;
   let generazione = 0; let generazioneMostrata = 0;
   let restaNelVassoio = leggiStatoFinestra(fileStato).restaNelVassoio;
@@ -134,7 +140,7 @@ function avviaGuscio() {
     postaNellaBolla: messaggio => bolla.posta(messaggio),
     /* giudice v1790: il segno smette di vedersi ⇒ il server lo sa (child-bootstrap.mjs) e l'aiutante riaccende il suo cursore al prossimo avvio.
        Giro 5 della bolla: anche quando torna a vedersi (primo battito di ogni schermo), e il prossimo aiutante parte senza il suo cursore */
-    quandoCambia: acceso => { for (const h of figli) if (h.proc.connected) h.proc.send({ tipo: 'segno', acceso }, () => {}); } });
+    quandoCambia: acceso => { for (const h of figli) if (h.proc.connected) h.proc.send({ tipo: 'segno', acceso, finestre: segno.finestre() }, () => {}); } });
 
   /*
    * ⭐ 01/10/2026 — L'AGGIORNAMENTO AUTOMATICO (owner: «seamless, automatizzato e user friendly», come Codex, Hermes e Claude).
@@ -203,7 +209,7 @@ function avviaGuscio() {
   function salva() {
     try {
       const stato = finestra && !finestra.isDestroyed()
-        ? { ...finestra.getNormalBounds(), massimizzata: finestra.isMaximized() }
+        ? { ...finestra.getNormalBounds(), massimizzata: scansa.massimizzata() ?? finestra.isMaximized() }
         : leggiStatoFinestra(fileStato);
       salvaStatoFinestra(fileStato, { ...stato, restaNelVassoio, motoreLocale: motoreLocalePreferito });
     } catch { registro.scrivi('Impossibile salvare la posizione della finestra.'); }
@@ -278,7 +284,7 @@ function avviaGuscio() {
          (24 ore senza scritture): si ricrea prima di ogni figlio, o il nuovo handshake non avrebbe dove scriversi. */
       mkdirSync(cartellaHandshake, { recursive: true });
       const reportFile = join(cartellaHandshake, 'figlio-' + (++generazione) + '.json');
-      const avvio = creaAvvioFiglio({ execPath: process.execPath, percorsi, port, token, reportFile, dataDir, scratchDir: profile.scratchDir, motoreLocale, keyringScope: profile.keyringScope, installata: app.isPackaged, versione: app.getVersion(), segnoAcceso: segno.acceso() });
+      const avvio = creaAvvioFiglio({ execPath: process.execPath, percorsi, port, token, reportFile, dataDir, scratchDir: profile.scratchDir, motoreLocale, keyringScope: profile.keyringScope, installata: app.isPackaged, versione: app.getVersion(), segnoAcceso: segno.acceso(), segnoFinestre: segno.finestre() });
       for (const avviso of avvio.avvisi) registro.scrivi(avviso); // L3-8: una variabile del kernel ereditata e ignorata si dice
       const proc = spawn(avvio.command, avvio.args, avvio.options);
       consegnaSegreti(proc, avvio);
@@ -290,6 +296,7 @@ function avviaGuscio() {
         pcSveglio.messaggio(proc, messaggio);
         /* giro 5 della bolla: il server dice quando un suo aiutante gira col SUO cursore; finché uno qualunque dei figli sì, il segno non si mostra (mai due) */
         if (messaggio?.tipo === 'segno-aiutante') segno.aiutante(messaggio.conCursore, handle);
+        scansa.messaggio(proc, messaggio); // sopra-talos: il server lavora sullo schermo, la principale si scansa
       });
       const uscita = registro.canale(); const errori = registro.canale();
       proc.stdout.on('data', chunk => uscita.scrivi(chunk)); proc.stderr.on('data', chunk => errori.scrivi(chunk));
@@ -297,6 +304,7 @@ function avviaGuscio() {
       const terminato = codice => {
         handle.terminato = true; figli.delete(handle);
         segno.aiutante(false, handle); // il suo aiutante esce con lui
+        scansa.figlioUscito(proc); // un server caduto a metà compito non può più rimetterla
         pcSveglio.figlioUscito(proc); // un server caduto col blocco preso non può più dire «spento»
         registro.scrivi('Servizio locale terminato (' + (codice ?? 'errore') + '), generazione ' + handle.generazione + '.');
         if (ciclo.handle() === handle) ciclo.figlioUscito(codice);
@@ -451,7 +459,7 @@ function avviaGuscio() {
       for (const evento of ['resize', 'move', 'maximize', 'unmaximize']) questa.on(evento, salvaDifferito);
       questa.on('close', evento => {
         clearTimeout(timer); salva();
-        if (!staUscendo && restaNelVassoio) { evento.preventDefault(); questa.hide(); }
+        if (!staUscendo && restaNelVassoio) { evento.preventDefault(); scansa.lascia(); questa.hide(); }
       });
       /* con la bolla aperta `window-all-closed` non arriverebbe: senza vassoio la principale chiusa chiude anche lei, e l'app esce come prima */
       questa.on('closed', () => { clearTimeout(timer); finestra = null; if (!staUscendo && !restaNelVassoio) bolla.chiudi(); if (!staUscendo && !restaNelVassoio) segno.chiudi(); if (!staUscendo && !restaNelVassoio) finestreArtefatto.chiudiTutte(); });
@@ -473,7 +481,7 @@ function avviaGuscio() {
     if (uscitaPronta) return;
     evento.preventDefault();
     if (staUscendo) return;
-    staUscendo = true; salva(); ciclo.chiudi(); aggiornatore?.ferma(); pcSveglio.chiudi(); bolla.chiudi(); segno.chiudi(); finestreArtefatto.chiudiTutte();
+    staUscendo = true; salva(); scansa.chiudi(); ciclo.chiudi(); aggiornatore?.ferma(); pcSveglio.chiudi(); bolla.chiudi(); segno.chiudi(); finestreArtefatto.chiudiTutte();
     void (async () => {
       await Promise.all([...figli].map(fermaFiglio));
       if (vassoio && !vassoio.isDestroyed()) vassoio.destroy();
