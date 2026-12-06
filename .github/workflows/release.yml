@@ -700,7 +700,7 @@ jobs:
       # delle altre corsie: sul runner condiviso il suo avvio superava i 15 s del prodotto. Il passo dopo conta tutti gli altri file.
       - name: server, il sensore vero da solo
         timeout-minutes: 10
-        run: node --test --test-concurrency=1 --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs harness-ui/tests/computer-use-cu-urgente-giro4-parte2.test.mjs
+        run: node --test --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs --test-concurrency=1 harness-ui/tests/computer-use-cu-urgente-giro4-parte2.test.mjs
 
       - id: cancelli
         name: server, kernel, frontend e guscio Electron reale

@@ -351,7 +351,7 @@ jobs:
       - if: steps.dove.outputs.ci == 'si'
         name: server, il sensore vero da solo
         timeout-minutes: 10
-        run: node --test --test-concurrency=1 --import=./desktop/tests/gancio-portachiavi.mjs tests/computer-use-cu-urgente-giro4-parte2.test.mjs
+        run: node --test --import=./desktop/tests/gancio-portachiavi.mjs --test-concurrency=1 tests/computer-use-cu-urgente-giro4-parte2.test.mjs
         working-directory: harness-ui
 
       # ⛔ Il kernel ha la sua suite (538 prove) e fino al 07/9 in questo repo non la lanciava

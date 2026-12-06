@@ -292,7 +292,7 @@ const SE_DESKTOP = "steps.dove.outputs.ci == 'si'";
 const PASSI_CI_ATTESI = Object.freeze({
   // round (k) 11/11: the server step preloads the keyring hook (owner «aggancio in OGNI node --test»)
   server: { if: SE_DESKTOP, name: 'server', run: "node --test --import=./desktop/tests/gancio-portachiavi.mjs 'tests/!(computer-use-cu-urgente-giro4-parte2).test.mjs'", 'working-directory': 'harness-ui' },
-  'server, il sensore vero da solo': { if: SE_DESKTOP, name: 'server, il sensore vero da solo', 'timeout-minutes': 10, run: 'node --test --test-concurrency=1 --import=./desktop/tests/gancio-portachiavi.mjs tests/computer-use-cu-urgente-giro4-parte2.test.mjs', 'working-directory': 'harness-ui' },
+  'server, il sensore vero da solo': { if: SE_DESKTOP, name: 'server, il sensore vero da solo', 'timeout-minutes': 10, run: 'node --test --import=./desktop/tests/gancio-portachiavi.mjs --test-concurrency=1 tests/computer-use-cu-urgente-giro4-parte2.test.mjs', 'working-directory': 'harness-ui' },
   kernel: { if: SE_DESKTOP, name: 'kernel', run: 'npm run test:kernel', 'working-directory': 'harness-ui' },
   'il kernel del repo e quello della fonte': { if: SE_DESKTOP, name: 'il kernel del repo e quello della fonte', run: 'npm run kernel:controlla', 'working-directory': 'harness-ui' },
   'unit del frontend': { if: SE_DESKTOP, name: 'unit del frontend', run: 'npm run test:unit', 'working-directory': 'harness-ui/frontend' },
@@ -379,7 +379,7 @@ const ORDINE_DEI_PASSI_CI = Object.freeze([
   'build del frontend', 'unit del frontend', 'test puri desktop', 'guscio Electron reale', 'actions/upload-artifact',
 ]);
 const PASSO_CANCELLI_ATTESO = Object.freeze({ id: 'cancelli', name: 'server, kernel, frontend e guscio Electron reale', 'timeout-minutes': 55, run: CANCELLI_ATTESO });
-const PASSO_SENSORE_RELEASE_ATTESO = Object.freeze({ name: 'server, il sensore vero da solo', 'timeout-minutes': 10, run: 'node --test --test-concurrency=1 --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs harness-ui/tests/computer-use-cu-urgente-giro4-parte2.test.mjs' });
+const PASSO_SENSORE_RELEASE_ATTESO = Object.freeze({ name: 'server, il sensore vero da solo', 'timeout-minutes': 10, run: 'node --test --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs --test-concurrency=1 harness-ui/tests/computer-use-cu-urgente-giro4-parte2.test.mjs' });
 
 test('R04-CANCELLI-UGUALI-021 — cancelli gira sempre, i sei passi di prova di ci.yml per uguaglianza intera, mai continue-on-error, limite 60', () => {
   const cancelli = passo('cancelli');
