@@ -345,7 +345,7 @@ export const errors={
   'error.code.MODEL_IMAGE_NOT_SUPPORTED.what':'The selected model does not accept images.',
   'error.code.MODEL_IMAGE_NOT_SUPPORTED.todo':'Pick a model with vision with /model.',
   'error.code.MODEL_INVALID.what':'The model id given to /model or --model is not a usable model id (it contains spaces or control characters).',
-  'error.code.MODEL_INVALID.todo':'Give a model id like provider:model (for example openai:gpt-5-mini) with no spaces.',
+  'error.code.MODEL_INVALID.todo':'Give a model id like provider:model (for example openai:gpt-6.2-sol) with no spaces.',
   /* owner 02/10 («Chiave per invio»): a send's key is never reused for another message (IETF Idempotency-Key, its 422) */
   'error.code.RUNTIME_OPERATION_KEY_REUSED.what':'This send reused the key of an earlier send with a different message.',
   'error.code.RUNTIME_OPERATION_KEY_REUSED.todo':'Send the message again without the old key; TALOS gives it a new one.',
@@ -388,9 +388,10 @@ export const errors={
   'error.code.PERMISSION_RULE_UNREADABLE.todo':'Write it as Tool(pattern), for example Bash(npm test:*) or Read(src/**).',
   'error.code.PERMISSION_RULE_READ_ONLY.what':'This rule comes from TALOS itself or the command line, so it cannot be changed here.',
   'error.code.PERMISSION_RULE_READ_ONLY.todo':'Add a rule of your own to change what it allows.',
-  /* A5j: a yes never goes out for a whole tool (tui/approval.ts); the card stays open */
-  'error.code.APPROVAL_SCOPE_NOT_ALLOWED.what':'This answer cannot be given for the whole tool, so nothing was answered and the card is still open.',
-  'error.code.APPROVAL_SCOPE_NOT_ALLOWED.todo':'Answer the card again: 6 says no to this tool until your next message; a yes is for this call, this session or always.',
+  /* A5j, row 126, desktop 0.2.6: a caller never hands in an answer's scope (the tool's, the group's, the exact command's: tui/approval.ts);
+     only the card's own choice sends it, so the words name no scope and no key: the card that refused may show any of them; it stays open */
+  'error.code.APPROVAL_SCOPE_NOT_ALLOWED.what':'Only a choice on the card can say how far this answer goes, so nothing was answered and the card is still open.',
+  'error.code.APPROVAL_SCOPE_NOT_ALLOWED.todo':'Answer the card again with one of the choices it shows.',
   'error.code.DECISION_LOG_INVALID.what':'The list of recent decisions could not be read.',
   'error.code.DECISION_LOG_INVALID.todo':'It starts again with the next decision; keep the log for a report if it happens again.',
   /* stages 7.19/7.20: /tasks and /notes say which store they could not read, never its raw text */
@@ -648,6 +649,12 @@ export const errors={
   /* 13/10/2026 (kernel `MODELLI_TEMPO`): the list of models a sub-agent may be given, one provider slow to answer */
   'error.code.MODEL_LIST_TIMEOUT.what':'A provider did not answer in time when TALOS asked which models it has.',
   'error.code.MODEL_LIST_TIMEOUT.todo':'Nothing to do: the models of the providers that answered can still be used. Try again in a moment for the others.',
+  /* desktop 0.2.6 (kernel 8251c4cd2, `gitEsegue`): a git read the folder's git settings would make run a program, with nobody to ask */
+  'error.code.GIT_SETTINGS_NEED_PERSON.what':'TALOS did not run it: the git settings of this folder can run a program on this git command (core.fsmonitor, diff.external, a textconv, a pager or a filter), and only a person can allow that.',
+  'error.code.GIT_SETTINGS_NEED_PERSON.todo':'Run the task in the TALOS screen and answer the question, or check the git settings of the folder yourself.',
+  /* row 212 of desktop 0.2.6 (kernel `CARTELLA_CAMBIATA`): the folder of the conversations was renamed, recreated or replaced while a line waited to be written */
+  'error.code.CHAT_FOLDER_CHANGED.what':'The folder of the conversations is not the one TALOS was writing to, so the waiting line was not added.',
+  'error.code.CHAT_FOLDER_CHANGED.todo':'Check that the TALOS data folder was not moved or replaced, then send the message again.',
   'error.code.CHATGPT_SIGN_IN_TIMEOUT.what':'The sign-in was not completed in the browser in time.',
   'error.code.CHATGPT_SIGN_IN_TIMEOUT.todo':'Run `talos provider login chatgpt` again.',
   /* F-Y-003 (0.6.6): a newer sign-in in another TALOS closed this one */

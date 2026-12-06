@@ -95,6 +95,7 @@ export const tools={
   'tool.computer_use_places_remove.label':'Remove an always-allowed place','tool.computer_use_places_remove.verb':'Removing an always-allowed place',
   'tool.computer_use.label':'Use the computer','tool.computer_use.verb':'Using the computer',
   'tool.browser_page.label':'Browser page','tool.browser_page.verb':'Reading the Browser page',
+  'tool.run_script.label':'Run a script of tool calls','tool.run_script.verb':'Running a script of tool calls',
   'tool.report_problem.label':'Report a problem','tool.report_problem.verb':'Drafting a problem report',
   'tool.pause_child.label':'Pause sub-agent','tool.pause_child.verb':'Pausing a sub-agent',
   'tool.resume_child.label':'Resume sub-agent','tool.resume_child.verb':'Resuming a sub-agent',
@@ -183,7 +184,7 @@ export const tools={
   /* Why it ran (Q-R3-3), from the decision kinds of tool-facts.ts. */
   'tool.why.typed':'typed by you','tool.why.once':'you allowed once',/* row 126 (it: «hai consentito tutte e {count} le chiamate») */'tool.why.all':'you allowed all {count} calls','tool.why.session':'you allowed for this session',
   'tool.why.always':'always allowed','tool.why.rule':'allow: {rule}','tool.why.auto':'auto','tool.why.accept-edits':'accept edits',
-  'tool.why.full-access':'Full access',
+  'tool.why.full-access':'Full access',/* desktop 0.2.6 (it: «hai consentito questo comando esatto per la sessione») */'tool.why.command':'you allowed this exact command for the session',
   /* Isolation (E6): the CLI's own annotation words (screen.exec.isolation.*), without the backend; the glyph alone is what
      a narrow row keeps (never dropped, Q-R3-1). */
   'tool.isolation.sandbox':'⛉ sandbox','tool.isolation.sandbox.glyph':'⛉',

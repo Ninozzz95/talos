@@ -40,7 +40,7 @@ import {settingsStep,type SettingsState} from './settings-sheet.ts';
 import {patchOf} from '../diff-files.ts';
 import {markdownRows} from './markdown-rows.ts';
 
-export type SheetName='capability'|'automations'|'forge'|'research'|'projects'|'doctor'|'devices'|'processes'|'board'|'shelf'|'context'|'usage'|'home'|'leave'|'loading'|'library'|'memory'|'permissions'|'ruleScope'|'clear'|'queue'|'copy'|'diff'|'help'|'tasks'|'notes'|'busy'|'plan'|'retry'|'rename'|'effort'|'history'|'resume'|'fork'|'export'|'undo'|'compact'|'model'|'provider'|'setup'|'settings';
+export type SheetName='git'|'capability'|'automations'|'forge'|'research'|'projects'|'doctor'|'devices'|'processes'|'board'|'shelf'|'context'|'usage'|'home'|'leave'|'loading'|'library'|'memory'|'permissions'|'ruleScope'|'clear'|'queue'|'copy'|'diff'|'help'|'tasks'|'notes'|'busy'|'plan'|'retry'|'rename'|'effort'|'history'|'resume'|'fork'|'export'|'undo'|'compact'|'model'|'provider'|'setup'|'settings';
 export type SheetState={name:SheetName;panel:Panel;/* what the sheet acts on, kept from when it opened */context?:{text?:string;drafts?:readonly EditorDraft[];renaming?:string;project?:string;turns?:readonly SessionTurn[];points?:readonly UndoPoint[];models?:readonly ModelRow[];providers?:readonly ProviderView[];model?:ModelView&{current:string|null;providerLabel:string;effort:string;scale:readonly string[];notice?:string};setup?:SetupState;settings?:SettingsState;/* stage 7.14: the queued message being edited, '' for a new one */queueEdit?:string;/* stage 7.15: what each /copy row copies */bodies?:readonly string[];/* stage 7.16: the files of /diff's Now tab */diffFiles?:readonly DiffFile[];/* stage 7.19: the item whose title is being edited, '' for a new one */editing?:string;
   /* stage 7.21: the rule waiting for where to save it, and the /permissions sheet Esc goes back to */pendingRule?:{rule:string;effect:'allow'|'ask'|'deny'};back?:SheetState;
   /* stage 7.21: the rules and decisions /permissions lists, by row */rules?:readonly RuleView[];recent?:readonly RecentView[];
@@ -64,6 +64,8 @@ export type SheetAction=
   |{kind:'setupKey';use:SetupUse;key?:string;/* the environment key was declined */declined?:boolean;/* 14/10/2026: the Z.AI address chosen on the Key tab (index in ZAI_ADDRESSES) */address?:number}
   /* stage 7.11: the Settings sheet's Config, by field label (settings-sheet.ts) */
   |{kind:'settingsSave';values:Record<string,string|boolean>}|{kind:'settingsReload'}
+  /* owner request 47: r on /git reads it again (git-sheet.ts) */
+  |{kind:'gitReload'}
   /* stage 7.13: /clear */
   |{kind:'clearScreen'}|{kind:'newConversation'}
   |{kind:'usageSession'}|{kind:'capability';tab:number;verb:string;id:string}
@@ -1096,6 +1098,7 @@ export function sheetStep(sheet:SheetState,step:PanelStep):{sheet:SheetState|nul
   if(sheet.name==='forge')return forgeStep(sheet,step,next);
   if(sheet.name==='research')return researchStep(sheet,step,next);
   if(sheet.name==='projects')return projectsStep(sheet,step,next);
+  if(sheet.name==='git')return{sheet:next,action:effect.kind==='key'&&effect.key==='r'?{kind:'gitReload'}:null};
   if(sheet.name==='doctor')return doctorStep(step,next);
   if(sheet.name==='devices')return devicesStep(sheet,step,next);
   if(sheet.name==='processes')return processesStep(sheet,step,next);

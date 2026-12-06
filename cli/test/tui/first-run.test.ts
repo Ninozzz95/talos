@@ -51,7 +51,7 @@ async function assertOnlyLiveRowsVerified(context:any,provider:string){
 async function compose(h:Hermetic,{env,endpoints,keyring=fakeKeyring()}:{env:Record<string,string|undefined>;endpoints:Record<string,string>;keyring?:ReturnType<typeof fakeKeyring>}){
   const {composeTalosRuntime}=await import('../../src/runtime/talos-composition.ts');
   writeProviderRuntime(h.paths,endpoints);
-  const context:any=await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'openai:gpt-5-mini',env,environmentKeys:'consent',keyring} as any);
+  const context:any=await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'openai:gpt-6.2-sol',env,environmentKeys:'consent',keyring} as any);
   return{context,keyring};
 }
 async function chooseRecorded(h:Hermetic,provider:string){
@@ -85,7 +85,7 @@ test('first run with provider keys in the environment offers no model and uses n
     const tui=await mountTui({context,projectRoot:h.project,paths:h.paths,columns:100/* the mockup draws the model row from 100 columns */});
     try{
       const frame=await tui.until(f=>f.includes(' none · /provider · ctx'),'a footer that offers no model');
-      assert.doesNotMatch(frame,/model openai:gpt-5-mini/u,'the built-in default model is not offered on a first run');
+      assert.doesNotMatch(frame,/model openai:gpt-6.2-sol/u,'the built-in default model is not offered on a first run');
       await tui.typeAndEnter('hello');
       await tui.until(f=>f.includes('No provider has been chosen yet, so nothing was sent.'),'the refusal to send');
       assert.equal(tui.starts.length,0,'no run started');

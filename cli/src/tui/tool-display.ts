@@ -124,6 +124,10 @@ const TABLE={
      CLI's model. Each keeps a row so a saved conversation of the PC never shows them raw. */
   computer_use:row('TalosService','generic','task'),
   browser_page:row('TalosService','generic'),
+  /* desktop 0.2.6 (CodeMode, kernel esegui-script.mjs): run_script is offered only by a host that lists it in `strumentiEstesi`; the CLI lists
+     it nowhere, so its model never gets it. Each call inside a script is asked and checked as a direct call. It keeps a row so a saved
+     conversation of the PC never shows it raw. */
+  run_script:row('TalosService','generic'),
   /* «One line», step 3 (11/11/2026): kernel 90050ecf1 (FE-081 scene 1+4) declares blocco_aggiorna, offered only when the host keeps the
      block versions (talosHarness.mjs:13727, blocchi/versioni.mjs: the PC); the CLI keeps none, so its model never gets it. It keeps a
      row so a saved conversation of the PC never shows it raw. */

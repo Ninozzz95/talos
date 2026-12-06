@@ -7,7 +7,7 @@
  */
 export type ToolOrigin='person'|'model';
 /** Why a tool was allowed to run: the words are Q-R3-3 (`typed by you`, `you allowed once`, …, `allow: <rule>`). */
-export type ToolDecisionKind='typed'|'once'|'session'|'always'|'rule'|'auto'|'accept-edits'|'full-access'|'all';
+export type ToolDecisionKind='typed'|'once'|'session'|'always'|'rule'|'auto'|'accept-edits'|'full-access'|'all'|/* desktop 0.2.6: «Always for this exact command» */'command';
 export type ToolDecision={kind:ToolDecisionKind;rule?:string;/** row 126 round 2: how many calls «Allow all the same calls of this answer» (`all`) covered */count?:number};
 export type ToolIsolation='sandbox'|'host';
 /**

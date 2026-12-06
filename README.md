@@ -29,16 +29,16 @@
 | | **TALOS Desktop** (PC) | **TALOS CLI** (terminal) | **TALOS Mobile** (phone) |
 |---|---|---|---|
 | What it is | A Windows app for coding and everyday work: chat, terminal, review, browser, notes, library | A coding agent in your terminal: it reads, edits and runs code in your project | A personal agent for Android that reasons, remembers, researches and acts on the device; it also has a coding agent, Code |
-| Latest release | **0.2.6** (6 December 2026) | **0.7.1** (25 November 2026) | **0.1.51** (30 November 2026) |
-| Where to get it | [Release `desktop-v0.2.6`](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.6) | npm package [`talos-code`](https://www.npmjs.com/package/talos-code), command `talos` ([release `talos-cli-v0.7.1`](https://github.com/Ninozzz95/talos/releases/tag/talos-cli-v0.7.1)) | [Release `mobile-v0.1.51`](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.51) |
+| Latest release | **0.2.6** (6 December 2026) | **0.7.2** (6 December 2026) | **0.1.51** (30 November 2026) |
+| Where to get it | [Release `desktop-v0.2.6`](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.6) | npm package [`talos-code`](https://www.npmjs.com/package/talos-code), command `talos` ([release `talos-cli-v0.7.2`](https://github.com/Ninozzz95/talos/releases/tag/talos-cli-v0.7.2)) | [Release `mobile-v0.1.51`](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.51) |
 | Runs on | Windows 11 x64 (Windows 10 1809 or later declared, not yet tested); Node.js is included | Node.js 24 (24.18 or later in the 24 line); tested on Windows 11 x64 only | Android 8.0 or later, `arm64-v8a` |
 | Models | The provider you choose, or a local GGUF model | OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter and 17 more cloud providers; Ollama, LM Studio and llama.cpp locally, with no key | A GGUF model on the device, or the cloud model you choose |
 | What changed | [Desktop changelog](harness-ui/desktop/CHANGELOG.md) | [CLI changelog](cli/CHANGELOG.md) | [Mobile changelog](CHANGELOG.md) |
 
 **What they share.** The PC app, the CLI and Code on the phone are built on one core: the part that decides whether an
-action may run, shows you the permission card and tells the model what happened. The PC app 0.2.6 carries the newest
-version of it; the CLI 0.7.1 and Code in the phone app 0.1.51 both run on the core of the PC app 0.2.5. On the phone only
-Code uses this core; the Chat runs on its own engine, with its own checks.
+action may run, shows you the permission card and tells the model what happened. The CLI 0.7.2 runs on the core of the
+PC app 0.2.6; Code in the phone app 0.1.51 runs on the core of the PC app 0.2.5. On the phone only Code uses this core;
+the Chat runs on its own engine, with its own checks.
 
 **What changes.** The screen and the place it lives: a window on the PC, a terminal, a phone. The phone also acts on the
 device itself (torch, alarms, settings, other apps); the CLI works on the code of your project.
@@ -106,9 +106,10 @@ Each release lists what it still does not do in its notes. The main ones today:
   it may create a document or a picture you did not ask for (the usual permissions still apply); start TALOS with
   `TALOS_STRUMENTI_DA_SOLI=0` to turn this off. A save into a folder blocked for a remote device is refused only after
   the approval step, so in Ask mode you may first see a card for it. Dictation does not work yet on the PC.
-- **CLI 0.7.1.** Only Windows 11 x64 is tested; macOS and Linux are not tested yet. The permission check reads a command
-  as it is written; it is not a sandbox, and `bypassPermissions` should run only inside an isolation boundary you control.
-  Context compaction with a local Ollama model is not yet verified end to end.
+- **CLI 0.7.2.** Only Windows 11 x64 is tested; macOS and Linux are not tested yet. The permission check reads a command
+  as it is written; it is not a sandbox, and `bypassPermissions` should run only inside an isolation boundary you control:
+  a program that writes a secret file or git hooks by itself is not seen. Context compaction with a local Ollama model is
+  not yet verified end to end.
 - **Phone 0.1.51.** The Chat still runs on its own engine, with its own checks. If the keyboard is open when a permission
   card appears, the card can scroll out of view and show only its buttons: close the keyboard and read the whole card
   before you choose. A tool result that contains a secret in its text is shown as it is (also on the PC).
@@ -157,7 +158,8 @@ No telemetry.
 On its own, TALOS Desktop goes online only to check for updates on GitHub and, once the user picks an OpenRouter model, adds its key or turns it on (it is off by default, and an administrator setting can keep it off for the whole computer), to read OpenRouter's public model list; everything else happens because the user chose it.
 
 The CLI sends your prompts and the files it reads only to the provider you chose; besides that, it reads the public model
-catalogue at models.dev (it can be turned off) and the npm registry, only when you run `talos update`.
+catalogue at models.dev and, once you add an OpenRouter key or pick an OpenRouter model, OpenRouter's public model list
+(`TALOS_OFFLINE=1` turns both off), and the npm registry, only when you run `talos update`.
 
 ## Code signing policy
 

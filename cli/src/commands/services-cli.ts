@@ -20,7 +20,7 @@ export async function runLibraryCommand(ctx:CommandContext,args0:string[]){const
 export async function runForgeCommand(ctx:CommandContext,args0:string[]){
   const a=[...args0],op=a.shift()??'list',forgeRoot=join(ctx.paths.dataRoot,'forge');const base=createForgeFacade({forgeRoot,repoRoot:ctx.repoRoot});let r:any;
   const packageFrom=async()=>JSON.parse(await readFile(req(a,'PACKAGE_FILE'),'utf8'));
-  const owner=async(sessionId:string)=>{const rc=await ctx.createRuntimeContext({projectRoot:ctx.projectRoot,paths:ctx.paths,repoRoot:ctx.repoRoot,model:ctx.invocation.model??'openai:gpt-5-mini',environmentKeys:'consent'});await rc.registry?.ripristina?.();return createForgeFacade({forgeRoot,repoRoot:ctx.repoRoot},{registry:rc.registry});};
+  const owner=async(sessionId:string)=>{const rc=await ctx.createRuntimeContext({projectRoot:ctx.projectRoot,paths:ctx.paths,repoRoot:ctx.repoRoot,model:ctx.invocation.model??'openai:gpt-6.2-sol',environmentKeys:'consent'});await rc.registry?.ripristina?.();return createForgeFacade({forgeRoot,repoRoot:ctx.repoRoot},{registry:rc.registry});};
   if(op==='list'){assertNoUnknownOptions(a);const x=await base.list();r=x.state==='ready'?x.rows:x;}
   else if(op==='inspect'){const id=req(a,'ID');assertNoUnknownOptions(a);r=await base.read(id);}
   else if(op==='validate'){const pkg=await packageFrom();assertNoUnknownOptions(a);r=base.validatePackage(pkg);}

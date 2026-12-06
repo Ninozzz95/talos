@@ -8,7 +8,7 @@ import type {CommandContext} from './context.ts';import {projectSettingsIgnoredL
  * was approved (`talos provider env-key <id> --use`; nothing said means No), and `set-key` tests the key against its
  * own provider and saves it only when the test passes. The key is read through the hidden prompt, never from argv.
  */
-async function runtimeContext(ctx:CommandContext){return ctx.createRuntimeContext({projectRoot:ctx.projectRoot,paths:ctx.paths,repoRoot:ctx.repoRoot,model:ctx.invocation.model??'openai:gpt-5-mini',environmentKeys:'consent'});}
+async function runtimeContext(ctx:CommandContext){return ctx.createRuntimeContext({projectRoot:ctx.projectRoot,paths:ctx.paths,repoRoot:ctx.repoRoot,model:ctx.invocation.model??'openai:gpt-6.2-sol',environmentKeys:'consent'});}
 function environmentKeyOf(row:any){return row&&row.environmentVariable?{variable:String(row.environmentVariable),state:row.keySource==='environment'?'approved':row.keySource==='environment-declined'?'declined':'unanswered'}:null;}
 /*
  * Owner 09/10/2026 («Sì, con la carta»): the person's door on OpenRouter's excluded downstream providers, on the same host as the
@@ -61,7 +61,7 @@ async function providerRuntimeContext(ctx:CommandContext){
     /* judge v1534 point 2: said in one line when nobody ever decided the folder */
     if(code==='PROJECT_TRUST_REQUIRED')ctx.io.writeErr(projectSettingsIgnoredLine());
     const neutral=await neutralFolder(ctx);
-    return ctx.createRuntimeContext({projectRoot:neutral,paths:ctx.paths,repoRoot:ctx.repoRoot,model:ctx.invocation.model??'openai:gpt-5-mini',environmentKeys:'consent',trustVerified:true});
+    return ctx.createRuntimeContext({projectRoot:neutral,paths:ctx.paths,repoRoot:ctx.repoRoot,model:ctx.invocation.model??'openai:gpt-6.2-sol',environmentKeys:'consent',trustVerified:true});
   }
 }
 export async function runProviderCommand(ctx:CommandContext,args0:string[]){const args=[...args0];const op=args.shift()??'list';const rc=await providerRuntimeContext(ctx);const store=rc.providerStore;const catalog=rc.tuiCatalog;if(op==='exclusions'||op==='exclude'||op==='allow')return runProviderExclusions(ctx,op,args,store);if(op==='list'){assertNoUnknownOptions(args);if(typeof rc.providerControlPlane?.list==='function'){writeValue(ctx,rc.providerControlPlane.list().map(publicProviderProfile));return 0;}const rows=store.listPublic();let providers:any[]=[];try{providers=await catalog?.listProviders?.()??[];}catch{providers=[];}writeValue(ctx,rows.map((row:any)=>({...row,environmentKey:environmentKeyOf(providers.find((p:any)=>p.id===row?.id))})));return 0;}const id=args.shift();if(!id)throw new Error('PROVIDER_REQUIRED');

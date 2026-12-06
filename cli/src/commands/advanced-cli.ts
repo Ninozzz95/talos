@@ -16,7 +16,7 @@ export async function runResearchCommand(ctx:CommandContext,args0:string[]){
   if(op==='start'){
     const depthRaw=takeOption(args,'--depth')??'4';const depth=int(depthRaw,'RESEARCH_DEPTH',2);if(![2,4,6].includes(depth))throw new Error('RESEARCH_DEPTH_INVALID');assertNoUnknownOptions(args);
     const question=args.join(' ').trim();if(!question)throw new Error('RESEARCH_QUERY_REQUIRED');
-    const model=ctx.invocation.model??'openai:gpt-5-mini';
+    const model=ctx.invocation.model??'openai:gpt-6.2-sol';
     /* B1 slice 18: a one-shot command that runs a model uses an environment key without asking, states its origin, and names a missing key before sending. */
     const rc=await ctx.createRuntimeContext({projectRoot:ctx.projectRoot,paths:ctx.paths,repoRoot:ctx.repoRoot,model,environmentKeys:'use'});
     const origin=stateKeyOrigin(ctx.io,ctx.invocation.outputFormat,keyOriginForEntry(rc.runtime,model,{refuseMissing:true}));
@@ -35,7 +35,7 @@ export async function runResearchCommand(ctx:CommandContext,args0:string[]){
     const facade=createResearchFacade({projectRoot:ctx.projectRoot,repoRoot:ctx.repoRoot});const result=await facade.exportFile(id,format,out,tone);writeValue(ctx,result,`${result.path}\n`);return 0;
   }
   if(op==='pause'||op==='resume'||op==='cancel'){
-    assertNoUnknownOptions(args);const model=ctx.invocation.model??'openai:gpt-5-mini';const rc=await ctx.createRuntimeContext({projectRoot:ctx.projectRoot,paths:ctx.paths,repoRoot:ctx.repoRoot,model,environmentKeys:'use'});await rc.registry.ripristina?.();
+    assertNoUnknownOptions(args);const model=ctx.invocation.model??'openai:gpt-6.2-sol';const rc=await ctx.createRuntimeContext({projectRoot:ctx.projectRoot,paths:ctx.paths,repoRoot:ctx.repoRoot,model,environmentKeys:'use'});await rc.registry.ripristina?.();
     const facade=createResearchFacade({projectRoot:ctx.projectRoot,repoRoot:ctx.repoRoot},{registry:rc.registry});const result=op==='pause'?await facade.pause(id,id):op==='resume'?await facade.resume(id,id):await facade.cancel(id,id);writeValue(ctx,result);return 0;
   }
   throw new Error(`Unsupported research operation: ${op}`);
@@ -237,7 +237,7 @@ async function hostAutomations(ctx:CommandContext,facade:ReturnType<typeof creat
   let rc:Awaited<ReturnType<CommandContext['createRuntimeContext']>>|null=null;
   try{
     const effective=await loadEffectiveConfig({paths:ctx.paths,projectRoot:ctx.projectRoot,cli:{...(ctx.invocation.model?{model:ctx.invocation.model}:{})}});
-    const model=ctx.invocation.model??effective.value.model??'openai:gpt-5-mini';
+    const model=ctx.invocation.model??effective.value.model??'openai:gpt-6.2-sol';
     rc=await ctx.createRuntimeContext({projectRoot:ctx.projectRoot,paths:ctx.paths,repoRoot:ctx.repoRoot,model,environmentKeys:'use'});
     const origin=stateKeyOrigin(ctx.io,ctx.invocation.outputFormat,keyOriginForEntry(rc.runtime,model,{refuseMissing:false}));await rc.registry.ripristina?.();
     const host=await createCliAutomationScheduler({repoRoot:ctx.repoRoot,paths:ctx.paths,registry:rc.registry,store:await facade.store(),...(deps.assessTrust?{assess:deps.assessTrust}:{})});
