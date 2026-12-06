@@ -445,10 +445,22 @@ const sensoreVero = () => {
   const fine = async () => { s.chiudi(); await Promise.race([Promise.all(figli.map(spento)), pausa(10_000)]); };
   return { s, figli, righe, fine, quanti: (r) => righe.filter((x) => x === r).length };
 };
+/* FERMO 15:54 dell uscita 0.2.6 (PR 118): sul runner Windows di GitHub l avvio del figlio vero (PowerShell + Add-Type che compila il C#)
+   supera i 15 s del prodotto (`input-persona.mjs` MS_AVVIO): GANCIO-1 rosso a 15022-15046 ms in 4 corse, gli altri avvii 12-14 s; su
+   questo PC 1-4 s. Sul runner (CI) si concede UN secondo avvio, e il tempo si stampa; in locale resta un avvio solo, come prima. */
+const AVVII_DEL_SENSORE = process.env.CI && process.env.CI !== 'false' ? 2 : 1;
+const sensoreRisponde = async (s) => {
+  for (let k = 1; k <= AVVII_DEL_SENSORE; k += 1) {
+    const t0 = Date.now(); const v = await s.ultimoInput();
+    if (AVVII_DEL_SENSORE > 1) process.stdout.write(`# sensore vero: avvio ${k} di ${AVVII_DEL_SENSORE}, ${Date.now() - t0} ms, ${Number.isFinite(v) ? 'risponde' : 'non risponde'}\n`);
+    if (Number.isFinite(v)) return true;
+  }
+  return false;
+};
 const LETTURE_DELLA_SCENA = new Set(['list_windows', 'get_window_state', 'bring_to_front', 'debug_window_info', 'launch_app']);
 /* The task's sensor is the real one (child warmed up first); every input of the task waits until the real hook is in and counts it. */
 const conSensoreVero = async (v, a) => {
-  assert.ok(Number.isFinite(await v.s.ultimoInput()), 'the real sensor answers');
+  assert.ok(await sensoreRisponde(v.s), 'the real sensor answers');
   const stato = { fn: null, presente: 0, assente: 0 };
   const sensoreInput = { ultimoInput: async () => null, armaEsc: (fn) => { stato.fn = fn; return v.s.armaEsc(fn); } };
   const vera = a.chiama;
@@ -462,7 +474,7 @@ const conSensoreVero = async (v, a) => {
 test('GANCIO-1 without a task there is NO keyboard hook: the sensor child only reads the idle time', VERO, async () => {
   const v = sensoreVero();
   try {
-    assert.ok(Number.isFinite(await v.s.ultimoInput()), 'the sensor answers');
+    assert.ok(await sensoreRisponde(v.s), 'the sensor answers');
     await pausa(1500);
     assert.notEqual(v.s.gancio(), true, `a WH_KEYBOARD_LL hook installed outside a task: ${v.righe.join(' | ')}`);
     assert.equal(v.quanti('gancio-si'), 0);

@@ -2954,7 +2954,11 @@ test('373 G5 — rumore 375: ls .*.json, ls -la .*.json e gli altri glob generic
    riscaldamento. 4 KB sotto 5 ms e 12 KB sotto 50 ms per `\\`, backtick, `\\`` e `\\"` (nel giro 4 la forma quadratica costava 283 ms a
    12 KB), e per `[[:` e le graffe. Ogni riga si misura due volte: senza nome (nessuna carta) e col nome in coda. Senza ascoltatori il
    comando che nomina il file si rifiuta subito, senza carta, sullo stesso cammino: a cancello spento la prova è rossa. */
-test('373 G5 — tempo del cancello intero: 4 KB di \\ e di backtick sotto 5 ms, 12 KB sotto 50 ms, e il nome in coda chiede', { timeout: 60_000 }, async () => {
+/* FERMO 15:54 dell uscita 0.2.6 (PR 118): sul runner Windows di GitHub la media sui 4 KB e 5.82-9.29 ms in tutte le corse (qui sotto 5).
+   Sul runner (CI) il tetto si moltiplica per 4 e la misura si stampa, come le altre prove di tempo (`permessi-glob-lineare.test.mjs:31`);
+   in locale i tetti restano 5 e 50 ms. */
+const MOLTIPLICATORE_CI_373 = process.env.CI && process.env.CI !== 'false' ? 4 : 1;
+test('373 G5 — tempo del cancello intero: 4 KB di \\ e di backtick sotto 5 ms, 12 KB sotto 50 ms, e il nome in coda chiede', { timeout: 60_000 }, async (t) => {
   const finta = sessioneControllabile();
   const registro = createSessionRegistry({
     avviaSessioneFn: finta.avviaSessioneFn, preparaEsecuzioneFn: preparaEsecuzioneFinta, modello: 'm', chiave: 'k',
@@ -2984,7 +2988,9 @@ test('373 G5 — tempo del cancello intero: 4 KB di \\ e di backtick sotto 5 ms,
       for (const nomina of [false, true]) {
         const comando = nomina ? `${lungo(pezzo, n - 30)} > .computer-use-luoghi.json` : lungo(pezzo, n);
         const ms = await media(comando, nomina);
-        assert.ok(ms < tetto, `${n} B di ${pezzo}${nomina ? ' col nome' : ''}: ${ms.toFixed(2)} ms di media, il tetto è ${tetto}`);
+        const tettoQui = tetto * MOLTIPLICATORE_CI_373;
+        if (MOLTIPLICATORE_CI_373 > 1) t.diagnostic(`${n} B di ${pezzo}${nomina ? ' col nome' : ''}: ${ms.toFixed(2)} ms di media (tetto ${tetto} in locale, ${tettoQui} sul runner)`);
+        assert.ok(ms < tettoQui, `${n} B di ${pezzo}${nomina ? ' col nome' : ''}: ${ms.toFixed(2)} ms di media, il tetto è ${tettoQui}`);
       }
     }
   }
