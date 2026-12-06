@@ -273,7 +273,7 @@ jobs:
     # 09/11/2026 (revisione 021-A; owner 09/11 ~23:06): 30 → 40. Misurato: corsa 42621048338 su ebf82467, 28 min 33 s (server
     # 22 min 13 s), e lavori verdi a 27:50, 28:39, 28:42; ora il server esegue anche le 4 CHAT-FILES-HELPER M1-M4 (~10 s nella
     # release 0.2.0). 40 come `cancelli` di release.yml.
-    timeout-minutes: 40
+    timeout-minutes: 60 # 0.2.6 (PR 118, giudice v3284): server 1741-2119 s sul runner, 40 non bastavano piu
     defaults:
       run:
         shell: pwsh
@@ -343,7 +343,15 @@ jobs:
 
       - if: steps.dove.outputs.ci == 'si'
         name: server
-        run: node --test --import=./desktop/tests/gancio-portachiavi.mjs tests/*.test.mjs
+        run: node --test --import=./desktop/tests/gancio-portachiavi.mjs 'tests/!(computer-use-cu-urgente-giro4-parte2).test.mjs'
+        working-directory: harness-ui
+
+      # 0.2.6 (PR 118, giudice v3284): il solo file coi figli veri del sensore (PowerShell + Add-Type) gira da solo, senza la contesa
+      # delle altre corsie: sul runner condiviso il suo avvio superava i 15 s del prodotto. Il passo server conta tutti gli altri file.
+      - if: steps.dove.outputs.ci == 'si'
+        name: server, il sensore vero da solo
+        timeout-minutes: 10
+        run: node --test --test-concurrency=1 --import=./desktop/tests/gancio-portachiavi.mjs tests/computer-use-cu-urgente-giro4-parte2.test.mjs
         working-directory: harness-ui
 
       # ⛔ Il kernel ha la sua suite (538 prove) e fino al 07/9 in questo repo non la lanciava

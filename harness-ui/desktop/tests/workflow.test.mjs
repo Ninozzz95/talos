@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -89,7 +89,8 @@ test('R04-WINDOWS — Node 24, PowerShell, cache e cancelli prima dello staging'
   assert.equal(desktop['runs-on'], 'windows-latest');
   assert.equal(desktop.defaults.run.shell, 'pwsh');
   // 09/11/2026 (0.2.0, giudice v1264): tetto del job alzato 45→60 in release.yml:541 (prove tagliate a 25 min con 0 rosse).
-  assert.equal(desktop['timeout-minutes'], 60);
+  // 06/12/2026 (0.2.6, giudice v3285): 60→75, la 0.2.5 qui 43 min e la 0.2.6 stimata 52-67 min col passo cancelli a 55.
+  assert.equal(desktop['timeout-minutes'], 75);
   assert.equal(desktop.if, "startsWith(github.ref_name, 'desktop-v')");
   /* owner 27/10/2026: dalla 0.1.47 il mobile si tagga `mobile-vX.Y.Z` (release.yml, 808c25c53); `v*` resta per i tag già usciti.
      Il desktop resta solo su `desktop-v*` (la riga sopra). */
@@ -99,7 +100,7 @@ test('R04-WINDOWS — Node 24, PowerShell, cache e cancelli prima dello staging'
   assert.equal(setup.with.cache, 'npm');
   for (const lock of ['harness-ui/package-lock.json', 'harness-ui/frontend/package-lock.json', 'harness-ui/desktop/package-lock.json']) assert.ok(setup.with['cache-dependency-path'].split(/\s+/).includes(lock));
   assert.ok(passi.find(p => p.uses?.startsWith('actions/cache@')));
-  for (const gate of ['tests/*.test.mjs', 'test:kernel', 'kernel:controlla', 'test:unit', 'test:puri', 'test:guscio']) assert.ok(passo('cancelli').run.includes(gate), gate);
+  for (const gate of ['tests/!(computer-use-cu-urgente-giro4-parte2).test.mjs', 'test:kernel', 'kernel:controlla', 'test:unit', 'test:puri', 'test:guscio']) assert.ok(passo('cancelli').run.includes(gate), gate);
   for (const prefix of ['harness-ui', 'harness-ui/frontend', 'harness-ui/desktop']) assert.ok(run.includes(`npm ci --prefix ${prefix}`));
   assert.doesNotMatch(run, /ignore-scripts|continue-on-error/);
   assert.match(run, /node harness-ui\/frontend\/node_modules\/playwright\/cli\.js install chromium/);
@@ -283,12 +284,15 @@ test('R04-SMOKE-LIMITI — il limite dell installatore lascia margine sul runner
  * - i sei passi di prova del lavoro `desktop` di ci.yml sono fissati per uguaglianza intera (ogni chiave del passo), e nessun
  *   `continue-on-error` né sul lavoro né sui suoi passi: i cancelli di main non possono finire verdi con un passo rosso o con un
  *   passo che non esegue nessuna prova. Un cambio voluto si fa qui, nella stessa modifica, e si vede;
- * - il limite del lavoro è 40 minuti (misurati lavori verdi a 27:50, 28:39, 28:42: a 30 il margine era di un minuto e mezzo).
+ * - il limite del lavoro è 60 minuti (0.2.6, giudice v3284: server 1741-2119 s sul runner; prima 40, con lavori verdi a 27:50-28:42);
+ * - il file coi figli veri del sensore (computer-use-cu-urgente-giro4-parte2) gira da solo in un passo suo, con una corsia sola, ed è l UNICO file che
+ *   esce dal glob del server: il glob esclude esattamente lui, quindi ogni altro file di prova resta contato.
  */
 const SE_DESKTOP = "steps.dove.outputs.ci == 'si'";
 const PASSI_CI_ATTESI = Object.freeze({
   // round (k) 11/11: the server step preloads the keyring hook (owner «aggancio in OGNI node --test»)
-  server: { if: SE_DESKTOP, name: 'server', run: 'node --test --import=./desktop/tests/gancio-portachiavi.mjs tests/*.test.mjs', 'working-directory': 'harness-ui' },
+  server: { if: SE_DESKTOP, name: 'server', run: "node --test --import=./desktop/tests/gancio-portachiavi.mjs 'tests/!(computer-use-cu-urgente-giro4-parte2).test.mjs'", 'working-directory': 'harness-ui' },
+  'server, il sensore vero da solo': { if: SE_DESKTOP, name: 'server, il sensore vero da solo', 'timeout-minutes': 10, run: 'node --test --test-concurrency=1 --import=./desktop/tests/gancio-portachiavi.mjs tests/computer-use-cu-urgente-giro4-parte2.test.mjs', 'working-directory': 'harness-ui' },
   kernel: { if: SE_DESKTOP, name: 'kernel', run: 'npm run test:kernel', 'working-directory': 'harness-ui' },
   'il kernel del repo e quello della fonte': { if: SE_DESKTOP, name: 'il kernel del repo e quello della fonte', run: 'npm run kernel:controlla', 'working-directory': 'harness-ui' },
   'unit del frontend': { if: SE_DESKTOP, name: 'unit del frontend', run: 'npm run test:unit', 'working-directory': 'harness-ui/frontend' },
@@ -297,7 +301,7 @@ const PASSI_CI_ATTESI = Object.freeze({
 });
 const PASSI_DI_PROVA_CI = Object.freeze(Object.keys(PASSI_CI_ATTESI));
 const CANCELLI_ATTESO = [
-  'node --test --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs harness-ui/tests/*.test.mjs', "if ($LASTEXITCODE -ne 0) { throw 'Test server falliti.' }",
+  "node --test --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs 'harness-ui/tests/!(computer-use-cu-urgente-giro4-parte2).test.mjs'", "if ($LASTEXITCODE -ne 0) { throw 'Test server falliti.' }",
   'npm --prefix harness-ui run test:kernel', "if ($LASTEXITCODE -ne 0) { throw 'Test kernel falliti.' }",
   'npm --prefix harness-ui run kernel:controlla', "if ($LASTEXITCODE -ne 0) { throw 'Controllo kernel fallito.' }",
   'npm --prefix harness-ui/frontend run test:unit', "if ($LASTEXITCODE -ne 0) { throw 'Test frontend falliti.' }",
@@ -371,22 +375,27 @@ const PASSO_DOVE_ATTESO = Object.freeze({
 });
 const ORDINE_DEI_PASSI_CI = Object.freeze([
   'actions/checkout', PASSO_DOVE_ATTESO.name, 'actions/setup-node', 'dipendenze dai quattro lock con addon nativi',
-  'Go 1.27.1 verificato per il server', 'server', 'kernel', 'il kernel del repo e quello della fonte', 'il browser',
+  'Go 1.27.1 verificato per il server', 'server', 'server, il sensore vero da solo', 'kernel', 'il kernel del repo e quello della fonte', 'il browser',
   'build del frontend', 'unit del frontend', 'test puri desktop', 'guscio Electron reale', 'actions/upload-artifact',
 ]);
-const PASSO_CANCELLI_ATTESO = Object.freeze({ id: 'cancelli', name: 'server, kernel, frontend e guscio Electron reale', 'timeout-minutes': 40, run: CANCELLI_ATTESO });
+const PASSO_CANCELLI_ATTESO = Object.freeze({ id: 'cancelli', name: 'server, kernel, frontend e guscio Electron reale', 'timeout-minutes': 55, run: CANCELLI_ATTESO });
+const PASSO_SENSORE_RELEASE_ATTESO = Object.freeze({ name: 'server, il sensore vero da solo', 'timeout-minutes': 10, run: 'node --test --test-concurrency=1 --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs harness-ui/tests/computer-use-cu-urgente-giro4-parte2.test.mjs' });
 
-test('R04-CANCELLI-UGUALI-021 — cancelli gira sempre, i sei passi di prova di ci.yml per uguaglianza intera, mai continue-on-error, limite 40', () => {
+test('R04-CANCELLI-UGUALI-021 — cancelli gira sempre, i sei passi di prova di ci.yml per uguaglianza intera, mai continue-on-error, limite 60', () => {
   const cancelli = passo('cancelli');
   assert.equal(cancelli.if, undefined, 'la release rifà SEMPRE la suite: nessuna condizione su cancelli (owner 09/11 ~23:06)');
   assert.equal(cancelli['continue-on-error'], undefined);
   assert.equal(cancelli.run, CANCELLI_ATTESO);
   // il passo INTERO: un `env`, uno `shell` o una cartella in più cambiano ciò che le prove vedono senza toccare il `run`
   assert.deepEqual(cancelli, PASSO_CANCELLI_ATTESO, 'release.yml «cancelli» cambiato: se è voluto, si cambia anche qui');
+  assert.deepEqual(passi.filter(p => p.name === PASSO_SENSORE_RELEASE_ATTESO.name), [PASSO_SENSORE_RELEASE_ATTESO], 'release.yml: il passo del sensore vero cambiato: se è voluto, si cambia anche qui');
+  // il glob del server esclude UN file solo, che esiste ed è proprio quello del passo a parte: nessun altro file di prova si perde
+  assert.ok(existsSync(new URL('../../tests/computer-use-cu-urgente-giro4-parte2.test.mjs', import.meta.url)), 'il file del passo a parte esiste');
+  for (const run of [cancelli.run, PASSI_CI_ATTESI.server.run]) assert.equal([...run.matchAll(/!\(([^)]*)\)/gu)].map(m => m[1]).join('|'), 'computer-use-cu-urgente-giro4-parte2', run);
   const job = ciYml().jobs.desktop;
   assert.equal(job['continue-on-error'], undefined, 'il lavoro desktop di ci.yml non può finire success con un passo rosso');
   assert.equal(job.if, undefined);
-  assert.equal(job['timeout-minutes'], 40, 'lavori verdi misurati a 27:50, 28:39, 28:42: a 30 il taglio era a un minuto e mezzo');
+  assert.equal(job['timeout-minutes'], 60, '0.2.6: server 1741-2119 s sul runner, più ~4 min di passi dopo: a 40 il lavoro verde veniva tagliato');
   for (const nome of PASSI_DI_PROVA_CI) {
     const trovati = job.steps.filter(p => p.name === nome);
     assert.equal(trovati.length, 1, nome);
@@ -569,7 +578,7 @@ const DIPENDENZE_CI_ATTESO = Object.freeze({
 });
 const ORDINE_DEI_PASSI_RELEASE = Object.freeze([
   'actions/checkout', 'commit_tag', 'actions/setup-node', 'ambiente', 'cache Electron, builder e staging', 'dipendenze dai lock con addon nativi',
-  'compila il helper upload con Go verificato', 'costruisci il frontend e consegnalo', 'binding_iroh', 'aiutante_pc', 'lanciatore', 'cancelli', 'dist', 'smoke',
+  'compila il helper upload con Go verificato', 'costruisci il frontend e consegnalo', 'binding_iroh', 'aiutante_pc', 'lanciatore', 'server, il sensore vero da solo', 'cancelli', 'dist', 'smoke',
   'asset', 'provenienza GitHub di EXE e ZIP', 'upload', 'release', ...PASSI_DI_CHIUSURA_RELEASE,
 ]);
 

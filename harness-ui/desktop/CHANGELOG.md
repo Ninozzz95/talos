@@ -108,6 +108,8 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions
   model can still close or reopen that app from the shell without asking.
 - **Computer use: on the first refusal to come to the front, Windows may show a Game Bar dialog.** This is still being
   looked into.
+- **On a very slow PC, the computer-use safety sensor can take more than 15 seconds to start;** while it is starting,
+  Esc may not stop a task. The Stop button always works. A faster sensor is planned for 0.2.7.
 - **In "Writes to the project" TALOS runs shell commands without asking, and there is no operating-system sandbox around
   them.** A command can do anything your user account can do, for example close or open apps, including the app Windows
   refused to bring to the front after a computer use refusal. Choose "Asks first" to get a card before such commands.
