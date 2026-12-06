@@ -51,7 +51,8 @@ test('R199-CD: dopo cd/pushd/Set-Location verso un altro computer la scrittura r
     if (passa || !chieste.some((a) => a.cancellazioneCritica)) sbagli.push(`P :: ${comando}`);
   }
   /* controprova: questa macchina resta il disco locale (dentro il progetto nessuna carta) */
-  if ((await carte(c, `Set-Location ${B}${B}localhost${B}C$${dentro}; Copy-Item a.txt x.txt`, 'scrittura-progetto')).chieste.length !== 0) sbagli.push('localhost: una carta in più');
+  /* rete sicura 0.2.6: col «sempre» la scrittura ha la carta del comando; dentro il progetto mai quella del confine */
+  if ((await carte(c, `Set-Location ${B}${B}localhost${B}C$${dentro}; Copy-Item a.txt x.txt`, 'scrittura-progetto')).chieste.some((a) => a.fuoriDalProgetto)) sbagli.push('localhost: una carta in più');
   assert.deepEqual(S.elencoDeiTocchi(), []);
   assert.deepEqual(sbagli, []);
 });

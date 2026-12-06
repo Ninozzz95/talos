@@ -247,10 +247,14 @@ test('151 PERCORSO INTERO AL CONTRARIO — fuori dall\'Accesso pieno, `scrivi` s
   assert.equal(esito.scritto, false);
 });
 
-test('155 PERCORSO INTERO — `scrivi` su `.git/hooks/pre-commit` in Accesso pieno: nessuna carta, il file si scrive (la 152 è tolta)', async (t) => {
+/* Decisione 7c (09/11, registro owner riga 46): in Accesso pieno il gancio di git torna a chiedere; il resto di `.git` resta libero */
+test('7c PERCORSO INTERO — `scrivi` su `.git/hooks/pre-commit` in Accesso pieno: la carta c\'è e col no il file non compare', async (t) => {
   const radice = await progetto(t, 'talos-155-intero-git-');
   await mkdir(join(radice, '.git', 'hooks'), { recursive: true });
   const esito = await giroConUnaScrittura(radice, '.git/hooks/pre-commit');
-  assert.equal(esito.carte.length, 0);
-  assert.equal(esito.scritto, true);
+  assert.equal(esito.carte.length, 1);
+  assert.equal(esito.scritto, false);
+  const resto = await giroConUnaScrittura(radice, '.git/info/exclude');
+  assert.equal(resto.carte.length, 0);
+  assert.equal(resto.scritto, true);
 });

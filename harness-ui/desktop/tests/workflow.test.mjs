@@ -187,6 +187,9 @@ test('R04-ASSET — installer R-02, ZIP completo, SHA e note esplicite', () => {
   assert.match(passo('release').run, /gh release create/);
   for (const arg of ['--verify-tag', '--notes-file', '$env:EXE', '$env:ZIP', '$env:SHA', '$env:MANIFESTO', '$env:FIRMA']) assert.ok(passo('release').run.includes(arg));
   assert.doesNotMatch(passo('release').run, /--generate-notes|\*\.zip/);
+  /* 01/12/2026 (giudice v3037): la release nasce IN BOZZA; il lanciatore d'uscita scarica ZIP ed EXE dalla bozza, ne confronta lo
+     sha256, fa la prova di fumo del pacchetto msvc e solo dopo la pubblica con `gh release edit --draft=false`. */
+  assert.match(passo('release').run, /gh release create [^\n]*--draft(?![=\w-])/);
 });
 
 test('R04-PORTABILITA — un solo segreto (la firma degli aggiornamenti, solo nel passo asset), nessun repository fisso o codice evento nella shell', () => {
@@ -344,7 +347,10 @@ const PASSO_GO_RELEASE_ATTESO = Object.freeze({
 });
 const BUILD_DEL_FRONTEND = [
   'npm --prefix harness-ui/frontend run build', "if ($LASTEXITCODE -ne 0) { throw 'Build frontend fallita.' }",
+  /* row 48 (sheet 8a, choice B): public/ is only the build, emptied before the copy and checked after it */
+  'Remove-Item -Path harness-ui/public/* -Recurse -Force',
   'Copy-Item -Path harness-ui/frontend/dist/* -Destination harness-ui/public/ -Recurse -Force',
+  'node harness-ui/scripts/controlla-public.mjs', "if ($LASTEXITCODE -ne 0) { throw 'public/ contiene file che la build non produce.' }",
 ].join('\n') + '\n';
 const PASSI_DI_PREPARAZIONE_CI = Object.freeze([
   { if: SE_DESKTOP, name: 'il browser', run: 'node harness-ui/frontend/node_modules/playwright/cli.js install chromium' },

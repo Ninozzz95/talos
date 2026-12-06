@@ -334,3 +334,11 @@
  *   Chi vuole davvero meno movimento lo chiede al SISTEMA, e li' lo riceve: il blocco
  *   `@media (prefers-reduced-motion: reduce)` qui sopra, piu' `pauseAnimations()` in `creaAttesa`.
  */
+
+/* Giudice v3009 punto 1 (0.2.6): il testo proposto dal modello sulla carta del segreto. Dentro la carta, coi suoi margini; una riga lunga va a
+   capo (la coda di ciò che si aggiunge non scappa a destra). */
+.talos-approval > .talos-diff-chat{margin:8px var(--talos-approval-gutter) 0}
+.talos-approval .talos-diff-chat .talos-diff__line{white-space:pre-wrap;word-break:break-all}
+/* Giudice v3013 (terzo giro): «Mostra tutto» della carta del segreto, un <button> vero coi token della riga del pezzo */ .talos-diff-chat__tutto{display:block;width:100%;padding:5px 12px;border:0;border-top:1px solid var(--talos-border);background:var(--talos-panel);color:var(--talos-accent-text);font:inherit;font-size:11px;text-align:left;cursor:pointer}
+.talos-diff-chat__tutto:focus-visible{outline:2px solid var(--talos-accent);outline-offset:-2px}
+.talos-diff-chat__tutto::before{content:'›' / '';display:inline-block;width:1em;margin-right:4px} .talos-diff-chat__tutto[aria-expanded="true"]::before{transform:rotate(90deg)}

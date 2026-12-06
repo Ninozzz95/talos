@@ -153,6 +153,24 @@ test('SF-06: i segreti restano fuori dalle anteprime del modello anche se la cha
   assert.equal((await r.json()).error.code, 'PREVIEW_FILE_SECRET');
 });
 
+/* Registro owner riga 255 (decisione 217, 05/11 08:01): la scheda di anteprima che il MODELLO mostra (`&origine=modello`) segue la stessa
+   regola della 215 — fuori dalla cartella si apre solo il file scritto da QUESTA chat, il resto resta rifiutato come per la persona. */
+test('SF-06b (riga 255): l\'anteprima del modello apre il file fuori scritto da questa chat, e solo quello', async (t) => {
+  const b = await banco(t);
+  const prima = await b.avvia();
+  const seconda = await b.avvia();
+  scrive(prima.input, '../fuori/nota.md');
+  const r = await b.scarica(prima.sessionId, '../fuori/nota.md', '&origine=modello');
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal(await r.text(), 'scritto dalla chat');
+  for (const [sessionId, percorso] of [[prima.sessionId, '../fuori/altro.md'], [prima.sessionId, join(b.fuori, 'altro.md')], [seconda.sessionId, '../fuori/nota.md']]) {
+    /* rifiutato come prima della cura (403 dell'anteprima, il codice di sempre per ciò che `leggi` chiederebbe) */
+    const no = await b.scarica(sessionId, percorso, '&origine=modello');
+    assert.equal(no.status, 403, percorso);
+    assert.equal((await no.json()).error.code, 'PREVIEW_FILE_SECRET', percorso);
+  }
+});
+
 test('SF-07: il modulo puro — elenco dallo StateDelta del nucleo (round 3: la sola chiamata non basta), null senza eventi, null per un percorso con \\0', () => {
   const eventi = [
     eventoPerScrittura({ percorso: 'a.md', contenuto: 'x', esisteva: true }),

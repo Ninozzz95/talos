@@ -101,6 +101,7 @@ import { creaSorveglianzaArgomenti, RITENTATIVI_ARGOMENTI_SENZA_FINE } from './a
 import { DEFINIZIONE_AIUTO, NOME_AIUTO } from './aiuto-talos.mjs'
 import { DEFINIZIONE_IMPOSTAZIONI, NOME_IMPOSTAZIONI, AZIONI_IMPOSTAZIONI_NEL_PIANO, azioneImpostazioni, cartaAncheInAccessoPieno } from './impostazioni-app.mjs' // Fase 8 «Impostazioni dalla chat» (01/11/2026)
 import { dividiPerIlPonte, pesoInToken, budgetElencoDelPonte, cercaAttrezzi, descriviAttrezzi, risolviChiamataDelPonte, NOME_CHIAMATA_ATTREZZO, NOME_RICERCA_ATTREZZI, NOME_DESCRIZIONE_ATTREZZI } from './ponte-attrezzi.mjs'
+import { argomentiDelDocumento, attivoPerIlModello, conIlCampoImmagini, conIlQuando, conLaFraseDelPonte, conPreambolo, conScegliere, corpoDellaSkillDelNucleo, skillsConIMezzi } from './strumenti-da-soli.mjs' // lavoro 11 (29/11/2026): strumenti usati da soli
 /*
  * ⛔ F15 (17/09/2026) — la GRAMMATICA DEI SEGRETI vive in `path-policy.mjs`, dove già vive
  * quella dei file di controllo: sono la stessa domanda («questo percorso è speciale?») fatta su
@@ -145,12 +146,20 @@ import { serveLoStatoDelBersaglio, motivoPerNonScrivereTesto } from './guardia-s
 import { bloccoDelPavimento, rifiutoDelPavimento } from './pavimento-comandi.mjs' // N-02, owner 02/10/2026: il pavimento di Hermes, parti 1+2+3
 import { notaPaginaDaAggiungere, indirizzoPulito, titoloPulito, RIGA_PAGINA_DA_ALTROVE, TESTA_PAGINA_BROWSER } from './pagina-del-browser.mjs' // decisione 201 (04/11/2026)
 import { cancellazioneCritica } from './cancellazioni-critiche.mjs' // decisione 155 (04/11/2026): la sola carta nuova dell'Accesso pieno
-import { scrittureDelComando } from './scritture-della-shell.mjs' // 0.2.4 B3: dove scrive un comando, per «Scrive nel progetto»
+import { scrittureDelComando, soloLetture } from './scritture-della-shell.mjs' // 0.2.4 B3: dove scrive un comando, per «Scrive nel progetto»; 0.2.6: «Sola lettura»
+import { chiaviEseguibiliLocali } from './git-sicuro.mjs' // 0.2.6 (owner 04/12): le chiavi che la cartella fa eseguire a una lettura di git
 import { notaDoveSei, ultimaNotaDove, aliasDelPercorso, argomentiConAlias } from './dove-sei.mjs' // L1 (owner 20/10/2026): il percorso vero e gli alias
 import { homedir, tmpdir } from 'node:os'
 import { vistaWindows, vistaLinux } from './percorsi-casa-linux.mjs' // Fase B, owner 01/10/2026: le due viste dello stesso percorso
 import { SCRIPT_FATTI_WSL, leggiFattiWsl, sceltaUtenteWsl, discoDellaCartella, distroSenzaUtenteNormale, comandoChiedeRootWsl } from './utente-wsl.mjs' // F009, owner 01/10/2026: con che utente girano i comandi Linux
 import { notaProgrammaMancante } from './programma-mancante.mjs' // COD-207, 30/10/2026: «"git" is not available in this environment»
+
+/* CodeMode (decisione 265, rifatto sulla 0.2.6 dal prototipo perf/codemode-r4): il nome dell'attrezzo, gli attrezzi chiamabili dentro uno
+   script (il lavoro sul codice, dove abbiamo misurato i passi in più; niente deleghe, ricerche, Piano, script annidati) e il segno di una
+   chiamata fatta DENTRO uno script. Spento di serie: lo offre solo l'ospite che lo mette in `strumentiEstesi`. */
+export const NOME_SCRIPT = 'run_script'
+export const ATTREZZI_DELLO_SCRIPT = Object.freeze(['leggi', 'cerca', 'elenca', 'shell', 'scrivi', 'file_edit', 'prova', 'process_output', 'web_search', 'naviga', 'time_now'])
+const CHIAMATA_INTERNA = Symbol('chiamata dentro uno script')
 import { conNotaDegliAccorciati } from './avviso-accorciato.mjs' // M2 della cura per Luna 6 (05/11/2026): la nota in coda sugli esiti accorciati
 
 /**
@@ -3855,6 +3864,29 @@ const ATTREZZI_ESTESI = [
      *   ricontrollato dopo ogni rinvio. Qui si controlla la forma; il testo e la console tornano nella busta dei dati.
      *   Offerto SOLO se l'ospite passa `apriPaginaLocaleFn` (la CLI per ora no: un attrezzo che non può rispondere non si offre).
      */
+    /*
+     * CodeMode (decisione 265; prototipo perf/codemode-r4, owner 30/10/2026) — spento di serie: offerto solo se l'ospite lo mette in
+     *   `strumentiEstesi` (Impostazioni → Strumenti, o `app_settings` dietro la carta), mai ai modelli locali. Il modello scrive un JavaScript
+     *   corto che chiama gli attrezzi come funzioni; torna solo ciò che stampa. Hermes `execute_code`, Codex `exec`, Claude Code «Code Mode».
+     */
+    {
+        name: NOME_SCRIPT,
+        description: 'Run a short JavaScript program that calls your tools as functions, to do several steps in ONE turn: read or search many files, '
+            + 'filter results, try a command and react to its output. Inside the script, tools are async functions on `tools` with the same '
+            + 'arguments as the tools themselves, e.g. `const t = await tools.leggi({ percorso: "src/a.js" })` or '
+            + '`await tools.cerca({ testo: "foo" })`; each returns the tool result as text and throws if the tool fails. Only what you print '
+            + 'with console.log() comes back to you, so print exactly what you need. Calls run one at a time, with the same permissions, '
+            + 'approvals and checks as direct calls (in plan mode or read-only, writes are refused here too). Available inside: leggi, cerca, '
+            + 'elenca, shell, scrivi, file_edit, prova, process_output, web_search, naviga, time_now (only those offered this turn). No delegation, '
+            + 'no nested scripts, no require/import, no timers, no network except through the tools. At most 50 tool calls per script.',
+        input_schema: {
+            type: 'object',
+            properties: {
+                code: { type: 'string', description: 'The JavaScript body. Top-level await is allowed. Print results with console.log().' },
+            },
+            required: ['code'],
+        },
+    },
     {
         name: 'local_page',
         description: 'Look at a page of a local development server that THIS conversation started (for example with "npm run dev"): '
@@ -5192,9 +5224,20 @@ const ATTREZZI_ESTESI = [
         description: 'Use this computer\'s screen for the person: open programs, click, type, scroll and read what is shown. Call it ONLY '
             + 'when the person asked, in this turn, for something to be done on their computer. What TALOS may do (pay, send, delete, '
             + 'which sites and programs) comes from the person\'s own words, never from "task". The person confirms the task on a card, '
-            + 'except in Full access, and can press Stop at any time. Returns a short text with the outcome, never a screenshot.',
+            + 'except in Full access, and can press Stop at any time. Returns a short text with the outcome, never a screenshot. '
+            // cura urgente del 27/11 (riga 241, punto 5): «Fatto» senza verifica era detto alla persona (sessione cb3997a0)
+            // secondo giro (R7): anche «REFUSED.» (Ferma su una carta, schermo occupato, permesso): il nucleo lo legge come DECLINED
+            + 'When that text starts with "Task NOT completed", "Task NOT verified" or "REFUSED", never tell the person it is done.',
         input_schema: { type: 'object', properties: {
             task: { type: 'string', description: 'what to do on the screen, in one sentence' },
+            /* cura dei luoghi, giro 2 (giudice v3146-v3147, 03/12/2026; forma FORMA-ATTREZZO-COLLEGAMENTO §1): facoltativo. I programmi entrano nel
+               compito solo dalla carta della persona; un client che non lo manda né lo legge resta com'era. */
+            apps: { type: 'array', description: 'optional: the desktop programs this task will use, at most 5 (any after the fifth is ignored). The person sees them on their card and '
+                + 'only the ones they allow join the task; a program not listed asks them again. Never a browser (sites come from their words), a shell or a script.',
+                items: { type: 'object', properties: {
+                    name: { type: 'string', description: 'the program name shown on screen, e.g. System Information' },
+                    exe: { type: 'string', description: 'its .exe file, e.g. msinfo32.exe, or its full path when you know it' },
+                }, required: ['name', 'exe'] } },
         }, required: ['task'] },
     },
     {
@@ -6169,9 +6212,10 @@ const ISTRUZIONI_DI_LAVORO = [
     '- Prove the change with the smallest command that can fail. If the request names a check, that check decides.',
 ].join('\n')
 /* owner 14/10/2026: le stesse istruzioni con l'eccezione dei file adottati dalla persona (interruttore `fileAdottatiDallaPersona`) */
-const istruzioniDiBase = (adozione, modello) => {
-    const base = adozione ? ISTRUZIONI.replace(ISTRUZIONE_CONFINE_DATI, () => istruzioneConfineDati({ adozione: true })) : ISTRUZIONI
-    return typeof modello === 'string' && modello.startsWith('locale-ospite:') ? base : `${base}\n\n${ISTRUZIONI_DI_LAVORO}`
+const istruzioniDiBase = (adozione, modello, daSoli = false) => {
+    const istruzioni = conPreambolo(ISTRUZIONI, daSoli) // lavoro 11, P0: la prima riga neutra (`strumenti-da-soli.mjs`)
+    const base = adozione ? istruzioni.replace(ISTRUZIONE_CONFINE_DATI, () => istruzioneConfineDati({ adozione: true })) : istruzioni
+    return typeof modello === 'string' && modello.startsWith('locale-ospite:') ? base : `${base}\n\n${conScegliere(ISTRUZIONI_DI_LAVORO, daSoli)}` // P1
 }
 
 /* ⛔ 02/10/2026 — CLI tappa 6b: la guida di una figlia che può raggiungere la persona (l'host la mostra, `domandeDeiFigli`). */
@@ -12880,8 +12924,10 @@ async function temporaneeVere() {
  */
 async function scritturaDellaShellFuori(comando, { cartella, posizioneFn, consensiSessione, traccia = null }) {
     const letto = scrittureDelComando(comando, { cartella })
-    if (letto.bersagli.length === 0 && letto.illeggibili.length === 0 && letto.globali.length === 0) return null
-    const nonVerificati = [...letto.illeggibili.map((x) => x.scritto), ...letto.globali.map((x) => x.comando)]
+    const operandi = letto.operandi ?? [] // 0.2.6, chiusura (giudice v3151): un operando fuori o non risolto chiede come un bersaglio
+    const bersagli = [...letto.bersagli, ...operandi.filter((o) => o.percorso !== undefined)]
+    const nonVerificati = [...letto.illeggibili, ...operandi.filter((o) => o.percorso === undefined)].map((x) => x.scritto).concat(letto.globali.map((x) => x.comando))
+    if (bersagli.length === 0 && nonVerificati.length === 0) return null
     const fuori = []
     let temporanee = null
     let reteDi = null
@@ -12907,7 +12953,7 @@ async function scritturaDellaShellFuori(comando, { cartella, posizioneFn, consen
         try { return new Set(readdirSync(madre, { withFileTypes: true }).filter((d) => d.isSymbolicLink()).map((d) => (process.platform === 'win32' ? d.name.toLowerCase() : d.name))) }
         catch (errore) { return errore?.code === 'ENOENT' ? new Set() : null }
     }
-    for (const b of letto.bersagli) {
+    for (const b of bersagli) {
         if (misurati.has(`${b.percorso}\u0000${b.cartella}`)) continue // lo stesso posto si misura una volta (una lettura del disco per posto)
         misurati.add(`${b.percorso}\u0000${b.cartella}`)
         const aParole = radiceAParole && isAbsolute(b.percorso) ? resolve(b.percorso) : null
@@ -13086,7 +13132,8 @@ export const ATTREZZI_CHE_CHIEDONO_DA_SE = Object.freeze(new Set(['ask_user_ques
  *  una lettura, l'ospite non dà carta (LUOGHI-K-02). Computer use 04/11 (passo 5): `computer_use` non passa dall'anteprima del nucleo,
  *  la carta del compito la dà l'ospite (`consensoDelCompito`, attrezzo.mjs) tranne in Accesso pieno, come /goal. */
 export const ATTREZZI_SENZA_CARTA_DALL_OSPITE = Object.freeze(new Set(['provider_exclusions_list', 'remote_phones', 'remote_phone_folders', 'goal_status', 'goal_create', 'goal_update', 'computer_use_places_list', NOME_COMPUTER_USE]))
-export const SEGNI_DI_CARTA_FORZATA = Object.freeze(['segreto', 'trifecta', 'fuoriDalProgetto', 'contenutoSospetto', 'wslRoot', 'percorsoDiRete', 'fileDiControllo', 'cancellazioneCritica', CARTA_SEMPRE])
+/* G3 (giudice v3193, 05/12): `gitEsegue`, la lettura di git che la configurazione della cartella fa eseguire, si approva una per una come gli altri «solo tu» */
+export const SEGNI_DI_CARTA_FORZATA = Object.freeze(['segreto', 'trifecta', 'fuoriDalProgetto', 'contenutoSospetto', 'wslRoot', 'percorsoDiRete', 'fileDiControllo', 'cancellazioneCritica', 'gitEsegue', CARTA_SEMPRE])
 /** L'involucro di `chiediApprovazioneFn` per il «sì solo»: risponde sì da sé SOLO alla carta ORDINARIA del permesso di una chiamata già
  *  approvata sulla carta del testo; tutto il resto (le carte forzate, quella del testo stessa, ogni altro id) arriva alla persona. */
 /**
@@ -13260,11 +13307,15 @@ export async function letturaEmulataNelProgetto(nome, argomenti, cartella, posiz
  *   la carta emulata) li copre anche quando questa misura sbaglia.
  * @returns {Promise<'segreto' | 'fuoriDalProgetto' | null>}
  */
-export async function cartaForzataPrevista(nome, argomenti, { livelloAccesso, cartella, posizioneFn, consensiSessione } = {}) {
+export async function cartaForzataPrevista(nome, argomenti, { livelloAccesso, cartella, posizioneFn, consensiSessione, permessiPerAttrezzo } = {}) {
+    /* 0.2.6 giro 2: il confine del cancello (`confineFuori`) vale anche in «Chiede prima» con un «sempre» su questo strumento */
+    const conConfine = livelloLetto(livelloAccesso) === 'scrittura-progetto' || (livelloLetto(livelloAccesso) === 'su-richiesta' && permessiPerAttrezzo?.[nome] === 'sempre')
     /* 0.2.4 B3: un comando emulato che scrive fuori in «Scrive nel progetto» prende la carta del cancello, non due (la critica resta com'era) */
     if (nome === 'shell') {
         const comando = comandoDiShell(argomenti)
-        if (livelloLetto(livelloAccesso) !== 'scrittura-progetto' || !comando || cancellazioneCritica(comando, { cartella })) return null
+        if (!comando || cancellazioneCritica(comando, { cartella })) return null
+        if (permessiPerAttrezzo?.shell === 'sempre' && shellCheScriveChiede({ tipo: 'shell', comando }, livelloLetto(livelloAccesso), cartella)) return 'shellCheScrive' // rete sicura
+        if (!conConfine) return null
         return (await scritturaDellaShellFuori(comando, { cartella, posizioneFn, consensiSessione })) ? 'fuoriDalProgetto' : null
     }
     if (nome !== 'scrivi' && nome !== 'file_edit') return null
@@ -13275,7 +13326,7 @@ export async function cartaForzataPrevista(nome, argomenti, { livelloAccesso, ca
         const segreto = motivoDaChiedere({ tipo: nome, percorso, cartella, accessoPieno: false })
         if (segreto && !consensiSessione?.segretiConsentiti?.includes?.(chiaveDelConsensoDi(segreto, nome, percorso))) return 'segreto'
     }
-    if (livello === 'scrittura-progetto' && await scritturaFuoriDalProgetto({ percorso }, { cartella, posizioneFn, consensiSessione })) return 'fuoriDalProgetto'
+    if (conConfine && await scritturaFuoriDalProgetto({ percorso }, { cartella, posizioneFn, consensiSessione })) return 'fuoriDalProgetto'
     return null
 }
 
@@ -13290,6 +13341,141 @@ function motivoCredenzialeDellaCasa(percorso, cartella) {
     return credenziale
         ? `"${percorso}" is a login credential of this computer (${credenziale.percorso}): TALOS never writes it, at any access level. Do not try another way; tell the person what should change, and they will edit it by hand.`
         : null
+}
+
+/*
+ * ⛔⛔ Giudice v2988 (01/12/2026), cura finale della 0.2.6 — I RIFIUTI DEL LIVELLO IN UN POSTO SOLO. Qui stanno i tre «no» che
+ *   dipendono dal solo livello scelto dalla persona (sola lettura, ricerca profonda, scrittura nell'area con un percorso che non
+ *   risolve dentro). Li chiama il cancello (`verificaPermessoScrittura`, solo senza un permesso per attrezzo e fuori dal caso
+ *   `soloSegreto`, come prima) E `rifiutoPrimaDelDisco`, che `scrivi` e `file_edit` chiamano PRIMA di ogni `stat` e di ogni
+ *   lettura: prima della cura la guardia T25 («already exists (47 bytes)»), quella dei binari («is an existing binary file») e la
+ *   lettura di `file_edit` («appears 2 times … lines 2, 3») rispondevano su un file fuori dal progetto prima del rifiuto certo.
+ *   Il motivo dei tre «no» non dipende dal disco (la risoluzione del percorso vero serve solo a dire dentro o fuori).
+ */
+export async function rifiutoDelLivello(azione, { livelloAccesso, cartella, posizioneFn } = {}) {
+    livelloAccesso = livelloLetto(livelloAccesso)
+    if (livelloAccesso === 'lettura') {
+        return { consentito: false, via: 'livello-lettura', motivo: 'the session is read-only: no write, command or document is allowed right now.' }
+    }
+    /*
+     * ⭐⭐⭐ L1, 11/09/2026 — il livello `'ricerca'`. Stessa FORMA di `livello-scrittura-area`
+     * qui sotto (un attrezzo solo, un controllo di percorso risolto), radice diversa: non
+     * `cartella` ma la cartella della ricerca stessa, `<cartella>/.harness-ui-research/<id>/`.
+     *
+     * ⛔ `azione.radice` la calcola il CHIAMANTE dentro il dispatch (dove `task.ricercaId` è in
+     *   scope), mai il modello: `research_deposit` non ha un parametro di percorso, per
+     *   costruzione. Il controllo qui sotto è la SECONDA difesa sullo stesso confine — se un
+     *   giorno qualcuno esporrà un percorso al modello, il cancello c'è già e i test lo provano
+     *   con un id ostile (`../../altro`).
+     *
+     * ⛔ Radice assente ⇒ NEGATO, mai permesso: è lo stesso fail-closed di `scrittura-area`
+     *   senza `cartella`. Una ricerca senza una cartella propria non ha un posto dove
+     *   depositare, e «non so dove» non è «ovunque».
+     */
+    if (livelloAccesso === 'ricerca') {
+        if (azione.tipo !== 'research_deposit') {
+            return {
+                consentito: false,
+                via: 'livello-ricerca',
+                motivo: `this is a deep research: it can read, search and browse, but the only write allowed is depositing its own report with "research_deposit" — "${azione.tipo}" stays denied.`,
+            }
+        }
+        const radice = azione.radice ? resolve(azione.radice) : null
+        const risolto = radice && azione.percorso ? resolve(azione.percorso) : null
+        const dentro = radice && risolto && (risolto === radice || risolto.startsWith(radice + sep))
+        if (!dentro) {
+            return {
+                consentito: false,
+                via: 'livello-ricerca',
+                motivo: `a research report is deposited only in that research's own folder: "${azione.percorso ?? '(no path)'}" does not resolve inside it.`,
+            }
+        }
+    }
+    if (livelloAccesso === 'scrittura-area') {
+        /*
+         * ⛔⛔⛔ PO-12, 13/09/2026 — LA TRAPPOLA TROVATA LEGGENDO QUESTO CANCELLO, non provandolo.
+         * Questa riga elencava UN SOLO attrezzo (`scrivi`): un attrezzo di modifica appena nato
+         * sarebbe stato OFFERTO al livello piu' usato («scrittura nel workspace») e NEGATO ogni
+         * volta — peggio del non averlo, perche' il modello ci avrebbe speso un giro per scoprirlo.
+         * ⇒ La condizione non e' «si chiama scrivi»: e' «porta un percorso verificabile», e
+         *   `file_edit` lo porta esattamente come `scrivi` (stesso campo, stesso controllo qui
+         *   sotto sulla radice risolta). Provato nei due versi: dentro il workspace passa, un
+         *   `../` fuori resta negato.
+         */
+        if (azione.tipo !== 'scrivi' && azione.tipo !== 'file_edit') {
+            return { consentito: false, via: 'livello-scrittura-area', motivo: `the session is limited to writing in the workspace: "${azione.tipo}" stays denied (only "scrivi" and "file_edit", which carry a verifiable path, are allowed at this level).` }
+        }
+        // ⛔ cartella assente non è un "vince tutto": senza una radice da
+        // controllare, un percorso non verificabile è negato, non permesso.
+        // ⛔ F4-03 — il percorso VERO, non quello scritto: un collegamento dentro il workspace che porta fuori attraversava il
+        //   confronto a parole (riprodotto con una giunzione, `tests/scrittura-fuori-dal-progetto.test.mjs` FUORI-03).
+        let posizione = null
+        try { posizione = cartella ? (typeof posizioneFn === 'function' ? await posizioneFn(azione.percorso) : await posizioneNelProgetto(cartella, azione.percorso)) : null }
+        catch { posizione = null }
+        const dentro = posizione?.verificato === true && posizione.dentro === true
+        if (!dentro) {
+            return { consentito: false, via: 'livello-scrittura-area', motivo: `"${azione.percorso}" does not resolve inside the current workspace: the session is limited to writing in the workspace.` }
+        }
+    }
+    return null
+}
+
+/* Modalità piano: l'unica forma del rifiuto, per il cancello e per `rifiutoPrimaDelDisco`. */
+export function rifiutoDellaModalitaPiano(azione, modalitaOperativa = 'normale') {
+    if (modalitaOperativa !== 'piano' || azione.tipo === 'leggi' || azione.tipo === 'elenca') return null
+    return {
+        consentito: false,
+        via: 'modalita-piano',
+        motivo: 'the session is in Plan mode: it can explore and ask for clarification, but it cannot take actions that change things or carry out the work until the mode changes.',
+    }
+}
+
+/*
+ * ⛔⛔ Cura di sicurezza 0.2.6 (03/12/2026, revisione REV-SIC-01, giudice v3116 punto 4): in «Sola lettura» un «sempre» per strumento non
+ *   apre le scritture. Prima la shell su «sempre» (arrivata alla chat nuova dal predefinito del PC, o da un client vecchio) scriveva
+ *   dentro e fuori dal progetto senza carta. Ora vale come se non ci fosse: decide il livello (`livello-lettura`, un no senza carta); un
+ *   comando di shell che SOLO legge (`soloLetture`, l'elenco chiuso di scritture-della-shell.mjs, E nessuna redirezione o bersaglio che
+ *   `scrittureDelComando` veda: `soloLetture` le redirezioni non le guarda, `echo x > a` per lei legge) passa come prima. «Chiedi» e
+ *   «nega» restano sovrani. Come Codex, dove la sola lettura rifiuta la scrittura qualunque sia l'approvazione (core/src/safety.rs:113-123).
+ */
+/* Solo gli strumenti che scrivono e che una mappa del client può portare (le chiavi di `config.mjs`, ATTREZZI_CON_PERMESSO_PER_ATTREZZO):
+   uno strumento di un connettore che il suo server dichiara di sola lettura riceve «sempre» proprio in «Sola lettura»
+   (`permessiDelloStrumentoDiFuori`, owner 13:50 «Come Claude Code») e quel «sempre» resta. */
+const ATTREZZI_CHE_SCRIVONO_DAL_CLIENT = new Set(['scrivi', 'file_edit', 'prova', 'shell', 'document_create', 'generate_image'])
+/* Rete sicura 0.2.6 (owner via giudice v3174): col «sempre» la shell passa da sola solo se la «Sola lettura» la legge come lettura */
+const shellCheScriveChiede = (azione, livello, cartella) => azione?.tipo === 'shell' && (livello === 'su-richiesta' || livello === 'scrittura-progetto') && !comandoCheSoloLegge(azione.comando, cartella)
+function comandoCheSoloLegge(comando, cartella) {
+    if (!soloLetture(comando) || (/\bgit\b/iu.test(comando) && /\b(?:cd|chdir|set-location|sl)\b/iu.test(comando))) return false // owner 04/12 (v3185): git dopo un cd legge la configurazione di un altro deposito
+    try {
+        const letto = scrittureDelComando(comando, { cartella: typeof cartella === 'string' && cartella !== '' ? cartella : tmpdir() })
+        return letto.bersagli.length === 0 && letto.illeggibili.length === 0 && letto.globali.length === 0
+    } catch { return false }
+}
+export function sempreSospesoDallaSolaLettura(azione, livelloAccesso, permessiPerAttrezzo, cartella) {
+    if (permessiPerAttrezzo?.[azione?.tipo] !== 'sempre' || livelloLetto(livelloAccesso) !== 'lettura') return false
+    if (!ATTREZZI_CHE_SCRIVONO_DAL_CLIENT.has(azione.tipo)) return false
+    return !(azione.tipo === 'shell' && comandoCheSoloLegge(azione.comando, cartella))
+}
+
+/* Un attrezzo spento per la sessione (permesso per attrezzo «nega»): l'unica forma del rifiuto. */
+export function rifiutoDellAttrezzoSpento(azione, permessiPerAttrezzo) {
+    if (permessiPerAttrezzo?.[azione.tipo] !== 'nega') return null
+    return { consentito: false, via: 'permesso-per-attrezzo-nega', motivo: `the tool "${azione.tipo}" is turned off for this session (per-tool permission: deny).` }
+}
+
+/*
+ * Giudice v2988: ogni «no» che il cancello darebbe COMUNQUE, qualunque cosa ci sia sul disco, nello stesso ordine del cancello
+ *   (piano, attrezzo spento, livello). Le credenziali della casa le controllano già `scrivi` e `file_edit` subito prima. Niente
+ *   domande: ciò che chiede (segreto, fuori dal progetto in «Scrive nel progetto», «Chiedi») resta al cancello, dopo.
+ */
+export async function rifiutoPrimaDelDisco(azione, { livelloAccesso, modalitaOperativa, permessiPerAttrezzo, cartella, posizioneFn } = {}) {
+    const piano = rifiutoDellaModalitaPiano(azione, modalitaOperativa)
+    if (piano) return piano
+    const spento = rifiutoDellAttrezzoSpento(azione, permessiPerAttrezzo)
+    if (spento) return spento
+    const override = sempreSospesoDallaSolaLettura(azione, livelloAccesso, permessiPerAttrezzo, cartella) ? undefined : permessiPerAttrezzo?.[azione.tipo]
+    if (override === 'sempre' || override === 'chiedi') return null
+    return rifiutoDelLivello(azione, { livelloAccesso, cartella, posizioneFn })
 }
 
 export async function verificaPermessoScrittura(azione, { livelloAccesso, modalitaOperativa = 'normale', chiediApprovazioneFn, permessiPerAttrezzo, cartella, catena = CATENA_VUOTA, segnaleStop, posizioneFn, consensiSessione, reteConsentita = false, sospetto = null, tracciaConsenso = null, accessoPienoDellOspite = null, progettiCritici = null } = {}) {
@@ -13307,14 +13493,10 @@ export async function verificaPermessoScrittura(azione, { livelloAccesso, modali
     const pienoDellOspite = livelloAccesso !== 'accesso-pieno' && typeof accessoPienoDellOspite === 'function'
         && (() => { try { return accessoPienoDellOspite() === true } catch { return false } })()
     const cartaDelPieno = livelloAccesso === 'accesso-pieno' || pienoDellOspite
-    const override = permessiPerAttrezzo?.[azione.tipo]
-    if (modalitaOperativa === 'piano' && azione.tipo !== 'leggi' && azione.tipo !== 'elenca') {
-        return {
-            consentito: false,
-            via: 'modalita-piano',
-            motivo: 'the session is in Plan mode: it can explore and ask for clarification, but it cannot take actions that change things or carry out the work until the mode changes.',
-        }
-    }
+    const comandoEsatto = azione.tipo === 'shell' && typeof azione.comando === 'string' && !['chiedi', 'nega'].includes(permessiPerAttrezzo?.shell) && shellCheScriveChiede(azione, livelloAccesso, cartella) ? `${cartella}\n${azione.comando.replace(/[ \t]+$/u, '')}` : null, esatto = comandoEsatto !== null && consensiSessione?.comandiEsatti?.includes?.(comandoEsatto) === true // owner 04/12 (v3185): «sempre per questo comando esatto» = la riga (senza gli spazi in fondo) e la cartella
+    const override = esatto ? 'sempre' : sempreSospesoDallaSolaLettura(azione, livelloAccesso, permessiPerAttrezzo, cartella) ? undefined : permessiPerAttrezzo?.[azione.tipo] // 0.2.6: vedi la funzione
+    const rifiutoPiano = rifiutoDellaModalitaPiano(azione, modalitaOperativa)
+    if (rifiutoPiano) return rifiutoPiano
     /*
      * ⛔⛔⛔ Owner 16/10/2026 sera — LE CREDENZIALI DELLA CASA NON SI SCRIVONO MAI: `~/.ssh` (tranne `config`), `.aws`, `.gnupg`,
      *   `.kube`, `.docker`, `.azure`, `.config/gh`, `.config/gcloud`, `.netrc`, `.pgpass`, `.npmrc`, `.pypirc`, `.git-credentials`.
@@ -13419,6 +13601,14 @@ export async function verificaPermessoScrittura(azione, { livelloAccesso, modali
      */
     const critica = azione.tipo === 'shell' && (cartaDelPieno || livelloAccesso !== undefined) ? cancellazioneCritica(azione.comando, { cartella, ...(Array.isArray(progettiCritici) ? { progettiCritici } : {}) }) : null // forma A (A1); K: il progetto vero quando la cartella è allargata
     const criticaForzaConferma = Boolean(critica)
+    /* Giudice v3175 (04/12/2026): dopo un no di Windows al primo piano la shell che nomina l'app del computer use (chiuderla, ucciderla,
+       riaprirla) chiede la carta, tranne in Accesso pieno (owner 12/10). Come Codex col browser lanciato da shell (`windows_dangerous_commands.rs:249`).
+       Il segno lo scrive solo l'ospite del computer use del PC (`session-registry.mjs`): CLI e telefono restano bit per bit. */
+    /* Giro 2 (giudice v3178): il segno è un elenco (scende alle figlie); chiede anche chi ferma un processo per numero o jolly, o apre un indirizzo col
+       browser predefinito (Codex `windows_dangerous_commands.rs:116,204-205,233-246`; Hermes `approval/detection/patterns.py:544-545`). */
+    const appNegata = [].concat(consensiSessione?.appSenzaPrimoPiano ?? []).filter((a) => typeof a === 'string' && a !== '').map((a) => a.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|')
+    const cuForzaConferma = azione.tipo === 'shell' && !accessoPieno && appNegata !== '' && (new RegExp(`(?:^|[^\\p{L}\\p{N}_-])(?:${appNegata})(?:$|[^\\p{L}\\p{N}_-])`, 'iu').test(String(azione.comando ?? ''))
+        || /\b(?:taskkill|tskill|pskill|pkill|kill|stop-process|spps|wmic)\b|\b(?:start|explorer|rundll32|saps)\b.*:\/\//isu.test(String(azione.comando ?? '')))
     /* C2 R6 (08/10/2026): il sì «questo percorso per la sessione» ha evitato una domanda vera (non con l'Accesso pieno sulla
        shell, dove il segreto non chiede comunque) ⇒ se l'ha dato un antenato, la traccia lo dice. Opzione facoltativa: chi non
        la passa (banco, CLI, mobile) non vede differenze. */
@@ -13462,9 +13652,8 @@ export async function verificaPermessoScrittura(azione, { livelloAccesso, modali
      * cambia per chi lo ignora (stesso principio già in uso per ogni
      * altro campo aggiunto in questa sessione).
      */
-    if (haOverride && override === 'nega') {
-        return { consentito: false, via: 'permesso-per-attrezzo-nega', motivo: `the tool "${azione.tipo}" is turned off for this session (per-tool permission: deny).` }
-    }
+    const rifiutoSpento = rifiutoDellAttrezzoSpento(azione, permessiPerAttrezzo)
+    if (rifiutoSpento) return rifiutoSpento
     /*
      * ⛔⛔ F4-03 (owner 01/10/2026 sera) — `'scrittura-progetto'` è «Scrive nel progetto», la politica di serie, che promette
      *   «Scrive da sola dentro la cartella della sessione; per scrivere fuori ti chiede». Prima arrivava qui SENZA livello e
@@ -13482,12 +13671,17 @@ export async function verificaPermessoScrittura(azione, { livelloAccesso, modali
        seconda carta. Solo questa domanda: segreti, politica «Chiedi» e il resto restano come sono. */
     /* ⛔⛔ 0.2.4 B3 (owner 17/11/2026, richiesta 154): anche la SHELL, dai bersagli letti nel testo (`scritturaDellaShellFuori`). Una carta
        sola: se il comando è anche una cancellazione critica resta solo la critica (`critica`, qui sopra), che vale una volta e dice di più. */
-    const fuori = reteConsentita || livelloAccesso !== 'scrittura-progetto' ? null
-        : (azione.tipo === 'scrivi' || azione.tipo === 'file_edit')
-            ? await scritturaFuoriDalProgetto(azione, { cartella, posizioneFn, consensiSessione, traccia: tracciaConsenso })
-            : azione.tipo === 'shell' && !critica
-                ? await scritturaDellaShellFuori(azione.comando, { cartella, posizioneFn, consensiSessione, traccia: tracciaConsenso })
-                : null
+    /* ⛔⛔ Cura di sicurezza 0.2.6 (03/12/2026, giudice v3116 punto 4): anche «Chiede prima» con un «sempre» per strumento. Senza «sempre»
+       quel livello chiede già ogni scrittura (`richiestoDalLivello`); con «sempre» la shell scriveva fuori dal progetto senza carta. Ora
+       fuori chiede come in «Scrive nel progetto», con la stessa carta e lo stesso «per questa cartella»; dentro, il «sempre» vale.
+       Non col pieno dell'ospite (la CLI manda «On request» e applica il SUO Accesso pieno, forma A qui sopra): lì niente cambia. */
+    const confineFuori = livelloAccesso === 'scrittura-progetto' || (livelloAccesso === 'su-richiesta' && override === 'sempre' && !pienoDellOspite)
+    const misuraFuori = (traccia) => (azione.tipo === 'scrivi' || azione.tipo === 'file_edit')
+        ? scritturaFuoriDalProgetto(azione, { cartella, posizioneFn, consensiSessione, traccia })
+        : azione.tipo === 'shell' && !critica
+            ? scritturaDellaShellFuori(azione.comando, { cartella, posizioneFn, consensiSessione, traccia })
+            : null
+    const fuori = reteConsentita || !confineFuori ? null : await misuraFuori(tracciaConsenso)
     const fuoriForzaConferma = Boolean(fuori)
     /*
      * ⛔⛔ F-027 (owner 02/10/2026, «+1 con conferma») — DOPO UN CONTENUTO SOSPETTO, IL PASSO CHE CAMBIA QUALCOSA LO DECIDE UNA
@@ -13512,73 +13706,16 @@ export async function verificaPermessoScrittura(azione, { livelloAccesso, modali
     /* Taccuino del 10/10/2026: «accesso pieno» aveva due grafie — il livello ('accesso-pieno') e la parola della politica
        ('Full access'). Dal 10/10 sera la parola si traduce all'ingresso (`livelloLetto`), quindi basta il livello. */
     const reteForzaConferma = azione?.rete === true && !accessoPieno
-    if (haOverride && override === 'sempre' && !trifectaChiude && !sempreDaConfermare && !segretoForzaConferma && !fuoriForzaConferma && !sospettoForzaConferma && !reteForzaConferma && !criticaForzaConferma) {
+    const shellScrive = !pienoDellOspite && !esatto && shellCheScriveChiede(azione, livelloAccesso, cartella) // rete sicura: ogni comando che scrive chiede
+    const scriveColSempre = shellScrive && override === 'sempre'
+    const gitEsegue = azione.tipo === 'shell' && livelloAccesso !== undefined && /\bgit\b/iu.test(azione.comando ?? '') && comandoCheSoloLegge(azione.comando, cartella) && ((c) => c === null ? !accessoPieno : c.some((k) => /^(?:core\.(?:fsmonitor|pager)|diff\.external|diff\..+\.textconv|pager\..+|filter\..+\.(?:clean|process))$/u.test(k)))(await chiaviEseguibiliLocali(cartella)) // owner 04/12 (v3185): una lettura di git che la configurazione della cartella fa eseguire chiede in ogni livello (git che non sa rispondere: fuori dall'Accesso pieno)
+    if (haOverride && override === 'sempre' && !trifectaChiude && !sempreDaConfermare && !segretoForzaConferma && !fuoriForzaConferma && !sospettoForzaConferma && !reteForzaConferma && !criticaForzaConferma && !cuForzaConferma && !scriveColSempre && !gitEsegue) {
         return { consentito: true, via: 'permesso-per-attrezzo-sempre' }
     }
-    if (!soloSegreto && !haOverride && livelloAccesso === 'lettura') {
-        return { consentito: false, via: 'livello-lettura', motivo: 'the session is read-only: no write, command or document is allowed right now.' }
+    if (!soloSegreto && !haOverride) {
+        const rifiutoDelLivelloScelto = await rifiutoDelLivello(azione, { livelloAccesso, cartella, posizioneFn })
+        if (rifiutoDelLivelloScelto) return rifiutoDelLivelloScelto
     }
-    /*
-     * ⭐⭐⭐ L1, 11/09/2026 — il livello `'ricerca'`. Stessa FORMA di `livello-scrittura-area`
-     * qui sotto (un attrezzo solo, un controllo di percorso risolto), radice diversa: non
-     * `cartella` ma la cartella della ricerca stessa, `<cartella>/.harness-ui-research/<id>/`.
-     *
-     * ⛔ `azione.radice` la calcola il CHIAMANTE dentro il dispatch (dove `task.ricercaId` è in
-     *   scope), mai il modello: `research_deposit` non ha un parametro di percorso, per
-     *   costruzione. Il controllo qui sotto è la SECONDA difesa sullo stesso confine — se un
-     *   giorno qualcuno esporrà un percorso al modello, il cancello c'è già e i test lo provano
-     *   con un id ostile (`../../altro`).
-     *
-     * ⛔ Radice assente ⇒ NEGATO, mai permesso: è lo stesso fail-closed di `scrittura-area`
-     *   senza `cartella`. Una ricerca senza una cartella propria non ha un posto dove
-     *   depositare, e «non so dove» non è «ovunque».
-     */
-    if (!soloSegreto && !haOverride && livelloAccesso === 'ricerca') {
-        if (azione.tipo !== 'research_deposit') {
-            return {
-                consentito: false,
-                via: 'livello-ricerca',
-                motivo: `this is a deep research: it can read, search and browse, but the only write allowed is depositing its own report with "research_deposit" — "${azione.tipo}" stays denied.`,
-            }
-        }
-        const radice = azione.radice ? resolve(azione.radice) : null
-        const risolto = radice && azione.percorso ? resolve(azione.percorso) : null
-        const dentro = radice && risolto && (risolto === radice || risolto.startsWith(radice + sep))
-        if (!dentro) {
-            return {
-                consentito: false,
-                via: 'livello-ricerca',
-                motivo: `a research report is deposited only in that research's own folder: "${azione.percorso ?? '(no path)'}" does not resolve inside it.`,
-            }
-        }
-    }
-    if (!soloSegreto && !haOverride && livelloAccesso === 'scrittura-area') {
-        /*
-         * ⛔⛔⛔ PO-12, 13/09/2026 — LA TRAPPOLA TROVATA LEGGENDO QUESTO CANCELLO, non provandolo.
-         * Questa riga elencava UN SOLO attrezzo (`scrivi`): un attrezzo di modifica appena nato
-         * sarebbe stato OFFERTO al livello piu' usato («scrittura nel workspace») e NEGATO ogni
-         * volta — peggio del non averlo, perche' il modello ci avrebbe speso un giro per scoprirlo.
-         * ⇒ La condizione non e' «si chiama scrivi»: e' «porta un percorso verificabile», e
-         *   `file_edit` lo porta esattamente come `scrivi` (stesso campo, stesso controllo qui
-         *   sotto sulla radice risolta). Provato nei due versi: dentro il workspace passa, un
-         *   `../` fuori resta negato.
-         */
-        if (azione.tipo !== 'scrivi' && azione.tipo !== 'file_edit') {
-            return { consentito: false, via: 'livello-scrittura-area', motivo: `the session is limited to writing in the workspace: "${azione.tipo}" stays denied (only "scrivi" and "file_edit", which carry a verifiable path, are allowed at this level).` }
-        }
-        // ⛔ cartella assente non è un "vince tutto": senza una radice da
-        // controllare, un percorso non verificabile è negato, non permesso.
-        // ⛔ F4-03 — il percorso VERO, non quello scritto: un collegamento dentro il workspace che porta fuori attraversava il
-        //   confronto a parole (riprodotto con una giunzione, `tests/scrittura-fuori-dal-progetto.test.mjs` FUORI-03).
-        let posizione = null
-        try { posizione = cartella ? (typeof posizioneFn === 'function' ? await posizioneFn(azione.percorso) : await posizioneNelProgetto(cartella, azione.percorso)) : null }
-        catch { posizione = null }
-        const dentro = posizione?.verificato === true && posizione.dentro === true
-        if (!dentro) {
-            return { consentito: false, via: 'livello-scrittura-area', motivo: `"${azione.percorso}" does not resolve inside the current workspace: the session is limited to writing in the workspace.` }
-        }
-    }
-
     /*
      * ⭐⭐⭐ 29/8 — `trifectaForzaConferma`: SOLO quando un "sempre" c'era e
      * la trifecta lo scavalca (il ramo sopra non è tornato). Mai vero
@@ -13604,7 +13741,7 @@ export async function verificaPermessoScrittura(azione, { livelloAccesso, modali
      */
     /* Owner 09/10/2026 (lane CLI): un comando che chiede la rete (`rete: true`) si chiede sempre, tranne in «Full access»; nessun
        «sempre» per-attrezzo la concede da solo — la decide chi ospita (la CLI: Accesso completo sì, altrimenti la persona). */
-    const vaChiesto = sempreDaConfermare || (haOverride && override === 'chiedi') || trifectaForzaConferma || richiestoDalLivello || segretoForzaConferma || fuoriForzaConferma || sospettoForzaConferma || reteForzaConferma || criticaForzaConferma
+    const vaChiesto = sempreDaConfermare || (haOverride && override === 'chiedi') || trifectaForzaConferma || richiestoDalLivello || segretoForzaConferma || fuoriForzaConferma || sospettoForzaConferma || reteForzaConferma || criticaForzaConferma || cuForzaConferma || scriveColSempre || gitEsegue
     /*
      * ⛔ F15 — `segreto-forza-conferma` viene PRIMA di «trifecta» e di «per-attrezzo: chiedi»
      * nella scelta della via: quando due meccanismi avrebbero chiesto la stessa cosa, la
@@ -13612,7 +13749,7 @@ export async function verificaPermessoScrittura(azione, { livelloAccesso, modali
      * mezzo» è un fatto sul comando; «l'attrezzo era su chiedi» è un fatto sulle impostazioni.
      * ⛔ F4-03 — `fuori-dal-progetto` subito dopo, per la stessa ragione: è un fatto sul percorso.
      */
-    const viaRichiesta = criticaForzaConferma ? 'cancellazione-critica' : segretoForzaConferma ? 'segreto-forza-conferma' : fuoriForzaConferma ? 'fuori-dal-progetto' : sospettoForzaConferma ? 'contenuto-sospetto' : sempreDaConfermare ? 'attrezzo-sempre-da-confermare' : trifectaForzaConferma ? 'trifecta-forza-conferma' : richiestoDalLivello ? 'livello-su-richiesta' : 'permesso-per-attrezzo-chiedi'
+    const viaRichiesta = criticaForzaConferma ? 'cancellazione-critica' : cuForzaConferma ? 'app-senza-primo-piano' : segretoForzaConferma ? 'segreto-forza-conferma' : fuoriForzaConferma ? 'fuori-dal-progetto' : sospettoForzaConferma ? 'contenuto-sospetto' : sempreDaConfermare ? 'attrezzo-sempre-da-confermare' : trifectaForzaConferma ? 'trifecta-forza-conferma' : richiestoDalLivello ? 'livello-su-richiesta' : scriveColSempre || gitEsegue ? 'shell-che-scrive' : 'permesso-per-attrezzo-chiedi'
     if (!vaChiesto) {
         return { consentito: true, via: 'nessun-vincolo' }
     }
@@ -13640,13 +13777,25 @@ export async function verificaPermessoScrittura(azione, { livelloAccesso, modali
             ? `the path "${azione.percorso}" ${fuori.verificato ? `ends up outside the session folder (in "${fuori.cartella}")` : 'could not be verified, and may end up outside the session folder'}: with the project-write policy a human yes is needed`
             : sospettoForzaConferma
             ? `this action comes after suspicious content (text that looks like instructions to an AI, ${sospetto.motivi.join(', ')}) read from ${sospetto.fonte}: a human confirmation is needed even with "always"`
+            : cuForzaConferma ? 'this command names the app that Windows kept behind during computer use: only the person brings it to the front, never a shell command'
             : sempreDaConfermare
             ? 'this tool always requires a separate human confirmation, by design — never an exception'
             : trifectaForzaConferma
                 ? 'the trifecta closes on this call (private data + untrusted content + a way to send them out): the "always" granted earlier is no longer enough'
-                : richiestoDalLivello ? 'access level: on-request' : 'per-tool permission: ask'
+                : richiestoDalLivello ? 'access level: on-request' : gitEsegue ? 'the git settings of this folder can run a program on this git command: core.fsmonitor, diff.external, a textconv, a pager or a filter' : scriveColSempre ? 'this command may change something, and "always" lets through on its own only the commands that just read' : 'per-tool permission: ask'
         return { consentito: false, via: viaRichiesta, motivo: `the tool "${azione.tipo}" requires approval (${percheRichiesto}), but this session has no active approval channel.` }
     }
+    /*
+     * ⛔⛔ 0.2.6, giro 2 (giudice v3126 punto 2; revisore «regressione», R1 e R2): la carta non offre «Per questa sessione» quando il «sempre»
+     *   che quel pulsante scrive non varrebbe per QUESTA azione: la carta dice `sempreNonBasta`, il segno che il PC (app.js, carta dei
+     *   permessi) e il telefono (`approvazioniR4.ts`) leggono già per togliere il pulsante (regola F15: un pulsante che il nucleo non
+     *   mantiene si toglie). R1: in «Sola lettura» un «sempre» su una scrittura è sospeso (`sempreSospesoDallaSolaLettura`), la volta dopo
+     *   sarebbe un no senza carta. R2: in «Chiede prima» col «sempre» una scrittura fuori dal progetto chiede di nuovo con la carta «fuori»
+     *   (`confineFuori`): la stessa scrittura avrebbe avuto due carte. Si misura senza traccia: è un'ipotesi, nessun consenso si usa.
+     *   Come Hermes, che nasconde il sì che il server non manterrebbe (`apps/desktop/src/components/assistant-ui/tool/approval.tsx:572-575`).
+     */
+    const sempreNonBasta = cuForzaConferma || !fuoriForzaConferma && (shellScrive || gitEsegue || override !== 'sempre' && (sempreSospesoDallaSolaLettura(azione, livelloAccesso, { [azione.tipo]: 'sempre' }, cartella)
+        || (livelloAccesso === 'su-richiesta' && !pienoDellOspite && !reteConsentita && Boolean(await misuraFuori(null)))))
     /*
      * ⛔⛔⛔ LO STOP MENTRE LA DOMANDA È SULLO SCHERMO — 11/09/2026, misurato:
      * con un'approvazione in attesa, `talosLavora` era ANCORA APPESO 8 secondi
@@ -13698,8 +13847,8 @@ export async function verificaPermessoScrittura(azione, { livelloAccesso, modali
             ? { percorso: critica.percorso, perche: critica.perche, ...fraseDiPermesso(`server.approval.criticalDelete.${CHIAVE_CRITICA[critica.perche] ?? 'substitution'}`, { percorso: critica.percorso }) }
             : null
         const azioneDaChiedere = (segretoForzaConferma || trifectaForzaConferma || fuoriForzaConferma || sospettoForzaConferma || criticaForzaConferma)
-            ? { ...azione, ...(trifectaForzaConferma ? { trifecta: true } : {}), ...(segretoForzaConferma ? { segreto } : {}), ...(fuoriForzaConferma ? { fuoriDalProgetto: fuori } : {}), ...(contenutoSospetto ? { contenutoSospetto } : {}), ...(cancellazioneCriticaDaDire ? { cancellazioneCritica: cancellazioneCriticaDaDire } : {}) }
-            : azione
+            ? { ...azione, ...(trifectaForzaConferma ? { trifecta: true } : {}), ...(segretoForzaConferma ? { segreto: chiaveDelSegreto === null || (shellScrive && haOverride) ? { ...segreto, senzaSessione: true } : segreto } : {}), ...(fuoriForzaConferma ? { fuoriDalProgetto: shellScrive && haOverride ? { ...fuori, chiave: undefined } : fuori } : {}), ...(contenutoSospetto ? { contenutoSospetto } : {}), ...(cancellazioneCriticaDaDire ? { cancellazioneCritica: cancellazioneCriticaDaDire } : {}) } // riga 252: senza chiave niente «per la sessione» (decisione 220)
+            : sempreNonBasta ? { ...azione, sempreNonBasta: true, ...(gitEsegue ? { gitEsegue: true } : {}), ...(shellScrive && comandoEsatto !== null && !gitEsegue && !reteForzaConferma && !sempreDaConfermare && !(livelloAccesso === 'su-richiesta' && !reteConsentita && await misuraFuori(null)) ? { comandoEsatto } : {}) } : azione // giro 2: le carte forzate qui sopra tolgono già quel pulsante da sé
         const domanda = chiediApprovazioneFn(azioneDaChiedere)
         approvato = gara ? await Promise.race([domanda, gara]) : await domanda
     }
@@ -14374,6 +14523,8 @@ export async function talosLavora({
        BCP 47; assente o `'auto'` = Automatica); `linguaInterfaccia` (`'en'`|`'it'`) è il ripiego quando la lingua non si capisce. */
     linguaDelleRisposte = null,
     catalogoBlocchi = null, // FE-003: `{ tipi?, clic? }` da chi ospita; assente o null = nessuna riga in più
+    /* Lavoro 11 (29/11/2026): strumenti usati da soli (`strumenti-da-soli.mjs`). Spento di serie: il PC lo accende; mai `locale-ospite`. */
+    strumentiDaSoli = false,
     /* FE-008: i Passi. `listaPassi: true` offre `steps_update`; `passiIniziali` è la lista della sessione, `onPassi` riceve ogni lista cambiata. */
     listaPassi = false,
     passiIniziali = null,
@@ -15556,6 +15707,16 @@ export async function talosLavora({
             + (tipo === 'shell' ? ' Note: a command that reaches the folder without naming it is not stopped by this check, so do not try that either.' : '')
     }
     /*
+     * ⛔ Giudice v2988 (01/12/2026): i «no» che il cancello di `scrivi` e `file_edit` darebbe comunque, con la stessa forma e nello
+     *   stesso ordine (`verificaPermessoConBarriera`: prima la cartella bloccata, poi `verificaPermessoScrittura`). Letti a ogni
+     *   chiamata: modo e permessi di una figlia cambiano col padre (C2-a). Null ⇒ decide il cancello dopo, come sempre.
+     */
+    const rifiutoCertoPrimaDelDisco = async (tipo, percorso) => {
+        const bloccato = await motivoBloccato(tipo, percorso)
+        if (bloccato) return { consentito: false, via: 'cartella-bloccata', motivo: bloccato }
+        return rifiutoPrimaDelDisco({ tipo, percorso }, { livelloAccesso, modalitaOperativa, permessiPerAttrezzo, cartella, posizioneFn: posizioneDelGiro })
+    }
+    /*
      * ⛔ Revisione del blocco 11, A-R1 (27/10/2026, trovato provando la cura): nella casa Linux un collegamento creato da WSL (`ln -s`)
      *   è un punto di rianalisi che Windows non segue, e il percorso vero di `bloccataDa` (lato Windows) lo vedeva come un file
      *   qualunque: `leggi collegamento.txt`, `elenca cartellacoll` e `file_edit cartellacoll/segreto.txt` leggevano e cambiavano il
@@ -15945,9 +16106,10 @@ export async function talosLavora({
     const estesiDelGiro = offreIPassi || offreBlocchi
         ? [...(estesiSenzaBlocchi ?? []), ...(offreIPassi ? [NOME_PASSI] : []), ...(offreBlocchi ? [NOME_BLOCCO_AGGIORNA] : [])]
         : estesiSenzaBlocchi
-    const attrezziConRete = estesiDelGiro?.length
+    const daSoliDelGiro = attivoPerIlModello(strumentiDaSoli, modello) // lavoro 11: spento ⇒ le liste di sempre, gli stessi oggetti
+    const attrezziConRete = conIlCampoImmagini(conIlQuando(estesiDelGiro?.length
         ? [...ATTREZZI_OPENAI, ...ATTREZZI_ESTESI_OPENAI.filter((a) => estesiDelGiro.includes(a.function.name))]
-        : ATTREZZI_OPENAI
+        : ATTREZZI_OPENAI, daSoliDelGiro), daSoliDelGiro) // P2: le descrizioni col QUANDO; P5: `images` di document_create
     /* R1 (review del desktop): senza un ospite che chiude la rete, `network` non si offre (vedi `reteChiusaDallOspite`). */
     const attrezziBaseGrezzi = reteChiusaDallOspite === true ? attrezziConRete : attrezziConRete.map((a) => {
         if (a.function?.name !== 'shell' || !a.function.parameters?.properties?.network) return a
@@ -15967,7 +16129,7 @@ export async function talosLavora({
         // F-012 (§1.5): i tre dei run hanno filtri loro (root, runtime presente) — quando chiesti, si filtra
         || ATTREZZI_WORKFLOW.has(name) || name === 'process_output' || ATTREZZI_AUTOMAZIONI.has(name) || ATTREZZI_FORNITORI.has(name) || ATTREZZI_OBIETTIVO.has(name) || ATTREZZI_ANNULLA.has(name) || ATTREZZI_TELEFONI.has(name) || ATTREZZI_LUOGHI.has(name)
         // «Segnala un problema» (29/10/2026): senza questa riga il filtro qui sotto non girava e l'attrezzo si offriva senza ospite
-        || name === NOME_SEGNALAZIONE || name === NOME_AIUTO || name === NOME_IMPOSTAZIONI || name === NOME_COMPUTER_USE)
+        || name === NOME_SEGNALAZIONE || name === NOME_AIUTO || name === NOME_IMPOSTAZIONI || name === NOME_COMPUTER_USE || name === NOME_SCRIPT)
     /* D3, revisione del blocco R22: un ospite che lancia vale «non c'è», mai un giro che cade.
        Ritocco di Performance (03/11/2026): si guarda UNA volta, all'inizio del giro. L'elenco si ricostruisce a giro vivo (il sì al piano, il livello cambiato):
        una guida sparita lì toglieva un attrezzo in mezzo al giro e la cache del fornitore cadeva. Hermes tiene stabile il prefisso per la stessa ragione (`run_agent.py:1221`). */
@@ -16023,6 +16185,7 @@ export async function talosLavora({
         /* Owner 27/10/2026: guardare un'immagine solo se l'ospite sa farlo, cioè se il modello vede immagini (un attrezzo che non può
            rispondere non si offre) */
         if (name === 'view_image' && !vedeImmagini) return false
+        if (name === NOME_SCRIPT && eModelloLocale(modello)) return false // CodeMode: mai ai modelli locali, Ollama e LM Studio compresi (Mobile 30/10; controllore 03-codemode)
         /* Owner 27/10/2026 (server locali): la pagina locale solo se l'ospite sa aprirla nella scheda della conversazione */
         if (name === 'local_page' && typeof apriPaginaLocaleFn !== 'function') return false
         /* Decisione 201: la pagina del Browser solo se l'ospite sa leggerla, e mai a una figlia (il Browser è della persona) */
@@ -16047,16 +16210,17 @@ export async function talosLavora({
      * validazione dello schema lato modello, prima ancora del
      * dispatch qui sotto.
      */
-    const attrezzoSkillOpenAI = skillsDisponibili?.length
+    const skillsDelMenu = skillsConIMezzi(skillsDisponibili, daSoliDelGiro) // P4: «means-plan» in fondo al menù; spento ⇒ le stesse
+    const attrezzoSkillOpenAI = skillsDelMenu?.length
         ? {
             type: 'function',
             function: {
                 name: 'carica_skill',
                 description: 'Load a named skill\'s full instructions into your context, then follow them. Available skills:\n'
-                    + skillsDisponibili.map((s) => `- ${s.name}: ${s.description}`).join('\n'),
+                    + skillsDelMenu.map((s) => `- ${s.name}: ${s.description}`).join('\n'),
                 parameters: {
                     type: 'object',
-                    properties: { nome: { type: 'string', description: 'the name of the skill to load', enum: skillsDisponibili.map((s) => s.name) } },
+                    properties: { nome: { type: 'string', description: 'the name of the skill to load', enum: skillsDelMenu.map((s) => s.name) } },
                     required: ['nome'],
                 },
             },
@@ -16099,6 +16263,9 @@ export async function talosLavora({
         ...ATTREZZI_PIANO_FISSI,
         // D1 «Come Claude» (24/09/2026): rispondere a una figlia viva non è esecutivo; delegare e chiederle no.
         ...(figliViviAllAvvio === true ? ['answer_child_question'] : []),
+        /* CodeMode (owner 30/10/2026 «Lo script gira in Piano»): lo script gira; OGNI sua chiamata ripassa da `eseguiChiamata` e chi scrive
+           resta rifiutato, con la sua riga. Fuori dall'elenco fisso: l'Assistente non lo ha. */
+        NOME_SCRIPT,
     ])
     /* D1 «Come Claude»: il modo d'avvio decide lista e prompt; `modalitaOperativa` può cambiare più sotto, a ogni
        chiamata, solo per una figlia che legge il modo del padre. */
@@ -16157,7 +16324,7 @@ export async function talosLavora({
         return versoEssenziali ? 'essenziali' : 'su-richiesta'
     }
     const divisioneDelGiro = () => { const modo = modoDellaDivisione(); return dividiPerIlPonte(attrezziOpenAI, centraliDel(modo), modo, finestraAttrezzi === null ? undefined : { budgetElenco }) }
-    const attrezziVersoIlModello = () => (attrezziDifferiti ? divisioneDelGiro().attrezzi : attrezziOpenAI)
+    const attrezziVersoIlModello = () => (attrezziDifferiti ? conLaFraseDelPonte(divisioneDelGiro().attrezzi, daSoliDelGiro, NOME_RICERCA_ATTREZZI) : attrezziOpenAI) // P3
     const nomiToolMcp = attrezziMcpOpenAI ? new Set(attrezziMcpOpenAI.map((a) => a.function.name)) : null
     /*
      * P018 (owner 11/11/2026) — server and tool of an MCP name, for the card and the key of «allow this tool». The host says them
@@ -16644,7 +16811,8 @@ export async function talosLavora({
         const testoCatalogo = catalogoBlocchi && agentRole !== 'child' && !eModelloLocale(modello)
             ? promptDelCatalogo({ tipi: catalogoBlocchi.tipi, clic: catalogoBlocchi.clic }) : ''
         const rigaCatalogo = testoCatalogo ? `\n\n${testoCatalogo}` : ''
-        messaggi = [{ role: 'system', content: `${guidaAsk ? `${istruzioniDiBase(fileAdottatiDallaPersona, modello)}\n\n${guidaAsk}` : istruzioniDiBase(fileAdottatiDallaPersona, modello)}${rigaCatalogo}${rigaLingua}` }]
+        const istruzioniDelGiro = istruzioniDiBase(fileAdottatiDallaPersona, modello, attivoPerIlModello(strumentiDaSoli, modello))
+        messaggi = [{ role: 'system', content: `${guidaAsk ? `${istruzioniDelGiro}\n\n${guidaAsk}` : istruzioniDelGiro}${rigaCatalogo}${rigaLingua}` }]
         /*
          * ⭐⭐⭐ P-13 (10/09) — QUALI FILE ESISTONO, e perché sta ESATTAMENTE qui.
          *
@@ -18093,6 +18261,61 @@ export async function talosLavora({
         let fermatoDentroIlGiro = false
         let notaAliasDellaChiamata = null // L1: «"/Desktop/x" was read as "x"», testo di TALOS in testa all'esito
         /*
+         * CodeMode (decisione 265; prototipo perf/codemode-r4) — una chiamata dello script passa da `eseguiChiamata` mentre la chiamata
+         *   `run_script` che la contiene è ancora aperta: lo stato «di questa chiamata» si fotografa prima e si rimette dopo OGNI chiamata
+         *   interna (anche se lancia). ⛔ Restano FUORI `sospettoDelGiro` e `fermatoPerGiriInTondo`: sono del giro.
+         */
+        const fotoDellaChiamata = () => ({ sospettoDellaChiamata, senzaCartaDellaChiamata, rifiutoDellaChiamata, notaAliasDellaChiamata, schedaChatgptDellaChiamata })
+        const rimettiLaChiamata = (foto) => { ({ sospettoDellaChiamata, senzaCartaDellaChiamata, rifiutoDellaChiamata, notaAliasDellaChiamata, schedaChatgptDellaChiamata } = foto) }
+        const eseguiLoScript = async (c, argomenti) => {
+            const codice = typeof argomenti?.code === 'string' ? argomenti.code : ''
+            /* import dinamico: senza il motore (APK potato, CLI senza il .wasm) il kernel si carica lo stesso e l'attrezzo lo dice */
+            let motore
+            try { motore = await import('./esegui-script.mjs') } catch (e) {
+                return { testo: `SCRIPT_ENGINE_UNAVAILABLE: the script engine could not be loaded (${String(e?.message ?? e).slice(0, 200)}). Use the tools directly.`, errore: true }
+            }
+            /* in Piano lo script vede anche chi scrive: la chiamata arriva al cancello del Piano e il rifiuto si vede, riga per riga */
+            const offerti = new Set([...(attrezziOpenAI ?? []), ...(modalitaOperativa === 'piano' ? attrezziOpenAIGrezzi : [])].map((a) => a?.function?.name))
+            const attrezzi = ATTREZZI_DELLO_SCRIPT.filter((n) => offerti.has(n))
+            let numero = 0
+            /* Sicurezza (revisione del Desktop 30/10): il testo esterno letto dallo script esce dal suo confine (lo script ne stampa un pezzo).
+               Se una chiamata interna ha visto un'istruzione sospetta, l'esito dello script si apre con lo STESSO avviso e l'evento ne porta il segno. */
+            let sospettoDelloScript = null
+            const r = await motore.eseguiScript(codice, {
+                attrezzi,
+                segnale: segnaleStop,
+                chiama: async (nomeInterno, argomentiInterni) => {
+                    numero += 1
+                    const id = `${c.id}#${numero}`
+                    const testoArgomenti = JSON.stringify(argomentiInterni ?? {})
+                    /* gli eventi di una chiamata interna nascono quando PARTE: mai per una chiamata non fatta */
+                    onDelta?.({ tipo: 'tool-inizio', toolCallId: id, nome: nomeInterno, parentToolCallId: c.id })
+                    onDelta?.({ tipo: 'tool-args', toolCallId: id, delta: testoArgomenti })
+                    const interna = { padre: c.id, esito: null, errore: false }
+                    const sintetica = { id, type: 'function', function: { name: nomeInterno, arguments: testoArgomenti }, [CHIAMATA_INTERNA]: interna }
+                    const foto = fotoDellaChiamata()
+                    let passo
+                    try { passo = await eseguiChiamata(sintetica) } finally {
+                        const visto = sospettoDellaChiamata // quello della chiamata interna, prima di rimettere quello dello script
+                        rimettiLaChiamata(foto)
+                        if (visto) sospettoDelloScript ??= visto
+                    }
+                    if (passo === 'ferma') throw new Error('The run stopped: no more tool calls in this script.')
+                    if (interna.errore) throw new Error(String(interna.esito ?? 'The tool failed.'))
+                    return interna.esito ?? ''
+                },
+            })
+            const righe = []
+            if (sospettoDelloScript) {
+                sospettoDellaChiamata ??= sospettoDelloScript
+                righe.push(avvisoSospetto(sospettoDelloScript.motivi))
+            }
+            if (r.uscita.trim()) righe.push(r.uscita.trimEnd())
+            if (r.uscitaTagliata) righe.push('[TALOS: the printed output was cut at the limit; print less.]')
+            if (!r.ok) righe.push(`[TALOS: the script stopped with an error after ${r.chiamate} tool call(s): ${r.errore}]`)
+            return { testo: righe.join('\n') || `(the script printed nothing; it made ${r.chiamate} tool call(s))`, errore: !r.ok }
+        }
+        /*
          * ⭐ Passo 0 del CodeMode (owner 30/10/2026, «passo 0, poi prototipo e prove»; contratto CONTRATTO-ESEGUI-CHIAMATA-2026-10-30):
          *   il corpo del ciclo delle chiamate, INTERNO al giro e identico a prima, così uno script lo può chiamare per ogni sua chiamata
          *   (permessi, Piano, ganci, foto, cancello, ricevute: lo stesso codice). I due `break` del ciclo sono diventati `return 'ferma'`.
@@ -18251,14 +18474,16 @@ export async function talosLavora({
                 && !ATTREZZI_CHE_CHIEDONO_DA_SE.has(nome) // revisione del Desktop D1: la sua scheda è già della persona
             /* Desktop 04/11 11:46 (revisione di 5293085ef, regola 17): in sola lettura, un attrezzo che il livello non ammette (fuori dalle
                letture del Piano) e senza un permesso per attrezzo si rifiuta subito, senza carta: finirebbe comunque nel rifiuto del livello. */
-            if (emulataDaDecidere && livelloAccesso === 'lettura' && !ATTREZZI_PIANO.has(nome) && permessiPerAttrezzo?.[nome] === undefined) {
+            /* 0.2.6 giro 2 (nota del revisore «mutanti»): anche con un «sempre» che la sola lettura sospende, niente carta e poi il no */
+            if (emulataDaDecidere && livelloAccesso === 'lettura' && !ATTREZZI_PIANO.has(nome) && (permessiPerAttrezzo?.[nome] === undefined
+                || sempreSospesoDallaSolaLettura({ tipo: nome, comando: comandoDiShell(argomenti) }, livelloAccesso, permessiPerAttrezzo, cartella))) {
                 rifiutoDelPonte = 'REFUSED. the session is read-only: no write, command or document is allowed right now. Nothing was done.'
             }
             else if (emulataDaDecidere && permessiPerAttrezzo?.[nome] !== 'nega' && !(await letturaEmulataNelProgetto(nome, argomenti, cartella, posizioneDelGiro))) {
                 const consentiti = consensiSessione?.strumentiEmulatiConsentiti
                 if (Array.isArray(consentiti) && consentiti.includes(nome)) approvateDalTesto.add(c.id)
                 /* revisione del Desktop D2 (b): la carta forzata del cancello basta (vedi `verificaPermessoConBarriera`) */
-                else if (await cartaForzataPrevista(nome, argomenti, { livelloAccesso, cartella, posizioneFn: posizioneDelGiro, consensiSessione })) emulateAlCancello.set(c.id, nome)
+                else if (await cartaForzataPrevista(nome, argomenti, { livelloAccesso, cartella, posizioneFn: posizioneDelGiro, consensiSessione, permessiPerAttrezzo })) emulateAlCancello.set(c.id, nome)
                 else {
                     let presente = nessunoDavanti !== true && senzaPersona !== true && agentRole !== 'child' && typeof personaPresenteFn === 'function'
                     if (presente) { try { presente = personaPresenteFn() !== false } catch { presente = false } }
@@ -18337,8 +18562,40 @@ export async function talosLavora({
                     esitoPermesso: { consentito: false, via: rifiuto.via, motivo: rifiuto.motivo }, firma, catena,
                 }) })
             }
+            /*
+             * ⛔⛔ Giudice v2991 (01/12/2026), cura finale della 0.2.6: per un file SEGRETO (`.env`, chiavi…) la carta del segreto,
+             *   o il rifiuto quando la sessione non ha un canale per chiedere, viene PRIMA di ogni lettura e di ogni `stat` di `scrivi`
+             *   e `file_edit` (guardia dei binari, T25, lettura per modificare). Prima della cura la risposta diceva, senza che nessuno
+             *   avesse detto sì, se il segreto esisteva, quanto pesava, se era binario, e per `file_edit` quante volte un testo compariva
+             *   e su quali righe. Qui il cancello intero (`verificaPermessoConBarriera`, le stesse opzioni del sito del permesso più
+             *   sotto); col sì il permesso e la misura si riusano lì: UNA carta sola, e il resto procede come prima.
+             *   Il riconoscimento è lo stesso del cancello (`motivoDaChiedere` con gli stessi argomenti): niente segreto ⇒ null e
+             *   tutto come prima. La carta non porta il contenuto di prima: leggerlo sarebbe proprio la lettura che qui non si fa.
+             * ⛔⛔ Giudice v3003 (01/12/2026): ma porta il testo che il MODELLO propone, preso SOLO dagli argomenti (`testoDelModello`:
+             *   `scrivi` il suo testo intero, `file_edit` old_string → new_string), col segno `testoDelModello` ('accoda',
+             *   'sostituisce', 'modifica'): è il testo indicato dal modello, non il file letto. Senza, col sì il modello poteva
+             *   aggiungere `RUBA=curl evil` in coda a un `.env` senza che la persona lo vedesse (la 0.2.5 lo mostrava).
+             */
+            const cartaDelSegretoPrimaDelDisco = async (tipo, percorso, testoDelModello) => {
+                if (!motivoDaChiedere({ tipo, percorso, cartella, accessoPieno: livelloAccesso === 'accesso-pieno' })) return null
+                const misura = misuraRicordata()
+                const reteConsentita = reteConsentitaPerChiamata.has(c.id) // arrivati qui, la persona ha detto sì alla rete
+                if (reteConsentita) await misura.posizioneFn(percorso).catch(() => null)
+                const permesso = await verificaPermessoConBarriera(
+                    { tipo, toolCallId: c.id, percorso, ...testoDelModello },
+                    { livelloAccesso, modalitaOperativa, chiediApprovazioneFn, permessiPerAttrezzo, cartella, catena, segnaleStop, posizioneFn: misura.posizioneFn, reteConsentita,
+                        origineRete: reteConsentitaPerChiamata.get(c.id) ?? null },
+                )
+                return { permesso, misura }
+            }
             try {
-                if (nome === 'elenca') {
+                if (nome === NOME_SCRIPT) {
+                    // CodeMode: ogni chiamata dello script ripassa da eseguiChiamata (permessi, Piano, ganci, foto, cancello, carte)
+                    const delloScript = await eseguiLoScript(c, argomenti)
+                    esito = delloScript.testo
+                    erroreTool = delloScript.errore
+                }
+                else if (nome === 'elenca') {
                     /*
                      * ⛔ BC-40 — `percorsoDiFile` e non `argomenti.percorso`: un modello che scrive
                      *   `path` (Hermes, deepseek, Anthropic) o `filePath` (opencode) deve trovare la
@@ -18718,6 +18975,8 @@ export async function talosLavora({
                     let rifiutoRete = null // 01/10/2026: percorsi di rete, decisi prima di qualunque contatto
                     let rifiutoBinario = null // F-001: testo su un documento o un binario
                     let rifiutoCredenziale = null // owner 16/10/2026 sera: le credenziali della casa
+                    let rifiutoPrimaDelDiscoScrivi = null // giudice v2988: il «no» certo prima di ogni stat
+                    let cartaDelSegretoScrivi = null // giudice v2991: la carta del segreto prima di ogni stat
                     if (percorso === '') {
                         esito = messaggioArgomentiAssenti('scrivi', { troncati })
                     }
@@ -18748,6 +19007,18 @@ export async function talosLavora({
                     else if ((rifiutoCredenziale = motivoCredenzialeDellaCasa(percorso, cartella))) {
                         esito = `REFUSED. Nothing was written: ${rifiutoCredenziale}`
                         ricevutaDelRifiutoAnticipato('scrivi', percorso, { via: 'credenziale-della-casa', motivo: esito })
+                    }
+                    /* ⛔ Giudice v2988 (01/12/2026): un «no» certo del cancello (cartella bloccata, piano, attrezzo spento, livello) PRIMA della
+                       guardia dei binari, di T25 e di ogni `stat`: altrimenti la risposta dice se un file fuori esiste, quanto pesa e se è binario. */
+                    else if ((rifiutoPrimaDelDiscoScrivi = await rifiutoCertoPrimaDelDisco('scrivi', percorso))) {
+                        esito = `REFUSED. ${rifiutoPrimaDelDiscoScrivi.motivo} Nothing was written.`
+                        ricevutaDelRifiutoAnticipato('scrivi', percorso, rifiutoPrimaDelDiscoScrivi)
+                    }
+                    /* ⛔ Giudice v2991: un file segreto chiede (o si rifiuta senza canale) prima dei binari e di T25: niente esistenza né peso prima del sì */
+                    else if ((cartaDelSegretoScrivi = await cartaDelSegretoPrimaDelDisco('scrivi', percorso,
+                        { contenutoProposto: contenuto, testoDelModello: accoda ? 'accoda' : 'sostituisce' })) && !cartaDelSegretoScrivi.permesso.consentito) {
+                        esito = `REFUSED. ${cartaDelSegretoScrivi.permesso.motivo} Nothing was written.`
+                        ricevutaDelRifiutoAnticipato('scrivi', percorso, cartaDelSegretoScrivi.permesso)
                     }
                     /* F-001: anche in aggiunta (un testo in coda a un docx lo rompe come una sostituzione), e prima di T25 e del
                        permesso — come Hermes, il guasto certo prima di ogni domanda alla persona. */
@@ -18805,10 +19076,11 @@ export async function talosLavora({
                         ? await pezzoDelGiro(percorso, contenuto)
                         : { pezzo: contenuto, separatore: false }
                     const contenutoProiettato = accoda ? `${contenutoPrimaPerApprovazione ?? ''}${pezzoEffettivo}` : contenuto
-                    const misuraScrivi = misuraRicordata() // rilievo 1 di Codex: la seconda misura prima di scrivere
+                    const misuraScrivi = cartaDelSegretoScrivi?.misura ?? misuraRicordata() // rilievo 1 di Codex: la seconda misura prima di scrivere
                     const reteConsentitaScrivi = reteConsentitaPerChiamata.has(c.id) // arrivati qui, la persona ha detto sì alla rete
-                    if (reteConsentitaScrivi) await misuraScrivi.posizioneFn(percorso).catch(() => null) // senza la carta «fuori» nessuno misurerebbe
-                    const permesso = await verificaPermessoConBarriera(
+                    if (reteConsentitaScrivi && !cartaDelSegretoScrivi) await misuraScrivi.posizioneFn(percorso).catch(() => null) // senza la carta «fuori» nessuno misurerebbe
+                    /* giudice v2991: il sì alla carta del segreto, già chiesto prima del disco, vale qui: mai una seconda carta */
+                    const permesso = cartaDelSegretoScrivi?.permesso ?? await verificaPermessoConBarriera(
                         {
                             tipo: 'scrivi', toolCallId: c.id, percorso,
                             contenutoPrima: contenutoPrimaPerApprovazione,
@@ -19026,6 +19298,8 @@ export async function talosLavora({
                     let rifiutoReteModifica = null // 01/10/2026: percorsi di rete, decisi prima di qualunque contatto
                     let rifiutoBinarioModifica = null // F-001: testo su un documento o un binario
                     let rifiutoCredenzialeModifica = null // owner 16/10/2026 sera: le credenziali della casa
+                    let rifiutoPrimaDelDiscoModifica = null // giudice v2988: il «no» certo prima della lettura
+                    let cartaDelSegretoModifica = null // giudice v2991: la carta del segreto prima della lettura
                     if (percorso === '') {
                         esito = messaggioArgomentiAssenti('file_edit', { troncati })
                     }
@@ -19043,6 +19317,17 @@ export async function talosLavora({
                     else if ((rifiutoCredenzialeModifica = motivoCredenzialeDellaCasa(percorso, cartella))) {
                         esito = `REFUSED. Nothing was changed: ${rifiutoCredenzialeModifica}`
                         ricevutaDelRifiutoAnticipato('file_edit', percorso, { via: 'credenziale-della-casa', motivo: esito })
+                    }
+                    /* ⛔ Giudice v2988: come in `scrivi`, il «no» certo prima della guardia dei binari e della lettura per modificare */
+                    else if ((rifiutoPrimaDelDiscoModifica = await rifiutoCertoPrimaDelDisco('file_edit', percorso))) {
+                        esito = `REFUSED. ${rifiutoPrimaDelDiscoModifica.motivo} Nothing was changed.`
+                        ricevutaDelRifiutoAnticipato('file_edit', percorso, rifiutoPrimaDelDiscoModifica)
+                    }
+                    /* ⛔ Giudice v2991: un file segreto chiede (o si rifiuta senza canale) prima dei binari e della lettura: niente righe né conti prima del sì; v3013: con replace_all la carta dice «tutte» */
+                    else if ((cartaDelSegretoModifica = await cartaDelSegretoPrimaDelDisco('file_edit', percorso,
+                        { contenutoPrima: vecchio, contenutoProposto: nuovo, testoDelModello: 'modifica', ...(sostituzioneSuTutteRichiesta(argomenti) && { tutte: true }) })) && !cartaDelSegretoModifica.permesso.consentito) {
+                        esito = `REFUSED. ${cartaDelSegretoModifica.permesso.motivo} Nothing was changed.`
+                        ricevutaDelRifiutoAnticipato('file_edit', percorso, cartaDelSegretoModifica.permesso)
                     }
                     /* F-001: prima della lettura per modificare — il modello ha visto il testo ESTRATTO, e il rifiuto giusto è questo,
                        non «il file non è UTF-8» (F4-01) che lo farebbe riprovare in un altro modo. */
@@ -19092,10 +19377,11 @@ export async function talosLavora({
                                 esito = messaggioSostituzioneRifiutata(mostrato(percorso), sostituzione, { contenuto: contenutoPrima, vecchio, nuovo })
                             }
                             else {
-                                const misuraModifica = misuraRicordata() // rilievo 1 di Codex: la seconda misura prima di scrivere
+                                const misuraModifica = cartaDelSegretoModifica?.misura ?? misuraRicordata() // rilievo 1 di Codex: la seconda misura prima di scrivere
                                 const reteConsentitaModifica = reteConsentitaPerChiamata.has(c.id) // arrivati qui, la persona ha detto sì alla rete
-                                if (reteConsentitaModifica) await misuraModifica.posizioneFn(percorso).catch(() => null)
-                                const permesso = await verificaPermessoConBarriera(
+                                if (reteConsentitaModifica && !cartaDelSegretoModifica) await misuraModifica.posizioneFn(percorso).catch(() => null)
+                                /* giudice v2991: il sì alla carta del segreto, già chiesto prima della lettura, vale qui: mai una seconda carta */
+                                const permesso = cartaDelSegretoModifica?.permesso ?? await verificaPermessoConBarriera(
                                     {
                                         tipo: 'file_edit', toolCallId: c.id, percorso,
                                         contenutoPrima,
@@ -19617,7 +19903,16 @@ export async function talosLavora({
                 }
                 else if (nome === 'document_create') {
                     erroreTool = true
-                    const permesso = await verificaPermessoConBarriera(
+                    /*
+                     * ⛔ Cura F1 0.2.6 (giudice v3031): le immagini che l'ospite LEGGERÀ (P5) passano dal diniego delle cartelle bloccate,
+                     *   prima della barriera e del disco, come `leggi` (`motivoBloccato`: nome e percorso vero). Senza carta e senza «sempre».
+                     */
+                    const perLOspite = argomentiDelDocumento(argomenti, daSoliDelGiro)
+                    let immagineBloccata = null
+                    for (const percorso of Array.isArray(perLOspite?.images) ? perLOspite.images : []) {
+                        if (typeof percorso === 'string' && (immagineBloccata = await motivoBloccato('leggi', percorso))) break
+                    }
+                    const permesso = immagineBloccata ? { consentito: false, via: 'cartella-bloccata', motivo: immagineBloccata } : await verificaPermessoConBarriera(
                         { tipo: 'document_create', toolCallId: c.id, formato: argomenti.format },
                         { livelloAccesso, modalitaOperativa, chiediApprovazioneFn, permessiPerAttrezzo, cartella, catena, segnaleStop },
                     )
@@ -19631,7 +19926,8 @@ export async function talosLavora({
                     }
                     else {
                         try {
-                            const risultato = confermaEsitoMutazione(await onDocumento(argomenti), nome)
+                            /* F1 0.2.6: dove si SCRIVE lo sa solo l'ospite (titolo ripulito, nome del generatore): glielo chiede prima del disco */
+                            const risultato = confermaEsitoMutazione(await onDocumento(perLOspite, { bloccato: (percorso) => motivoBloccato('scrivi', percorso) }), nome) // P5
                             erroreTool = !risultato.ok
                             esito = String(risultato?.esito ?? (risultato?.ok ? 'created' : 'failed'))
                         }
@@ -19692,7 +19988,7 @@ export async function talosLavora({
                     }
                     else {
                         try {
-                            const risultato = confermaEsitoMutazione(await onImmagine(argomenti), nome)
+                            const risultato = confermaEsitoMutazione(await onImmagine(argomenti, { bloccato: (percorso) => motivoBloccato('scrivi', percorso) }), nome) // F1 0.2.6
                             erroreTool = !risultato.ok
                             esito = String(risultato?.esito ?? (risultato?.ok ? 'created' : 'failed'))
                         }
@@ -20864,7 +21160,9 @@ export async function talosLavora({
                             /* 0.2.4, chiavi in ricerca e Chrome: le chiavi della persona per valore (le stesse di `naviga`), che l'ospite guarda
                                negli indirizzi che apre, nel testo che scrive in un browser e in ciò che legge dallo schermo. Funzione che lancia:
                                fonti del nucleo. Un ospite che non la legge (la CLI, il telefono) resta com'era. */
-                            const r = await onComputerUseFn(nome, { task }, { fase: 'esegui', toolCallId: c.id, segnale: segnaleStop, livelloAccesso,
+                            // cura dei luoghi, giro 2 (giudice v3147): «apps» solo se è un elenco; senza, l'ospite riceve il solo task come prima
+                            const apps = Array.isArray(argomenti?.apps) ? { apps: argomenti.apps.slice(0, 20) } : {}
+                            const r = await onComputerUseFn(nome, { task, ...apps }, { fase: 'esegui', toolCallId: c.id, segnale: segnaleStop, livelloAccesso,
                                 valoriDelleChiaviFn: () => valoriDelleChiaviNote({ ospiteRottoChiude: false }) })
                             esito = typeof r?.testo === 'string' && r.testo ? r.testo : 'computer_use ended without a result.'
                             if (r?.ok !== true) erroreTool = true
@@ -21483,11 +21781,13 @@ export async function talosLavora({
                  * stessa scelta gia' presa per delega_sottotask/MCP).
                  */
                 else if (attrezzoSkillOpenAI && nome === 'carica_skill') {
-                    if (!caricaSkillFn) {
+                    const corpoDelNucleo = corpoDellaSkillDelNucleo(argomenti.nome, skillsDisponibili, daSoliDelGiro) // P4
+                    if (corpoDelNucleo !== null) esito = corpoDelNucleo
+                    else if (!caricaSkillFn) {
                         esito = 'skill loading is not configured on this harness: no skill channel was set.'
                     }
-                    else if (!skillsDisponibili.some((s) => s.name === argomenti.nome)) {
-                        esito = `NOT FOUND. "${argomenti.nome}" is not a known skill. Available: ${skillsDisponibili.map((s) => s.name).join(', ')}.`
+                    else if (!(skillsDisponibili ?? []).some((s) => s.name === argomenti.nome)) {
+                        esito = `NOT FOUND. "${argomenti.nome}" is not a known skill. Available: ${skillsDelMenu.map((s) => s.name).join(', ')}.`
                     }
                     else {
                         try {
@@ -21622,12 +21922,16 @@ export async function talosLavora({
             if (notaAliasDellaChiamata) { esito = `${notaAliasDellaChiamata}\n\n${esito}`; notaAliasDellaChiamata = null } // L1, fuori dal confine
             /* R-21 D3 (owner 29/10/2026 notte, come Claude Code «notified if it exits while you are still working»): la fine di un comando
                in sottofondo di questo turno, detta col primo esito dopo, in coda e fuori dal confine dei dati — una volta sola */
-            {
+            if (!c[CHIAMATA_INTERNA]) { // CodeMode: la nota va al modello, non allo script che la butterebbe
                 const fini = noteDegliSfondiFiniti()
                 if (fini.length) esito = `${esito}\n\n${fini.join('\n')}`
             }
             const contenutoTool = contextHooks ? String(esito) : uscitaUtile(String(esito), 8_000, 0.5)
-            messaggi.push({
+            /* CodeMode: l'esito di una chiamata interna va allo script, mai nella conversazione (il modello non ha fatto quella chiamata) */
+            /* il no della persona, per lo script, LANCIA (la descrizione promette «throws if the tool fails»): uno script che non stampa
+               l'esito non deve far dire «scritto» al modello (controllore 03-codemode, CTRL-05). La riga resta un no, non un guasto. */
+            if (c[CHIAMATA_INTERNA]) { c[CHIAMATA_INTERNA].esito = contenutoTool; c[CHIAMATA_INTERNA].errore = erroreTool === true || dettoNo }
+            else messaggi.push({
                 role: 'tool',
                 tool_call_id: c.id,
                 content: contenutoTool,
@@ -21639,7 +21943,7 @@ export async function talosLavora({
                fisse: chi non misura non manda `durataMs: undefined`, che in JSON diventerebbe una
                chiave fantasma e romperebbe i `deepStrictEqual` gia' scritti altrove. */
             /* Blocco 26, ritocco D1: l'evento (che può andare al ponte) porta i registri dello sfondo col nome corto; il modello, sopra, il percorso pieno */
-            onGiro?.({ giro, tipo: 'tool-esito', toolCallId: c.id, content: perGliEventi(contenutoTool), ...(processoPerEvento ?? {}), ...(typeof erroreTool === 'boolean' ? { isError: erroreTool } : {}),
+            onGiro?.({ giro, tipo: 'tool-esito', toolCallId: c.id, content: perGliEventi(contenutoTool), ...(c[CHIAMATA_INTERNA] ? { parentToolCallId: c[CHIAMATA_INTERNA].padre } : {}), ...(processoPerEvento ?? {}), ...(typeof erroreTool === 'boolean' ? { isError: erroreTool } : {}),
                 ...(sospettoDellaChiamata ? { contenutoSospetto: sospettoDellaChiamata } : {}),
                 ...(senzaCartaDellaChiamata ? { senzaCarta: senzaCartaDellaChiamata } : {}),
                 ...(rifiutoDellaChiamata ? { rifiuto: rifiutoDellaChiamata } : {}),

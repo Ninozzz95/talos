@@ -111,6 +111,13 @@ export default {
     'compaction.why.notSetUp': 'Il fornitore di {modello} non è configurato.',
     // L1 1.3 (owner 26/10/2026): Impostazioni → Modelli, quando la finestra di un modello locale si riempie
     'localWindow.card.title': 'Quando la finestra di un modello locale si riempie',
+    /* CodeMode (decisione 265): Impostazioni → Strumenti, spenta di serie */
+    'codeMode.title': 'Unisci i passi in un piccolo programma',
+    'codeMode.description': 'Il modello può scrivere un programma corto che usa i suoi strumenti più volte in un passo solo: meno attese e meno giri col modello.',
+    'codeMode.label': 'Lascia che il modello unisca i passi',
+    'codeMode.help': 'Ogni azione del programma chiede gli stessi permessi di sempre. Spenta di serie; vale dal messaggio dopo.',
+    'codeMode.notSaved': 'Non salvato: l’interruttore è tornato com’era. Riprova.',
+    'codeMode.unavailable': 'Questa impostazione ora non è disponibile.',
     'localWindow.card.description': 'TALOS non ferma mai la conversazione per questo, a meno che niente possa farla entrare.',
     'localWindow.card.unavailable': 'Questa impostazione non è disponibile in questa istanza.',
     'localWindow.card.notSaved': 'La scelta non è stata salvata: riprova.',
@@ -507,6 +514,12 @@ export default {
     'doctor.check.engine.run': 'Prova il motore locale',
     'doctor.check.engine.again': 'Prova di nuovo',
     'doctor.check.engine.openInstalled': 'Apri i modelli installati',
+    // cura B della 0.2.6 (03/12/2026): il motore locale incluso non parte su questo PC, e TALOS si è aperto senza
+    'doctor.check.engine.cannotStartVisualC': 'Il motore locale non può partire su questo PC: manca un componente di Windows che gli serve, «Microsoft Visual C++ Redistributable».',
+    'doctor.check.engine.cannotStartVisualCHelp': 'Installa «Microsoft Visual C++ Redistributable» (x64) dal sito di Microsoft, poi chiudi e riapri TALOS. Oppure aggiorna TALOS quando uscirà una versione che include questi file. Intanto i modelli online funzionano.',
+    'doctor.check.engine.cannotStart': 'Il motore locale non può partire su questo PC.',
+    'doctor.check.engine.cannotStartHelp': 'I modelli online funzionano. Per vedere cosa è successo apri il registro (menu ⋯ › Apri il registro); reinstallare TALOS può aiutare.',
+    'doctor.check.engine.cannotStartNothing': 'Da qui non c’è niente da cambiare: TALOS riprova il motore locale ogni volta che si apre.',
     'doctor.menu.copy': 'Copia i dettagli',
     'doctor.menu.ask': 'Chiedi a TALOS di spiegarlo',
     'doctor.ask.prompt': 'Spiegami questo controllo del Doctor e cosa devo fare: «{title}» ({severity}). {row}',
@@ -784,6 +797,7 @@ export default {
     'tools.name.localPage': 'pagina del server locale',
     'tools.name.browserPage': 'Pagina del Browser letta', // decisione 201 (04/11/2026)
     'tools.name.computerUse': 'uso del computer',
+    'tools.name.runScript': 'piccolo programma', // CodeMode (decisione 265)
     'tools.name.computerUsePlacesList': 'elenco dei luoghi ricordati',
     'tools.name.computerUsePlacesRemove': 'rimozione di un luogo ricordato',
     'tools.name.delegateSubtask': 'delega a un sotto-agente',
@@ -1351,6 +1365,13 @@ export default {
     'compaction.why.notSetUp': 'The provider of {modello} is not set up.',
     // L1 1.3 (owner 26/10/2026): Settings → Models, when a local model's window fills up
     'localWindow.card.title': 'When a local model’s window fills up',
+    /* CodeMode (decisione 265): Impostazioni → Strumenti, spenta di serie */
+    'codeMode.title': 'Combine steps into a small program',
+    'codeMode.description': 'The model can write a short program that uses its tools several times in one step: less waiting and fewer rounds with the model.',
+    'codeMode.label': 'Let the model combine steps',
+    'codeMode.help': 'Every action in the program asks for the same permissions as always. Off by default; it applies from the next message.',
+    'codeMode.notSaved': 'Not saved: the switch is back where it was. Try again.',
+    'codeMode.unavailable': 'This setting is not available right now.',
     'localWindow.card.description': 'TALOS never stops the conversation for this unless nothing can fit it.',
     'localWindow.card.unavailable': 'This setting is not available in this instance.',
     'localWindow.card.notSaved': 'The choice was not saved: try again.',
@@ -1745,6 +1766,12 @@ export default {
     'doctor.check.engine.run': 'Test the local engine',
     'doctor.check.engine.again': 'Test again',
     'doctor.check.engine.openInstalled': 'Open installed models',
+    // cure B of 0.2.6 (03/12/2026): the packaged local engine cannot start on this PC, and TALOS opened without it
+    'doctor.check.engine.cannotStartVisualC': 'The local engine cannot start on this PC: a Windows component it needs is missing, the Microsoft Visual C++ Redistributable.',
+    'doctor.check.engine.cannotStartVisualCHelp': 'Install the Microsoft Visual C++ Redistributable (x64) from the Microsoft website, then close and reopen TALOS. Or update TALOS when a version that includes these files is out. Online models work in the meantime.',
+    'doctor.check.engine.cannotStart': 'The local engine cannot start on this PC.',
+    'doctor.check.engine.cannotStartHelp': 'Online models work. To see what happened, open the log (⋯ menu › Open the log); reinstalling TALOS can help.',
+    'doctor.check.engine.cannotStartNothing': 'Nothing to change from here: TALOS checks the local engine again every time it opens.',
     'doctor.menu.copy': 'Copy details',
     'doctor.menu.ask': 'Ask TALOS to explain it',
     'doctor.ask.prompt': 'Explain this Doctor check and what I should do: “{title}” ({severity}). {row}',
@@ -2022,6 +2049,7 @@ export default {
     'tools.name.localPage': 'local server page',
     'tools.name.browserPage': 'Read the Browser page', // decisione 201 (04/11/2026)
     'tools.name.computerUse': 'using the computer',
+    'tools.name.runScript': 'small program', // CodeMode (decisione 265)
     'tools.name.computerUsePlacesList': 'listing the remembered places',
     'tools.name.computerUsePlacesRemove': 'removing a remembered place',
     'tools.name.delegateSubtask': 'delegating to a sub-agent',

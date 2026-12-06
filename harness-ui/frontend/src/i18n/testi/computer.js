@@ -2,6 +2,8 @@
  * FE-016: le frasi del computer use del PC (`computer-use/in-corso/FRASI-COMPUTER-USE-PC-2026-11-01.md`, revisione del Frontend §5, tabella di `bozzetto-computer-use-posso`).
  * ⛔ «Strumenti», mai «attrezzi»; mai «aiutante nativo». Gli schermi non sono ancora montati.
  */
+import segno from './computer-segno.js';
+
 export default {
   it: {
     'end.done': 'Fatto.',
@@ -19,6 +21,10 @@ export default {
     'end.notFound': 'Ho cercato più volte una cosa che a schermo non c\'era, quindi mi sono fermato.',
     'end.notResponding': 'Ho provato più volte la stessa cosa e non ha risposto, quindi mi sono fermato.',
     'end.windowChanged': 'La finestra su cui lavoravo è stata chiusa, ridotta o coperta da un\'altra, quindi mi sono fermato. L\'altra finestra non l\'ho guardata. Il computer è tuo.',
+    'end.windowClosed': 'La finestra su cui lavoravo è stata chiusa, quindi mi sono fermato. Non sono passato alle finestre che erano già aperte. Il computer è tuo.',
+    'end.windowNew': 'Subito dopo il mio ultimo passo si è aperta una finestra nuova, quindi mi sono fermato prima di fare altro. Quella finestra non l\'ho guardata. Il computer è tuo.',
+    'end.foregroundDenied': 'Windows non lascia portare davanti la finestra di {app}: mi fermo. Portala davanti tu e dimmi di riprovare.',
+    'end.foregroundDeniedPlain': 'Windows non lascia portare davanti la finestra di questo compito: mi fermo. Portala davanti tu e dimmi di riprovare.',
     'end.modelBlind': 'Qui serve vedere lo schermo, e questo modello non vede. Prova con un modello che vede.',
     'end.busy': 'Sto già usando il computer per un altro lavoro. Prima ferma l\'altro.',
     'end.suspicious': 'Questa pagina contiene istruzioni che non vengono da te. Non le seguo.',
@@ -143,6 +149,7 @@ export default {
     'bubble.openInTalos': 'Apri in TALOS',
     'pill.noCursorOldWindows': 'Su questa versione di Windows il mio cursore non si vede: segui la pillola',
     'pill.noCursorProtection': 'Su questo computer non posso mostrarti il mio cursore: Windows non mi lascia tenerlo fuori dalle foto dello schermo. Quello che faccio lo vedi qui nella pillola.',
+    ...segno.it, // quarto giro, parte 2 (voce 9): la scritta del segno, in `computer-segno.js` perché il segno la importa da solo
     'common.yours': 'Il computer è tuo',
     'common.stop': 'Ferma',
     /* decisione 310 (06/11/2026): la riga delle Impostazioni → Strumenti, «Anteprima» spenta di serie */
@@ -171,6 +178,10 @@ export default {
     'end.notFound': 'I looked several times for something that wasn\'t on the screen, so I stopped.',
     'end.notResponding': 'I tried the same thing several times and it didn\'t respond, so I stopped.',
     'end.windowChanged': 'The window I was working in was closed, minimized or covered by another window, so I stopped. I didn\'t look at the other window. The computer is yours.',
+    'end.windowClosed': 'The window I was working in was closed, so I stopped. I didn\'t move to the windows that were already open. The computer is yours.',
+    'end.windowNew': 'A new window opened right after my last step, so I stopped before doing anything else. I didn\'t look at that window. The computer is yours.',
+    'end.foregroundDenied': 'Windows won\'t let me bring the {app} window to the front, so I\'m stopping. Bring it to the front yourself and tell me to try again.',
+    'end.foregroundDeniedPlain': 'Windows won\'t let me bring the window of this task to the front, so I\'m stopping. Bring it to the front yourself and tell me to try again.',
     'end.modelBlind': 'This needs to see the screen, and this model can\'t. Try a model that sees.',
     'end.busy': 'I\'m already using the computer for another task. Stop the other one first.',
     'end.suspicious': 'This page contains instructions that don\'t come from you. I won\'t follow them.',
@@ -294,6 +305,7 @@ export default {
     'bubble.openInTalos': 'Open in TALOS',
     'pill.noCursorOldWindows': "On this version of Windows my cursor can't be shown: follow the pill",
     'pill.noCursorProtection': "I can't show you my cursor on this computer: Windows won't let me keep it out of screenshots. You can follow what I do here in the pill.",
+    ...segno.en,
     'common.yours': 'The computer is yours',
     'common.stop': 'Stop',
     'settings.title': 'Computer use',

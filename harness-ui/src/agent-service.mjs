@@ -43,8 +43,10 @@ import { creaOspiteDeiBlocchi } from './blocchi/aggiorna.mjs'; // G-B2 (05/11): 
 import { EVENTO_VERSIONE_DEL_BLOCCO } from './blocchi/versioni.mjs';
 import { bloccoDaSalvare, creaVoceDiBlocco, sembraUnBlocco } from './blocchi/in-libreria.mjs'; // decisione 142 (04/11): la seconda porta dei blocchi in Libreria
 import { generateTalosDocument as generateTalosDocumentReale, TALOS_SOURCE_TEXT_FORMATS, verifyTalosDocument as verifyTalosDocumentReale } from './document-generator.mjs';
+import { leggiImmaginiDelDocumento } from './immagini-del-documento.mjs'; // lavoro 11, P5
 import { generaImmagineOpenRouter as generaImmagineOpenRouterReale } from './image-generator.mjs';
 import { leggiContestoWorkspace as leggiContestoWorkspaceReale } from './workspace-context.mjs';
+import { modelloSulFilo } from './modelli-ritirati.mjs'; // giudice v2998 cond. 1: l'etichetta di RunStarted dice il modello del filo
 import { contestoDelProgetto as contestoDelProgettoReale, aggiornamentoInCoda as aggiornamentoInCodaReale } from './contesto-del-progetto.mjs'; // BC-07 (11/09): il preambolo a 4 blocchi, e l'aggiornamento che si APPENDE invece di riscrivere il prefisso
 import { creaFiltroGitignore as creaFiltroGitignoreReale } from './gitignore-elenco.mjs'; // P-13: le regole che decidono cosa NON elencare
 import { etichettaSandbox } from './kernel/etichetta-sandbox.mjs'; // BLOCCO 6 (B3): l'esito di una shell dice DOVE ha girato e che cosa e vero li
@@ -455,6 +457,7 @@ export async function avviaSessione({
      Inoltrati com'è (lezione del 17/10: un'opzione nuova si porta lungo tutto il filo); assenti ⇒ come prima. */
   ricercaDavanti = false,
   chiamataIniziale = null,
+  strumentiDaSoli = false, // lavoro 11 (29/11/2026): inoltrato com'è; assente ⇒ come prima
   // L1 (20/10/2026): la finestra del motore locale del PC per gli attrezzi davanti; inoltrata com'è, assente ⇒ come prima
   finestraPerGliAttrezzi = null,
   // ⭐ 04/9, R-03 — trasporto iniettato per la ricerca SENZA chiave (DuckDuckGo, `duckduckgo-search.mjs`): inoltrato al kernel com'è (parametro `richiediRicercaFn` di talosLavora), undefined per le fonti con chiave.
@@ -891,7 +894,9 @@ export async function avviaSessione({
   const contestoWorkspace = leggiContestoWorkspaceFn({ cartella, progetto: task?.progetto ?? null });
   const contesto = {
     ...contestoWorkspace,
-    modello,
+    /* CLI 0.7.2, giudice v2998 cond. 1 (01/12/2026): il modello che va DAVVERO sul filo (un id ritirato salvato è già al sostituto,
+       `separaFonteModello`); `modello` resta com'è per il preambolo e per ciò che la sessione ha salvato. */
+    modello: modelloSulFilo(modello),
     reasoning: reasoning ?? null,
     permessi: permessi ?? null,
     ...(senzaIstruzioniDelProgetto === true ? { senzaIstruzioniDelProgetto: true } : {}), // si vede nella traccia del giro (Frontend, 02/11)
@@ -1363,7 +1368,7 @@ export async function avviaSessione({
          *   piu' vicino alla fonte, quel valore vince senza toccare questa riga.
          */
         battitoDelRagionamento.chiudi(evento.giro); // il modello è passato oltre: il ragionamento del giro non è più in corso
-        onEvento(toolCallStart({ toolCallId: evento.toolCallId, toolCallName: evento.nome, avviatoA: evento.avviatoA ?? Date.now(), ...(evento.daTesto === true ? { daTesto: true } : {}) }));
+        onEvento(toolCallStart({ toolCallId: evento.toolCallId, toolCallName: evento.nome, avviatoA: evento.avviatoA ?? Date.now(), ...(evento.daTesto === true ? { daTesto: true } : {}), ...(evento.parentToolCallId ? { parentToolCallId: evento.parentToolCallId } : {}) })); // CodeMode: solo le chiamate dentro uno script
         return;
       }
       onEvento(toolCallArgs({ toolCallId: evento.toolCallId, delta: evento.delta }));
@@ -1581,6 +1586,7 @@ export async function avviaSessione({
         durataMs: evento.durataMs, comando: evento.comando, cwd: evento.cwd,
         isError: evento.isError, exitCode: evento.exitCode,
         ...(ricevuta ? { receipt: ricevuta } : {}),
+        ...(evento.parentToolCallId ? { parentToolCallId: evento.parentToolCallId } : {}), // CodeMode
         // F-027: il kernel ha trovato nel risultato testo che sembra un'istruzione per un'IA
         ...(evento.contenutoSospetto ? { suspicious: { source: evento.contenutoSospetto.fonte, patterns: evento.contenutoSospetto.motivi, place: evento.contenutoSospetto.luogo } } : {}),
         // Full access (owner 17/10/2026): un'automazione fatta senza carta, con ciò che la carta avrebbe segnalato
@@ -2031,7 +2037,7 @@ export async function avviaSessione({
     return { sottocartella: sicure.join('/'), titolo: nome, rifiuto: null };
   };
 
-  const onDocumento = async (argomenti) => {
+  const onDocumento = async (argomenti, controlli) => {
     const modalita = modalitaDelDocumento(argomenti);
     if (modalita === null) {
       return {
@@ -2042,9 +2048,21 @@ export async function avviaSessione({
     const cartellaDelTitolo = separaCartellaDalTitolo(argomenti?.title);
     if (cartellaDelTitolo.rifiuto) return { ok: false, esito: cartellaDelTitolo.rifiuto };
     const { sottocartella } = cartellaDelTitolo;
+    /* Lavoro 11, P5: `images` (il nucleo lo passa solo con l'interruttore acceso) — lette qui, solo dentro la cartella, solo immagini vere */
+    let immagini = null;
+    if (argomenti?.images !== undefined && !(Array.isArray(argomenti.images) && argomenti.images.length === 0)) {
+      const formato = argomenti?.format;
+      if (!['md', 'html', 'docx', 'pdf'].includes(formato)) return { ok: false, esito: 'Pictures go only into md, html, docx or pdf documents. Nothing was created.' };
+      const lette = await leggiImmaginiDelDocumento({ cartella, percorsi: argomenti.images, cartellaDelDocumento: sottocartella });
+      if (!lette.ok) return lette;
+      const nonVa = lette.immagini.find((im) => (formato === 'pdf' && !/^image\/(?:png|jpeg)$/u.test(im.mime)) || (formato === 'docx' && im.mime === 'image/webp'));
+      if (nonVa) return { ok: false, esito: `"${argomenti.images[nonVa.numero - 1]}" is ${nonVa.mime === 'image/webp' ? 'WebP' : 'GIF'}: a ${formato} document takes ${formato === 'pdf' ? 'PNG or JPEG' : 'PNG, JPEG or GIF'} pictures. Nothing was created.` };
+      immagini = lette.immagini;
+    }
     let documento;
     try {
-      documento = await generateTalosDocumentFn(sottocartella ? { ...argomenti, title: cartellaDelTitolo.titolo } : argomenti);
+      const spec = sottocartella ? { ...argomenti, title: cartellaDelTitolo.titolo } : argomenti;
+      documento = await generateTalosDocumentFn(immagini ? { ...spec, immagini } : spec);
     } catch (errore) {
       const dettaglio = errore instanceof Error ? errore.message : String(errore);
       return { ok: false, esito: `The document was not created: ${dettaglio}` };
@@ -2078,6 +2096,9 @@ export async function avviaSessione({
      *   le credenziali della casa mai). Una domanda sola, sempre la stessa. In Full access si scrive, come ogni altra scrittura.
      */
     const relativoDelDocumento = sottocartella ? `${sottocartella}/${documento.fileName}` : documento.fileName;
+    /* ⛔ Cura F1 0.2.6 (giudice v3031): una cartella bloccata per il dispositivo del giro, sul percorso FINALE, prima di ogni scrittura */
+    const bloccato = await controlli?.bloccato?.(joinPercorso(cartellaPerCreare, relativoDelDocumento));
+    if (bloccato) return { ok: false, esito: `REFUSED. ${bloccato} Nothing was created.` };
     const accessoPienoAdesso = inAccessoPieno();
     /*
      * ⛔ Revisore lettori della cura alias, 07/11/2026 (ALTO): il titolo sceglie il nome, quindi `{title:"AGENTS", mode:"append"}`
@@ -2241,7 +2262,7 @@ export async function avviaSessione({
    * quindi il primo `try` copre GENERAZIONE, non solo la chiamata di
    * rete grezza.
    */
-  const onImmagine = async (argomenti) => {
+  const onImmagine = async (argomenti, controlli) => {
     // ⛔ difesa in profondità: `immagine` è SEMPRE presente quando session-registry.mjs offre questo attrezzo (config.mjs, parseImmagine non torna mai undefined) — ma un chiamante diverso di agent-service.mjs che offra 'generate_image' senza wireare `immagine` non deve MAI vedere un crash, stesso principio onesto di web_search senza provider.
     if (!immagine) {
       return { ok: false, esito: 'image generation is not configured on this harness: no model was set.' };
@@ -2261,6 +2282,9 @@ export async function avviaSessione({
     }
 
     const estensione = ESTENSIONE_PER_MEDIA_TYPE[immagineGenerata.mediaType] ?? 'png';
+    /* ⛔ Cura F1 0.2.6: dove si salva (la cartella delle creazioni) non sta in una cartella bloccata del giro; prima di ogni scrittura */
+    const bloccato = await controlli?.bloccato?.(joinPercorso(cartellaPerCreare, `${immagineGenerata.fileStem}.${estensione}`));
+    if (bloccato) return { ok: false, esito: `REFUSED. ${bloccato} Nothing was created.` };
     let persistito = null;
     if (typeof persistGeneratedImageFn === 'function') {
       try {
@@ -2966,6 +2990,7 @@ export async function avviaSessione({
       ...(typeof onComputerUseFn === 'function' ? { onComputerUseFn, vedeImmaginiFn } : {}),
       ...(ponteAcceso ? { attrezziDifferiti } : {}), // 19/10: `true` o `'essenziali'` (il modello locale del telefono), inoltrato com'è
       ...(ricercaDavanti === true ? { ricercaDavanti: true } : {}), // ricerca a due porte, 01/11/2026
+      ...(strumentiDaSoli === true ? { strumentiDaSoli: true } : {}), // lavoro 11, strumenti usati da soli
       ...(chiamataIniziale ? { chiamataIniziale } : {}), // ricerca a due porte: la chiamata della persona, solo il primo passo
       ...(ponteAcceso && Number.isSafeInteger(finestraPerGliAttrezzi) && finestraPerGliAttrezzi > 0 ? { finestraPerGliAttrezzi } : {}), // L1, 20/10
       // ⭐ L9 (12/09/2026) — inoltrati SENZA logica propria, come tutto il resto in questo file:
@@ -3284,7 +3309,24 @@ export function rigaDelPermessoPerIlModello(valore) {
  *   contare la spesa riceve l'`usage` del fornitore; un osservatore che lancia non cambia l'esito
  * @returns {Promise<string>}
  */
-export async function chiediAlModelloUnaVolta({ modello, chiave, prompt, contenuto, segnaleStop, fetchDiRete = fetch, onConsumo, onSpesa }) {
+/*
+ * Computer use, voce h del quinto giro (giudice v2846-v2847, 28/11/2026): la chiamata di ogni passo sullo schermo partiva SENZA tetto
+ *   d'uscita, cioè col tetto del fornitore (decine di migliaia di token per un modello forte), mentre la risposta attesa è un JSON di poche
+ *   azioni. Un tetto fisso con un nome, passato SOLO dal computer use (`session-registry.mjs`, `chiediModello`): il giudice e /goal restano
+ *   senza, com'erano.
+ * ⛔ Il valore, 8192: la demo di computer use di Anthropic chiede 4096 (`anthropic-quickstarts-2026-11-01/computer-use-demo/
+ *   computer_use_demo/loop.py:101`, `max_tokens: int = 4096`) e Hermes tiene 4096 come tetto delle chiamate ausiliarie del campionamento
+ *   MCP (`hermes-agent-2026-11-27/tools/mcp_tool_sampling.py:108`), mentre la sua visione non ne manda nessuno
+ *   (`tools/vision_tools.py:775-776`) e il suo trasporto principale 16384 (`agent/transports/anthropic.py:27`). Codex non manda
+ *   `max_output_tokens` (`codex-rs/codex-api/src/common.rs:408-436`); Claude Code ha un tetto suo regolabile con
+ *   `CLAUDE_CODE_MAX_OUTPUT_TOKENS` (`claude-code-2026-11-27/CHANGELOG.md:553`). Il doppio di 4096 perché da noi il modello del passo può
+ *   ragionare: su OpenRouter il ragionamento sta DENTRO `max_tokens` (docs «Reasoning Tokens», lette il 28/11/2026: l'esempio con 300
+ *   dà un token visibile; per Anthropic il budget è una quota di max_tokens, metà a sforzo medio), e con 4096 un modello che ragiona a metà
+ *   lascerebbe 2048 al JSON.
+ */
+export const MAX_TOKENS_COMPUTER_USE = 8192;
+
+export async function chiediAlModelloUnaVolta({ modello, chiave, prompt, contenuto, segnaleStop, fetchDiRete = fetch, onConsumo, onSpesa, maxOutputTokens }) {
   /* Spesa di servizio, parte 2 C (30/10/2026; CLI: «la porta più in basso», così il giudice della ricerca, quello di /goal e la domanda
      della persona si contano tutti): UNA chiamata a `onSpesa` per chiamata, col suo uso, l'esito, la durata e i tentativi. Chi la passa
      sa la sessione e lo scopo. Un guasto della porta non tocca mai la risposta. */
@@ -3296,6 +3338,7 @@ export async function chiediAlModelloUnaVolta({ modello, chiave, prompt, contenu
     risultato = await chiamaConRitenta({
       modello, chiave, messaggi: [{ role: 'user', content: Array.isArray(contenuto) && contenuto.length ? contenuto : String(prompt ?? '') }], attrezzi: [],
       fetchDiRete, ...(segnaleStop ? { segnaleStop } : {}),
+      ...(Number.isSafeInteger(maxOutputTokens) && maxOutputTokens > 0 ? { maxOutputTokens } : {}), // voce h: solo chi lo passa
       ...(typeof onSpesa === 'function' ? { onRitenta: (e) => { if (e?.fase === 'invio' && Number.isSafeInteger(e.tentativo)) tentativi = Math.max(tentativi, e.tentativo); } } : {}),
     });
   } catch (errore) {

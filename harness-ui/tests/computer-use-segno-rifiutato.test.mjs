@@ -13,6 +13,7 @@ import { creaAiutanteMcp } from '../src/computer-use/aiutante-mcp.mjs';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
 import { processoAiutanteInMemoria } from './fixtures/processo-aiutante-in-memoria.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 const VARIABILE = 'TALOS_SEGNO_ACCESO';
 const BYTE = Buffer.from('aiutante finto in memoria');
@@ -147,9 +148,9 @@ test('SEGNO-RIF-06 il compito regge il riavvio: lo stato sta nel server, il pass
   const c = cliente();
   // il segno smette di vedersi mentre il modello pensa: nessuna chiamata all'aiutante in volo, quindi si chiude subito
   const s = sessione([SCRIVI, SCRIVI, { done: { success: true, note: 'typed' } }], (n) => { if (n === 0) segnoSpento(c); });
-  const r = await esegui(creaOspiteComputerUse({ aiutante: c.a, ridimensiona: null }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s);
   assert.equal(r.ok, true, r.testo);
-  assert.match(r.testo, /^Computer use finished: succeeded/u);
+  assert.match(r.testo, /^Task NOT verified[^\n]* Computer use finished: succeeded/u);
   assert.deepEqual(c.avvii, [['mcp', '--no-overlay'], ['mcp']], 'riaperto una volta, col cursore dell\'aiutante');
   assert.equal(c.processi[0].ricevute.filter((x) => x.nome === 'type_text').length, 0, 'nessuna azione dopo il segno spento sul vecchio aiutante');
   const scritte = c.processi[1].ricevute.filter((x) => x.nome === 'type_text');
@@ -162,9 +163,9 @@ test('SEGNO-RIF-06 il compito regge il riavvio: lo stato sta nel server, il pass
 test('SEGNO-RIF-07 il riavvio fallisce a metà compito: il compito si FERMA con la frase del cursore, nessuna azione dopo, e lo schermo della persona lo dice', async () => {
   const c = cliente({ riavvioRotto: 'avvio' });
   const s = sessione([SCRIVI, SCRIVI, { done: { success: true, note: 'typed' } }], (n) => { if (n === 0) segnoSpento(c); });
-  const r = await esegui(creaOspiteComputerUse({ aiutante: c.a, ridimensiona: null }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s);
   assert.equal(r.ok, false, r.testo);
-  assert.match(r.testo, /^Computer use stopped: the helper's cursor could not be put back on the screen/u, r.testo);
+  assert.match(r.testo, /^Task NOT completed[^\n]* Computer use stopped: the helper's cursor could not be put back on the screen/u, r.testo);
   assert.equal(c.processi.flatMap((p) => p.ricevute).filter((x) => x.nome === 'type_text').length, 0, 'nessuna azione senza cursore');
   const fine = s.eventi.find((e) => e.nome === EVENTI.esito || e.nome === EVENTI.fermato);
   assert.ok(fine, 'il compito chiude con un esito');
@@ -186,7 +187,7 @@ test('SEGNO-RIF-08 compito intero, il segno si spegne MENTRE la scrittura è in 
   gancio.quando = (nome) => { if (nome === 'type_text' && c.processi.length === 1) segnoSpento(c); };
   const risposte = contaRisposte(c.a);
   const s = sessione([SCRIVI, { done: { success: true, note: 'typed' } }]);
-  const r = await esegui(creaOspiteComputerUse({ aiutante: c.a, ridimensiona: null }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s);
   assert.equal(r.ok, true, r.testo);
   assert.deepEqual(risposte.filter((x) => x.nome === 'type_text'), [{ nome: 'type_text', ok: true, errore: null }], 'la scrittura in volo ha la sua risposta, non «closed»');
   assert.equal(c.processi[0].ricevute.filter((x) => x.nome === 'type_text').length, 1);
@@ -198,7 +199,7 @@ test('SEGNO-RIF-08 compito intero, il segno si spegne MENTRE la scrittura è in 
 /** Il compito che si ferma per il cursore: frase al modello, esito con `assenza: 'cursore'` allo schermo della persona, nessuna scrittura. */
 function fermoPerIlCursore(c, s, r) {
   assert.equal(r.ok, false, r.testo);
-  assert.match(r.testo, /^Computer use stopped: the helper's cursor could not be put back on the screen/u, r.testo);
+  assert.match(r.testo, /^Task NOT completed[^\n]* Computer use stopped: the helper's cursor could not be put back on the screen/u, r.testo);
   assert.doesNotMatch(r.testo, /turn it on|Settings/u);
   assert.equal(c.processi.flatMap((p) => p.ricevute).filter((x) => x.nome === 'type_text').length, 0, 'nessuna azione senza cursore');
   const fine = s.eventi.filter((e) => e.nome === EVENTI.esito || e.nome === EVENTI.fermato);
@@ -209,7 +210,7 @@ function fermoPerIlCursore(c, s, r) {
 test('SEGNO-RIF-11 il riavvio trova un altro binario (impronta): il compito si ferma con la frase del cursore, mai con «accendilo in Impostazioni»', async () => {
   const c = cliente();
   const s = sessione([SCRIVI, SCRIVI, { done: { success: true, note: 'typed' } }], (n) => { if (n === 0) { c.cambiaByte(); segnoSpento(c); } });
-  fermoPerIlCursore(c, s, await esegui(creaOspiteComputerUse({ aiutante: c.a, ridimensiona: null }), s));
+  fermoPerIlCursore(c, s, await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s));
   c.a.chiudi();
 });
 
@@ -219,7 +220,7 @@ test('SEGNO-RIF-12 il segno si spegne fra le due letture dello schermo e il riav
   let liste = 0;
   gancio.quando = (nome) => { if (nome === 'list_windows' && (liste += 1) === 2) segnoSpento(c); };
   const s = sessione([{ actions: [{ type: 'wait', seconds: 0 }] }, SCRIVI, { done: { success: true, note: 'typed' } }]);
-  fermoPerIlCursore(c, s, await esegui(creaOspiteComputerUse({ aiutante: c.a, ridimensiona: null }), s));
+  fermoPerIlCursore(c, s, await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s));
   assert.ok(c.processi[0].ricevute.filter((x) => x.nome === 'list_windows').length >= 2, 'la seconda lettura è partita sul vecchio aiutante');
   c.a.chiudi();
 });
@@ -227,7 +228,7 @@ test('SEGNO-RIF-12 il segno si spegne fra le due letture dello schermo e il riav
 test('SEGNO-RIF-10 compito intero col segno che resta acceso, detto di nuovo a metà: nessun riavvio, il compito finisce col solo cursore di TALOS', async () => {
   const c = cliente();
   const s = sessione([SCRIVI, { done: { success: true, note: 'typed' } }], () => { c.a.segnoCambiato?.(); });
-  const r = await esegui(creaOspiteComputerUse({ aiutante: c.a, ridimensiona: null }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s);
   assert.equal(r.ok, true, r.testo);
   assert.deepEqual(c.avvii, [['mcp', '--no-overlay']]);
   assert.equal(c.processi[0].chiuso, false);
@@ -237,7 +238,7 @@ test('SEGNO-RIF-10 compito intero col segno che resta acceso, detto di nuovo a m
 test('SEGNO-RIF-09 compito intero con l\'aiutante partito già col suo cursore: il segno che si spegne a metà non lo riavvia, il compito finisce sullo stesso processo', async () => {
   const c = cliente({ segnoAcceso: false });
   const s = sessione([SCRIVI, { done: { success: true, note: 'typed' } }], (n) => { if (n === 0) segnoSpento(c); });
-  const r = await esegui(creaOspiteComputerUse({ aiutante: c.a, ridimensiona: null }), s);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s);
   assert.equal(r.ok, true, r.testo);
   assert.deepEqual(c.avvii, [['mcp']], 'un solo avvio: nessun riavvio inutile');
   assert.equal(c.processi[0].chiuso, false);

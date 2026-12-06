@@ -9,6 +9,7 @@
  */
 
 import { leggiMessaggio } from './bolla-messaggi.js'; // FE-072: non dal protocollo della bolla, che importa la pillola e le traduzioni
+import areaComputer from '../../i18n/testi/computer-segno.js'; // solo le frasi del segno, dall'area `computer` (FE-072)
 
 /* Decisione 252 dell'owner (Desktop 05/11 16:57): il viaggio dura secondo la distanza, da 250 a 850 ms, e l'annuncio porta `durata`; senza, o non numerica, 850 come
    nel bozzetto. Fuori dall'intervallo si riporta dentro: il segno non disegna mai un viaggio che l'owner non ha approvato. */
@@ -69,6 +70,24 @@ export function leggiRipiego(m) {
 }
 
 export const STATO_INIZIALE_SEGNO = Object.freeze({ annuncio: null, guarda: null });
+/* Quarto giro del computer use, parte 2 (voce 9, ricerca §4): la scritta sul bordo della finestra guardata, inglese prima poi italiano.
+   Il segno è fuori dalle catture (`setContentProtection`): la persona la legge, il modello no. La grafica resta minima finché non c'è il bozzetto.
+   Le due frasi stanno nel dizionario (area `computer`, cancello della lingua): qui si importa solo il loro file, mai `lingua.js` né l'indice (FE-072). */
+export const AVVISO_DEL_SEGNO = Object.freeze({ en: areaComputer.en['mark.notice'], it: areaComputer.it['mark.notice'] });
+export const avvisoDelSegno = (lingua) => (String(lingua ?? '').toLowerCase().startsWith('it') ? AVVISO_DEL_SEGNO.it : AVVISO_DEL_SEGNO.en);
+/* Revisione 0.2.6 (giudice v3011, M-1): la pagina del segno aveva `lang="it"` fisso e la scritta seguiva quello. Ora la lingua è quella della app, scelta come la
+   sceglie la bolla (`linguaDellaBolla` → `risolviLingua`): la `uiLanguage` salvata se TALOS la ha, poi la prima lingua del browser che TALOS ha, poi l'inglese.
+   Scritta di nuovo qui, sulle lingue del segno, per non portare `lingua.js` dentro il segno (FE-072); segno-lingua.test.mjs la confronta con la bolla. */
+export function linguaDelSegno({ salvate = null, lingueBrowser = [] } = {}) {
+  let preferenza;
+  try { preferenza = JSON.parse(salvate ?? 'null')?.uiLanguage; } catch { preferenza = undefined; }
+  if (typeof preferenza === 'string' && preferenza !== 'sistema' && Object.hasOwn(AVVISO_DEL_SEGNO, preferenza)) return preferenza;
+  for (const voce of (Array.isArray(lingueBrowser) ? lingueBrowser : [lingueBrowser])) {
+    const codice = String(voce || '').slice(0, 2).toLowerCase();
+    if (Object.hasOwn(AVVISO_DEL_SEGNO, codice)) return codice;
+  }
+  return 'en';
+}
 
 /** `m` è un messaggio già letto da `leggiMessaggio` della bolla; il valore dell'evento si legge qui per forma. */
 export function riduciSegno(stato, m) {
@@ -125,7 +144,8 @@ export function creaBattito({ nodo, batti, fotogramma, timer, ms }) {
  * Giro 4 della bolla (13/11): col movimento ridotto il segno porta la classe `reduce-motion` (la stessa della pagina principale), e il suo foglio ferma anche bordo e
  * anello, non solo con la preferenza di Windows. `moto(ridotto)` lo cambia a pagina già caricata (la persona lo cambia con TALOS aperto).
  */
-export function creaSegno({ document, canale, schermo, adesso, timer, anima, ridotto = false, chiedi = () => {} }) {
+export function creaSegno({ document, canale, schermo, adesso, timer, anima, ridotto = false, chiedi = () => {},
+  lingua = () => document.documentElement?.lang || globalThis.navigator?.language }) {
   const nodo = document.createElement('div');
   nodo.className = 'segno';
   nodo.setAttribute('aria-hidden', 'true');
@@ -208,7 +228,13 @@ export function creaSegno({ document, canale, schermo, adesso, timer, anima, rid
     if (stato === prima) return;
     if (!stato.annuncio && !stato.guarda) { spegni(); return; }
     if (stato.guarda) {
-      if (!bordo) { bordo = elemento('span', 'guarda'); nodo.append(bordo); }
+      if (!bordo) {
+        bordo = elemento('span', 'guarda');
+        const avviso = elemento('b', 'guarda__avviso'); // voce 9: chi sta usando il computer e come fermarlo
+        avviso.textContent = avvisoDelSegno(lingua()); // M-1: la lingua della app, letta ogni volta che il bordo nasce
+        bordo.append(avviso);
+        nodo.append(bordo);
+      }
       const r = rettangoloLocale(stato.guarda, schermo);
       Object.assign(bordo.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
     }

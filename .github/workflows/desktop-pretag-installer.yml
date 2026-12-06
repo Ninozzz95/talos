@@ -69,7 +69,10 @@ jobs:
         run: |
           npm --prefix harness-ui/frontend run build
           if ($LASTEXITCODE -ne 0) { throw 'Build frontend fallita.' }
+          Remove-Item -Path harness-ui/public/* -Recurse -Force
           Copy-Item -Path harness-ui/frontend/dist/* -Destination harness-ui/public/ -Recurse -Force
+          node harness-ui/scripts/controlla-public.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'public/ contiene file che la build non produce.' }
 
       # 22/10/2026 (owner: «nel repo solo l'impronta»): il binding iroh del controllo remoto dalla corsa fissata in
       # harness-ui/native/iroh-binding.json, con l'attestazione di iroh-binding.yml e l'impronta; prepara-pacchetto si ferma senza.

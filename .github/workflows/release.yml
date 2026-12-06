@@ -618,8 +618,9 @@ jobs:
             ${{ env.electron_config_cache }}
             ${{ env.ELECTRON_BUILDER_CACHE }}
             harness-ui/desktop/.cache-r02/npm
-            harness-ui/desktop/.cache-r02/llama-b10517-bin-win-cpu-x64.zip
-            harness-ui/desktop/.cache-r02/llama-b10517-bin-win-vulkan-x64.zip
+            harness-ui/desktop/.cache-r02/llama-b12359-bin-win-cpu-x64.zip
+            harness-ui/desktop/.cache-r02/llama-b12359-bin-win-vulkan-x64.zip
+            harness-ui/desktop/.cache-r02/Microsoft.VC.14.51.CRT.Redist.X64.base.vsix
             harness-ui/desktop/.cache-r02/casa-linux
           key: desktop-r04-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('harness-ui/package-lock.json', 'harness-ui/desktop/package-lock.json', 'context-engine/package-lock.json', 'harness-ui/desktop/scripts/prepara-pacchetto.mjs') }}
 
@@ -659,7 +660,10 @@ jobs:
         run: |
           npm --prefix harness-ui/frontend run build
           if ($LASTEXITCODE -ne 0) { throw 'Build frontend fallita.' }
+          Remove-Item -Path harness-ui/public/* -Recurse -Force
           Copy-Item -Path harness-ui/frontend/dist/* -Destination harness-ui/public/ -Recurse -Force
+          node harness-ui/scripts/controlla-public.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'public/ contiene file che la build non produce.' }
 
       # 22/10/2026 (owner: «nel repo solo l'impronta»): il binding iroh del controllo remoto dalla corsa fissata in
       # harness-ui/native/iroh-binding.json, con l'attestazione di iroh-binding.yml e l'impronta; prepara-pacchetto si ferma senza.
@@ -767,7 +771,7 @@ jobs:
           retention-days: 14
 
       - id: release
-        name: pubblica la release con sei asset e note scritte
+        name: crea la release IN BOZZA con sei asset e note scritte (la pubblica il lanciatore d uscita dopo la prova di fumo)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -779,7 +783,7 @@ jobs:
           FIRMA: ${{ steps.asset.outputs.firma }}
           MAPPA: ${{ steps.asset.outputs.mappa }}
         run: |
-          gh release create $env:GITHUB_REF_NAME $env:EXE $env:ZIP $env:SHA $env:MANIFESTO $env:FIRMA $env:MAPPA --verify-tag --repo $env:GH_REPO --title "TALOS Desktop $env:GITHUB_REF_NAME" --notes-file $env:NOTE
+          gh release create $env:GITHUB_REF_NAME $env:EXE $env:ZIP $env:SHA $env:MANIFESTO $env:FIRMA $env:MAPPA --verify-tag --repo $env:GH_REPO --title "TALOS Desktop $env:GITHUB_REF_NAME" --notes-file $env:NOTE --draft
           if ($LASTEXITCODE -ne 0) { throw 'Creazione release fallita; verificare se il tag ha già una release.' }
 
       - name: conserva la prova dello smoke anche in caso di errore

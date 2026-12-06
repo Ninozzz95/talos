@@ -430,7 +430,9 @@ test('BC49: inventario e campi TALOS-BANCO invariati, eccetto le esenzioni dichi
         assert.match(uso.description, /Returns a short text with the outcome, never a screenshot\./u, 'computer_use: mai una schermata al modello');
       }
     }
-    Object.assign(attrezziAutomazioni, { computer_use: [['task'], ['task']] });
+    /* Cura dei luoghi, giro 2 (giudice v3146-v3147, 03/12/2026; FORMA-ATTREZZO-COLLEGAMENTO §1): `apps` FACOLTATIVO accanto a `task`
+     * (i programmi del compito, sulla carta della persona); `task` resta l'unico obbligatorio. Le due impronte restano. */
+    Object.assign(attrezziAutomazioni, { computer_use: [['apps', 'task'], ['task']] });
     /* Decisione 201 dell'owner (04/11/2026, forma FORMA-BROWSER-201 con gli OK di Performance, Mobile e CLI): `browser_page`, un attrezzo
      * esteso NUOVO di sola lettura e SENZA campi (mai un indirizzo scelto dal modello), fuori dalla base (il banco non passa mai
      * `leggiPaginaBrowserFn`); forma fissata qui come gli altri, le due impronte restano */
@@ -438,6 +440,10 @@ test('BC49: inventario e campi TALOS-BANCO invariati, eccetto le esenzioni dichi
     /* FE-081 (05/11/2026): `blocco_aggiorna`, attrezzo esteso nuovo dei blocchi interattivi (src/blocchi/aggiorna.mjs), fuori dalla base;
      * forma fissata qui come gli altri, le due impronte restano (r39b, 09/11/2026) */
     Object.assign(attrezziAutomazioni, { blocco_aggiorna: [['blocco', 'modifiche', 'sorgente'], ['blocco']] });
+    /* CodeMode (decisione 265, d156500fd, 29/11/2026; rossa della suite della 0.2.6 il 03/12): `run_script`, attrezzo esteso NUOVO offerto al giro
+     * solo quando l'ospite lo elenca (spento di serie, mai ai modelli locali), fuori dalla base (il banco non lo elenca mai); forma fissata qui
+     * come gli altri, le due impronte restano */
+    Object.assign(attrezziAutomazioni, { run_script: [['code'], ['code']] });
     for (const [nome, [campi, obbligatori]] of Object.entries(attrezziAutomazioni)) {
       const tool = attrezzi.map((entry) => entry.function ?? entry).find((entry) => entry.name === nome);
       if (attrezzi === ATTREZZI_OPENAI) assert.equal(tool, undefined, `${nome} non deve entrare nel banco base`);

@@ -40,7 +40,27 @@ export function scegliMotoreLocale({ percorsi, env = process.env, sonda = spawnS
   if (!cpu.error && cpu.status === 0) {
     return { percorso: percorsi.localRuntime.cpu, variante: 'cpu', dispositivi: [], motivo: esito?.error || esito?.status !== 0 ? 'La verifica della scheda grafica è fallita o è scaduta: uso il processore.' : 'Nessuna scheda grafica enumerata: uso il processore.' };
   }
-  throw new Error('Il motore locale incluso non si avvia. Reinstallare TALOS e consultare il registro.');
+  /*
+   * Cura B della 0.2.6 (giudice v3122, 03/12/2026): qui c'era un `throw`, e il ciclo di vita lo contava come avvio fallito
+   * (`lifecycle.mjs:49`): 5 tentativi, poi «arreso», e TALOS non si apriva nemmeno per chi usa solo modelli online. Successo nella
+   * Windows Sandbox, un Windows pulito senza il runtime Visual C++ che `llama-server.exe` importa (VCRUNTIME140, MSVCP140): il
+   * caricatore di Windows esce con STATUS_DLL_NOT_FOUND prima del `main`. Ora il motore incluso è un pezzo FACOLTATIVO, come fanno
+   * Hermes (`hermes-agent-2026-12-02/pm/packages.py:1494-1498`: un binario senza vcruntime140.dll è «assente» col suo motivo) e pi
+   * (`pi-mono-2026-12-02/packages/tui/src/native-platform.ts:40-51`: un aiutante nativo che non si carica spegne solo la sua funzione): il server parte
+   * senza motore locale, e il motivo gli arriva da `creaAvvioFiglio`, perché lo dica nel Doctor e nella carta del motore.
+   */
+  const codiceUscita = Number.isInteger(cpu.status) ? cpu.status >>> 0 : null; // Windows dà un codice a 32 bit: si legge senza segno
+  const causa = codiceUscita === DLL_NON_TROVATA ? 'runtime-visual-c' : 'sonda';
+  return { percorso: null, variante: 'assente', disponibile: false, dispositivi: [], causa, codiceUscita, errore: typeof cpu.error?.code === 'string' ? cpu.error.code : null,
+    motivo: causa === 'runtime-visual-c'
+      ? 'Il motore locale incluso non si avvia: manca il runtime Visual C++ (STATUS_DLL_NOT_FOUND). TALOS parte senza motore locale.'
+      : `Il motore locale incluso non si avvia (${codiceUscita !== null ? 'codice ' + codiceUscita : cpu.error?.code ?? 'nessun codice'}). TALOS parte senza motore locale.` };
+}
+/** STATUS_DLL_NOT_FOUND (0xC0000135): il caricatore di Windows non trova una libreria; su un PC pulito è il runtime Visual C++. */
+export const DLL_NON_TROVATA = 0xC0000135;
+/** Il valore di `TALOS_LOCAL_ENGINE_UNAVAILABLE` per il server (`config.mjs`): la causa e, se c'è, il codice d'uscita della sonda. */
+export function motivoDelMotoreAssente(motore) {
+  return (motore.causa === 'runtime-visual-c' ? 'runtime-visual-c' : 'sonda') + (Number.isInteger(motore.codiceUscita) ? ':' + motore.codiceUscita : '');
 }
 
 function portaValida(port) { return Number.isInteger(port) && port >= 1024 && port <= 65535 && port !== 4174; }
@@ -60,13 +80,16 @@ function avvisiKernelEreditato(env, adattatore) {
     .map(([, valore]) => 'Kernel: ignorata la variabile TALOS_OWNER_RUNTIME_MODULE ereditata dal sistema (' + valore.trim() + '). L’app installata usa il suo adattatore: ' + adattatore + '.');
 }
 
-export function creaAvvioFiglio({ execPath, percorsi, port, token, reportFile, dataDir, scratchDir, motoreLocale, env = process.env, keyringScope = 'desktop', installata = false, versione = null, segnoAcceso = false }) {
+export function creaAvvioFiglio({ execPath, percorsi, port, token, reportFile, dataDir, scratchDir, motoreLocale, env = process.env, keyringScope = 'desktop', installata = false, versione = null, segnoAcceso = false, segnoFinestre = [] }) {
   if (!isAbsolute(execPath ?? '')) throw new Error('Percorso eseguibile assoluto richiesto.');
   if (!portaValida(port)) throw new Error('La porta del figlio non è consentita.');
   if (!/^[a-f0-9]{64}$/.test(token ?? '')) throw new Error('Credenziale locale non valida.');
   if (!['desktop', 'desktop-preview'].includes(keyringScope)) throw new Error('Scope del portachiavi Desktop non valido.');
-  const ambiente = Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !/^(NODE_OPTIONS|NODE_PATH|TALOS_PACKAGED_NODE|ELECTRON_RUN_AS_NODE|ELECTRON_ENABLE_LOGGING|ELECTRON_LOG_FILE|ELECTRON_NO_ASAR|TALOS_HARNESS_UI_TOKEN|TALOS_SEGNO_ACCESO)$/i.test(k) && !(installata && NOME_VARIABILE_KERNEL.test(k))));
-  if (motoreLocale) {
+  const ambiente = Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !/^(NODE_OPTIONS|NODE_PATH|TALOS_PACKAGED_NODE|ELECTRON_RUN_AS_NODE|ELECTRON_ENABLE_LOGGING|ELECTRON_LOG_FILE|ELECTRON_NO_ASAR|TALOS_HARNESS_UI_TOKEN|TALOS_SEGNO_ACCESO|TALOS_SEGNO_FINESTRE|TALOS_LOCAL_ENGINE_UNAVAILABLE)$/i.test(k) && !(installata && NOME_VARIABILE_KERNEL.test(k))));
+  /* Cura B della 0.2.6: il motore incluso non parte su questo PC. Nessun percorso al server (resta senza motore locale, come un clone
+     senza `.local-runtime/`), solo il motivo, che vale per QUESTO avvio: uno ereditato lo toglie il filtro dei nomi qui sopra. */
+  if (motoreLocale?.disponibile === false) ambiente.TALOS_LOCAL_ENGINE_UNAVAILABLE = motivoDelMotoreAssente(motoreLocale);
+  else if (motoreLocale) {
     ambiente.TALOS_LLAMA_SERVER_PATH = motoreLocale.percorso;
     delete ambiente.TALOS_LLAMA_SERVER_DAL_PACCHETTO;
     if (motoreLocale.variante !== 'personalizzato') {
@@ -127,6 +150,9 @@ export function creaAvvioFiglio({ execPath, percorsi, port, token, reportFile, d
   /* Giudice v1790 (13/11): il segno di TALOS si vede davvero (`segno-finestra.mjs`, `acceso`) ⇒ l'aiutante spegne il suo cursore (`aiutante-mcp.mjs`,
      `argomentiAiutante`). Solo dal guscio: un valore ereditato dal sistema, in qualunque maiuscola, lo toglie il filtro dei nomi qui sopra. */
   if (segnoAcceso === true) ambiente.TALOS_SEGNO_ACCESO = '1';
+  // sopra-talos (giudice v3146 b): le finestre del segno per numero, che lasciano passare i clic (`segno-finestra.mjs`, `finestre`)
+  const finestreDelSegno = (Array.isArray(segnoFinestre) ? segnoFinestre : []).filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, 16);
+  if (segnoAcceso === true && finestreDelSegno.length > 0) ambiente.TALOS_SEGNO_FINESTRE = finestreDelSegno.join(',');
   /* P045, cura dell'avvio (owner 11/11/2026 09:04): the keychain guard's ancestry read is PRELOADED like the bootstrap, so it runs
      while the server's module graph loads (~0.9-1.5 s) instead of after it: the first keychain access no longer waits for it.
      Same file the server imports third (`server.mjs:3`): one module, one read. No new trust channel: nothing is passed, only started. */

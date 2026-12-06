@@ -118,6 +118,11 @@ export function opzioniFinestraSegno(confini) {
   };
 }
 
+/** Sopra-talos (giudice v3146 b): il numero della finestra per Windows (HWND, Electron `getNativeWindowHandle`), lo stesso `window_id` di cua `list_windows`. */
+export function idNativo(finestra) {
+  try { const b = finestra.getNativeWindowHandle(); const n = Number(b.length >= 8 ? b.readBigUInt64LE(0) : b.readUInt32LE(0)); return Number.isSafeInteger(n) && n > 0 ? n : null; } catch { return null; }
+}
+
 function stessaOrigine(indirizzo, base) {
   try { return Boolean(base) && new URL(indirizzo).origin === new URL(base).origin; } catch { return false; }
 }
@@ -224,7 +229,9 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
     }
     const finestra = new BrowserWindow(opzioniFinestraSegno({ ...display.bounds }));
     /* le tre cose PRIMA di mostrarla: mai una finestra che prende i clic, che sta sotto, o che finisce nelle catture */
-    finestra.setIgnoreMouseEvents(true);
+    /* quarto giro del computer use, parte 2 (voce 9): i clic passano E i movimenti del mouse arrivano ancora alla pagina (`forward`, solo
+       Windows e macOS: Electron, «Custom Window Interactions», click-through windows, letto il 28/11/2026), come Hermes (`hermes-agent-2026-11-27/apps/desktop/electron/main.ts:12178`) */
+    finestra.setIgnoreMouseEvents(true, { forward: true });
     finestra.setAlwaysOnTop(true, 'screen-saver');
     try { finestra.setContentProtection(true); } catch {
       return rifiuta(finestra, 'Segno: protezione dalle catture non disponibile, il cursore di TALOS resta spento su tutti gli schermi (il modello vedrebbe un cursore finto).');
@@ -380,5 +387,8 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
     distruggi();
   }
 
-  return { aggiorna, ripiego, bollaPronta, chiudi, acceso, aiutante };
+  /** Sopra-talos: le finestre del segno, che lasciano passare i clic; il server le salta nel controllo «sopra-talos» (`attrezzo.mjs`). */
+  function finestre() { return voci.filter((v) => !v.finestra.isDestroyed()).map((v) => idNativo(v.finestra)).filter((n) => n !== null); }
+
+  return { aggiorna, ripiego, bollaPronta, chiudi, acceso, aiutante, finestre };
 }

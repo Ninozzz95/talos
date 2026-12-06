@@ -259,6 +259,9 @@ function renderBlock(block, theme) {
             return [block.kind === 'pie' ? pieChart(block, theme) : barChart(block, theme)]
         case 'spacer':
             return [{ text: ' ', margin: [0, 12, 0, 0] }]
+        /* Lavoro 11, P5: solo un'immagine già nei byte (data URL PNG/JPEG): mai un percorso, che pdfmake leggerebbe dal disco */
+        case 'img':
+            return /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/u.test(block.src ?? '') ? [{ image: block.src, fit: [460, 340], margin: [0, 12, 0, 0] }] : []
         case 'pb':
             // CHAT-141: il salto non è più un nodo; lo porta il primo nodo del blocco dopo (`buildTalosReportDefinition`)
             return []

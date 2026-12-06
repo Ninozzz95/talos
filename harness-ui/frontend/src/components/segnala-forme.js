@@ -42,6 +42,18 @@ const PERCORSI = [
 /* I segnaposto che la pulizia del server ha già messo (`[path]`, `[redacted]`) non sono un percorso né una chiave. */
 const SEGNAPOSTO = /\[(?:path|redacted|user|pc|email)\]/gu;
 
+/* Registro owner riga 65 (11/11 13:08 e 13:50): una CHIAVE ferma l'apertura; un percorso resta solo avviso */
+const CHIAVI_OVUNQUE = CHIAVI.map((forma) => new RegExp(forma.source, `${forma.flags}g`));
+/** Il testo ha la forma di una chiave? */
+export function sembraChiave(testo) {
+  return typeof testo === 'string' && testo !== '' && CHIAVI.some((forma) => forma.test(testo));
+}
+/** «Togli per me»: ogni chiave diventa `segno`, sotto gli occhi della persona; il resto del suo testo non cambia. */
+export function togliChiaviDalTesto(testo, segno) {
+  if (typeof testo !== 'string') return testo;
+  return CHIAVI_OVUNQUE.reduce((fuori, forma) => fuori.replace(forma, () => segno), testo);
+}
+
 /** Il testo ha la forma di una chiave o di un percorso assoluto? */
 export function sembraChiaveOPercorso(testo) {
   if (typeof testo !== 'string' || testo === '') return false;

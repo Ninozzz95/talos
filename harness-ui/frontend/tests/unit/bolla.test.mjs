@@ -95,7 +95,14 @@ test('BOL-06 mentre lavora: la frase, i secondi che corrono e «Ferma» sempre r
   const { b, canale, clock } = scena();
   canale.arriva(passo('Cerco il treno'));
   assert.match(b.nodo.textContent, /Cerco il treno/u);
-  assert.equal(b.nodo.querySelector('textarea'), null);
+  // quarto giro del computer use, parte 2 (voce 10): mentre lavora il campo resta, la persona può scrivere «fermati»
+  const campo = b.nodo.querySelector('textarea');
+  assert.ok(campo, 'il campo resta mentre lavora');
+  canale.arriva(passo('Apro la pagina'));
+  assert.equal(b.nodo.querySelector('textarea'), campo, 'un passo nuovo non rimette il campo (il fuoco non si perde)');
+  campo.value = 'fermati';
+  campo.closest('form').dispatchEvent(new Event('submit', { cancelable: true }));
+  assert.deepEqual(canale.mandati.at(-1), { tipo: 'messaggio', testo: 'fermati' }, 'il messaggio parte anche mentre lavora');
   clock.avanza(3000);
   assert.match(b.nodo.textContent, /3 s/u);
   clic(b.nodo.querySelector('[data-ferma]'));

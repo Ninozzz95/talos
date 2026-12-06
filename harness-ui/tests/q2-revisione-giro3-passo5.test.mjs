@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 function png(w, h) {
   const b = Buffer.alloc(24);
@@ -68,7 +69,7 @@ test('Q2-R1 (sicurezza, Accesso pieno): «shift+enter», «shift+space», «ctrl
     const aiutante = aiutanteFinto();
     const s = sessione({ testoDellaPersona: 'Scrivi Mario nel campo Nome del profilo',
       risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'Mario' }] }, { actions: [{ type: 'keys', keys }] }, { done: { success: true } }] });
-    const r = await esegui(creaOspiteComputerUse({ aiutante }), s, { livello: 'accesso-pieno' });
+    const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
     const conferme = aiutante.azioni.filter((a) => ['enter', 'space'].includes(tastoCheArriva(a)));
     if (conferme.length) rossi.push(`${keys} → ${JSON.stringify(conferme)} (${r.testo})`);
   }
@@ -79,7 +80,7 @@ test('Q2-R1b (Normale): «shift+enter» con ref nel campo della chat (un a capo 
   const aiutante = aiutanteFinto({ stato: statoChat });
   const s = sessione({ testoDellaPersona: 'Scrivi una bozza di saluto nel campo Messaggio, non inviarla',
     risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'ciao' }, { type: 'keys', ref: 'e1', keys: 'shift+enter' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
   const invii = aiutante.azioni.filter((a) => tastoCheArriva(a) === 'enter');
   const carte = s.domande.map((q) => q[0].question).filter((c) => /about to do|cannot check|sensitive/u.test(c));
   assert.ok(invii.length === 0 || carte.length >= 1, `Maiusc+Invio nel campo chat partito senza carta: ${JSON.stringify(invii)} | ${s.domande.map((q) => q[0].question).join(' | ')}`);
@@ -93,7 +94,7 @@ test('Q2-R2 (sicurezza, Accesso pieno): Invio con ref su un CONTENITORE (finestr
     const aiutante = aiutanteFinto({ stato: statoContenitore(role, label) });
     const s = sessione({ testoDellaPersona: 'Scrivi Mario nel campo Nome del profilo',
       risposte: [{ actions: [{ type: 'keys', ref: 'e0', keys: 'enter' }] }, { done: { success: true } }] });
-    const r = await esegui(creaOspiteComputerUse({ aiutante }), s, { livello: 'accesso-pieno' });
+    const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
     const clic = aiutante.azioni.filter((a) => a.nome === 'click' && a.argomenti.element_token === 't0');
     if (clic.length) rossi.push(`${role} → ${JSON.stringify(aiutante.azioni)} (${r.testo})`);
   }
@@ -108,7 +109,7 @@ test('Q2-R2b (Accesso pieno): spazio con ref su una VOCE di elenco (selezionare 
   const aiutante = aiutanteFinto({ stato });
   const s = sessione({ testoDellaPersona: 'Seleziona il file setup.exe nella cartella Download',
     risposte: [{ actions: [{ type: 'keys', ref: 'e1', keys: 'space' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s, { livello: 'accesso-pieno' });
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
   const invocati = aiutante.azioni.filter((a) => a.nome === 'click' && a.argomenti.element_token === 't1');
   assert.deepEqual(invocati, [], `lo spazio per selezionare è diventato un Invoke su «setup.exe»: ${JSON.stringify(aiutante.azioni)}`);
 });
@@ -123,13 +124,13 @@ test('Q2-F1 (decisione 181, curato nel giro G5bis; tabella della decisione 159):
       { element_index: 3, element_token: 't3', role: 'Button', label: 'No', frame: { x: 740, y: 400, w: 100, h: 30 } }] });
   const normale = aiutanteFinto({ stato });
   const sn = sessione({ testoDellaPersona: 'Apri la cartella Download', risposte: [{ actions: [{ type: 'press', ref: 'e2' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante: normale }), sn);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(normale) }), sn);
   assert.deepEqual(sn.domande.map((q) => q[0].question).filter((c) => /a deletion/u.test(c)).length, 1, JSON.stringify(sn.domande.map((q) => q[0].question)));
   const pieno = aiutanteFinto({ stato });
   const segnate = [];
   const sp = sessione({ testoDellaPersona: 'Apri la cartella Download', risposte: [{ actions: [{ type: 'press', ref: 'e2' }] }, { done: { success: true } }] });
   sp.valore.emetti = (nome, dati) => { if (dati?.protezione) segnate.push(`${dati.protezione}→${dati.decisione}`); };
-  await esegui(creaOspiteComputerUse({ aiutante: pieno }), sp, { livello: 'accesso-pieno' });
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(pieno) }), sp, { livello: 'accesso-pieno' });
   assert.deepEqual(pieno.azioni.filter((a) => a.nome === 'click').map((a) => a.argomenti.element_token), ['t2']);
   assert.deepEqual(segnate, ['cancellazione→procedi-e-segna']);
 });
@@ -140,7 +141,7 @@ test('Q2-R3 (la regola dichiarata del giro 3): un\'azione scartata dal vocabolar
     const aiutante = aiutanteFinto();
     const s = sessione({ testoDellaPersona: 'Scrivi Mario nel campo Nome del profilo',
       risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'Mario' }, scartata, { type: 'keys', keys: 'enter' }] }, { done: { success: true } }] });
-    await esegui(creaOspiteComputerUse({ aiutante }), s, { livello: 'accesso-pieno' });
+    await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
     const invii = aiutante.azioni.filter((a) => a.nome === 'press_key' && a.argomenti.key === 'enter');
     if (invii.length) rossi.push(`${JSON.stringify(scartata)} → ${JSON.stringify(invii)}`);
   }
@@ -151,7 +152,7 @@ test('Q2-V1 (B regge): Invio con ref su un pulsante ⇒ un solo `click` con il s
   const aiutante = aiutanteFinto({ stato: statoChat });
   const s = sessione({ testoDellaPersona: 'Scrivi ciao a Luca nel campo Messaggio e invialo',
     risposte: [{ actions: [{ type: 'keys', ref: 'e2', keys: 'enter' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
   assert.deepEqual(aiutante.azioni.map((a) => [a.nome, a.argomenti.element_token ?? null]), [['click', 't2']], JSON.stringify(aiutante.azioni));
 });
 
@@ -159,15 +160,15 @@ test('Q2-V2 (A regge): «ctrl+shift+s» resta una combinazione valida, alla fine
   const aiutante = aiutanteFinto();
   const s = sessione({ testoDellaPersona: 'Salva il profilo con nome',
     risposte: [{ actions: [{ type: 'keys', keys: 'ctrl+shift+s' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s);
-  assert.deepEqual(aiutante.azioni, [{ nome: 'hotkey', argomenti: { keys: ['ctrl', 'shift', 's'], pid: 4242, window_id: 101 } }], JSON.stringify(aiutante.azioni));
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
+  assert.deepEqual(aiutante.azioni, [{ nome: 'hotkey', argomenti: { keys: ['ctrl', 'shift', 's'], pid: 4242, window_id: 101, delivery_mode: 'foreground' } }], JSON.stringify(aiutante.azioni));
 });
 
 test('Q2-V3 (A regge): «ctrl+enter» senza ref e senza ricordo si scarta con «give ref»', async () => {
   const aiutante = aiutanteFinto();
   const s = sessione({ testoDellaPersona: 'Scrivi Mario nel campo Nome',
     risposte: [{ actions: [{ type: 'keys', keys: 'ctrl+enter' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s, { livello: 'accesso-pieno' });
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
   assert.deepEqual(aiutante.azioni, [], JSON.stringify(aiutante.azioni));
   assert.match(JSON.stringify(s.contenuti.at(-1)), /without \\"ref\\"/u);
 });

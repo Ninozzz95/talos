@@ -13,7 +13,7 @@
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { dominioValido } from './protezioni.mjs';
+import { dominioValido, dominioCanonico, eLuogoConSchema } from './protezioni.mjs';
 
 export const TETTO_LUOGHI = 500;
 const LUNGHEZZA_NOME = 253; // il nome di dominio più lungo che il DNS ammette
@@ -23,9 +23,12 @@ const nomeDi = (tipo, nome) => {
   if (typeof nome !== 'string') return null;
   const n = tipo === 'dominio' ? nome.trim().toLowerCase() : nome.trim();
   if (!n || n.length > LUNGHEZZA_NOME || /[\u0000-\u001f\u007f]/u.test(n)) return null;
+  // secondo giro (R2): un luogo con lo schema («http://localhost», «chrome://settings») si ricorda col suo nome esatto, come lo confronta il ciclo
+  if (tipo === 'dominio' && eLuogoConSchema(n)) return n;
   if (tipo === 'dominio' && !/^[\p{L}\p{N}][\p{L}\p{N}.-]*$/u.test(n)) return null;
   if (tipo === 'dominio' && dominioValido(n) === null) return null; // C10 (revisione PR19): «com», «co.uk», «github.io» non sono un sito
-  return n;
+  // cura urgente del 27/11: lo stesso nome canonico della carta e del controllo del luogo (`dominioCanonico`), così «sempre» vale al passo dopo
+  return tipo === 'dominio' ? dominioCanonico(n) : n;
 };
 const vocePulita = (v) => {
   if (!v || typeof v !== 'object' || !TIPI.has(v.tipo)) return null;

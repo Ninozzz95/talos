@@ -15,6 +15,7 @@ import * as nucleo from '../src/kernel/talosHarness.mjs';
 import * as pagina from '../src/kernel/pagina-del-browser.mjs';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
 import { createSessionRegistry } from '../src/session-registry.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 const { talosLavora } = nucleo;
 const chiaveFinta = () => `q${randomBytes(16).toString('hex')}`;
@@ -259,7 +260,7 @@ const BARRA = (v = 'https://docs.example/start') => ({ element_index: 1, element
 async function compito({ elementi, risposte, valoriDelleChiaviFn, titolo, markdown, bounds }) {
   const a = aiutante({ elementi, titolo, markdown, bounds });
   const passi = []; const eventi = []; let n = 0; const domande = [];
-  const ospite = creaOspiteComputerUse({ aiutante: a, pidDiTalos: 1 });
+  const ospite = creaOspiteComputerUse({ aiutante: conPrimoPiano(a), pidDiTalos: 1 });
   const esito = await ospite(NOME_COMPUTER_USE, { task: 'search the docs in Chrome' }, {
     fase: 'esegui', toolCallId: 'cu-1', segnale: new AbortController().signal, livelloAccesso: 'accesso-pieno', ...(valoriDelleChiaviFn ? { valoriDelleChiaviFn } : {}),
     sessione: { testoDellaPersona: 'Open Chrome and search the docs', lingua: 'en',

@@ -37,7 +37,11 @@ export const RITARDO_PRIMO_CONTROLLO_MS = 30_000;
  * config (`hermes_cli/source_check.py:537`).
  */
 export const VARIABILE_AGGIORNAMENTI = 'TALOS_DESKTOP_AGGIORNAMENTI';
+/* Riga 74 (owner 11/11 13:56): `TALOS_OFFLINE` è l'interruttore unico «niente rete se non serve» (come `PI_OFFLINE` di pi); spento
+   solo vuoto, `0`, `off`, `false` o `no`: un valore che nessuno capisce tiene la rete spenta. Gemella di `fuoriLineaDallAmbiente` in config.mjs. */
+export const VARIABILE_FUORI_LINEA = 'TALOS_OFFLINE';
 export function aggiornamentiSpentiDallAmbiente(env = {}) {
+  if (!/^(|0|off|false|no)$/iu.test(String(env?.[VARIABILE_FUORI_LINEA] ?? '').trim())) return true;
   return /^(off|0|false|no)$/iu.test(String(env?.[VARIABILE_AGGIORNAMENTI] ?? '').trim());
 }
 const TAG = /^desktop-v(\d+)\.(\d+)\.(\d+)$/u;

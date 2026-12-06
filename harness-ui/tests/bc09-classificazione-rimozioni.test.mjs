@@ -37,6 +37,8 @@ const CLASSE_B = new Map([
   ['tests/agent-timeline.test.mjs', 'registro con writer asincroni e server HTTP: attendere le scritture prima della rimozione, senza retry che nascondano handle aperti'],
   ['frontend/tests/browser/deleghe-diagramma-registro-vero.spec.mjs', 'browser e server HTTP reali con registro persistente (erede di ripresa-replay.spec.mjs, tolta con la vista classica il 14/10/2026): chiudere le connessioni e attendere tutti i writer prima della rimozione senza retry'],
   ['tests/acp-agent.test.mjs', 'un agente ACP esterno vive nella cartella e va chiuso (`agente.chiudi()`)'],
+  /* 0.2.6, riga 212 (f17995dc1): la rimozione non è il teardown ma un passo della prova ORFANA-04, col registro ancora acceso */
+  ['tests/affitto-attesa-orfana.test.mjs', 'ORFANA-04 toglie a metà prova la cartella delle chat che il registro VIVO ha ricreato (il suo ritento della riga in attesa ci scrive ogni 50 ms) per rimettere quella vecchia: il ciclo di 300 tentativi è la prova stessa, e se la cartella resta tenuta la premessa «the old folder came back» diventa rossa'],
   ['tests/casa-linux-u2028-22-10.test.mjs', 'il servente VERO della casa Linux è un processo figlio che legge un file nella cartella: va fermato (e aspettato) prima della rimozione'],
   ['tests/context-embedding-runtime.test.mjs', 'il runtime degli embedding lancia un processo figlio (`runtime.close()`)'],
   /* 0.2.4 S4: `tests/context-engine-server.test.mjs` è passato all'aiuto. Il server figlio si controlla USCITO prima di pulire (rosso

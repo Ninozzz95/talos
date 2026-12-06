@@ -29,11 +29,13 @@ function native(command, cwd) {
     p.on('close', code => resolve({code, output: output.trim()}));
   });
 }
+const CMD_C = 'cmd /d /c ';
 async function agent(command, cwd, dove = 'windows') {
   const requests = [], events = [];
+  let carte = 0; // giro 7 (giudice v3156): `cmd /c` chiede la carta «non verificato»; qui la carta riceve sì e si prova l'uscita
   await talosLavora({cartella: cwd, task: {consegna: 'Verifica il comando.'}, modello: 'fixture/native-shell', chiave: 'fixture',
     messaggiIniziali: [{role: 'system', content: 'Verifica.'}, {role: 'user', content: 'Verifica il comando.'}],
-    livelloAccesso: 'scrittura-progetto', _giriMassimiInterno: 3, ambienteComandiFn: () => ({dove, revisione: 0}),
+    livelloAccesso: 'scrittura-progetto', chiediApprovazioneFn: async () => { carte += 1; return true; }, _giriMassimiInterno: 3, ambienteComandiFn: () => ({dove, revisione: 0}),
     fetchDiRete: async (_url, init) => {
       requests.push(JSON.parse(init.body));
       const message = requests.length === 1
@@ -42,12 +44,13 @@ async function agent(command, cwd, dove = 'windows') {
       return Response.json({choices: [{message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop'}]});
     }, onGiro: event => events.push(event),
   });
-  return {requests, events, output: events.find(e => e.tipo === 'tool-esito')};
+  return {requests, events, carte, output: events.find(e => e.tipo === 'tool-esito')};
 }
-async function compare(t, command, expectedCode, root = fixture(t)) {
+async function compare(t, command, expectedCode, root = fixture(t), carteAttese = command.startsWith(CMD_C) ? 1 : 0) {
   const direct = await native(command, root);
   assert.equal(direct.code, expectedCode, direct.output);
   const talos = await agent(command, root);
+  assert.equal(talos.carte, carteAttese, command);
   assert.equal(talos.output.isError, expectedCode !== 0, talos.output.content);
   assert.match(talos.output.content, new RegExp(`^exit ${expectedCode}(?=\\s|$)`));
   // F-027: il modello vede l'uscita dentro il confine, e neutralizzata come un'uscita di comando (CRLF → LF, niente controlli)
@@ -65,7 +68,7 @@ test('SHELL09-AND: a failed first command prevents the second command', windows,
 });
 test('SHELL09-FORCEDZERO: 500 real failed file operations remain visible despite explicit exit zero', windows, async t => {
   const command = encoded("$ProgressPreference = 'SilentlyContinue'; $failed = 0; for ($i = 0; $i -lt 500; $i++) { try { Get-Item -LiteralPath ('missing-' + $i) -ErrorAction Stop | Out-Null } catch { $failed++ } }; Write-Output ('falliti=' + $failed); exit 0");
-  const r = await compare(t, command, 0);
+  const r = await compare(t, command, 0, undefined, 1); // `('missing-' + $i)` è un percorso calcolato: chiede (giro 7)
   assert.match(r.output.content, /falliti=500/);
 });
 test('SHELL09-TIMEOUT: the exact ZIP command fails with piped input outside and inside TALOS', windows, async t => {

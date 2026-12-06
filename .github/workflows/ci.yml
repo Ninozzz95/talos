@@ -371,7 +371,10 @@ jobs:
         run: |
           npm --prefix harness-ui/frontend run build
           if ($LASTEXITCODE -ne 0) { throw 'Build frontend fallita.' }
+          Remove-Item -Path harness-ui/public/* -Recurse -Force
           Copy-Item -Path harness-ui/frontend/dist/* -Destination harness-ui/public/ -Recurse -Force
+          node harness-ui/scripts/controlla-public.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'public/ contiene file che la build non produce.' }
 
       - if: steps.dove.outputs.ci == 'si'
         name: unit del frontend

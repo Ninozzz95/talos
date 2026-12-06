@@ -3062,7 +3062,7 @@ test('155 — in Accesso pieno il cancello dei file di controllo non chiede: hoo
     const ricevuti = [];
     if (iscritto) registro.iscriviti(sessionId, (e) => ricevuti.push(e));
     for (const [azione, percorso] of [['scrivi', 'CLAUDE.md'], ['scrivi', '.claude/settings.json'], ['file_edit', 'CLAUDE.md'], ['scrivi', 'AGENTS.md'],
-      ['scrivi', '.talos/permessi.json'], ['scrivi', '.git/hooks/pre-commit'], ['file_edit', '.harness-ui-hooks.json']]) {
+      ['scrivi', '.talos/permessi.json'], ['scrivi', '.git/info/exclude'], ['file_edit', '.harness-ui-hooks.json']]) {
       assert.deepEqual(await finta.ultimoInput.hookFn({ tipo: 'pre_tool_call', azione, argomenti: { percorso }, giro: 0 }), { consentito: true }, `${azione} ${percorso}`);
     }
     assert.equal(ricevuti.find((e) => e.type === 'ApprovalRequested'), undefined, 'nessuna carta');

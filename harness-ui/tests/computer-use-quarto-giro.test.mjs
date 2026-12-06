@@ -10,6 +10,7 @@ import { valutaAzione, POLITICHE } from '../src/computer-use/protezioni.mjs';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE, segnaDialoghi, formaDiDialogo } from '../src/computer-use/attrezzo.mjs';
 import { EVENTI, eseguiCompito } from '../src/computer-use/ciclo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 const SEMPRE = POLITICHE.pcConsentiSempre;
 const NORMALE = POLITICHE.pcNormale;
@@ -99,7 +100,7 @@ async function giro({ app = 'chrome', righe, testo, azione, registroLuoghi = nul
     chiediModello: async (m) => { richieste.push(JSON.stringify(m)); const x = risposte[Math.min(n, risposte.length - 1)]; n += 1; return { testo: JSON.stringify(x), usage: null }; },
     chiediDomanda: async (q) => { validaDomandeUtente(q); domande.push(q[0].question); intere.push(q[0]); return { status: 'answered', answers: { [q[0].id]: si } }; },
     emetti: (nome, dati) => { eventi.push({ nome, dati }); } };
-  await creaOspiteComputerUse({ aiutante, registroLuoghi, ...(esegui ? { esegui } : {}) })(NOME_COMPUTER_USE, { task: 'work on the screen' },
+  await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), registroLuoghi, ...(esegui ? { esegui } : {}) })(NOME_COMPUTER_USE, { task: 'work on the screen' },
     { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: 'scrittura-progetto', sessione });
   return { carte: domande.filter((q) => !INIZIALE.test(q)), iniziali: domande.filter((q) => INIZIALE.test(q)), intere, azioni: aiutante.azioni, richieste,
     protezioni: eventi.filter((e) => e.nome === EVENTI.protezione && e.dati?.protezione).map((e) => `${e.dati.protezione}→${e.dati.decisione}`) };

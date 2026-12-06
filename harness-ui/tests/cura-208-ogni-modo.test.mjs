@@ -86,6 +86,12 @@ test('208 ROSSA→VERDE — in ogni modo cancellare il progetto o una cartella s
     const cartella = progetto();
     for (const [comando, perche] of critici(cartella)) {
       const { esito, carte } = await davanti(comando, { ...modo, cartella, risposta: false });
+      /* 0.2.6 (giudice v3116 punto 4): in «Solo lettura» la shell «sempre» non apre più le scritture, quindi una cancellazione è un no
+         del livello prima di ogni carta: niente gira, niente da chiedere (`tests/sicurezza-predefinito-chat-nuove-026.test.mjs`) */
+      if (modo.livelloAccesso === 'lettura') {
+        assert.deepEqual([carte.length, esito.consentito, esito.via], [0, false, 'livello-lettura'], `${modo.nome}: ${comando}`);
+        continue;
+      }
       assert.equal(carte.length, 1, `${modo.nome}: una carta per ${comando}`);
       assert.equal(carte[0].cancellazioneCritica?.perche, perche, `${modo.nome}: la carta dice il posto (${comando})`);
       assert.match(carte[0].cancellazioneCritica?.fraseChiave ?? '', /^server\.approval\.criticalDelete\./u);
@@ -138,7 +144,9 @@ test('208 AL CONTRARIO — le sottocartelle e il lavoro di ogni giorno passano c
     for (const comando of ['rm -rf ./build', 'rm -rf node_modules', 'rm -rf dist build', WINDOWS ? 'Remove-Item -Recurse -Force .\\dist' : 'rm -rf ./dist',
       'npm test', 'git status', 'git clean -fdx', `rm -rf "${join(cartella, 'out')}"`, 'echo "rm -rf ."', 'grep -rn "rm -rf .." src']) {
       const { esito, carte } = await davanti(comando, { ...modo, cartella });
-      assert.equal(carte.length, 0, `${modo.nome}: ${comando}`);
+      /* rete sicura 0.2.6: col «sempre» ciò che non è una lettura ha la carta del comando, mai il segno della critica */
+      const scrive = modo.permessiPerAttrezzo?.shell === 'sempre' && !['git status', 'echo "rm -rf ."', 'grep -rn "rm -rf .." src'].includes(comando);
+      assert.deepEqual([carte.length, carte[0]?.cancellazioneCritica], [scrive ? 1 : 0, undefined], `${modo.nome}: ${comando}`);
       assert.equal(esito.consentito, true, `${modo.nome}: ${comando}`);
     }
   }

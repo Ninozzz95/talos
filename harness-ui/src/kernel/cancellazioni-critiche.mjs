@@ -304,11 +304,20 @@ function comandiSemplici(testo, posix = false, { apertoChiede = false } = {}) {
   let apice = ''
   let daPipe = false
   let nuda = true // senza apici né barre: può essere una parola riservata di bash
+  /* 0.2.6 giro 4: dove sta nella parola la prima `>` FUORI dagli apici (`"a b">x`, `-n1>x`): una redirezione per `staccaRedirezioni`. Non
+     enumerabile: le firme in JSON e i confronti delle parole restano quelli di prima. */
+  let redirezione = -1
+  let maggiore = -1 // giro 5: l'ultima `>` fuori dagli apici e senza fuga; una `|` subito dopo fa l'operatore `>|` di bash, non una pipe
   const chiudiParola = () => {
     const tolta = haParola && nuda && parole.length === 0 && riservata(parola)
-    if (haParola && !tolta) parole.push({ testo: parola, sostituzione: /^(?:\$\(.*\)|`.*`)$/su.test(parola) })
+    if (haParola && !tolta) {
+      const w = { testo: parola, sostituzione: /^(?:\$\(.*\)|`.*`)$/su.test(parola) }
+      if (redirezione !== -1) Object.defineProperty(w, 'redirezione', { value: redirezione })
+      parole.push(w)
+    }
     parola = ''
     haParola = false
+    redirezione = -1
     nuda = true
   }
   /* giro unico: chi chiude col `;` lo dice (`puntoEVirgola`), perché cmd non separa lì (vedi `giudicaUnTesto`, il `cd` di cmd) */
@@ -454,6 +463,7 @@ function comandiSemplici(testo, posix = false, { apertoChiede = false } = {}) {
       if (j < testo.length) { parola += testo.slice(i, j + 1); i = j; continue }
     }
     if (c === '#' && !haParola) { const a = testo.indexOf('\n', i); i = a === -1 ? testo.length : a - 1; continue }
+    if (c === '|' && maggiore === i - 1) { parola += c; continue }
     if (c === '|') {
       const oppure = testo[i + 1] === '|'
       const prima = comandi.length
@@ -465,6 +475,7 @@ function comandiSemplici(testo, posix = false, { apertoChiede = false } = {}) {
     if (c === '\n' || c === ';' || c === '&' || c === '(' || c === ')' || c === '{' && !haParola && /\s/u.test(testo[i + 1] ?? ' ')) { chiudiComando(c === ';'); confine(c, i); continue } // `{ cmd; }` è un gruppo, `{..,x}` una graffa
     if (!posix && (c === '{' || c === '}')) { chiudiComando(); confine(c, i); continue } // P: in PowerShell e cmd le graffe separano sempre (`& {Remove-Item …}`)
     if (c === ' ' || c === '\t' || c === '\r') { chiudiParola(); continue }
+    if (c === '>') { maggiore = i; if (redirezione === -1) redirezione = parola.length }
     parola += c
     haParola = true
   }

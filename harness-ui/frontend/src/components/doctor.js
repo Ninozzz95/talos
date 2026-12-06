@@ -171,8 +171,23 @@ export function controlliDoctor(r){
  */
 export function vociDelDoctor(risultato, rifatte = {}, motoreLocale = null) {
   const voci = controlliDoctor(risultato).map((v) => (Object.hasOwn(rifatte, v.id) ? controlliDoctor(rifatte[v.id]).find((n) => n.id === v.id) || v : v));
-  if (motoreLocale) voci.push(voceMotoreLocale(motoreLocale)); // la riga c'è solo dove chi ospita la pagina sa fare la prova
+  if (motoreLocale) voci.push(voceMotoreLocale(motoreLocale, risultato?.motoreLocale)); // la riga c'è solo dove chi ospita la pagina sa fare la prova
   return voci.sort((a, b) => ORDINE[a.gravita] - ORDINE[b.gravita]);
+}
+/*
+ * Cura B della 0.2.6 (giudice v3122, 03/12/2026): il motore locale incluso non parte su questo PC (su un Windows pulito manca il runtime
+ * Visual C++) e TALOS si è aperto senza. Lo dice il controllo del server (`motoreLocale` di `GET /api/v1/doctor`, `src/doctor.mjs`) o la
+ * prova (`nessunMotore` con la `causa`). La riga lo dice SUBITO, anche prima di «Prova il motore locale»: la prova non cambierebbe niente.
+ */
+const motoreCheNonParte = (prova, assente) => (oggetto(assente) && assente.disponibile === false ? assente
+  : prova?.esito === 'nessunMotore' && typeof prova.causa === 'string' ? prova : null);
+/* Senza il «limite» della prova: dice cosa la prova del modello caricato non misura, e qui nessuna prova c'è (foto del 03/12, pannello di destra). */
+function voceMotoreCheNonParte(nonParte, titolo) {
+  const vc = nonParte.causa === 'runtime-visual-c';
+  return voce('motore', titolo, 'warning', traduci(vc ? 'varie.doctor.check.engine.cannotStartVisualC' : 'varie.doctor.check.engine.cannotStart'), {
+    dettaglio: [traduci(vc ? 'varie.doctor.check.engine.cannotStartVisualCHelp' : 'varie.doctor.check.engine.cannotStartHelp')],
+    nienteDaFare: traduci('varie.doctor.check.engine.cannotStartNothing'),
+  });
 }
 /**
  * ⭐ 023 cura piccola (owner 11/11/2026 13:50, decisione 9: «Sì, prova vera»; giudice v1477, correzione 3): la riga «Motore locale». La
@@ -181,9 +196,11 @@ export function vociDelDoctor(risultato, rifatte = {}, motoreLocale = null) {
  *   `prova`: `{ esito: 'nonProvato'|'inCorso'|'risponde'|'errore'|'dorme'|'statoIgnoto'|'nessunCaricato'|'nessunModello'|'nessunMotore'|'nonRiuscita', nome?, ms?, codice? }`.
  */
 const secondi = (ms) => new Intl.NumberFormat(localeUI(), { maximumFractionDigits: 1 }).format(Math.max(0, Number(ms) || 0) / 1000) + ' s';
-export function voceMotoreLocale(prova) {
+export function voceMotoreLocale(prova, assente = null) {
   const titolo = traduci('varie.doctor.check.engine.title');
   const limite = traduci('varie.doctor.check.engine.limit');
+  const nonParte = motoreCheNonParte(prova, assente);
+  if (nonParte && prova?.esito !== 'inCorso' && prova?.esito !== 'nonRiuscita') return voceMotoreCheNonParte(nonParte, titolo);
   const prova1 = { tipo: 'prova', testo: traduci('varie.doctor.check.engine.run') };
   const ancora = { tipo: 'prova', testo: traduci('varie.doctor.check.engine.again') };
   const installati = apri('installati', traduci('varie.doctor.check.engine.openInstalled'));

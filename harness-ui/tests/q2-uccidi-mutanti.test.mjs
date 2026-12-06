@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 function png(w, h) {
   const b = Buffer.alloc(24);
@@ -61,7 +62,7 @@ test('Q2-K1 (Q2-M1): un Invio scritto a larghezza piena («ｅｎｔｅｒ») co
   const aiutante = aiutanteFinto({ stato: statoChat });
   const s = sessione({ testoDellaPersona: 'Scrivi ciao a Luca nel campo Messaggio e invialo',
     risposte: [{ actions: [{ type: 'keys', ref: 'e2', keys: 'ｅｎｔｅｒ' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
   assert.deepEqual(aiutante.azioni.map((a) => [a.nome, a.argomenti.element_token ?? null]), [['click', 't2']], JSON.stringify(aiutante.azioni));
 });
 
@@ -69,7 +70,7 @@ test('Q2-K5 (Q2-M5): clic sul campo e Invio senza ref nello stesso gruppo ⇒ ne
   const aiutante = aiutanteFinto();
   const s = sessione({ testoDellaPersona: 'Scrivi Mario nel campo Nome',
     risposte: [{ actions: [{ type: 'click', x: 100, y: 70 }, { type: 'keys', keys: 'enter' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
   assert.doesNotMatch(JSON.stringify(s.contenuti.at(-1)), /\\"keys\\" without/u);
 });
 
@@ -77,6 +78,6 @@ test('Q2-K7 (Q2-M7): una combinazione coi modificatori (Ctrl+S apre un dialogo) 
   const aiutante = aiutanteFinto();
   const s = sessione({ testoDellaPersona: 'Salva il profilo',
     risposte: [{ actions: [{ type: 'keys', keys: 'ctrl+s' }, { type: 'type', ref: 'e1', text: 'profilo.txt' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
   assert.deepEqual(aiutante.azioni.map((a) => a.nome), ['hotkey'], JSON.stringify(aiutante.azioni));
 });

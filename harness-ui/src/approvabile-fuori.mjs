@@ -1,7 +1,7 @@
 /*
  * Bozza 3, revisione 1 (Mobile, 31/10/2026): `approvabileFuori` — si può dire sì senza aprire la carta. Chiuso di serie: vero SOLO se ciò che si mostra è tutto ciò che la carta
  *   chiede (il `dato` intero: nessun taglio ai 240 caratteri, nessun a capo che la riga appiattisce, niente oscurato) e la carta non porta nessun rischio che il nucleo forza
- *   anche con «sempre» (`SEGNI_DI_CARTA_FORZATA`: segreto, trifecta, fuori dal progetto, contenuto sospetto, root in WSL, computer di rete, file di controllo), non è una
+ *   anche con «sempre» (`SEGNI_DI_CARTA_FORZATA`: segreto, trifecta, fuori dal progetto, contenuto sospetto, root in WSL, computer di rete, file di controllo, git che la cartella fa eseguire), non è una
  *   chiamata scritta come testo né una carta `semprePersona`, e non apre un indirizzo di rete.
  * FE-011 (03/11/2026): sta qui perché la leggono le Notifiche e l'evento della richiesta, una regola sola.
  * ⛔ Dice se il dato si legge tutto, NON che l'azione è innocua: un comando di shell passa anche se invia fuori o non si annulla (lettura del nucleo in

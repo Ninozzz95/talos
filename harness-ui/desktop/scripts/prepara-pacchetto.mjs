@@ -12,6 +12,7 @@ import { preparaBindingIroh } from '../../scripts/scarica-binding-iroh.mjs';
 import { MOTORE_FISSATO } from '../../src/motore-fissato.mjs';
 import { IMPRONTA_AIUTANTE_PC, percorsoAiutantePredefinito } from '../../src/computer-use/aiutante-mcp.mjs';
 import { copiaLanciatore, rigaDelPacchetto } from './lanciatore-nel-pacchetto.mjs';
+import { RUNTIME_VISUAL_C, estraiRuntimeVisualC, portaRuntimeVisualC } from './runtime-visual-c.mjs';
 
 /* il commit di cua da cui `native/aiutante-nativo/costruisci.mjs` costruisce l'aiutante (la build del 05/11 con l'impronta fissata) */
 const AIUTANTE_PIN = '0cdcec94bc9988d41087d470b32f1fad2ba28691';
@@ -26,11 +27,13 @@ const cache = join(root, '.cache-r02');
  *   v0.7.0 = tag annotato sul commit 620d2225 = build b11669 (i binari stanno sulla release `b11669`; la `v0.7.0` porta solo
  *   `nightly-tag.txt`). Gli sha256 sono quelli che GitHub dichiara per i due file (`assets[].digest`), ricontrollati sui file
  *   scaricati il 20/10/2026: cpu 19.537.886 byte, vulkan 32.182.350 byte. b10517 (20/08) era più vecchia di LFM2.5 (13/10).
+ * 29/11/2026 (riga 12, regola 239): v1.0.0 = commit b1b770d9 = build b12359. Sha256 da `assets[].digest` della release `b12359`,
+ *   ricontrollati sui file scaricati il 29/11: cpu 25.097.509 byte, vulkan 38.090.643 byte.
  */
 export const LLAMA_VERSIONE = `b${MOTORE_FISSATO.build}`; // the pin lives in `src/motore-fissato.mjs`; the two digests below change with it
 export const LLAMA = Object.freeze([
-  { variante: 'cpu', versione: LLAMA_VERSIONE, nome: `llama-${LLAMA_VERSIONE}-bin-win-cpu-x64.zip`, sha256: '37b3efcf962847ca869745fd4ccf7f5e7e8dacfeff9fa3523b4ca8cdc66d632b' },
-  { variante: 'vulkan', versione: LLAMA_VERSIONE, nome: `llama-${LLAMA_VERSIONE}-bin-win-vulkan-x64.zip`, sha256: '2c07574e7bde71321cb785282b20cc821e951132149eeceeea32ddebdbf0598e' },
+  { variante: 'cpu', versione: LLAMA_VERSIONE, nome: `llama-${LLAMA_VERSIONE}-bin-win-cpu-x64.zip`, sha256: '837c1655e87df3b66989f4be33a792a1399c785bf259038dc75c900096683e69' },
+  { variante: 'vulkan', versione: LLAMA_VERSIONE, nome: `llama-${LLAMA_VERSIONE}-bin-win-vulkan-x64.zip`, sha256: 'e8d18c6e4210cca87e7307c2ea78363ac8d158e4e1397358ec96ab70b53a0d5e' },
 ].map(a => Object.freeze({ ...a, url: `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_VERSIONE}/${a.nome}` })));
 
 /*
@@ -438,6 +441,17 @@ export async function preparaPacchetto() {
   const aiutantePc = await copiaAiutantePc({ exe: exeAiutante, licenza: join(root, '../../native/aiutante-nativo/LICENSE.md'), avvisi: avvisiAiutante,
     destinazione: join(staging, 'aiutante-pc'), impronta: IMPRONTA_AIUTANTE_PC });
   console.log(`Aiutante del PC: ${aiutantePc}.`);
+  /*
+   * Cura A della 0.2.6 (giudice v3122, 03/12/2026): il runtime Visual C++ accanto a ogni binario che lo importa (llama.cpp cpu e vulkan,
+   * iroh, keyring), dall'archivio Microsoft con l'impronta fissata in native/runtime-visual-c.json; poi il cancello rilegge le tabelle
+   * degli import di TUTTO lo staging e si ferma se una DLL manca accanto a chi la importa o non è quella fissata (runtime-visual-c.mjs).
+   * Dopo ogni altra copia: un binario aggiunto più sotto non passerebbe dal cancello.
+   */
+  const archivioVc = await archivioRuntime(RUNTIME_VISUAL_C.archivio);
+  const sorgenteVc = await estraiRuntimeVisualC({ archivio: archivioVc, destinazione: join(cache, `runtime-visual-c-${RUNTIME_VISUAL_C.versione}`),
+    jszip: createRequire(join(staging, 'harness-ui', 'package.json'))('jszip') });
+  const runtimeVc = await portaRuntimeVisualC({ radice: staging, sorgente: sorgenteVc });
+  console.log(`Runtime Visual C++ ${runtimeVc.versione}: accanto a ${runtimeVc.importatori.length} file, in ${runtimeVc.cartelle.length} cartelle (${runtimeVc.cartelle.join(', ')}).`);
   await writeFile(join(staging, 'AVVISI.txt'), [
     'TALOS Desktop — pacchetto di prova non firmato. Versione e commit nel manifesto della build.',
     'Electron 44.3.0 (MIT): LICENSE e LICENSES.chromium.html nella radice installata.',
@@ -449,6 +463,7 @@ export async function preparaPacchetto() {
     'Node.js 24.18.0 per Linux (MIT): eseguito dentro WSL per gli attrezzi dei file; licenza in casa-linux/linux-x64/LICENSE-node.txt.',
     'ripgrep 15.0.0 per Linux (MIT o Unlicense: https://github.com/BurntSushi/ripgrep), dal pacchetto @vscode/ripgrep-linux-x64 1.18.0 (MIT); licenza del pacchetto in casa-linux/linux-x64/LICENSE-rg.txt.',
     `cua-driver di cua (MIT, Copyright (c) 2025 Cua AI, Inc.: https://github.com/trycua/cua/tree/${AIUTANTE_PIN}) per il computer use, con le crate Rust che contiene, fra cui uniffi 0.31.0 (MPL-2.0, sorgente su https://crates.io/crates/uniffi/0.31.0): licenza e avvisi in aiutante-pc/LICENSE.md e aiutante-pc/THIRD_PARTY_NOTICES.md.`,
+    `Microsoft Visual C++ runtime ${RUNTIME_VISUAL_C.versione} (${Object.keys(RUNTIME_VISUAL_C.file).join(', ')}): file Microsoft non modificati, ridistribuiti secondo i termini «Distributable Code» di Visual Studio (${RUNTIME_VISUAL_C.licenza[0]}), accanto ai file che li usano (${runtimeVc.cartelle.join(', ')}); si aggiornano con TALOS.`,
     'Dipendenze Node: licenze originali conservate nei rispettivi node_modules.',
     'Licenza del repository: vedere LICENZA-REPOSITORY.txt. Le dipendenze mantengono le proprie licenze.',
     'Nessun modello GGUF, aggiornamento automatico o telemetria aggiunto da R-02.',
@@ -456,7 +471,8 @@ export async function preparaPacchetto() {
   await copyFile(join(root, '../..', 'LICENSE'), join(staging, 'LICENZA-REPOSITORY.txt'));
   const files = await inventario(staging);
   if (files.some(f => /\.gguf$/i.test(f.path))) throw new Error('GGUF trovato nel pacchetto.');
-  const manifest = { schema: 'talos.desktop.package.v1', data: new Date().toISOString(), piattaforma: 'win32-x64', electron: '44.3.0', electronBuilder: '26.16.1', llama: LLAMA, casaLinux: BINARI_CASA_LINUX, lanciatore, files, totaleByte: files.reduce((n, f) => n + f.bytes, 0) };
+  const manifest = { schema: 'talos.desktop.package.v1', data: new Date().toISOString(), piattaforma: 'win32-x64', electron: '44.3.0', electronBuilder: '26.16.1', llama: LLAMA, casaLinux: BINARI_CASA_LINUX, lanciatore, files,
+    runtimeVisualC: { versione: RUNTIME_VISUAL_C.versione, archivio: RUNTIME_VISUAL_C.archivio.sha256, cartelle: runtimeVc.cartelle }, totaleByte: files.reduce((n, f) => n + f.bytes, 0) };
   await writeFile(join(staging, 'MANIFEST.json'), JSON.stringify(manifest, null, 2) + '\n');
   console.log(`Staging verificato: ${files.length} file, ${manifest.totaleByte} byte (manifest escluso).`);
   return manifest;

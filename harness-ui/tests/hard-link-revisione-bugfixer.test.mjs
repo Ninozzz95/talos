@@ -118,7 +118,7 @@ test('HL-RI-06 — la chiave del «per la sessione»: stabile per la stessa scri
   const sh = motivoDaChiedere({ tipo: 'shell', comando: 'type appunti.md', cartella: s.progetto, home: s.casa, puntiNascosti: false });
   const altraForma = leggi('./appunti.md', s);
   /* decisione 107 (03/11): la chiave la compone `chiaveDelConsensoDi`, la stessa funzione del registro e del kernel */
-  const chiave = (x, tipo = 'leggi') => chiaveDelConsensoDi(x, tipo);
+  const chiave = (x, tipo = 'leggi') => chiaveDelConsensoDi(x, tipo, tipo === 'shell' ? 'type appunti.md' : x?.percorso); // riga 252: la shell col suo comando
   t.diagnostic(`lettura: ${chiave(l1)} · scrittura: ${chiave(w, 'scrivi')} · shell: ${chiave(sh, 'shell')} · ./: ${chiave(altraForma)}`);
   assert.equal(chiave(l1), chiave(l2), 'la stessa lettura due volte: la stessa chiave');
   assert.equal(chiave(l1), `lettura:segreto:appunti.md = ${join(s.progetto, '.env')}`);

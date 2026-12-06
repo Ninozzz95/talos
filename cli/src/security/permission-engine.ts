@@ -135,7 +135,10 @@ const PERSON_ONLY_WORDS:Readonly<Record<string,readonly [string,string]>>=Object
 /* Decision 373 (owner 07/11/2026): the card of a TALOS control file, [refused with nobody to ask, why it is asked]. The words are the
    kernel's refusal for the shell (session-registry.mjs `cancelloShellDelComputerUse`) and the desktop's card for a write
    (frontend i18n `app.approval.wantsWriteControlFile`). */
-const CONTROL_FILE_WORDS:Readonly<Record<'shell'|'write',readonly [string,string]>>=Object.freeze({
+/* Job 06g-bis: the card of a command that changes the project's git hooks or git configuration (`gitHooks`) has the desktop's reason
+   for it (frontend i18n `app.approval.wantsRunCommandGitHooks`), never the computer use one */
+const CONTROL_FILE_WORDS:Readonly<Record<'shell'|'gitHooks'|'write',readonly [string,string]>>=Object.freeze({
+  gitHooks:['It wants to run a command that changes the git settings of this project: they can start programs later, when you use git. Only the person can allow it, and nobody is asked in this mode.','It wants to run a command that changes the git settings of this project: they can start programs later, when you use git. Only you can allow it, one time.'],
   shell:['This command names a TALOS computer use settings file (.computer-use-impostazione.json or .computer-use-luoghi.json): only the person can allow it, and nobody is asked in this mode.','This command names a TALOS computer use settings file (.computer-use-impostazione.json or .computer-use-luoghi.json): only the person can allow it, once.'],
   write:['It wants to write a TALOS control file: an agent rule (hook, MCP, instructions, memory), not a project file. Only the person can allow it, and nobody is asked in this mode.','It wants to write a TALOS control file: an agent rule (hook, MCP, instructions, memory), not a project file. Only the person can allow it, once.'],
 });
@@ -213,7 +216,7 @@ export function createPermissionEngine({projectRoot,rules,mode,classifier,persis
        it is refused saying why. Hermes tools/approval_detection.py:24-25 (the config file IS the security policy); Codex
        codex-rs/protocol/src/approvals.rs:365-376 (the client offers only the decisions the sender allows). */
     if(action.controlFile){
-      const [refused,why]=CONTROL_FILE_WORDS[action.tool==='Bash'?'shell':'write'];
+      const [refused,why]=CONTROL_FILE_WORDS[action.tool==='Bash'?action.gitHooks?'gitHooks':'shell':'write'];
       if(m==='dontAsk'||!context.interactive)return{kind:'deny',code:'CONTROL_FILE_NEEDS_PERSON',message:refused};
       const requestId=randomUUID();pending.set(requestId,action);
       return{kind:'ask',requestId,action,reason:why};

@@ -74,8 +74,8 @@ import { provaUnServerMcp } from './mcp-session.mjs'; // R5.8 (18/10/2026): prov
 import { canonicalHash } from './workflow/canonical-json.mjs'; // G02-6: la firma di un avvio idempotente (RFC 8785)
 import { testoFinestraAllargata } from './finestra-che-cresce.mjs'; // L1 1.3 (A-3): la riga della finestra allargata a fine giro
 import { realpath } from 'node:fs/promises';
-import { realpathSync } from 'node:fs'; // G3-REV-17: la chiave di una cartella è il suo percorso vero
-import { parse as parsePath, resolve as resolvePath, sep as sepPath } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs'; // G3-REV-17: la chiave di una cartella è il suo percorso vero
+import { join, parse as parsePath, resolve as resolvePath, sep as sepPath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { segnalaFileCambiati } from './contesto-del-progetto.mjs'; // P-13 (10/09): l'elenco si rifà quando i file cambiano davvero
@@ -86,7 +86,7 @@ import { segnalaFileCambiati } from './contesto-del-progetto.mjs'; // P-13 (10/0
  */
 import * as compattazione from './kernel/compattazione-desktop.mjs';
 import { anelloDaUsare, catenaDelRiassunto, classificaErroreDelRiassunto, anelloNonDisponibile, dimenticaModello, eLocale, formaDiModelloRiconosciuta, fornitoreDi, ricordaGiudizio, statoDallaMemoria, statoPerTuttoIlPc } from './kernel/catena-del-riassunto.mjs'; // C6-bis
-import { eventoConsumoDiServizio, NOME_CONSUMO_DI_SERVIZIO, nuovoIdRiassunto } from './kernel/consumo-di-servizio.mjs';
+import { eventoConsumoDiServizio, NOME_CONSUMO_DI_SERVIZIO, nuovoIdRiassunto, dettaglioDellErroreDelModello } from './kernel/consumo-di-servizio.mjs';
 import { servizioDaEventi } from './servizio-della-sessione.mjs'; // spesa dei riassunti, il totale «dove c'è già» (owner 30/10 sera) // spesa di servizio (owner 30/10)
 import * as richiesteVecchie from './kernel/richieste-vecchie.mjs'; // §4.2 regola K (owner 22/10/2026)
 import { NOME_IMPOSTAZIONI as NOME_ATTREZZO_IMPOSTAZIONI } from './kernel/impostazioni-app.mjs'; // fase 8, cura 2: chi conferma la sua carta
@@ -107,6 +107,7 @@ import {
   leggiPaginaPerLaVista,
   // ⭐ L9 (12/09): una domanda sola a un modello, senza attrezzi — è come si interpella il GIUDICE.
   chiediAlModelloUnaVolta as chiediAlModelloUnaVoltaReale,
+  MAX_TOKENS_COMPUTER_USE, // voce h del quinto giro del computer use (28/11/2026): il tetto d'uscita di ogni passo sullo schermo
   // /goal G3 (14/10/2026): le prove del contratto — stessa esecuzione e stesso cancello dei permessi dell'attrezzo shell
   eseguiComandoDellaProva as eseguiComandoDellaProvaReale,
   permessoDelMotore as permessoDelMotoreReale,
@@ -168,9 +169,11 @@ import {
 } from './mcp-registry.mjs';
 import { caricaSkill as caricaSkillReale, SkillRegistryError } from './skill-registry.mjs';
 import { ATTREZZI_CON_PERMESSO_PER_ATTREZZO, permessiPerAttrezzoRichiestaValido } from './config.mjs';
-import { FILE_DI_CONTROLLO, bloccataDa, chiaveDelConsensoDi, comandoNominaUnaBloccata, ePercorsoDiControllo, eUnFileSegreto, motivoDaChiedere as motivoDaChiederePerLaProva, senzaStreamNtfs } from './path-policy.mjs';
+import { FILE_DI_CONTROLLO, bloccataDa, chiaveDelConsensoDi, comandoNominaUnaBloccata, comandoToccaIGanciDiGit, eGancioOConfigurazioneDiGit, ePercorsoDiControllo, eUnFileSegreto, motivoDaChiedere as motivoDaChiederePerLaProva, senzaStreamNtfs } from './path-policy.mjs';
 import { COPIE_PER_FILE, EVENTO_FILE_COMPUTER_USE_RIPRISTINATI } from './computer-use/file-approvati.mjs';
 import { creaImpostazioneComputerUse } from './computer-use/impostazione.mjs';
+/* CodeMode (decisione 265): solo il vero `true` dell'ospite accende; assente o guasto = spenta */
+const codeModeAccesoDa = (fn) => { try { return typeof fn === 'function' && fn() === true; } catch { return false; } };
 /* giro 5 (C2): il nome del file dell'impostazione, come lo scrive path-policy (che non si tocca) */
 const NOME_IMPOSTAZIONE_COMPUTER_USE = '.computer-use-impostazione.json';
 import {
@@ -3098,6 +3101,7 @@ export function createSessionRegistry({
      iniettano un disco che si spegne prima dell'`fsync` */
   detentoreCheRifiutaFn = detentoreCheRifiutaReale,
   aggiungiAllAttesaFn = aggiungiAllAttesaSync,
+  lstatDiarioFn = lstatSync, // 02/12/2026 (riga 212): ci sono ancora la cartella delle chat e il diario? (le prove iniettano gli errori)
   adottaRigheInAttesaFn = adottaRigheInAttesaReale,
   /*
    * ⭐ F3 (24/09/2026), decisione 2 dell'owner — la FINESTRA del modello dal catalogo del fornitore
@@ -3521,6 +3525,8 @@ export function createSessionRegistry({
      giro e a ogni scheda degli attrezzi: spenta, i due ospiti non arrivano al nucleo e i tre attrezzi non esistono, senza riavviare.
      Assente (la CLI, il telefono, le prove): contano solo i due ospiti. */
   computerUseAccesoFn = null,
+  /* CodeMode (decisione 265): «Unisci i passi in un piccolo programma», letta a ogni giro; assente (CLI, prove) = spenta */
+  codeModeAccesoFn = null,
   /* C-3 (owner 21/10/2026): `repositoryFn() => servizio git | null` (stato, storia, modificheFra), per lo stato del repository nella consegna
      del confutatore del /goal. Nasce dopo il registro, come `remotoFn`. Chi non la passa: il confutatore riceve la consegna di prima. */
   repositoryFn = null,
@@ -3570,6 +3576,9 @@ export function createSessionRegistry({
   /* Ricerca a due porte (01/11/2026, decisione della CLI sulla forma): `research_start` davanti col ponte acceso è una scelta
      dell'OSPITE — il desktop la accende (`server.mjs`), spenta di serie per chi importa il registro (la CLI decide con l'owner). */
   ricercaDavanti = false,
+  /* Lavoro 11 (29/11/2026): strumenti usati da soli — scelta dell'OSPITE come `ricercaDavanti`: il PC lo accende (`server.mjs`),
+     spento di serie per chi importa il registro (la CLI decide da sé). */
+  strumentiDaSoli = false,
   ricercaWeb,
   // ⭐ 04/9, R-03 — se presente vince su `ricercaWeb`: letta a OGNI giro (come `chiaveFn`), così una fonte cambiata dalle Impostazioni vale dal giro successivo senza riavvio. Restituisce { ricercaWeb, richiediRicercaFn }.
   ricercaWebFn = null,
@@ -4045,7 +4054,7 @@ export function createSessionRegistry({
   /* Spesa di servizio: una riga per tentativo pagato. Un guasto qui non tocca mai il riassunto che ha pagato (il conto è un di più). */
   const ultimoRunIdDi = (voce) => (Array.isArray(voce?.eventi) ? voce.eventi.findLast((e) => e?.type === 'RunStarted')?.runId ?? null : null);
   const spesaDiServizio = (voce, { scopo, modello, riserva = false, usage, esito, maxTokensInviato, durataMs, runId = null, inPrimoPiano = scopo === 'compact', tentativi = null, idRiassunto = null,
-    stimaTokenImmagine = null, stimaTokenTesto = null }) => {
+    stimaTokenImmagine = null, stimaTokenTesto = null, httpStatus = null, causaErrore = null, erroreTesto = null }) => {
     if (consumoDiServizioDurevole !== true || !voce) return;
     try {
       /* revisione del Mobile (30/10): il fornitore lo dice la STESSA lettura dell'instradamento (`separaFonteModello`: un id senza via è
@@ -4059,7 +4068,9 @@ export function createSessionRegistry({
         ...(typeof runId === 'string' && runId ? { runId } : {}), ...(Number.isSafeInteger(tentativi) ? { tentativi } : {}),
         ...(idRiassunto ? { idRiassunto } : {}),
         /* computer use (04/11, Performance): immagine e testo del passo, stimati prima della chiamata; assenti per ogni altro scopo */
-        ...(Number.isSafeInteger(stimaTokenImmagine) ? { stimaTokenImmagine } : {}), ...(Number.isSafeInteger(stimaTokenTesto) ? { stimaTokenTesto } : {}) }),
+        ...(Number.isSafeInteger(stimaTokenImmagine) ? { stimaTokenImmagine } : {}), ...(Number.isSafeInteger(stimaTokenTesto) ? { stimaTokenTesto } : {}),
+        /* computer use, voce g (28/11): perché la chiamata è fallita; il contratto ripulisce e valida da sé */
+        ...(Number.isSafeInteger(httpStatus) ? { httpStatus } : {}), ...(causaErrore ? { causaErrore } : {}), ...(typeof erroreTesto === 'string' ? { erroreTesto } : {}) }),
         { durable: true }); // spesa dei riassunti nella scheda Contesto (30/10 sera)
     } catch (errore) {
       console.error('[session-store] service spend not recorded:', errore instanceof Error ? errore.message : errore);
@@ -5702,11 +5713,44 @@ export function createSessionRegistry({
     noteSalvateInSospeso.delete(voce.sessionId);
     for (const nota of note) consegnaNota(attuale, nota);
   }
+  /* 02/12/2026 (riga 212; revisore del 21/11, giudice v3079): la chat è stata eliminata (un altro TALOS) solo se la cartella delle chat
+     c'è, è LA STESSA in cui la riga è rimasta in memoria (volume e numero del file), E il diario di QUELLA chat manca (ENOENT).
+     `true` = eliminata, `false` = il diario c'è, un errore = non si sa: cartella via (rinominata: ENOENT anche lei), rifatta vuota
+     (misurato: il ritento riprende l'affitto e `mkdirSync(..., { recursive: true })` la ricrea con la sola `.affitti`), occupata,
+     permessi, I/O. Come Hermes (`hermes-agent-2026-12-02/hermes_cli/active_sessions.py:250-252`) e Codex (`codex-2026-12-02/
+     codex-rs/rollout/src/compression.rs:1064-1065`): solo «non trovato» è un'assenza, ogni altro errore sale. L'identità della
+     cartella come Hermes (`agent/checkpoints/maintenance.py:101-106`, `(st_dev, st_ino)` diversi: «Not a deletion»). */
+  const identitaCartella = () => { const s = lstatDiarioFn(cartellaStore, { bigint: true }); return `${s.dev}:${s.ino}`; };
+  function diarioSparitoDalDisco(sessionId, cartellaDellaRiga) {
+    try { lstatDiarioFn(join(cartellaStore, `${sessionId}.jsonl`)); return false; }
+    catch (errore) { if (errore?.code !== 'ENOENT') return errore; }
+    try { if (identitaCartella() === cartellaDellaRiga) return true; } catch (errore) { return errore; }
+    return Object.assign(new Error('the folder of the chats is not the one the line was kept in'), { code: 'CARTELLA_CAMBIATA' });
+  }
   /* una riga che il file di attesa non ha preso intera (scrittura corta, disco pieno) resta in memoria e si riscrive a ogni ritento */
   function riscriviLeAtteseNonScritte(sessionId) {
     if (sessioniEliminate.has(sessionId)) return; // 21/11/2026 (ottavo giro, revisore 1 del giro 7): la chat se ne va o se n'è andata, mai un file di attesa per lei
-    for (const attesa of righeInAttesaDi.get(sessionId) ?? []) {
+    const righe = righeInAttesaDi.get(sessionId) ?? [];
+    let diarioVisto = !cartellaStore;
+    for (const attesa of righe) {
       if (!attesa.daRiscrivere) continue;
+      if (!diarioVisto) {
+        diarioVisto = true;
+        const sparito = diarioSparitoDalDisco(sessionId, attesa.cartella);
+        if (sparito === true) {
+          const restano = righe.filter((a) => !a.daRiscrivere);
+          if (restano.length) righeInAttesaDi.set(sessionId, restano); else righeInAttesaDi.delete(sessionId);
+          console.warn(`[affitto] ${righe.length - restano.length} waiting line(s) of ${sessionId} let go: the chat journal is no longer on the disk`);
+          return;
+        }
+        /* non si sa: la riga resta in memoria, l'errore si dice (una volta per codice) e il prossimo ritento riguarda; alla chiusura
+           non c'è un ritento dopo, e si scrive come prima */
+        if (sparito && !chiuso) {
+          if (attesa.dubbio !== sparito.code) console.error(`[affitto] waiting line of ${sessionId} kept in memory: the chat journal cannot be checked (${sparito.code ?? sparito.message})`);
+          attesa.dubbio = sparito.code;
+          return;
+        }
+      }
       try {
         aggiungiAllAttesaFn(cartellaStore, sessionId, [{ tipo: TIPO_ATTESA, id: attesa.id, alle: attesa.alle, record: attesa.record }]);
         delete attesa.daRiscrivere;
@@ -5727,6 +5771,7 @@ export function createSessionRegistry({
     catch (errore) {
       scritta = false; // resta in memoria (il ritento la adotta finché il processo vive) e si riscrive nel file al prossimo ritento
       attesa.daRiscrivere = true;
+      try { attesa.cartella = identitaCartella(); } catch { /* senza la cartella di adesso la riga non si lascerà mai andare */ }
       console.error(`[affitto] waiting file NOT written for ${sessionId}:`, errore instanceof Error ? errore.message : errore);
     }
     if (!righeInAttesaDi.has(sessionId)) righeInAttesaDi.set(sessionId, []);
@@ -9239,7 +9284,7 @@ export function createSessionRegistry({
    */
   /* E1 (decisione 121): `strumentiEmulatiConsentiti` scende alla figlia come gli altri sì di sessione, e non risale. */
   /* P018 (11/11/2026): `attrezziMcpConsentiti`, il sì per uno strumento di un connettore, scende e non risale come gli altri. */
-  const CONSENSI_ELENCO = new Set(['cartelleFuori', 'segretiConsentiti', 'strumentiEmulatiConsentiti', 'attrezziMcpConsentiti']);
+  const CONSENSI_ELENCO = new Set(['cartelleFuori', 'segretiConsentiti', 'strumentiEmulatiConsentiti', 'attrezziMcpConsentiti', 'appSenzaPrimoPiano']); // giudice v3178: anche il segno del primo piano
   const CONSENSI_SI = new Set(['reteCartella', 'rootWsl']);
   /* C2 R6: lo stesso simbolo che legge il kernel (`talosHarness.mjs`, `ORIGINE_CONSENSO`): `Symbol.for`, nessun import fra i due. */
   const ORIGINE_CONSENSO = Symbol.for('talos.consensi.origine');
@@ -10216,7 +10261,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
      tre, quindi nessun segno di carta forzata: wslRoot, fuoriDalProgetto, segreto… arrivano alla persona), solo per lo STESSO comando,
      una volta sola. Il sì vale dalla carta del cancello fino alla prossima chiamata: la shell non corre in parallelo, e ogni
      `pre_tool_call` lo azzera; se qualcosa lo azzera prima del tempo la persona vede una carta in più, mai una in meno. */
-  const CHIAVI_DELLA_CARTA_ORDINARIA_DELLA_SHELL = new Set(['tipo', 'toolCallId', 'comando']);
+  const CHIAVI_DELLA_CARTA_ORDINARIA_DELLA_SHELL = new Set(['tipo', 'toolCallId', 'comando', 'sempreNonBasta', 'comandoEsatto']); // rete sicura 0.2.6: il segno toglie solo un pulsante
   function consumaSiDelCancelloShell(voce, azione) {
     const comando = voce.siDelCancelloShell;
     if (typeof comando !== 'string' || azione?.tipo !== 'shell' || typeof azione.toolCallId !== 'string' || azione.comando !== comando) return false;
@@ -10256,6 +10301,39 @@ function fileDelComputerUseNominati(comando, custoditi) {
     return copia;
   }
 
+  function shellNegataDallaCatena(voce) {
+    const anelli = anelliDellaCatena(voce);
+    const { livelloAccesso, permessiPerAttrezzo } = permessiDellaCatena({ livelli: anelli.map((anello) => anello.livello), anelli });
+    const sceltaShell = permessiPerAttrezzo.shell;
+    return sceltaShell === 'nega' || ((livelloAccesso === 'lettura' || livelloAccesso === 'ricerca') && sceltaShell !== 'sempre' && sceltaShell !== 'chiedi');
+  }
+
+  /* ⛔ Registro owner riga 46 dal terminale (lavoro 06g): un comando che scrive i ganci o la configurazione di git, o dà a git una chiave
+     che avvia un programma (`comandoToccaIGanciDiGit`), ha la carta della 46 in ogni modalità, Accesso pieno compreso: solo la persona,
+     senza «per la sessione». Col sì risponde anche alla carta ordinaria della shell (una carta sola). Shell negata ⇒ rifiuta il kernel. */
+  async function cancelloShellDeiGanciDiGit(voce, evento) {
+    let comando = '';
+    let tocca;
+    try {
+      comando = comandoDiShell(evento.argomenti);
+      tocca = comandoToccaIGanciDiGit(voce.cartella, comando);
+    } catch {
+      tocca = true; // un controllo che lancia fallisce chiuso
+    }
+    if (!tocca || shellNegataDallaCatena(voce)) return { consentito: true };
+    const motivo = 'This command changes git hooks or git configuration, or gives git a setting that runs a program';
+    if (voce.ascoltatori.size === 0) return { consentito: false, motivo: `${motivo}: running it needs the person's explicit approval, but no client is listening. Nothing was run.` };
+    let approvato = false;
+    try {
+      approvato = siDellaPersona(await richiediApprovazione(voce, { tipo: 'shell', comando, fileDiControllo: true, ganciDiGit: true, sempreNonBasta: true, [CARTA_SEMPRE]: true }));
+    } catch {
+      approvato = false;
+    }
+    if (!approvato) return { consentito: false, motivo: `${motivo}: the person did not approve it. Nothing was run.` };
+    voce.siDelCancelloShell = comando;
+    return { consentito: true };
+  }
+
   /* ⛔ Decisione 373: la shell che nomina i file del computer use (vedi `comandoNominaFileDelComputerUse`). Stessa disciplina del cancello
      per percorso qui sotto: Accesso pieno libero (372, come la 155), nessun ascoltatore ⇒ rifiuto detto, un errore ⇒ chiuso. */
   async function cancelloShellDelComputerUse(voce, evento) {
@@ -10273,10 +10351,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
        senza un «chiedi» o un «sempre» per la shell, il kernel rifiuta il comando comunque: una carta sarebbe una domanda il cui sì non
        fa niente. Si rifiuta subito, senza carta, con la stessa lettura della catena del kernel (`permessiDellaCatena`,
        `attrezziNegatiDalLivello` in talosHarness.mjs): il livello del kernel può solo stare più in basso, mai più in alto. */
-    const anelli = anelliDellaCatena(voce);
-    const { livelloAccesso, permessiPerAttrezzo } = permessiDellaCatena({ livelli: anelli.map((anello) => anello.livello), anelli });
-    const sceltaShell = permessiPerAttrezzo.shell;
-    if (sceltaShell === 'nega' || ((livelloAccesso === 'lettura' || livelloAccesso === 'ricerca') && sceltaShell !== 'sempre' && sceltaShell !== 'chiedi')) {
+    if (shellNegataDallaCatena(voce)) {
       return {
         consentito: false,
         motivo: 'This command names a TALOS computer use settings file (.computer-use-impostazione.json or .computer-use-luoghi.json), and the shell is not allowed in this session (denied, or a read-only access level). Nothing was run.',
@@ -10544,7 +10619,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
         return { consentito: true };
       }
       if (evento?.tipo === 'pre_tool_call' && ATTREZZI_CHE_LANCIANO_PROCESSI.includes(evento.azione)) {
-        const esito = evento.azione === 'shell' ? await cancelloShellDelComputerUse(voce, evento) : { consentito: true };
+        const ganci = evento.azione === 'shell' ? await cancelloShellDeiGanciDiGit(voce, evento) : { consentito: true };
+        const esito = ganci.consentito === false ? ganci : evento.azione === 'shell' ? await cancelloShellDelComputerUse(voce, evento) : { consentito: true };
         if (custodeFileComputerUse && esito?.consentito !== false) await custodePrimaDelComando(voce);
         return esito;
       }
@@ -10561,10 +10637,12 @@ function fileDelComputerUseNominati(comando, custoditi) {
          (code.claude.com/docs/en/permission-modes, letta il 04/11: «Allowed»; `CHANGELOG.md:6395` del clone 01/11). Letto VIVO a ogni
          chiamata, sulla catena intera (`catenaInAccessoPieno`): un padre abbassato fa tornare la carta anche alla figlia. Le altre quattro
          modalità restano com'erano. */
-      if (catenaInAccessoPieno(voce) && !scriveUnFileDelComputerUse(percorso)) { await adottaDopoLaScrittura(voce, percorso); return { consentito: true }; }
-      let controllo;
+      /* Registro owner riga 46, decisione 7c (09/11): in Accesso pieno la carta torna per i ganci e la configurazione di git, e solo per quelli */
+      const gitInPieno = catenaInAccessoPieno(voce) && eGancioOConfigurazioneDiGit(voce.cartella, percorso);
+      if (catenaInAccessoPieno(voce) && !gitInPieno && !scriveUnFileDelComputerUse(percorso)) { await adottaDopoLaScrittura(voce, percorso); return { consentito: true }; }
+      let controllo = gitInPieno;
       try {
-        controllo = ePercorsoDiControllo(voce.cartella, percorso);
+        controllo ||= ePercorsoDiControllo(voce.cartella, percorso);
       } catch {
         controllo = true; // un controllo che lancia fallisce chiuso, non un bypass silenzioso
       }
@@ -11620,6 +11698,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
           /* contratto del segno, riga 35 (forma del Desktop 05/11/2026 17:45): l'ospite segna QUESTA sessione come quella che usa il computer, perché
              la bolla mandi le risposte qui e mai alla chat visibile (riga 36) */
           sessionId: voce.sessionId,
+          /* computer use, terzo giro (V5, regola 17): il run del giro, così un secondo avvio dello stesso compito nello stesso giro non rifà la
+             carta del compito (`attrezzo.mjs`, `chiaveDelGiro`); un giro nuovo ha un run nuovo e la carta torna */
+          giroId: ultimoRunIdDi(voce),
           lingua: voce.linguaInterfaccia ?? 'it',
           motoRidotto: () => voce.motoRidotto === true, // reperto 17 (13/11): detto dalla pagina del PC, riletto a ogni passo (decisione 252)
           chiediDomanda: (questions) => richiediDomandaUtente(voce, questions, { toolCallId: opzioni.toolCallId }),
@@ -11633,6 +11714,10 @@ function fileDelComputerUseNominati(comando, custoditi) {
           /* difetto 10c: il livello di Accesso si rilegge a ogni passo (la persona può abbassarlo a metà compito), come il kernel lo
              rilegge a ogni giro di strumenti; Hermes rilegge il permesso a ogni approvazione (`tools/approval.py:483-487`) */
           livelloAccessoOra: () => livelloDiUnAnello(voce.permessi),
+          // giudice v3175: l'app che Windows tiene dietro, sui sì di sessione che il cancello del nucleo legge (shell su quell'app ⇒ carta);
+          // giro 3 (v3181): ogni rifiuto AGGIUNGE la sua app (una volta, maiuscole ignorate); solo null, un computer use riuscito, svuota (Hermes `approval/gate.py:81-95`)
+          primoPianoNegato: (app) => { const c = (voce.consensiSessione ??= {}); const prima = [].concat(c.appSenzaPrimoPiano ?? []);
+            c.appSenzaPrimoPiano = app === null ? [] : typeof app === 'string' && app && !prima.some((a) => String(a).toLowerCase() === app.toLowerCase()) ? [...prima, app] : prima; },
           emetti: (name, value) => { broadcast(voce, { type: 'CUSTOM', name, value }, { durable: true }); },
           /* difetto 6 (04/11/2026): ogni passo sullo schermo è una chiamata pagata che NON è una richiesta della chat ⇒ una riga
              `consumo-di-servizio` con lo scopo 'computer-use', l'immagine e il testo stimati separati (Performance), in primo piano
@@ -11654,22 +11739,34 @@ function fileDelComputerUseNominati(comando, custoditi) {
                 ...(segnale ? { segnaleStop: segnale } : {}),
                 onConsumo: (u) => { usage = u ?? null; },
                 ...(typeof fetchModelloFn === 'function' ? { fetchDiRete: fetchModelloFn() } : {}),
+                maxOutputTokens: MAX_TOKENS_COMPUTER_USE, // voce h (28/11): un tetto fisso, mai quello del fornitore
               });
-              spesaDiServizio(voce, { scopo: 'computer-use', modello: perRete, usage, esito: 'completato', durataMs: Date.now() - t0, inPrimoPiano: true, runId, ...stime });
+              spesaDiServizio(voce, { scopo: 'computer-use', modello: perRete, usage, esito: 'completato', maxTokensInviato: MAX_TOKENS_COMPUTER_USE, durataMs: Date.now() - t0, inPrimoPiano: true, runId, ...stime });
               return { testo: String(testo ?? ''), usage };
             } catch (errore) {
-              spesaDiServizio(voce, { scopo: 'computer-use', modello: perRete, usage: usage ?? errore?.usage ?? null, esito: opzioni.segnale?.aborted ? 'fermato' : 'interrotto',
-                durataMs: Date.now() - t0, inPrimoPiano: true, runId, ...stime });
+              /* voce g (28/11): lo stato HTTP e il testo ripulito restano nella riga e viaggiano sull'errore fino alla traccia del passo
+                 (`attrezzo.mjs`, fase «modello»). «fermato» solo per lo Stop del giro; il segnale del passo senza Stop è la scadenza. */
+              const fermatoDallaPersona = opzioni.segnale?.aborted === true;
+              const dettaglio = dettaglioDellErroreDelModello(errore, { fermatoDallaPersona, scaduto: segnale?.aborted === true });
+              spesaDiServizio(voce, { scopo: 'computer-use', modello: perRete, usage: usage ?? errore?.usage ?? null, esito: fermatoDallaPersona ? 'fermato' : 'interrotto',
+                maxTokensInviato: MAX_TOKENS_COMPUTER_USE, durataMs: Date.now() - t0, inPrimoPiano: true, runId, ...stime, ...dettaglio });
+              if (errore && typeof errore === 'object') { try { errore.dettaglioDelModello = dettaglio; } catch { /* errore congelato: la traccia lo ricalcola */ } }
               throw errore;
             }
           },
           fermato: () => null,
+          /* quarto giro del computer use, parte 2 (giudice v2838-v2839, voce 10): ciò che la persona scrive DURANTE il compito (la bolla e
+             la chat lo mettono in coda, `accodaMessaggio`) l'ospite lo legge prima di ogni azione: «fermati» ferma, il resto va al modello.
+             Solo le voci della persona, con id e testo; la coda non si tocca (dopo il compito i messaggi arrivano al modello come sempre). */
+          messaggiDellaPersona: () => (voce.codaMessaggi ?? []).map(voceDiCoda).filter((i) => i.autore === 'persona' && i.id)
+            .map(({ id, testo }) => ({ id, testo })),
         } });
       }
       return fuori;
     })();
     const cloudOptions = {
       ...(ricercaDavanti === true ? { ricercaDavanti: true } : {}), // decisione della CLI: l'opzione è dell'ospite
+      ...(strumentiDaSoli === true ? { strumentiDaSoli: true } : {}), // lavoro 11: l'opzione è dell'ospite
       ...(chiamataInizialeDelGiro ? { chiamataIniziale: chiamataInizialeDelGiro } : {}),
       processOutputFn: processOutputFor(voce),
       ...(typeof processOutputStoreFn==='function' ? {processOutputReadFn:readProcessOutputFor(voce)} : {}),
@@ -11802,7 +11899,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
         && (!ATTREZZI_LUOGHI.has(nome) || typeof ospitiDelComputerUse.onLuoghiFn === 'function')
         && (!voce.legameWorkflow || !ATTREZZI_NEGATI_AI_PASSI.has(nome))),
         // computer use (04/11/2026): solo con l'ospite di questa voce, e fuori da STRUMENTI_ESTESI_PREDEFINITI
-        ...(typeof ospitiDelComputerUse.onComputerUseFn === 'function' && !strumentiEstesi.includes(NOME_COMPUTER_USE) ? [NOME_COMPUTER_USE] : [])],
+        ...(typeof ospitiDelComputerUse.onComputerUseFn === 'function' && !strumentiEstesi.includes(NOME_COMPUTER_USE) ? [NOME_COMPUTER_USE] : []),
+        /* CodeMode (decisione 265): l'opzione della persona, letta a ogni giro; mai ai passi di un workflow (il kernel non lo dà ai modelli locali) */
+        ...(!voce.legameWorkflow && codeModeAccesoDa(codeModeAccesoFn) && !strumentiEstesi.includes('run_script') ? ['run_script'] : [])],
       ...(typeof ricercaWebFn === 'function' ? ricercaWebFn() : { ricercaWeb }), firma, immagine, baseImmaginiFn, persistGeneratedImageFn, removeGeneratedImageFn,
       guardaImmagineFn, vedeImmaginiFn, // owner 27/10/2026, view_image
       segretiConosciutiFn, // blocco 6, giro 2: le chiavi per valore (foto del web)
@@ -12941,7 +13040,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
     /* decisione 310: la scheda segue la scelta della persona, come il giro */
     const computerUseAccesoQui = typeof computerUseAccesoFn !== 'function' || computerUseAccesoFn() === true;
     const offerti = new Set([...strumentiEstesi.filter(nome=>(nome!=='process_output'||typeof processOutputStoreFn==='function')&&(nome!=='local_page'||typeof apriPaginaLocaleFn==='function')&&(nome!=='browser_page'||typeof leggiPaginaBrowserFn==='function')&&(!ATTREZZI_LUOGHI.has(nome)||(typeof ospiteLuoghiFn==='function'&&computerUseAccesoQui))),
-      ...(typeof ospiteComputerUseFn === 'function' && computerUseAccesoQui ? [NOME_COMPUTER_USE] : [])]);
+      ...(typeof ospiteComputerUseFn === 'function' && computerUseAccesoQui ? [NOME_COMPUTER_USE] : []),
+      ...(codeModeAccesoDa(codeModeAccesoFn) ? ['run_script'] : [])]); // CodeMode: la scheda segue l'opzione, come il giro
     const scelte = permessiPerAttrezzo && typeof permessiPerAttrezzo === 'object' ? permessiPerAttrezzo : {};
     const riga = (a, categoria) => ({
       nome: a.nome,
@@ -15209,6 +15309,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
          * sul figlio, mai sul padre.
          */
         modelloRichiesta: modelloRichiesta ?? originale.modello,
+        /* 0.2.6: the reasoning goes with the model (R1 above, `reasoningEffettivo`): a fork is a new entry, so without it the branch
+           born from «Riprova» fell back to «Auto» while the parent was «Off». Another model chosen for the branch starts from none. */
+        reasoningRichiesto: modelloRichiesta && modelloRichiesta !== originale.modello ? null : (originale.reasoning ?? null),
         forkDa: sessionIdOrigine, mobile: originale.mobile,
         /* 24/10: il punto del taglio resta scritto (intestazione ed elenco): le frecce ‹ n / N › della finestra e del dispositivo
            trovano i fratelli di un punto dalle righe con lo stesso `forkDa` e lo stesso `forkPrimaDelGiro`. */
@@ -17471,6 +17574,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
         /* `perAttrezzo`: i permessi per attrezzo della sessione che CHIEDE. La carta nel padre li usa per «Per questa sessione»,
            che scrive le impostazioni della FIGLIA, non del padre (owner 07/10: quel sì vale solo per lei e per le sue figlie). */
         return { tipo: 'approvazione', requestId: approvazione.requestId, azione: approvazione.azione,
+          /* registro owner riga 59: «Consenti tutte» anche per le carte degli agenti. Sull'oggetto vivo, come l'evento */
+          ...(approvabileFuori(approvazione.azione, datoDellAzione(approvazione.azione)) ? { approvabileFuori: true } : {}),
           inAttesaDa: new Date(approvazione.da ?? clock().getTime()).toISOString(),
           perAttrezzo: voce.permessiPerAttrezzo && typeof voce.permessiPerAttrezzo === 'object' ? { ...voce.permessiPerAttrezzo } : null,
           /* C2-R4-bis: la politica che ha DECISO la domanda (l'incontro della catena, fotografato alla richiesta). La carta spiega
@@ -17627,6 +17732,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       const ambitoValido = ambito === undefined
         || (!pendente.azione?.cancellazioneCritica && ((ambito === 'cartella' && si && typeof chiaveCartella === 'string' && chiaveCartella)
         || (ambito === 'percorso' && si && typeof percorsoSegreto === 'string' && percorsoSegreto)
+        || (ambito === 'comando' && si && motivo === undefined && typeof pendente.azione?.comandoEsatto === 'string') // owner 04/12 (v3185): la riga esatta la porta la DOMANDA, solo dal sì della persona
         /* Decisione 41 (owner 02/11/2026): «Solo questa volta» esiste solo sulla carta di root; il kernel non ricorda quel sì. */
         || (ambito === 'volta' && si && Boolean(pendente.azione?.wslRoot))
         /* E1, decisione 121 (owner 03/11/2026, forma `FORMA-CARTA-EMULATI-D-2026-11-03.md` §3): «Sì per questo strumento in questa
@@ -17653,6 +17759,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         const elenco = (consensi.segretiConsentiti ??= []);
         if (!elenco.includes(percorsoSegreto)) elenco.push(percorsoSegreto);
       }
+      if (ambito === 'comando') { const elenco = ((voce.consensiSessione ??= {}).comandiEsatti ??= []); if (!elenco.includes(pendente.azione.comandoEsatto)) elenco.push(pendente.azione.comandoEsatto); }
       if (ambito === 'strumento' && si) { // compiti lunghi, B: il no allo strumento non scrive niente per la sessione
         const consensi = (voce.consensiSessione ??= {});
         const [campo, valore] = strumentoMcp ? ['attrezziMcpConsentiti', strumentoMcp] : ['strumentiEmulatiConsentiti', strumentoEmulato];
@@ -17689,7 +17796,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         : ambito === 'strumento' && approvato === false ? { approvato: false, noAlloStrumento: true }
           : si ? (ambito === 'volta' ? { approvato: true, soloQuestaVolta: true } : domandaModificata === undefined ? true : { approvato: true, domandaModificata: domandaModificata.trim().replace(/\s+/gu, ' ') }) : motivoDelNo ? { approvato: false, motivo: motivoDelNo } : false);
       broadcast(voce, approvalResolved({
-        requestId, approvato: si, ...(ambito === 'cartella' || ambito === 'percorso' || ambito === 'volta' || ambito === 'strumento' || ambito === 'risposta' ? { ambito } : {}),
+        requestId, approvato: si, ...(ambito === 'cartella' || ambito === 'percorso' || ambito === 'volta' || ambito === 'strumento' || ambito === 'risposta' || ambito === 'comando' ? { ambito } : {}),
         // Blocco 20 (CLI): una regola o la modalità hanno detto sì: il registro delle notifiche non lo racconta come un gesto della persona
         ...(si && MOTIVI_DEL_SI_SENZA_PERSONA.includes(motivo) ? { motivo } : {}),
         // automazioni a due porte (08/10/2026): la carta dice «modificata da te», non «negata» (il perché per il modello resta qui sopra)
@@ -18133,8 +18240,13 @@ function fileDelComputerUseNominati(comando, custoditi) {
        *   collegamento simbolico — `docs/cfg/appunti.txt` con `docs/cfg` → `.ssh` passava, mentre `leggi` chiedeva. ⇒ La stessa domanda
        *   di `leggi` (`motivoDaChiedere`, ramo LINK-SEGRETO compreso): se `leggi` chiederebbe, l'anteprima non mostra. Una regola sola.
        */
-      if (perIlModello === true && (eUnFileSegreto(percorso, { cartella: voce.cartella })
-        || motivoDaChiederePerLaProva({ tipo: 'leggi', percorso, cartella: voce.cartella }))) {
+      /* Registro owner riga 255, decisione 217 (05/11): fuori dalla cartella l'anteprima del modello segue la 215 — il file scritto da
+         QUESTA chat si guarda dalla SUA cartella, con la stessa domanda dei segreti; un segreto resta fuori anche se scritto (SF-06). */
+      const chiedeLeggi = (cartella, p) => eUnFileSegreto(p, { cartella }) || motivoDaChiederePerLaProva({ tipo: 'leggi', percorso: p, cartella });
+      const scrittoFuori = () => realeScrittoDallaChat({ cartella: voce.cartella, percorso, eventi: voce.eventi });
+      let fuori = null;
+      if (perIlModello === true && chiedeLeggi(voce.cartella, percorso)
+        && (!(fuori = scrittoFuori()) || chiedeLeggi(cartellaDelPercorso(fuori), nomeDelPercorso(fuori)))) {
         return rifiuto('PREVIEW_FILE_SECRET', 'preview-file-secret', 'This file is kept out of previews because it may hold a secret. Open it yourself from the Files tab if you need it');
       }
       try {
@@ -19324,10 +19436,10 @@ function fileDelComputerUseNominati(comando, custoditi) {
       togliPredicatoInUso?.(); // l'affitto resta del processo: lo rilascia il battito, o l'uscita
       /* 21/11/2026 (ottavo giro, revisore 1 del giro 7): come Codex allo spegnimento (`codex-rs/rollout/src/recorder.rs:1867-1872`), un
          ultimo tentativo per le righe in attesa che il disco non aveva preso; quelle che restano si perdono, e il log lo dice */
-      for (const [sessionId, attese] of righeInAttesaDi) {
+      for (const sessionId of [...righeInAttesaDi.keys()]) {
         if (sessioniEliminate.has(sessionId)) continue;
         riscriviLeAtteseNonScritte(sessionId); // ultimo tentativo
-        const perse = attese.filter((a) => a.daRiscrivere).length;
+        const perse = (righeInAttesaDi.get(sessionId) ?? []).filter((a) => a.daRiscrivere).length; // 02/12 (riga 212): quelle di una chat eliminata se ne sono andate, non sono «perse»
         if (perse) console.error(`[affitto] ${perse} waiting line${perse === 1 ? '' : 's'} of ${sessionId} LOST at close: the disk did not take ${perse === 1 ? 'it' : 'them'}`);
       }
       for (const timer of ritentiCodaAffittata.values()) clearTimeout(timer);

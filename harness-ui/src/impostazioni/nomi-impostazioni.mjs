@@ -55,6 +55,7 @@ export const NOMI_DAL_DIZIONARIO = Object.freeze({
   "blocchi.settings.title": { en: "Live blocks in replies", it: "Blocchi vivi nelle risposte" },
   "modello.permissions.useANormalUser": { en: "Use a normal user if the distro has one", it: "Usa un utente normale se la distro ne ha uno" },
   "computer.settings.title": { en: "Computer use", it: "Uso del computer" },
+  "varie.codeMode.title": { en: "Combine steps into a small program", it: "Unisci i passi in un piccolo programma" },
   "modello.frammenti.impostazioni.webSearchSource": { en: "Web search source", it: "Origine della ricerca web" },
   "chat.trust.menuItem": { en: "Trust this folder", it: "Fidati di questa cartella" },
   "varie.modelMemory.card.title": { en: "Model memory", it: "Memoria del modello" },

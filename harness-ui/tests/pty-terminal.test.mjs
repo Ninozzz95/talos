@@ -230,6 +230,8 @@ const SEGRETI_DEL_SERVER_ATTESI = [
   'TALOS_HARNESS_UI_DEFAULT_PROJECT', // 29/10: «nessun progetto di serie» dell'app installata, nascosto allo stesso modo
   'TALOS_HARNESS_UI_SEGRETI_DA', // 02/11/2026: ereditata, un TALOS lanciato da un comando aspetterebbe uno stdin che non arriva
   'TALOS_SEGNO_ACCESO', // giudice v1790 (13/11/2026): ereditata, la CLI dal terminale spegnerebbe il cursore dell'aiutante senza il cursore di TALOS
+  'TALOS_LOCAL_ENGINE_UNAVAILABLE', // cura B della 0.2.6 (03/12/2026): «il motore incluso non parte qui» vale per il server di QUESTO avvio del guscio
+  'TALOS_SEGNO_FINESTRE', // sopra-talos (giudice v3146 b, 03/12/2026): le finestre del segno del SUO guscio; ereditate, un altro TALOS ne salterebbe di non sue
 ];
 
 test('⛔⛔⛔ CLI-REQ-04 — il terminale NON eredita i segreti del server, asseriti UNO PER UNO per nome', () => {

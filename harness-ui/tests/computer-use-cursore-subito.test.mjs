@@ -200,7 +200,7 @@ test('CSUB-07 RED: l\'ospite passa all\'aiutante il punto di ogni annuncio del c
     } };
   const eventi = []; let n = 0;
   const risposte = [{ actions: [{ type: 'click', x: 60, y: 50 }] }, { done: { success: true, note: 'ok' } }];
-  const sessione = { testoDellaPersona: 'premi',
+  const sessione = { testoDellaPersona: 'premi sul desktop', // third round (V3): the desktop is the task window only when the words name it
     chiediModello: async () => { const x = risposte[Math.min(n, risposte.length - 1)]; n += 1; return { testo: JSON.stringify(x), usage: null }; },
     chiediDomanda: async (q) => ({ status: 'answered', answers: { [q[0].id]: q[0].options[0].label } }),
     emetti: (nome, dati) => { eventi.push({ nome, dati }); } };
@@ -225,7 +225,7 @@ test('CSUB-10: due clic in due punti: all\'aiutante arrivano solo i punti degli 
     } };
   const eventi = []; let n = 0;
   const risposte = [{ actions: [{ type: 'click', x: 60, y: 50 }] }, { actions: [{ type: 'click', x: 400, y: 300 }] }, { done: { success: true, note: 'ok' } }];
-  const sessione = { testoDellaPersona: 'premi due volte',
+  const sessione = { testoDellaPersona: 'premi due volte sul desktop', // third round (V3)
     chiediModello: async () => { const x = risposte[Math.min(n, risposte.length - 1)]; n += 1; return { testo: JSON.stringify(x), usage: null }; },
     chiediDomanda: async (q) => ({ status: 'answered', answers: { [q[0].id]: q[0].options[0].label } }),
     emetti: (nome, dati) => { eventi.push({ nome, dati }); } };
@@ -251,7 +251,7 @@ test('CSUB-08: un aiutante senza `puntoNoto` (la CLI, un aiutante finto vecchio)
     } };
   let n = 0;
   const risposte = [{ actions: [{ type: 'click', x: 60, y: 50 }] }, { done: { success: true, note: 'ok' } }];
-  const sessione = { testoDellaPersona: 'premi',
+  const sessione = { testoDellaPersona: 'premi sul desktop', // third round (V3): the desktop is the task window only when the words name it
     chiediModello: async () => { const x = risposte[Math.min(n, risposte.length - 1)]; n += 1; return { testo: JSON.stringify(x), usage: null }; },
     chiediDomanda: async (q) => ({ status: 'answered', answers: { [q[0].id]: q[0].options[0].label } }), emetti: () => {} };
   const esito = await creaOspiteComputerUse({ aiutante })(NOME_COMPUTER_USE, { task: 'press' },

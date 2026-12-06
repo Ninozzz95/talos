@@ -229,3 +229,46 @@ test('SEGN-UI-05d — giro 3 del lanciatore (13/11): seguiti ma legati all aiuta
   }
   impostaLingua('it');
 });
+
+/* Registro owner riga 65 (D11-1308-SEGNALAZIONE:3, D11-1350:7): con una chiave nel testo «Apri su GitHub» non apre e dice perché;
+   «Togli per me», premuto dalla persona, mette «[chiave tolta]» sotto i suoi occhi. Un percorso resta solo avviso (non ferma). */
+const segnala = await import('../../src/components/segnala-problema.js');
+const chiaveNeiDati = segnala.chiaveNeiDati ?? (() => false);
+const togliLeChiavi = segnala.togliLeChiavi ?? ((x) => x);
+const CHIAVE = `sk-${'a1'.repeat(15)}`;
+test('SEGN-UI-07 (riga 65) una chiave ferma l apertura, un percorso no; «Togli per me» toglie solo le chiavi, IT e EN', () => {
+  assert.equal(chiaveNeiDati({ titolo: 'Errore', descrizione: `la mia chiave ${CHIAVE} non va`, diagnostica: null }), true);
+  assert.equal(chiaveNeiDati({ titolo: `x ${CHIAVE}`, descrizione: '', diagnostica: null }), true);
+  assert.equal(chiaveNeiDati({ titolo: 'x', descrizione: '', diagnostica: `token=${'b'.repeat(24)}` }), true);
+  assert.equal(chiaveNeiDati({ titolo: 'Errore', descrizione: 'C:/Users/io/progetto non si apre', diagnostica: 'input_tokens: 1200' }), false);
+  impostaLingua('it');
+  assert.equal(togliLeChiavi(`la mia chiave ${CHIAVE} non va`), 'la mia chiave [chiave tolta] non va');
+  assert.equal(togliLeChiavi('C:/Users/io/progetto e niente chiavi'), 'C:/Users/io/progetto e niente chiavi');
+  assert.equal(togliLeChiavi(`${CHIAVE} e ${CHIAVE}`), '[chiave tolta] e [chiave tolta]');
+  impostaLingua('en');
+  assert.equal(togliLeChiavi(`key ${CHIAVE}`), 'key [key removed]');
+  assert.equal(chiaveNeiDati({ titolo: togliLeChiavi(`key ${CHIAVE}`), descrizione: '', diagnostica: null }), false, 'dopo «Togli per me» si apre');
+});
+
+test('SEGN-UI-08 (riga 65) nella finestra: con la chiave «Apri su GitHub» non apre e «Togli per me» compare; premuto, apre', async () => {
+  const { documento, clic } = await import('./aiuto-dom-blocchi.mjs');
+  impostaLingua('it');
+  const doc = documento();
+  const aperti = [];
+  const finestra = segnala.creaSegnalaProblema({ leggiDiagnostica: async () => { throw new Error('no'); }, apriIndirizzo: (u) => aperti.push(u), copia: async () => {}, document: doc });
+  await finestra.apri({});
+  const campo = (sel) => doc.body.querySelector(sel);
+  const titolo = [...doc.body.querySelectorAll('input')][0]; // il primo campo è il titolo
+  titolo.value = `errore ${CHIAVE}`;
+  titolo.dispatchEvent(new Event('input'));
+  const togli = campo('[data-segnala-togli]');
+  assert.equal(togli.hidden, false, 'il pulsante compare');
+  clic(campo('[data-segnala-apri]'));
+  assert.equal(aperti.length, 0, 'con la chiave non apre');
+  clic(togli);
+  assert.equal(titolo.value, 'errore [chiave tolta]');
+  assert.equal(togli.hidden, true);
+  clic(campo('[data-segnala-apri]'));
+  assert.equal(aperti.length, 1, 'senza la chiave apre');
+  assert.ok(!aperti[0].includes(CHIAVE));
+});

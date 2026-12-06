@@ -28,6 +28,14 @@ html{width:max-content}
 .pillola:has(.fase--intera){border-radius:22px}
 /* il trascinamento: la bolla si prende dal suo fondo, i controlli restano cliccabili */
 .pillola{-webkit-app-region:drag}
+/* Parte 2, voce 10: mentre lavora la frase e il campo dividono la pillola, «Ferma» resta intero */
+.pillola[data-lavora="true"] .fase,.pillola[data-lavora="true"] .campo{flex:1 1 0;min-width:0}
+/* BOL-R10 (03/12, suite della 0.2.6): a metà spazio l'avviso del segno assente andava su tre righe e la seconda finiva in «…» prima di
+   «segui la pillola». Misurato: due righe vogliono 202 px (it) e 196 (en), il segnaposto del campo su una riga 107 e 115. Mentre l'avviso
+   c'è (solo il primo passo) i secondi gli lasciano il posto, l'anello che gira dice già che lavora; il campo resta largo quanto il suo
+   segnaposto, e si scrive lo stesso (quarto giro, voce 10). */
+.pillola[data-lavora="true"]:has(.fase--avviso) .cu-bolla__sec{display:none}
+.pillola[data-lavora="true"]:has(.fase--avviso) .campo{flex:0 0 7.5rem}
 .pillola :where(button,textarea){-webkit-app-region:no-drag}
 /*
  * Giro 6 della bolla (owner 14/11 15:46; ROSSO della prova dal vivo, punto 3): la finestra restava 480×64 DIP con la carta di consenso nel DOM ma invisibile.

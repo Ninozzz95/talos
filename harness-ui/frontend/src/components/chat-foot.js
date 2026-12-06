@@ -115,6 +115,8 @@ export const CONCESSI_DAL_LIVELLO = Object.freeze({
 
 /** Se `attrezzo` passa senza chiedere, con questo livello e questa scelta per attrezzo. */
 export function attrezzoPassaSenzaChiedere(livello, scelta, attrezzo) {
+  /* 0.2.6, giro 3 (giudice v3134 punto 4): in «Solo lettura» il cancello sospende il «sempre» (`sempreSospesoDallaSolaLettura`), ma la
+     pillola AVVISA ancora finché il revisore non dà VERDE all'elenco delle letture della shell */
   if (scelta === 'sempre') return true;
   if (scelta === 'chiedi' || scelta === 'nega') return false;
   const concessi = Object.hasOwn(CONCESSI_DAL_LIVELLO, livello ?? '') ? CONCESSI_DAL_LIVELLO[livello] : null;
@@ -169,7 +171,8 @@ export function riassuntoSenzaChiedere(permesso, permessiPerAttrezzo, { modalita
      chiedere («Scrive nel progetto», o un «sempre» sulla shell), perché è lì che altrimenti si leggerebbe «passa». */
   const chiedeSempre = livello === 'accesso-pieno' ? ['criticalDelete', 'savedKeys', 'paidResearch'] : [
     ...(passa('shell') ? ['criticalDelete'] : []),
-    ...(livello === 'scrittura-progetto' ? ['outside'] : []),
+    /* 0.2.6: anche «Su richiesta» con un «sempre» su file o comandi chiede per scrivere fuori dal progetto (il cancello, `confineFuori`) */
+    ...(livello === 'scrittura-progetto' || (livello === 'su-richiesta' && ['scrivi', 'file_edit', 'shell'].some((a) => scelte[a] === 'sempre')) ? ['outside'] : []),
     ...(livello === 'scrittura-progetto' || conUnSempre ? ['secrets', 'suspicious'] : []),
     ...(conUnSempre ? ['trifecta'] : []),
   ];
@@ -187,8 +190,8 @@ export function riassuntoSenzaChiedere(permesso, permessiPerAttrezzo, { modalita
  *   Ora la pillola dice il nome breve del livello, come l'indicatore di Claude Code («accept edits on», «plan mode on»: docs
  *   «Permission modes», lette il 24/10/2026). La frase di C1, cioè che cosa passa senza chiedere, APRE il suggerimento, seguita da
  *   tutto quello che c'era già.
- * ⛔ Le eccezioni per attrezzo restano a schermo («Accesso pieno · 1 eccezione», `etichettaPermessoConEccezioni`): un `sempre` su
- *   «Solo lettura» lascia passare scritture, e il nome da solo lo nasconderebbe.
+ * ⛔ Le eccezioni per attrezzo restano a schermo («Accesso pieno · 1 eccezione», `etichettaPermessoConEccezioni`): un «chiedi» su
+ *   «Solo lettura» apre una carta per scrivere, e il nome da solo lo nasconderebbe (dalla 0.2.6 un «sempre» lì non apre le scritture).
  * ⛔ Il Piano resta «Piano: solo lettura»: è breve e dice la cosa che conta.
  * @param {{ modalitaOperativa?: string }} [opzioni]
  * @returns {{ testo: string, suggerimento: string }}

@@ -102,8 +102,10 @@ export function montaComputerUseImpostazione({ documento = globalThis.document, 
          ⛔ Decisione 331 (07/11/2026), secondo giro: il posto si àncora alla carta FISSA che viene dopo, la ricerca, che sta nel modello
          della pagina e c'è dal primo disegno. Agganciarsi alla sorella di prima dipendeva da chi rispondeva prima: con le letture delle
          sorelle lente di 400 ms la carta finiva sotto la ricerca e non si spostava più (FORME-07). Le sorelle si mettono dopo «Policy della
-         sessione», quindi arrivando dopo finiscono comunque sopra di lei. */
-      const dopo = pannello.querySelector('[data-settings-card="tools-search"]');
+         sessione», quindi arrivando dopo finiscono comunque sopra di lei.
+         03/12 (suite della 0.2.6, FORME-07): «Unisci i passi in un piccolo programma» (`codemode-impostazione.js`) si mette anche lei prima
+         della ricerca; se ha risposto prima, questa va prima di lei, così l'ordine non dipende di nuovo da chi risponde prima. */
+      const dopo = pannello.querySelector('[data-settings-card="tools-code-mode"]') ?? pannello.querySelector('[data-settings-card="tools-search"]');
       const sorella = pannello.querySelector('[data-settings-card="tools-pc-sveglio"]') ?? pannello.querySelector('[data-settings-card="tools-dove-girano"]');
       const azioni = pannello.querySelector(':scope > .talos-settings__actions');
       if (dopo) dopo.before(parti.scheda); else if (sorella) sorella.after(parti.scheda); else if (azioni) azioni.before(parti.scheda); else pannello.append(parti.scheda);

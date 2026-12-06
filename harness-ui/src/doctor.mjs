@@ -148,6 +148,8 @@ export async function diagnosi({
   negozioSessioni,
   // R-39 (Performance 30/10, revisione del Desktop R2): lo stato del worker del cancello delle scritture (`statoCancelloWorker()`).
   cancelloScritture,
+  // Cura B della 0.2.6 (03/12/2026): il motore locale incluso non parte su questo PC, e perché (`config.mjs`, `parseMotoreLocaleNonDisponibile`).
+  motoreLocaleNonDisponibile,
   eseguiComandoSandboxatoFn = eseguiComandoSandboxatoLocale, spawnSyncFn,
 } = {}) {
   // ⛔ Una cartella usa-e-getta SOLO per il comando diagnostico, mai una
@@ -243,6 +245,18 @@ export async function diagnosi({
        processo per ~1,4 s, e qui lo si vede invece di scoprirlo dal blocco. La scheda Doctor della UI non è toccata. */
     const { nati, giudizi, ripieghi, cadute, tempiScaduti, spento, spentoAt, vivo, ultimoErrore } = cancelloScritture;
     risultato.cancelloScritture = { nati, giudizi, ripieghi, cadute, tempiScaduti, spento: spento === true, spentoAt: spentoAt ?? null, vivo: vivo === true, ultimoErrore: ultimoErrore ?? null };
+  }
+  if (motoreLocaleNonDisponibile && typeof motoreLocaleNonDisponibile === 'object') {
+    /* Cura B della 0.2.6: la riga «Motore locale» dell'interfaccia lo dice con le sue parole (`doctor.js`, `voceMotoreLocale`); la frase
+       qui è per la CLI e per chi non ha il dizionario. Solo la causa e il codice d'uscita, mai un percorso. */
+    const vc = motoreLocaleNonDisponibile.causa === 'runtime-visual-c';
+    const codice = Number.isSafeInteger(motoreLocaleNonDisponibile.codice) ? motoreLocaleNonDisponibile.codice : null;
+    risultato.motoreLocale = {
+      disponibile: false, causa: vc ? 'runtime-visual-c' : 'sonda', codice,
+      ...(vc
+        ? frase('dettaglio', 'The local engine cannot start on this PC: the Microsoft Visual C++ Redistributable is missing. Install it, or update TALOS when a version with these files included is out. Online models work.', 'server.doctor.localEngine.visualC')
+        : frase('dettaglio', 'The local engine cannot start on this PC. Online models work; the TALOS log says what happened.', 'server.doctor.localEngine.cannotStart')),
+    };
   }
   if (Array.isArray(cartelleProgetto)) {
     /*

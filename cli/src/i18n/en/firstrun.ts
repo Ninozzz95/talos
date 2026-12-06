@@ -72,7 +72,7 @@ export const firstrun={
   /* R5b (owner 2026-09-24): the models.dev switch, as talos doctor says it. */
   'firstrun.doctor.catalogOn':'models.dev on: one request to {source} for model sizes and prices, cached {hours} h; talos config set catalog.modelsDev false turns it off',
   'firstrun.doctor.catalogOffConfig':'models.dev off (catalog.modelsDev false in the configuration): nothing is sent',
-  'firstrun.doctor.catalogOffEnvironment':'models.dev off (TALOS_MODELS_DEV=off): nothing is sent',
+  'firstrun.doctor.catalogOffEnvironment':'models.dev off (TALOS_MODELS_DEV=off or TALOS_OFFLINE): nothing is sent',
   'firstrun.doctor.catalogOffTest':'models.dev off (test profile): nothing is sent',
   'firstrun.doctor.unknown':'TALOS could not tell whether a turn can run; see the lines below.',
   /* R4 Q-R4-16 (a): the kernel probe's sentences, mapped by pinned templates (i18n/kernel-map.ts, KERNEL_PROBE_REASONS). */

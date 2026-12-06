@@ -121,6 +121,8 @@ export const STATI_DOWNLOAD = Object.freeze({
 
 const MOTIVI = Object.freeze({
   get PAUSED_BY_OWNER() { return t('modelli.download.pausedByOwner'); },
+  get DOWNLOAD_STALLED() { return t('modelli.download.stalled'); },
+  get DOWNLOAD_INCOMPLETE() { return t('modelli.download.interrupted'); },
   get NETWORK() { return t('modelli.download.connectionLost'); },
   get HASH_MISMATCH() { return t('modelli.download.hashMismatch'); },
   get DISK_FULL() { return t('modelli.download.diskFull'); },

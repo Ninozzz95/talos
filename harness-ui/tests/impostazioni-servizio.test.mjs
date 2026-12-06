@@ -25,7 +25,7 @@ const CHIAVI_DEL_CONTRATTO = [
   'chat.questionTimeout', 'chat.stopWithAgents', 'chat.windowPresentation', 'chat.liveBlocks', 'updates.automatic',
   'conversation.model', 'conversation.planModel', 'conversation.reasoningEffort', 'conversation.fastModeRequested', 'conversation.permissions',
   'conversation.coordination', 'conversation.folderTrust', 'conversation.commandShell', 'conversation.bangCommandsInChat', 'conversation.modelMemory',
-  'context.engine', 'context.summaryModel', 'context.summaryFallback', 'models.localWindowFull', 'models.publicCatalog', 'tools.defaultCommandShell', 'tools.wslNormalUser', 'tools.computerUse', 'tools.webSearchSource',
+  'context.engine', 'context.summaryModel', 'context.summaryFallback', 'models.localWindowFull', 'models.publicCatalog', 'tools.defaultCommandShell', 'tools.wslNormalUser', 'tools.computerUse', 'tools.codeMode', 'tools.webSearchSource',
 ]
 
 /** Fonti in memoria con la stessa forma di quelle vere; `rompi` fa fallire la scrittura di una fonte. */

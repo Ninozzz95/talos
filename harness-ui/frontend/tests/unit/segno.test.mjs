@@ -396,3 +396,19 @@ test('SEG-18 «Riduci movimento» cambiato con TALOS aperto arriva al segno già
   assert.match(ingresso, /window\.addEventListener\('storage', \(e\) => \{ if \(e\.key === CHIAVE_IMPOSTAZIONI \|\| e\.key === null\) segno\.moto\(ridottoOra\(\)\); \}\);/u);
   assert.match(ingresso, /media\.addEventListener\?\.\('change', \(\) => segno\.moto\(ridottoOra\(\)\)\);/u);
 });
+
+/* Quarto giro del computer use, parte 2 (voce 9): sul bordo della finestra guardata la scritta che dice chi usa il computer e come fermarlo, inglese prima poi italiano. */
+test('SEG-CU4-09 il bordo porta l avviso: inglese di serie, italiano per una pagina italiana', async () => {
+  const modulo = await import('../../src/components/computer-use/segno.js');
+  assert.deepEqual(modulo.AVVISO_DEL_SEGNO, { en: 'TALOS is using the computer · Esc to stop', it: 'TALOS sta usando il computer · Esc per fermare' });
+  assert.equal(modulo.avvisoDelSegno('it-IT'), modulo.AVVISO_DEL_SEGNO.it);
+  assert.equal(modulo.avvisoDelSegno('en-US'), modulo.AVVISO_DEL_SEGNO.en);
+  assert.equal(modulo.avvisoDelSegno(undefined), modulo.AVVISO_DEL_SEGNO.en, 'senza lingua: inglese');
+  const { canale, s } = scena({ q: 'fx=0&fy=0&fw=2560&fh=1440&scala=1' });
+  canale.arriva(evento('talos.computer-use-guarda', { finestra: FIN }));
+  const scritta = s.nodo.querySelector('.guarda .guarda__avviso');
+  assert.ok(scritta, 'la scritta sta dentro il bordo');
+  assert.ok(Object.values(modulo.AVVISO_DEL_SEGNO).includes(scritta.textContent), scritta.textContent);
+  const css = readFileSync(new URL('../../src/styles/segno.css', import.meta.url), 'utf8');
+  assert.match(css, /\.guarda__avviso\{[^}]*white-space:nowrap/u);
+});

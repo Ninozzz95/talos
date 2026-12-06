@@ -105,6 +105,48 @@ test('CU-REG-02: la porta della sessione — le parole di questo giro, gli event
   } finally { await b.via(); }
 });
 
+/* Quarto giro del computer use, parte 2 (voce 10): ciò che la persona scrive nella bolla DURANTE il compito va in coda
+   (`accodaMessaggio`) e l'ospite lo legge prima di ogni azione dalla porta della sessione: solo le voci della persona, con id e testo. */
+test('CU-REG-02b: la porta della sessione dà all ospite i messaggi della persona in coda, senza toglierli dalla coda', async () => {
+  const b = await registroCon();
+  try {
+    const input = b.finta.giro(0).input;
+    await input.onComputerUseFn(NOME_COMPUTER_USE, { task: 'open Notepad' }, { fase: 'esegui', toolCallId: 'c2', segnale: new AbortController().signal, livelloAccesso: 'su-richiesta' });
+    const s = b.chiamate.computerUse[0].opzioni.sessione;
+    assert.deepEqual(s.messaggiDellaPersona(), []);
+    b.registro.accodaMessaggio(b.sessionId, 'fermati');
+    const letti = s.messaggiDellaPersona();
+    assert.equal(letti.length, 1, JSON.stringify(letti));
+    assert.equal(letti[0].testo, 'fermati');
+    assert.equal(typeof letti[0].id, 'string');
+    assert.deepEqual(s.messaggiDellaPersona(), letti, 'leggere non consuma la coda');
+  } finally { await b.via(); }
+});
+
+/* Portata della cura sulla 0.2.6 (01/12/2026): due mutanti del registro restavano vivi. Il run del giro (`giroId`, terzo giro V5) e il
+   filtro «solo la persona» della porta dei messaggi (quarto giro, voce 10) ora hanno ciascuno la sua prova. */
+test('CU-REG-02c: la porta della sessione dà all ospite il run del giro, la chiave della carta «una per compito per giro»', async () => {
+  const b = await registroCon();
+  try {
+    const input = b.finta.giro(0).input;
+    await input.onComputerUseFn(NOME_COMPUTER_USE, { task: 'open Notepad' }, { fase: 'esegui', toolCallId: 'c3', segnale: new AbortController().signal, livelloAccesso: 'su-richiesta' });
+    assert.equal(b.chiamate.computerUse[0].opzioni.sessione.giroId, 'r1', 'il runId del RunStarted di questo giro');
+  } finally { await b.via(); }
+});
+
+test('CU-REG-02d: AL CONTRARIO — una voce in coda che non è della persona (l esito di un Workflow) non arriva all ospite', async () => {
+  const b = await registroCon();
+  try {
+    const input = b.finta.giro(0).input;
+    await input.onComputerUseFn(NOME_COMPUTER_USE, { task: 'open Notepad' }, { fase: 'esegui', toolCallId: 'c4', segnale: new AbortController().signal, livelloAccesso: 'su-richiesta' });
+    const s = b.chiamate.computerUse[0].opzioni.sessione;
+    assert.equal(b.registro.accodaEsitoWorkflow({ sessionId: b.sessionId, runId: '7d0f3c2a-1b4e-4c5d-8e9f-0a1b2c3d4e5f', testo: 'workflow finished: stop' }), true);
+    assert.deepEqual(s.messaggiDellaPersona(), [], 'la voce del Workflow resta fuori');
+    b.registro.accodaMessaggio(b.sessionId, 'fermati');
+    assert.deepEqual(s.messaggiDellaPersona().map((m) => m.testo), ['fermati']);
+  } finally { await b.via(); }
+});
+
 test('CU-REG-03: AL CONTRARIO — senza ospiti (CLI, telefono, interruttore spento) e senza nessuno davanti, niente porte e niente computer_use', async () => {
   const senza = await registroCon({ ospiti: false });
   try {

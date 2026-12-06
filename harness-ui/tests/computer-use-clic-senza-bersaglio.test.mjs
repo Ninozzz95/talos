@@ -9,9 +9,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
-import { EVENTI, SUGGERIMENTI } from '../src/computer-use/ciclo.mjs';
+import { EVENTI, LIMITI_PREDEFINITI, SUGGERIMENTI } from '../src/computer-use/ciclo.mjs';
 import { fraseFinale, SUGGERIMENTO_NON_RIUSCITO } from '../src/computer-use/attrezzo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 function png(w, h) {
   const b = Buffer.alloc(24);
@@ -62,7 +63,7 @@ async function giro({ elementi = null, livello = 'accesso-pieno', azione = PUNTO
       return { status: 'answered', answers: { [q[0].id]: scelta } };
     },
     emetti: (nome, dati) => { eventi.push({ nome, dati }); } };
-  const esito = await creaOspiteComputerUse({ aiutante })(NOME_COMPUTER_USE, { task: 'explore the desktop' },
+  const esito = await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), limiti: LIMITI_PREDEFINITI }) /* the kernel's batch of 10 (the PC host now asks at most 5) */(NOME_COMPUTER_USE, { task: 'explore the desktop' },
     { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: livello, sessione });
   const clic = aiutante.chiamate.filter((c) => c.nome === 'click');
   const fermato = eventi.find((e) => e.nome === EVENTI.fermato)?.dati ?? null;
@@ -76,9 +77,9 @@ test('CSB-1 RED of the owner: desktop, 1 capture, tree null, click on a point �
   const g = await giro({ elementi: null });
   assert.equal(g.fermato, null, `stopped: ${JSON.stringify(g.fermato)}`);
   assert.equal(g.clic.length, 1, JSON.stringify(g.chiamate.map((c) => c.nome)));
-  assert.deepEqual(g.clic[0].argomenti, { pid: DESKTOP.pid, window_id: DESKTOP.window_id, x: 60, y: 50 });
+  assert.deepEqual(g.clic[0].argomenti, { pid: DESKTOP.pid, window_id: DESKTOP.window_id, x: 60, y: 50, delivery_mode: 'foreground' }); // second round (R6): always in the foreground
   assert.deepEqual(g.chiamate.filter((c) => /bring_to_front|move_cursor|focus|launch/u.test(c.nome)), []);
-  assert.equal(g.esitiPasso.find((e) => e.tipo === 'clic')?.modo, 'sottofondo');
+  assert.equal(g.esitiPasso.find((e) => e.tipo === 'clic')?.modo, 'preso'); // cure of 27/11: always with the task window in front
   assert.equal(g.carte.length, 0, JSON.stringify(g.carte)); // Full access: no task card, and no card for «nothing under the point»
   assert.equal(g.esito.ok, true);
 });
@@ -146,7 +147,7 @@ test('CSB-9 a click the helper refuses: the model reads the failure and the hint
   aiutante.chiama = async (nome, a) => (nome === 'click' ? { ok: false, dati: null, immagine: null, errore: { code: 'refused', message: 'no' } } : chiama(nome, a));
   const prompt = []; let n = 0;
   const risposte = [{ actions: [PUNTO] }, { done: { success: true, note: 'x' } }];
-  await creaOspiteComputerUse({ aiutante })(NOME_COMPUTER_USE, { task: 'explore the desktop' }, { fase: 'esegui', toolCallId: 'c2',
+  await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) })(NOME_COMPUTER_USE, { task: 'explore the desktop' }, { fase: 'esegui', toolCallId: 'c2',
     segnale: new AbortController().signal, livelloAccesso: 'accesso-pieno', sessione: { testoDellaPersona: 'esplora il desktop',
       chiediModello: async ({ contenuto }) => { prompt.push(contenuto?.[0]?.text ?? ''); const x = risposte[Math.min(n, 1)]; n += 1; return { testo: JSON.stringify(x), usage: null }; },
       chiediDomanda: async (q) => ({ status: 'answered', answers: { [q[0].id]: q[0].options[0].label } }), emetti: () => {} } });
@@ -180,7 +181,7 @@ test('CSB-11 (Phone D1, Performance R3): in the longest batch the model still re
   const k = await giro({ elementi: null, azioni: [PUNTO, ...Array(9).fill(ATTESA)] });
   const r3 = ultimiPassi(k.prompt[1]);
   assert.equal(r3.length, 2, k.prompt[1]);
-  assert.ok(r3[0].includes('→ non-verificabile') && r3[0].includes(SUGGERIMENTI.clicAlBuio), r3[0]);
+  assert.ok(r3[0].includes('→ non-verificabile') && r3[0].includes(SUGGERIMENTI.clicAlBuio), r3[0]); // second round (R4, R5): a pixel change never confirms a blind click
   // mixed rest: the kinds are listed in order, equal neighbours counted; a rest of ONE keeps today's line
   const m = await giro({ elementi: null, azioni: [{ type: 'press', ref: 'e9' }, PUNTO, ATTESA, ATTESA, PUNTO] });
   assert.equal(ultimiPassi(m.prompt[1])[1], 'passo 1: azioni 2-5 del lotto (clic, aspetta ×2, clic) → non-eseguita');
@@ -193,7 +194,7 @@ test('CSB-12 (Phone D1): four failed steps in a row of long batches still fit in
   const aiutante = aiutanteDelDesktop(null);
   const prompt = []; let n = 0;
   const lotto = { actions: [{ type: 'press', ref: 'e9' }, ...Array(9).fill(ATTESA)] };
-  await creaOspiteComputerUse({ aiutante, limiti: { passi: 6, millisecondi: 120_000, fallimentiDiFila: 9, elementiNonTrovati: 9, msPerPasso: 25_000, azioniPerLotto: 10, msAnnullamento: 2_000, msAttesaPermesso: 600_000 } })(
+  await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), limiti: { passi: 6, millisecondi: 120_000, fallimentiDiFila: 9, elementiNonTrovati: 9, msPerPasso: 25_000, azioniPerLotto: 10, msAnnullamento: 2_000, msAttesaPermesso: 600_000 } })(
     NOME_COMPUTER_USE, { task: 'explore the desktop' }, { fase: 'esegui', toolCallId: 'c3', segnale: new AbortController().signal, livelloAccesso: 'accesso-pieno',
       sessione: { testoDellaPersona: 'esplora il desktop',
         chiediModello: async ({ contenuto }) => { prompt.push(contenuto?.[0]?.text ?? ''); n += 1; return { testo: JSON.stringify(n <= 4 ? lotto : { done: { success: false, note: 'x' } }), usage: null }; },
@@ -208,7 +209,7 @@ test('CSB-13 (CLI 4, Phone): «if you try again…» is not added when the task 
   for (const motivo of ['impossibile', 'errore-interno']) {
     const t = fraseFinale({ esito: 'non-riuscito', motivo, passi: 3 });
     assert.ok(!t.includes(SUGGERIMENTO_NON_RIUSCITO) && !/try again|another way/u.test(t), t);
-    assert.equal(t, `Computer use finished: not completed, ${motivo === 'impossibile' ? 'the task cannot be done on this screen' : 'internal error'} (after 3 steps).`);
+    assert.equal(t, `Task NOT completed (after 3 steps); the result was not verified. Do not say it is done: tell the person plainly what was not verified, and that they should check the screen. Computer use finished: not completed, ${motivo === 'impossibile' ? 'the task cannot be done on this screen' : 'internal error'} (after 3 steps).`);
     // the screen note still follows
     assert.match(fraseFinale({ esito: 'non-riuscito', motivo, passi: 1 }, 'saw a login page'), /\(after 1 step\)\.\nScreen agent note/u);
   }
@@ -233,7 +234,7 @@ test('CSB-15 (Performance R1): through the real host, a blind click that leaves 
       return r;
     };
     let n = 0;
-    const esito = await creaOspiteComputerUse({ aiutante })(NOME_COMPUTER_USE, { task: 'explore the desktop' }, { fase: 'esegui', toolCallId: 'c5',
+    const esito = await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) })(NOME_COMPUTER_USE, { task: 'explore the desktop' }, { fase: 'esegui', toolCallId: 'c5',
       segnale: new AbortController().signal, livelloAccesso: 'accesso-pieno', sessione: { testoDellaPersona: 'esplora il desktop',
         chiediModello: async () => { n += 1; return { testo: JSON.stringify({ actions: [n % 2 === 1 ? PUNTO : { type: 'press', ref: 'e9' }] }), usage: null }; },
         chiediDomanda: async (q) => ({ status: 'answered', answers: { [q[0].id]: q[0].options[0].label } }), emetti: () => {} } });

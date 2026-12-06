@@ -298,7 +298,7 @@ const REVIEW_SKIPPED=new Set(['tool','tipo','toolCallId','displayName','contenut
   /* twin repair of desktop 0.2.2: the arguments have their own rows (approvalArguments), never raw JSON here */
   'arguments','argomenti','argumentsCut','argomentiTagliati',
   /* decision 373: the control file's mark is said by the card's reason, never as a raw kernel key */
-  'fileDiControllo','controlFile',
+  'fileDiControllo','controlFile','ganciDiGit','gitHooks',
   /* A5f: nor «always is not enough»: the choices on the card say it */
   'sempreNonBasta','alwaysNotEnough',
   /* row 126: the group has its own rows (approvalGroup) */

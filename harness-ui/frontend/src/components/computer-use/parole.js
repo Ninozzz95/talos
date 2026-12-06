@@ -18,6 +18,10 @@ const FINE = Object.freeze({
   'elemento-non-risponde': 'computer.end.notResponding',
   // 0.2.3, cura «finestra bloccata»: la finestra del compito chiusa, ridotta o coperta e nessuna carta possibile (Accesso pieno)
   'finestra-cambiata': 'computer.end.windowChanged',
+  // giudice v2863 (a): la finestra del compito chiusa, e TALOS non passa mai a una finestra che c'era già
+  'finestra-chiusa': 'computer.end.windowClosed',
+  // giro 3b (giudice v2877): in Accesso pieno si è aperta una finestra nuova dopo l'ultima azione; TALOS si è fermato prima di agire
+  'finestra-nuova': 'computer.end.windowNew',
 });
 const AIUTANTE = Object.freeze({ binario: 'computer.end.helperMissing', 'non-windows': 'computer.end.helperNotWindows', 'senza-schermo': 'computer.end.helperNoScreen', spento: 'computer.end.helperOff',
   // giudice v1794 (13/11): il cursore di TALOS non si vede più e l'aiutante non è ripartito col suo (`ciclo.mjs`, assenza `cursore`)
@@ -45,9 +49,11 @@ function fraseDellaProtezione(motivo, causa) {
  * @param {{ motivo?: string, causa?: string, assenza?: string|null, n?: number, millisecondi?: number, attesaMs?: number|null, allaCassa?: boolean, dispositivo?: 'mouse'|'tastiera'|null, via?: 'chrome' }} d
  *   `causa` è solo per pagare, inviare e cancellare; `assenza` dice perché manca il pezzo che usa il computer: i due non si confondono.
  */
-export function fraseDiFine({ motivo, causa = null, assenza = null, n, millisecondi, attesaMs = null, allaCassa = false, dispositivo, via } = {}) {
+export function fraseDiFine({ motivo, causa = null, assenza = null, n, millisecondi, attesaMs = null, allaCassa = false, dispositivo, via, app = null } = {}) {
   const generica = () => t('computer.end.generic');
   if (typeof motivo !== 'string' || motivo === '') return generica();
+  // giudice v3175: Windows non porta davanti la finestra del compito; `app` è il nome che dà l'ospite (`attrezzo.mjs`, NOMI_ESATTI)
+  if (motivo === 'primo-piano-negato') return typeof app === 'string' && app ? t('computer.end.foregroundDenied', { app }) : t('computer.end.foregroundDeniedPlain');
   if (motivo.startsWith('protezione:')) return fraseDellaProtezione(motivo, causa) ?? generica();
   if (motivo === 'mano-della-persona') return t(dispositivo === 'tastiera' ? 'computer.end.handKeyboard' : dispositivo === 'mouse' ? 'computer.end.handMouse' : 'computer.end.hand');
   if (motivo === 'pulsante-ferma' && via === 'chrome') return t('computer.end.stoppedInChrome');

@@ -143,9 +143,11 @@ function durataValida(valore) {
     return typeof valore === 'number' && Number.isFinite(valore) && valore >= 0
 }
 
-export function toolCallStart({ toolCallId, toolCallName, parentMessageId, avviatoA, daTesto }) {
+export function toolCallStart({ toolCallId, toolCallName, parentMessageId, parentToolCallId, avviatoA, daTesto }) {
     const evento = { type: 'ToolCallStart', toolCallId, toolCallName }
     if (parentMessageId !== undefined) evento.parentMessageId = parentMessageId
+    /* CodeMode: la chiamata fatta DENTRO uno script `run_script` porta l'id dello script; solo se c'è */
+    if (typeof parentToolCallId === 'string' && parentToolCallId) evento.parentToolCallId = parentToolCallId
     if (oraValida(avviatoA)) evento.avviatoA = Math.round(avviatoA)
     /* R-34 parte 2 (30/10/2026): la chiamata l'ha scritta come TESTO un modello locale e l'ha promossa il nucleo, col sì della persona.
        Additivo, solo quando è vero; a schermo niente finché l'owner non vede il bozzetto (Desktop). */
@@ -219,8 +221,9 @@ export function toolCallOutput({ toolCallId, delta }) {
  *   non poteva sapere CHE COSA e' stato eseguito ne' DOVE. Per `shell` `cwd` e' la cartella
  *   EFFETTIVA (quella che il comando ha visto davvero), non quella richiesta.
  */
-export function toolCallResult({ messageId, toolCallId, content, role = 'tool', durataMs, comando, cwd, stdout, stderr, exitCode, isError, receipt, outcome, interrotta, suspicious, inSfondo, fileSfondo, fileSfondoMostrato, sfondoDa, duplicate, unasked, refusal, images, schedaChatgpt }) {
+export function toolCallResult({ messageId, toolCallId, content, role = 'tool', durataMs, comando, cwd, stdout, stderr, exitCode, isError, receipt, outcome, interrotta, suspicious, inSfondo, fileSfondo, fileSfondoMostrato, sfondoDa, duplicate, unasked, refusal, images, schedaChatgpt, parentToolCallId }) {
     const evento = { type: 'ToolCallResult', messageId, toolCallId, content, role }
+    if (typeof parentToolCallId === 'string' && parentToolCallId) evento.parentToolCallId = parentToolCallId // CodeMode: solo per le chiamate dentro uno script
     // Optional TALOS extension, using MCP's boolean semantics. Never infer it from content.
     if (typeof isError === 'boolean') evento.isError = isError
     if (durataValida(durataMs)) evento.durataMs = Math.round(durataMs)
@@ -546,14 +549,14 @@ export function eventiPerRisposta(risposta, { messageId, parentMessageId, testoG
  * talosLavora mette in `messaggi.push({role:'tool', tool_call_id,
  * content})`, talosHarness.mjs riga ~836) a ToolCallResult.
  */
-export function eventoPerEsitoTool({ messageId, toolCallId, content, durataMs, comando, cwd, stdout, stderr, exitCode, isError, receipt, outcome, interrotta, suspicious, inSfondo, fileSfondo, fileSfondoMostrato, sfondoDa, duplicate, unasked, refusal, images, schedaChatgpt }) {
+export function eventoPerEsitoTool({ messageId, toolCallId, content, durataMs, comando, cwd, stdout, stderr, exitCode, isError, receipt, outcome, interrotta, suspicious, inSfondo, fileSfondo, fileSfondoMostrato, sfondoDa, duplicate, unasked, refusal, images, schedaChatgpt, parentToolCallId }) {
     /* ⭐ OSS-1/OSS-2 — inoltro puro: la decisione su COSA entra nell'evento sta tutta in
        `toolCallResult` qui sopra, un posto solo. Chi non passa i tre campi ottiene l'oggetto
        identico di prima, byte per byte.
        ⛔ BLOCCO 7 (B4): stessa regola per i due flussi e per il codice d'uscita — l'inoltro non
          decide niente, e la guardia «solo se non vuoti» vive in `toolCallResult`.
        ⛔ BUG-14: e stessa regola per i tre campi dello sfondo (`inSfondo`/`fileSfondo`/`sfondoDa`). */
-    return toolCallResult({ messageId, toolCallId, content: String(content), durataMs, comando, cwd, stdout, stderr, exitCode, isError, receipt, outcome, interrotta, suspicious, inSfondo, fileSfondo, fileSfondoMostrato, sfondoDa, duplicate, unasked, refusal, images, schedaChatgpt })
+    return toolCallResult({ messageId, toolCallId, content: String(content), durataMs, comando, cwd, stdout, stderr, exitCode, isError, receipt, outcome, interrotta, suspicious, inSfondo, fileSfondo, fileSfondoMostrato, sfondoDa, duplicate, unasked, refusal, images, schedaChatgpt, parentToolCallId })
 }
 
 /**

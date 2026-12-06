@@ -442,6 +442,8 @@ const APPROVAL_REQUIRED_SHAPE:Shape={azione:{as:'action',shape:{
   /* decision 373: the card of a TALOS control file (session-registry.mjs `cancelloShellDelComputerUse`, the per-path gate), the name
      security/from-approval.ts reads */
   fileDiControllo:'controlFile',
+  /* job 06g-bis: that card is the one of a command changing git hooks or git configuration (`cancelloShellDeiGanciDiGit`) */
+  ganciDiGit:'gitHooks',
   /* A5f: «always» is not enough on this card (session-registry.mjs, C2-a, C2b, `cartaPerFileDiControllo`), read by from-approval.ts */
   sempreNonBasta:'alwaysNotEnough',
   /* 0.6.15 T6: the devices' tool cards (session-registry.mjs `ospiteTelefoni`): the device, the folder, the file, remote control's state */

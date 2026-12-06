@@ -41,7 +41,7 @@ A missing field means "no choice": the app keeps its default. Any other field is
    in `.catalogo-pubblico.json`, both in the same folder. Nothing else changes.
 
 The environment variables `TALOS_DESKTOP_AGGIORNAMENTI=off` and `TALOS_HARNESS_UI_CATALOGO_PUBBLICO=off` win over the file and over the
-settings: with them, the switch stays off.
+settings: with them, the switch stays off. `TALOS_OFFLINE=1` works as both of them together.
 
 ---
 
@@ -59,3 +59,4 @@ il primo file che compare si applica con le regole qui sotto, e quelli dopo no.
   `preferenze-iniziali.ignorato.json`); (2) non accende mai ciò che la persona ha spento: `false` vale sempre, `true` solo dove non c'è
   ancora una scelta salvata; (3) tocca solo le due impostazioni (`automatici` in `aggiornamenti.json`, `acceso` in `.catalogo-pubblico.json`).
 - Le variabili `TALOS_DESKTOP_AGGIORNAMENTI=off` e `TALOS_HARNESS_UI_CATALOGO_PUBBLICO=off` vincono sul file e sulle impostazioni.
+  `TALOS_OFFLINE=1` vale come tutte e due insieme.

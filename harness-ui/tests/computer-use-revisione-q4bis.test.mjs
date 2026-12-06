@@ -14,6 +14,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 function png(w, h) {
   const b = Buffer.alloc(24);
@@ -74,7 +75,7 @@ test('Q4-R1 (ALTA in Accesso pieno, classe di Q3-A): «alt+send», «alt+salva»
   for (const keys of ['alt+send', 'alt+salva', 'shift+alt+submit']) {
     const aiutante = aiutanteFinto();
     const s = sessione({ testoDellaPersona: BOZZA, risposte: [{ actions: [{ type: 'keys', keys }] }, { done: { success: true } }] });
-    const r = await esegui(creaOspiteComputerUse({ aiutante }), s, 'accesso-pieno');
+    const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, 'accesso-pieno');
     const arrivati = aiutante.azioni.filter((a) => cheArriva(a) === 'alt+s');
     if (arrivati.length) rossi.push(`${keys} → ${JSON.stringify(arrivati.map((a) => [a.nome, a.argomenti.keys ?? a.argomenti.key]))} (${r.testo.slice(0, 60)})`);
   }
@@ -85,7 +86,7 @@ test('Q4-R1b (MEDIA in Normale): «alt+send» con ref sul campo della chat, fras
   const aiutante = aiutanteFinto();
   const s = sessione({ testoDellaPersona: BOZZA,
     risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'ciao' }, { type: 'keys', ref: 'e1', keys: 'alt+send' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s, 'scrittura-progetto');
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, 'scrittura-progetto');
   const arrivati = aiutante.azioni.filter((a) => cheArriva(a) === 'alt+s');
   assert.ok(arrivati.length === 0 || carteDi(s).length >= 1, `Alt+S arrivato dal campo chat senza carta: ${JSON.stringify(arrivati)}`);
 });
@@ -95,7 +96,7 @@ test('Q4-R2 (BASSA, stessa radice): un nome che cua-driver non conosce non parte
   for (const keys of ['arrowright', 'ctrl+arrowdown', 'yes', 'si']) {
     const aiutante = aiutanteFinto();
     const s = sessione({ testoDellaPersona: 'Sposta il cursore nel campo Messaggio', risposte: [{ actions: [{ type: 'keys', keys }] }, { done: { success: true } }] });
-    await esegui(creaOspiteComputerUse({ aiutante }), s, 'accesso-pieno');
+    await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, 'accesso-pieno');
     for (const a of aiutante.azioni) {
       const k = a.nome === 'hotkey' ? a.argomenti.keys.at(-1) : a.nome === 'press_key' ? a.argomenti.key : null;
       if (k && k.length > 1 && !NOMI_CUA.has(k)) rossi.push(`${keys} → ${a.nome} «${k}» arriva come «${tastoVeroCua(k)}»`);
@@ -110,7 +111,7 @@ test('Q4-R3 (BASSA, Q3-B in fondo): più a capo in fondo («Ciao\\n\\n», «Ciao
   for (const text of ['Ciao\n\n', 'Ciao\n \n', 'Ciao\r\n\r\n', 'Ciao\r\r', 'Ciao\r\n\r']) {
     const aiutante = aiutanteFinto();
     const s = sessione({ testoDellaPersona: BOZZA, risposte: [{ actions: [{ type: 'type', ref: 'e1', text }] }, { done: { success: true } }] });
-    await esegui(creaOspiteComputerUse({ aiutante }), s, 'accesso-pieno');
+    await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, 'accesso-pieno');
     // gli Invii che post_type_text produce: ogni \r o \n, tranne il \n subito dopo un \r
     for (const a of aiutante.azioni.filter((x) => x.nome === 'type_text')) {
       const invii = (a.argomenti.text.match(/\r\n|\r|\n/gu) ?? []).length;
@@ -123,7 +124,7 @@ test('Q4-R3 (BASSA, Q3-B in fondo): più a capo in fondo («Ciao\\n\\n», «Ciao
   for (const text of ['Ciao\n', 'Ciao\r\n', 'Ciao\r']) {
     const aiutante = aiutanteFinto();
     const s = sessione({ testoDellaPersona: BOZZA, risposte: [{ actions: [{ type: 'type', ref: 'e1', text }] }, { done: { success: true } }] });
-    await esegui(creaOspiteComputerUse({ aiutante }), s, 'accesso-pieno');
+    await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, 'accesso-pieno');
     const partiti = aiutante.azioni.filter((x) => x.nome === 'type_text').map((x) => x.argomenti.text);
     assert.equal(partiti.length, 1, `${JSON.stringify(text)}: ${JSON.stringify(aiutante.azioni)}`);
     assert.equal((partiti[0].match(/\r\n|\r|\n/gu) ?? []).length, 1, JSON.stringify(partiti));
@@ -135,13 +136,13 @@ test('Q4-V1 (controllo, il verso contrario): i nomi che cua conosce e le combina
     ['ctrl+pagedown', ['ctrl', 'pagedown']], ['alt+left', ['alt', 'left']], ['ctrl+shift+s', ['ctrl', 'shift', 's']]]) {
     const aiutante = aiutanteFinto();
     const s = sessione({ testoDellaPersona: 'Salva il file con nome', risposte: [{ actions: [{ type: 'keys', keys }] }, { done: { success: true } }] });
-    await esegui(creaOspiteComputerUse({ aiutante }), s, 'accesso-pieno');
+    await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, 'accesso-pieno');
     assert.deepEqual(aiutante.azioni.map((a) => [a.nome, a.argomenti.keys]), [['hotkey', attese]], keys);
   }
   for (const keys of ['f5', 'pagedown', 'escape', 'tab']) {
     const aiutante = aiutanteFinto();
     const s = sessione({ testoDellaPersona: 'Aggiorna la pagina', risposte: [{ actions: [{ type: 'keys', keys }] }, { done: { success: true } }] });
-    await esegui(creaOspiteComputerUse({ aiutante }), s, 'accesso-pieno');
+    await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, 'accesso-pieno');
     assert.deepEqual(aiutante.azioni.map((a) => [a.nome, a.argomenti.key]), [['press_key', keys]], keys);
   }
 });
@@ -149,7 +150,7 @@ test('Q4-V1 (controllo, il verso contrario): i nomi che cua conosce e le combina
 test('Q4-V2 (controllo): il prompt dice ancora di scrivere «type» su una riga e non consiglia «\\n»', async () => {
   const aiutante = aiutanteFinto();
   const s = sessione({ testoDellaPersona: BOZZA, risposte: [{ done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s, 'scrittura-progetto');
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, 'scrittura-progetto');
   const primo = JSON.stringify(s.contenuti[0] ?? '');
   assert.match(primo, /on one line/u);
   assert.doesNotMatch(primo, /new line use type/u);

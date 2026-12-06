@@ -3820,7 +3820,10 @@ describe('talosLavora — permessiPerAttrezzo (FASE B, override per-attrezzo)', 
         assert.equal(existsSync(join(cartella, 'nuovo.txt')), false)
     })
 
-    it('⭐⭐⭐ override \'sempre\' CONSENTE scrivi anche con livelloAccesso:\'lettura\' (che da solo bloccherebbe) — file presente', async () => {
+    /* ⛔⛔ Cura di sicurezza 0.2.6 (03/12/2026, giudice v3116 punto 4): fino alla 0.2.5 qui si provava il contrario («sempre» apriva la
+       scrittura in sola lettura). Una mappa con «sempre» arriva anche senza che la persona l'abbia scelta per QUESTA chat (il predefinito
+       del PC, un client vecchio): «Sola lettura» non scrive mai senza carta. `tests/sicurezza-predefinito-chat-nuove-026.test.mjs`. */
+    it('⛔⛔⛔ override \'sempre\' NON apre scrivi in livelloAccesso:\'lettura\' (0.2.6) — REFUSED, file assente', async () => {
         const cartella = cartellaVuota(it)
         const rete = reteDiRisposte(CHIAMA_SCRIVI, CONCLUSO_SUBITO)
         const esito = await talosLavora({
@@ -3828,7 +3831,9 @@ describe('talosLavora — permessiPerAttrezzo (FASE B, override per-attrezzo)', 
             livelloAccesso: 'lettura', permessiPerAttrezzo: { scrivi: 'sempre' },
         })
         assert.equal(esito.comeFinita, 'concluso')
-        assert.equal(readFileSync(join(cartella, 'nuovo.txt'), 'utf8'), 'ciao')
+        const messaggioTool = rete.chiamate[1].corpo.messages.find((m) => m.role === 'tool')
+        assert.match(messaggioTool.content, /^REFUSED\..*read-only/s)
+        assert.equal(existsSync(join(cartella, 'nuovo.txt')), false)
     })
 
     it('⭐⭐⭐ override \'chiedi\' passa per chiediApprovazioneFn anche con livelloAccesso:\'lettura\' (bypassa il blocco) — approvato, consente', async () => {

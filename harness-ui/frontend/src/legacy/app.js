@@ -113,7 +113,7 @@ import { LINGUE as LINGUE_MENU, risolviLingua, linguaDaIndirizzo, applicaLingua,
 import { ritraduciImpostazioni } from '../components/impostazioni.js'; // P-i18n
 import { creaCopiaSulServer } from '../features/settings/copia-sul-server.js'; // Fase 8 (01/11/2026): le preferenze della finestra, copia sul server
 import { testoDelCampo, testoDelServer } from '../components/testo-server.js'; // K4b: i testi del server nella lingua dell'interfaccia
-import { argomentiDellaRiga, leggiArgomentiDellaRiga, argomentiGrezziDellaRiga, bersaglioDalTesto, comandoDalTesto, bloccoDegliArgomenti, notaDegliArgomentiTagliati, segnaDalTesto } from '../components/carta-dal-testo.js';
+import { argomentiDellaRiga, leggiArgomentiDellaRiga, argomentiGrezziDellaRiga, bersaglioDalTesto, comandoDalTesto, bloccoDegliArgomenti, notaDegliArgomentiTagliati, segnaDalTesto, bloccoDelTestoProposto } from '../components/carta-dal-testo.js';
 import { oscuraPerStruttura } from '../../../src/forme-di-segreto.mjs'; // giro 7 della gemella 0.2.2: la riga dell'attrezzo mostra gli argomenti con le maschere della carta // R-34 parte 2: la carta «chiamata scritta come testo» (G0, owner 30/10); giro 3 della gemella 0.2.2: anche la carta di un connettore
 import { gruppoDellaCarta, bloccoDelGruppo, testoDelleRisposte } from '../components/carta-gruppo.js'; // compiti lunghi, A e B (owner 13/11/2026 04:35): la carta di più chiamate e il no allo strumento
 import { TESTI } from '../i18n/testi/index.js'; // le frasi che il codice RICONOSCE (non solo scrive) si confrontano con tutte e due le lingue
@@ -381,6 +381,7 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
       capacity: null,
       catalog: null,
       runtimes: [],
+      motoreLocale: null, // cura B della 0.2.6: `motoreLocale` di GET /api/v1/runtime, il motore incluso che non parte su questo PC
       installed: [],
       catalogError: null,
       runtimeError: null,
@@ -5761,7 +5762,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const loading = state.modelLab.loadingRuntime;
     const refresh = $('#modelLabRuntimeRefresh');
     if (refresh) refresh.disabled = loading;
-    aggiornaElencoRuntime(list, state.modelLab.runtimes, {caricamento: loading, errore: state.modelLab.runtimeError});
+    aggiornaElencoRuntime(list, state.modelLab.runtimes, {caricamento: loading, errore: state.modelLab.runtimeError, motoreLocale: state.modelLab.motoreLocale});
     /*
      * R-03 (13/09): «Riprova sulla scheda grafica» dopo un ripiego sul processore. La scheda
      * del motore (runtime-modelli.js) alza un evento; qui si scarica e si ricarica lo STESSO
@@ -5824,9 +5825,11 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     try {
       const data = await apiGet('/api/v1/runtime');
       state.modelLab.runtimes = Array.isArray(data?.items) ? data.items : [];
+      state.modelLab.motoreLocale = data?.motoreLocale ?? null; // cura B della 0.2.6: il motore incluso non parte su questo PC, e perché
     } catch (error) {
       state.modelLab.runtimeError = error;
       state.modelLab.runtimes = [];
+      state.modelLab.motoreLocale = null;
     } finally {
       state.modelLab.loadingRuntime = false;
       state.modelLab.runtimeMeasured = true;
@@ -7848,11 +7851,11 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     scritturaCapability = true; mostraCapability({ erroreAzione: '' });
     state.permessiPerAttrezzo = prossimi;
     try {
-      await sincronizzaImpostazioniSessione({ permessiPerAttrezzo: Object.keys(prossimi).length ? { ...prossimi } : null });
+      await sincronizzaImpostazioniSessione({ permessiPerAttrezzo: Object.keys(prossimi).length ? { ...prossimi } : null }, { attrezziCambiati: [nome] });
       if (state.realSession.id === id) await caricaPannelloAttrezzi({ pagina: true });
     } catch (error) {
       if (state.realSession.id === id) {
-        if (state.permessiPerAttrezzo[nome] === (valore || undefined)) { if (precedente === undefined) delete state.permessiPerAttrezzo[nome]; else state.permessiPerAttrezzo[nome] = precedente; salvaPreferenzeChatDesktop(['permessiPerAttrezzo']); }
+        if (state.permessiPerAttrezzo[nome] === (valore || undefined)) { if (precedente === undefined) delete state.permessiPerAttrezzo[nome]; else state.permessiPerAttrezzo[nome] = precedente; } // 0.2.6: con la chat aperta la scelta non entra nel predefinito, niente da rimettere lì
         mostraCapability({ erroreAzione: tr('app.permissions.toolNotSaved', { nome: nomeUmanoAttrezzo(nome) || tr('app.permissions.thisTool'), motivo: error.message }) });
       }
     } finally { scritturaCapability = false; mostraCapability(); }
@@ -12215,7 +12218,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         const tool = select.dataset.toolPermissionSelect;
         if (select.value) state.permessiPerAttrezzo[tool] = select.value;
         else delete state.permessiPerAttrezzo[tool];
-        sincronizzaImpostazioniSessione({ permessiPerAttrezzo: Object.keys(state.permessiPerAttrezzo).length ? { ...state.permessiPerAttrezzo } : null });
+        sincronizzaImpostazioniSessione({ permessiPerAttrezzo: Object.keys(state.permessiPerAttrezzo).length ? { ...state.permessiPerAttrezzo } : null }, { attrezziCambiati: [tool] });
         toast(tr('app.permissions.toolUpdated'), select.value ? `${nomeUmanoAttrezzo(tool)}: ${select.options[select.selectedIndex].textContent}` : tr('app.permissions.toolReset', { nome: nomeUmanoAttrezzo(tool) }));
         ridisegna();
       });
@@ -12232,7 +12235,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         if (!quali.length) return;
         const comeScrivi = state.permessiPerAttrezzo.scrivi === 'nega' ? 'nega' : 'chiedi';
         for (const attrezzo of quali) state.permessiPerAttrezzo[attrezzo] = comeScrivi;
-        sincronizzaImpostazioniSessione({ permessiPerAttrezzo: { ...state.permessiPerAttrezzo } });
+        sincronizzaImpostazioniSessione({ permessiPerAttrezzo: { ...state.permessiPerAttrezzo } }, { attrezziCambiati: quali });
         toast(tr('app.permissions.otherRoutesClosed'), `${quali.map(nomeUmanoAttrezzo).join(', ')}: ${comeScrivi === 'nega' ? tr('app.permissions.denyAlwaysLower') : tr('app.permissions.askConfirmationLower')}`);
         ridisegna();
       });
@@ -13054,6 +13057,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      giro di ogni versione (per sapere se un ramo è un «Riprova» o una «Modifica») e le immagini di ogni messaggio della persona. */
   let ultimoElencoSessioniReali = [];
   let sessioneDegliEventi = null;
+  let storiaEreditataDi = null; // the branch whose inherited history is on screen (cleared with the page, `nuovaGenerazioneSessione`)
   const testiDelleVersioni = new Map();
   const immaginiDelMessaggio = new WeakMap();
   /* la galleria sta nel CONTENITORE del messaggio, che può essere il genitore della bolla: la modifica in linea la trova da qui */
@@ -13435,6 +13439,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         aggiornaInspectorDaStato(); // il perché arriva al pannello senza aspettare un altro evento
         const carta = appendApprovalCard(pendente.requestId, pendente.azione,
           { sessionId: childId, chi: nomeDellAgente(agente ?? agentiInDiretta.get(childId)) || null, perAttrezzo: pendente.perAttrezzo ?? null, politica: pendente.politica ?? null });
+        if (carta) carta._approvabileFuori = pendente.approvabileFuori === true; // registro owner riga 59: «Consenti tutte» anche per gli agenti
         state.realSession.carteDelleFiglie.set(pendente.requestId, carta);
         aggiornaBarraApprovazioni();
         segnalaRigaSessioneViva(); // C2-R7: la riga di questa sessione dice «aspetta te»
@@ -15081,6 +15086,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     markMotionEnter(article);
     scorriAllaBollaAppesa(article, { azioneDellaPersona: true, rigiocata }); // solo un invio reale riarma; la storia resta al custode
     collegaAzioniMessaggioUtente(article, { riferimento: Number.isSafeInteger(sequenza) ? `giro:${sequenza}` : null, testo: testoBolla });
+    return article; // 11o: `resumeSession` takes back the turn of a block's answer that did not leave
   }
 
   /*
@@ -15877,9 +15883,13 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       if (generation !== state.realSession.generation) return;
       if (!eventi) continue;
       sessioneDegliEventi = anello.sessionId;
+      /* CTRL-43: the parent's turns are past, drawn whole as when the branch is reopened; revealed letter by letter after «Riprova», the
+         resume that follows cancelled the reveal and left the answer cut («Risposta a »). */
+      const differivaPrima = state.realSession.deferHistoricalRendering;
+      state.realSession.deferHistoricalRendering = true;
       try {
         for (const evento of eventi) { handleRealEvent(evento, generation); if (state.realSession.inRigiocata) aggiornaFinestraReplay(); }
-      } finally { sessioneDegliEventi = null; }
+      } finally { sessioneDegliEventi = null; if (generation === state.realSession.generation) state.realSession.deferHistoricalRendering = differivaPrima; }
     }
   }
 
@@ -16040,10 +16050,20 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     state.session = nomeOrigine ? tr('app.branches.nameSuffix', { nome: nomeOrigine }) : tr('app.branches.sessionBranch');
     sessionTitle.textContent = state.session; aggiornaTestataSessione();
     $$('[data-current-session-title]').forEach((label) => { label.textContent = state.session; });
+    /* riga 43 (11u, rifatta nella 0.2.6): le impostazioni del ramo sono quelle che il server gli ha dato, e la pillola le dice prima
+       del suo giro (prima restava quella del padre, e il primo RunStarted la «correggeva» con la nota «cambiate fuori da qui»). Dopo
+       l'attesa si guarda la generazione: una chat aperta nel frattempo resta quella aperta e il ramo non manda niente. */
+    let rigaDelRamo = null;
+    try { rigaDelRamo = (await apiGet('/api/v1/sessions'))?.items?.find?.((r) => r?.sessionId === dati.sessionId) ?? null; } catch { /* resta la riga copiata dal padre */ }
+    if (generation !== state.realSession.generation) return false;
+    if (rigaDelRamo) applicaImpostazioniSessione(rigaDelRamo, dati.sessionId);
     /* ⛔ prima la storia del padre, poi la domanda: la bolla ottimista di `resumeSession` nasce subito, e senza l'attesa finiva
        SOPRA la storia ereditata (trovato rileggendo, prima della prova) */
     await collegaEventiSessione(dati.sessionId, generation);
     if (generation !== state.realSession.generation) return false;
+    /* 0.2.6: the parent's turns just drawn left their model on the waiting head until the branch's RunStarted (~450 ms on the 4174); the
+       head says the branch's model from the start, as «Continua adesso con…» does (its RunStarted confirms it) */
+    state.realSession.currentRunModel = state.model || state.realSession.currentRunModel;
     /* la bolla dal vivo si disegna da `bollaDaMostrare` (O-41), come per un invio dal compositore: frase, chip dei file e immagini */
     if (bollaServer) state.realSession.bollaDaMostrare = { testo: bollaServer.testo, allegati: [...bollaServer.allegati, ...daAllegare], ...(bollaServer.blocco ? { blocco: bollaServer.blocco } : {}) };
     await resumeSession(daMandare, daAllegare, { bolla: bollaServer });
@@ -18192,6 +18212,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     if (azione?.tipo === 'elenca') return tr('app.approval.wantsListFolder');
     /* Decisione 373, giro 2: il comando nomina i file di Uso del computer. La carta lo dice, e dice che vale una volta sola: il server
        manda `sempreNonBasta` e «Per questa sessione» non c'è (un «sempre» sulla shell non toglierebbe questa carta). */
+    /* Lavoro 06g (riga 46 dal terminale): il comando cambia i ganci o la configurazione di git, che fanno partire programmi più tardi. */
+    if (azione?.tipo === 'shell' && azione.ganciDiGit) return tr('app.approval.wantsRunCommandGitHooks');
     if (azione?.tipo === 'shell' && azione.fileDiControllo) return tr('app.approval.wantsRunCommandControlFile');
     if (azione?.tipo === 'shell') return tr('app.approval.wantsRunCommand');
     if (azione?.tipo === 'mcp_tool') return tr('app.approval.wantsUseConnectorTool'); // P018 (11/11/2026): lo strumento sta nel bersaglio, server e strumento nel perché
@@ -18716,6 +18738,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
        dice CHE COSA parte, non solo il nome. Il nucleo mette nell'azione gli argomenti già oscurati e tagliati (`argomentiPerLaCarta`); qui
        lo stesso pezzo e lo stesso CSS della carta dal testo, con tutti gli argomenti (nessun blocco del codice su questa carta) e, se il
        nucleo ha tagliato, la riga che lo dice. Specifica MCP 2025-06-18: «Clients SHOULD show tool inputs to the user before calling the server». */
+    /* Giudice v3009 punto 1 (0.2.6): la carta del segreto di `scrivi`/`file_edit` mostra il testo che il modello propone (`testoDelModello`) */
+    if (azione?.tipo === 'scrivi' || azione?.tipo === 'file_edit') { const proposto = bloccoDelTestoProposto(document, azione); if (proposto) (scheda.motivo || scheda.piede).before(proposto); }
     if (azione?.tipo === 'mcp_tool' || azione?.tipo === 'plugin_tool' || azione?.tipo === 'forge_tool') { // i tre tipi di `TIPI_ATTREZZO_DI_FUORI` del nucleo
       const righe = bloccoDegliArgomenti(document, azione, { tutti: true, etichetta: 'chat.approval.toolArguments' });
       if (righe) {
@@ -18765,7 +18789,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
        niente «Consenti questo percorso per la sessione» e la nota del piede resta «Vale solo per questa richiesta». */
     const percorsoConsentibile = davantiAUnSegreto && !azione?.contenutoSospetto && !azione?.percorsoDiRete
       && !azione?.wslRoot && !azione?.fuoriDalProgetto && !azione?.cancellazioneCritica
-      && typeof azione.segreto?.percorso === 'string' && azione.segreto.percorso !== '';
+      && typeof azione.segreto?.percorso === 'string' && azione.segreto.percorso !== ''
+      && azione.segreto.senzaSessione !== true; // riga 252 (decisione 220): il nucleo non sa se il comando scrive, il sì vale una volta
     if (percorsoConsentibile) {
       sessioneBtn.textContent = tr('app.approval.allowSecretSession');
       const notaPiedeSegreto = $('.talos-approval__foot-note', article);
@@ -18826,7 +18851,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
          principale, ed era falso per lui. La nota dice quanto vale ciascuno dei due sì. */
       if (notaPiedeMcp) notaPiedeMcp.textContent = tr('app.approval.appliesOnceOrTool');
     } else if (TIPI_STRUMENTO_DI_FUORI.has(azione?.tipo)) sessioneBtn.remove();
-    if (azione?.sempreNonBasta && !percorsoConsentibile && !cartellaConsentibile && !cartaDiRoot && !strumentoMcpConsentibile) sessioneBtn.remove();
+    if (azione?.comandoEsatto) sessioneBtn.textContent = tr('app.approval.allowExactCommand'); else if (azione?.sempreNonBasta && !percorsoConsentibile && !cartellaConsentibile && !cartaDiRoot && !strumentoMcpConsentibile) sessioneBtn.remove(); // owner 04/12 (v3185): il «sempre» di una scrittura vale per la riga esatta e la cartella
     /*
      * Compiti lunghi, A (owner 13/11/2026 04:35; giudice v1759 a): la carta di più chiamate dello stesso strumento nella stessa risposta.
      *   In testa quante sono, sotto il perché l'elenco con gli argomenti di OGNUNA (oltre tre, «Mostra tutte»); i due sì e il no valgono
@@ -18985,6 +19010,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     article._chiChiede = figlia?.chi ?? null;
     if (!dalTesto && approvaBtn.textContent === tr('chat.approval.allowOnce')) article._consentiUnaVolta = () => rispondi(true);
     sessioneBtn.addEventListener('click', () => {
+      if (azione?.comandoEsatto) return rispondi(true, false, 'comando'); // la riga e la cartella le prende il server dalla domanda
       if (emulata || strumentoMcpConsentibile) return rispondi(true, false, 'strumento'); // E1 e P018: il server prende lo strumento dalla domanda
       if (cartaDiRoot) return rispondi(true);
       if (percorsoConsentibile) return rispondi(true, false, 'percorso'); // BUG-A: solo il percorso della domanda, per la sessione
@@ -22593,6 +22619,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     model: '', effort: null, mostraRagionamento: true,
     permissions: 'Workspace write', modalitaOperativa: 'normale', permessiPerAttrezzo: {}, autonomiaScelta: false,
   };
+  /* 0.2.6: il timbro del predefinito degli strumenti (vedi `normalizzaPreferenzeChatDesktop`) */
+  const ATTREZZI_PREDEFINITO_VERSIONE = 2;
   /*
    * ⭐ 11/09/2026 — QUESTA TABELLA NON E' PIU' LA FONTE DELLA TAVOLOZZA, ed e' allineata al MOBILE.
    *
@@ -22684,8 +22712,13 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const permessiAmmessi = ['Read only', 'Workspace write', 'On request', 'Full access'];
     const toolAmmessi = ['scrivi', 'prova', 'shell', 'document_create', 'generate_image'];
     const valoriTool = ['sempre', 'chiedi', 'nega'];
+    /* ⛔⛔ Cura di sicurezza 0.2.6 (03/12/2026, REV-SIC-01, giudice v3116 punto 5): fino alla 0.2.5 un cambio a mano a UNO strumento
+       salvava qui la mappa INTERA della chat aperta, compresa la shell «sempre» data da una carta. Un predefinito senza il timbro
+       `attrezziVersione` viene da lì e non si distingue da una scelta: i suoi «sempre» cadono (la chat nuova chiede come dice il suo
+       livello), «chiedi» e «nega» restano (sono più stretti). Dal timbro in poi il predefinito lo scrive solo il velo senza chat aperta. */
+    const attrezziPuliti = record.attrezziVersione === ATTREZZI_PREDEFINITO_VERSIONE;
     const override = record.permessiPerAttrezzo && typeof record.permessiPerAttrezzo === 'object' && !Array.isArray(record.permessiPerAttrezzo)
-      ? Object.fromEntries(Object.entries(record.permessiPerAttrezzo).filter(([tool, valore]) => toolAmmessi.includes(tool) && valoriTool.includes(valore)))
+      ? Object.fromEntries(Object.entries(record.permessiPerAttrezzo).filter(([tool, valore]) => toolAmmessi.includes(tool) && valoriTool.includes(valore) && (attrezziPuliti || valore !== 'sempre')))
       : {};
     return {
       model: typeof record.model === 'string' && record.model.length <= 160 ? record.model : '',
@@ -22697,6 +22730,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       permissions: permessiAmmessi.includes(record.permissions) ? record.permissions : DESKTOP_CHAT_DEFAULTS.permissions,
       modalitaOperativa: normalizzaModoDiLavoro(record.modalitaOperativa),
       permessiPerAttrezzo: override,
+      attrezziVersione: ATTREZZI_PREDEFINITO_VERSIONE, // dopo la pulizia qui sopra la mappa è pulita per costruzione
       /* 29/10/2026 (bozzetto del selettore dei modelli approvato): la stella e gli ultimi cinque scelti, nelle preferenze della app */
       modelliPreferiti: normalizzaListaModelli(record.modelliPreferiti, MASSIMO_PREFERITI),
       modelliRecenti: normalizzaListaModelli(record.modelliRecenti, MASSIMO_RECENTI),
@@ -22760,8 +22794,12 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     applicaAspettoDesktop(documento.appearance);
   }
   /* Righe 223-224, giro unico (revisore B, B-05): `campi` dice QUALI scelte fatte a mano entrano nel predefinito; gli altri campi restano
-     quelli salvati. Senza elenco (la finestra della chat nuova, la migrazione) si salva tutto, come prima. */
+     quelli salvati. Senza elenco (la finestra della chat nuova, la migrazione) si salva tutto, come prima.
+     ⛔ 0.2.6, giro 3 (giudice v3134 punto 3, riga 224 «una chat nuova non porta niente da un'altra»): con una chat aperta un cambio a mano
+     di livello, modello, sforzo o modo vale per QUELLA chat e non entra nel predefinito; si cambia per le chat nuove senza chat aperta,
+     come gli strumenti (`salvaAttrezziNelPredefinito`). Come Hermes (`approval/gate.py:53`: la scelta vive nella sua sessione). */
   function salvaPreferenzeChatDesktop(campi = null) {
+    if (campi && (state.realSession?.id || state.pendingCustomSession)) campi = campi.filter((c) => c === 'mostraRagionamento');
     const documento = leggiImpostazioniDesktop();
     const daStato = { model: state.model, effort: state.effort, mostraRagionamento: state.mostraRagionamento, permissions: state.permissions,
       modalitaOperativa: state.modalitaOperativa, permessiPerAttrezzo: mappaPerUnaSessioneNuova(state.permessiPerAttrezzo), autonomiaScelta: state.autonomiaScelta };
@@ -22799,9 +22837,14 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      *   nuovo → ricarica → stesso valore (qaskills.sh «localStorage Migration Testing», letto il
      *   24/09/2026). Una lettura illeggibile non riscrive niente.
      */
-    let grezzo = null;
-    try { grezzo = JSON.parse(window.localStorage.getItem(DESKTOP_SETTINGS_KEY) || '{}')?.chat?.modalitaOperativa ?? null; } catch { grezzo = null; }
-    if (grezzo !== null && grezzo !== preferenze.modalitaOperativa) salvaPreferenzeChatDesktop();
+    let grezzo = null, senzaTimbro = false;
+    try {
+      const chatGrezza = JSON.parse(window.localStorage.getItem(DESKTOP_SETTINGS_KEY) || '{}')?.chat;
+      grezzo = chatGrezza?.modalitaOperativa ?? null;
+      /* 0.2.6 (giudice v3116 punto 5): un predefinito della 0.2.5 si riscrive subito senza i suoi «sempre», col timbro */
+      senzaTimbro = Boolean(chatGrezza && typeof chatGrezza === 'object') && chatGrezza.attrezziVersione !== ATTREZZI_PREDEFINITO_VERSIONE;
+    } catch { grezzo = null; senzaTimbro = false; }
+    if ((grezzo !== null && grezzo !== preferenze.modalitaOperativa) || senzaTimbro) salvaPreferenzeChatDesktop();
   }
   let backgroundAnimationRunning = false;
   const backgroundInteractionPauseReasons = new Set();
@@ -25866,7 +25909,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
               domandaInAttesa.dataset.riferimentoMessaggio = `giro:${evento._sequenza}`;
             }
             state.realSession.followUpBubbleInAttesa = false; // già mostrato dal vivo, non duplicare
-            allineaPilloleAlGiroVivo(evento.contesto);
+            /* riga 43 (11u, rifatta nella 0.2.6): il giro di un'ALTRA sessione (la storia ereditata del padre, che si disegna sotto il
+               ramo) non dice niente sulle impostazioni della sessione aperta; la bolla si consuma lo stesso, come sulla base (RAMI-B1/B2) */
+            if ((sessioneDegliEventi ?? state.realSession.id) === state.realSession.id) allineaPilloleAlGiroVivo(evento.contesto);
           } else {
             appendUserFollowUp(evento.input.consegna, evento.contesto, evento.input.immagini, evento._sequenza, { rigiocata: state.realSession.inRigiocata, bolla: bollaRigiocata(evento.input.bolla, evento.input.consegna, evento.input.immagini) }); // replay con allegati persistiti (C09: e la bolla della persona)
           }
@@ -27195,7 +27240,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      *   quelli del ramo aspettano in coda, nell'ordine in cui arrivano. Solo dopo `dopo === 0` (una ripresa dalle pronte ha già la
      *   storia a schermo) e solo se l'elenco dice che è un ramo da un punto: per ogni altra sessione nulla cambia.
      */
-    const { catena, troncata: storiaTroncata } = dopo > 0 ? { catena: [], troncata: false } : storiaDelRamo(ultimoElencoSessioniReali, sessionId);
+    /* 0.2.6, CTRL-43: the resume of a branch («Riprova») reconnects with `dopo === 0` (the inherited events carry no number), and the
+       parent's history was drawn a second time over the one already on screen. Drawn once per page of the chat, as Hermes keeps the
+       history «a single replaceable display page, never merged into the live message store» (`apps/desktop/src/app/chat/history-window.ts:85`). */
+    const { catena, troncata: storiaTroncata } = dopo > 0 || storiaEreditataDi === sessionId ? { catena: [], troncata: false } : storiaDelRamo(ultimoElencoSessioniReali, sessionId);
     let inAttesaDellaStoria = catena.length > 0 ? [] : null;
     source.onmessage = (message) => {
       sorveglianza?.segnalaEventoVivo(); // T-15: il canale è vivo
@@ -27207,6 +27255,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const promessaStoria = !inAttesaDellaStoria ? Promise.resolve() : disegnaStoriaEreditata(catena, generation, { troncata: storiaTroncata }).finally(() => {
       const coda = inAttesaDellaStoria; inAttesaDellaStoria = null;
       if (generation !== state.realSession.generation) return;
+      storiaEreditataDi = sessionId;
       for (const message of coda) elabora(message);
     }).catch((errore) => console.warn('[rami] la storia ereditata non si è disegnata per intero:', errore)); // mai un rifiuto non gestito
     /*
@@ -27295,6 +27344,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       $('#conversation').classList.remove('is-restoring'); // un ripristino interrotto da una nuova generazione non lascia la chat nascosta
       aggiornaSpazioCodaConversazione($('#conversation')); // conversazione vuota: niente spazio in coda, l'hero resta centrato
       state.realSession.messageElements = new Map();
+      storiaEreditataDi = null;
       state.realSession.runCount = 0;
       state.realSession.taskBubbleMostrata = false;
       state.realSession.reviewFiles = new Map();
@@ -27758,13 +27808,16 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     /* Owner 01/11/2026, «Mai»: via l'avviso «Ripresa della sessione: avviata N fa · riprendere costa…» (W1-12 del 04/09). Usciva a ogni
        messaggio dopo una risposta, anche in una chat appena nata (visto dal vivo dal Motore locale); il costo si legge nel contatore. */
     iniziaMisuraLatenza(messaggioFollowUp ? 'follow-up' : 'resume-senza-messaggio');
-    if (messaggioFollowUp) { appendUserFollowUp(messaggioFollowUp, null, immagini); state.realSession.followUpBubbleInAttesa = true; }
+    const turnoDellInvio = messaggioFollowUp ? appendUserFollowUp(messaggioFollowUp, null, immagini) : null;
+    if (messaggioFollowUp) state.realSession.followUpBubbleInAttesa = true;
     /* ▶ della barra (owner 04/11/2026 19:55, «si blocca o gira a vuoto»): premuto a giro in corso, il server rifiuta (409, «still running»),
        ma qui l'attesa del giro vivo cambiava etichetta («Eseguo il comando…» → attesa generica) e al rifiuto spariva: il giro andava avanti
        con niente che si muoveva. Senza messaggio e con un giro vivo, la sua riga non si tocca; il rifiuto lo dice il toast come prima.
        Hermes risponde ai rifiuti prima di toccare qualcosa (`gateway/slash_commands_session.py:463-467`). */
     const giroGiaVivo = !messaggioFollowUp && !viaCodaId && runRealeAttivo();
     if (!giroGiaVivo) mostraAttesaRisposta(); // sia il follow-up sia un resume senza messaggio riavviano un giro vero
+    /* 11o (0.2.6): the TALOS turn this wait opened right under this send's bubble, so a block's answer that did not leave takes it back too */
+    const turnoDellAttesa = turnoDellInvio && state.realSession.attesaBubble?.closest?.('.talos-turn');
     try {
       segnaTappaLatenza('postInviata');
       if (viaCodaId) {
@@ -27776,6 +27829,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         await apiPost(`/api/v1/sessions/${encodeURIComponent(sessionId)}/resume`, messaggioFollowUp ? { messaggio: messaggioFollowUp, paginaBrowser: paginaBrowserDelMessaggio(), ...(linguaDettata ? { linguaDelMessaggio: linguaDettata } : {}), ...(allegaSeTroppoGrande === true ? { allegaSeTroppoGrande: true } : {}), ...(immagini.length ? { immagini: payloadImmagini(immagini) } : {}), ...(bolla ? { bolla } : {}), ...(ripresaDopo ? { ripresaDopo } : {}) } : (ripresaDopo ? { ripresaDopo } : {})); // 116 C: il perché della ripresa (la riga quieta)
         if (messaggioFollowUp) dimenticaDettato();
       }
+      /* 0.2.6 (2b of the 4174 acceptance): the server took this send, so a «Send failed» / «Resume failed» left on screen is stale */
+      for (const chiave of ['invioNonRiuscito', 'ripresaNonRiuscita']) mostraToast.chiudi(chiave);
       if (sessionId !== state.realSession.id || generationAtSend !== state.realSession.generation) return;
       segnaTappaLatenza('postRisposta');
       /* ▶ della barra (owner 04/11/2026 19:55): il server ha detto sì, il giro è partito. Misurato sul 4191 (10 prove su 10): la risposta della
@@ -27858,7 +27913,16 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       /* G6 (revisione del bugfixer, 15/10): il primo giro di una chat ferma passa da qui — la chiave mancante si dice per nome */
       /* P2-C 11p (decision 411): the browser's own words («Failed to fetch») never reach the chat: the dictionary's sentence does */
       const motivoInvio = fraseDelMotivo(error) || messaggioUmano(error) || error.message;
-      if (messaggioFollowUp) appendStatusNote(tr('app.run.sendFailedWith', { motivo: motivoInvio }), true); // il bubble utente resta — l'ha scritto davvero, solo non e' arrivato
+      /* 11o (decision 411, redone in 0.2.6): a block's answer that did not leave is said by the block alone («not sent, choose it again»):
+         its bubble and the error note read as a message sent. The TALOS turn its wait opened goes with them while it holds only its
+         head (D2 of the Tester, 22/11: left alone it stayed empty with its ring turning). A message the person typed keeps both. */
+      if (ripristino?.blocco && !viaCodaId) {
+        const turnoVuoto = turnoDellAttesa?.previousElementSibling === turnoDellInvio
+          && !turnoDellAttesa.querySelector(':scope > .talos-message > :not(.talos-message__head)');
+        turnoDellInvio?.remove();
+        if (turnoVuoto) turnoDellAttesa.remove();
+        state.realSession.followUpBubbleInAttesa = false;
+      } else if (messaggioFollowUp) appendStatusNote(tr('app.run.sendFailedWith', { motivo: motivoInvio }), true); // il bubble utente resta — l'ha scritto davvero, solo non e' arrivato
       toast(messaggioFollowUp ? tr('app.run.sendFailed') : tr('app.run.resumeFailed'), motivoInvio, { chiave: messaggioFollowUp ? 'invioNonRiuscito' : 'ripresaNonRiuscita' }); // 11p: the same warning replaces the live one
       if (ripristino && !viaCodaId) rimettiInvioFallito(sessionId, ripristino, immagini); // R8: come la chat nuova, tornano anche i file
       else if (sessionId === state.realSession.id && !viaCodaId) ripristinaImmagini(immagini, messaggioFollowUp); // ⭐ 14/09: un messaggio della coda resta in coda sul server, non torna nel composer
@@ -28613,8 +28677,26 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     st.trattenute.delete(sessionId);
     if (trattenuta) applicaIstantaneaImpostazioni(trattenuta, sessionId);
   }
-  function sincronizzaImpostazioniSessione(patch) {
-    salvaPreferenzeChatDesktop(Object.keys(patch || {}).map((k) => ({ permessi: 'permissions', modello: 'model', reasoning: 'effort', modalitaOperativa: 'modalitaOperativa', permessiPerAttrezzo: 'permessiPerAttrezzo' })[k]).filter(Boolean)); // B-05
+  /*
+   * ⛔⛔ Cura di sicurezza 0.2.6 (03/12/2026, REV-SIC-01, giudice v3116 punti 2-3): un cambio a mano a uno strumento con una chat aperta
+   *   (velo, pannello Strumenti, «chiudi le altre vie») vale per QUELLA chat, come dice il velo («vince su quello della sessione»), e non
+   *   entra più nel predefinito: prima ci entrava la mappa intera, con la shell «sempre» data da «Consenti sempre» su una carta, e ogni
+   *   chat nuova nasceva così. Senza chat aperta il velo sceglie il predefinito («nessuna aperta: valgono i valori predefiniti») e lì
+   *   entrano SOLO gli strumenti cambiati (`attrezziCambiati`), accanto a ciò che c'era. Come Hermes (`approval/gate.py:53,319-322`: il
+   *   sì «per la sessione» vive per QUELLA sessione; diventa permanente solo con la scelta esplicita «always», `:507-510`) e Codex
+   *   (`core/src/tools/sandboxing.rs:50-53`: la memoria dei sì è della sessione).
+   */
+  function salvaAttrezziNelPredefinito(nomi) {
+    const documento = leggiImpostazioniDesktop();
+    const mappa = { ...documento.chat.permessiPerAttrezzo };
+    for (const nome of nomi) { if (state.permessiPerAttrezzo[nome]) mappa[nome] = state.permessiPerAttrezzo[nome]; else delete mappa[nome]; }
+    documento.chat = normalizzaPreferenzeChatDesktop({ ...documento.chat, permessiPerAttrezzo: mappa });
+    salvaImpostazioniDesktop(documento);
+  }
+  function sincronizzaImpostazioniSessione(patch, { attrezziCambiati = [] } = {}) {
+    const chatAperta = Boolean(state.realSession.id || state.pendingCustomSession);
+    salvaPreferenzeChatDesktop(Object.keys(patch || {}).map((k) => ({ permessi: 'permissions', modello: 'model', reasoning: 'effort', modalitaOperativa: 'modalitaOperativa' })[k]).filter(Boolean)); // B-05
+    if (!chatAperta && patch && Object.hasOwn(patch, 'permessiPerAttrezzo')) salvaAttrezziNelPredefinito(attrezziCambiati);
     const sessionId = state.realSession.id;
     if (!sessionId || !patch || Object.keys(patch).length === 0) return Promise.resolve({ locale: true });
     const inVolo = statoImpostazioniDalVivo().inVolo;

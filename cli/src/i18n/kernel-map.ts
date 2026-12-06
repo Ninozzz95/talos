@@ -129,7 +129,7 @@ export const RECEIPT_VIA:Readonly<Record<string,string>>=Object.freeze({
   'credenziale-della-casa':'host-credential','fermato-su-richiesta':'stopped-on-request','floor-comando-senza-recupero':'unrecoverable-command',
   'pre-mutation-guard':'pre-mutation-guard','wsl-root':'wsl-root','segreto-forza-conferma':'secret-asks',
   'fuori-dal-progetto':'outside-project','contenuto-sospetto':'suspicious-content','attrezzo-sempre-da-confermare':'tool-always-asks',
-  'trifecta-forza-conferma':'trifecta-asks',
+  'trifecta-forza-conferma':'trifecta-asks','shell-che-scrive':'shell-write-asks', /* desktop 0.2.6: with always, a command that does not just read asks */
   /* blocked folders step B (Desktop e33e35efe): a device's turn reaching a folder the person blocked for it — a hard deny, no card */
   'cartella-bloccata':'blocked-folder',
   /* r4 blocks 13-18: a shell wait the kernel stopped, and a command that would touch the person's own work */
@@ -169,7 +169,7 @@ const REFUSAL_VIA_KERNEL:Readonly<Record<string,RefusalKind>>={
   /* desktop F4-03 (75108d7ee): a write whose real path ends outside the session folder asks, whatever the level */
   'fuori-dal-progetto':'notApproved',
   /* decision 155: a critical deletion refused on its card is the person's no, like every other asked via */
-  'cancellazione-critica':'notApproved',
+  'cancellazione-critica':'notApproved','shell-che-scrive':'notApproved',
   'permesso-per-attrezzo-nega':'toolOff','livello-lettura':'readOnly','livello-ricerca':'research','livello-scrittura-area':'workspaceWrite',
   'fermato-su-richiesta':'stopped','floor-comando-senza-recupero':'noRecovery','pre-mutation-guard':'checkpoint',
   'cartella-bloccata':'blockedFolder',

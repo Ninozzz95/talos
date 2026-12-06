@@ -30,7 +30,27 @@ import { creaOspiteLuoghi } from './luoghi-ospite.mjs';
 import { creaOspiteComputerUse } from './attrezzo.mjs';
 import { creaSessioneAttiva } from './sessione-attiva.mjs';
 import { creaSensoreInput } from './input-persona.mjs';
+import { interruttoriDiProva } from './prove-dal-vivo.mjs';
 import { aiutantePerMacchina, aiutanteUsabile, percorsoAiutantePredefinito, IMPRONTA_AIUTANTE_PC } from './aiutante-mcp.mjs';
+import { leggiImpronte } from '../impronta-processo.mjs';
+
+/* Secondo giro della cura «mai una finestra della persona» (revisore della sicurezza, RS-02, 28/11): cua-driver elenca solo le finestre
+   visibili (`platform-windows/src/win32/windows.rs:336-358`, IsWindowVisible), quindi una finestra nascosta della persona che ricompare
+   sembra nuova. «Continuare lì?» si propone solo per un processo NATO dopo l'inizio del compito: l'ora di creazione di Windows
+   (`Win32_Process.CreationDate`, la stessa lettura di `impronta-processo.mjs`, un PowerShell da ~1 s chiesto solo quando c'è una finestra
+   da proporre). PID più ora di creazione è il modo con cui Windows distingue un PID riusato (Microsoft Learn, «GetProcessTimes»). Senza
+   l'ora (altro sistema, PowerShell che non risponde) ⇒ `null` ⇒ nessuna proposta. ⇒ `Map(pid → ms dall'epoca | null)`. */
+const EPOCA_FILETIME = 116444736000000000n;
+export async function nascitaDeiProcessiDelPc(pids, { leggi = leggiImpronte } = {}) {
+  let m = null;
+  try { m = await leggi(pids, { attesaMassimaMs: 5_000 }); } catch { m = null; }
+  const fuori = new Map((Array.isArray(pids) ? pids : []).map((p) => [p, null]));
+  for (const [pid, r] of m instanceof Map ? m : []) {
+    const t = /^win:(\d{1,20})$/u.exec(String(r?.impronta ?? ''));
+    fuori.set(pid, t ? Number((BigInt(t[1]) - EPOCA_FILETIME) / 10_000n) : null);
+  }
+  return fuori;
+}
 
 /* Decisione dell'owner 129 (04/11): il computer use entra nella versione nuova. Cambia la 79-80 solo qui: il verso spento resta provato
    passando `acceso: false` a mano (`tests/computer-use-interruttore.test.mjs`). Dalla 310 (06/11) vuol dire «c'è, come Anteprima»: se è
@@ -72,7 +92,7 @@ function ospiteCheRilegge(ospite, accesoOra) {
  * @param {{ fileLuoghi: string, acceso?: boolean|(() => boolean), aiutante?: object, exe?: string, impronta?: string|null, custode?: object|null }} p
  */
 export function porteDelComputerUse({ fileLuoghi, acceso = COMPUTER_USE_DI_SERIE, aiutante, exe = percorsoAiutantePredefinito(),
-  impronta = IMPRONTA_AIUTANTE_PC, custode = null }) {
+  impronta = IMPRONTA_AIUTANTE_PC, custode = null, ambiente = undefined, registro = undefined }) {
   const dalVivo = typeof acceso === 'function';
   if (COMPUTER_USE_ACCESO !== true || (!dalVivo && acceso !== true)) return { registroLuoghi: null, perHttp: {}, perRemoto: {}, perNucleo: {} };
   /* dal vivo: tutto si monta, e ogni porta chiede `accesoOra()` prima di servire. Il valore fisso `true` (solo le prove) resta senza involucri */
@@ -94,8 +114,14 @@ export function porteDelComputerUse({ fileLuoghi, acceso = COMPUTER_USE_DI_SERIE
       ospiteLuoghiFn: avvolgi(creaOspiteLuoghi({ registro: registroLuoghi })),
       /* cura «finestra bloccata» (0.2.3, punto 3): il sensore della mano della persona solo con l'aiutante vero della macchina; con
          l'aiutante finto delle prove nessun sensore, così una prova non si ferma perché qualcuno muove il mouse del PC */
+      /* terzo giro (giudice v2830, V1-V2, R8): sul PC il compito lavora solo nella finestra NUOVA che apre lui (o in quella data con la carta) */
+      /* quarto giro (giudice v2835): gli interruttori SOLO DI PROVA (catture salvate, Chrome a profilo temporaneo), spenti di serie e
+         accesi solo con cartelle sotto C:\T\ e la cartella dati di prova (`prove-dal-vivo.mjs`) */
       ospiteComputerUseFn: avvolgi(creaOspiteComputerUse({ aiutante: cliente, registroLuoghi, sessioneAttiva,
-        sensoreInput: aiutante === undefined ? creaSensoreInput() : null })),
+        sensoreInput: aiutante === undefined ? creaSensoreInput() : null, finestraNuova: true,
+        // RS-02: l'ora di nascita dei processi solo con l'aiutante vero del PC; con l'aiutante finto delle prove nessuna (nessuna proposta)
+        nascitaDeiProcessi: aiutante === undefined && process.platform === 'win32' ? nascitaDeiProcessiDelPc : null,
+        prove: interruttoriDiProva(ambiente, registro ? { registro } : {}) })),
       ...(accesoOra ? { computerUseAccesoFn: accesoOra } : {}),
     },
   };

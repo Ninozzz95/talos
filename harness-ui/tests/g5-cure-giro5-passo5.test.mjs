@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
+import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 function png(w, h) {
   const b = Buffer.alloc(24);
@@ -56,7 +57,7 @@ const esegui = (ospite, s, livello = 'accesso-pieno') =>
 const passo = async (azioni, { testo = 'Apri la guida e invia il messaggio a Luca', livello } = {}) => {
   const aiutante = aiutanteFinto();
   const s = sessione({ testoDellaPersona: testo, risposte: [{ actions: azioni }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante }), s, livello);
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, livello);
   return { mandate: aiutante.azioni.map((a) => [a.nome, a.argomenti.element_token ?? null, a.argomenti.key ?? a.argomenti.keys ?? null]),
     secondo: JSON.stringify(s.contenuti[1] ?? ''), primo: JSON.stringify(s.contenuti[0] ?? '') };
 };

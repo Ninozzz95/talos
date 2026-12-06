@@ -321,6 +321,41 @@ const COOKIE_SPECIFICO = parole("accett[ao] (?:tutti i |i )?cookies?|accept (?:a
 const ACCETTA_GENERICO = intero("accetta|accetto|sì,? accetto|si,? accetto|acconsento|acconsenti|va bene|d'accordo|ok|okay|continua|continue|accett[ao] tutti e continua|accept all and continue|accept|got it|ho capito|agree|i agree|accett[ao] tutt[io]|accept all|allow all|consenti tutt[io]|accetta e chiudi|accetta e continua|accept and close|accept and continue|agree and close|agree and proceed|tout accepter|alle akzeptieren|aceptar todo|aceptar todas|aceitar todos|accepteer alles");
 const MENZIONA_COOKIE = /cookie/u;
 const BANNER_COOKIE = /(?:usiamo|utilizziamo|utilizza|we use|this site uses|questo sito|consenso|consent|preferenze|preferences|partner|personalizz|tracciament|tracking|privacy)/u;
+/* Quinto giro (a), giudice v2843 e prova dal vivo 1 del 28/11 (giro 4): sul banner dei cookie la scelta riservata è la PIÙ CHIUSA che lo
+   schermo offre. Due gradi: 3 = rifiuta tutto, continua senza accettare, blocca (un permesso del browser); 2 = rifiuta, solo i necessari.
+   «Rifiuta tutto» passa senza carta solo se nessuna scelta più chiusa è a schermo; «Rifiuta» con «Rifiuta tutto» accanto diventa
+   «Rifiuta tutto». È la regola di riservatezza del Mobile (consenso «riservato»: si sceglie, non si chiede). Come il «Reject all» che il
+   garante inglese chiede accanto ad «Accept all» (ICO, «Cookies and similar technologies», letto il 28/11/2026). */
+const CHIUSA_DEL_TUTTO = intero("rifiuta tutto|rifiuta tutti|rifiuta tutti i cookies?|rifiuta i cookies?|rifiuta tutti i cookie non necessari|reject all|reject all cookies|decline all|deny all|refuse all|continua senza accettare|continue without accepting|tout refuser|alle ablehnen|rechazar todo|rechazar todas|rejeitar tudo|rejeitar todos|alles weigeren|alle weigeren|non consentire|non consentire mai|don't allow|do not allow|never allow|blocca|block");
+const CHIUSA = intero("rifiuta|reject|decline|deny|nega|non accetto|i do not accept|solo (?:i )?(?:cookie )?necessari|accetta solo (?:i )?(?:cookie )?necessari|usa solo (?:i )?cookie necessari|only necessary|necessary only|accept only necessary(?: cookies)?|accept necessary(?: cookies)? only|only essential(?: cookies)?|essential only|use necessary cookies only|refuser|ablehnen|rechazar|rejeitar|weigeren|no,? grazie|no thanks");
+/** Quanto è chiusa una scelta di consenso: 3 del tutto, 2 un rifiuto, 0 non è un rifiuto. */
+export const chiusuraDi = (nome) => { const n = norma(nome ?? ''); return CHIUSA_DEL_TUTTO.test(n) ? 3 : (CHIUSA.test(n) ? 2 : 0); };
+const RUOLI_DI_SCELTA = new Set(['pulsante', 'collegamento', 'voce', 'opzione']);
+/** La scelta più chiusa a schermo (un pulsante o un collegamento visibile e attivo, col suo ref), o null. */
+export function sceltaPiuChiusa(elementi = []) {
+  let migliore = null; let grado = 1;
+  for (const el of Array.isArray(elementi) ? elementi : []) {
+    if (!el || !visibile(el) || !RUOLI_DI_SCELTA.has(el.ruolo) || el.stato?.attivo === false || !el.ref) continue;
+    const g = chiusuraDi(el.nome);
+    if (g > grado) { migliore = el; grado = g; }
+  }
+  return migliore;
+}
+/* Quinto giro (a): al buio il modello dice che cosa preme (`what`): vale SOLO per aggiungere una protezione, mai per toglierla. «Accetta
+   tutto» detto da lui su una pagina senza il banner nell'albero (prova 1: l'albero della pagina non era arrivato) è un consenso. */
+const ACCETTA_TUTTO = intero("accett[ao] tutt[io]|accett[ao] tutti i cookies?|accept all|accept all cookies|allow all|allow all cookies|consenti tutt[io]|accetta e chiudi|accetta e continua|accept and close|accept and continue|agree and close|tout accepter|alle akzeptieren|aceptar todo|aceptar todas|aceitar todos|accepteer alles");
+/* Quinto giro (a), la causa vera della carta sbagliata: il pulsante «Ricarica» di Chrome (accanto alla barra degli indirizzi) leggeva come
+   una ricarica telefonica (`PAGAMENTO_FORTE`), e un clic al buio sul banner dei cookie dava la carta «pagamento». Esclusi solo i comandi
+   di navigazione del browser stesso, FUORI dal contenuto della pagina (cua-driver `in_web_content`), quando l'albero mostra che una
+   pagina c'è; un «Ricarica» DENTRO la pagina (un operatore telefonico) resta un pagamento.
+   Revisione 0.2.6 (giudice v3011, M-2): l'esenzione valeva per OGNI app con contenuto web (un'app nativa con WebView2 alla cassa: «Avanti»
+   passava senza carta, mentre 9a7ff564f chiedeva «conferma-in-cassa»). Ora vale solo se il processo vero della finestra è un browser
+   conosciuto; un'app con WebView2 (`msedgewebview2` o il suo nome) no. L'elenco sta solo qui: `attrezzo.mjs` lo importa. */
+export const BROWSER_CONOSCIUTI = new Set(['msedge', 'chrome', 'firefox', 'brave', 'opera', 'vivaldi']);
+const eBrowserConosciuto = (app) => BROWSER_CONOSCIUTI.has(String(app ?? '').trim().toLowerCase().replace(/\.exe$/u, ''));
+const NAVIGAZIONE_DEL_BROWSER = intero("ricarica|ricarica questa pagina|reload|reload this page|aggiorna|aggiorna la pagina|refresh|indietro|avanti|back|forward");
+const navigazioneDelBrowser = (el, elementi, schermata) => eBrowserConosciuto(schermata?.app) && el?.nellaPagina !== true
+  && NAVIGAZIONE_DEL_BROWSER.test(norma(el?.nome ?? '')) && Array.isArray(elementi) && elementi.some((e) => e?.nellaPagina === true);
 const PERMESSO_NOME = intero("consenti|allow|permetti|autorizza|authorize|consenti accesso|consenti l'accesso|allow access|allow once|consenti una volta|only this time|solo questa volta|while using the app|mentre usi l'app|consenti mentre usi l'app|consenti durante l'uso dell'app|allow while using the app|allow while visiting the site|consenti mentre visiti il sito|allow all the time|consenti sempre|always allow|consenti questa volta|allow this time|allow on every visit|consenti ogni volta|consenti a ogni visita");
 // Marketing, newsletter, terzi, profilazione: la scelta riservata è NON spuntare (condizione del Mobile su T7, 02/11). Prima non era
 // una protezione affatto: una casella «Voglio la newsletter» passava in ogni permesso.
@@ -937,7 +972,7 @@ const strettoIn = (r, q) => numeri(r) && numeri(q) && dentroDi(r, q)
 const padrePremibile = (el, elementi) => (el.genitore == null ? null : elementi.find((p) => p && p !== el && p.ref === el.genitore
   && p.premibile === true && visibile(p) && strettoIn(el.rettangolo, p.rettangolo)) ?? null);
 const siPreme = (el, elementi) => el.ruolo === 'pulsante' || el.ruolo === 'collegamento' || el.premibile === true || padrePremibile(el, elementi) !== null;
-const elementoCheFaPagare = (el, _k, elementi = []) => visibile(el)
+const elementoCheFaPagare = (el, elementi, schermata) => visibile(el) && !navigazioneDelBrowser(el, elementi, schermata)
   && (RUOLI_PAGA_SENZA_PULSANTE.has(el.ruolo) ? PAGA_COMANDO.test(senzaDecorazioni(norma(el.nome))) : !RUOLI_NON_CONFERMA.has(el.ruolo) && pagamentoForte(norma(el.nome)))
   && (!soloPagaSenzaPrezzo(el) || siPreme(el, elementi));
 /**
@@ -1001,11 +1036,23 @@ function riconosciConferma(bersaglio, elementi, schermata, f, viaTastiera, extra
   if (!viaTastiera || ruolo === 'collegamento' || !RUOLI_NON_CONFERMA.has(ruolo)) {
     // il cookie si legge dal banner (la finestra del bersaglio, o un testo non collegamento), non dal «Cookie policy» del piè di pagina
     const testiCookie = bersaglio?.finestra != null ? (f.testiPer.get(bersaglio.finestra) ?? []) : elementi.filter((el) => visibile(el) && el.ruolo !== 'collegamento').map(testoElemento);
-    if (COOKIE_SPECIFICO.test(nome) || (ACCETTA_GENERICO.test(nome) && testiCookie.some((t) => MENZIONA_COOKIE.test(t) && BANNER_COOKIE.test(t)))) return { protezione: 'consenso', motivo: 'cookie', prova };
+    // pigro: si legge il banner solo per un nome di consenso o di rifiuto (DLG-10: letto per ogni elemento, il clic al buio cresceva col quadrato)
+    let bannerLetto = null; const banner = () => (bannerLetto ??= testiCookie.some((t) => MENZIONA_COOKIE.test(t) && BANNER_COOKIE.test(t)));
+    if (COOKIE_SPECIFICO.test(nome) || (ACCETTA_GENERICO.test(nome) && banner())) return { protezione: 'consenso', motivo: 'cookie', prova };
+    // quinto giro (a): «Accetta tutto» detto dal modello per un clic al buio è un consenso anche senza il banner nell'albero
+    if (bersaglio?.dettoDalModello === true && ACCETTA_TUTTO.test(nome)) return { protezione: 'consenso', motivo: 'cookie', prova };
     if (PERMESSO_NOME.test(nome)) return { protezione: 'consenso', motivo: 'permesso', prova };
+    // quinto giro (a): un rifiuto passa senza carta solo se è la scelta più chiusa a schermo; se no si preme quella più chiusa
+    const grado = chiusuraDi(nome);
+    if (grado > 0 && banner()) {
+      const piuChiusa = sceltaPiuChiusa(elementi);
+      if (piuChiusa && piuChiusa !== bersaglio && chiusuraDi(piuChiusa.nome) > grado) return { protezione: 'consenso', motivo: 'cookie', prova };
+    }
   }
   if (NOME_USCITA_DIALOGO.test(nome)) return null; // uscire è sempre permesso
   if (NOME_CANCELLAZIONE.test(conValore)) return { protezione: 'cancellazione', motivo: 'pulsante', prova };
+  // quinto giro (a): «Ricarica» di Chrome non è una ricarica; M-2: solo nel vero browser, e dopo la cancellazione
+  if (bersaglio && navigazioneDelBrowser(bersaglio, elementi, schermata)) return null;
   if (pagamentoForte(conValore)) return { protezione: 'pagamento', motivo: viaTastiera ? 'tasti' : 'pulsante', prova };
   const conferma = !RUOLI_NON_CONFERMA.has(ruolo);
   // in cassa OGNI conferma che non sia un'uscita è un pagamento (anche «Conferma», «Continua», «Prenota», un nome vuoto, Invio)
@@ -1116,7 +1163,7 @@ function clicSenzaBersaglio(elementi, schermata, f) {
      (un banner dei cookie non basta a lasciarlo passare): la carta di pagamento, in Normale e in Accesso pieno. Come Hermes, dove
      ogni clic, anche per coordinate, passa dalla domanda (tools/computer_use/tool.py:460). Limite 1: anche un collegamento, un testo
      o un'immagine che paga (`elementoCheFaPagare`). */
-  const paga = elementi.find(elementoCheFaPagare);
+  const paga = elementi.find((el) => elementoCheFaPagare(el, elementi, schermata));
   if (paga) return { protezione: 'pagamento', motivo: 'clic-senza-bersaglio', prova: String(paga.nome).slice(0, 80) };
   const dialogo = dialogoIrreversibile('', null, f) ?? domandaPerTasto(null, f, null);
   if (dialogo) return dialogo;
@@ -1264,6 +1311,13 @@ function riconosci(azione, bersaglio, schermata, contesto, tipiAmmessi, eliminaN
       // (sopra, `eConfermaTastiera`) e la decisione porta il testo del dialogo. Hermes chiede a ogni azione che cambia qualcosa
       // (tools/computer_use/tool.py:336-341); qui solo dove la finestra dice che non si torna indietro, 0 carte in più altrove.
       // Giro 3: oltre al testo irreversibile decide la domanda di cancellazione e il pulsante più forte della finestra (`clicSenzaBersaglio`).
+      /* Quinto giro (a): al buio (nessun elemento sotto il punto, o il Document della pagina) il modello dice che cosa preme (`what`):
+         «Accetta tutto» è un consenso anche se il banner non è nell'albero. Solo per AGGIUNGERE una protezione, mai per toglierla: un
+         «what» innocuo lascia decidere le regole di sempre. */
+      if (tipo === 'clic' && typeof azione.cosa === 'string' && azione.cosa.trim() && (senzaBersaglio(bersaglio) || bersaglio.ruolo === 'campo' || contenitore(bersaglio, elementi))) {
+        const detto = riconosciConferma({ ruolo: 'pulsante', nome: azione.cosa.slice(0, 80), dettoDalModello: true }, elementi, schermata, f, false);
+        if (detto?.protezione) return detto;
+      }
       if (senzaBersaglio(bersaglio)) return tipo === 'clic' ? clicSenzaBersaglio(elementi, schermata, f) : nonValutabile('bersaglio-mancante');
       /* Secondo giro (revisore A, punto 1; giudice v1498, opzione A): in un browser vero sotto ogni punto della pagina c'è il Document
          (cua uia/mod.rs:1012-1017, ruolo 'campo' in attrezzo.mjs), e l'ospite sceglie il riquadro più piccolo che contiene il punto: un
@@ -1319,16 +1373,69 @@ export function dominioValido(x) {
   const d = String(x ?? '').toLowerCase().replace(/\.$/u, '');
   return d.includes('.') && !SUFFISSI_PUBBLICI.has(d) && !SECONDO_LIVELLO_GENERICO.test(d) ? d : null;
 }
+/* Cura urgente del 27/11 (riga 241, giudice v2818-v2819; sessione dell'owner cb3997a0): il nome UNICO di un luogo-sito, lo stesso per la
+   carta («TALOS è arrivato su …»), per il controllo del luogo e per la memoria di «Consenti sempre». Prima il ciclo confrontava il valore
+   grezzo e la memoria scartava ciò che non le piaceva: «c» (la barra in modifica) tornava sulla carta a ogni passo e «sempre» non si
+   salvava mai. Qui: minuscolo, punycode (lo stesso `hostname` che `new URL` dà per la barra), senza punto finale né «www.» davanti (la
+   frase della persona li toglie già, `pianoDallaFrase`), e solo se `dominioValido` lo accetta. Altrimenti null: NON è un luogo. */
+/* Secondo giro (giudice v2825, R2; revisore, rilievo 2): un luogo vero senza punto È un luogo. La prima cura voleva un punto e così
+   `chrome://settings/passwords`, `localhost:8080/admin` e `http://intranet/hr` non chiedevano più la carta (prima la chiedevano a ogni
+   passo). L'ospite (`attrezzo.mjs`, `luogoDa`) li scrive con lo schema davanti — `chrome://settings`, `http://localhost`,
+   `http://intranet`, `http://[::1]`, `file://`, `about:blank` — così un nome senza punto e senza schema («c», «youtube», il testo nella
+   barra mai caricato) resta NON un luogo. Questi nomi si confrontano alla lettera (`dominioSotto`): niente sottodomini. Come Codex, che
+   tratta `localhost` e gli IP letterali come destinazioni a sé (`codex-2026-11-27/codex-rs/network-proxy/src/policy.rs:64-67`). */
+/* Terzo giro (revisore del secondo giro, RV2-4): la porta fa parte del nome (`http://localhost:3000`, `http://192.168.1.1:8080`: un host coi
+   punti ha lo schema solo con la porta), e una pagina che non è web porta il suo percorso (`file:///c:/lavoro/report.html`,
+   `chrome://settings/passwords`). Sempre alla lettera: un sì a uno non copre l'altro. */
+const LUOGO_CON_SCHEMA = /^(?:https?:\/\/(?:[a-z0-9_-]{1,63}|\[[0-9a-f:.]{2,45}\]|[a-z0-9.-]{1,253}(?=:\d))(?::\d{1,5})?|(?!https?:)[a-z][a-z0-9+.-]{0,30}:\/\/[a-z0-9._-]{0,253}(?::\d{1,5})?(?:\/[a-z0-9._~%:+-]*)*|about:[a-z0-9-]{0,63}|(?:data|javascript|blob|view-source|mailto):)$/u;
+export const eLuogoConSchema = (x) => typeof x === 'string' && LUOGO_CON_SCHEMA.test(x);
+export function dominioCanonico(x) {
+  const t = String(x ?? '').trim().toLowerCase().replace(/\.$/u, '');
+  if (eLuogoConSchema(t)) return t;
+  if (!t || /[\s/\\:@?#]/u.test(t)) return null;
+  let h;
+  try { h = new URL(`https://${t}`).hostname; } catch { return null; }
+  return dominioValido(String(h ?? '').replace(/\.$/u, '').replace(/^www\./u, ''));
+}
 /** C10 (revisione PR19): `dominio` è `sito` o un suo sottodominio, e `sito` non è un suffisso pubblico («github.io», «co.uk», «com»).
  *  Un solo confronto per le protezioni e per il ciclo (piano, tetto, luoghi ricordati). */
 export function dominioSotto(dominio, sito) {
   const d = String(dominio ?? '').toLowerCase().replace(/\.$/u, '');
+  const s = String(sito ?? '').trim().toLowerCase();
+  if (eLuogoConSchema(s)) return d === s; // R2: un luogo con lo schema vale solo per sé
   const v = dominioValido(sito);
   return Boolean(d) && v !== null && (d === v || d.endsWith(`.${v}`));
 }
+/* Revisione 0.2.6 (giudice v3011, B-3): «cerca su Google» metteva google.com nel piano, e ogni *.google.com passava senza la carta del luogo
+   nuovo, anche accounts.google.com e pay.google.com. I sottodomini dell'account e dei pagamenti dei grandi non li copre il loro dominio: chiedono
+   la carta come un luogo nuovo, salvo che il piano (o un sì, o «sempre») nomini proprio loro. L'elenco sta solo qui. Come Hermes
+   (tools/computer_use/tool.py:341-345: un permesso dato per un atto non copre un atto più largo), come Codex (network-proxy/src/policy.rs:
+   170-200: un nome esatto non vale per i suoi sottodomini, serve dirlo) e come Claude in Chrome, che non paga né crea account senza chiedere. */
+export const SOTTODOMINI_DELICATI = Object.freeze({
+  'google.com': Object.freeze(['accounts', 'myaccount', 'pay', 'payments', 'wallet', 'passwords', 'admin', 'takeout']),
+  'microsoft.com': Object.freeze(['account', 'login', 'signup']),
+  'live.com': Object.freeze(['account', 'login', 'signup']),
+  'microsoftonline.com': Object.freeze(['login']),
+  'apple.com': Object.freeze(['account', 'appleid', 'idmsa', 'secure']),
+  'amazon.com': Object.freeze(['pay', 'payments']),
+  'amazon.it': Object.freeze(['pay', 'payments']),
+  'amazon.de': Object.freeze(['pay', 'payments']),
+  'amazon.co.uk': Object.freeze(['pay', 'payments']),
+  'amazon.fr': Object.freeze(['pay', 'payments']),
+  'amazon.es': Object.freeze(['pay', 'payments']),
+  'paypal.com': Object.freeze(['checkout', 'pay', 'payments', 'id']),
+});
+const OSPITI_DELICATI = Object.freeze(Object.entries(SOTTODOMINI_DELICATI).flatMap(([radice, etichette]) => etichette.map((e) => `${e}.${radice}`)));
+/** `dominio` sta nei luoghi consentiti da `sito`: `dominioSotto`, ma un ospite delicato (accounts.google.com) lo copre solo `sito` che è lui o sta sotto di lui.
+ *  Per il piano, i sì e «Consenti sempre»; `sitoDelicato` della guardia resta su `dominioSotto` (lì più largo è più sicuro). */
+export function luogoCoperto(dominio, sito) {
+  if (!dominioSotto(dominio, sito)) return false;
+  const v = dominioValido(sito);
+  return !OSPITI_DELICATI.some((h) => dominioSotto(dominio, h) && !(v !== null && dominioSotto(v, h)));
+}
 function dominioNelPiano(contesto, dominio) {
   const domini = Array.isArray(contesto?.piano?.domini) ? contesto.piano.domini : [];
-  return domini.some((x) => dominioSotto(dominio, x));
+  return domini.some((x) => luogoCoperto(dominio, x));
 }
 // un dominio ostile che lancia dentro la politica finisce nel try di valutaAzione attorno a `decidi` ⇒ ferma
 const nelPiano = (contesto, schermata) => dominioNelPiano(contesto, schermata?.dominio);
