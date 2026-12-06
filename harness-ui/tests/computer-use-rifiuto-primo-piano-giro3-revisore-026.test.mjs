@@ -9,6 +9,9 @@ import { verificaPermessoScrittura } from '../src/kernel/talosHarness.mjs';
 import { createSessionRegistry } from '../src/session-registry.mjs';
 import { attendiScritture } from '../src/session-store.mjs';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
+import { giriAperti, uscitaCerta } from './aiuto/giri-aperti.mjs'; // uscita 0.2.6: il processo del file esce sempre (PR 118)
+
+uscitaCerta();
 
 const CARTELLA = mkdtempSync(join(tmpdir(), 'talos-revpp3-progetto-'));
 test.after(() => rimuoviCartellaDiProva(CARTELLA));
@@ -21,14 +24,14 @@ async function carte(comando, consensiSessione, livello = 'scrittura-progetto') 
 const consensiDi = (run) => (typeof run.consensiSessione === 'function' ? run.consensiSessione() : run.consensiSessione);
 function nuovoRegistro(t) {
   const cartellaStore = mkdtempSync(join(tmpdir(), 'talos-revpp3-store-'));
-  const runs = []; const sessioni = [];
+  const runs = []; const sessioni = []; const aperti = giriAperti();
   const registro = createSessionRegistry({ cartellaStore, modello: 'm', chiave: 'k', cartellaEsisteFn: () => true,
-    avviaSessioneFn: (input) => { runs.push(input); input.onEvento({ type: 'RunStarted', threadId: `t${runs.length}`, runId: `r${runs.length}` }); return new Promise(() => {}); },
+    avviaSessioneFn: (input) => { runs.push(input); input.onEvento({ type: 'RunStarted', threadId: `t${runs.length}`, runId: `r${runs.length}` }); return aperti.resta(input, `t${runs.length}`); },
     preparaEsecuzioneFn: () => ({ cartella: CARTELLA, comandoProva: 'npm test', task: { id: 'task', consegna: 'delega un lavoro' } }),
     attrezziKernelFn: async () => ({ base: [], estesi: [NOME_COMPUTER_USE].map((nome) => ({ nome, descrizione: nome, tokenSchemaStimati: 1 })) }),
     ricercaWebFn: () => ({ ricercaWeb: null }), ospiteLuoghiFn: async () => ({ ok: true, testo: 'luoghi' }),
     ospiteComputerUseFn: async (_n, _a, opzioni) => { sessioni.push(opzioni.sessione); return { ok: true, testo: 'fatto' }; } });
-  t.after(async () => { await registro.chiudi?.({ attesaMassimaMs: 300 }); try { await attendiScritture({ cartellaStore }); } catch { /* */ } await rimuoviCartellaDiProva(cartellaStore); });
+  t.after(async () => { await aperti.chiudiTutti(registro); try { await attendiScritture({ cartellaStore }); } catch { /* */ } await rimuoviCartellaDiProva(cartellaStore); });
   registro.avvia('task', { permessiScelto: 'Workspace write', modalitaOperativaScelta: 'normale' });
   const giro = async (id) => { await runs[0].onComputerUseFn(NOME_COMPUTER_USE, { task: id }, { fase: 'esegui', toolCallId: id, segnale: new AbortController().signal }); return sessioni.at(-1); };
   return { runs, giro };

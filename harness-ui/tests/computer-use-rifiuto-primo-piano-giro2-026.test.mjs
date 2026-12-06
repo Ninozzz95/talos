@@ -21,6 +21,9 @@ import { createSessionRegistry } from '../src/session-registry.mjs';
 import { attendiScritture } from '../src/session-store.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
+import { giriAperti, uscitaCerta } from './aiuto/giri-aperti.mjs'; // uscita 0.2.6: il processo del file esce sempre (PR 118)
+
+uscitaCerta();
 
 const CARTELLA = mkdtempSync(join(tmpdir(), 'talos-pp2-progetto-'));
 test.after(() => rimuoviCartellaDiProva(CARTELLA));
@@ -89,14 +92,14 @@ test('PP2-04 the mark may hold several apps (a list, as the registry keeps it): 
 // ── the registry: the mark goes down to delegated children, never up ───────────────────────────────────────────────────────────
 test('PP2-05 the mark written on the parent reaches a delegated child; the child mark never goes up', async (t) => {
   const cartellaStore = mkdtempSync(join(tmpdir(), 'talos-pp2-'));
-  const runs = []; const sessioni = [];
+  const runs = []; const sessioni = []; const aperti = giriAperti();
   const registro = createSessionRegistry({ cartellaStore, modello: 'm', chiave: 'k', cartellaEsisteFn: () => true,
-    avviaSessioneFn: (input) => { runs.push(input); input.onEvento({ type: 'RunStarted', threadId: `t${runs.length}`, runId: `r${runs.length}` }); return new Promise(() => {}); },
+    avviaSessioneFn: (input) => { runs.push(input); input.onEvento({ type: 'RunStarted', threadId: `t${runs.length}`, runId: `r${runs.length}` }); return aperti.resta(input, `t${runs.length}`); },
     preparaEsecuzioneFn: () => ({ cartella: CARTELLA, comandoProva: 'npm test', task: { id: 'task', consegna: 'delega un lavoro' } }),
     attrezziKernelFn: async () => ({ base: [], estesi: [NOME_COMPUTER_USE].map((nome) => ({ nome, descrizione: nome, tokenSchemaStimati: 1 })) }),
     ricercaWebFn: () => ({ ricercaWeb: null }), ospiteLuoghiFn: async () => ({ ok: true, testo: 'luoghi' }),
     ospiteComputerUseFn: async (_n, _a, opzioni) => { sessioni.push(opzioni.sessione); return { ok: true, testo: 'fatto' }; } });
-  t.after(async () => { await registro.chiudi?.({ attesaMassimaMs: 300 }); try { await attendiScritture({ cartellaStore }); } catch { /* cleanup anyway */ } rimuoviCartellaDiProva(cartellaStore); });
+  t.after(async () => { await aperti.chiudiTutti(registro); try { await attendiScritture({ cartellaStore }); } catch { /* cleanup anyway */ } rimuoviCartellaDiProva(cartellaStore); });
   registro.avvia('task', { permessiScelto: 'Workspace write', modalitaOperativaScelta: 'normale' });
   await runs[0].onDelega('figlia: lavora', CARTELLA);
   assert.equal(runs.length, 2, 'premise: the child runs');

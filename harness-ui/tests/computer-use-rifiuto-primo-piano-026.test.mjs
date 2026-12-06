@@ -21,6 +21,9 @@ import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 import { fraseDiFine } from '../frontend/src/components/computer-use/parole.js';
 import { impostaLingua } from '../frontend/src/components/lingua.js';
 import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.mjs';
+import { giriAperti, uscitaCerta } from './aiuto/giri-aperti.mjs'; // uscita 0.2.6: il processo del file esce sempre (PR 118)
+
+uscitaCerta();
 
 const PNG = (v = 0) => { const b = Buffer.alloc(25); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0); b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'ascii'); b.writeUInt32BE(1280, 16); b.writeUInt32BE(720, 20); b[24] = v % 256; return b.toString('base64'); };
 const BORDI = { x: 0, y: 0, width: 1280, height: 720 };
@@ -162,9 +165,9 @@ test('PP-06 the registry port writes the app on the session consents that the ke
   const radice = await mkdtemp(join(tmpdir(), 'talos-cu-pp-'));
   const progetto = join(radice, 'progetto');
   await mkdir(progetto, { recursive: true });
-  const giri = []; const sessioni = [];
+  const giri = []; const sessioni = []; const aperti = giriAperti();
   const registro = createSessionRegistry({
-    avviaSessioneFn: async (input) => { giri.push(input); input.onEvento({ type: 'RunStarted', threadId: 't1', runId: 'r1' }); return new Promise(() => {}); },
+    avviaSessioneFn: async (input) => { giri.push(input); input.onEvento({ type: 'RunStarted', threadId: 't1', runId: 'r1' }); return aperti.resta(input, 't1'); },
     modello: 'openai/gpt-x', chiave: 'k', guardaWorkspaceFn: () => () => {},
     preparaEsecuzioneFn: (taskId) => ({ cartella: progetto, comandoProva: 'npm test', task: { id: taskId, consegna: 'apri chrome' } }),
     attrezziKernelFn: async () => ({ base: [], estesi: [NOME_COMPUTER_USE].map((nome) => ({ nome, descrizione: nome, tokenSchemaStimati: 1 })) }),
@@ -173,7 +176,7 @@ test('PP-06 the registry port writes the app on the session consents that the ke
     ospiteComputerUseFn: async (_nome, _argomenti, opzioni) => { sessioni.push(opzioni.sessione); return { ok: true, testo: 'fatto' }; },
   });
   registro.avvia('task-vero', {});
-  t.after(async () => { await registro.chiudi?.({ attesaMassimaMs: 300 }); await rimuoviCartellaDiProvaAttesa(radice); });
+  t.after(async () => { await aperti.chiudiTutti(registro); await rimuoviCartellaDiProvaAttesa(radice); });
   await giri[0].onComputerUseFn(NOME_COMPUTER_USE, { task: 'x' }, { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal });
   const s = sessioni.at(-1);
   assert.equal(typeof s.primoPianoNegato, 'function');
