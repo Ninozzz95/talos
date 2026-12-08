@@ -58,7 +58,14 @@ const ECCEZIONE_KERNEL_R4 = join('scripts', 'kernel-r4')
  * confronta per impronte col PC uscito prima di ogni uscita. Ogni altro percorso di harness-ui resta rosso (LANE-01c).
  */
 const ALTRE_LANE = /['"](?:\.\.\/)*(?:control-plane|harness-ui\/src|context-engine|kadmos|AVM-harness-desktop)\//
-const FILE_CONDIVISO = /(['"])(?:\.\.\/)+harness-ui\/src\/forme-di-segreto\.mjs\1/g
+/*
+ * ⛔ TERZA ECCEZIONE, stretta e nominata (giudice v3238, telefono 0.1.52, sul modello di v2710; SCADE con la linea 0.1.53, quando
+ * il telefono passa al nucleo 0.2.6): il SOLO file `harness-ui/src/modelli-ritirati.mjs`, la tabella dei modelli ritirati che il
+ * telefono legge come il PC dalla 0.2.6 (`src/lib/chat/ritiri.ts` e `openAiCompatibleAdapter.ts`, nel pezzo a richiesta). Niente
+ * copia: i suoi byte sono fissati da GN-09 (`scripts/guardia-nucleo-pc.test.mjs`) e dalla riga 0152 di `nucleo-eccezioni.json`,
+ * che scade con lei. Ogni altro file di harness-ui/src, e lo stesso nome da un'altra cartella, resta rosso.
+ */
+const FILE_CONDIVISO = /(['"])(?:\.\.\/)+harness-ui\/src\/(?:forme-di-segreto|modelli-ritirati)\.mjs\1/g
 export const nominaAltreLane = (riga: string): boolean => ALTRE_LANE.test(riga.replace(FILE_CONDIVISO, "''"))
 
 describe('LANE-01: il mobile non legge file delle altre lane', () => {

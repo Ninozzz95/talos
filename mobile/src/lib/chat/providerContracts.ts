@@ -31,6 +31,8 @@ export interface TalosMobileProviderModel {
      * governano il comando: se il ragionamento non si può spegnere e quali livelli accetta. Assente = il fornitore tace.
      */
     reasoning?: TalosMobileReasoningPolicy | null
+    /** REV05111: il modo («pro») di un ritirato salvato che viaggia col profilo del sostituto; solo il filo Responses lo legge. */
+    modoRagionamento?: string | null
 }
 
 export interface TalosMobileReasoningPolicy {

@@ -1340,6 +1340,37 @@ tasks.register('preparaOrecchioParola') {
                             "La tabella e' cambiata e questo compito non la riconosce piu'. Non e' una scheda vuota.")
         }
 
+        /*
+         * ⛔ Un primo tentativo e tre ritentativi, con attese di 2, 4 e 8 secondi (giudice v2984, 01/12/2026):
+         * un errore di rete di passaggio verso GitHub non deve fermare la costruzione dell'APK. Un 404 si
+         * ferma subito, perché ritentare non lo cura. Il cancello resta peso + impronta, controllati dopo.
+         * Stessa forma di Hermes, optional-skills/research/osint-investigation/scripts/_http.py:46-72.
+         */
+        def ATTESE_FRA_I_TENTATIVI_IN_SECONDI = [2, 4, 8]
+        def scaricaConTentativi = { String indirizzo, File dove, String nome ->
+            def errori = []
+            for (int tentativo = 0; tentativo <= ATTESE_FRA_I_TENTATIVI_IN_SECONDI.size(); tentativo++) {
+                try {
+                    dove.withOutputStream { uscita -> new URL(indirizzo).withInputStream { uscita << it } }
+                    return
+                } catch (FileNotFoundException nonCe) {
+                    dove.delete()
+                    throw new GradleException(
+                            "NON TROVATO ${nome} in ${indirizzo}.\n" +
+                                    "Il rilascio non ha piu' questo file: ritentare non serve. Controlla la Base in PROVENIENZA-PAROLA.md.", nonCe)
+                } catch (IOException errore) {
+                    dove.delete()
+                    errori << "  tentativo ${tentativo + 1}: ${errore}"
+                    if (tentativo == ATTESE_FRA_I_TENTATIVI_IN_SECONDI.size()) break
+                    logger.lifecycle("parola: ${nome} non scaricato (${errore.message}), riprovo fra ${ATTESE_FRA_I_TENTATIVI_IN_SECONDI[tentativo]} s")
+                    Thread.sleep(ATTESE_FRA_I_TENTATIVI_IN_SECONDI[tentativo] * 1000L)
+                }
+            }
+            throw new GradleException(
+                    "SCARICAMENTO NON RIUSCITO per ${nome} da ${indirizzo} dopo ${errori.size()} tentativi:\n" + errori.join('\n') +
+                            "\nControlla la rete e rilancia la costruzione: il file non e' entrato nell'APK.")
+        }
+
         cache.mkdirs()
         // Svuotata prima: hey_jarvis.onnx, tolto dalla scheda il 01/10/2026, restava nell'APK delle build incrementali.
         fuori.deleteDir()
@@ -1353,7 +1384,7 @@ tasks.register('preparaOrecchioParola') {
 
             if (!giu.exists() || improntaDi(giu.bytes) != impronta) {
                 logger.lifecycle("parola: scarico ${nomeVero}")
-                giu.withOutputStream { uscita -> new URL(base + nomeVero).withInputStream { uscita << it } }
+                scaricaConTentativi(base + nomeVero, giu, nomeVero)
             }
             if (giu.length() != peso) {
                 def trovato = giu.length()

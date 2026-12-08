@@ -193,3 +193,40 @@ describe('⛔ la scheda di provenienza e il codice dicono la stessa cosa', () =>
         expect(gradle).toMatch(/preBuild[\s\S]{0,80}?dependsOn[^\n]*preparaOrecchioParola/)
     })
 })
+
+/**
+ * ⛔ LO SCARICAMENTO DEI MODELLI NON CADE PER UN SINGHIOZZO DI RETE, E NON LASCIA PASSARE UN FILE DIVERSO
+ * (giudice v2983-v2984, 01/12/2026, cura finale della 0.2.6).
+ *
+ * Un solo tentativo verso GitHub fermava l'intera costruzione dell'APK per un errore di passaggio.
+ * Ora: un primo tentativo e tre ritentativi, con attese di 2, 4 e 8 secondi; un 404 si ferma subito,
+ * perché ritentare non lo cura. Il controllo di peso e impronta resta il cancello: un file diverso
+ * ferma la costruzione col suo messaggio, qualunque tentativo l'abbia portato.
+ * Anche questo è un controllo sul TESTO: la prova vera è la costruzione dell'APK.
+ */
+describe('⛔ preparaOrecchioParola: ritentativi e impronta', () => {
+    const compito = (): string => {
+        const gradle = leggi('android/app/build.gradle')
+        const inizio = gradle.indexOf("tasks.register('preparaOrecchioParola')")
+        expect(inizio).toBeGreaterThan(-1)
+        const fine = gradle.indexOf('\ntasks.', inizio + 1)
+        return gradle.slice(inizio, fine === -1 ? undefined : fine)
+    }
+
+    it('ritenta tre volte con attese di 2, 4 e 8 secondi, e un 404 non si ritenta', () => {
+        const testo = compito()
+        expect(testo).toMatch(/ATTESE_FRA_I_TENTATIVI_IN_SECONDI\s*=\s*\[\s*2\s*,\s*4\s*,\s*8\s*\]/)
+        expect(testo).toMatch(/Thread\.sleep\(\s*ATTESE_FRA_I_TENTATIVI_IN_SECONDI\[tentativo\]\s*\*\s*1000L\s*\)/)
+        expect(testo).toMatch(/catch\s*\(\s*FileNotFoundException/)
+        expect(testo).toContain('SCARICAMENTO NON RIUSCITO')
+        // Lo scaricamento passa dai ritentativi: nessuna chiamata diretta a un solo colpo è rimasta nel compito.
+        expect(testo).toMatch(/scaricaConTentativi\(\s*base \+ nomeVero/)
+        expect((testo.match(/new URL\(/g) ?? []).length).toBe(1)
+    })
+
+    it('peso e impronta restano il cancello dopo lo scaricamento', () => {
+        const testo = compito()
+        expect(testo).toMatch(/if \(giu\.length\(\) != peso\)[\s\S]{0,200}?giu\.delete\(\)[\s\S]{0,80}?throw new GradleException\(\s*"PESO DIVERSO/)
+        expect(testo).toMatch(/def vera = improntaDi\(giu\.bytes\)\s*\n\s*if \(vera != impronta\)\s*\{\s*\n\s*giu\.delete\(\)\s*\n\s*throw new GradleException\(\s*"IMPRONTA DIVERSA/)
+    })
+})

@@ -64,7 +64,7 @@ import type {
     TalosMobileProviderProbeResult,
 } from '@/lib/chat/providerContracts'
 import { talosMobileHttpTransport, type TalosMobileHttpTransport } from '@/lib/chat/httpTransport'
-import { providerAdapterFor } from '@/lib/chat/providerRegistry'
+import { loadOpenAiCompatible, providerAdapterFor } from '@/lib/chat/providerRegistry'
 import { manualModelToProviderModel, talosMobileModelProfiles } from '@/lib/mobileModelCatalog'
 import {
     TALOS_DEFAULT_MODEL_LAB_PREFERENCES,
@@ -191,6 +191,10 @@ const TALOS_MODEL_PROBE_SENTINEL = 'TALOS_PROBE_OK'
 const TALOS_LIBRARY_TOPIC_CORRECTION = 'TALOS_LIBRARY_TOPIC_CORRECTION'
 const PROVIDER_IDS = TALOS_MOBILE_PROVIDERS.map((provider) => provider.id)
     .filter((provider): provider is TalosMobileProviderId => provider !== 'unknown')
+/** Telefono 0.1.52 (giudice v3112): le sole fonti della tabella dei ritiri del nucleo (`harness-ui/src/modelli-ritirati.mjs`). Solo per
+ *  loro il controller carica il pezzo dei ritiri prima di scegliere; scritte qui e non lette dalla tabella, che sta nel pezzo a richiesta.
+ *  La prova RIT-0152 P4 la vuole uguale a `Object.keys(MODELLI_RITIRATI)`: una fonte nuova nella tabella la fa diventare rossa. */
+export const FONTI_DEI_RITIRI: readonly string[] = ['openai', 'openrouter']
 
 interface TalosBufferedStream {
     handlers: TalosStreamHandlers | undefined
@@ -853,6 +857,8 @@ export interface ChatController {
     /** `null` = non farlo. Un elenco vuoto sarebbe «approva zero passi». */
     answerPlan(stepIds: readonly string[] | null): void
     readonly selectedModelId: Ref<string | null>
+    /** Telefono 0.1.52 (C-1): l'id con cui la chat aperta manda e si salva; il ritirato scelto in pro, se il pro è acceso. */
+    sceltaSalvata(): string | null
     readonly selectedProfile: ComputedRef<TalosMobileModelProfileView | null>
     readonly selectedProviderModel: ComputedRef<TalosMobileProviderModel | null>
     readonly effort: Ref<TalosMobileEffortLevel>
@@ -1656,13 +1662,31 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         })
     }
 
-    const selectedProviderModel = computed(() => {
-        const profile = selectedProfile.value
-        if (!profile) return null
-        return availableProviderModels.value.find(
-            (model) => model.provider === profile.provider && model.id === profile.model,
-        ) ?? null
-    })
+    /** REV05111: il ritirato in modo pro salvato (`da`) è finito sul profilo del sostituto (`per`): il modo viaggia con lui. */
+    const modoDelSostituto = ref<{ da: string, per: string, modo: string } | null>(null)
+    /* Telefono 0.1.52 (giudice v3108, v3112): la tabella dei ritiri e la scelta che la legge (`ritiri.ts`) viaggiano nel pezzo a
+     *   richiesta dell'adattatore che porta il modello sul filo. `init` NON lo aspetta: il selettore si riempie coi cataloghi come
+     *   prima. Si carica solo per le `FONTI_DEI_RITIRI`: letto il loro catalogo e prima di mostrarne i modelli, e prima di
+     *   ripristinare un modello salvato di quelle fonti; un guasto si riprova la volta dopo. Senza, si sceglie il profilo salvato
+     *   com'è, e senza quel pezzo nessuna richiesta OpenAI parte: un ritirato non va mai sul filo col modello vecchio. */
+    let ritiri: { sceltaDelRitirato: typeof import('@/lib/chat/ritiri').sceltaDelRitirato } | null = null
+    const caricaRitiri = async (fonte?: string) => {
+        if (FONTI_DEI_RITIRI.includes(fonte as string)) ritiri ??= await loadOpenAiCompatible().catch((e) => (talosTracciaFuori('ritiri: ' + e), null))
+    }
+    const usabile = (cercato: string) => profiles.value.find((candidate) => candidate.id === cercato
+        && candidate.show_in_composer && talosMobileModelProfileIsCallable(candidate)) ?? null
+    /* Telefono 0.1.52 (giudice v3222, R-1 e R-2): il modo pro appartiene alla CHAT, non al controller. Chi invia passa il ritirato
+     *   scelto in pro (`sceltaSalvata`), la chat salva quello, e profilo e modo si decidono dall'id della chat a ogni invio. */
+    const sceltaSalvata = () => modoDelSostituto.value?.per === selectedModelId.value ? modoDelSostituto.value.da : selectedModelId.value
+    const profiloDelFilo = (id: string | null): { profile: (typeof profiles.value)[number] | null, modo?: string } => {
+        const esito = id && ritiri ? ritiri.sceltaDelRitirato(id, usabile) : null
+        return esito?.profile ? esito : { profile: profiles.value.find((candidate) => candidate.id === id) ?? null }
+    }
+    const colModo = ({ profile, modo }: ReturnType<typeof profiloDelFilo>): TalosMobileProviderModel | null => {
+        const model = profile && availableProviderModels.value.find((m) => m.provider === profile.provider && m.id === profile.model)
+        return model && modo ? { ...model, modoRagionamento: modo } : model ?? null
+    }
+    const selectedProviderModel = computed(() => colModo(profiloDelFilo(sceltaSalvata())))
 
     /*
      * ⭐⭐ P4-ter passo 2 (02/10/2026) — i parametri dell'ultimo giro di ogni chat, solo in memoria e mai la chiave: il
@@ -1687,10 +1711,9 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
     function compattazioneController(): Promise<TalosCompattazioneDelController> {
         compattazioneDelController ??= import('./chatControllerCompattazione').then(({ creaCompattazioneDelController }) => creaCompattazioneDelController({
             modelloDelProfilo: (modelProfileId) => {
-                const profile = profiles.value.find((candidate) => candidate.id === modelProfileId) ?? null
-                const model = profile
-                    ? availableProviderModels.value.find((candidate) => candidate.provider === profile.provider && candidate.id === profile.model) ?? null
-                    : null
+                // Telefono 0.1.52: la chat pro salva il ritirato; il riassunto va al sostituto SENZA il modo pro (costa meno).
+                const { profile } = profiloDelFilo(modelProfileId)
+                const model = colModo({ profile })
                 return profile && model ? { provider: profile.provider, model } : null
             },
             ultimoGiro: (sessionId) => ultimoGiroPerChat.get(sessionId) ?? null,
@@ -1734,7 +1757,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         modelProfileId: string | null,
         extra: { toolName?: string | null } = {},
     ): TalosGeneratedOrigin {
-        const profile = profiles.value.find((candidate) => candidate.id === modelProfileId) ?? null
+        const { profile } = profiloDelFilo(modelProfileId)
         return {
             sessionId,
             model: profile?.model ?? null,
@@ -1831,12 +1854,9 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         identity: Readonly<TalosChatSendIdentity>,
         turnPolicy: TalosLibraryTurnOverride | null,
     ): TalosChatControllerSendRuntime {
-        const profile = profiles.value.find((candidate) => candidate.id === identity.modelProfileId) ?? null
-        const providerModel = profile
-            ? availableProviderModels.value.find(
-                (model) => model.provider === profile.provider && model.id === profile.model,
-            ) ?? null
-            : null
+        const scelta = profiloDelFilo(identity.modelProfileId)
+        const profile = scelta.profile
+        const providerModel = colModo(scelta)
         const timeoutSeconds = profile
             ? modelLabPreferences.value.provider_runtime[profile.provider]?.timeout_seconds
             : undefined
@@ -5750,8 +5770,12 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
      * nel secondo il valore viene già dal deposito.
      */
     function applyModelSelection(id: string | null, scelta = false): boolean {
-        const profile = id ? profiles.value.find((candidate) => candidate.id === id) ?? null : null
-        if (!profile || !profile.show_in_composer || !talosMobileModelProfileIsCallable(profile)) return false
+        // Telefono 0.1.51.1 e REV05111: un ritirato salvato va al sostituto, o3-pro e gpt-5-pro tengono il loro profilo finché esiste
+        // e altrimenti il modo pro viaggia col sostituto (`modoDelSostituto`). La regola sta in `ritiri.ts` (pezzo a richiesta).
+        const esito = !id ? null : ritiri ? ritiri.sceltaDelRitirato(id, usabile) : { profile: usabile(id) }
+        if (!esito?.profile) return false
+        const profile = esito.profile
+        modoDelSostituto.value = esito.modo ? { da: id!, per: profile.id, modo: esito.modo } : null
         selectedModelId.value = profile.id
         // ⛔ `void`: la scelta si applica SUBITO a schermo, e la scrittura la
         // segue. Farla aspettare renderebbe il compositore lento per un dato che
@@ -5785,7 +5809,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             modelloInAttesa = null
             return 'attesa'
         }
-        if (applyModelSelection(selectedModelId.value)) return 'tenuto'
+        // REV05111: si riapplica il ritirato salvato, non il sostituto, o il modo pro si perderebbe a ogni rilettura del catalogo.
+        if (applyModelSelection(sceltaSalvata())) return 'tenuto'
         // ⛔ PRIMA la scelta della persona, poi qualunque automatismo. È la riga
         // che fa arrivare alla barra il modello scelto nella chat: senza, la
         // finestra nuova parte da `null` e si sceglie il modello da sola.
@@ -5853,6 +5878,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         state.errorDetail = null
         try {
             const catalog = await adapter.listModels({ apiKey, endpoint, timeoutMs }, deps.transport)
+            // Telefono 0.1.52: la tabella PRIMA dei modelli, o un altro catalogo che finisce intanto sceglierebbe un ritirato com'è.
+            await caricaRitiri(provider)
             state.models = [...catalog.models]
             state.status = state.models.length > 0 ? 'ready' : 'empty'
             state.updatedAt = new Date().toISOString()
@@ -5937,6 +5964,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         thinking.value = defaults.thinking
         const restoredModel = chat.activeSession.value?.active_model_profile_id ?? defaults.model_profile_id
         const daSessione = chat.activeSession.value?.active_model_profile_id != null
+        // Telefono 0.1.52: un modello salvato di una fonte dei ritiri passa dalla tabella anche col catalogo in errore (modelli manuali).
+        await caricaRitiri(restoredModel?.split(':')[0])
         if (applyModelSelection(restoredModel)) {
             /*
              * ⛔ Parla ANCHE quando va bene, e non è verbosità: se la sonda
@@ -7518,7 +7547,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
     /** ⭐ B3 — «Riprendi»: rifà la risposta al tuo ultimo messaggio, col modello scelto adesso nel compositore. */
     async function resumeSession(): Promise<boolean> {
         if (!canResume.value) return false
-        return chat.resumeTurn(selectedModelId.value)
+        return chat.resumeTurn(sceltaSalvata())
     }
 
     /** ⭐ B3 — accoda nella chat aperta il testo del compositore, mentre l'app sta rispondendo. */
@@ -7567,7 +7596,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         if (!await immaginiAutorizzateAUscire()) return false
         const accepted = await chat.send(
             text,
-            selectedModelId.value,
+            sceltaSalvata(),
             // ⛔ Quando NON è dettato non si scrive `dictated: false`: si
             // scrive niente. Un sacchetto pieno di falsi è rumore che finisce
             // nel database, nei backup e in ogni esportazione.
@@ -7643,7 +7672,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         if (!message || message.role !== 'user') {
             throw new Error(deps.translate('chat.resendMessageMissing'))
         }
-        await chat.send(message.content, selectedModelId.value, {
+        await chat.send(message.content, sceltaSalvata(), {
             command_id: 'resend_message',
             resend_of_message_id: message.id,
         }, await bindingsOf(message.id))
@@ -7660,7 +7689,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         if (!previousUser) {
             throw new Error(deps.translate('chat.retryPromptMissing'))
         }
-        await chat.send(previousUser.content, selectedModelId.value, {
+        await chat.send(previousUser.content, sceltaSalvata(), {
             command_id: 'retry_assistant_response',
             retry_of_message_id: message.id,
             resend_of_message_id: previousUser.id,
@@ -7687,6 +7716,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
     async function newSession(options: { ephemeral?: boolean } = {}): Promise<void> {
         clearPromptEnhancement()
         agentToolsBeforeSession.value = true
+        modoDelSostituto.value = null // R-2: una chat nuova non eredita il modo pro di un'altra chat
         await chat.createSession(
             options.ephemeral ? deps.translate('chat.temporaryChat') : undefined,
             selectedModelId.value,
@@ -7700,6 +7730,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         await chat.selectSession(sessionId)
         const restoredModel = chat.activeSession.value?.active_model_profile_id
         const applicato = restoredModel ? applyModelSelection(restoredModel) : false
+        if (!applicato) modoDelSostituto.value = null // R-2: il modo pro resta alla chat che l'aveva
         // D-M-1 (12/09): la sonda che dice DA DOVE viene il modello mostrato
         // riaprendo una chat — visto sul Pad «Sakana: Fugu Max» su una chat
         // risposta da GLM. Parla anche quando va bene, come quella dell'avvio.
@@ -7714,7 +7745,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         clearPromptEnhancement()
         await chat.deleteSession(sessionId)
         const restoredModel = chat.activeSession.value?.active_model_profile_id
-        if (restoredModel) applyModelSelection(restoredModel)
+        if (!restoredModel || !applyModelSelection(restoredModel)) modoDelSostituto.value = null
     }
 
     /**
@@ -7778,6 +7809,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         planRequest,
         answerPlan,
         selectedModelId,
+        sceltaSalvata,
         selectedProfile,
         selectedProviderModel,
         effort,

@@ -1701,7 +1701,7 @@ async function invia(): Promise<void> {
     if (cornice) metadati[TALOS_METADATA_SCHERMO] = cornice
     const inviato = await chat.send(
         testo,
-        controller.selectedModelId.value,
+        controller.sceltaSalvata(), // C-1: la barra manda come la chat, o toglie il pro alla chat pro e lo cancella dal salvataggio
         metadati,
         // ⛔ Gli allegati si leggono ADESSO, non alla fine: `bindings` è
         // calcolato sulla bozza, e la bozza si svuota appena il messaggio è

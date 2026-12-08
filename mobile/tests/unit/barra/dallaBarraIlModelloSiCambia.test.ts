@@ -72,6 +72,8 @@ vi.mock('@/stores/chatController', () => ({
         },
         profiles: computed(() => profiles.value),
         selectedModelId,
+        // Telefono 0.1.52 (C-1): la barra manda con la scelta della chat, come la chat; senza un modo pro è il modello scelto
+        sceltaSalvata: () => selectedModelId.value,
         selectModel,
         refreshingModels: computed(() => false),
         discoveryProblems: computed(() => []),

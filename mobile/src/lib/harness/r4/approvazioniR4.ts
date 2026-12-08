@@ -154,6 +154,8 @@ function perche(a: Record<string, unknown>, lingua: string): string {
     if (a.tipo === 'file_edit') return tr('app.approval.wantsEditFile')
     if (a.tipo === 'leggi') return tr('app.approval.wantsReadFile')
     if (a.tipo === 'elenca') return tr('app.approval.wantsListFolder')
+    // lavoro 06g-bis: il comando che cambia i ganci o la configurazione di git, come il PC (`legacy/app.js`, `azione.ganciDiGit`)
+    if (a.tipo === 'shell' && a.ganciDiGit) return tr('app.approval.wantsRunCommandGitHooks')
     if (a.tipo === 'shell') return tr('app.approval.wantsRunCommand')
     if (a.tipo === 'document_create') return tr('app.approval.wantsCreateDocument', { formato: stringa(a.formato) || '?' })
     if (a.tipo === 'prova') return tr('app.approval.wantsRunTests')
