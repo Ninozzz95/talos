@@ -11,7 +11,7 @@ const SURFACES = [
     'src/components/talos/models/TalosMobileLocalModels.vue',
     'src/components/talos/models/TalosModelFitBar.vue',
     'src/components/talos/models/TalosMobileModelAdvancedOptions.vue',
-    'src/components/shell/TalosMobileDownloadCenterTrigger.vue',
+    'src/components/shell/TalosMobileDownloadRing.vue',
     'src/screens/SettingsModelsScreen.vue',
     'src/screens/SettingsModelsProvidersScreen.vue',
     'src/screens/SettingsModelsCatalogScreen.vue',

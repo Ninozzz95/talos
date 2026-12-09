@@ -64,16 +64,15 @@ interface Aperto {
     sezioni: Partial<Record<TalosBackupSection, unknown[]>>
 }
 
+/** L'id di una riga; le chiavi dei fornitori si riconoscono dal fornitore (REV-BKM: merge e skip non le sovrascrivono). */
+function idDi(nome: TalosBackupSection, riga: unknown): unknown {
+    if (riga === null || typeof riga !== 'object') return undefined
+    return (riga as Record<string, unknown>)[nome === 'providerKeys' ? 'provider' : 'id']
+}
+
 /** Gli id di una sezione, per contare le collisioni. Una riga senza id non collide. */
-function idsDi(righe: readonly unknown[]): string[] {
-    const ids: string[] = []
-    for (const riga of righe) {
-        if (riga !== null && typeof riga === 'object') {
-            const id = (riga as Record<string, unknown>).id
-            if (typeof id === 'string') ids.push(id)
-        }
-    }
-    return ids
+function idsDi(nome: TalosBackupSection, righe: readonly unknown[]): string[] {
+    return righe.map((riga) => idDi(nome, riga)).filter((id): id is string => typeof id === 'string')
 }
 
 /**
@@ -157,7 +156,7 @@ export async function talosPlanBackupRestore(
         const righe = aperto.sezioni[nome]
         if (!righe) continue
         presente[nome] = await sinks.countExisting(nome)
-        collisioni[nome] = (await sinks.findCollisions(nome, idsDi(righe))).length
+        collisioni[nome] = (await sinks.findCollisions(nome, idsDi(nome, righe))).length
     }
     return talosPlanRestore(aperto.manifest, presente, collisioni, strategy)
 }
@@ -182,11 +181,9 @@ export async function talosApplyBackupRestore(
 
         let daScrivere = righe
         if (strategy !== 'replace') {
-            const esistenti = new Set(await sinks.findCollisions(nome, idsDi(righe)))
+            const esistenti = new Set(await sinks.findCollisions(nome, idsDi(nome, righe)))
             daScrivere = righe.filter((riga) => {
-                const id = riga !== null && typeof riga === 'object'
-                    ? (riga as Record<string, unknown>).id
-                    : undefined
+                const id = idDi(nome, riga)
                 // Una riga senza id non si può confrontare, quindi passa: è il
                 // caso di `settings`, che è un oggetto solo.
                 return typeof id !== 'string' || !esistenti.has(id)

@@ -49,6 +49,8 @@ const VOCI: readonly Voce[] = Object.freeze([
         ['question', 'session.answer'], ['plan-decision', 'session.plan'], ['settings', 'session.settings'], ['rename', 'session.rename'],
         // revisione del blocco 3 (S3), owner 24/10/2026 «Sì, uguali alle locali»: `session.delete` del PC (9e548d7b8), col consenso
         ['delete', 'session.delete'],
+        // UI-146 (decisione 69 del PC, 132 del telefono): la stella del PC, r4 `remoto/operazioni.mjs:397`, col consenso come Rinomina
+        ['pin', 'session.pin'],
         // IMPOSTAZIONI-DAL-VIVO (owner 27/10/2026, r4 f573cdc93 e 115cdc671): dove girano i comandi, il loro racconto, l'obiettivo
         ['dove-girano-i-comandi', 'session.commands-location'], ['comandi-nella-conversazione', 'session.commands-in-chat'], ['goal', 'session.goal.set']] as const)
         .map(([coda, op]): Voce => ({
@@ -96,6 +98,10 @@ const VOCI: readonly Voce[] = Object.freeze([
     { metodo: 'POST', re: /^\/api\/v1\/remote\/consent\/request$/u, op: 'consent.request', args: (_m, c) => ({ cartellaId: c?.cartellaId }) },
     { metodo: 'POST', re: /^\/api\/v1\/remote\/consent\/wait$/u, op: 'consent.wait', args: (_m, c) => ({ richiestaId: c?.richiestaId }) },
     { metodo: 'GET', re: /^\/api\/v1\/remote\/file-offers$/u, op: 'file.offers', args: () => ({}) },
+    // Riga 70 (owner 11/11 13:30 e 16:35): «Mi fido» dal telefono. Il PC accetta SOLO la conversazione e sì o no, più la terza scelta
+    // (`operazioni.mjs` `corpoFiduciaDalTelefono`): qui si portano solo quelle tre chiavi, mai un percorso
+    { metodo: 'POST', re: /^\/api\/v1\/folder-trust$/u, op: 'session.folder-trust', args: (_m, c) => ({ sessionId: c?.sessionId, fidata: c?.fidata,
+        ...(c?.soloPerLaConversazione === true ? { soloPerLaConversazione: true } : {}) }) },
 ])
 const EVENTI = new RegExp(`^/api/v1/sessions/${ID}/events$`, 'u')
 /** La regola del PC per gli id (`operazioni.mjs` `ID_SESSIONE`): mai soli punti, solo caratteri sicuri. Vale anche per gli id MCP. */

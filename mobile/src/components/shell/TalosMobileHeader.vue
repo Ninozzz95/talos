@@ -12,8 +12,8 @@ const TalosMobileNotificationBell = defineAsyncComponent(
 const TalosMobileUpdateSignal = defineAsyncComponent(
     () => import('@/components/updates/TalosMobileUpdateSignal.vue'),
 )
-const TalosMobileDownloadCenterTrigger = defineAsyncComponent(
-    () => import('@/components/shell/TalosMobileDownloadCenterTrigger.vue'),
+const TalosMobileDownloadRing = defineAsyncComponent(
+    () => import('@/components/shell/TalosMobileDownloadRing.vue'),
 )
 const TalosMobileChatOptionsMenu = defineAsyncComponent(
     () => import('@/components/shell/TalosMobileChatOptionsMenu.vue'),
@@ -90,7 +90,7 @@ const emit = defineEmits<{
     export: []
     /** Owner 2026-07-26: this chat's media gallery. */
     media: []
-    /** ⭐⭐ P4-ter passo 2 — «Compatta ora», già confermato nel menu. */
+    /** ⭐⭐ P4-ter passo 2 — «Compatta ora» dal menu, al primo tocco (decisione 153). */
     compact: []
 }>()
 </script>
@@ -148,7 +148,7 @@ const emit = defineEmits<{
         <div class="flex shrink-0 items-center">
             <template v-if="!hideAppActions">
                 <TalosMobileNotificationBell /><TalosMobileUpdateSignal v-if="talosSegnaleAggiornamento.visibile" />
-                <TalosMobileDownloadCenterTrigger />
+                <TalosMobileDownloadRing />
             </template>
             <TalosMobileChatOptionsMenu
                 v-if="!hideChatOptions"

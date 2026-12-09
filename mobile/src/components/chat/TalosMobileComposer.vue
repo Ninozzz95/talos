@@ -473,7 +473,8 @@ const rightAction = computed<'stop' | 'dictating' | 'send'>(() => {
  * Prima un messaggio scritto mentre TALOS rispondeva non andava da nessuna parte: l'Invio era ignorato qui sotto
  * (`requestSend`) e lo store lo scartava in silenzio. Ora:
  *   - campo vuoto ⇒ solo Stop, come prima;
- *   - con testo ⇒ Stop RESTA il comando `talos-composer-action` e accanto compare Accoda, azione principale;
+ *   - con testo ⇒ Stop RESTA il comando `talos-composer-action` e accanto compare Accoda, azione principale; dal 09/12/2026
+ *     («Coda a destra», owner) Accoda sta all'estremo destro, al posto dell'invio, e Stop secondario al posto del microfono;
  *   - l'Invio da tastiera ACCODA. ⛔ Mai un reindirizzo dall'Invio (desktop `legacy/invio-durante-il-giro.js`): il
  *     reindirizzo nasce solo da un gesto sulla singola voce in coda (`TalosMobileCodaDelGiro.vue`).
  * Nella chat B mentre risponde la chat A Stop non c'è (fermerebbe la risposta di un'altra chat): con testo Accoda prende
@@ -1106,9 +1107,10 @@ watch(() => [props.prompt, props.docked, dictating.value], () => {
             </div>
             </Transition>
             <!-- Il microfono è un comando SUO, sempre accanto all'invio (mockup approvato; assistant-ui `mobile-composer.tsx:77-138`).
-                 Durante il giro è spento (come nel mockup); col testo gli prende il posto Accoda, ACCANTO a Ferma, e Ferma sta
-                 all'estremo destro: è la posizione del mockup approvato (owner 27/10/2026). D-B3-01 decide solo i ruoli — Accoda
-                 principale, Ferma secondario (`is-secondary`) — non il posto. -->
+                 Durante il giro, col testo, il suo posto lo prende Ferma (secondario) e l'estremo destro è «Metti in coda»
+                 (owner 09/12/2026, «Coda a destra», che supera la posizione del mockup del 27/10/2026: là Ferma stava all'estremo
+                 destro e un tocco «da invio» fermava il giro). A campo vuoto Ferma resta a destra, come sempre. L'ordine nel DOM È
+                 l'ordine a schermo (griglia e flex della riga) e quello del fuoco da tastiera. -->
             <Button
                 v-if="!queueOffered"
                 data-testid="talos-composer-mic" type="button" size="icon" variant="ghost" data-mobile-icon-only="true"
@@ -1117,20 +1119,9 @@ watch(() => [props.prompt, props.docked, dictating.value], () => {
                 class="talos-pressable talos-mic-btn min-h-touch min-w-touch" data-talos-flip="microfono"
                 @pointerdown.prevent @click="onMicrophone"
             ><Mic class="size-5" aria-hidden="true" /></Button>
-            <!-- ⭐ B3 (D-B3-01): Accoda, col testo durante il giro. Spento resta visibile: `aria-disabled` lo tiene raggiungibile e
-                 il motivo è scritto sotto, non solo nel title. -->
-            <Button
-                v-if="queueOffered"
-                data-testid="talos-composer-queue" type="button" size="icon" variant="ghost" data-mobile-icon-only="true"
-                :aria-label="$t('chat.queue')" :title="queueTitle"
-                :aria-disabled="queueBlocked ? 'true' : undefined"
-                :aria-describedby="queueBlocked && queueDisabledReason ? 'talos-composer-queue-reason' : undefined"
-                class="talos-pressable talos-send-btn min-h-touch min-w-touch" data-talos-flip="accoda"
-                :class="{ 'is-blocked': queueBlocked }"
-                @pointerdown.prevent @click="requestQueue()"
-            ><ListPlus class="size-5" aria-hidden="true" /></Button>
-            <!-- Invio (spento a campo vuoto) o Ferma durante il giro. ⭐ B3: accanto ad Accoda lo Stop diventa SECONDARIO (fondo
-                 neutro): l'azione principale della riga, e il colore accento, passano ad Accoda. -->
+            <!-- Invio (spento a campo vuoto) o Ferma durante il giro. ⭐ B3: accanto a «Metti in coda» lo Stop diventa SECONDARIO
+                 (fondo neutro) e sta PRIMA, al posto del microfono: l'azione principale della riga, il colore accento e l'estremo
+                 destro passano alla coda (owner 09/12/2026, «Coda a destra»). -->
             <Button
                 v-if="showRightAction"
                 data-testid="talos-composer-action" type="button" size="icon" variant="ghost" data-mobile-icon-only="true"
@@ -1143,6 +1134,19 @@ watch(() => [props.prompt, props.docked, dictating.value], () => {
                 <Square v-if="rightAction === 'stop' || rightAction === 'dictating'" class="size-4" fill="currentColor" aria-hidden="true" />
                 <ArrowUp v-else class="size-5" aria-hidden="true" />
             </Button>
+            <!-- ⭐ B3 (D-B3-01): «Metti in coda», col testo durante il giro, all'ESTREMO DESTRO dove di solito c'è l'invio (owner
+                 09/12/2026, «Coda a destra»: chi tocca dove manda un messaggio lo mette in coda, non ferma il giro). Spento resta
+                 visibile: `aria-disabled` lo tiene raggiungibile e il motivo è scritto sotto, non solo nel title. -->
+            <Button
+                v-if="queueOffered"
+                data-testid="talos-composer-queue" type="button" size="icon" variant="ghost" data-mobile-icon-only="true"
+                :aria-label="$t('chat.queue')" :title="queueTitle"
+                :aria-disabled="queueBlocked ? 'true' : undefined"
+                :aria-describedby="queueBlocked && queueDisabledReason ? 'talos-composer-queue-reason' : undefined"
+                class="talos-pressable talos-send-btn min-h-touch min-w-touch" data-talos-flip="accoda"
+                :class="{ 'is-blocked': queueBlocked }"
+                @pointerdown.prevent @click="requestQueue()"
+            ><ListPlus class="size-5" aria-hidden="true" /></Button>
         </div>
         <p v-if="microphoneReason" data-testid="talos-composer-mic-reason" class="text-xs text-[var(--talos-muted)]">{{ microphoneReason }}</p>
 
@@ -1277,8 +1281,11 @@ watch(() => [props.prompt, props.docked, dictating.value], () => {
             :sending="sending"
             :can-submit="canSubmit"
             :agenti-da-fermare="agentiDaFermare"
+            :accoda="queueOffered"
+            :accoda-bloccata="queueBlocked"
             @update:prompt="emit('update:prompt', $event)"
             @send="requestSend(prompt); closeComposerExpanded()"
+            @queue="requestQueue(prompt); closeComposerExpanded()"
             @stop="emit('stop')"
             @close="closeComposerExpanded"
         />

@@ -1,0 +1,513 @@
+{
+  "schema": "talos.mobile.fornitori-r4.v1",
+  "origine": {
+    "commit": "ff697158626c6a4e7da2215941a997afc4cbd379",
+    "percorso": "harness-ui/src/provider-registry.mjs",
+    "sha256": "e4ad6495a436d48dcdf087bfc0f332550259de16d8ff6cb6e6103d84da9bd06b"
+  },
+  "fonti": [
+    "esterno",
+    "openai",
+    "chatgpt",
+    "deepseek",
+    "kimi",
+    "minimax",
+    "qwen",
+    "zai",
+    "anthropic",
+    "gemini",
+    "openrouter",
+    "ollama",
+    "lmstudio",
+    "groq",
+    "cerebras",
+    "mistral",
+    "together",
+    "fireworks",
+    "deepinfra",
+    "novita",
+    "nebius",
+    "xai",
+    "ollama-cloud",
+    "huggingface",
+    "zai-anthropic",
+    "minimax-anthropic",
+    "azure",
+    "bedrock",
+    "vertex",
+    "local",
+    "locale-ospite"
+  ],
+  "telefono": [
+    {
+      "id": "openai",
+      "app": "openai",
+      "nome": {
+        "en": "OpenAI",
+        "it": "OpenAI"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://platform.openai.com/api-keys",
+      "modelli": [
+        {
+          "id": "gpt-6-luna",
+          "nome": "GPT-6 Luna"
+        }
+      ]
+    },
+    {
+      "id": "chatgpt",
+      "app": "chatgpt",
+      "nome": {
+        "en": "ChatGPT plan",
+        "it": "Piano ChatGPT"
+      },
+      "chiave": false,
+      "indirizzo": false,
+      "paginaChiavi": null,
+      "modelli": []
+    },
+    {
+      "id": "deepseek",
+      "app": "deepseek",
+      "nome": {
+        "en": "DeepSeek",
+        "it": "DeepSeek"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://platform.deepseek.com/api_keys",
+      "modelli": [
+        {
+          "id": "deepseek-flash",
+          "nome": "DeepSeek V4.1 Flash"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "nome": "DeepSeek V4 Pro"
+        }
+      ]
+    },
+    {
+      "id": "kimi",
+      "app": "kimi",
+      "nome": {
+        "en": "Kimi",
+        "it": "Kimi"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://platform.moonshot.ai/console/api-keys",
+      "modelli": [
+        {
+          "id": "kimi-k2.6",
+          "nome": "Kimi K2.6"
+        },
+        {
+          "id": "kimi-k2.7-code",
+          "nome": "Kimi K2.7 Code"
+        }
+      ]
+    },
+    {
+      "id": "minimax",
+      "app": "minimax",
+      "nome": {
+        "en": "MiniMax",
+        "it": "MiniMax"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://platform.minimax.io/user-center/basic-information/interface-key",
+      "modelli": [
+        {
+          "id": "MiniMax-M3",
+          "nome": "MiniMax M3"
+        },
+        {
+          "id": "MiniMax-M3.1-Flash",
+          "nome": "MiniMax M3.1 Flash"
+        }
+      ]
+    },
+    {
+      "id": "qwen",
+      "app": "qwen",
+      "nome": {
+        "en": "Qwen",
+        "it": "Qwen"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://modelstudio.console.alibabacloud.com/",
+      "modelli": [
+        {
+          "id": "qwen-flash",
+          "nome": "Qwen Flash"
+        },
+        {
+          "id": "qwen3.8-flash",
+          "nome": "Qwen 3.8 Flash"
+        }
+      ]
+    },
+    {
+      "id": "zai",
+      "app": "zai",
+      "nome": {
+        "en": "Z.AI",
+        "it": "Z.AI"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://z.ai/manage-apikey/apikey-list",
+      "modelli": [
+        {
+          "id": "glm-4.7-flash",
+          "nome": "GLM 4.7 Flash"
+        },
+        {
+          "id": "glm-4.7",
+          "nome": "GLM 4.7"
+        }
+      ]
+    },
+    {
+      "id": "anthropic",
+      "app": "anthropic",
+      "nome": {
+        "en": "Anthropic",
+        "it": "Anthropic"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://console.anthropic.com/settings/keys",
+      "modelli": [
+        {
+          "id": "claude-haiku-4-5-20251001",
+          "nome": "Claude Haiku 4.5"
+        },
+        {
+          "id": "claude-sonnet-5",
+          "nome": "Claude Sonnet 5"
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "nome": "Claude Haiku 5.5"
+        }
+      ]
+    },
+    {
+      "id": "gemini",
+      "app": "gemini",
+      "nome": {
+        "en": "Google Gemini",
+        "it": "Google Gemini"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://aistudio.google.com/app/apikey",
+      "modelli": [
+        {
+          "id": "gemini-3.5-flash-lite",
+          "nome": "Gemini 3.5 Flash-Lite"
+        },
+        {
+          "id": "gemini-3.1-flash-lite",
+          "nome": "Gemini 3.1 Flash-Lite"
+        }
+      ]
+    },
+    {
+      "id": "openrouter",
+      "app": "openrouter",
+      "nome": {
+        "en": "OpenRouter",
+        "it": "OpenRouter"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://openrouter.ai/keys",
+      "modelli": [
+        {
+          "id": "liquid/lfm-3-1.7b:free",
+          "nome": "LiquidAI LFM 3 1.7B (free)"
+        },
+        {
+          "id": "openai/gpt-6-luna",
+          "nome": "OpenAI GPT-6 Luna"
+        },
+        {
+          "id": "google/gemma-4-26b-a4b-it:free",
+          "nome": "Google Gemma 4 26B A4B (free)"
+        }
+      ]
+    },
+    {
+      "id": "ollama",
+      "app": "ollama",
+      "nome": {
+        "en": "Ollama Local",
+        "it": "Ollama Local"
+      },
+      "chiave": false,
+      "indirizzo": true,
+      "paginaChiavi": "https://ollama.com/download",
+      "modelli": []
+    },
+    {
+      "id": "lmstudio",
+      "app": "lmstudio",
+      "nome": {
+        "en": "LM Studio",
+        "it": "LM Studio"
+      },
+      "chiave": false,
+      "indirizzo": true,
+      "paginaChiavi": "https://lmstudio.ai/download",
+      "modelli": []
+    },
+    {
+      "id": "groq",
+      "app": "groq",
+      "nome": {
+        "en": "Groq",
+        "it": "Groq"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://console.groq.com/keys",
+      "modelli": [
+        {
+          "id": "openai/gpt-oss-20b",
+          "nome": "GPT OSS 20B"
+        }
+      ]
+    },
+    {
+      "id": "cerebras",
+      "app": "cerebras",
+      "nome": {
+        "en": "Cerebras",
+        "it": "Cerebras"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://cloud.cerebras.ai/platform",
+      "modelli": [
+        {
+          "id": "gpt-oss-120b",
+          "nome": "GPT OSS 120B"
+        }
+      ]
+    },
+    {
+      "id": "mistral",
+      "app": "mistral",
+      "nome": {
+        "en": "Mistral",
+        "it": "Mistral"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://console.mistral.ai/api-keys",
+      "modelli": [
+        {
+          "id": "mistral-small-latest",
+          "nome": "Mistral Small"
+        }
+      ]
+    },
+    {
+      "id": "together",
+      "app": "together",
+      "nome": {
+        "en": "Together",
+        "it": "Together"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://api.together.ai/settings/api-keys",
+      "modelli": [
+        {
+          "id": "openai/gpt-oss-120b",
+          "nome": "GPT OSS 120B"
+        }
+      ]
+    },
+    {
+      "id": "fireworks",
+      "app": "fireworks",
+      "nome": {
+        "en": "Fireworks",
+        "it": "Fireworks"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://app.fireworks.ai/settings/users/api-keys",
+      "modelli": [
+        {
+          "id": "accounts/fireworks/models/gpt-oss-120b",
+          "nome": "GPT OSS 120B"
+        }
+      ]
+    },
+    {
+      "id": "deepinfra",
+      "app": "deepinfra",
+      "nome": {
+        "en": "DeepInfra",
+        "it": "DeepInfra"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://deepinfra.com/dash/api_keys",
+      "modelli": [
+        {
+          "id": "openai/gpt-oss-20b",
+          "nome": "GPT OSS 20B"
+        }
+      ]
+    },
+    {
+      "id": "novita",
+      "app": "novita",
+      "nome": {
+        "en": "Novita",
+        "it": "Novita"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://novita.ai/settings/key-management",
+      "modelli": [
+        {
+          "id": "qwen/qwen3-coder-30b-a3b-instruct",
+          "nome": "Qwen3 Coder 30B"
+        }
+      ]
+    },
+    {
+      "id": "nebius",
+      "app": "nebius",
+      "nome": {
+        "en": "Nebius",
+        "it": "Nebius"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://tokenfactory.nebius.com",
+      "modelli": [
+        {
+          "id": "openai/gpt-oss-120b",
+          "nome": "GPT OSS 120B"
+        }
+      ]
+    },
+    {
+      "id": "xai",
+      "app": "xai",
+      "nome": {
+        "en": "xAI",
+        "it": "xAI"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://console.x.ai",
+      "modelli": [
+        {
+          "id": "grok-4.3",
+          "nome": "Grok 4.3"
+        }
+      ]
+    },
+    {
+      "id": "ollama-cloud",
+      "app": "ollama-cloud",
+      "nome": {
+        "en": "Ollama Cloud",
+        "it": "Ollama Cloud"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://ollama.com/settings/keys",
+      "modelli": [
+        {
+          "id": "gpt-oss:20b",
+          "nome": "GPT OSS 20B"
+        }
+      ]
+    },
+    {
+      "id": "huggingface",
+      "app": "huggingface",
+      "nome": {
+        "en": "Hugging Face",
+        "it": "Hugging Face"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://huggingface.co/settings/tokens",
+      "modelli": [
+        {
+          "id": "openai/gpt-oss-20b",
+          "nome": "GPT OSS 20B"
+        }
+      ]
+    },
+    {
+      "id": "zai-anthropic",
+      "app": "zai-anthropic",
+      "nome": {
+        "en": "Z.AI (Anthropic port)",
+        "it": "Z.AI (porta Anthropic)"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://z.ai/manage-apikey/apikey-list",
+      "modelli": [
+        {
+          "id": "glm-5.3-flash",
+          "nome": "GLM 5.3 Flash"
+        },
+        {
+          "id": "glm-5.3",
+          "nome": "GLM 5.3"
+        }
+      ]
+    },
+    {
+      "id": "minimax-anthropic",
+      "app": "minimax-anthropic",
+      "nome": {
+        "en": "MiniMax (Anthropic port)",
+        "it": "MiniMax (porta Anthropic)"
+      },
+      "chiave": true,
+      "indirizzo": false,
+      "paginaChiavi": "https://platform.minimax.io/user-center/basic-information/interface-key",
+      "modelli": [
+        {
+          "id": "MiniMax-M3.1-Flash",
+          "nome": "MiniMax M3.1 Flash"
+        },
+        {
+          "id": "MiniMax-M3",
+          "nome": "MiniMax M3"
+        }
+      ]
+    },
+    {
+      "id": "locale-ospite",
+      "app": "local",
+      "nome": {
+        "en": "On this device",
+        "it": "Su questo dispositivo"
+      },
+      "chiave": false,
+      "indirizzo": false,
+      "paginaChiavi": null,
+      "modelli": []
+    }
+  ]
+}

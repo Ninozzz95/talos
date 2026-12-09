@@ -45,6 +45,8 @@ type TalosEsitoModifica = { ok: true } | { ok: false; rifiuto: TalosCodaRifiuto 
 const props = defineProps<{
     voci: readonly TalosCodaVoce[]
     inPausa: boolean
+    /** In pausa perché l'app è stata chiusa (force-stop, riavvio di r4), non per uno Stop: la riga non nomina lo Stop. */
+    pausaPerChiusura?: boolean
     /** Da `azioneVoce({ giroVivoQui, conAttrezzi })`: una sola azione principale, uguale per tutte le voci. */
     azione: 'indirizza' | 'ferma-e-riparti' | 'invia-ora'
     /** Risponde un'ALTRA chat: questa coda parte quando quella finisce, e «Invia ora» non può partire adesso. */
@@ -88,7 +90,7 @@ const conteggio = computed(() => t(
  */
 const spiegazioni = computed(() => {
     const righe: string[] = []
-    if (props.inPausa) righe.push(t('chat.queueHintPaused'))
+    if (props.inPausa) righe.push(t(props.pausaPerChiusura ? 'chat.queueHintPausedClosed' : 'chat.queueHintPaused'))
     if (props.altraChatInCorso) righe.push(t('chat.queueHintOtherChat'))
     else if (props.azione === 'indirizza') righe.push(t('chat.queueHintSteer'))
     else if (props.azione === 'ferma-e-riparti') righe.push(t('chat.queueHintStopRestart'))

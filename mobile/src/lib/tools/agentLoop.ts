@@ -108,6 +108,8 @@ export interface TalosEsitoDiStrumento {
      * tipo se ne accorgesse.
      */
     senzaEffetto?: boolean
+    /** The executor's code for a failure (`TalosToolResult.code`): what the person is told, never the text written for the model. */
+    code?: string | null
 }
 
 export interface TalosAgentLoopDeps {
@@ -220,6 +222,11 @@ export interface TalosAgentLoopDeps {
     modelSeesImages?(): boolean
     /** Fired when a round of calls starts, so the UI can show what is running. */
     onToolRound?(calls: TalosToolCall[]): void
+    /**
+     * ⭐ Riga 300 (Pad 08/12/2026, D1): how each call of that round went, in the same order as `onToolRound`. Without it the
+     * summary only knew that a call had started, and a search refused by the engine stayed «completed» under two «Did not work».
+     */
+    onToolResults?(esiti: readonly TalosEsitoDiStrumento[], chiamate: readonly TalosToolCall[]): void
     /**
      * Persist this state after tool effects/results exist and before the next
      * provider request. If persistence fails, provider egress must not occur.
@@ -1018,6 +1025,11 @@ async function continueTalosAgentLoop(
                         : 'Not run: the user removed this step from the plan. Answer with what you have, and do not try it again.',
                 }
             }
+        }
+        // Riga 300 (D1): the round that `onToolRound` announced, now with how each call went — same calls, same order.
+        if (deps.onToolResults && eseguibili.length) {
+            const perId = new Map(runnable.map((call, indice) => [call.id, outcomes[indice]]))
+            deps.onToolResults(eseguibili.map((call) => perId.get(call.id) ?? { ok: false, content: '' }), eseguibili)
         }
         const results: ChatTurn[] = requested.map((call, index) => {
             const outcome = outcomes[index]

@@ -195,15 +195,16 @@ describe('la conversazione del Codice su r4 (K3-B2)', () => {
             { metodo: 'POST', percorso: '/api/v1/sessions/s1/resume', corpo: '{}' },
             { metodo: 'POST', percorso: '/api/v1/sessions/s1/compact', corpo: '{}' },
         ])
-        expect(esito).toEqual({ compattato: true })
+        expect(esito).toEqual({ compattato: true, motivo: null, codice: null, messaggio: null })
     })
 
     it('USR4-09 Compatta che non riduce niente lo dice; un rifiuto di r4 va in errore', async () => {
         const c = clienteFinto((r) => (r.percorso.endsWith('/compact')
-            ? { stato: 200, corpo: '{"ok":true,"data":{"compattato":false}}' }
+            ? { stato: 200, corpo: '{"ok":true,"data":{"compattato":false,"motivo":"troncato"}}' }
             : { stato: 409, corpo: '{"ok":false,"error":{"code":"RUN_ACTIVE","message":"A run is active"}}' }))
         const conv = monta({ cliente: c.ponte, cartella: '/w', sessioneId: 's1', attesaRiapertura: () => 0 })
-        expect(await conv.compatta()).toEqual({ compattato: false })
+        // collaudo 0.1.53, giro 285: il motivo del nucleo arriva a chi lo dice
+        expect(await conv.compatta()).toEqual({ compattato: false, motivo: 'troncato', codice: null, messaggio: null })
         await conv.riprendi()
         expect(conv.errore.value).toEqual({ code: 'RUN_ACTIVE', message: 'A run is active' })
         const senza = monta({ cliente: c.ponte, cartella: '/w', attesaRiapertura: () => 0 })
@@ -984,6 +985,23 @@ describe('Ledger LEDGER-RIGA-VIVA-CODICE-2026-10-21 — Salta, Annulla e la riga
         c.pezzo('id: 3\ndata: {"type":"CUSTOM","name":"talos.compattazione","value":{"fase":"fine","compattato":true,"at":"A","ripiego":true,"ragione":"saltato"},"_sequenza":3}\n\n')
         await nextTick()
         expect(conv.rigaViva.value).toBeNull()
+    })
+
+    // ⛔ revisione avversaria 0.1.53: due tocchi su Compatta mandavano due POST, e il rifiuto della seconda finiva nella riga d'errore.
+    it('USR4-37b un secondo Compatta mentre il primo è in corso non parte: una POST sola, nessun errore', async () => {
+        let libera: (r: { stato: number; corpo: string }) => void = () => {}
+        const c = clienteFinto((r) => (r.percorso.endsWith('/compact')
+            ? new Promise((ok) => { libera = ok }) as unknown as { stato: number; corpo: string }
+            : { stato: 200, corpo: '{"ok":true,"data":{}}' }))
+        const conv = monta({ cliente: c.ponte, cartella: '/w', sessioneId: 's1', attesaRiapertura: () => 0 })
+        const primo = conv.compatta()
+        await nextTick()
+        expect(await conv.compatta()).toBeNull()
+        libera({ stato: 200, corpo: '{"ok":true,"data":{"compattato":true}}' })
+        expect(await primo).toEqual({ compattato: true, motivo: null, codice: null, messaggio: null })
+        expect(c.richieste.filter((r) => r.percorso.endsWith('/compact'))).toHaveLength(1)
+        expect(conv.errore.value).toBeNull()
+        expect(conv.rigaVivaAMano.value).toBe(false)
     })
 
     it("USR4-37 revisione: Compatta a mano apre la riga viva prima della POST (r4 non manda l'inizio) e la chiude al ritorno, anche se fallisce", async () => {

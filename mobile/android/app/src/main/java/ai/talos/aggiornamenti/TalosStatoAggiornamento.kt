@@ -19,20 +19,35 @@ object TalosStatoAggiornamento {
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    /** Le scelte della persona. Owner 22/10 (2): scarica da sola, solo con Wi-Fi; «Avvisami» acceso. */
-    data class Scelte(val automatici: Boolean, val soloWifi: Boolean, val avvisami: Boolean)
+    /**
+     * Le scelte della persona. Owner 22/10 (2): scarica da sola, solo con Wi-Fi; «Avvisami» acceso. Owner 02/12/2026 (v3053):
+     * `scaricaDaSola` spento è «Solo avvisa» (controlla ogni giorno, non scarica senza la persona).
+     */
+    data class Scelte(val automatici: Boolean, val soloWifi: Boolean, val avvisami: Boolean, val scaricaDaSola: Boolean = true)
 
     fun scelte(context: Context): Scelte = prefs(context).let {
-        Scelte(it.getBoolean("automatici", true), it.getBoolean("soloWifi", true), it.getBoolean("avvisami", true))
+        Scelte(it.getBoolean("automatici", true), it.getBoolean("soloWifi", true), it.getBoolean("avvisami", true),
+            it.getBoolean("scaricaDaSola", true))
     }
 
-    fun impostaScelte(context: Context, automatici: Boolean?, soloWifi: Boolean?, avvisami: Boolean?) {
+    fun impostaScelte(context: Context, automatici: Boolean?, soloWifi: Boolean?, avvisami: Boolean?, scaricaDaSola: Boolean? = null) {
         prefs(context).edit().apply {
             automatici?.let { putBoolean("automatici", it) }
             soloWifi?.let { putBoolean("soloWifi", it) }
             avvisami?.let { putBoolean("avvisami", it) }
+            scaricaDaSola?.let { putBoolean("scaricaDaSola", it) }
         }.apply()
     }
+
+    /** «Salta la X» (owner 02/12/2026): la versione saltata, o null. Una di sicurezza non si salta (lo controlla chi legge). */
+    fun saltata(context: Context): String? = prefs(context).getString("saltata", null)?.takeIf { it.isNotEmpty() }
+    fun segnaSaltata(context: Context, versione: String?) =
+        prefs(context).edit().apply { if (versione.isNullOrEmpty()) remove("saltata") else putString("saltata", versione) }.apply()
+
+    /** «Domani» (owner 02/12/2026): fino a quando il cassetto e la notifica tacciono, in ms dall'epoca; null se non c'è. */
+    fun rimandataFino(context: Context): Long? = prefs(context).takeIf { it.contains("rimandataFino") }?.getLong("rimandataFino", 0L)
+    fun segnaRimandataFino(context: Context, fino: Long?) =
+        prefs(context).edit().apply { if (fino == null) remove("rimandataFino") else putLong("rimandataFino", fino) }.apply()
 
     fun fase(context: Context): TalosFaseAggiornamento =
         runCatching { TalosFaseAggiornamento.valueOf(prefs(context).getString("fase", null) ?: "NESSUNA") }

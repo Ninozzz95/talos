@@ -6,7 +6,10 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { PERCORSO_REGOLE_ERRORI, PERCORSO_TESTI_SERVER, PERCORSO_TESTI_VARIE, estraiRegoleR4, estraiTestiR4, estraiTestiServerR4 } from './testi-server-r4.mjs'
+import {
+    PERCORSO_REGISTRO_FORNITORI, PERCORSO_REGOLE_ERRORI, PERCORSO_TESTI_SERVER, PERCORSO_TESTI_VARIE, SCHEMA_FORNITORI_R4,
+    estraiFornitoriR4, estraiRegoleR4, estraiTestiR4, estraiTestiServerR4, fornitoriDalRegistro,
+} from './testi-server-r4.mjs'
 
 /* K3-C3a2: il dizionario si prende dal COMMIT, non dall'albero di lavoro, e porta la sua provenienza. */
 function git(radice, ...argomenti) {
@@ -131,5 +134,74 @@ describe('testi del server r4 (K3-C3a2)', () => {
         const { origine, regole } = estraiRegoleR4({ r4: radice, commit: json.origineRegole.commit, percorso: json.origineRegole.percorso, tabella: json.origineRegole.tabella })
         assert.deepEqual(origine, json.origineRegole)
         assert.deepEqual(regole, json.regole)
+    })
+
+    /*
+     * ⛔ Riga 281 (owner v3058, giudice v3059): i fornitori del telefono vengono dal registro di r4, non da un elenco a mano.
+     * `fornitori-r4.json` è il registro al commit dichiarato (TSR4-06) ed è ancora quello che il registro dice OGGI (TSR4-07): se un
+     * record del telefono cambia e nessuno rigenera, qui si vede.
+     */
+    const jsonFornitori = () => JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'lib', 'harness', 'r4', 'testi', 'fornitori-r4.json'), 'utf8'))
+
+    it('TSR4-06 riga 281: fornitori-r4.json è il registro dei fornitori al commit dichiarato, coi nomi del dizionario server', async (t) => {
+        const json = jsonFornitori()
+        const radice = git(dirname(fileURLToPath(import.meta.url)), 'rev-parse', '--show-toplevel')
+        try {
+            git(radice, 'cat-file', '-e', `${json.origine.commit}^{commit}`)
+        } catch {
+            t.skip(`il commit ${json.origine.commit.slice(0, 9)} non è in questo clone`)
+            return
+        }
+        assert.equal(json.schema, SCHEMA_FORNITORI_R4)
+        assert.deepEqual(await estraiFornitoriR4({ r4: radice, commit: json.origine.commit }), json)
+        assert.equal(json.telefono.length, 26)
+    })
+
+    it('TSR4-07 riga 281: il registro di OGGI (HEAD) dà ancora gli stessi fornitori del telefono e le stesse fonti', async () => {
+        const json = jsonFornitori()
+        const radice = git(dirname(fileURLToPath(import.meta.url)), 'rev-parse', '--show-toplevel')
+        const oggi = await estraiFornitoriR4({ r4: radice, commit: 'HEAD' })
+        assert.deepEqual(oggi.fonti, json.fonti)
+        assert.deepEqual(oggi.telefono, json.telefono)
+    })
+
+    it('TSR4-08 riga 281: solo i record col segno; il motore ospite diventa `local`; un registro senza segno si ferma', async () => {
+        const radice = repoDiProva()
+        try {
+            mkdirSync(join(radice, dirname(PERCORSO_REGISTRO_FORNITORI)), { recursive: true })
+            const registro = [
+                "export const REGISTRO_FORNITORI = {",
+                "  a: { id: 'a', etichetta: 'A', telefono: true, chiaveObbligatoria: true, paginaChiavi: 'https://a.invalid/keys', modelliDiRiserva: [{ id: 'm1', nome: 'M uno' }, { id: 'm2' }] },",
+                "  b: { id: 'b', etichetta: 'B', telefono: false, chiaveObbligatoria: true },",
+                "  'locale-ospite': { id: 'locale-ospite', etichetta: 'x', etichettaChiave: 'server.provider.label.guestEngine', telefono: true, chiaveObbligatoria: false, modelliDiRiserva: null },",
+                "  l: { id: 'l', etichetta: 'L', telefono: true, chiaveObbligatoria: false },",
+                "};",
+                "export const ID_DESTINAZIONE_CHAT = ['a', 'b', 'locale-ospite', 'l'];",
+                "export const ID_ADATTI_AL_TELEFONO = ['a', 'locale-ospite', 'l'];",
+                "export const ID_MOTORI_LOCALI_OPENAI = ['l'];",
+                '',
+            ].join('\n')
+            writeFileSync(join(radice, PERCORSO_REGISTRO_FORNITORI), registro)
+            writeFileSync(join(radice, PERCORSO_TESTI_SERVER), "export default { it: { 'provider.label.guestEngine': 'Su questo dispositivo' }, en: { 'provider.label.guestEngine': 'On this device' } };\n")
+            git(radice, 'add', '.')
+            git(radice, 'commit', '-q', '-m', 'uno')
+            const commit = git(radice, 'rev-parse', 'HEAD')
+            const dati = await estraiFornitoriR4({ r4: radice, commit })
+            assert.deepEqual(dati, {
+                schema: SCHEMA_FORNITORI_R4,
+                origine: { commit, percorso: PERCORSO_REGISTRO_FORNITORI, sha256: createHash('sha256').update(registro).digest('hex') },
+                fonti: ['a', 'b', 'locale-ospite', 'l'],
+                telefono: [
+                    { id: 'a', app: 'a', nome: { en: 'A', it: 'A' }, chiave: true, indirizzo: false, paginaChiavi: 'https://a.invalid/keys', modelli: [{ id: 'm1', nome: 'M uno' }, { id: 'm2', nome: 'm2' }] },
+                    { id: 'locale-ospite', app: 'local', nome: { en: 'On this device', it: 'Su questo dispositivo' }, chiave: false, indirizzo: false, paginaChiavi: null, modelli: [] },
+                    { id: 'l', app: 'l', nome: { en: 'L', it: 'L' }, chiave: false, indirizzo: true, paginaChiavi: null, modelli: [] },
+                ],
+            })
+            const testi = { it: {}, en: {} }
+            assert.throws(() => fornitoriDalRegistro({ REGISTRO_FORNITORI: {}, ID_DESTINAZIONE_CHAT: [], ID_MOTORI_LOCALI_OPENAI: [] }, testi), /manca ID_ADATTI_AL_TELEFONO/)
+            assert.throws(() => fornitoriDalRegistro({ REGISTRO_FORNITORI: { z: { id: 'z', etichettaChiave: 'server.manca' } }, ID_DESTINAZIONE_CHAT: [], ID_ADATTI_AL_TELEFONO: ['z'], ID_MOTORI_LOCALI_OPENAI: [] }, testi), /z: server\.manca non è nel dizionario server/)
+        } finally {
+            rmSync(radice, { recursive: true, force: true })
+        }
     })
 })

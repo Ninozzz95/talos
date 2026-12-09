@@ -359,6 +359,18 @@ function haSequenza(message: TalosMobileMessageView): boolean {
 const TalosMobileAttivitaDelTurno = defineAsyncComponent(() => import('@/components/chat/TalosMobileAttivitaDelTurno.vue'))
 
 /**
+ * ⭐ Riepilogo dei passi (bozzetto 08/12/2026, screen 3): «piani approvati» are steps of the turn. On r4 the plan card is born right
+ * under the reply that called `present_plan` (`conCartaNelGiro`): the cards between this reply and the next message that is not a
+ * card go to its timeline, which picks the approved plans (`talosPianiApprovati`, in the lazy chunk: this list is in the start
+ * bundle, 08/12/2026 669.554 over 669.000). In the row's `v-memo` too: a plan approved AFTER the reply was drawn redraws it.
+ */
+function carteDopo(index: number): TalosMobileMessageView[] {
+    let fine = index + 1
+    while (props.messages[fine]?.role === 'system') fine += 1
+    return props.messages.slice(index + 1, fine)
+}
+
+/**
  * ⭐⭐⭐ FASE 2 — quando compare una risposta, si ritirano le misure del
  * motore che l'ha prodotta.
  *
@@ -659,7 +671,7 @@ function messageStateLabel(state: string): string {
             v-for="(message, index) in messages"
             :key="message.id"
             v-message-entrance="message.state"
-            v-memo="[message, messages[index - 1]?.role, messages[index - 1]?.authorizationOutcome, messages[index - 1]?.reasoning, firmaCatena(index), messages[index + 1]?.role, sending, modelLabels, messageStyle, textScale, hasOlderMessages, pendingAuthorizationIds, diagnostica, firstMemoryDisclosureMessageId, now, compattazioniAnnullate.size, azioni, oraMostrata]"
+            v-memo="[message, messages[index - 1]?.role, messages[index - 1]?.authorizationOutcome, messages[index - 1]?.reasoning, firmaCatena(index), ...carteDopo(index), messages[index + 1]?.role, sending, modelLabels, messageStyle, textScale, hasOlderMessages, pendingAuthorizationIds, diagnostica, firstMemoryDisclosureMessageId, now, compattazioniAnnullate.size, azioni, oraMostrata]"
             :data-message-id="message.id"
             :data-message-kind="message.role"
             :data-state="message.state"
@@ -846,6 +858,10 @@ function messageStateLabel(state: string): string {
                                 :salvata="sequenzaDaMostrare(message, index)"
                                 :testo="message.content"
                                 :durata-ms="typeof message.metadata?.durataMs === 'number' ? message.metadata.durataMs : undefined"
+                                riepilogo
+                                :carte="carteDopo(index)"
+                                :apri-percorso="apriPercorso"
+                                @apri-file="emit('apriAllegato', $event)"
                             />
                             <TalosMobileMessageContent v-else :content="message.content" line-breaks />
                             <button

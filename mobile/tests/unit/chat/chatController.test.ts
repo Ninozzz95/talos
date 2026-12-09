@@ -3606,6 +3606,28 @@ describe('chatController', () => {
         expect(controller.sendDisabledReason.value).toMatch(/api key/i)
     })
 
+    it('riga 285 p1: no «add a key» hint while the saved key and catalogues are still loading', async () => {
+        const { deps, store, request } = makeDeps()
+        store.set('anthropic', 'sk-ant')
+        let releaseCatalogue: () => void = () => {}
+        const catalogueGate = new Promise<void>((resolve) => { releaseCatalogue = resolve })
+        const answer = request.getMockImplementation()!
+        request.mockImplementation(async (call) => {
+            if (call.url.includes('anthropic.com/v1/models')) await catalogueGate
+            return answer(call)
+        })
+        const controller = createChatController(deps)
+        const starting = controller.init()
+        await vi.waitFor(() => expect(controller.chat.state.persistenceStatus).toBe('ready'))
+        await vi.waitFor(() => expect(controller.segretiLetti.value).toBe(true))
+        expect(controller.canSend.value).toBe(false)
+        expect(controller.sendDisabledReason.value).not.toMatch(/api key/i)
+        releaseCatalogue()
+        await starting
+        expect(controller.sendDisabledReason.value).toBe('')
+        expect(controller.canSend.value).toBe(true)
+    })
+
     it('saveKey waits for discovery and exposes all new provider models without reload', async () => {
         const { deps, request } = makeDeps()
         const controller = createChatController(deps)
@@ -3627,6 +3649,37 @@ describe('chatController', () => {
         await controller.send('ping')
         expect(request.mock.calls.some(([call]) => call.url.includes('/v1/messages'))).toBe(true)
         expect(controller.chat.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'pong' })
+    })
+
+    // Riga 285 p2 (Pad 09/12, foto 13): Haiku had just answered, and the picker still read «not tried yet».
+    it('riga 285 p2: a model that answered in a chat is no longer «not tried yet»', async () => {
+        const { deps, store, settings } = makeDeps()
+        store.set('anthropic', 'sk-ant')
+        const controller = createChatController(deps)
+        await controller.init()
+        const profilo = () => controller.profiles.value.find((p) => p.id === 'anthropic:claude-live')
+        expect(profilo()?.status).toBe('untested')
+        await controller.send('ping')
+        await vi.waitFor(() => expect(profilo()?.status).toBe('healthy'))
+        expect(settings.state.model_lab.probe_results['anthropic:claude-live']).toMatchObject({ ok: true, message: 'Answered in a chat.' })
+        const scritture = vi.mocked(settings.setModelLabPreferences).mock.calls.length
+        await controller.send('ping again')
+        expect(vi.mocked(settings.setModelLabPreferences).mock.calls.length).toBe(scritture)
+    })
+
+    it('riga 285 p2: an empty answer proves nothing, and the model stays «not tried yet»', async () => {
+        const { deps, store, request, settings } = makeDeps()
+        const originale = request.getMockImplementation()!
+        request.mockImplementation(async (call: { url: string }) => call.url.includes('anthropic.com/v1/messages')
+            ? { status: 200, data: { model: 'claude-live', content: [{ type: 'text', text: '   ' }], stop_reason: 'end_turn' } }
+            : originale(call as never))
+        store.set('anthropic', 'sk-ant')
+        const controller = createChatController(deps)
+        await controller.init()
+        await controller.send('ping').catch(() => false)
+        await new Promise((fatto) => setTimeout(fatto, 0))
+        expect(controller.profiles.value.find((p) => p.id === 'anthropic:claude-live')?.status).toBe('untested')
+        expect(settings.state.model_lab.probe_results['anthropic:claude-live']).toBeUndefined()
     })
 
     // CONT-06 (25/09/2026): Anthropic dice `max_tokens`, non `length`; l'avviso «Si è fermata qui» non scattava.

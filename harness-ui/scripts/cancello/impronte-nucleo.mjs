@@ -35,17 +35,24 @@ export function leggiElenco(testo) {
   return { cartelle: e.cartelle, file: e.file, fuoriCartelle: new Set(e.fuori?.cartelle ?? []), fuoriFile: new RegExp(e.fuori?.file ?? '(?!)', 'u') };
 }
 
-/** Le eccezioni, validate: ogni riga ha file, prodotto, motivo e fonte. Mappa `prodotto → Set(file)`. */
+/**
+ * Le eccezioni, validate: ogni riga ha file, prodotto, motivo e fonte. Mappa `prodotto → Set(file)`.
+ * «impronta» (facoltativa, sha256 intero) lega l'eccezione a QUEL contenuto: un'altra modifica dello stesso file torna DIVERSO.
+ * Le impronte stanno in `mappa.impronte` (`prodotto:file → sha256`).
+ */
 export function leggiEccezioni(testo) {
   const e = JSON.parse(testo);
   if (e?.schema !== 'talos.nucleo-eccezioni.v1' || !Array.isArray(e.eccezioni)) throw Error('eccezioni non valide (schema talos.nucleo-eccezioni.v1, eccezioni)');
   const mappa = new Map(PRODOTTI.map((p) => [p, new Set()]));
+  mappa.impronte = new Map();
   for (const [i, r] of e.eccezioni.entries()) {
     for (const campo of ['file', 'prodotto', 'motivo', 'fonte']) {
       if (typeof r?.[campo] !== 'string' || !r[campo].trim()) throw Error(`eccezione ${i + 1}: manca «${campo}» (un'eccezione senza motivo e fonte non vale)`);
     }
     if (!mappa.has(r.prodotto)) throw Error(`eccezione ${i + 1}: prodotto «${r.prodotto}» sconosciuto (pc, cli, telefono)`);
+    if (r.impronta !== undefined && !/^[0-9a-f]{64}$/u.test(r.impronta)) throw Error(`eccezione ${i + 1}: «impronta» va scritta intera (sha256, 64 cifre esadecimali)`);
     mappa.get(r.prodotto).add(r.file);
+    if (r.impronta) mappa.impronte.set(`${r.prodotto}:${r.file}`, r.impronta);
   }
   return mappa;
 }
@@ -136,6 +143,7 @@ export async function impronta(sorgente, { elenco, deposito }) {
 /**
  * Il confronto, puro. `copie`: `{ pc: Map, cli: Map, telefono: Map }`; `eccezioni`: `Map(prodotto → Set)`.
  * Un file è DIVERSO se le copie che lo confrontano non hanno tutte la stessa impronta; ASSENTE in un prodotto se lì manca (e altrove c'è).
+ * Un'eccezione con «impronta» scusa il file solo finché quel prodotto ha proprio quei byte.
  */
 export function confronta(copie, eccezioni) {
   const tutti = [...new Set(PRODOTTI.flatMap((p) => [...copie[p].keys()]))].sort();
@@ -144,7 +152,8 @@ export function confronta(copie, eccezioni) {
   let uguali = 0;
   let scusati = 0;
   for (const file of tutti) {
-    const conta = PRODOTTI.filter((p) => !eccezioni.get(p)?.has(file));
+    const legata = (p) => eccezioni.impronte?.get(`${p}:${file}`);
+    const conta = PRODOTTI.filter((p) => !eccezioni.get(p)?.has(file) || (legata(p) !== undefined && copie[p].get(file) !== legata(p)));
     const mancano = conta.filter((p) => !copie[p].has(file));
     const valori = conta.filter((p) => copie[p].has(file)).map((p) => copie[p].get(file));
     if (mancano.length) assenti.push({ file, mancaIn: mancano, presenteIn: conta.filter((p) => copie[p].has(file)) });

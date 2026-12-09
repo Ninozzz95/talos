@@ -59,6 +59,9 @@ const codiceMock = vi.hoisted(() => ({
     createCodiceSession: vi.fn(),
 }))
 vi.mock('@/lib/harness/codiceSessions', () => codiceMock)
+// ⛔ Row 22 on the Pad (09/12/2026): without r4 this is Code's screen, and it remembers the session it shows.
+const ricordoMock = vi.hoisted(() => ({ ricordaSessioneClassica: vi.fn(async () => undefined) }))
+vi.mock('@/lib/harness/r4/ultimaSessioneAperta', () => ricordoMock)
 
 /**
  * ⭐⭐⭐ 30/8 — il ponte verso Note/Attività/Memoria/Libreria (owner,
@@ -313,6 +316,24 @@ describe('HarnessSessionScreen (28/8) — real sessions + a DRAFT state, shadow 
         delete (window as unknown as { __talosHarnessRichiediDato?: unknown }).__talosHarnessRichiediDato
         vi.unstubAllGlobals()
         vi.restoreAllMocks()
+    })
+
+    it('CL-SCR-01 row 22: the classic Code remembers the session it shows, never the draft nor a session that does not exist', async () => {
+        vi.spyOn(Capacitor, 'isPluginAvailable').mockReturnValue(true)
+        ricordoMock.ricordaSessioneClassica.mockClear()
+        mockState.params = { id: 'audit-api-permissions' }
+        const w = mount(HarnessSessionScreen)
+        await flushPromises()
+        expect(ricordoMock.ricordaSessioneClassica).toHaveBeenCalledWith('audit-api-permissions')
+        w.unmount()
+        for (const id of ['new', 'sparita-da-tempo']) {
+            ricordoMock.ricordaSessioneClassica.mockClear()
+            mockState.params = { id }
+            const altra = mount(HarnessSessionScreen)
+            await flushPromises()
+            expect(ricordoMock.ricordaSessioneClassica, id).not.toHaveBeenCalled()
+            altra.unmount()
+        }
     })
 
     it('mounts the mockup into a shadow root on the host element — never a top-level navigation', async () => {
@@ -1001,6 +1022,37 @@ describe('HarnessSessionScreen (28/8) — real sessions + a DRAFT state, shadow 
         expect(artefattiMock.salvaArtefattoCodice).toHaveBeenCalledWith('id-1', 'Vendite', expect.objectContaining({ sessione: expect.anything() }))
         w.unmount()
         expect((window as unknown as PonteArtefatto).__talosHarnessArtefatto).toBeUndefined()
+    })
+
+    // ⭐ Riga 300 (Pad 08/12/2026, D2): il tocco sulla riga dei passi del Codice apre il «Riepilogo dei passi» dell'app, non il
+    // riquadro di app.js. Il ponte c'è PRIMA dello script, apre il foglio, lo aggiorna mentre è aperto, se ne va allo smontaggio.
+    type PonteRiepilogo = { __talosHarnessRiepilogoPassi?: { apri(voci: unknown[]): void, aggiorna(voci: unknown[]): void, frase(voci: unknown[]): Promise<{ forte: string, resto: string, passi: number, vivo: boolean, etichetta: string }> } }
+    it('RIEP300-HOST-01 il ponte del riepilogo apre il foglio dell’app con i passi del Codice e se ne va allo smontaggio', async () => {
+        vi.spyOn(Capacitor, 'isPluginAvailable').mockReturnValue(true)
+        ;(window as unknown as { __talosHarnessUiRuntime?: { selectSession(): void } }).__talosHarnessUiRuntime = { selectSession: vi.fn(() => true) }
+        const w = mount(HarnessSessionScreen, { attachTo: document.body })
+        await resolveScriptLoad(w.get('[data-testid="talos-harness-session-host"]').element as HTMLElement)
+        const ponte = (window as unknown as PonteRiepilogo).__talosHarnessRiepilogoPassi
+        expect(ponte).toBeDefined()
+        const voce = (esito: string | null) => ({ nome: 'shell', bersaglio: 'seq 1 3', argomenti: JSON.stringify({ comando: 'seq 1 3' }), esito, problema: false, file: null })
+        // chiuso, un aggiornamento non apre niente
+        ponte!.aggiorna([voce(null)])
+        await vi.dynamicImportSettled(); await flushPromises()
+        expect(document.querySelector('[data-testid="talos-riepilogo-passi"]')).toBeNull()
+        ponte!.apri([voce(null)])
+        for (let giro = 0; giro < 3; giro += 1) { await vi.dynamicImportSettled(); await flushPromises() }
+        expect(document.querySelector('[data-testid="talos-riepilogo-passi"]')).not.toBeNull()
+        expect((document.querySelector('[data-testid="talos-riepilogo-passo"]') as HTMLElement).dataset.vivo).toBe('true')
+        ponte!.aggiorna([voce('exit 0\n1\n2\n3')])
+        await flushPromises()
+        expect((document.querySelector('[data-testid="talos-riepilogo-passo"]') as HTMLElement).dataset.vivo).toBeUndefined()
+        expect(document.querySelector('[data-testid="talos-riepilogo-uscita"]')!.textContent).toMatch(/0/u)
+        // riga 300 (seconda prova sul Pad): la pillola di app.js prende parole e conti dallo stesso modello del foglio
+        const frase = await ponte!.frase([voce('exit 0'), { ...voce(null), nome: 'leggi', bersaglio: 'a.txt', argomenti: JSON.stringify({ percorso: 'a.txt' }) }])
+        expect(frase).toMatchObject({ forte: 'Reading a file…', passi: 2, vivo: true })
+        expect(frase.etichetta).toMatch(/2 steps$/u)
+        w.unmount()
+        expect((window as unknown as PonteRiepilogo).__talosHarnessRiepilogoPassi).toBeUndefined()
     })
 
     // ⛔ OSS-70B-1 e OSS-70B-3 (30/09/2026 notte): la sessione aperta arriva al salvataggio; lo stato passa dal modulo.

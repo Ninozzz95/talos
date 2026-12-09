@@ -238,7 +238,13 @@ const spiegazioneDellInizio = computed<string | null>(() => {
 const parti = computed<string[]>(() => {
     const pezzi: string[] = []
     if (props.misure === null) return pezzi
-    const { firstVisibleMs, tokensPerSecond, msPerToken, engineFirstTokenMs } = props.misure
+    const { firstVisibleMs, tokensPerSecond, msPerToken, engineFirstTokenMs, fromTouchMs } = props.misure
+    // ⭐ 0.1.52, cura 6: dal tocco della persona alla prima parola, apertura del
+    // modello compresa. Primo, perché è il tempo vissuto; solo con i dettagli,
+    // come gli altri tempi. Assente nelle misure salvate prima della 0.1.52.
+    if (typeof fromTouchMs === 'number' && dettagliTecnici.value) {
+        pezzi.push(t('chat.localSpeedFromTouch', { value: tempo(fromTouchMs) }))
+    }
     if (firstVisibleMs !== null && dettagliTecnici.value) {
         pezzi.push(t('chat.localSpeedFirstToken', { value: tempo(firstVisibleMs) }))
     }

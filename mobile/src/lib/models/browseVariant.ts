@@ -7,6 +7,8 @@
  * carries a positive LFS size. Otherwise the estimate is explicit.
  */
 
+import { talosIsAuxiliaryGgufName } from './auxiliaryGguf'
+
 export type TalosBrowseVariantSource =
     | 'sibling-lfs'
     | 'parameter-estimate'
@@ -70,7 +72,7 @@ export function talosEstimateGgufBytesFromParameters(
 }
 
 function quantisationOf(path: string): string | null {
-    if (!path.toLowerCase().endsWith('.gguf')) return null
+    if (!path.toLowerCase().endsWith('.gguf') || talosIsAuxiliaryGgufName(path)) return null
     const upper = path.toUpperCase()
     return TALOS_MOBILE_QUANTISATION_ORDER.find((quantisation) => {
         const escaped = quantisation.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -129,7 +131,7 @@ function pathsFor(rows: readonly TalosBrowseSibling[]): TalosBrowseSibling[] | n
     return null
 }
 
-function parametersFromName(id: string): number | null {
+export function talosParametersFromName(id: string): number | null {
     const match = PARAMS_IN_NAME.exec(id)
     if (!match) return null
     const billions = Number(match[1])
@@ -156,7 +158,7 @@ function variantFrom(
         ? talosEstimateGgufBytesFromParameters(input.parameters, quantisation)
         : null
     const namedParameters = exactBytes === null && parameterBytes === null
-        ? parametersFromName(input.id)
+        ? talosParametersFromName(input.id)
         : null
     const nameBytes = namedParameters === null
         ? null
@@ -195,7 +197,7 @@ export function talosSelectMobileBrowseVariant(
     // Backward-compatible cached rows may predate sibling expansion. In that
     // case the model name can still support an explicitly estimated Q4 row.
     if (input.siblings.length === 0) {
-        const parameters = input.parameters ?? parametersFromName(input.id)
+        const parameters = input.parameters ?? talosParametersFromName(input.id)
         if (parameters === null) return null
         const fileBytes = talosEstimateGgufBytesFromParameters(parameters, 'Q4_K_M')
         if (fileBytes === null) return null

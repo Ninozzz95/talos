@@ -147,11 +147,11 @@
         "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
       }
     ],
-    "openWakeWord — melspectrogram ed embedding": [
+    "Google speech_embedding — melspectrogram ed embedding": [
       {
-        "titolo": "LICENSE",
-        "url": "https://raw.githubusercontent.com/dscripka/openWakeWord/v0.5.1/LICENSE",
-        "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        "titolo": "Apache License 2.0 (Kaggle: google/speech-embedding, «License: Apache 2.0»)",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
       }
     ],
     "iroh (iroh-ffi)": [

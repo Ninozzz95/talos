@@ -16,6 +16,7 @@ import type {
     TalosMobileRoutingProfileView,
 } from '@/components/chat/mobileChatTypes'
 import { talosMobileModelProfileIsCallable, talosMobileProviderById } from '@/lib/mobileProviders'
+import { nomeDelFornitoreR4 } from '@/lib/harness/r4/fornitoriR4'
 
 const props = withDefaults(defineProps<{
     modelProfiles: TalosMobileModelProfileView[]
@@ -99,7 +100,7 @@ const emit = defineEmits<{
     openModelLab: []
 }>()
 
-const { t } = useTalosI18n()
+const { t, locale } = useTalosI18n()
 const listbox = ref<HTMLElement | null>(null)
 const visibleProfiles = computed(() => props.modelProfiles.filter((profile) => profile.show_in_composer))
 
@@ -344,7 +345,8 @@ function groupLabel(provider: string): string {
     // anomalia 3 di Marco (24/10/2026): i modelli del PC, «Sul computer» accanto a «Sul dispositivo», non l'id grezzo
     if (provider === 'computer') return t('chat.computerModelLine')
     const conosciuto = talosMobileProviderById(provider)
-    return conosciuto.id === provider ? conosciuto.label : provider
+    // riga 281 (owner v3058): un fornitore del registro di r4 (Groq, Z.AI porta Anthropic…) col suo nome nella lingua dell'app
+    return conosciuto.id === provider ? conosciuto.label : (nomeDelFornitoreR4(provider, locale.value) ?? provider)
 }
 
 function routingIsSelectable(profile: TalosMobileRoutingProfileView): boolean {

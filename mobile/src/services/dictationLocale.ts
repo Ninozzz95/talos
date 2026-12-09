@@ -10,7 +10,9 @@
  *   · mentre si parla il testo è quello del sistema, un tratto dopo l'altro (ogni tratto riparte da zero: si accoda);
  *   · quando la persona ferma, il testo di Parakeet SOSTITUISCE quello del sistema;
  *   · se Parakeet non risponde in tempo, sbaglia o torna vuoto, resta il testo del sistema, e lo si dice (`onFallback`);
- *   · se il locale non parte, la stessa pressione passa al riconoscitore di sistema (`motorePerQuestaDettatura`).
+ *     vuoti tutti e due (non si è detto nulla) non c'è niente da dire;
+ *   · se il locale non parte, la stessa pressione passa al riconoscitore di sistema (`motorePerQuestaDettatura`);
+ *   · se il modello c'è ma il suo sigillo no, lo si fa verificare in sottofondo e intanto detta il sistema, dicendolo.
  *
  * ⛔ Caricato a richiesta, alla prima dettatura: niente di questo entra nel pacchetto d'avvio.
  */
@@ -72,6 +74,11 @@ const accoda = (prima: string, dopo: string): string => (prima && dopo ? `${prim
 export interface TalosMotoreLocale extends TalosDictationEngine {
     /** Il modello è sul telefono, intero, ed è quello che qualcuno ha verificato per impronta. */
     disponibile(): Promise<boolean>
+    /**
+     * Riga 285 p3: se i file ci sono TUTTI al peso esatto ma il sigillo no, fa verificare e sigillare in sottofondo (una
+     * volta per vita dell'app) e torna `true`: la verifica è partita o è in corso. Con un file corto o mancante torna `false`.
+     */
+    avviaVerificaSeIntero?(): Promise<boolean>
 }
 
 export function creaMotoreLocale({ ponte, tettoFinaleMs = TETTO_FINALE_MS, rilascioDopoMs = RILASCIO_DOPO_MS, clock = Date.now }: {
@@ -101,7 +108,9 @@ export function creaMotoreLocale({ ponte, tettoFinaleMs = TETTO_FINALE_MS, rilas
             else {
                 // Parakeet non ha sentito parole: resta ciò che ha scritto il sistema, e si dice.
                 mia.eventi.onPartial(delSistema)
-                mia.eventi.onFallback?.('TALOS_ASR_FINALE_VUOTO')
+                // ⛔ Pad 09/12/2026: se nemmeno il sistema ha scritto nulla non si è detto nulla. Non c'è un testo «del
+                // sistema» da dichiarare, quindi niente avviso di ripiego: la dettatura finisce e basta.
+                if (delSistema.trim()) mia.eventi.onFallback?.('TALOS_ASR_FINALE_VUOTO')
             }
         } catch (guasto) {
             mia.eventi.onPartial(delSistema)
@@ -126,8 +135,30 @@ export function creaMotoreLocale({ ponte, tettoFinaleMs = TETTO_FINALE_MS, rilas
         } catch { return false }
     }
 
+    /*
+     * Riga 285 p3 (Pad 09/12/2026): la soglia della schermata Voce (`talosModelloVocalePronto`), qui senza far aspettare
+     * nessuno. Rileggere 670 MB costa qualche secondo, più di quanto un microfono possa restare «in avvio»: la verifica
+     * gira in sottofondo, e UNA volta per vita dell'app — se le impronte non tornano (file sbagliati) non si rilegge a ogni
+     * pressione; la schermata Voce lo dice («Non scaricato») e lì si riscarica.
+     */
+    let verificaInCorso: Promise<void> | null = null
+    let verificaTentata = false
+    async function avviaVerificaSeIntero(): Promise<boolean> {
+        if (verificaInCorso) return true
+        if (verificaTentata) return false
+        try {
+            const { file } = await ponte.stato(TALOS_ASR_DOVE)
+            if (!TALOS_MODELLO_PARAKEET.file.every((f) => file?.[f.nome] === f.byte)) return false
+        } catch { return false }
+        if (verificaInCorso) return true
+        verificaTentata = true
+        verificaInCorso = ponte.verifica(TALOS_ASR_DOVE).then(() => {}, () => {}).finally(() => { verificaInCorso = null })
+        return true
+    }
+
     return {
         disponibile,
+        avviaVerificaSeIntero,
         attendeIlFinale: true,
         supported: disponibile,
         // Il permesso del microfono è uno solo, ed è quello che chiede già la dettatura di sistema: lo chiede chi compone.
@@ -245,7 +276,20 @@ export function creaMotoreLocale({ ponte, tettoFinaleMs = TETTO_FINALE_MS, rilas
  * parte (microfono occupato, libreria che non si carica…), la stessa pressione passa al sistema e lo dice: mai una dettatura muta.
  */
 export async function motorePerQuestaDettatura(sistema: TalosDictationEngine, locale: TalosMotoreLocale): Promise<TalosDictationEngine> {
-    if (!(await locale.disponibile())) return sistema
+    if (!(await locale.disponibile())) {
+        // Riga 285 p3: il modello c'è ma il sigillo no ⇒ si verifica in sottofondo e questa pressione va al sistema DICENDOLO.
+        if (!(await locale.avviaVerificaSeIntero?.())) return sistema
+        return {
+            supported: () => sistema.supported(),
+            requestPermission: () => sistema.requestPermission(),
+            async start(eventi, opzioni) {
+                await sistema.start(eventi, opzioni)
+                eventi.onFallback?.('TALOS_ASR_DA_VERIFICARE')
+            },
+            stop: () => sistema.stop(),
+            get attendeIlFinale() { return sistema.attendeIlFinale === true },
+        }
+    }
     let inUso: TalosDictationEngine = locale
     return {
         supported: () => sistema.supported(),

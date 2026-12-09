@@ -82,7 +82,7 @@ import type { TalosLocalChatSession } from '@/repositories/chatRepository'
 import { avvisaSePonteStaccato } from '@/lib/harness/avvisoPonteCodice'
 import { talosCodiceInCasa, talosR4Disponibile, talosR4Pronto } from '@/lib/harness/terminalePonte'
 import { contaRipiegoVecchio, ROTTA_RIPIEGO_R4 } from '@/lib/harness/r4/sceltaCodiceR4'
-import { RifiutoSessioneR4, eliminaSessioneR4, fraseRifiutoSessioneR4, leggiSessioniR4, rinominaSessioneR4, type TalosRigaSessioneR4 } from '@/lib/harness/r4/elencoSessioniR4'
+import { RifiutoSessioneR4, eliminaSessioneR4, fissaSessioneR4, fissatePrimaR4, fraseRifiutoSessioneR4, leggiSessioniR4, rinominaSessioneR4, type TalosRigaSessioneR4 } from '@/lib/harness/r4/elencoSessioniR4'
 import { annunciaCambioSessioneR4, talosCambiSessioniR4 } from '@/lib/harness/r4/avvisiSessioniR4'
 import { talosClienteR4 } from '@/lib/harness/r4/clienteR4'
 import { talosHarnessUiAvailable } from '@/services/harnessUi'
@@ -109,6 +109,8 @@ type TalosRigaElenco = Pick<TalosLocalChatSession, 'id' | 'title' | 'updated_at'
     progetto?: string
     /** «Ferma tutto», «Elenco» (owner 29/10 sera): gli agenti vivi sotto una sessione di r4 (`elencoSessioniR4.ts`), assente a zero. */
     agentiAlLavoro?: number
+    /** UI-146, Fissate (decisione 132): la stella del server di r4 o del PC; assente = server vecchio, niente voce né titolo. */
+    fissata?: boolean
 }
 
 const sessions = ref<TalosRigaElenco[]>([])
@@ -277,6 +279,7 @@ const righeDeiPc = computed<TalosRigaElenco[]>(() => pcs.value.flatMap((pc) => {
         // D-MOCK-5 (dal Pad, vc176): senza nome la riga era la sola data; il vecchio dettaglio del computer diceva «Sessione senza titolo»
         id: r.id, title: r.title || t('computer.untitledSession'), updated_at: r.updated_at, pcId: pc.pcId, statoPc: r.stato, ...(r.progetto ? { progetto: r.progetto } : {}),
         ...(r.agentiAlLavoro ? { agentiAlLavoro: r.agentiAlLavoro } : {}),
+        ...(typeof r.fissata === 'boolean' ? { fissata: r.fissata } : {}),
     }))
 }))
 /** Tutte le righe che «Dove» può mostrare: le mie e, con un PC collegato, le sue, dalla più recente. */
@@ -386,9 +389,17 @@ function statusBadge(session: TalosRigaElenco, bucket: string): TalosHarnessRowB
     // ELENCO-R4-PAG-06 (Pad, 18/10): con r4 l'attesa è di qualunque tipo (approvazione, domanda, piano) e una sessione interrotta da
     // un riavvio resta non conclusa: ordine e parola del desktop (`statoSessione()`, harness-ui `app.js`: attesa, interrotta, in corso)
     if (stato?.inAttesaApprovazione) return { kind: 'waiting-approval', label: t(r4 ? 'harness.statusWaitingForYou' : 'harness.statusWaitingApproval') }
-    if (r4 && stato?.interrotta) return { kind: 'interrupted', label: t('harness.statusInterrupted') }
-    if (stato && !stato.conclusa) return { kind: 'running', label: t('harness.statusRunning') }
+    /*
+     * ⛔ M1 0.1.53 (Pad, 09/12/2026, foto-0153-coda 15): a session cut by a force-close stayed «In progress» with the spinner while,
+     * inside, it read Stopped. On the Code server of this device (port 4174, `session-registry.mjs`) `interrotta` never goes back:
+     * resume, the queue and a direct command all refuse an interrupted session, so it never runs again. The 2/9 rule («a session
+     * that restarts is no longer interrupted») holds for r4 and the PC, not here: interrupted wins for both, as r4 already did.
+     * A turn cut after a finished one reads `conclusa` with no last outcome (`ultimoEsito: null`): stopped too, as in the page
+     * (`ricordaSequenzaAlRipristino`, app.js). It can be resumed, and then it is not `conclusa` any more.
+     */
     if (stato?.interrotta) return { kind: 'interrupted', label: t('harness.statusInterrupted') }
+    if (!r4 && stato?.conclusa && stato.ultimoEsito === null) return { kind: 'interrupted', label: t('harness.statusInterrupted') }
+    if (stato && !stato.conclusa) return { kind: 'running', label: t('harness.statusRunning') }
     if (stato?.ultimoEsito === 'errore') return { kind: 'error', label: t('harness.statusError') }
     // «Ferma tutto», «Elenco» (owner 29/10 sera): finita, ma sotto lavorano degli agenti — «N agenti al lavoro» col segno di chi lavora
     // (sul telefono il `Loader2` della riga, poi la cartella); finiti tutti torna l'ora. Gli stati sopra dicono di più e restano.
@@ -452,9 +463,15 @@ function titoloFascia(gruppo: { bucket: string, monthKey: string | null }): stri
 }
 
 const fasce = computed(() => {
-    const gruppi = talosChatDateBuckets(righeMostrate.value, (session) => session.updated_at, new Date())
+    // UI-146, Fissate variante A (decisione 132; bozzetto `bozzetto-fissate-telefono`): in cima la fascia «Fissate», nell'ordine che le
+    // righe hanno già (`fissatePrima` del PC); le altre nelle fasce dei giorni. Senza fissate la fascia non c'è.
+    const { fissate, altre } = fissatePrimaR4(righeMostrate.value)
+    const gruppi = talosChatDateBuckets(altre, (session) => session.updated_at, new Date())
     // UI-111, «Meno recenti»: le fasce e le righe dentro ciascuna, dalla più vecchia
-    return ordine.value === 'vecchie' ? [...gruppi].reverse().map((g) => ({ ...g, items: [...g.items].reverse() })) : gruppi
+    const giorni = ordine.value === 'vecchie' ? [...gruppi].reverse().map((g) => ({ ...g, items: [...g.items].reverse() })) : gruppi
+    if (!fissate.length) return giorni
+    const inCima = { bucket: 'pinned' as const, monthKey: null, items: ordine.value === 'vecchie' ? [...fissate].reverse() : fissate }
+    return [inCima, ...giorni]
 })
 
 function openSession(session: TalosRigaElenco): void {
@@ -613,16 +630,47 @@ onBeforeUnmount(() => {
     if (battito !== null) clearInterval(battito)
 })
 
-function sessionActions(): TalosRowAction[] {
+function sessionActions(session: TalosRigaElenco): TalosRowAction[] {
     return [
+        // UI-146, Fissate variante A (decisione 132): la prima voce, con le parole del PC; solo se il server conosce le fissate
+        ...(typeof session.fissata === 'boolean'
+            ? [{ id: 'pin', label: t(session.fissata ? 'harness.unpin' : 'harness.pin'), testId: 'talos-harness-action-pin' }]
+            : []),
         { id: 'rename', label: t('common.rename'), testId: 'talos-harness-action-rename' },
         { id: 'delete', label: t('common.delete'), danger: true, testId: 'talos-harness-action-delete' },
     ]
 }
 
 function act(session: TalosRigaElenco, action: string): void {
-    if (action === 'rename') void openRename(session)
+    if (action === 'pin') void cambiaFissata(session)
+    else if (action === 'rename') void openRename(session)
     else openDelete(session)
+}
+
+/**
+ * UI-146: fissa o toglie dalle fissate, sul server del dispositivo (r4) o sul PC (`session.pin` sul ponte, col consenso della cartella
+ * come Rinomina). Dopo, l'elenco si rilegge e dice il vero; un errore lo dice un avviso, l'elenco resta com'era (come il PC).
+ */
+async function cambiaFissata(session: TalosRigaElenco): Promise<void> {
+    const fissata = session.fissata !== true
+    const frase = fissata ? 'harness.pinFailed' : 'harness.unpinFailed'
+    const pcId = session.pcId
+    try {
+        if (pcId && remoti) {
+            await remoti.fissaSessione(pcId, session.id, fissata)
+            await leggiPc()
+            return
+        }
+        await fissaSessioneR4(talosClienteR4(), session.id, fissata)
+        await refresh()
+    } catch (error) {
+        if (pcId && remoti && serveIlConsenso(error, {
+            pcId,
+            rifai: async () => { await remoti.fissaSessione(pcId, session.id, fissata); await leggiPc() },
+            fallito: () => t(frase),
+        })) return
+        toasts.push({ message: t(frase), durationMs: 6000 })
+    }
 }
 
 const renameTarget = ref<TalosRigaElenco | null>(null)
@@ -979,7 +1027,7 @@ async function confirmDelete(): Promise<void> {
                             <TalosRowActions
                                 :test-id="session.pcId ? `talos-harness-actions-${session.pcId}-${session.id}` : `talos-harness-actions-${session.id}`"
                                 :label="tTesto('harness.actionsFor', { title: session.title })"
-                                :items="sessionActions()"
+                                :items="sessionActions(session)"
                                 @select="(action) => act(session, action)"
                             />
                         </div>

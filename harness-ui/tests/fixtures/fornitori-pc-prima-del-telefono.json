@@ -1,0 +1,947 @@
+{
+  "perche": "Riga 281 (owner v3058, giudice v3059): l'uscita del PC PRIMA del segno «telefono» nel registro, presa a f2f769298. La prova provider-registry-telefono la confronta: il segno è un dato in più, il PC e la CLI non lo vedono.",
+  "elenchi": {
+    "ID_CATALOGO_IN_UI": [
+      "esterno",
+      "openai",
+      "chatgpt",
+      "deepseek",
+      "kimi",
+      "minimax",
+      "qwen",
+      "zai",
+      "anthropic",
+      "gemini",
+      "lmstudio",
+      "groq",
+      "cerebras",
+      "mistral",
+      "together",
+      "fireworks",
+      "deepinfra",
+      "novita",
+      "nebius",
+      "xai",
+      "ollama-cloud",
+      "huggingface",
+      "zai-anthropic",
+      "minimax-anthropic",
+      "azure",
+      "bedrock",
+      "vertex"
+    ],
+    "ID_CON_CREDENZIALE": [
+      "openai",
+      "deepseek",
+      "kimi",
+      "minimax",
+      "qwen",
+      "zai",
+      "anthropic",
+      "gemini",
+      "openrouter",
+      "ollama",
+      "lmstudio",
+      "groq",
+      "cerebras",
+      "mistral",
+      "together",
+      "fireworks",
+      "deepinfra",
+      "novita",
+      "nebius",
+      "xai",
+      "ollama-cloud",
+      "huggingface",
+      "zai-anthropic",
+      "minimax-anthropic",
+      "azure",
+      "bedrock",
+      "vertex"
+    ],
+    "ID_DESTINAZIONE_CHAT": [
+      "esterno",
+      "openai",
+      "chatgpt",
+      "deepseek",
+      "kimi",
+      "minimax",
+      "qwen",
+      "zai",
+      "anthropic",
+      "gemini",
+      "openrouter",
+      "ollama",
+      "lmstudio",
+      "groq",
+      "cerebras",
+      "mistral",
+      "together",
+      "fireworks",
+      "deepinfra",
+      "novita",
+      "nebius",
+      "xai",
+      "ollama-cloud",
+      "huggingface",
+      "zai-anthropic",
+      "minimax-anthropic",
+      "azure",
+      "bedrock",
+      "vertex",
+      "local",
+      "locale-ospite"
+    ],
+    "ID_FORNITORI": [
+      "esterno",
+      "openai",
+      "chatgpt",
+      "deepseek",
+      "kimi",
+      "minimax",
+      "qwen",
+      "zai",
+      "anthropic",
+      "gemini",
+      "openrouter",
+      "ollama",
+      "lmstudio",
+      "groq",
+      "cerebras",
+      "mistral",
+      "together",
+      "fireworks",
+      "deepinfra",
+      "novita",
+      "nebius",
+      "xai",
+      "ollama-cloud",
+      "huggingface",
+      "zai-anthropic",
+      "minimax-anthropic",
+      "azure",
+      "bedrock",
+      "vertex",
+      "local",
+      "locale-ospite"
+    ],
+    "ID_MOTORI_LOCALI_OPENAI": [
+      "ollama",
+      "lmstudio"
+    ],
+    "ID_NATIVI_SDK": [
+      "openai",
+      "chatgpt",
+      "anthropic",
+      "zai-anthropic",
+      "minimax-anthropic",
+      "gemini"
+    ],
+    "FONTI_MODELLO": [
+      "esterno",
+      "openai",
+      "chatgpt",
+      "deepseek",
+      "kimi",
+      "minimax",
+      "qwen",
+      "zai",
+      "anthropic",
+      "gemini",
+      "openrouter",
+      "ollama",
+      "lmstudio",
+      "groq",
+      "cerebras",
+      "mistral",
+      "together",
+      "fireworks",
+      "deepinfra",
+      "novita",
+      "nebius",
+      "xai",
+      "ollama-cloud",
+      "huggingface",
+      "zai-anthropic",
+      "minimax-anthropic",
+      "azure",
+      "bedrock",
+      "vertex",
+      "local",
+      "locale-ospite"
+    ]
+  },
+  "listPublic": [
+    {
+      "id": "openai",
+      "label": "OpenAI",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "gpt-6-luna",
+          "nome": "GPT-6 Luna",
+          "toolCalling": true,
+          "fonte": "https://models.dev/api.json",
+          "data": "2026-11-18"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.openai.com/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "deepseek",
+      "label": "DeepSeek",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "deepseek-flash",
+          "nome": "DeepSeek V4.1 Flash",
+          "toolCalling": true,
+          "fonte": "https://api-docs.deepseek.com/quick_start/pricing/",
+          "data": "2026-09-12"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "nome": "DeepSeek V4 Pro",
+          "toolCalling": true,
+          "fonte": "https://api-docs.deepseek.com/quick_start/pricing/",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.deepseek.com",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "kimi",
+      "label": "Kimi",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "kimi-k2.6",
+          "nome": "Kimi K2.6",
+          "toolCalling": true,
+          "fonte": "https://platform.kimi.ai/docs/guide/kimi-k2-6-quickstart",
+          "data": "2026-09-12"
+        },
+        {
+          "id": "kimi-k2.7-code",
+          "nome": "Kimi K2.7 Code",
+          "toolCalling": true,
+          "fonte": "https://platform.kimi.ai/docs/api/models-overview",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.moonshot.ai/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "minimax",
+      "label": "MiniMax",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "MiniMax-M3",
+          "nome": "MiniMax M3",
+          "toolCalling": true,
+          "fonte": "https://platform.minimax.io/docs/api-reference/text-openai-api",
+          "data": "2026-09-12"
+        },
+        {
+          "id": "MiniMax-M3.1-Flash",
+          "nome": "MiniMax M3.1 Flash",
+          "toolCalling": true,
+          "fonte": "https://models.dev/api.json",
+          "data": "2026-11-18"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.minimax.io/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "qwen",
+      "label": "Qwen",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "qwen-flash",
+          "nome": "Qwen Flash",
+          "toolCalling": true,
+          "fonte": "https://www.alibabacloud.com/help/en/model-studio/qwen-function-calling",
+          "data": "2026-09-12"
+        },
+        {
+          "id": "qwen3.8-flash",
+          "nome": "Qwen 3.8 Flash",
+          "toolCalling": true,
+          "fonte": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-flash",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "zai",
+      "label": "Z.AI",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "glm-4.7-flash",
+          "nome": "GLM 4.7 Flash",
+          "toolCalling": true,
+          "fonte": "https://docs.z.ai/guides/llm/glm-4.7",
+          "data": "2026-09-12"
+        },
+        {
+          "id": "glm-4.7",
+          "nome": "GLM 4.7",
+          "toolCalling": true,
+          "fonte": "https://docs.z.ai/guides/llm/glm-4.7",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.z.ai/api/paas/v4",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "anthropic",
+      "label": "Anthropic",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "claude-haiku-4-5-20251001",
+          "nome": "Claude Haiku 4.5",
+          "toolCalling": true,
+          "fonte": "https://platform.claude.com/docs/en/models/overview",
+          "data": "2026-09-12"
+        },
+        {
+          "id": "claude-sonnet-5",
+          "nome": "Claude Sonnet 5",
+          "toolCalling": true,
+          "fonte": "https://platform.claude.com/docs/en/models/overview",
+          "data": "2026-09-12"
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "nome": "Claude Haiku 5.5",
+          "toolCalling": true,
+          "fonte": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+          "data": "2026-10-09"
+        }
+      ],
+      "supportsEndpoint": false,
+      "endpoint": "https://api.anthropic.com/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": false,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "gemini",
+      "label": "Google Gemini",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "gemini-3.5-flash-lite",
+          "nome": "Gemini 3.5 Flash-Lite",
+          "toolCalling": true,
+          "fonte": "https://ai.google.dev/gemini-api/docs/models",
+          "data": "2026-10-18"
+        },
+        {
+          "id": "gemini-3.1-flash-lite",
+          "nome": "Gemini 3.1 Flash-Lite",
+          "toolCalling": true,
+          "fonte": "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": false,
+      "endpoint": "https://generativelanguage.googleapis.com/v1beta",
+      "endpointConfigured": false,
+      "endpointPredefinito": false,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "openrouter",
+      "label": "OpenRouter",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "liquid/lfm-3-1.7b:free",
+          "nome": "LiquidAI LFM 3 1.7B (free)",
+          "toolCalling": true,
+          "fonte": "https://models.dev/api.json",
+          "data": "2026-11-18"
+        },
+        {
+          "id": "openai/gpt-6-luna",
+          "nome": "OpenAI GPT-6 Luna",
+          "toolCalling": true,
+          "fonte": "https://models.dev/api.json",
+          "data": "2026-11-18"
+        },
+        {
+          "id": "google/gemma-4-26b-a4b-it:free",
+          "nome": "Google Gemma 4 26B A4B (free)",
+          "toolCalling": true,
+          "fonte": "https://openrouter.ai/google/gemma-4-26b-a4b-it:free",
+          "data": "2026-11-18"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://openrouter.ai/api/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "esclusi": [],
+      "esclusiDiSerie": [
+        {
+          "modello": "z-ai/glm-5.3-flash",
+          "slug": "open-inference",
+          "perche": "it does not call tools with this model (measured 08/10/2026)",
+          "attivo": true
+        }
+      ],
+      "execution": "collegato",
+      "supportsOAuth": true,
+      "origineChiave": null
+    },
+    {
+      "id": "ollama",
+      "label": "Ollama Local",
+      "requiresKey": false,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [],
+      "supportsEndpoint": true,
+      "endpoint": "http://127.0.0.1:11434",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "runtime locale",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "lmstudio",
+      "label": "LM Studio",
+      "requiresKey": false,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [],
+      "supportsEndpoint": true,
+      "endpoint": "http://127.0.0.1:1234",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "runtime locale",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "groq",
+      "label": "Groq",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "openai/gpt-oss-20b",
+          "nome": "GPT OSS 20B",
+          "toolCalling": true,
+          "fonte": "https://console.groq.com/docs/tool-use/overview",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.groq.com/openai/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "cerebras",
+      "label": "Cerebras",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "gpt-oss-120b",
+          "nome": "GPT OSS 120B",
+          "toolCalling": true,
+          "fonte": "https://inference-docs.cerebras.ai/capabilities/tool-use",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.cerebras.ai/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "mistral",
+      "label": "Mistral",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "mistral-small-latest",
+          "nome": "Mistral Small",
+          "toolCalling": true,
+          "fonte": "https://docs.mistral.ai/studio/conversations/function-calling",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.mistral.ai/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "together",
+      "label": "Together",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "openai/gpt-oss-120b",
+          "nome": "GPT OSS 120B",
+          "toolCalling": true,
+          "fonte": "https://models.dev/api.json",
+          "data": "2026-11-18"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.together.ai/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "fireworks",
+      "label": "Fireworks",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "accounts/fireworks/models/gpt-oss-120b",
+          "nome": "GPT OSS 120B",
+          "toolCalling": true,
+          "fonte": "https://fireworks.ai/models/fireworks/gpt-oss-120b",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.fireworks.ai/inference/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "deepinfra",
+      "label": "DeepInfra",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "openai/gpt-oss-20b",
+          "nome": "GPT OSS 20B",
+          "toolCalling": true,
+          "fonte": "https://deepinfra.com/openai/gpt-oss-20b",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.deepinfra.com/v1/openai",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "novita",
+      "label": "Novita",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "qwen/qwen3-coder-30b-a3b-instruct",
+          "nome": "Qwen3 Coder 30B",
+          "toolCalling": true,
+          "fonte": "https://novita.ai/models/model-detail/qwen-qwen3-coder-30b-a3b-instruct",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.novita.ai/openai/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "nebius",
+      "label": "Nebius",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "openai/gpt-oss-120b",
+          "nome": "GPT OSS 120B",
+          "toolCalling": true,
+          "fonte": "https://nebius.com/services/token-factory",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.tokenfactory.nebius.com/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "xai",
+      "label": "xAI",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "grok-4.3",
+          "nome": "Grok 4.3",
+          "toolCalling": true,
+          "fonte": "https://docs.x.ai/developers/models/grok-4.3",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.x.ai/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "ollama-cloud",
+      "label": "Ollama Cloud",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "gpt-oss:20b",
+          "nome": "GPT OSS 20B",
+          "toolCalling": true,
+          "fonte": "https://ollama.com/library/gpt-oss",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://ollama.com/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "huggingface",
+      "label": "Hugging Face",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "openai/gpt-oss-20b",
+          "nome": "GPT OSS 20B",
+          "toolCalling": true,
+          "fonte": "https://huggingface.co/openai/gpt-oss-20b",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://router.huggingface.co/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "zai-anthropic",
+      "label": "Z.AI (porta Anthropic)",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "glm-5.3-flash",
+          "nome": "GLM 5.3 Flash",
+          "toolCalling": true,
+          "fonte": "https://docs.z.ai/devpack/latest-model",
+          "data": "2026-09-12"
+        },
+        {
+          "id": "glm-5.3",
+          "nome": "GLM 5.3",
+          "toolCalling": true,
+          "fonte": "https://docs.z.ai/devpack/latest-model",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.z.ai/api/anthropic/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "minimax-anthropic",
+      "label": "MiniMax (porta Anthropic)",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [
+        {
+          "id": "MiniMax-M3.1-Flash",
+          "nome": "MiniMax M3.1 Flash",
+          "toolCalling": true,
+          "fonte": "https://models.dev/api.json",
+          "data": "2026-11-18"
+        },
+        {
+          "id": "MiniMax-M3",
+          "nome": "MiniMax M3",
+          "toolCalling": true,
+          "fonte": "https://platform.minimax.io/docs/api-reference/text-anthropic-api",
+          "data": "2026-09-12"
+        }
+      ],
+      "supportsEndpoint": true,
+      "endpoint": "https://api.minimax.io/anthropic/v1",
+      "endpointConfigured": false,
+      "endpointPredefinito": true,
+      "timeoutSeconds": 600,
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "azure",
+      "label": "Azure AI Foundry",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [],
+      "supportsEndpoint": true,
+      "endpoint": "",
+      "endpointConfigured": false,
+      "endpointPredefinito": false,
+      "timeoutSeconds": 600,
+      "cloud": {
+        "tipo": "azure",
+        "versione": "v1",
+        "limiteUscita": "max_completion_tokens",
+        "campi": [
+          "endpointRisorsa",
+          "versioneApi"
+        ],
+        "fonte": "https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle",
+        "data": "2026-09-12",
+        "nota": "Choose the name of the deployment in your resource. A model in the catalog is not a deployment.",
+        "notaChiave": "server.provider.cloudNote.azure"
+      },
+      "modelli": [],
+      "regione": null,
+      "progetto": null,
+      "endpointRisorsa": null,
+      "versioneApi": "v1",
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "bedrock",
+      "label": "Amazon Bedrock",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [],
+      "supportsEndpoint": true,
+      "endpoint": "",
+      "endpointConfigured": false,
+      "endpointPredefinito": false,
+      "timeoutSeconds": 600,
+      "cloud": {
+        "tipo": "bedrock",
+        "versione": "v1",
+        "campi": [
+          "regione"
+        ],
+        "fonte": "https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions-mantle.html",
+        "data": "2026-09-12",
+        "nota": "Use an Amazon Bedrock key. The available models depend on the region and on the access you have.",
+        "notaChiave": "server.provider.cloudNote.bedrock"
+      },
+      "modelli": [],
+      "regione": null,
+      "progetto": null,
+      "endpointRisorsa": null,
+      "versioneApi": "v1",
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "vertex",
+      "label": "Google Vertex AI",
+      "requiresKey": true,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [],
+      "supportsEndpoint": true,
+      "endpoint": "",
+      "endpointConfigured": false,
+      "endpointPredefinito": false,
+      "timeoutSeconds": 600,
+      "cloud": {
+        "tipo": "vertex",
+        "versione": "v1",
+        "livelliRagionamento": [
+          "minimal",
+          "low",
+          "medium",
+          "high"
+        ],
+        "campi": [
+          "progetto",
+          "regione"
+        ],
+        "fonte": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/samples/generativeaionvertexai-gemini-chat-completions-non-streaming",
+        "data": "2026-09-12",
+        "nota": "Enter a temporary access token you already got from Google. It must be replaced when it expires; automatic renewal is not connected. The catalog cannot be checked from this connection.",
+        "notaChiave": "server.provider.cloudNote.vertex"
+      },
+      "modelli": [],
+      "regione": null,
+      "progetto": null,
+      "endpointRisorsa": null,
+      "versioneApi": "v1",
+      "execution": "collegato",
+      "supportsOAuth": false,
+      "origineChiave": null
+    },
+    {
+      "id": "esterno",
+      "label": "Agente esterno",
+      "requiresKey": false,
+      "keyConfigured": false,
+      "pool": [],
+      "modelliDiRiserva": [],
+      "supportsEndpoint": false,
+      "supportsOAuth": false,
+      "origineChiave": null,
+      "execution": "da configurare",
+      "agente": null
+    }
+  ]
+}

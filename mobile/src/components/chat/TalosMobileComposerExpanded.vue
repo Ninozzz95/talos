@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { Minimize2, Square, ArrowUp } from '@lucide/vue'
+import { Minimize2, Square, ArrowUp, ListPlus } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { useTalosModalSurface } from '@/composables/useTalosModalSurface'
 import { useTalosOverlayBack } from '@/composables/useTalosOverlayBack'
@@ -39,12 +39,21 @@ const props = defineProps<{
     canSubmit: boolean
     /** ⛔ «Stop anche a chat ferma» (owner 29/10 sera): la stessa regola del compositore, Stop degli agenti a campo vuoto. */
     agentiDaFermare?: number
+    /**
+     * ⭐ Owner 09/12/2026, «Coda a destra»: la stessa regola del compositore. Col testo mentre si risponde il posto
+     * dell'invio è «Metti in coda» (calcolato dal compositore: `queueOffered`); Ferma, se c'è un giro qui, gli sta prima,
+     * secondario. Prima qui c'era solo Ferma, a destra: chi aveva scritto un testo lungo e toccava «invia» fermava il giro.
+     */
+    accoda?: boolean
+    /** «Metti in coda» c'è ma ora non si può (il motivo è sotto il compositore): resta visibile, `aria-disabled`. */
+    accodaBloccata?: boolean
 }>()
 
 const emit = defineEmits<{
     'update:prompt': [prompt: string]
     send: []
     stop: []
+    queue: []
     close: []
 }>()
 
@@ -73,6 +82,11 @@ const nomeAzione = computed(() => {
     if (stopAgenti.value) return props.agentiDaFermare === 1 ? t('chat.stopAgentsOne') : t('chat.stopAgentsMany', { n: props.agentiDaFermare ?? 0 })
     return t('chat.sendMessage')
 })
+
+function onQueue(): void {
+    if (props.accodaBloccata) return
+    emit('queue')
+}
 
 function onAction(): void {
     if (fermando.value) { emit('stop'); return }
@@ -122,17 +136,35 @@ function onAction(): void {
             </div>
 
             <div class="flex shrink-0 items-center justify-end gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
+                <!-- Ferma o Invia; accanto a «Metti in coda» c'è solo Ferma (l'invio È la coda), secondario e a sinistra. -->
                 <Button
+                    v-if="!accoda || fermando"
                     type="button"
                     size="icon"
                     data-testid="talos-composer-expanded-action"
                     :aria-label="nomeAzione"
                     :disabled="!fermando && !canSubmit"
-                    class="talos-pressable min-h-touch min-w-touch rounded-2xl bg-[var(--talos-accent,var(--primary))] text-[var(--talos-accent-contrast,var(--primary-foreground))]"
+                    class="talos-pressable min-h-touch min-w-touch rounded-2xl"
+                    :class="accoda
+                        ? 'bg-[var(--talos-secondary,var(--talos-panel))] text-[var(--talos-text)]'
+                        : 'bg-[var(--talos-accent,var(--primary))] text-[var(--talos-accent-contrast,var(--primary-foreground))]'"
                     @click="onAction"
                 >
                     <Square v-if="fermando" class="size-4" aria-hidden="true" />
                     <ArrowUp v-else class="size-5" aria-hidden="true" />
+                </Button>
+                <Button
+                    v-if="accoda"
+                    type="button"
+                    size="icon"
+                    data-testid="talos-composer-expanded-queue"
+                    :aria-label="$t('chat.queue')"
+                    :aria-disabled="accodaBloccata ? 'true' : undefined"
+                    class="talos-pressable min-h-touch min-w-touch rounded-2xl bg-[var(--talos-accent,var(--primary))] text-[var(--talos-accent-contrast,var(--primary-foreground))]"
+                    :class="{ 'opacity-50': accodaBloccata }"
+                    @click="onQueue"
+                >
+                    <ListPlus class="size-5" aria-hidden="true" />
                 </Button>
             </div>
         </div>

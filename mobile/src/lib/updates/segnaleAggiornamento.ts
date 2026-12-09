@@ -8,6 +8,7 @@ import { reactive } from 'vue'
  * - `visibile`: c'è qualcosa da dire (pronta, fallita, appena aggiornata) → il segnale si vede (owner 22/10, 1: chiuso il cassetto,
  *   resta il segnale per riaprirlo).
  * - `fallita`: il segnale lo dice col suo colore.
+ * - `nuova`: c'è una versione nuova, trovata ma non ancora scaricata (variante B, owner 02/12/2026).
  * - `aperto`: il cassetto è su.
  * - `codiceAlLavoro`: il Codice sta girando un giro (lo scrive `CodiceR4Screen.vue`): niente cassetto da solo, e «Riavvia ora» lo
  *   conta fra le attività che s'interrompono.
@@ -15,6 +16,7 @@ import { reactive } from 'vue'
 export const talosSegnaleAggiornamento = reactive({
     visibile: false,
     fallita: false,
+    nuova: false,
     aperto: false,
     codiceAlLavoro: false,
 })

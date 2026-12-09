@@ -7,6 +7,7 @@ import { useTalosSheetTitle } from '@/lib/sheetTitle'
 import type { TalosMobileRouteName } from '@/lib/mobileRoutes'
 import { useChatController } from '@/stores/chatController'
 import { talosLocalInstalledModels } from '@/services/localEngine'
+import { talosOnlyModelFiles } from '@/lib/models/installedModels'
 import { talosOnLocalCatalogueChange } from '@/lib/models/localCatalogueSignal'
 import { talosLocalModels, talosRefreshHuggingFaceToken } from '@/stores/localModels'
 import TalosMobileDeviceCapacityCard from './TalosMobileDeviceCapacityCard.vue'
@@ -206,14 +207,15 @@ const destinations = computed<Array<{
         status: installedCount.value === null
             ? t('models.measurePending')
             : installedCount.value === 1
-                ? t('models.localStatusOne')
-                : t('models.localStatus', { count: installedCount.value }),
+                ? t('localModelsPage.modelsOne')
+                : t('localModelsPage.modelsMany', { n: installedCount.value }),
     },
 ])
 
 async function contaModelliLocali(): Promise<void> {
     try {
-        installedCount.value = (await talosLocalInstalledModels()).models.length
+        // the number «My models» shows once opened, with its words: the dictation files under models/ are not models (09/12/2026)
+        installedCount.value = talosOnlyModelFiles((await talosLocalInstalledModels()).models).length
     } catch {
         installedCount.value = null
     }

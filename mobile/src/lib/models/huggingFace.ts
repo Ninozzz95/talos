@@ -12,6 +12,7 @@
  */
 
 import {
+    talosParametersFromName,
     talosSelectMobileBrowseVariant,
     type TalosBrowseSibling,
     type TalosBrowseVariant,
@@ -322,12 +323,13 @@ export interface TalosHuggingFaceCard {
  * significa che il Hub non e' riuscito a leggere il file, e trattarlo come «un
  * modello da zero parametri» direbbe a chiunque che ci sta comodo.
  */
-function leggiGguf(value: unknown): TalosHuggingFaceModel['gguf'] {
+function leggiGguf(value: unknown, id: string, tags: unknown): TalosHuggingFaceModel['gguf'] {
     if (!value || typeof value !== 'object') return null
     const row = value as Record<string, unknown>
     const parameters = Number(row.total ?? 0)
     const repositoryFileBytes = Number(row.totalFileSize ?? 0)
     if (!Number.isFinite(parameters) || !(parameters > 0)) return null
+    if (riassuntoDiUnFileAusiliario(row, parameters, id, tags)) return null
     return {
         parameters,
         repositoryFileBytes: Number.isFinite(repositoryFileBytes) && repositoryFileBytes > 0
@@ -336,6 +338,50 @@ function leggiGguf(value: unknown): TalosHuggingFaceModel['gguf'] {
         contextLength: Number(row.context_length ?? 0) || 0,
         architecture: typeof row.architecture === 'string' ? row.architecture : null,
     }
+}
+
+/**
+ * Riga 285: il riassunto `gguf` del Hub viene da UN file, e a volte e' il LoRA o il proiettore.
+ *
+ * MISURATO il 09/12/2026: `AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF` risponde `total: 26817024` (il LoRA da 102 MB),
+ * `cdiamond/Qwen3.8-27B-…-GGUF` `architecture: 'clip'` (il proiettore). Quei numeri davano «Q4_K_M · 15 MB» per un
+ * modello da 35 miliardi e «0 miliardi di parametri» in testa alla pagina. Un riassunto cosi' non e' del modello:
+ * si scarta e si ripiega sul nome, come quando il Hub non ha letto niente. Tre segnali: l'architettura dei proiettori
+ * (la stessa lista di ChatterUI, `mmprojArchs`), un conto di parametri sotto un decimo di quello nel nome, e le
+ * etichette di un adattatore (`lora`, `base_model:adapter:`) senza la finestra di contesto che un modello dichiara.
+ */
+function riassuntoDiUnFileAusiliario(
+    row: Record<string, unknown>,
+    parameters: number,
+    id: string,
+    tags: unknown,
+): boolean {
+    if (row.architecture === 'clip' || row.architecture === 'llava') return true
+    const named = talosParametersFromName(id)
+    if (named !== null && parameters < named / 10) return true
+    const adapterTags = Array.isArray(tags) && tags.some((tag) => typeof tag === 'string'
+        && (tag.toLowerCase() === 'lora' || tag.toLowerCase().startsWith('base_model:adapter:')))
+    return adapterTags && !(Number(row.context_length ?? 0) > 0)
+}
+
+/**
+ * Riga 285 B: i consigliati per la chat sono modelli che SCRIVONO testo.
+ *
+ * Senza questo filtro la lista del Pad apriva con audio.cpp, Qwen3 ASR, parakeet e VieNeu TTS: GGUF, ma voce. Il
+ * compito dichiarato decide (Qwen3 ASR ha perfino un modello di chat e l'etichetta `conversational`); senza compito
+ * decide cio' che la chat richiede, come fanno PocketPal (`queryFilter = 'gguf,conversational'`,
+ * `src/store/HFStore.ts:34`) e SmolChat (`ggufModelFilter = "gguf,conversational"`, `data/HFModelsAPI.kt:46`).
+ */
+const COMPITI_CHE_SCRIVONO = new Set([
+    'text-generation', 'image-text-to-text', 'text2text-generation', 'any-to-any', 'conversational',
+])
+
+function scriveTesto(model: TalosHuggingFaceModel): boolean {
+    if (model.task) return COMPITI_CHE_SCRIVONO.has(model.task)
+    // Una riga che non dice niente (ne' compito ne' etichette) non si nasconde per un dato mancante.
+    if (model.tags.length === 0) return true
+    return model.hasChatTemplate
+        || model.tags.some((tag) => tag === 'conversational' || tag === 'text-generation')
 }
 
 function leggiSibling(value: unknown): TalosBrowseSibling[] {
@@ -478,7 +524,7 @@ export function talosCreateHuggingFaceClient(
                 const row = raw as Record<string, unknown>
                 const id = String(row.id ?? row.modelId ?? '')
                 if (!id) return []
-                const gguf = leggiGguf(row.gguf)
+                const gguf = leggiGguf(row.gguf, id, row.tags)
                 const siblings = leggiSibling(row.siblings)
                 const rawRevision = row.sha
                 const cardData = row.cardData && typeof row.cardData === 'object'
@@ -525,7 +571,7 @@ export function talosCreateHuggingFaceClient(
                     gated: row.gated !== undefined && row.gated !== null && row.gated !== false,
                     updatedAt: typeof row.lastModified === 'string' ? row.lastModified : null,
                 }]
-            })
+            }).filter(scriveTesto)
             /*
              * Gli header si chiedono con prudenza, e non e' pedanteria.
              *
@@ -580,7 +626,7 @@ export function talosCreateHuggingFaceClient(
                 updatedAt: typeof row.lastModified === 'string' ? row.lastModified : null,
                 downloads: Number(row.downloads ?? 0),
                 likes: Number(row.likes ?? 0),
-                gguf: leggiGguf(row.gguf),
+                gguf: leggiGguf(row.gguf, repo, row.tags),
             }
         },
         async listGgufFiles(repo, revision) {

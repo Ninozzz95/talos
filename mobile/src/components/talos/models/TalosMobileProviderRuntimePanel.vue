@@ -4,6 +4,7 @@ import { useTalosI18n } from '@/i18n'
 import { talosTranslatableErrorMessage } from '@/i18n/uiErrors'
 import { BadgeCheck, ChevronDown, KeyRound, LogIn, RefreshCw, RotateCcw, Server, Trash2 } from '@lucide/vue'
 import TalosMobileProviderIcon from '@/components/models/TalosMobileProviderIcon.vue'
+import TalosMobileProviderKeysR4 from '@/components/talos/models/TalosMobileProviderKeysR4.vue'
 import type { TalosMobileProviderId } from '@/components/chat/mobileChatTypes'
 import { TALOS_MOBILE_PROVIDERS } from '@/lib/mobileProviders'
 import { useChatController } from '@/stores/chatController'
@@ -335,5 +336,7 @@ async function resetEndpoint(provider: TalosMobileProviderId): Promise<void> {
             </p>
             </div>
         </section>
+        <!-- riga 281: i fornitori del registro di r4 che la chat non ha, per il Codice -->
+        <TalosMobileProviderKeysR4 />
     </div>
 </template>

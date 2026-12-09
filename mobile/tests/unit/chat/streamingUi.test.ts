@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import TalosMobileComposer from '@/components/chat/TalosMobileComposer.vue'
@@ -40,6 +40,17 @@ vi.mock('@/stores/settings', () => ({
 }))
 
 import TalosMobileStreamingReply from '@/components/chat/TalosMobileStreamingReply.vue'
+
+/*
+ * Il markdown della risposta viva è pigro (`defineAsyncComponent` su `TalosMobileMessageContent.vue`, col testo semplice
+ * mentre carica): la prima importazione a freddo, sotto il carico della suite intera, consumava i 4 s del `vi.waitFor` di F5.1,
+ * il primo test del file (scaduto l'08/12). Si carica qui, una volta, prima di tutti, come in `TalosMobileMessageList.test.ts`:
+ * l'attesa nei test resta quella del ritmo di rivelazione, non dell'import. Il caricatore pigro del componente gira lo stesso
+ * a ogni montaggio, e un import rotto fa cadere questo `beforeAll`: non si nasconde niente.
+ */
+beforeAll(async () => {
+    await import('@/components/chat/TalosMobileMessageContent.vue')
+}, 30_000)
 
 const profiles: TalosMobileModelProfileView[] = [{
     id: 'profile-deepseek', provider: 'deepseek', model: 'deepseek-chat', display_name: 'DeepSeek Chat',
@@ -253,7 +264,8 @@ describe('tool activity in the streaming reply', () => {
     it('names the running tools in plain language, before any text exists', async () => {
         const wrapper = mountStreaming(true, null, [{ name: 'library_search', detail: null }])
         // N13: le righe vivono nella linea del tempo del turno, caricata a richiesta (il primo caricamento costa qualche tick).
-        await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-tool-activity"]').exists()).toBe(true))
+        // ⭐ 08/12/2026: and the pill inside it is lazy too (its styles travel with it): wait for the pill, not only the timeline.
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-tool-activity"] [data-testid="talos-riepilogo-pillola"]').exists()).toBe(true))
         const activity = wrapper.get('[data-testid="talos-tool-activity"]')
         expect(activity.text()).toContain('Searching your Library')
         // The wire name must not leak into the interface.
@@ -272,10 +284,18 @@ describe('tool activity in the streaming reply', () => {
             { name: 'web_read', detail: 'fiscoetasse.com' },
         ])
         await flushPromises()
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        // ⭐ 08/12/2026 (riepilogo dei passi): one pill; each page its own step in the sheet
         const activity = wrapper.get('[data-testid="talos-tool-activity"]')
-        expect(activity.text()).toContain('agenziaentrate.gov.it')
         expect(activity.text()).toContain('fiscoetasse.com')
         expect(activity.text()).not.toContain('web_read')
+        await wrapper.get('[data-testid="talos-riepilogo-pillola"]').trigger('click')
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const passi = [...document.querySelectorAll('[data-testid="talos-riepilogo-passo"] .talos-riepilogo-passo__titolo')].map((titolo) => titolo.textContent)
+        expect(passi).toEqual(['Reading agenziaentrate.gov.it…', 'Reading fiscoetasse.com…'])
+        wrapper.unmount()
     })
 
     it('names image generation and device save without wire names', async () => {
@@ -284,11 +304,21 @@ describe('tool activity in the streaming reply', () => {
             { name: 'library_export', detail: 'Quarterly Report.pdf' },
         ])
         await flushPromises()
+        await vi.dynamicImportSettled()
+        await flushPromises()
         const activity = wrapper.get('[data-testid="talos-tool-activity"]')
-        expect(activity.text()).toContain('Generating an image')
-        expect(activity.text()).toContain('Saving a file to your device: Quarterly Report.pdf')
+        expect(activity.text()).toContain('Saving a file to your device')
         expect(activity.text()).not.toContain('generate_image')
         expect(activity.text()).not.toContain('library_export')
+        await wrapper.get('[data-testid="talos-riepilogo-pillola"]').trigger('click')
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const foglio = document.querySelector('[data-testid="talos-riepilogo-linea"]')!.textContent!
+        expect(foglio).toContain('Generating an image…')
+        expect(foglio).toContain('Saving a file to your device…Quarterly Report.pdf · in progress')
+        expect(foglio).not.toContain('generate_image')
+        expect(foglio).not.toContain('library_export')
+        wrapper.unmount()
     })
 
     it('C45-RED-09D renders memory_write as natural copy instead of the wire id', async () => {

@@ -143,7 +143,7 @@ vi.mock('@/stores/settings', () => ({
 }))
 vi.mock('@/composables/useTalosMobileDictation', async () => {
     const { ref } = await import('vue')
-    return { useTalosMobileDictation: () => ({ visible: ref(true), status: ref('idle'), level: ref(0), error: ref(''), errorCode: ref(null), toggle: vi.fn(), cancel: vi.fn(), finisci: vi.fn() }) }
+    return { useTalosMobileDictation: () => ({ visible: ref(true), status: ref('idle'), level: ref(0), error: ref(''), errorCode: ref(null), toggle: vi.fn(), cancel: vi.fn(), finisci: vi.fn(), dimenticaErrore: vi.fn() }) }
 })
 
 import CodiceR4Screen from '@/screens/CodiceR4Screen.vue'
@@ -329,24 +329,23 @@ describe('il Codice sulla sessione di un PC', () => {
         w.unmount()
     })
 
-    it('REM-06 C1 (revisione del Desktop 20/10; owner 24/09 «Compatta ora» chiede conferma): niente /compact prima del sì', async () => {
+    // ⛔ Decisione 153 dell'owner (04/11/2026 16:28, e 16:35 «Parte subito anche lì»): supera la conferma di R-M4-C1 (PAR-036).
+    it('REM-06 (153) «Compatta ora» parte al primo tocco, dalla testata e da «/compact»: nessuna finestra di conferma', async () => {
         azzera()
         const w = await schermata()
+        const compatte = () => stato.remote.filter((r) => r.metodo === 'POST' && r.percorso === `/api/v1/sessions/${SESSIONE}/compact`)
         w.getComponent(TalosCodiceR4Header).vm.$emit('compatta')
         await asciuga()
-        expect(stato.remote.some((r) => r.percorso.endsWith('/compact'))).toBe(false)
-        const conferma = document.querySelector<HTMLButtonElement>('[data-testid="talos-codice-r4-compatta-conferma"]')
-        expect(conferma).toBeTruthy()
-        conferma!.click()
-        await asciuga()
-        expect(stato.remote.filter((r) => r.metodo === 'POST' && r.percorso === `/api/v1/sessions/${SESSIONE}/compact`)).toHaveLength(1)
-        // anche dal foglio dei comandi («/compact»): prima la domanda
+        expect(compatte()).toHaveLength(1)
+        expect(document.querySelector('[data-testid="talos-codice-r4-compatta-domanda"]')).toBeNull()
+        expect(document.querySelector('[data-testid="talos-codice-r4-compatta-conferma"]')).toBeNull()
+        // anche dal foglio dei comandi («/compact»)
         w.getComponent(TalosCodiceR4Header).vm.$emit('comandi')
         await asciuga()
         w.getComponent(TalosCodiceR4ComandiSheet).vm.$emit('comando', 'compatta')
         await asciuga()
-        expect(stato.remote.filter((r) => r.percorso.endsWith('/compact'))).toHaveLength(1)
-        expect(document.querySelector('[data-testid="talos-codice-r4-compatta-conferma"]')).toBeTruthy()
+        expect(compatte()).toHaveLength(2)
+        expect(document.querySelector('[data-testid="talos-codice-r4-compatta-conferma"]')).toBeNull()
         w.unmount()
     })
 

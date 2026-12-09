@@ -20,6 +20,7 @@
 import TalosThemedCheckbox from '@/components/talos/ui/TalosThemedCheckbox.vue'
 import { computed, ref } from 'vue'
 import { useTalosI18n } from '@/i18n'
+import { talosTranslatableErrorMessage } from '@/i18n/uiErrors'
 import { Button } from '@/components/ui/button'
 import { AlertTriangle, Check, Download, Upload } from '@lucide/vue'
 import type { TalosBackupRestorePlan, TalosBackupStrategy } from '@/lib/backup/bundle'
@@ -79,7 +80,8 @@ async function esporta(): Promise<void> {
         })
         passphrase.value = ''
     } catch (cause) {
-        error.value = cause instanceof Error ? cause.message : String(cause)
+        // la frase del catalogo quando l'errore ne porta una (una sezione che non si legge), mai il testo tecnico
+        error.value = talosTranslatableErrorMessage(cause, t) ?? (cause instanceof Error ? cause.message : String(cause))
     } finally {
         busy.value = false
     }

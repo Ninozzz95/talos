@@ -391,7 +391,7 @@ export function creaCompattazioneDelloStore(d: TalosDipendenzeCompattazioneStore
         return [...righe].reverse().find((riga) => riga.model_profile_id)?.model_profile_id ?? null
     }
 
-    /** «Compatta ora» dal menu della chat, dopo la conferma (la conferma la chiede l'interfaccia). */
+    /** «Compatta ora» dal menu della chat, al primo tocco (decisione 153 dell'owner, 04/11/2026: nessuna conferma). */
     async function compattaOra(sessionId: string): Promise<TalosEsitoCompattazioneChat> {
         if (d.state.sending || d.state.compattazioneInCorso) return { ok: false, motivo: 'occupato' }
         if (!d.chatEsiste(sessionId)) return { ok: false, motivo: 'chat-inesistente' }

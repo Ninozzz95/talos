@@ -23,6 +23,7 @@ import { talosElapsedLabel } from '@/composables/useTalosElapsed'
 import { parolaDellEsitoR4, STATO_DELLA_RIGA_R4 } from '@/lib/harness/r4/paroleEsitoR4'
 import { corpoApribileR4 } from '@/lib/harness/r4/corpoApribileR4'
 import { fallimentiDelGruppoR4 } from '@/lib/harness/r4/corpoAttrezzoR4'
+import { talosPassiDelRiepilogo, talosPianiApprovati } from '@/lib/chat/riepilogoDeiPassi'
 
 /**
  * ⭐⭐⭐ N13 — il turno dell'assistente nell'ordine in cui è successo: ragionamento, righe degli attrezzi, testo, giro dopo giro.
@@ -55,9 +56,25 @@ const props = defineProps<{
     prima?: unknown
     /** Quanto è durato il turno finito (r4 `durataMs`): l'ultimo gruppo dice «Worked for X · N steps» (owner 22/10/2026). */
     durataMs?: number
+    /**
+     * ⭐ Riepilogo dei passi (owner 08/12/2026, riga 300, bozzetto approvato): the steps of the turn do not fill the chat any more.
+     * Every step block of the turn becomes ONE pill under the reply, after the whole turn (bozzetto screen 1; Pad 08/12/2026, it
+     * stood above the answer); the rows, the reasoning between calls and the approved plans live in the sheet that the pill opens. Off, the rows stay inline as before (the mode the component's own tests still pin).
+     */
+    riepilogo?: boolean
+    /** Code on r4: the cards right after this turn; its approved plans are steps of the summary (`talosPianiApprovati`). */
+    carte?: readonly { metadata?: Record<string, unknown> }[]
+    /** Code on r4: the session-relative path of a file to open (`percorsoApribileR4`), or `null`. */
+    apriPercorso?: (percorso: string) => string | null
 }>()
+const emit = defineEmits<{ apriFile: [percorso: string] }>()
 
 const TalosMobileMessageContent = defineAsyncComponent(() => import('@/components/chat/TalosMobileMessageContent.vue'))
+/**
+ * Lazy like the renderer: its styles (and the step icon's) then travel with its own chunk, not as a CSS file that the start bundle
+ * lists for this timeline's import (08/12/2026, 669.000 ceiling).
+ */
+const TalosMobileRiepilogoPillola = defineAsyncComponent(() => import('@/components/chat/TalosMobileRiepilogoPillola.vue'))
 const { t, locale } = useTalosI18n()
 
 /** L'indice dell'ultimo blocco di passi: solo lui dice per quanto ha lavorato il turno. */
@@ -145,6 +162,11 @@ function inCorso(indice: number): boolean {
  * su il blocco è un gruppo che si apre al tocco (`TalosMobileGruppoAttrezzi`). Sotto la soglia resta tutto come prima.
  */
 const blocchi = computed(() => talosBlocchiDelTurno(segmenti.value, inCorso))
+/** Riepilogo dei passi: every call and reasoning of every step block, in order, then the approved plans. */
+const passiDelRiepilogo = computed(() => talosPassiDelRiepilogo(
+    blocchi.value.flatMap((blocco) => (blocco.tipo === 'attrezzi' ? blocco.voci : [])),
+    talosPianiApprovati(props.carte ?? []),
+))
 /** I gruppi aperti, per posizione del blocco: chiusi di serie. */
 const aperti = reactive(new Set<number>())
 
@@ -186,8 +208,9 @@ function riassunto(righe: readonly TalosRigaDelBlocco[]): string {
         <div v-else-if="blocco.tipo === 'testo'" class="assistant-text" data-segmento="testo">
             <TalosMobileMessageContent :content="blocco.testo" line-breaks />
         </div>
+        <!-- Riepilogo: the step blocks are not drawn where they happened; ONE pill closes the turn, under the reply (below) -->
         <div
-            v-else
+            v-else-if="!riepilogo"
             class="mb-0.5"
             :data-testid="blocco.righe.some((voce) => voce.inCorso) ? 'talos-tool-activity' : 'talos-tool-trail'"
             data-segmento="attrezzi"
@@ -239,4 +262,12 @@ function riassunto(righe: readonly TalosRigaDelBlocco[]): string {
             </template>
         </div>
     </template>
+    <!-- ⭐ Riga 300 (bozzetto, schermata 1: «UNA riga sotto la risposta»; Pad 08/12/2026: stava sopra): the pill after the turn -->
+    <div
+        v-if="riepilogo && ultimoBloccoDiPassi >= 0"
+        :data-testid="passiDelRiepilogo.some((passo) => passo.inCorso) ? 'talos-tool-activity' : 'talos-tool-trail'"
+        data-segmento="attrezzi"
+    >
+        <TalosMobileRiepilogoPillola :passi="passiDelRiepilogo" :lavora="salvata === undefined && confini !== undefined" :apri-percorso="apriPercorso" @apri-file="emit('apriFile', $event)" />
+    </div>
 </template>

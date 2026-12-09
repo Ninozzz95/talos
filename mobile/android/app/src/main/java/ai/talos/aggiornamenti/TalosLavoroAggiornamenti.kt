@@ -93,7 +93,9 @@ class TalosLavoroAggiornamenti : JobService() {
         return when {
             motivo == null -> {
                 TalosStatoAggiornamento.segnaFase(context, TalosFaseAggiornamento.PRONTA)
-                if (TalosStatoAggiornamento.scelte(context).avvisami && !inPrimoPiano(context)) TalosNotificaAggiornamento.pronta(context)
+                if (TalosStatoAggiornamento.scelte(context).avvisami && !inPrimoPiano(context) && !tace(context)) {
+                    TalosNotificaAggiornamento.pronta(context)
+                }
                 false
             }
             motivo == "no-space" -> { TalosStatoAggiornamento.segnaFase(context, TalosFaseAggiornamento.FALLITA, "spazio"); false }
@@ -159,7 +161,13 @@ class TalosLavoroAggiornamenti : JobService() {
                     val intera = stessa && TalosScaricamentoAggiornamento.apk(context, esito.trovata.path).isFile
                     if (stessa && fase == TalosFaseAggiornamento.PRONTA && intera) return esito
                     TalosStatoAggiornamento.segnaTrovata(context, esito.trovata, TalosFaseAggiornamento.IN_SCARICAMENTO)
-                    if (dallaPersona || TalosStatoAggiornamento.scelte(context).automatici) programmaScaricamento(context, dallaPersona)
+                    val scelte = TalosStatoAggiornamento.scelte(context)
+                    if (TalosSceltaPersona.scaricaSubito(dallaPersona, scelte.automatici, scelte.scaricaDaSola)) {
+                        programmaScaricamento(context, dallaPersona)
+                    } else if (!stessa && scelte.avvisami && !inPrimoPiano(context) && !tace(context)) {
+                        // «Solo avvisa» (owner 02/12/2026): una volta per versione, non a ogni controllo del giorno
+                        TalosNotificaAggiornamento.trovata(context)
+                    }
                 }
                 is TalosEsitoControllo.Rifiutato -> {
                     TalosStatoAggiornamento.segnaRifiutato(context, esito.impronta)
@@ -185,6 +193,13 @@ class TalosLavoroAggiornamenti : JobService() {
             if (!aRiposo(context)) { programmaInstallazioneAllUscita(context, RIPROVA_USCITA_MS); return false }
             TalosInstallatoreAggiornamento.installa(context, dallaPersona = false)
             return false
+        }
+
+        /** La versione trovata è saltata (e non è di sicurezza) o rimandata a domani: la notifica tace (`TalosSceltaPersona`). */
+        private fun tace(context: Context): Boolean {
+            val trovata = TalosStatoAggiornamento.trovata(context)
+            return TalosSceltaPersona.tace(trovata?.versione, TalosSceltaPersona.sicurezza(trovata?.note ?: ""),
+                TalosStatoAggiornamento.saltata(context), TalosStatoAggiornamento.rimandataFino(context), System.currentTimeMillis())
         }
 
         fun inPrimoPiano(context: Context): Boolean {

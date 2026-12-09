@@ -204,6 +204,8 @@ export function talosFailureKey(reason: string): string | null {
         'no-device-measurement': 'localModels.reasonNoDevice',
         'incomplete-set': 'localModels.reasonIncomplete',
         'not-a-model': 'localModels.reasonNotAModel',
+        // 0.1.52, cura 6: Q4_0_4_4 / Q4_0_4_8 / Q4_0_8_8, che il motore non apre più.
+        'removed-format': 'localModels.reasonRemovedFormat',
     }
     return known[slug] ?? null
 }

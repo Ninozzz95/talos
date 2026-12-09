@@ -39,6 +39,11 @@ const BITS: Record<string, number> = {
     F16: 16, BF16: 16, F32: 32,
 }
 
+/** I bit per peso di una quantizzazione, o `null` se non la conosciamo: la stessa tabella per tutte le stime. */
+export function talosBitsPerWeight(quantisation: string): number | null {
+    return BITS[quantisation.toUpperCase()] ?? null
+}
+
 /** I parametri, in miliardi, se il nome li dice: `30B`, `9b`, `1.5B`. */
 const PARAMS = /(?:^|[-_.\s])(\d+(?:\.\d+)?)\s*b(?=[-_.\s]|$)/i
 

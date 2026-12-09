@@ -460,7 +460,7 @@ const activeSessionLibraryContextPolicy = computed(() =>
     ))
 
 /*
- * ⭐⭐ P4-ter passo 2 (02/10/2026) — «Compatta ora» dal menu della chat, già confermato. Riuscita = il separatore nella
+ * ⭐⭐ P4-ter passo 2 (02/10/2026) — «Compatta ora» dal menu della chat, al primo tocco (decisione 153). Riuscita = il separatore nella
  * conversazione (nessun avviso in più); altrimenti un avviso che dice il motivo vero.
  */
 async function compattaChatAttiva(): Promise<void> {
@@ -531,6 +531,15 @@ const activeToolAuthorizationRecovery = computed(() =>
 const toolAuthorizationReviewCount = computed(() =>
     chatController.pendingToolAuthorizations.value.length
     + chatController.toolAuthorizationRecoveries.value.length)
+
+/**
+ * Una carta aspetta la persona: permesso di uno strumento (anche a turno finito, come lo conta `editUserMessage`), il piano, il
+ * consenso a un'immagine. Il cassetto degli aggiornamenti non le sale sopra (owner 02/12/2026, v3053).
+ */
+const cartaAperta = computed(() =>
+    toolAuthorizationReviewCount.value > 0
+    || chatController.planRequest.value !== null
+    || (chatController.imageConsentRequest?.value ?? null) !== null)
 
 /**
  * ⛔⭐⭐ QUALE delle superfici è davvero a schermo — non «quale sarebbe la sua
@@ -1011,10 +1020,10 @@ watch(
 /**
  * 28/8 — le sessioni Codice sono vere ora: niente più un id demo fisso
  * (`HARNESS_DEFAULT_SESSION_ID`, ritirato insieme all'array che descriveva).
- * Il riquadro principale del tablet apre la sessione più di recente
- * aggiornata se ce n'è una, altrimenti la pagina di bozza ('new') — mai un
- * id inventato che potrebbe non esistere (nessuna sessione ancora creata,
- * o una cancellata).
+ * Il riquadro principale del tablet apre l'ultima sessione APERTA, sul suo
+ * posto (riga 22), altrimenti la più di recente aggiornata, altrimenti la
+ * pagina di bozza ('new') — mai un id inventato che potrebbe non esistere:
+ * una sessione ricordata che non c'è più si lascia da sola, in sottofondo.
  *
  * ⛔ `import()` dinamico e non statico in cima al file: la stessa trappola
  * già misurata qui sopra per `HARNESS_DEFAULT_SESSION_ID` (peso eager
@@ -1022,17 +1031,10 @@ watch(
  * produzione, e questa funzione gira SOLO dentro un `watch`, mai
  * all'avvio: nessun motivo per pagarla nel chunk iniziale.
  */
-async function openDefaultHarnessSession(): Promise<void> {
-    // K4-E (owner 17/10 «r4 al posto, il vecchio come ripiego»; visto sul Pad: vinceva la sessione vecchia): prima r4, se l'APK lo porta
-    const [{ listCodiceSessions }, { talosR4Disponibile, talosR4Pronto }, { apriCodiceSulTabletR4 }, { leggiSessioniR4 }, { talosClienteR4 }] = await Promise.all([
-        import('@/lib/harness/codiceSessions'), import('@/lib/harness/terminalePonte'), import('@/lib/harness/r4/sceltaCodiceR4'),
-        import('@/lib/harness/r4/elencoSessioniR4'), import('@/lib/harness/r4/clienteR4'),
-    ])
-    await apriCodiceSulTabletR4({
-        rottaAttuale: () => router.currentRoute.value, router, disponibile: talosR4Disponibile, sessioniVecchie: listCodiceSessions,
-        // ELENCO-R4 (18/10): come il classico, l'ultima sessione; r4 si accende qui se serve (idempotente), come fa l'elenco
-        sessioniR4: async () => ((await talosR4Pronto()) ? leggiSessioniR4(talosClienteR4()) : []),
-    })
+async function openDefaultHarnessSession(telefono = false): Promise<void> {
+    // ⛔ Riga 22 (241, COD-257b: lo stesso lavoro qui sforava il tetto di 236 byte): r4, ultima aperta e PC stanno nel modulo a richiesta
+    const { apriCodicePredefinitoR4 } = await import('@/lib/harness/r4/apriCodicePredefinitoR4')
+    await apriCodicePredefinitoR4({ router, toasts: toastsStore, t, telefono })
 }
 
 async function navigate(
@@ -1065,12 +1067,12 @@ onMounted(async () => {
 
     /*
      * Aggiornamento automatico (owner 22/10/2026): DINAMICO come il guardiano, per lo stesso margine del grafo d'avvio. Il cassetto
-     * sale da solo solo sulla chat, a risposta finita (`avvioAggiornamenti.ts`).
+     * sale da solo su qualunque schermata (variante B, owner 02/12/2026), a turno finito e senza carte aperte (`avvioAggiornamenti.ts`).
      */
     void import('@/lib/updates/avvioAggiornamenti')
         .then((modulo) => modulo.talosAvviaCablaggioAggiornamenti({
             chatAlLavoro: () => chatController.chat.state.sending,
-            fuoriDallaChat: () => isStation.value,
+            cartaAperta: () => cartaAperta.value,
         }))
         .then((stacca) => { staccaAggiornamenti = stacca })
         .catch(() => { /* senza aggiornamento automatico l'app funziona lo stesso */ })
@@ -1180,6 +1182,8 @@ onMounted(async () => {
     // Calm mostra sei recenti, non l'elenco intero; si ripristina come le altre.
     if (activeRoute.value === 'chat' && lastRoute) {
         await router.replace(pathFor(lastRoute))
+        // ⛔ Riga 22 (241): riaperta sul Codice, il telefono apre l'ultima sessione aperta (il tablet lo fa già dal watch qui sopra)
+        if (lastRoute === 'harness' && !tabletLayout.isTablet.value) void openDefaultHarnessSession(true).catch(() => undefined)
     }
     /**
      * A notification tapped while the app was closed, taken AFTER the remembered
@@ -1258,6 +1262,18 @@ onMounted(async () => {
 /** Quando e' stato chiesto l'ultimo indietro dalla radice. Vedi il caso `exit`. */
 let ultimaUscita: number | null = null
 
+/*
+ * Collaudo 0.1.53, giro 285 (foto 08, 17, 61): la voce di prima nella cronologia può stare in un'ALTRA stazione — il Laboratorio
+ * aperto dalla barra sopra la chat, le Impostazioni lasciate minuti prima tornando alla chat (che spinge, non torna). Indietro
+ * la riapriva: «Back to Settings» portava alla chat, la chat riapriva Account e perdeva la bozza. Si risale la cronologia solo
+ * dentro la stessa stazione (`history.state.back` lo scrive vue-router); fuori valgono il genitore e, dalla chat, l'uscita.
+ */
+function indietroRestaNellaStazione(): boolean {
+    const dietro = (window.history.state as { back?: string | null } | null)?.back
+    const nome = dietro ? router.resolve(dietro).name : null
+    return typeof nome === 'string' && talosMobileStationOf(nome) === talosMobileStationOf(activeRoute.value)
+}
+
 function talosIndietro(canGoBack: boolean): 'handled' | 'history' | 'exit' {
     const action = resolveTalosBackAction({
         composerOverlayOpen: talosOverlayBackActive(),
@@ -1266,7 +1282,7 @@ function talosIndietro(canGoBack: boolean): 'handled' | 'history' | 'exit' {
         hasSheetSubView: sheetNav.subView.value !== null,
         isStationSubPage: stationParent.value !== null,
         isStation: isStation.value,
-        canGoBack,
+        canGoBack: canGoBack && indietroRestaNellaStazione(),
     })
     switch (action) {
         case 'close-overlay': handleTalosOverlayBack(); return 'handled'
@@ -1665,6 +1681,7 @@ onBeforeUnmount(async () => {
             <TalosMobileUpdateSheet
                 v-if="talosSegnaleAggiornamento.aperto"
                 :chat-al-lavoro="chatController.chat.state.sending"
+                :carta-aperta="cartaAperta"
                 @close="talosChiudiCassettoAggiornamento()"
             />
 

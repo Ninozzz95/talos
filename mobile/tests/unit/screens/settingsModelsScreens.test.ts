@@ -29,3 +29,12 @@ describe('dedicated Model Lab screens', () => {
         if (testId === 'providers') expect(wrapper.findAll('[data-testid="hf-access"]')).toHaveLength(1)
     })
 })
+
+describe('Modelli locali: solo il titolo (giudice v3091, punto 12; bozzetto 0.1.52)', () => {
+    it('l’intestazione ha il titolo e nessuna riga sotto', () => {
+        const wrapper = mount(SettingsModelsLocalScreen, { global: { stubs } })
+        const header = wrapper.get('header')
+        expect(header.get('h1').text()).not.toBe('')
+        expect(header.find('p').exists()).toBe(false)
+    })
+})

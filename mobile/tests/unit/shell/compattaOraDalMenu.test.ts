@@ -6,8 +6,8 @@ import { resolve } from 'node:path'
 import TalosMobileChatOptionsMenu from '@/components/shell/TalosMobileChatOptionsMenu.vue'
 
 /*
- * ⭐⭐ P4-ter passo 2 (02/10/2026) — «Compatta ora» nel menu della chat chiede conferma (owner, desktop 24/09 notte:
- * «guardare non compatta mai, Compatta ora chiede conferma»; decisione 4 del 02/10: «"Compatta ora" nel menu con conferma»).
+ * ⭐⭐ P4-ter passo 2 (02/10/2026) — «Compatta ora» nel menu della chat. ⛔ Decisione 153 dell'owner (04/11/2026): parte al
+ * primo tocco, come sul PC; la conferma del 24/09 e del 02/10 non c'è più.
  */
 afterEach(() => { document.body.innerHTML = '' })
 
@@ -25,15 +25,11 @@ async function apriMenu(menu: ReturnType<typeof monta>) {
 }
 
 describe('P4-ter passo 2 — «Compatta ora» dal menu della chat', () => {
-    it('CHAT-COMP-UI-06 la voce apre la conferma; niente parte finché non si sceglie «Compatta ora»', async () => {
+    // ⛔ Decisione 153 dell'owner (04/11/2026 16:28, e 16:35 «Parte subito anche lì»): supera la conferma della P4-ter (PAR-036).
+    it('CHAT-COMP-UI-06 (153) la voce parte al primo tocco: nessuna finestra di conferma', async () => {
         const menu = monta(true)
         await apriMenu(menu)
         await menu.get('[data-testid="talos-chat-options-compact"]').trigger('click')
-        await flushPromises()
-        expect(menu.emitted('compact')).toBeUndefined()
-        const conferma = document.querySelector<HTMLButtonElement>('[data-testid="talos-compact-confirm"]')
-        expect(conferma).not.toBeNull()
-        conferma!.click()
         await flushPromises()
         expect(menu.emitted('compact')).toHaveLength(1)
         expect(document.querySelector('[data-testid="talos-compact-confirm"]')).toBeNull()

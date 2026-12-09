@@ -64,6 +64,7 @@ vi.mock('@/services/personalVoice', () => ({
 }))
 
 import { useTalosSpeech, __resetTalosSpeechForTests } from '@/composables/useTalosSpeech'
+import { talosVoceInCorso } from '@/lib/voce/voceInCorso'
 
 beforeEach(() => {
     __resetTalosSpeechForTests()
@@ -77,6 +78,16 @@ beforeEach(() => {
 })
 
 describe('useTalosSpeech', () => {
+    // Owner 02/12/2026 (v3053): il cassetto degli aggiornamenti aspetta che la lettura ad alta voce finisca.
+    it('VOCE-02 una lettura ad alta voce conta come voce in corso, finché non finisce', async () => {
+        const speech = useTalosSpeech()
+        expect(talosVoceInCorso()).toBe(false)
+        await speech.toggle('m1', 'Ciao')
+        expect(talosVoceInCorso()).toBe(true)
+        svc._onend?.()
+        expect(talosVoceInCorso()).toBe(false)
+    })
+
     it('speaks a message with the persisted voice/rate/pitch and marks it speaking', async () => {
         const speech = useTalosSpeech()
         await speech.toggle('m1', 'Ciao')

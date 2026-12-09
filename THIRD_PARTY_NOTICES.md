@@ -615,20 +615,26 @@ exact version, the origin and the checksum of each one.
 
 ── Wake word ────────────────────────────────────────────────────────────────
 
-  openWakeWord — David Scripka (dscripka)
-  Code: Apache License 2.0
-  Pre-trained models: Creative Commons Attribution-NonCommercial-ShareAlike 4.0
-  International (CC BY-NC-SA 4.0), https://creativecommons.org/licenses/by-nc-sa/4.0/
-  https://github.com/dscripka/openWakeWord
-  The mel-spectrogram frontend and the speech-embedding pipeline. The two model
-  files shipped in the APK, melspectrogram.onnx and embedding_model.onnx, are
-  openWakeWord pre-trained models: they are licensed under CC BY-NC-SA 4.0, not
-  Apache 2.0, as stated in the "License" section of the openWakeWord README.
-
   speech_embedding — Google
   Apache License 2.0
-  https://tfhub.dev/google/speech_embedding/1
-  The frozen 96-dimension embedding model.
+  https://www.kaggle.com/models/google/speech-embedding
+  The frozen 96-dimension embedding model. embedding_model.onnx is built by
+  this project from the SavedModel Google publishes (version 1, weights
+  unchanged) with mobile/scripts/parola/rifai_modelli_parola.py.
+
+  melspectrogram.onnx — this project
+  Apache License 2.0
+  The log-mel frontend that the embedding expects. It holds no learned
+  weights: the same script computes it from formulas, with the parameters of
+  Google's speech_embedding model card.
+
+  openWakeWord — David Scripka (dscripka)
+  Code: Apache License 2.0
+  https://github.com/dscripka/openWakeWord
+  The streaming pipeline (mel, embedding, classifier) follows its design. None
+  of its pre-trained models is shipped: they are licensed under CC BY-NC-SA
+  4.0, and since version 0.1.53 of the app the two front models are the ones
+  above, built by this project.
 
   talos.onnx — this project
   Apache License 2.0

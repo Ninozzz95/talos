@@ -180,7 +180,7 @@ describe('Harness UI embedded host and keyboard runtime', () => {
         const settings = sheet?.querySelector<HTMLButtonElement>('[data-control-action="settings"]')
 
         expect(sheet?.open).toBe(true)
-        expect(settings?.textContent).toContain('Impostazioni Codice')
+        expect(settings?.textContent).toContain('Code settings')
 
         settings?.click()
 
@@ -561,7 +561,7 @@ describe('Harness UI embedded host and keyboard runtime', () => {
         expect(after).toBe(before)
         expect(document.querySelector('#queuedMessage')?.classList.contains('show')).toBe(true) // il banner "Follow-up in coda" ORA mostra dati veri
         expect(document.querySelector('#queuedMessageText')?.textContent).toContain('follow-up mentre gira')
-        expect(document.querySelector('#toastRegion')?.textContent).toContain('Messaggio in coda')
+        expect(document.querySelector('#toastRegion')?.textContent).toContain('Message queued') // Q3 0.1.53: the English app says it in English
         expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/v1/sessions/sess-fake-for-test/queue'), expect.objectContaining({ method: 'POST' }))
     })
 

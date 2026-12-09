@@ -15,13 +15,14 @@ class TalosStatoPerJsTest {
     private val vuoti = TalosValoriStato(
         fase = "NESSUNA", installata = "0.1.47", versione = null, note = null, pagina = null, dimensione = null, scaricati = null,
         motivo = null, ultimoControllo = null, appenaAggiornata = null, allUscita = false, permessoConcesso = false,
-        automatici = true, soloWifi = true, avvisami = true,
+        automatici = true, soloWifi = true, avvisami = true, scaricaDaSola = true, saltata = null, rimandataFino = null,
     )
 
     @Test
     fun `STATO-JS-01 ogni campo vuoto resta nella busta come null`() {
         val js = statoPerJs(vuoti)
-        for (chiave in listOf("versione", "note", "pagina", "dimensione", "scaricati", "motivo", "ultimoControllo", "appenaAggiornata")) {
+        for (chiave in listOf("versione", "note", "pagina", "dimensione", "scaricati", "motivo", "ultimoControllo", "appenaAggiornata",
+                "saltata", "rimandataFino")) {
             assertTrue("manca $chiave", js.has(chiave))
             assertTrue("$chiave non è null", js.isNull(chiave))
         }
@@ -41,5 +42,13 @@ class TalosStatoPerJsTest {
         assertEquals(45L, js.getLong("scaricati"))
         assertEquals("0.1.47", js.getString("appenaAggiornata"))
         assertEquals(true, js.getBoolean("automatici"))
+    }
+
+    @Test
+    fun `STATO-JS-03 salto, rinvio e «Solo avvisa» arrivano all'app`() {
+        val js = statoPerJs(vuoti.copy(scaricaDaSola = false, saltata = "0.1.53", rimandataFino = 1_800_000_000_000L))
+        assertEquals(false, js.getBoolean("scaricaDaSola"))
+        assertEquals("0.1.53", js.getString("saltata"))
+        assertEquals(1_800_000_000_000L, js.getLong("rimandataFino"))
     }
 }

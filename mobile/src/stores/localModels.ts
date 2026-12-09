@@ -688,6 +688,12 @@ export async function talosExamineSet(key: string): Promise<void> {
                 await requireClient().readHead(repo.id, repo.revision, set.paths[0]!, wanted),
                 set.totalBytes)
         }
+        if (!parsed.ok && parsed.reason === 'not-a-model' && state.repo === repo) {
+            // Riga 285: l'intestazione è l'autorità. Un adattatore, un proiettore o una matrice che il nome non
+            // rivelava esce dalle versioni: non si consiglia né si scarica come modello.
+            repo.sets = repo.sets.filter((candidate) => candidate !== set)
+            return
+        }
         if (!parsed.ok) {
             set.examination = { state: 'unreadable', reason: parsed.reason }
             return

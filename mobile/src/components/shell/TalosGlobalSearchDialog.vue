@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref, useId, watch, type Component, type Ref } from 'vue'
 import { NavigationFailureType, isNavigationFailure, useRouter, type RouteLocationRaw } from 'vue-router'
 import {
-    Bell, BookMarked, BrainCircuit, ChevronRight, Cpu, DatabaseBackup, Download, Globe2, Languages, Library, ListTodo, Mail, MessageSquareText, Palette, Scale, Search, Settings, Shield, ShieldCheck, Smartphone, StickyNote, User, Volume2, Wrench,
+    BookMarked, BrainCircuit, ChevronRight, Cpu, DatabaseBackup, Download, Globe2, Languages, Library, ListTodo, MessageSquareText, Palette, Scale, Search, Shield, ShieldCheck, Smartphone, StickyNote, User, Volume2,
 } from '@lucide/vue'
 import TalosMobileComposerSheet from '@/components/chat/TalosMobileComposerSheet.vue'
 import { TALOS_MOBILE_SETTINGS_TABS, type TalosMobileSettingsTabId } from '@/components/talos/settings/settingsTabs'
@@ -33,9 +33,9 @@ const messages = useTalosMessageSearch(query, (term, options) => controller.sear
     () => controller.chat.history.map((session) => `${session.id}:${session.updated_at}`).join('|'))
 
 const settingIcons: Record<TalosMobileSettingsTabId, Component> = {
-    models: Cpu, ai_defaults: BrainCircuit, search: Search, browser: Globe2, integrations: Wrench,
-    email: Mail, reminders: Bell, appearance: Palette, voice: Volume2, language: Languages,
-    privacy: ShieldCheck, backup: DatabaseBackup, account: User, agent_tools: Shield, legal: Scale, updates: Download, system: Settings,
+    models: Cpu, ai_defaults: BrainCircuit, search: Search, browser: Globe2,
+    appearance: Palette, voice: Volume2, language: Languages,
+    privacy: ShieldCheck, backup: DatabaseBackup, account: User, agent_tools: Shield, legal: Scale, updates: Download,
 }
 interface SearchEntry {
     id: string
@@ -71,7 +71,6 @@ const entries = computed<SearchEntry[]>(() => {
     }
     // Search the same translated categories that Settings actually offers.
     for (const tab of TALOS_MOBILE_SETTINGS_TABS) {
-        if (tab.availability !== 'available') continue
         const description = t(`settingsCenter.tabs.${tab.id}.description`)
         result.push({ id: `setting:${tab.id}`, title: t(`settingsCenter.tabs.${tab.id}.label`),
             subtitle: t('globalSearch.settingDescription', { description }), icon: settingIcons[tab.id], fields: [],

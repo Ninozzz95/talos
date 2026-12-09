@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { routeLocationKey } from 'vue-router'
 import { Check, Download, EllipsisVertical, FoldVertical, Ghost, Images, MessageSquarePlus, Pencil, Trash2, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import TalosMobileConfirmDialog from '@/components/shell/TalosMobileConfirmDialog.vue'
 import TalosMobileDeleteChatDialog from '@/components/shell/TalosMobileDeleteChatDialog.vue'
 import type { TalosSessionCleanupPlan } from '@/lib/chat/sessionCleanup'
+import { useTalosOverlayBack } from '@/composables/useTalosOverlayBack'
 
 /**
  * The 3-dot chat-options menu (New / Rename / Export / Delete on the ACTIVE
@@ -62,19 +64,13 @@ const emit = defineEmits<{
     export: []
     /** Owner 2026-07-26: this chat's media gallery. */
     media: []
-    /** ⭐⭐ P4-ter passo 2 — «Compatta ora», solo DOPO la conferma (owner: guardare non compatta mai). */
+    /** ⭐⭐ P4-ter passo 2 — «Compatta ora». ⛔ Decisione 153 dell'owner (04/11/2026): parte al primo tocco, nessuna finestra di conferma. */
     compact: []
 }>()
 
 const optionsOpen = ref(false)
 const renameOpen = ref(false)
 const deleteOpen = ref(false)
-const compactOpen = ref(false)
-
-function confirmCompact(): void {
-    compactOpen.value = false
-    emit('compact')
-}
 /**
  * WHICH exit is waiting on the question — because more than one destroys the
  * conversation. Found by an adversarial review 2026-07-31: the guard covered
@@ -124,6 +120,28 @@ function confirmExit(): void {
     if (exit === 'newChat') emit('newChat')
     else if (exit === 'normalMode') emit('normalMode')
 }
+/*
+ * Collaudo 0.1.53, giro 285 (foto 07, 10, 12, 14, 16): il menu restava aperto toccando fuori, passando alle
+ * Impostazioni e tornando, e sotto il foglio «What do you want to do?». Lo sfondo `fixed inset-0` non poteva
+ * riceverlo: la capsula della testata ha `backdrop-blur`, e un `backdrop-filter` fa da riquadro ai figli `fixed`,
+ * quindi lo sfondo copriva la capsula e non lo schermo. Ora il menu si chiude da sé: a un tocco fuori (che apre
+ * anche gli altri fogli), al cambio di pagina e con Indietro di Android. menuDellaChatSiChiude.test.ts
+ */
+const radice = ref<HTMLElement | null>(null)
+const chiudi = (): void => { optionsOpen.value = false }
+function chiudiSeFuori(evento: Event): void {
+    if (evento.target instanceof Node && radice.value?.contains(evento.target)) return
+    chiudi()
+}
+watch(optionsOpen, (aperto) => {
+    if (aperto) document.addEventListener('pointerdown', chiudiSeFuori, true)
+    else document.removeEventListener('pointerdown', chiudiSeFuori, true)
+})
+onBeforeUnmount(() => document.removeEventListener('pointerdown', chiudiSeFuori, true))
+const rotta = inject(routeLocationKey, null)
+if (rotta) watch(() => rotta.fullPath, chiudi)
+useTalosOverlayBack(chiudi, () => optionsOpen.value)
+
 const renameValue = ref('')
 const renameInput = ref<HTMLInputElement | null>(null)
 const optionsMenu = ref<HTMLElement | null>(null)
@@ -165,7 +183,7 @@ function confirmDelete(choice: { deleteMedia: boolean }): void {
 </script>
 
 <template>
-    <div class="relative pointer-events-auto" @keydown.escape="optionsOpen = false">
+    <div ref="radice" class="relative pointer-events-auto" @keydown.escape="optionsOpen = false">
         <Button
             type="button"
             size="icon-lg"
@@ -179,12 +197,6 @@ function confirmDelete(choice: { deleteMedia: boolean }): void {
         >
             <EllipsisVertical aria-hidden="true" />
         </Button>
-        <div
-            v-if="optionsOpen"
-            class="fixed inset-0 z-20"
-            aria-hidden="true"
-            @click="optionsOpen = false"
-        />
         <Transition
             enter-active-class="transition duration-150 ease-out"
             enter-from-class="opacity-0 scale-95"
@@ -226,10 +238,12 @@ function confirmDelete(choice: { deleteMedia: boolean }): void {
                     <Ghost class="size-4 text-[var(--talos-accent)]" aria-hidden="true" />
                     {{ incognito ? $t('chat.normalMode') : $t('chat.temporaryChat') }}
                 </button>
-                <button type="button" role="menuitem" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-text)] hover:bg-[var(--talos-active)]" @click="openRename">
+                <!-- Collaudo 0.1.53, giro 285 (foto 07): nella chat vuota Rinomina, Esporta ed Elimina parlavano di una
+                     chat che non c'è ancora. `canGoIncognito` è vero proprio finché la chat non ha niente. -->
+                <button v-if="!props.canGoIncognito" type="button" role="menuitem" data-testid="talos-chat-options-rename" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-text)] hover:bg-[var(--talos-active)]" @click="openRename">
                     <Pencil class="size-4 text-[var(--talos-accent)]" aria-hidden="true" /> {{ $t('chat.renameChat') }}
                 </button>
-                <button v-if="props.canCompact" type="button" role="menuitem" data-testid="talos-chat-options-compact" :disabled="props.busy" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-text)] hover:bg-[var(--talos-active)] disabled:opacity-50" @click="optionsOpen = false; compactOpen = true">
+                <button v-if="props.canCompact" type="button" role="menuitem" data-testid="talos-chat-options-compact" :disabled="props.busy" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-text)] hover:bg-[var(--talos-active)] disabled:opacity-50" @click="optionsOpen = false; emit('compact')">
                     <FoldVertical class="size-4 text-[var(--talos-accent)]" aria-hidden="true" /> {{ $t('chat.compaction.menuItem') }}
                 </button>
                 <!-- Owner 2026-07-26: reachable from the menu in BOTH header
@@ -239,10 +253,10 @@ function confirmDelete(choice: { deleteMedia: boolean }): void {
                 <button v-if="props.canOpenMedia" type="button" role="menuitem" data-testid="talos-chat-options-media" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-text)] hover:bg-[var(--talos-active)]" @click="optionsOpen = false; emit('media')">
                     <Images class="size-4 text-[var(--talos-accent)]" aria-hidden="true" /> {{ $t('library.thisChat') }}
                 </button>
-                <button type="button" role="menuitem" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-text)] hover:bg-[var(--talos-active)]" @click="optionsOpen = false; emit('export')">
+                <button v-if="!props.canGoIncognito" type="button" role="menuitem" data-testid="talos-chat-options-export" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-text)] hover:bg-[var(--talos-active)]" @click="optionsOpen = false; emit('export')">
                     <Download class="size-4 text-[var(--talos-accent)]" aria-hidden="true" /> {{ $t('chat.exportChat') }}
                 </button>
-                <button type="button" role="menuitem" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-danger,#dc5b5b)] hover:bg-[var(--talos-active)]" @click="optionsOpen = false; deleteOpen = true">
+                <button v-if="!props.canGoIncognito" type="button" role="menuitem" data-testid="talos-chat-options-delete" class="talos-pressable flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[var(--talos-danger,#dc5b5b)] hover:bg-[var(--talos-active)]" @click="optionsOpen = false; deleteOpen = true">
                     <Trash2 class="size-4" aria-hidden="true" /> {{ $t('chat.deleteChat') }}
                 </button>
             </div>
@@ -289,22 +303,6 @@ function confirmDelete(choice: { deleteMedia: boolean }): void {
                     @click="confirmExit"
                 >
                     <Ghost class="size-4" aria-hidden="true" /> {{ $t('chat.leaveIncognitoConfirm') }}
-                </Button>
-            </template>
-        </TalosMobileConfirmDialog>
-
-        <TalosMobileConfirmDialog
-            v-if="compactOpen"
-            :title="$t('chat.compaction.confirmTitle')"
-            :description="$t('chat.compaction.confirmBody')"
-            @close="compactOpen = false"
-        >
-            <template #footer>
-                <Button type="button" variant="ghost" class="min-h-12" @click="compactOpen = false">
-                    <X class="size-4" aria-hidden="true" /> {{ $t('common.cancel') }}
-                </Button>
-                <Button type="button" data-testid="talos-compact-confirm" class="min-h-12" :disabled="props.busy" @click="confirmCompact">
-                    <FoldVertical class="size-4" aria-hidden="true" /> {{ $t('chat.compaction.confirmAction') }}
                 </Button>
             </template>
         </TalosMobileConfirmDialog>

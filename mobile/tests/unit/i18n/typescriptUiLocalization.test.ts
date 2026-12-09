@@ -41,7 +41,7 @@ describe('TypeScript-emitted UI localization', () => {
         await draft.flush()
 
         expect(draft.error.value).toBe(
-            'TALOS non ha potuto salvare questa bozza. Il testo resta nel compositore. disk full',
+            'TALOS non ha potuto salvare questa bozza. Il testo resta nella casella di scrittura. disk full',
         )
     })
 

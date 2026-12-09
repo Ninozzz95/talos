@@ -45,10 +45,13 @@ export interface TalosBackupSources {
 export class TalosBackupExportError extends Error {
     readonly code: string
     readonly section: TalosBackupSection | null
-    constructor(code: string, section: TalosBackupSection | null, message: string) {
+    /** La frase per la persona (`talosTranslatableErrorMessage`); `message` resta il testo tecnico, per i log. */
+    readonly uiMessageKey: string
+    constructor(code: string, section: TalosBackupSection | null, message: string, uiMessageKey = '') {
         super(message)
         this.code = code
         this.section = section
+        this.uiMessageKey = uiMessageKey
     }
 }
 
@@ -91,6 +94,8 @@ async function sezione(
             nome,
             `The backup was not written: the "${nome}" section could not be read. `
             + 'A partial backup is worse than none.',
+            // lista 0.1.52 voce a: a schermo parole semplici, mai il nome della sezione
+            nome === 'providerKeys' ? 'backup.errorKeyUnreadable' : 'backup.errorSectionUnreadable',
         )
     }
     return { json: JSON.stringify(righe), count: righe.length }

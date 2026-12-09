@@ -194,7 +194,8 @@ describe('what TALOS says it is, before asking for anything', () => {
         expect(text).toMatch(/memory/i) // a memory you can argue with
         expect(text).toMatch(/from inside the conversation/i) // changed from chat
         expect(text).toMatch(/two models at once/i)
-        expect(text).toMatch(/zethos/i)
+        // Zethos usciva solo dalla sezione «In arrivo», tolta il 02/12/2026 (riga 284): non si promette ciò che non c'è.
+        expect(text).not.toMatch(/zethos/i)
         /*
          * ⛔ Cio' che va nominato e' la CAPACITA', non la dipendenza.
          *
@@ -219,7 +220,8 @@ describe('what TALOS says it is, before asking for anything', () => {
          * ⇒ Si accettano le forme in cui quella capacita' si dice davvero.
          */
         expect(text).toMatch(/acts inside your other apps|taps the button/i)
-        expect(text).toMatch(/encrypted sync/i) // cloud, optional, off by default
+        // La sincronizzazione cifrata era solo una promessa di «In arrivo», tolta il 02/12/2026 (riga 284).
+        expect(text).not.toMatch(/encrypted sync/i)
         expect(text).toMatch(/encrypted Library/i) // the phone's own files
         wrapper.unmount()
     })
@@ -232,34 +234,19 @@ describe('what TALOS says it is, before asking for anything', () => {
         wrapper.unmount()
     })
 
-    it('keeps what is built apart from what is coming', async () => {
-        // The modal this replaces mixed them, and the owner called it fake.
-        const wrapper = await mountStory()
+    it('tells what is built and promises nothing that is not (riga 284, 0.1.52)', async () => {
         /*
-         * L'invariante che conta: **niente di non costruito e' descritto al
-         * presente**, e niente di costruito resta nel futuro.
-         *
-         * ⛔ E il 2026-08-16 il secondo verso ha morso davvero. Agire sul
-         * telefono era in «in arrivo» da quando la funzione non c'era; adesso
-         * c'e', e il ponte non chiede nemmeno piu' il Debug wireless. Una
-         * promessa al futuro su una cosa gia' fatta non e' prudenza: fa
-         * sembrare l'app piu' piccola di quello che e', e chi la legge crede
-         * di non poterla usare.
-         *
-         * ⇒ Restano in arrivo SOLO Zethos e la sincronizzazione. Se un giorno
-         * uno dei due esce, questo test va rosso — ed e' esattamente il suo
-         * lavoro.
+         * L'invariante: niente di non costruito è descritto, né al presente né al futuro. Fino al 01/12/2026 c'era una
+         * sezione «In arrivo» (Zethos, sincronizzazione cifrata): l'owner il 02/12 — «togliere tutto ciò che è finto o
+         * non collegato». Il 2026-08-16 il verso opposto aveva già morso: agire sul telefono stava nel futuro quando
+         * c'era già. Ora il futuro non si racconta affatto.
          */
+        const wrapper = await mountStory()
         const voci = wrapper.findAll('li').map((node) => node.text())
         const built = voci.filter((text) =>
             /encrypted on this device|download a model|acts inside|verified state|wake word|remembers what you tell|second model|Library/i.test(text))
         expect(built.length).toBeGreaterThanOrEqual(6)
-        // Niente di NON costruito raccontato come se ci fosse.
-        expect(built.join(' ')).not.toMatch(/zethos|encrypted sync/i)
-        // E il futuro dice quei due, e solo quelli.
-        const coming = voci.join(' ')
-        expect(coming).toMatch(/zethos/i)
-        expect(coming).toMatch(/encrypted sync/i)
+        expect(wrapper.text()).not.toMatch(/zethos|encrypted sync|coming|on the roadmap/i)
         wrapper.unmount()
     })
 

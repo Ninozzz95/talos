@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -132,4 +133,25 @@ test('IMPRONTE-08 confronta, puro: diverso fra due che ci sono anche quando il t
   assert.equal(r.ok, false);
   assert.deepEqual(r.diversi.map((d) => d.file), ['f']);
   assert.deepEqual(r.assenti.map((d) => d.mancaIn), [['telefono']]);
+});
+
+test('IMPRONTE-09 un eccezione con «impronta» scusa solo QUEI byte: un altra modifica dello stesso file, o un altro file, resta DIVERSO', (t) => {
+  const quei = 'export const c = 9;\n';
+  const sha = createHash('sha256').update(quei).digest('hex');
+  const c = tre(t, { telefono: { 'harness-ui/src/c.mjs': quei } });
+  const ecc = join(c.radice, 'eccezioni.json');
+  writeFileSync(ecc, JSON.stringify({ schema: 'talos.nucleo-eccezioni.v1', eccezioni: [{ file: 'harness-ui/src/c.mjs', prodotto: 'telefono', impronta: sha, motivo: 'prova', fonte: 'qui:1' }] }));
+  const r = corre(c, '--eccezioni', ecc);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /1 uguali dove si confrontano .*0 diversi/u);
+  const oltre = tre(t, { telefono: { 'harness-ui/src/c.mjs': 'export const c = 10;\n' } });
+  const d = corre(oltre, '--eccezioni', ecc);
+  assert.equal(d.status, 1, 'altri byte nello stesso file: l eccezione non vale più');
+  assert.match(d.stderr, /^DIVERSO {2}harness-ui\/src\/c\.mjs {2}pc \w{12} {2}cli \w{12} {2}telefono \w{12}/mu);
+  const altro = tre(t, { telefono: { 'harness-ui/src/c.mjs': quei, 'harness-ui/src/a.mjs': 'export const a = 2;\n' } });
+  const e = corre(altro, '--eccezioni', ecc);
+  assert.equal(e.status, 1, 'un altro file diverso non è scusato');
+  assert.match(e.stderr, /^DIVERSO {2}harness-ui\/src\/a\.mjs/mu);
+  assert.doesNotMatch(e.stderr, /c\.mjs/u);
+  assert.throws(() => leggiEccezioni(JSON.stringify({ schema: 'talos.nucleo-eccezioni.v1', eccezioni: [{ file: 'f', prodotto: 'telefono', impronta: 'e4ad6495a436', motivo: 'm', fonte: 'f' }] })), /impronta/u);
 });

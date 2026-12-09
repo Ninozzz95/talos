@@ -300,7 +300,9 @@
 }
 .talos-codice-r4-approvazione__codice:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: 1px; }
 .talos-codice-r4-approvazione__pulsanti { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
-.talos-codice-r4-approvazione__terzo { flex-basis: 100%; }
+/* UI-160: il pulsante e la sua frase stanno insieme; sotto «Consenti una volta» la frase va a destra, sotto il terzo a tutta larghezza */
+.talos-codice-r4-approvazione__coppia { display: flex; flex-direction: column; align-items: flex-end; gap: 0.125rem; }
+.talos-codice-r4-approvazione__terzo { flex-basis: 100%; align-items: stretch; }
 .talos-codice-r4-approvazione__nega { color: var(--talos-danger); }
 .talos-codice-r4-approvazione__esito[data-esito="si"] { color: var(--talos-success); }
 .talos-codice-r4-approvazione__esito[data-esito="no"] { color: var(--talos-danger); }

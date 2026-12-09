@@ -9,6 +9,9 @@
  * - permesso una volta (tavola 3): Android vuole «Installa app sconosciute» per TALOS; tornati con il permesso, si riparte da qui;
  * - installazione: firma verificata, TALOS si chiude;
  * - aggiornata (tavola 5) e scartata (tavola 7).
+ *
+ * Owner 02/12/2026 (v3053, variante B del bozzetto `avviso-versione-0152`): dice anche la versione uscita e non ancora scaricata
+ * («Scarica e installa»); per rimandare c'è solo «Domani»; «Salta la X» manca per le versioni di sicurezza, e lo si dice.
  */
 import { computed, ref, watch } from 'vue'
 import { Check, CircleAlert, ShieldCheck } from '@lucide/vue'
@@ -21,18 +24,26 @@ import {
     talosApriPermessoAggiornamenti,
     talosControllaOra,
     talosRiavviaOra,
+    talosRimandaADomani,
+    talosSaltaVersione,
+    talosVersioneDiSicurezza,
 } from '@/services/appUpdates'
 import { talosLavoriInCorso } from '@/lib/updates/avvioAggiornamenti'
+import { talosFormatBytes } from '@/lib/models/presentation'
+import { useTalosMobileToasts } from '@/stores/toasts'
 
 const props = defineProps<{
-    /** La chat sta scrivendo una risposta (lo sa `App.vue`); Codice e scaricamenti li conta `talosLavoriInCorso`. */
+    /** La chat sta scrivendo una risposta (lo sa `App.vue`); Codice, voce e scaricamenti li conta `talosLavoriInCorso`. */
     chatAlLavoro: boolean
+    /** Una carta aspetta la persona (permesso di uno strumento, piano…): anche questa «Riavvia ora» la interromperebbe. */
+    cartaAperta?: boolean
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useTalosI18n()
+const toasts = useTalosMobileToasts()
 
-/** Quante attività «Riavvia ora» interromperebbe: chat che scrive, Codice al lavoro, scaricamento di un modello. */
-const lavori = computed(() => talosLavoriInCorso({ chatAlLavoro: () => props.chatAlLavoro }))
+/** Quante attività «Riavvia ora» interromperebbe: turno, carta aperta, voce, Codice al lavoro, trasferimento di un modello. */
+const lavori = computed(() => talosLavoriInCorso({ chatAlLavoro: () => props.chatAlLavoro, cartaAperta: () => props.cartaAperta === true }))
 
 type Vista = 'pronta' | 'conferma' | 'permesso'
 const vista = ref<Vista>('pronta')
@@ -40,12 +51,19 @@ const inCorso = ref(false)
 /** La persona ha chiesto di riavviare ma mancava il permesso: tornata con il permesso, si riparte da qui (tavola 3, passo 3). */
 const riavvioAtteso = ref(false)
 
-const stato = computed<'aggiornata' | 'fallita' | 'installo' | 'pronta'>(() => {
+const stato = computed<'aggiornata' | 'fallita' | 'installo' | 'trovata' | 'pronta'>(() => {
     if (talosAggiornamenti.appenaAggiornata) return 'aggiornata'
     if (talosAggiornamenti.fase === 'FALLITA') return 'fallita'
     if (talosAggiornamenti.fase === 'IN_INSTALLAZIONE') return 'installo'
+    if (talosAggiornamenti.fase === 'IN_SCARICAMENTO' && talosAggiornamenti.versione !== null) return 'trovata'
     return 'pronta'
 })
+
+/** Le note firmate dicono «sicurezza»: niente «Salta» (owner 02/12/2026). */
+const sicurezza = computed(() => talosVersioneDiSicurezza(talosAggiornamenti))
+
+/** Nel cassetto della versione nuova bastano tre novità; le altre stanno nella pagina della release (bozzetto, variante B). */
+const NOVITA_IN_VISTA = 3
 
 const versione = computed(() => talosAggiornamenti.appenaAggiornata ?? talosAggiornamenti.versione ?? '')
 
@@ -104,8 +122,21 @@ const titolo = computed(() => {
         // owner 26/10 (b): «scartato» solo per un file arrivato e rifiutato; uno mai arrivato è «non arrivato»
         case 'fallita': return t(scaricamentoFallito.value ? 'updates.failedDownloadTitle' : 'updates.failedTitle')
         case 'installo': return t('updates.installingTitle')
+        case 'trovata': return t('updates.foundTitle')
         default: return vista.value === 'permesso' ? t('updates.permissionTitle') : t('updates.readyTitle')
     }
+})
+
+const novitaInVista = computed(() => novita.value.slice(0, NOVITA_IN_VISTA))
+const altreNovita = computed(() => Math.max(0, novita.value.length - NOVITA_IN_VISTA))
+
+const peso = computed(() => (talosAggiornamenti.dimensione === null ? '' : talosFormatBytes(talosAggiornamenti.dimensione)))
+
+/** Già in arrivo: il pulsante non richiede un secondo scaricamento, la riga dice quanto è arrivato. */
+const avanzamento = computed(() => {
+    const { scaricati, dimensione } = talosAggiornamenti
+    if (stato.value !== 'trovata' || scaricati === null || dimensione === null) return ''
+    return t('updates.downloading', { version: versione.value, have: talosFormatBytes(scaricati), total: talosFormatBytes(dimensione) })
 })
 
 const avvisoLavori = computed(() => lavori.value === 1 ? t('updates.busyOne') : t('updates.busyMany', { n: lavori.value }))
@@ -131,6 +162,30 @@ function riavviaOra(): void {
         return
     }
     void installa()
+}
+
+/** «Scarica e installa»: lo chiede la persona, quindi su qualunque rete (`controllaEApplica(dallaPersona)` nel nativo). */
+async function scarica(): Promise<void> {
+    if (inCorso.value) return
+    inCorso.value = true
+    try {
+        await talosControllaOra()
+    } finally {
+        inCorso.value = false
+    }
+}
+
+async function domani(): Promise<void> {
+    await talosRimandaADomani()
+    toasts.push({ message: t('updates.toastLater'), durationMs: 5000 })
+    emit('close')
+}
+
+async function salta(): Promise<void> {
+    const saltataOra = versione.value
+    if (!(await talosSaltaVersione())) return
+    toasts.push({ message: t('updates.toastSkip', { version: saltataOra }), durationMs: 6000 })
+    emit('close')
 }
 
 async function alProssimoAvvio(): Promise<void> {
@@ -164,6 +219,9 @@ watch(() => talosAggiornamenti.permessoConcesso, (concesso) => {
 
 const primario = 'talos-pressable inline-flex min-h-touch w-full items-center justify-center rounded-full bg-[var(--talos-accent)] px-4 text-sm font-semibold text-[var(--talos-accent-contrast)] disabled:opacity-60'
 const secondario = 'talos-pressable inline-flex min-h-touch w-full items-center justify-center rounded-full border border-[var(--talos-border)] px-4 text-sm font-semibold text-[var(--talos-text)]'
+/** «Salta»: un'azione che si può fare, non quella che si suggerisce. */
+const terziario = 'talos-pressable inline-flex min-h-touch w-full items-center justify-center rounded-full px-4 text-sm font-semibold text-[var(--talos-muted)]'
+const sottoTesto = '-mt-1 text-center text-xs text-[var(--talos-muted)]'
 </script>
 
 <template>
@@ -225,14 +283,26 @@ const secondario = 'talos-pressable inline-flex min-h-touch w-full items-center 
                 </div>
             </template>
 
-            <!-- pronta (tavola 1), con la conferma se qualcosa lavora -->
+            <!-- pronta (tavola 1) e trovata (variante B, 02/12/2026), con la conferma se qualcosa lavora -->
             <template v-else>
-                <p data-testid="talos-update-version" class="text-base font-semibold text-[var(--talos-text)]">{{ t('updates.readyVersion', { version: versione }) }}</p>
-                <section v-if="novita.length" :aria-label="t('updates.whatsNew')">
+                <div class="min-w-0">
+                    <p data-testid="talos-update-version" class="break-words text-base font-semibold text-[var(--talos-text)]">{{ t('updates.readyVersion', { version: versione }) }}</p>
+                    <p
+                        v-if="talosAggiornamenti.installata"
+                        data-testid="talos-update-from-to"
+                        class="mt-0.5 break-words font-mono text-xs tabular-nums text-[var(--talos-muted)]"
+                    >{{ t('updates.fromTo', { from: talosAggiornamenti.installata, version: versione }) }}</p>
+                </div>
+                <p class="flex items-center gap-2 text-sm text-[var(--talos-text)]">
+                    <ShieldCheck class="size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
+                    <span data-testid="talos-update-verified">{{ t('updates.signatureOk') }}</span>
+                </p>
+                <section v-if="novitaInVista.length" :aria-label="t('updates.whatsNew')">
                     <h3 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('updates.whatsNew') }}</h3>
-                    <ul class="mt-2 space-y-1.5 text-sm text-[var(--talos-muted)]">
-                        <li v-for="voce in novita" :key="voce" data-testid="talos-update-note">{{ voce }}</li>
+                    <ul class="mt-2 list-disc space-y-1.5 pl-5 text-sm text-[var(--talos-muted)]">
+                        <li v-for="voce in novitaInVista" :key="voce" data-testid="talos-update-note">{{ voce }}</li>
                     </ul>
+                    <p v-if="altreNovita" data-testid="talos-update-more-notes" class="mt-1.5 text-xs text-[var(--talos-muted)]">{{ t('updates.moreNotes', { n: altreNovita }) }}</p>
                 </section>
                 <a
                     v-if="talosAggiornamenti.pagina"
@@ -243,15 +313,44 @@ const secondario = 'talos-pressable inline-flex min-h-touch w-full items-center 
                     class="talos-pressable inline-flex min-h-touch items-center self-start text-sm font-semibold text-[var(--talos-accent)]"
                 >{{ t('updates.allNotes') }}</a>
                 <p v-if="vista === 'conferma'" data-testid="talos-update-busy" class="text-sm font-medium text-[var(--talos-text)]" role="status">{{ avvisoLavori }}</p>
-                <p v-else-if="talosAggiornamenti.allUscita" data-testid="talos-update-next-launch-set" class="text-sm text-[var(--talos-muted)]">{{ t('updates.nextLaunchSet') }}</p>
+                <p v-else-if="stato === 'pronta' && talosAggiornamenti.allUscita" data-testid="talos-update-next-launch-set" class="text-sm text-[var(--talos-muted)]">{{ t('updates.nextLaunchSet') }}</p>
+                <p v-if="sicurezza" data-testid="talos-update-security" class="avvisoSicurezza rounded-lg px-3 py-2 text-sm">{{ t('updates.securityNote') }}</p>
+                <p v-if="avanzamento" data-testid="talos-update-progress" class="text-sm tabular-nums text-[var(--talos-text)]">{{ avanzamento }}</p>
                 <div class="flex flex-col gap-2">
-                    <button type="button" data-testid="talos-update-restart" :class="primario" :disabled="inCorso" :aria-busy="inCorso || undefined" @click="riavviaOra">
-                        {{ vista === 'conferma' ? t('updates.restartAnyway') : t('updates.restartNow') }}
-                    </button>
-                    <button v-if="!talosAggiornamenti.allUscita" type="button" data-testid="talos-update-next-launch" :class="secondario" @click="alProssimoAvvio">{{ t('updates.nextLaunch') }}</button>
+                    <button
+                        v-if="stato === 'trovata'"
+                        type="button"
+                        data-testid="talos-update-download"
+                        :class="primario"
+                        :disabled="inCorso || avanzamento !== ''"
+                        :aria-busy="inCorso || undefined"
+                        @click="scarica"
+                    >{{ peso ? t('updates.downloadInstall', { size: peso }) : t('updates.downloadInstallPlain') }}</button>
+                    <template v-else>
+                        <button type="button" data-testid="talos-update-restart" :class="primario" :disabled="inCorso" :aria-busy="inCorso || undefined" @click="riavviaOra">
+                            {{ vista === 'conferma' ? t('updates.restartAnyway') : t('updates.restartNow') }}
+                        </button>
+                        <button v-if="!talosAggiornamenti.allUscita" type="button" data-testid="talos-update-next-launch" :class="secondario" @click="alProssimoAvvio">{{ t('updates.nextLaunch') }}</button>
+                    </template>
+                    <button type="button" data-testid="talos-update-later" :class="secondario" aria-describedby="talos-update-later-hint" @click="domani">{{ t('updates.later') }}</button>
+                    <span id="talos-update-later-hint" :class="sottoTesto">{{ t('updates.laterHint') }}</span>
+                    <template v-if="!sicurezza">
+                        <button type="button" data-testid="talos-update-skip" :class="terziario" aria-describedby="talos-update-skip-hint" @click="salta">{{ t('updates.skip', { version: versione }) }}</button>
+                        <span id="talos-update-skip-hint" :class="sottoTesto">{{ t('updates.skipHint') }}</span>
+                    </template>
                 </div>
                 <p class="text-xs text-[var(--talos-muted)]">{{ t('updates.restartHint') }}</p>
             </template>
         </div>
     </TalosMobileComposerSheet>
 </template>
+
+<style scoped>
+/* Colori da :root (owner 02/12/2026, domanda 5): `--destructive` è rosso scuro nel chiaro e rosa chiaro nello scuro, così il testo
+   resta leggibile su un fondo appena tinto in tutti e due i temi. */
+.avvisoSicurezza {
+    border: 1px solid color-mix(in srgb, var(--destructive) 40%, transparent);
+    background: color-mix(in srgb, var(--destructive) 8%, transparent);
+    color: var(--destructive);
+}
+</style>

@@ -1,0 +1,22 @@
+{
+    "en": [
+        "Code: messages you queue during a turn now run in order and show as your bubble; a session cut by a closed app reads Stopped, and your next message resumes it.",
+        "Code reopens the last session you opened and waits up to 15 seconds for its history. Pin sessions to the top, answer Trust this folder from this device, and Compact now starts on the first tap and says the real reason.",
+        "A step summary under each reply, in the Chat and in Code: tap it for the steps, the files changed, the commands and what failed.",
+        "New screens for local models and Hugging Face. Hugging Face offers only complete chat models, no adapters or projectors, and My models lists only models, not the dictation files.",
+        "The notice of a new version shows on every screen and waits for your work, with Tomorrow and Skip; automatic updates have three choices.",
+        "More cloud providers for Code: 17 new key rows in Settings, Models. The Chat keeps its own list.",
+        "Fixed: Back stays in the section you are in, the chat menu closes on an outside tap, the reply header lines up with the text, and commands show && as written.",
+        "The wake word no longer uses noncommercial models: they are rebuilt from Google's Apache-2.0 source. Code stays on the core of the computer app 0.2.6."
+    ],
+    "it": [
+        "Codice: i messaggi messi in coda durante un giro ora partono in ordine e compaiono come tuoi; una sessione interrotta dall'app chiusa risulta fermata e il messaggio dopo la riprende.",
+        "Il Codice riapre l'ultima sessione aperta e aspetta fino a 15 secondi la cronologia. Fissa le sessioni in cima, rispondi a Fidati di questa cartella da questo dispositivo; Compatta ora parte al primo tocco e dice il motivo vero.",
+        "Un riepilogo dei passi sotto ogni risposta, in Chat e nel Codice: toccalo per i passi, i file cambiati, i comandi e ciò che non è riuscito.",
+        "Schermate nuove per i modelli locali e Hugging Face. Hugging Face offre solo modelli di chat completi, niente adattatori o proiettori, e I miei modelli elenca solo modelli, non i file della dettatura.",
+        "L'avviso di nuova versione compare su ogni schermata e aspetta che tu finisca, con Domani e Salta; gli aggiornamenti automatici hanno tre scelte.",
+        "Più fornitori cloud per il Codice: 17 righe nuove per le chiavi in Impostazioni, Modelli. La Chat tiene il suo elenco.",
+        "Corretti: Indietro resta nella sezione in cui sei, il menu della chat si chiude toccando fuori, l'intestazione della risposta è allineata al testo e i comandi mostrano && com'è scritto.",
+        "La parola di attivazione non usa più modelli non commerciali: sono rifatti dalla fonte Apache-2.0 di Google. Il Codice resta sul nucleo dell'app del computer 0.2.6."
+    ]
+}

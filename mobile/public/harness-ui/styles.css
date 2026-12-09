@@ -222,6 +222,13 @@
  */
 .demo-surface-badge[hidden] { display: none !important; }
 /*
+ * ⛔ Q4 0.1.53 (Pad, 09/12/2026): dopo una chiusura forzata il server del Codice di questo dispositivo risponde a circa 3,8 s.
+ * Mentre la pagina lo aspetta (`caricaCronologiaSessione`, app.js) non è «non collegata»: sta partendo. Il segno torna solo se
+ * dopo l'attesa il server non ha risposto davvero.
+ */
+:host([data-codice-in-attesa]) .demo-surface-badge,
+:root[data-codice-in-attesa] .demo-surface-badge { display: none !important; }
+/*
  * Owner 24/8: qui c'erano `html`/`body` come selettori nudi — puntano
  * SEMPRE al vero `<html>`/`<body>` della pagina, mai a un antenato dentro
  * lo shadow root; dentro il foglio di questo componente non avrebbero
@@ -485,6 +492,21 @@ kbd { font-family: var(--font-mono); font-size: 10px; padding: 3px 6px; border: 
 .tool-group-warn { flex-shrink: 0; }
 .tool-group-warn[hidden] { display: none; }
 .tool-group-counts { flex-shrink: 0; display: flex; gap: 6px; font: 12px var(--font-mono); }
+/* ⭐ Riga 300 (bozzetto approvato, schermata 1, `.passi`): nell'app la riga dei passi è la pillola della chat, sotto la risposta;
+   viva (bordo d'accento) mentre un passo è in corso. */
+.tool-group-pill .tool-group-summary { display: inline-flex; width: auto; max-width: 100%; gap: 8px; margin: 4px 0 10px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 999px; transition: border-color 150ms ease; }
+.tool-group-pill[data-vivo="true"] .tool-group-summary { border-color: var(--accent); }
+.tool-group-pill .tool-note-summary-text { flex: 0 1 auto; }
+.tool-group-pill .tool-note-summary-text b { color: var(--text); font-weight: 500; }
+.tool-group-icona { display: inline-flex; flex-shrink: 0; }
+.tool-group-icona svg { width: 14px; height: 14px; }
+.tool-group-pill[data-vivo="true"] .tool-group-icona { color: var(--accent); }
+.tool-group-numero { flex-shrink: 0; padding: 0 7px; border-radius: 999px; background: var(--surface-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tool-group-numero:empty { display: none; }
+/* riga 300, terza prova sul Pad: il passo fallito anche sulla pillola, col triangolo e il colore del foglio (`--talos-warning`). */
+.tool-group-fallito { display: inline-flex; flex-shrink: 0; align-items: center; gap: 4px; color: var(--talos-warning, var(--danger)); font-size: 12px; }
+.tool-group-fallito[hidden] { display: none; }
+.tool-group-fallito svg { width: 14px; height: 14px; }
 .diff-add { color: var(--success); }
 .diff-del { color: var(--danger); }
 

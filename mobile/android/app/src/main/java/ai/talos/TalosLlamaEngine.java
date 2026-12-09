@@ -4,8 +4,12 @@ import org.json.JSONException;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -488,6 +492,10 @@ public final class TalosLlamaEngine implements AutoCloseable {
     }
 
     public static boolean isConversational(String modelPath) {
+        // The listing hands over every finished file, dictation's tokens.txt and
+        // .onnx included: opening those as GGUF printed «invalid magic» over 200
+        // times per listing. A file that is not a GGUF cannot be talked to.
+        if (!looksLikeGguf(modelPath)) return false;
         String json = TalosLlamaNative.AVAILABLE
                 ? TalosLlamaNative.nativeArchitectureOf(modelPath)
                 : null;
@@ -498,6 +506,22 @@ public final class TalosLlamaEngine implements AutoCloseable {
         } catch (JSONException unreadable) {
             return true;
         }
+    }
+
+    /** The .gguf name AND the four magic bytes; an unreadable file goes on to the reader, as before. */
+    static boolean looksLikeGguf(String path) {
+        if (path == null || !path.toLowerCase(Locale.ROOT).endsWith(".gguf")) return false;
+        byte[] magic = new byte[4];
+        try (InputStream in = new FileInputStream(path)) {
+            for (int read = 0; read < 4; ) {
+                int got = in.read(magic, read, 4 - read);
+                if (got < 0) return false;
+                read += got;
+            }
+        } catch (IOException unreadable) {
+            return true;
+        }
+        return magic[0] == 'G' && magic[1] == 'G' && magic[2] == 'U' && magic[3] == 'F';
     }
 
     /**

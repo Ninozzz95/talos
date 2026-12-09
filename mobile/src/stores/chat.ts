@@ -5,7 +5,9 @@ import { talosEphemeralSessionId, talosIsEphemeralSessionId } from '@/lib/chat/e
 import type { TalosTranslate } from '@/i18n/contracts'
 import type { TalosAttrezzoDelGiro, TalosConfineDelGiro } from '@/lib/chat/sequenzaDelTurno'
 import type { TalosBozzaAttrezzo } from '@/lib/chat/providerContracts'
+import type { TalosEsitoDiStrumento } from '@/lib/tools/agentLoop'
 import { talosTranslatableErrorMessage } from '@/i18n/uiErrors'
+import { talosSegnaToccoLocale } from '@/lib/chat/providers/localTrace'
 import type {
     TalosMobileMessageRole,
     TalosMobileMessageState,
@@ -126,17 +128,17 @@ function visibile(streamed: string): string {
     return streamed.includes('[TALOS_SAVE_LIBRARY') ? stripLibrarySaveMarkers(streamed) : streamed
 }
 
+/** ⭐ N13: il modulo della sequenza si carica al primo giro di attrezzi e al salvataggio, non all'avvio (un solo punto di carico). */
+const caricaSequenza = () => import('@/lib/chat/sequenzaDelTurno')
+
 /**
- * ⭐ N13: la sequenza ordinata da salvare nel messaggio, solo se il turno ha avuto giri di attrezzi. Il modulo si carica qui, al
- * salvataggio, e non all'avvio dell'app.
+ * ⭐ N13: la sequenza ordinata da salvare nel messaggio, solo se il turno ha avuto giri di attrezzi (senza giri, `{}`: lo decide
+ * `talosMetadataDellaSequenza`; il modulo è già precaricato dalla cronologia della chat).
  */
 async function sequenzaDaSalvare(
     confini: readonly TalosConfineDelGiro[], streamed: string, reasoned: string, testoFinale: string, translate: TalosTranslate,
 ): Promise<Record<string, unknown>> {
-    if (confini.length === 0) return {}
-    const { talosSequenzaDaSalvare, TALOS_METADATA_SEQUENZA } = await import('@/lib/chat/sequenzaDelTurno')
-    const sequenza = talosSequenzaDaSalvare(confini, visibile(streamed), reasoned, testoFinale, (testo) => capturedReasoning(testo, translate))
-    return sequenza ? { [TALOS_METADATA_SEQUENZA]: sequenza } : {}
+    return (await caricaSequenza()).talosMetadataDellaSequenza(confini, visibile(streamed), reasoned, testoFinale, (testo) => capturedReasoning(testo, translate))
 }
 
 /** Debt A1: a provider-agnostic tool call (hub-and-spoke IR — each adapter
@@ -206,6 +208,8 @@ export interface TalosStreamHandlers {
      * così ragionamento, righe degli attrezzi e testo restano nell'ordine in cui sono successi, anche dopo il reload.
      */
     onToolRound?: (attrezzi: readonly TalosAttrezzoDelGiro[]) => void
+    /** Riga 300 (D1): com'è andato ogni attrezzo del giro appena annunciato da `onToolRound`, nello stesso ordine. */
+    onToolEsiti?: (esiti: readonly TalosEsitoDiStrumento[], chiamate?: readonly TalosToolCall[]) => void
     /** ⛔ Owner 20/10/2026: gli attrezzi che il modello sta ancora scrivendo (`providerContracts.ts`). */
     onBozzeAttrezzi?: (bozze: readonly TalosBozzaAttrezzo[]) => void
     signal?: AbortSignal
@@ -548,7 +552,7 @@ export interface ChatStore<Runtime = undefined> {
     consumeSafePointRequest(sessionId: string): boolean
     /** ⭐ B3 — «Riprendi»: rifà la risposta all'ultimo messaggio della persona su una chat interrotta. */
     resumeTurn(modelProfileId?: string | null, turnPolicy?: TalosLibraryTurnOverride | null): Promise<boolean>
-    /** ⭐⭐ P4-ter passo 2 — «Compatta ora» (dopo la conferma dell'interfaccia): una riga nella storia, nessun messaggio toccato. */
+    /** ⭐⭐ P4-ter passo 2 — «Compatta ora» (al primo tocco, decisione 153): una riga nella storia, nessun messaggio toccato. */
     compattaOra(sessionId: string): Promise<TalosEsitoCompattazioneChat>
     /** ⭐⭐ P4-ter passo 2 — «Annulla» sul separatore: una riga che spegne la compattazione `at`. */
     annullaCompattazione(sessionId: string, at: string): Promise<void>
@@ -822,6 +826,29 @@ export function createChatStore<Runtime = undefined>(
         compattazioneInCorso: null,
         compattazioneControllo: [],
     })
+
+    /**
+     * ⭐ N13 + riga 300 (Pad 08/12/2026, D1 e D3): i giri di attrezzi di un invio, uguali per l'invio e per la ripresa. `onToolRound`
+     * segna dove finiva il giro; `onToolEsiti` dice com'è andato ogni attrezzo (`talosConGliEsiti`, nel modulo della sequenza) e
+     * fissa il giro adesso, prima che ne parta un altro. `confini` si svuota sul posto, mai riassegnato: lo tiene questo gancio.
+     */
+    function giriDegliAttrezzi(confini: TalosConfineDelGiro[], inizio: () => Omit<TalosConfineDelGiro, 'attrezzi'>): Pick<
+        TalosStreamHandlers, 'onToolRound' | 'onToolEsiti' | 'onBozzeAttrezzi'
+    > {
+        // un giro annunciato o finito: nessuna chiamata è più a metà scrittura (Owner 20/10/2026, come Hermes)
+        const mostra = () => { state.streamingConfini = [...confini]; state.streamingBozze = null }
+        return {
+            onToolRound: (attrezzi) => {
+                confini.push({ ...inizio(), attrezzi: [...attrezzi] })
+                mostra()
+            },
+            onToolEsiti: (esiti, chiamate) => {
+                const giro = confini.length - 1
+                void caricaSequenza().then((sequenza) => { sequenza.talosConGliEsiti(confini, giro, esiti, chiamate); mostra() })
+            },
+            onBozzeAttrezzi: (bozze) => { state.streamingBozze = bozze.length ? bozze : null },
+        }
+    }
     let initialization: Promise<void> | null = null
     let navigationRevision = 0
     const sessionMutationTails = new Map<string, Promise<void>>()
@@ -1846,14 +1873,7 @@ export function createChatStore<Runtime = undefined>(
                     ritmoRagionamento.reset()
                     state.streamingReasoning = null
                 },
-                onToolRound: (attrezzi) => {
-                    confini.push({ testo: visibile(streamed).length, ragionamento: reasoned.length, attrezzi: [...attrezzi] })
-                    state.streamingConfini = [...confini]
-                    state.streamingBozze = null
-                },
-                onBozzeAttrezzi: (bozze) => {
-                    state.streamingBozze = bozze.length ? bozze : null
-                },
+                ...giriDegliAttrezzi(confini, () => ({ testo: visibile(streamed).length, ragionamento: reasoned.length })),
                 signal: abort.signal,
             }
             const invocation: ChatCompletionInvocation<Runtime> = Object.freeze({
@@ -2131,6 +2151,10 @@ export function createChatStore<Runtime = undefined>(
         state.sendingSessionId = altraChat ? targetSessionId : activeSession.value?.id ?? null
         state.lastError = null
         const acceptedAt = new Date().toISOString()
+        // ⭐ 0.1.52, cura 6: l'invio accettato è il tocco da cui parte l'orologio
+        // «dal tocco alla prima parola» (`localTrace.ts`). Dopo le guardie: un
+        // invio rifiutato non è un tocco che aspetta una risposta.
+        talosSegnaToccoLocale('send')
         const abort = new AbortController()
         activeStreamAbort = abort
         const finishSend = (): void => {
@@ -2307,7 +2331,7 @@ export function createChatStore<Runtime = undefined>(
         let streamed = ''
         let esitoGiro: TalosTurnOutcome = 'concluso'
         let reasoned = ''
-        let confini: TalosConfineDelGiro[] = []
+        const confini: TalosConfineDelGiro[] = []
         const ritmoRagionamento = talosCreateReasoningGate()
         try {
             const handlers: TalosStreamHandlers = {
@@ -2336,14 +2360,7 @@ export function createChatStore<Runtime = undefined>(
                     ritmoRagionamento.reset()
                     state.streamingReasoning = null
                 },
-                onToolRound: (attrezzi) => {
-                    confini.push({ testo: visibile(streamed).length, ragionamento: reasoned.length, attrezzi: [...attrezzi] })
-                    state.streamingConfini = [...confini]
-                    state.streamingBozze = null
-                },
-                onBozzeAttrezzi: (bozze) => {
-                    state.streamingBozze = bozze.length ? bozze : null
-                },
+                ...giriDegliAttrezzi(confini, () => ({ testo: visibile(streamed).length, ragionamento: reasoned.length })),
                 signal: abort.signal,
             }
             const chiama = (conTurni: ChatTurn[]) => (options.captureSendRuntime || options.prepareSend
@@ -2372,7 +2389,7 @@ export function createChatStore<Runtime = undefined>(
                 if (!(compattata.ok && compattata.compattato)) throw senzaPostoDopoIlRifiuto(error, abort.signal, false) ?? error
                 streamed = ''
                 reasoned = ''
-                confini = []
+                confini.length = 0
                 state.streamingText = null
                 state.streamingReasoning = null
                 state.streamingConfini = null

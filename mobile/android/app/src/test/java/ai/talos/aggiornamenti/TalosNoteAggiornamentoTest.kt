@@ -62,4 +62,18 @@ class TalosNoteAggiornamentoTest {
         assertNull(prova("""{"version":"0.1.44","en":["A"],"it":["B"],"html":"<b>"}""".toByteArray()))
         assertNull(prova("non json".toByteArray()))
     }
+
+    /** Owner 02/12/2026 (v3053): una release di sicurezza non si salta. Il segno viaggia nelle note FIRMATE, mai altrove. */
+    @Test
+    fun `AGG-NOTE-05 security vero diventa sicurezza, falso o non booleano no`() {
+        fun prova(extra: String): String? {
+            val byte = """{"version":"0.1.44","en":["A"],"it":["B"]$extra}""".toByteArray()
+            return TalosNoteAggiornamento.verificate("0.1.44", byte, firma(byte), pem)
+        }
+        assertEquals(true, JSONObject(prova(""","security":true""")!!).opt("sicurezza"))
+        assertEquals(false, JSONObject(prova(""","security":false""")!!).has("sicurezza"))
+        assertEquals(false, JSONObject(prova("")!!).has("sicurezza"))
+        assertNull(prova(""","security":"true""""))
+        assertNull(prova(""","security":1"""))
+    }
 }

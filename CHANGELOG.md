@@ -6,6 +6,157 @@ signed APK under [Releases](../../releases).
 
 Numbers in this file are measured on a device unless a version says otherwise.
 
+## mobile-v0.1.53
+
+Code keeps the messages you queue and reopens where you left it, a step summary under each reply, new screens for local
+models, more cloud providers for Code, and wake-word models rebuilt from an Apache-2.0 source. Many fixes found on a
+tablet: Back, the chat menu, the versions Hugging Face offers, and the dictation files listed among the models. Code
+stays on the core of the computer app 0.2.6.
+
+### Changed
+
+- **A step summary under each reply, in the Chat and in Code.** One pill under the reply replaces the rows of the
+  tools: the last step in bold, the other kinds of work, the number of steps, and a warning with the count when a step
+  failed. Tap it for the summary: filters (all, web, files, commands, failed), the lines added and removed in each file
+  with a short preview, the exit status of each command, and a page for each step with what was asked and what came
+  back. The output of a command shows its last 40 lines, with «Show all». Secrets are masked as on the computer app.
+- **Local models and Hugging Face have new screens.** TALOS picks the quantisation and the other versions sit under
+  «Other versions»; models that do not fit the device go to the bottom, greyed, with the reason. On a tablet the list
+  stays beside the detail. A model's page has «Model settings» (context length, context cache and the memory the model
+  uses, part by part) and «Read the model card», which shows the author's whole page, without pictures. The download
+  button in the top bar opens «My models», which keeps the order you chose.
+- **A card says how a local model is opening.** While a model opens, a card above the composer says how much it reads
+  from disk, then the real percentage, with Cancel. A failed open shows the free and the needed memory when they are
+  measured, with Try again and Smaller version.
+- **Opening a local model on the processor maps the file again** instead of copying all of it into memory, which
+  could happen on devices whose GPU is reached through OpenCL. With the technical details on, the metrics now start with
+  the time from your tap to the first token. Old Q4_0_4_4, Q4_0_4_8 and Q4_0_8_8 files are refused with a reason that
+  names the Q4_0 version to pick instead.
+- **The notice of a new version shows on every screen**, Code included, as soon as the version is found. It waits while
+  a reply runs, a permission card is open, the microphone or reading aloud is on, or a model is downloading. «Tomorrow»
+  puts it off for a day, «Skip» skips that version; a release marked as a security release cannot be skipped. Automatic
+  updates have three choices: download and tell me, only tell me, off.
+- **More cloud providers for Code.** Settings → Models has a «More providers» card with a key row for 17 providers the
+  Chat does not list itself (Groq, Mistral, xAI and others), each with a link to get a key. In Code, a provider whose key
+  is saved offers its models: Code now knows 26 providers, taken from the same list as the computer app. The Hugging
+  Face row is the same token used to download models, and says so.
+- **Pinned sessions in Code.** «Pin to top» and «Unpin» in the menu of a session put it under «Pinned», at the top of
+  the list, as on the computer app. The pin is kept by the computer or the device that runs the session.
+- **Code reopens the last session you opened.** On a tablet it opens at once, in its place; on a phone it opens over the
+  list, and Back goes to the list. If that session is gone, the list says so.
+- **«Trust this folder» from the phone.** A chat of the computer switched to Full access in a folder it never asked about
+  waits for an answer. The phone now shows the same card as the computer, with Yes and No; on a whole disk or on the user
+  folder the yes is «Trust for this conversation only».
+- **«Compact now» starts on the first tap**, without a window to confirm, from the Chat menu, from the header of Code
+  and from the command palette.
+- **Typing during a turn in Code queues the message.** While a turn runs and the composer holds text, the button on the
+  right is «Queue» and Stop moves to the place of the microphone. Enter never stops a turn, as on the computer app.
+- **The permission cards of Code are clearer.** The note under a yes button now sits under the button it explains. A
+  tool call the model wrote in its text no longer offers «For this session», which was never kept. When the core cannot
+  tell whether or where a command writes a key file, the card no longer offers to allow that path for the session. The
+  Italian app calls the composer «casella di scrittura» everywhere.
+- **The wake word «Talos» no longer uses noncommercial models.** The two front models of the wake word were files of
+  openWakeWord under CC BY-NC-SA 4.0. They are now rebuilt from Google's speech-embedding model, published under
+  Apache 2.0, and nothing is downloaded at build time. Measured on a synthetic bench on the computer: the same decisions
+  on all 2,196 test clips and on a 30-minute stream, none changed. On a tablet, with a synthetic voice from its
+  speaker, the wake word fired 5 times out of 5 and never in 5 tries without it.
+- **Removed what did nothing.** The «Soon» buttons to continue with Google or Apple, four settings entries that only
+  said «Not available yet» (Integrations, Email, Reminders, System), and the Retry of the browser frame are gone. «Open
+  live page» opens the page in your browser.
+- **Backups keep your keys safe.** Restoring a backup no longer overwrites a provider key already on the device (unless
+  you choose to replace it), and a saved key that cannot be read stops the backup with a plain sentence instead of
+  leaving the key out without saying so.
+- **Code stays on the core of the computer app 0.2.6.** One file is ahead of it: the list of providers marks the ones
+  the phone shows. The computer app and the CLI read that list as before, and the mark reaches them with the computer
+  app 0.2.7.
+
+### Fixed
+
+- **Messages you queue in Code are no longer lost.** Two messages sent while a turn ran showed «queued» and then never
+  ran. Now they run in order, in the same turn or right after it. A queued message that a turn takes in now shows as
+  your own bubble, between what the turn said before and the answer.
+- **A session cut by a closed app reads Stopped.** After the app was closed in the middle of a turn, the session read
+  Running forever, Stop did nothing and a new message vanished. Now it reads Stopped as soon as you open it again, also
+  in the list of sessions and in its steps («Interrupted»), and your next message resumes the session.
+- **Code waits for its server when you reopen a session.** After the app was closed, reopening a session showed «No
+  history found» for a few seconds. Code now keeps trying for up to 15 seconds and says it is fetching the history.
+- **Code speaks English in the English app.** The queue notice, the start banner, the control sheet and the session
+  tree of Code were partly in Italian. A stopped session no longer reads «live», and the stop button keeps its name.
+- **Compact in Code says the real reason.** It said «Nothing to compact yet» whenever nothing was compacted. Now that
+  sentence is only for a conversation with nothing to summarise; otherwise it says that no space was freed, or why the
+  conversation was not summarised. A second tap while a compaction runs no longer starts another one.
+- **The dictation notice in Code goes away.** «TALOS did not hear any speech» stayed on screen until the next tap on the
+  microphone, also over another session. It now goes when you send or queue a message, when you open another session,
+  and after 10 seconds.
+- **Back stays in the section you are in.** «Back to Settings» in Model Lab led to the chat, and Android Back from a new
+  chat reopened a Settings page left minutes before and lost the draft. Back now goes to the page the button names; from
+  the chat it asks for a second press before leaving the app.
+- **The chat menu closes.** The ⋮ menu of a chat stayed open after a tap outside it, across a page change and under
+  other sheets. It now closes on a tap outside, on a page change and with Android Back. In an empty chat it no longer
+  offers Rename, Export and Delete.
+- **The reply header lines up with the text.** In portrait the «Talos» header of each reply was pushed right by the width
+  of the top bar's buttons. It now moves aside only while it sits under the bar, and never in Code.
+- **Commands read «&&».** The step summary, the step pill and the classic Code showed `sleep 20 && echo done` as
+  `sleep 20 &amp;&amp; echo done`.
+- **Hugging Face offers only complete chat models.** A LoRA adapter, a vision projector or an importance matrix is no
+  longer offered as «The version for this device», and its size no longer stands for the model's: a model page could
+  offer a 102 MB adapter and say «0 billion parameters». A model under one billion parameters now shows two figures
+  instead of 0. «Recommended for this device» lists only models that write text, not speech recognition or
+  text-to-speech models. Symbols written as HTML entities in a model's summary read as the symbol.
+- **A model's page shows the model, not the vision projector next to it.** With a projector in the same folder, the page
+  could name the projector, miss «Use in chat», and Delete removed the projector and left the model. It now shows the
+  version in use, names the other versions on the device, and deletes the projector only with the last version that
+  uses it. The sheet and the notice say the space really freed.
+- **My models lists only models.** The files of on-device dictation («tokens.txt» and three .onnx files) were listed and
+  counted as models. They stay on the device and are managed in Settings → Voice. The «Local models» tile counts the
+  models the page shows, and the Privacy probe measures a model, never a dictation file.
+- **On a tablet the sheets of My models open on top.** «Cancel the download?» and the other confirm sheets opened under
+  the page, so a paused download could not be cancelled.
+- **The download ring in the Code sidebar is whole again** on a tablet, and opens on a tap. When the sidebar is narrow,
+  the TALOS name gives way to the buttons.
+- **The download button in the top bar says what is happening.** Screen readers heard «Downloading» also while a
+  download was paused, failed, queued or being checked; now they hear that state.
+- **On-device dictation keeps working after a restart.** The check of the on-device speech files was lost at every
+  restart of the device: Settings → Voice read all the files again, and dictation went to the system recognizer
+  without a word until you opened Settings → Voice. The check now survives a restart, and a file replaced by another
+  still loses it. When the four files are at their exact size but not checked yet, dictation checks them in the
+  background. Until that check has finished, each press goes to the system recognizer and says so; once it has
+  finished, presses use the on-device model. While Settings → Voice checks them, it says «Checking the files…» instead
+  of «Not downloaded».
+- **«Recommended for this device» lists only models that fit.** A 27B model, the «Flash Next» ones and, in a search,
+  35B models were offered among the ones that fit. A model is now recommended when one of its versions fits, the one its
+  page picks, also when that is not a Q4, such as a model published only in Q8_0. When no version of known size fits, it
+  goes to the bottom with the reason; when no size is known yet, it sits apart under «Size not known yet». A model on
+  the device keeps its «On this device» mark in every group.
+- **Back closes the ⋮ menu of a model** in My models and on a model's page, and the page stays. It used to close the
+  menu and leave Local models too.
+- **No fallback notice when you said nothing.** Pressing the microphone and saying nothing showed that the text came
+  from the system recognizer, though there was no text.
+- **Smaller fixes.** At start the composer no longer asks you to add a provider key while the saved keys are still
+  loading. Listing models no longer fills the device log with refusals for files that are not GGUF, such as the
+  dictation files. A message queued in Code when the app was closed comes back with «Paused: the app was closed», not
+  «Paused by Stop». A model that has answered in a chat no longer reads «not tried yet». In Privacy and permissions,
+  notification access and running commands on the device say whether they are on, with a button to the place that turns
+  them on, and network access shows its check. The Italian app names Tool Forge «Officina strumenti» and the Code doctor
+  «Diagnostica».
+
+### Checked
+
+- **A reply is shown once** when you leave a chat and come back while it answers or summarises: a new test on the real
+  chat counts the frames. Nothing to change: the fix was already in the app.
+- **A new Code chat opened from the phone starts clean.** A test drives the computer from a paired phone over the real
+  connection and finds that the first request of a new chat carries nothing of the chat before.
+
+### Known limits
+
+- **The new cloud providers are in Code only.** The Chat keeps its own list.
+- **Pinned sessions are in Code only.** The list of chats has no pins yet.
+- **The wake word can fire on similar words**, such as «Hey Carlos». It comes from the wake-word model itself, and the
+  models before did the same.
+- The limits of 0.1.52 about the pro mode, the label of a pro chat and the ChatGPT plan still apply.
+- **The keyboard over a permission card.** If the keyboard is open when a permission card appears, the card can scroll
+  out of view and show only its buttons. Close the keyboard and read the whole card before you choose.
+
 ## mobile-v0.1.52
 
 OpenAI models, and Code on the core of the computer app 0.2.6. OpenAI turns off gpt-5, gpt-5-mini, gpt-5-nano,

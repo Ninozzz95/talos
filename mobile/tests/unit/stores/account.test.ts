@@ -3,7 +3,7 @@ import { Preferences } from '@capacitor/preferences'
 import { useTalosAccountStore, __resetAccountStoreForTests } from '@/stores/account'
 
 // Owner 2026-07-24: a LOCAL account (name + avatar initial), persisted on
-// device. OAuth is predisposed but honestly gated — no fake sign-in.
+// device. No sign-in (the «Soon» Google/Apple buttons were removed on 2026-12-02).
 vi.mock('@capacitor/preferences', () => {
     const memory = new Map<string, string>()
     return {
@@ -45,11 +45,9 @@ describe('local account store', () => {
         expect(fresh.initial.value).toBe('N')
     })
 
-    it('exposes the predisposed OAuth providers without faking a session', () => {
+    it('offers no sign-in providers and stays local (riga 284, 0.1.52)', () => {
         const store = useTalosAccountStore()
-        expect(store.oauthProviders.map((p) => p.id)).toEqual(['google', 'apple'])
-        // Every provider is gated (local-first, no backend yet) — none signs in.
-        expect(store.oauthProviders.every((p) => p.available === false)).toBe(true)
+        expect(store).not.toHaveProperty('oauthProviders')
         expect(store.state.auth_provider).toBe('local')
     })
 })

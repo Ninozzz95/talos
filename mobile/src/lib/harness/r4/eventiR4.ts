@@ -242,14 +242,32 @@ const haDetto = (giro: GiroInterno) => Boolean(giro.testo || giro.ragionamento |
  * diventa un messaggio, sotto viene la carta, il giro continua vuoto: come un risultato consegnato (K3-RISDEL).
  */
 function conCartaNelGiro(c: ConversazioneR4, giro: GiroInterno | null, id: string, metadati: Record<string, unknown>): ConversazioneR4 {
-    const carta: TalosMobileMessageView = {
+    return conMessaggioNelGiro(c, giro, {
         id, role: 'system', content: '', created_at: giro?.at ?? '', state: 'persisted', model_profile_id: null, run_id: giro?.runId ?? null,
         metadata: { origine: 'r4', ...metadati }, reasoning: null,
-    }
-    if (!giro || !haDetto(giro)) return { ...c, messaggi: [...c.messaggi, carta] }
+    })
+}
+
+/** Un messaggio dentro il giro: la parte già detta diventa un messaggio a sé, sotto viene lui, il giro continua vuoto (K3-RISDEL). */
+function conMessaggioNelGiro(c: ConversazioneR4, giro: GiroInterno | null, messaggio: TalosMobileMessageView): ConversazioneR4 {
+    if (!giro || !haDetto(giro)) return { ...c, messaggi: [...c.messaggi, messaggio] }
     const parte = messaggioDelGiro(giro, { stato: 'persisted' }, giro.messaggioId ?? `${giro.runId}:parte-${c.messaggi.length}`)
     return conGiro(c, { ...giro, testo: '', ragionamento: '', messaggioId: null, confini: [], chiamate: {}, diviso: true, parti: conLaParte(giro, parte.id) },
-        { messaggi: [...c.messaggi, parte, carta] })
+        { messaggi: [...c.messaggi, parte, messaggio] })
+}
+
+/**
+ * ⛔ Pad 0.1.52 (foto-0152-r4): un messaggio della persona preso dalla coda DENTRO il giro (`QueuedMessageDelivered` senza `origine`,
+ * `session-registry.mjs` `codaMessaggiFn`) non si vedeva: è la sua bolla, come la disegna il PC (`legacy/app.js:26748-26761`,
+ * `appendUserFollowUp`), con la copia per lo schermo (`bolla`) e le immagini. Una per voce di coda: la rigiocata la rimanda uguale.
+ */
+function conLaConsegnaDellaPersona(c: ConversazioneR4, giro: GiroInterno | null, evento: Record<string, unknown>): ConversazioneR4 {
+    const consegna = testo(evento.testo)
+    if (consegna === null || evento.origine !== undefined) return c
+    const runId = giro?.runId ?? 'fuori'
+    const id = testo(evento.codaId) ? `coda:${evento.codaId as string}` : `${runId}:coda-${c.messaggi.length}`
+    if (c.messaggi.some((m) => m.id === id)) return c
+    return conMessaggioNelGiro(c, giro, { ...bollaDellaPersona(runId, consegna, { immagini: evento.immagini, bolla: evento.bolla }, giro?.at ?? ''), id })
 }
 
 /** ESC-01..03: la parte appena diventata messaggio resta raggiungibile dai risultati che arriveranno dopo (per id del messaggio). */
@@ -401,6 +419,15 @@ function chiudiInterrotto(c: ConversazioneR4, giro: GiroInterno): ConversazioneR
     }
     const conLeParti = ridisegnati.size ? { ...c, messaggi: c.messaggi.map((m) => ridisegnati.get(m.id) ?? m) } : c
     return chiudi(conLeParti, { ...giro, chiamate: interrotte(giro.chiamate) }, { stato: 'persisted' })
+}
+
+/**
+ * ⛔ Pad 0.1.52 (foto-0152-r4 15-21): il server dice la sessione interrotta da un riavvio (`interrotta` della sua riga) e la
+ * rigiocata è finita col giro ancora aperto. Quel giro non avrà mai una fine (il processo è morto): si chiude adesso come interrotto,
+ * come fa il PC (`legacy/app.js:29855`, `chiusaDalServer`) senza aspettare un `RunStarted` che forse non arriverà.
+ */
+export function chiudiGiroInterrottoR4(c: ConversazioneR4): ConversazioneR4 {
+    return c.giro ? chiudiInterrotto(senzaRigaViva(c), c.giro) : c
 }
 
 function chiudi(c: ConversazioneR4, giro: GiroInterno, esito: EsitoDelGiro): ConversazioneR4 {
@@ -577,7 +604,7 @@ export function applicaEventoR4(c: ConversazioneR4, evento: Record<string, unkno
         }
         case 'QueuedMessageDelivered': {
             // K3-RISDEL: un risultato consegnato DENTRO il giro. Ciò che il giro ha già detto diventa un messaggio, il giro continua vuoto.
-            if (vociRisultatoDelegaR4(evento, false).length === 0) return c
+            if (vociRisultatoDelegaR4(evento, false).length === 0) return conLaConsegnaDellaPersona(c, giro, evento)
             if (!giro || !haDetto(giro)) return conIRisultati(c, evento, false, giro?.at ?? '')
             const parte = messaggioDelGiro(giro, { stato: 'persisted' }, giro.messaggioId ?? `${giro.runId}:parte-${c.messaggi.length}`)
             const riaperto = conGiro(c, { ...giro, testo: '', ragionamento: '', messaggioId: null, confini: [], chiamate: {}, diviso: true, parti: conLaParte(giro, parte.id) },

@@ -119,7 +119,7 @@
     'Turn the follow-up queue on or off': 'Attiva o disattiva la coda dei messaggi',
     'Run progress': 'Avanzamento dell’esecuzione',
     'Run stopped': 'Esecuzione fermata',
-    'Stop run': 'Ferma l’esecuzione',
+    'Stop the run': 'Ferma l’esecuzione',
     Inspector: 'Pannello laterale',
     'Resize the inspector': 'Ridimensiona il pannello laterale',
     'Session inspector': 'Pannello della sessione',
@@ -175,7 +175,19 @@
     'Gateways · Telegram, Discord, Slack, WhatsApp': 'Gateway · Telegram, Discord, Slack, WhatsApp',
     Profiles: 'Profili',
     'Control plane': 'Pannello di controllo',
-    'Agents, hook e diagnostica': 'Agenti, hook e diagnostica',
+    // ⛔ Pad 09/12/2026 (foto-0153-linea/05, 08): questi pannelli erano scritti in italiano anche nell'app inglese. Ora l'inglese è
+    // la fonte, come nel resto del Codice, e l'italiano passa dal dizionario.
+    'Agents, hooks and diagnostics': 'Agenti, hook e diagnostica',
+    'Runtime, providers, shell, git and browser': 'Runtime, provider, shell, git e browser',
+    'Appearance, interaction and preferences': 'Aspetto, interazione e preferenze',
+    'Checking…': 'Verifica…',
+    'to review': 'da rivedere',
+    'Not implemented yet': 'Non ancora implementato',
+    'not implemented': 'non implementato',
+    'Delegations · isolated sub-agents': 'Deleghe · sotto-agenti isolati',
+    turn: 'giro',
+    turns: 'giri',
+    'context unknown · waiting for the first turn': 'contesto ignoto · in attesa del primo giro',
     'Agent runtime': 'Motore dell’agente',
     Doctor: 'Diagnostica',
     Open: 'Apri',
@@ -201,6 +213,17 @@
     Ran: 'Eseguito',
     'Working…': 'Al lavoro…',
     'see details': 'vedi i dettagli',
+    // ⭐ Riga 300 (Pad 08/12/2026, D6): le parole del vecchio foglio dei passi e dei bersagli seguono la lingua dell'app.
+    action: 'azione',
+    actions: 'azioni',
+    'Result:': 'Esito:',
+    'the project files': 'file del progetto',
+    'in the project': 'nel progetto',
+    'the project tests': 'test del progetto',
+    'date and time': 'data e ora',
+    'sub-agent': 'sotto-agente',
+    'Delegation refused': 'Delega rifiutata',
+    'Sub-agent': 'Sotto-agente',
     // Messaggi a comparsa
     'Attached to chat': 'Allegato alla chat',
     'Automation created': 'Automazione creata',
@@ -228,6 +251,16 @@
     'Fork failed': 'Diramazione non riuscita',
     'Item selected': 'Elemento selezionato',
     'Message not queued': 'Messaggio non accodato',
+    // ⛔ Q3 0.1.53 (Pad, 08/12/2026): il toast della coda era scritto in italiano anche nell'app inglese.
+    'Message queued': 'Messaggio in coda',
+    // ⛔ M3 0.1.53: l'avviso dell'avvio, in inglese con la sua voce italiana.
+    Starting: 'Avvio in corso',
+    'runs directly on the real folder, no copy.': 'lavora direttamente sulla cartella vera, nessuna copia.',
+    'project checkout on the PC serving this page.': 'copia del progetto sul PC che serve questa pagina.',
+    'The agent reads it after its current step, in the order you wrote it (position {posizione}).':
+      'L’agente lo legge dopo il passo in corso, nell’ordine in cui l’hai scritto (posizione {posizione}).',
+    '(+1 more)': '(+1 altro)',
+    '(+{n} more)': '(+{n} altri)',
     'Move failed': 'Spostamento non riuscito',
     Moved: 'Spostato',
     'The session is created on the first message.': 'La sessione nasce al primo messaggio.',
@@ -279,11 +312,8 @@
     'Follow-up': 'Continuazione',
     'TALOS is working on the answer…': 'TALOS sta preparando la risposta…',
     'Summarising the conversation so far…': 'Riassumo la conversazione fin qui…',
-    // ⭐ P4-ter (02/10/2026): la compattazione che si vede — conferma, separatore, Annulla.
-    'Compact the conversation': 'Compatta la conversazione',
-    'TALOS summarises the older part of this conversation to make room. The full history stays saved, and you can undo it from the conversation.': 'TALOS riassume la parte più vecchia di questa conversazione per fare spazio. La cronologia intera resta salvata e puoi annullare dalla conversazione.',
+    // ⭐ P4-ter (02/10/2026): la compattazione che si vede — separatore, Annulla. La conferma se n'è andata (riga 19, parte 153).
     Cancel: 'Annulla',
-    'Compact now': 'Compatta ora',
     // ⭐ Le parole del desktop (owner 02/10, «Quelle del desktop»; `AVM-integrazione-r4` @ 3ecf7651d, app.js:46930-46935).
     'Conversation summarized': 'Conversazione riassunta',
     tokens: 'token',
@@ -390,6 +420,7 @@
     'Resume non riuscito': 'Ripresa non riuscita',
     // Automazioni come richiesta scritta (AUT-2, 24/09)
     'Loading…': 'Carico…',
+    Preview: 'Anteprima',
     'No project folder is configured on the server: an automation needs one to work in.':
       'Sul server non è configurata nessuna cartella di progetto: un’automazione ne ha bisogno per lavorare.',
     'What it should do': 'Cosa deve fare',
@@ -697,6 +728,8 @@
       sequenzeViste: new Set(),
       /** ⛔ D2 0.1.52 (Pad, 08/12/2026): sessionId -> `sequenzaAlRipristino` dall'elenco del server (A6-bis), l'ultima sequenza scritta dal server di PRIMA di un riavvio. Un `RunStarted` fino a quella sequenza non è un giro vivo: il processo che lo eseguiva non c'è più. Vedi giroDiPrimaDelRiavvio(). */
       sequenzeAlRipristino: new Map(),
+      /** ⛔ M2 0.1.53: il giro in replay è di prima del riavvio (vedi `giroDiPrimaDelRiavvio`); i suoi gruppi di passi lo ricordano. */
+      giroMorto: false,
       /** ⛔⛔⛔ 27/8, owner: "verifica che i messaggi... persistano dopo il refresh" — vero SOLO fra l'appendUserFollowUp ottimista di resumeSession() e il RunStarted (seguito:true) che arriva davvero: consumato una volta, evita che handleRealEvent mostri lo stesso follow-up due volte dal vivo. Vedi il case RunStarted per il perché non è sempre così. */
       followUpBubbleInAttesa: false,
       /**
@@ -711,6 +744,10 @@
        * non "errori mai visti"). Vedi aggiornaRunKpis().
        */
       erroriStrumento: 0,
+      /** ⛔ Riga 300 N2 (Pad 08/12, foto 23-24): i passi del giro CORRENTE, contati come li conta il riepilogo (un passo per attrezzo
+       * chiamato). La striscia diceva «8 steps» (i giri del modello, `usage.giri`) e il foglio «All 7»: ora una fonte sola. null a
+       * riposo, 0 a RunStarted. Vedi aggiornaRunKpis(). */
+      passiDelGiro: null,
       /** ⭐⭐⭐ 3/9 — istante reale (Date.now()) in cui il giro CORRENTE è
        * iniziato, null a riposo; azzerato a ogni RunStarted come sopra. Il
        * cronometro del run-strip lo rilegge ogni secondo — vedi
@@ -1469,14 +1506,15 @@
     return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
   }
 
+  /** ⛔ Pad 09/12/2026 (foto-0153-linea/08): «1 giro · live» nell'app inglese, su una sessione ferma. «live» solo a giro in corso. */
   function formattaUsageBreve(usage) {
-    if (!usage) return 'contesto ignoto · in attesa del primo giro';
+    if (!usage) return t('context unknown · waiting for the first turn');
     const prompt = Number(usage.prompt_tokens ?? 0) || 0;
     const completion = Number(usage.completion_tokens ?? 0) || 0;
     const cache = Number(usage.prompt_tokens_details?.cached_tokens ?? 0) || 0;
     const totale = prompt + completion;
     const cacheParte = cache > 0 ? ` · cache ${formattaKilo(cache)}` : '';
-    return `${formattaKilo(totale)} token · ${usage.giri} gir${usage.giri === 1 ? 'o' : 'i'}${cacheParte} · ${t('live')}`;
+    return `${formattaKilo(totale)} token · ${usage.giri} ${t(usage.giri === 1 ? 'turn' : 'turns')}${cacheParte}${state.running ? ` · ${t('live')}` : ''}`;
   }
 
   /**
@@ -1497,7 +1535,9 @@
     const stepEl = $('[data-run-kpi="step"] b');
     const ctxEl = $('[data-run-kpi="ctx"] b');
     const errorsEl = $('[data-run-kpi="errors"] b');
-    if (stepEl) stepEl.textContent = usage && typeof usage.giri === 'number' ? String(usage.giri) : '—';
+    // ⛔ Riga 300 N2: i passi del riepilogo (uno per attrezzo), non i giri del modello — una fonte sola per la striscia e il foglio
+    const passi = state.realSession.passiDelGiro;
+    if (stepEl) stepEl.textContent = typeof passi === 'number' ? String(passi) : '—';
     /*
      * ⛔ KPI-PLURALE-01 (Pad, 25/09/2026): la striscia diceva «1 passi», l'etichetta dopo il numero era fissa. Ora segue
      * il numero con le regole del plurale della lingua (`Intl.PluralRules`, MDN; CLDR: «one» per 1). Senza numero resta
@@ -1506,7 +1546,7 @@
     const etichettaPassi = stepEl?.parentElement?.lastChild;
     if (etichettaPassi && etichettaPassi.nodeType === 3) {
       const lingua = window.__talosHarnessLocale === 'it' ? 'it' : 'en';
-      const uno = usage && typeof usage.giri === 'number' && new Intl.PluralRules(lingua).select(usage.giri) === 'one';
+      const uno = typeof passi === 'number' && new Intl.PluralRules(lingua).select(passi) === 'one';
       etichettaPassi.textContent = ' ' + t(uno ? 'step' : 'steps');
     }
     if (ctxEl) {
@@ -2253,7 +2293,7 @@
     if (!risultato.naviga) problemi.push('browser non disponibile');
     return problemi.length === 0
       ? { badge: 'Healthy', dettaglio: `API key ok · shell ${risultato.shell} · git ok · browser ok.` }
-      : { badge: `${problemi.length} da rivedere`, dettaglio: `${problemi.join(' · ')}.` };
+      : { badge: `${problemi.length} ${t('to review')}`, dettaglio: `${problemi.join(' · ')}.` };
   }
 
   /** Refresh lo stato accanto al bottone Doctor dentro il foglio "control", se è aperto. */
@@ -2797,7 +2837,7 @@
    * per davvero (porta precedente, stessa sessione), quindi il badge
    * demo lì sarebbe un falso allarme.
    */
-  const TIPI_FOGLIO_INTERAMENTE_ONESTI = new Set(['model', 'capabilities', 'control', 'fileViewer', 'renameFile', 'deleteFile', 'createFile', 'export', 'sessionTree', 'compactSession']);
+  const TIPI_FOGLIO_INTERAMENTE_ONESTI = new Set(['model', 'capabilities', 'control', 'fileViewer', 'renameFile', 'deleteFile', 'createFile', 'export', 'sessionTree']);
   function openSheet(type) {
     const content = sheetTemplates[type];
     if (!content) return;
@@ -2977,7 +3017,7 @@
             : `<p class="muted-copy">${t('Known after the first reply in this session.')}</p>`}
         </div>
         <div class="sheet-section">
-          <span class="sheet-label">Non ancora implementato</span>
+          <span class="sheet-label">Not implemented yet</span>
           ${[
             ['Skills', 'i-bolt'], ['MCP', 'i-link'], ['Plugin market', 'i-grid'],
             ['Toolsets', 'i-code'], ['Web search', 'i-search'], ['Computer use', 'i-layout'],
@@ -2986,7 +3026,7 @@
             ['Profiles', 'i-robot'],
           ].map(([name, ico]) => `
             <div class="sheet-option" role="group">
-              <span class="sheet-icon">${icon(ico)}</span><span><strong>${name}</strong><small>Non ancora implementato</small></span><span><input aria-label="${t(name)}, non implementato" type="checkbox" disabled></span>
+              <span class="sheet-icon">${icon(ico)}</span><span><strong>${name}</strong><small>Not implemented yet</small></span><span><input aria-label="${t(name)}, ${t('not implemented')}" type="checkbox" disabled></span>
             </div>`).join('')}
         </div>
         <div class="sheet-section">
@@ -2997,7 +3037,7 @@
     },
     control: {
       eyebrow: 'Control plane',
-      title: 'Agents, hook e diagnostica',
+      title: 'Agents, hooks and diagnostics',
       /*
        * ⭐⭐⭐ 29/8 — porting dal bundle desktop (FASE A, ledger basso
        * livello, chiusa 28/8): "Hooks" era un bottone con un contatore
@@ -3015,8 +3055,8 @@
       html: () => `
         <div class="sheet-section">
           <span class="sheet-label">Agent runtime</span>
-          <button class="sheet-option" data-control-action="doctor"><span class="sheet-icon">${icon('i-check')}</span><span><strong>Doctor</strong><small>Runtime, provider, shell, git e browser</small></span><span data-doctor-status>Verifica…</span></button>
-          <button class="sheet-option" data-control-action="settings"><span class="sheet-icon">${icon('i-settings')}</span><span><strong>Impostazioni Codice</strong><small>Aspetto, interazione e preferenze</small></span><span>Open</span></button>
+          <button class="sheet-option" data-control-action="doctor"><span class="sheet-icon">${icon('i-check')}</span><span><strong>Doctor</strong><small>Runtime, providers, shell, git and browser</small></span><span data-doctor-status>Checking…</span></button>
+          <button class="sheet-option" data-control-action="settings"><span class="sheet-icon">${icon('i-settings')}</span><span><strong>Code settings</strong><small>Appearance, interaction and preferences</small></span><span>Open</span></button>
           <button class="sheet-option" data-control-action="automations"><span class="sheet-icon">${icon('i-clock')}</span><span><strong>Automations</strong><small>Requests that start on their own, at intervals</small></span><span>Open</span></button>
         </div>
         <div class="sheet-section">
@@ -3024,13 +3064,13 @@
           <div id="hooksListMount"></div>
         </div>
         <div class="sheet-section">
-          <span class="sheet-label">Non ancora implementato</span>
+          <span class="sheet-label">Not implemented yet</span>
           ${[
             ['Agents', 'Sub-agents, delegation, isolation and limits', 'i-robot'],
             ['Approval policy per-tool', 'No per-tool permission grammar today — the semantic gate on writes is always on, and not optional', 'i-shield'],
           ].map(([name, desc, ico]) => `
             <div class="sheet-option" role="group">
-              <span class="sheet-icon">${icon(ico)}</span><span><strong>${name}</strong><small>${desc}</small></span><span><input aria-label="${t(name)}, non implementato" type="checkbox" disabled></span>
+              <span class="sheet-icon">${icon(ico)}</span><span><strong>${name}</strong><small>${desc}</small></span><span><input aria-label="${t(name)}, ${t('not implemented')}" type="checkbox" disabled></span>
             </div>`).join('')}
         </div>`,
     },
@@ -3050,7 +3090,7 @@
        */
       html: () => `
         <div class="sheet-section session-tree-sheet">
-          <span class="sheet-label">Sessione</span>
+          <span class="sheet-label">Session</span>
           <!--
             29/8 — le due righe fork/side-thread inventate del canonico
             (Responsive audit/A11y review) NON portate: caricaAlberoSessione()
@@ -3070,7 +3110,7 @@
             openSheet() — le deleghe VERE dell'attrezzo delega_sottotask,
             vedi LEDGER-FASE-C-SUBAGENTI.md.
           -->
-          <span class="sheet-label">Deleghe · sotto-agenti isolati</span>
+          <span class="sheet-label">Delegations · isolated sub-agents</span>
           <div id="subagentTreeMount"></div>
         </div>`,
     },
@@ -3104,9 +3144,10 @@
      * una stringa statica — `openSheet()` lo popola dopo l'apertura.
      */
     fileViewer: {
-      eyebrow: 'Anteprima',
+      // riga 300 D6 (Pad 08/12, foto 32): l'occhiello e il «Carico…» erano in italiano anche nell'app inglese; ora passano dal dizionario
+      eyebrow: 'Preview',
       title: 'File', // ⛔ sovrascritto dinamicamente in openSheet() col nome vero — sheetTemplates.title è una stringa ovunque altrove, non una funzione
-      html: () => '<div class="sheet-section" id="fileViewerMount"><p class="board-empty">Carico…</p></div>',
+      html: () => `<div class="sheet-section" id="fileViewerMount"><p class="board-empty">${t('Loading…')}</p></div>`,
     },
     renameFile: {
       eyebrow: 'Workspace tree',
@@ -3131,22 +3172,6 @@
           <div class="sheet-actions">
             <button type="button" class="secondary-btn" data-delete-file-cancel>Annulla</button>
             <button type="button" class="primary-btn danger" id="deleteFileConfirm">Elimina</button>
-          </div>
-        </div>`,
-    },
-    /**
-     * ⛔ P4-ter (02/10/2026; owner, desktop 24/09 notte: «guardare non compatta mai, "Compatta ora" chiede conferma»).
-     * Il pulsante e il comando della palette aprono QUESTO foglio; la chiamata parte solo da «Compatta ora».
-     */
-    compactSession: {
-      eyebrow: 'Context',
-      title: 'Compact the conversation',
-      html: () => `
-        <div class="sheet-section">
-          <p class="sheet-copy">TALOS summarises the older part of this conversation to make room. The full history stays saved, and you can undo it from the conversation.</p>
-          <div class="sheet-actions">
-            <button type="button" class="secondary-btn" data-compact-cancel>Cancel</button>
-            <button type="button" class="primary-btn" id="compactConfirm">Compact now</button>
           </div>
         </div>`,
     },
@@ -3422,15 +3447,6 @@
       });
     }
 
-    const compactConfirm = $('#compactConfirm', sheetBody);
-    if (compactConfirm) {
-      $('[data-compact-cancel]', sheetBody)?.addEventListener('click', () => closeEmbeddedDialog(sheetDialog));
-      compactConfirm.addEventListener('click', () => {
-        closeEmbeddedDialog(sheetDialog);
-        eseguiCompattazione();
-      });
-    }
-
     const createFileForm = $('#createFileForm', sheetBody);
     if (createFileForm) {
       const input = $('#createFileInput', createFileForm);
@@ -3524,9 +3540,12 @@
     }
     const stopButton = $('.stop-run');
     if (stopButton) {
+      // ⛔ Pad 09/12/2026: una sessione finita leggeva «Run stopped». Il pulsante spento tiene il nome della sua azione.
       stopButton.disabled = !state.running;
-      stopButton.setAttribute('aria-label', t(state.running ? 'Stop run' : 'Run stopped'));
+      stopButton.setAttribute('aria-label', t('Stop the run'));
     }
+    const riassuntoUsage = $('[data-usage-summary]');
+    if (riassuntoUsage) riassuntoUsage.textContent = `${t('Main')} · ${formattaUsageBreve(state.realSession.usage)}`;
     aggiornaComposerTerminale(); // ⭐ B1-13 (23/09): l'avviso del Terminale segue la stessa striscia, mai «in corso» accanto a «Fermato»
   }
 
@@ -3749,7 +3768,8 @@
       return;
     }
     if (testoEl) {
-      const extra = coda.length > 1 ? ` (+${coda.length - 1} altr${coda.length - 1 === 1 ? 'o' : 'i'})` : '';
+      // ⛔ Q3 0.1.53: era «(+1 altro)» anche nell'app inglese.
+      const extra = coda.length === 2 ? ` ${t('(+1 more)')}` : coda.length > 2 ? ` ${t('(+{n} more)').replace('{n}', String(coda.length - 1))}` : '';
       testoEl.textContent = `${tronca(coda[0], 60)}${extra}`;
     }
     const demoBadge = $('.demo-surface-badge', queuedMessage);
@@ -3920,6 +3940,9 @@
     copy.className = 'assistant-copy';
     article.append(meta, copy);
     conversation.appendChild(article);
+    // ⛔ Riga 300: la pillola dei passi del giro resta sotto la risposta, come in chat
+    const gruppo = state.realSession.toolGroupCorrente;
+    if (gruppo?.article.parentNode === conversation) conversation.appendChild(gruppo.article);
     markMotionEnter(article);
     state.realSession.messageElements.set(messageId, article);
     return article;
@@ -3970,16 +3993,16 @@
     const a = argomenti || {};
     switch (nome) {
       case 'scrivi': case 'leggi': return a.percorso || '';
-      case 'cerca': return [a.nome, a.testo].filter(Boolean).map((v) => `"${v}"`).join(' · ') || 'nel progetto';
-      case 'elenca': return 'file del progetto';
-      case 'prova': return 'test del progetto';
+      case 'cerca': return [a.nome, a.testo].filter(Boolean).map((v) => `"${v}"`).join(' · ') || t('in the project');
+      case 'elenca': return t('the project files');
+      case 'prova': return t('the project tests');
       case 'shell': return a.comando ? tronca(a.comando, 60) : '';
       case 'naviga': return a.url || '';
       case 'web_search': return a.query ? `"${tronca(a.query, 60)}"` : '';
       case 'artifact_create': return a.titolo || '';
       case 'document_create': return a.title ? `${a.title}.${a.format || '?'}` : '';
-      case 'time_now': return 'data e ora';
-      case 'delega_sottotask': return a.task ? tronca(a.task, 60) : 'sotto-agente';
+      case 'time_now': return t('date and time');
+      case 'delega_sottotask': return a.task ? tronca(a.task, 60) : t('sub-agent');
       case 'generate_image': return a.prompt ? tronca(a.prompt, 60) : '';
       default: {
         // ⭐ le famiglie Note/Attività/Memoria/Libreria/Ricerca non hanno tutte lo stesso nome-campo (titolo/title/nome/query/id…): un fallback generico invece di 20 righe quasi identiche.
@@ -4038,7 +4061,7 @@
     }
     const uscita = /^exit (-?\d+)/.exec(testo);
     if (uscita && Number(uscita[1]) !== 0) {
-      // riga 300 D6 (90cbc5feb), portata nella 0.1.52 per D3: l'intestazione «[sandbox: …]» dell'esito è per il modello, non per la riga dei passi
+      // riga 300 D6: l'intestazione «[sandbox: …]» dell'esito è per il modello, non per la riga dei passi
       const dopoUscita = testo.slice(uscita[0].length).replace(/^[:\s]*\n?/, '').replace(/^\[sandbox:[^\]]*\]\s*/, '').trim();
       return dopoUscita ? tronca(`exit ${uscita[1]} · ${dopoUscita}`, 60) : `exit ${uscita[1]}`;
     }
@@ -4046,8 +4069,13 @@
   }
 
   /** Chiude il gruppo tool-call corrente (se c'è): il prossimo ToolCallStart ne apre uno NUOVO invece di aggiungersi a questo. Un gruppo è "i tool-call fra due altre cose" (testo, follow-up dalla coda, un'approvazione, un artefatto, un nuovo giro) — non un contenitore che dura per sempre. Vedi i chiamanti in handleRealEvent. */
-  function chiudiGruppoToolCorrente() {
+  function chiudiGruppoToolCorrente(fineDelGiro = false) {
+    const gruppo = state.realSession.toolGroupCorrente;
     state.realSession.toolGroupCorrente = null;
+    // ⛔ M2 0.1.53: il giro è finito (o ne è partito un altro): un passo ancora senza esito non lo avrà più, è interrotto
+    if (gruppo && fineDelGiro) gruppo.giroFinito = true;
+    // riga 300: la pillola di un gruppo chiuso (giro finito, interrotto, in attesa di un'approvazione) non è più viva
+    if (gruppo?.pillola) { gruppo.chiuso = true; aggiornaPillolaDelGruppo(gruppo); }
   }
 
   function nuovaIconaSvg(iconId) {
@@ -4085,9 +4113,34 @@
     chevron.className = 'tool-note-chevron';
     chevron.textContent = '›';
     chevron.setAttribute('aria-hidden', 'true');
-    summary.append(warn, summaryText, counts, chevron);
+    /*
+     * ⭐ Riga 300 (bozzetto approvato, schermata 1; Pad 08/12, foto 23, 45, 50): dentro l'app la riga è la PILLOLA della chat —
+     * bordo tondo, l'icona e il titolo dell'ultimo passo in grassetto, gli altri lavori dopo, quanti passi, la freccia; viva (bordo
+     * d'accento) mentre un passo è in corso. Le parole e i conti li dà il ponte `frase` dallo stesso modello del foglio
+     * (`talosPassiDelCodice`, `talosFraseDellaPillola`): una fonte sola. Fuori dall'app resta la riga di sempre.
+     */
+    const pillola = typeof window.__talosHarnessRiepilogoPassi?.frase === 'function';
+    const icona = document.createElement('span');
+    icona.className = 'tool-group-icona';
+    icona.setAttribute('aria-hidden', 'true');
+    const numero = document.createElement('span');
+    numero.className = 'tool-group-numero';
+    // riga 300, terza prova sul Pad (foto 12-13): il passo fallito si vede anche sulla pillola, col triangolo del foglio
+    const fallito = document.createElement('span');
+    fallito.className = 'tool-group-fallito';
+    fallito.hidden = true;
+    const fallitoTesto = document.createElement('span');
+    fallito.append(nuovaIconaSvg('i-warning'), fallitoTesto);
+    if (pillola) {
+      article.classList.add('tool-group-pill');
+      summary.append(icona, summaryText, fallito, numero, chevron);
+    } else {
+      summary.append(warn, summaryText, counts, chevron);
+    }
     article.append(summary);
-    const gruppo = { article, warn, summaryText, addEl: add, delEl: del, items: [], aggiunte: 0, rimozioni: 0, haProblema: false };
+    const gruppo = { article, summary, warn, summaryText, addEl: add, delEl: del, iconaEl: icona, numeroEl: numero, fallitoEl: fallito, fallitoTestoEl: fallitoTesto, pillola, items: [], aggiunte: 0, rimozioni: 0, haProblema: false,
+      // ⛔ M2 0.1.53: i passi di un giro di prima del riavvio (D2/Q2) non finiranno mai: senza esito sono interrotti, non «in corso»
+      giroMorto: state.realSession.giroMorto === true };
     summary.addEventListener('click', () => apriFoglioGruppoTool(gruppo));
     conversation.appendChild(article);
     markMotionEnter(article);
@@ -4241,6 +4294,34 @@
     gruppo.addEl.textContent = gruppo.aggiunte > 0 ? `+${gruppo.aggiunte}` : '';
     gruppo.delEl.textContent = gruppo.rimozioni > 0 ? `-${gruppo.rimozioni}` : '';
     gruppo.warn.hidden = !gruppo.haProblema;
+    if (gruppo.pillola) aggiornaPillolaDelGruppo(gruppo);
+    aggiornaRiepilogoAperto(gruppo);
+  }
+
+  /** Le icone della pillola per specie del passo (`TalosSpecieDelPasso`), dallo sprite di questa pagina. */
+  const ICONA_PER_SPECIE = Object.freeze({ web: 'i-web', file: 'i-edit', comando: 'i-terminal', piano: 'i-list', pensiero: 'i-brain' });
+
+  /** ⭐ Riga 300: la pillola del gruppo con le parole e i conti del modello del foglio (ponte `frase`); l'ultima richiesta vince. */
+  function aggiornaPillolaDelGruppo(gruppo) {
+    const ponte = window.__talosHarnessRiepilogoPassi;
+    if (typeof ponte?.frase !== 'function') return;
+    const giro = (gruppo.versionePillola || 0) + 1;
+    gruppo.versionePillola = giro;
+    if (!gruppo.numeroEl.textContent) gruppo.summaryText.textContent = t('Working…');
+    Promise.resolve(ponte.frase(vociDelRiepilogo(gruppo))).then((frase) => {
+      if (runtimeDistrutto || !frase || gruppo.versionePillola !== giro) return;
+      const forte = document.createElement('b');
+      forte.textContent = frase.forte;
+      gruppo.summaryText.replaceChildren(forte, document.createTextNode(frase.resto));
+      gruppo.numeroEl.textContent = String(frase.passi);
+      // il segno del fallito: dalle stesse voci del foglio («Failed N»), mai contato qui
+      gruppo.fallitoEl.hidden = !(frase.falliti > 0);
+      gruppo.fallitoTestoEl.textContent = frase.falliti > 0 ? String(frase.scrittaFalliti || '') : '';
+      gruppo.iconaEl.replaceChildren(nuovaIconaSvg(ICONA_PER_SPECIE[frase.specie] || 'i-bolt'));
+      // viva mentre il giro lavora, anche fra un passo e l'altro (bozzetto: «mentre lavora»); mai dopo che il gruppo è chiuso
+      gruppo.article.dataset.vivo = !gruppo.chiuso && (frase.vivo || state.running) ? 'true' : 'false';
+      gruppo.summary.setAttribute('aria-label', frase.etichetta);
+    }, () => { /* il ponte non ha risposto: resta l'ultima frase buona */ });
   }
 
   /**
@@ -4256,8 +4337,48 @@
    * attuale)" della richiesta: niente va perso rispetto a prima, si
    * aggiunge solo il livello di raggruppamento+diff.
    */
+  /**
+   * ⭐ Riga 300 (Pad 08/12/2026, D2) — dentro l'app il tocco sulla riga dei passi apre il «Riepilogo dei passi» dell'app (il foglio
+   * dal basso del bozzetto approvato: filtri, +N/−N con l'anteprima del diff, l'uscita dei comandi, il dettaglio con le ultime 40
+   * righe), non il riquadro qui sotto. Il ponte lo pianta `HarnessSessionScreen.vue` prima di eseguire questo file; aperto da solo,
+   * fuori dall'app, resta il riquadro di sempre. Le voci sono dati semplici: il ponte non tocca il DOM di questa pagina.
+   */
+  function vociDelRiepilogo(gruppo) {
+    return gruppo.items.map((item) => {
+      let argomenti = null;
+      try { argomenti = JSON.parse(item.argomentiRaw || 'null'); } catch { /* ancora a metà: resta il bersaglio di prima */ }
+      return {
+        nome: item.nome,
+        // il bersaglio di partenza, non il verdetto che lo sostituisce a esito arrivato (`riassuntoEsitoAttrezzo`)
+        bersaglio: argomenti ? bersaglioAttrezzo(item.nome, argomenti) : (item.bersaglio || null),
+        argomenti: item.argomentiRaw || '',
+        esito: item.esitoIntero ?? item.esitoRaw ?? null,
+        // ⛔ M2 0.1.53 (Pad, 09/12/2026): «Running a command… 1» in una sessione ferma. Un passo senza esito in un giro finito o
+        // di prima del riavvio è interrotto; se il replay porta poi il suo esito, vale l'esito.
+        interrotta: (item.esitoIntero ?? item.esitoRaw ?? null) === null && (gruppo.giroMorto === true || gruppo.giroFinito === true),
+        problema: Boolean(item.problema),
+        file: item.diffDisponibile
+          ? { nuovo: Boolean(item.nuovo), aggiunte: item.diffAggiunte, rimozioni: item.diffRimozioni, righe: item.diffRighe || [] }
+          : null,
+      };
+    });
+  }
+
+  /** Il gruppo aperto nel riepilogo dell'app: i suoi passi nuovi gli arrivano mentre è aperto (il ponte ignora chi è chiuso). */
+  function aggiornaRiepilogoAperto(gruppo) {
+    const ponte = window.__talosHarnessRiepilogoPassi;
+    if (ponte && state.realSession.gruppoNelRiepilogo === gruppo) ponte.aggiorna(vociDelRiepilogo(gruppo));
+  }
+
   function apriFoglioGruppoTool(gruppo) {
-    sheetEyebrow.textContent = `${gruppo.items.length} ${gruppo.items.length === 1 ? 'azione' : 'azioni'}`;
+    const ponte = window.__talosHarnessRiepilogoPassi;
+    if (ponte && typeof ponte.apri === 'function') {
+      state.realSession.gruppoNelRiepilogo = gruppo;
+      // «Apri il file» del dettaglio (bozzetto, schermata 4): lo stesso visore dell'albero dei file di questa pagina
+      ponte.apri(vociDelRiepilogo(gruppo), { apriFile: (percorso) => { void apriFileAlbero(percorso, percorso.split('/').pop() || percorso); } });
+      return;
+    }
+    sheetEyebrow.textContent = `${gruppo.items.length} ${t(gruppo.items.length === 1 ? 'action' : 'actions')}`;
     sheetTitle.textContent = gruppo.summaryText.textContent;
     const lista = document.createElement('div');
     lista.className = 'tool-group-sheet-list';
@@ -4299,7 +4420,7 @@
         if (!aperto && !dettaglio.dataset.riempito) {
           renderizzaArgomentiAttrezzo(dettaglio, item.argomentiRaw || '{}');
           if (item.esitoRaw !== undefined) {
-            dettaglio.appendChild(textElement('div', 'tool-arg-key', 'Esito:'));
+            dettaglio.appendChild(textElement('div', 'tool-arg-key', t('Result:')));
             const pre = document.createElement('pre');
             pre.className = 'tool-result-block';
             pre.appendChild(textElement('code', '', item.esitoRaw));
@@ -4448,14 +4569,16 @@
   function riassuntoEsitoAttrezzo(nome, bersaglioBase, testoEsito) {
     // ⭐⭐⭐ FASE C (28/8) — sub-agenti: il riassunto del FIGLIO (o il motivo del rifiuto) è già il contenuto ESATTO del ToolCallResult (stesso meccanismo standard di ogni altro attrezzo — nessun evento nuovo, vedi LEDGER-FASE-C-SUBAGENTI.md), qui solo reso leggibile in un'unica riga.
     if (nome === 'delega_sottotask') {
-      if (/^REFUSED\./.test(testoEsito || '')) return '✗ Delega rifiutata';
-      return `🧩 Sotto-agente: ${tronca(testoEsito, 100)}`;
+      if (/^REFUSED\./.test(testoEsito || '')) return `✗ ${t('Delegation refused')}`;
+      return `🧩 ${t('Sub-agent')}: ${tronca(testoEsito, 100)}`;
     }
     if (nome !== 'prova') return bersaglioBase;
     const pass = /ℹ?\s*pass\s+(\d+)/i.exec(testoEsito)?.[1];
     const fail = /ℹ?\s*fail\s+(\d+)/i.exec(testoEsito)?.[1];
     if (pass === undefined || fail === undefined) return bersaglioBase;
-    return fail === '0' ? `✓ Test verdi — ${pass}/${pass}` : `✗ Test falliti — ${fail} su ${Number(pass) + Number(fail)}`;
+    // Riga 300 (D6): il numero cambia la frase, quindi le due lingue per intero (come `VERBI_IT`)
+    if (window.__talosHarnessLocale === 'it') return fail === '0' ? `✓ Test verdi — ${pass}/${pass}` : `✗ Test falliti — ${fail} su ${Number(pass) + Number(fail)}`;
+    return fail === '0' ? `✓ Tests passed — ${pass}/${pass}` : `✗ Tests failed — ${fail} of ${Number(pass) + Number(fail)}`;
   }
 
   /**
@@ -4963,6 +5086,29 @@
    * sarebbe la stessa fuffa già tolta ovunque in questo file.
    */
   const RIGHE_MASSIME_DIFF = 1500;
+
+  /** Riga 300 (D4): quanto dell'esito arriva al riepilogo — la prima riga (l'uscita del comando) e la coda, entro un tetto. */
+  const TETTO_ESITO_RIEPILOGO = 100_000;
+  function esitoPerIlRiepilogo(testo) {
+    if (testo.length <= TETTO_ESITO_RIEPILOGO) return testo;
+    const fineTesta = testo.indexOf('\n');
+    const testa = fineTesta > 0 && fineTesta < 200 ? testo.slice(0, fineTesta + 1) : '';
+    return `${testa}…\n${testo.slice(-TETTO_ESITO_RIEPILOGO)}`;
+  }
+
+  /** Riga 300 (D2): le righe cambiate con il loro numero (− il vecchio, + il nuovo), per l'anteprima del riepilogo; al più 2000. */
+  const RIGHE_DIFF_RIEPILOGO = 2000;
+  function righeDelDiffNumerate(righe) {
+    const fuori = [];
+    let vecchia = 0;
+    let nuova = 0;
+    for (const [tipo, testo] of righe) {
+      if (tipo === 'ctx') { vecchia += 1; nuova += 1; continue; }
+      if (tipo === 'del') { vecchia += 1; fuori.push({ segno: '-', numero: vecchia, testo }); } else { nuova += 1; fuori.push({ segno: '+', numero: nuova, testo }); }
+      if (fuori.length >= RIGHE_DIFF_RIEPILOGO) break;
+    }
+    return fuori;
+  }
 
   function calcolaDiffRighe(prima, dopo) {
     const a = prima.split('\n');
@@ -5984,12 +6130,18 @@
          * finché il primo /usage del nuovo giro non arriva.
          */
         state.realSession.erroriStrumento = 0;
+        state.realSession.passiDelGiro = 0;
         state.realSession.runIniziatoAlle = Date.now();
         state.realSession.usage = null;
         // ⛔ D2 0.1.52: un giro scritto dal server di prima di un riavvio (app crollata a metà) non è vivo, e non lo sarà mai.
-        setRunState(!giroDiPrimaDelRiavvio(evento));
+        const giroMorto = giroDiPrimaDelRiavvio(evento);
+        setRunState(!giroMorto);
+        /* ⛔ Q2 0.1.53: e per il compositore è un giro chiuso: un messaggio nuovo va a `resume` (il server dice se la sessione
+           può ripartire, e se no la scheda d'errore offre «sessione nuova»), mai a una coda che nessuno svuoterà più. */
+        if (giroMorto) state.realSession.eventoTerminaleVisto = true;
+        state.realSession.giroMorto = giroMorto;
         aggiornaRunKpis();
-        chiudiGruppoToolCorrente(); // ⭐ 30/8 — un giro nuovo (anche un resume/continua) non eredita il gruppo tool-call del giro precedente
+        chiudiGruppoToolCorrente(true); // ⭐ 30/8 — un giro nuovo (anche un resume/continua) non eredita il gruppo tool-call del giro precedente
 
         /*
          * ⭐ 29/8, porta canonico (ledger §21): 143172fa (27/8) toglie il
@@ -6052,7 +6204,8 @@
       case 'TextMessageContent': {
         nascondiAttesaRisposta(); // il primo token vero: la ruota di attesa ha fatto il suo lavoro
         // ⭐⭐⭐ 30/8 — un messaggio di testo NUOVO chiude il gruppo tool-call corrente (un gruppo è "i tool-call FRA due messaggi", vedi chiudiGruppoToolCorrente): un delta successivo dello STESSO messaggio (messageId già visto) non deve richiudere niente, il gruppo è già chiuso o non esisteva.
-        if (!state.realSession.messageElements.has(evento.messageId)) chiudiGruppoToolCorrente();
+        // ⛔ Riga 300 (Pad 08/12, foto 23, 45, 50): non più. Come in chat e nel bozzetto, i passi di un giro sono UNA pillola SOTTO la
+        // risposta: un testo nuovo del giro non apre un secondo gruppo, il gruppo scende sotto di lui (ensureAssistantMessageElement).
         // ⭐ 2/9 — il valore di ritorno non serve più qui: il render
         // (sotto) rilegge l'elemento da messageElements da solo. Questa
         // chiamata resta per il SUO effetto collaterale — crea/aggancia
@@ -6096,6 +6249,8 @@
         gruppo.items.push(item);
         state.realSession.toolCallNomi.set(evento.toolCallId, { nome, argomenti: '', gruppo, item });
         aggiornaRiassuntoGruppoTool(gruppo);
+        state.realSession.passiDelGiro = (state.realSession.passiDelGiro || 0) + 1;
+        aggiornaRunKpis();
         break;
       }
       case 'ToolCallArgs': {
@@ -6142,6 +6297,8 @@
         if (info) {
           info.item.bersaglio = riassuntoEsitoAttrezzo(info.nome, info.item.bersaglio, testoEsito);
           info.item.esitoRaw = testoEsito;
+          // ⭐ Riga 300 (D4): il riepilogo mostra le ULTIME 40 righe: gli serve la coda vera, non i primi 4000 caratteri
+          info.item.esitoIntero = esitoPerIlRiepilogo(String(evento.content));
           // ⛔ ESITO65 (30/09/2026): vince `isError` del server, deciso dal ramo del kernel che conosce l'esito; `pareFallito` resta per gli eventi senza il campo (sessioni salvate prima).
           info.item.problema = typeof evento.isError === 'boolean' ? evento.isError : pareFallito(testoEsito);
           if (info.item.problema) {
@@ -6213,19 +6370,23 @@
             let aggiunte = 0;
             let rimozioni = 0;
             let diffDisponibile = true;
+            let righeNumerate = [];
             if (nuovo) {
               aggiunte = valoreDopo === '' ? 0 : valoreDopo.split('\n').length;
+              righeNumerate = valoreDopo === '' ? [] : righeDelDiffNumerate(valoreDopo.split('\n').map((riga) => ['add', riga]));
             } else {
               const righe = calcolaDiffRighe(String(operazioneScrittura.previous ?? ''), valoreDopo);
               if (righe) {
                 aggiunte = righe.filter(([tipo]) => tipo === 'add').length;
                 rimozioni = righe.filter(([tipo]) => tipo === 'del').length;
+                righeNumerate = righeDelDiffNumerate(righe);
               } else {
                 diffDisponibile = false; // file troppo grande per il diff — onesto: nessun numero, non "+0 -0"
               }
             }
             itemDaRefreshre.nuovo = nuovo;
             itemDaRefreshre.diffDisponibile = diffDisponibile;
+            itemDaRefreshre.diffRighe = righeNumerate;
             if (diffDisponibile) {
               itemDaRefreshre.diffAggiunte = aggiunte;
               itemDaRefreshre.diffRimozioni = rimozioni;
@@ -6349,7 +6510,7 @@
          * evento era terminale, per onerror.
          */
         nascondiAttesaRisposta(); // rete di sicurezza: un giro che chiude senza aver mai prodotto testo/tool-call (raro, non impossibile) non deve lasciare la ruota a girare per sempre
-        chiudiGruppoToolCorrente(); // ⭐ 30/8 — il giro è concluso: un eventuale prossimo giro (follow-up, resume) apre un gruppo tutto suo
+        chiudiGruppoToolCorrente(true); // ⭐ 30/8 — il giro è concluso: un eventuale prossimo giro (follow-up, resume) apre un gruppo tutto suo
         state.realSession.eventoTerminaleVisto = true;
         aggiornaElencoSessioniReali(); // lo stato in #sessionList passa da "in corso" a "concluso" (visibile solo standalone, vedi nota di testa)
         aggiornaComposerTerminale(); // ⭐ 4/9 — LEDGER §76.2: se la persona è già sul tab Terminale, l'hint "in corso" sparisce nel momento vero, non al prossimo cambio tab
@@ -6445,6 +6606,7 @@
       }
       case 'RunError': {
         setRunState(false); // ⭐ 29/8 — ledger §10, stesso motivo di RunStarted sopra
+        chiudiGruppoToolCorrente(true); // riga 300: un giro interrotto non lascia la pillola viva su un passo che non finirà
         nascondiAttesaRisposta();
         // ⛔ ERRCOD (30/09/2026): la scheda al posto di «[internal-error] HTTP 401 dopo 4 tentativi: {json}»; lo Stop della persona è una nota neutra.
         const descrittoreErrore = descrittoreDaRunError(evento);
@@ -6503,6 +6665,7 @@
     state.realSession.id = sessionId;
     aggiornaControlliSessione();
     state.realSession.eventoTerminaleVisto = false;
+    state.realSession.giroMorto = false; // ⛔ M2 0.1.53: un flusso nuovo riparte dal suo primo RunStarted, mai dal giro morto del flusso di prima
     const demoBadgeChat = $$('.demo-surface-badge', $('.chat-view'))
       .find((badge) => badge.closest('[data-demo-surface]')?.dataset.demoSurface === 'chat');
     if (demoBadgeChat) demoBadgeChat.hidden = true;
@@ -6514,6 +6677,8 @@
       : new EventSource(urlEventi);
     state.realSession.eventSource = source;
     source.onmessage = (message) => {
+      // N1: un messaggio già in viaggio quando il runtime è stato smontato non tocca la schermata nuova
+      if (runtimeDistrutto) return;
       let evento;
       try { evento = JSON.parse(message.data); } catch { return; }
       /*
@@ -6590,6 +6755,7 @@
       state.realSession.followUpBubbleInAttesa = false;
       state.realSession.attesaBubble = null; // il nodo è già sparito con replaceChildren() qui sopra
       state.realSession.compattazioneBubble = null; // ⭐ 2/9 — stesso motivo di attesaBubble qui sopra
+      state.realSession.passiDelGiro = null;
       state.realSession.usage = null; // Fase 3 — un resume (continua:true) TIENE il conto, una sessione nuova riparte da IGNOTO
       state.realSession.approvazioniPendenti = new Map(); // le card sono già sparite con replaceChildren() qui sopra, la mappa le segue
       state.realSession.toolGroupCorrente = null; // ⭐ 30/8 — il bubble era già sparito con replaceChildren() qui sopra, il riferimento lo segue (mai un gruppo "fantasma" che aggiunge righe a un nodo staccato dal DOM)
@@ -6620,7 +6786,8 @@
     closePanels();
     appendRealTaskStart(task);
     mostraAttesaRisposta();
-    toast('Avvio in corso', `${task.id} · project checkout on the PC serving this page.`);
+    // ⛔ M3 0.1.53 (Pad, 09/12/2026, foto-0153-coda 15): il titolo era in italiano anche nell'app inglese.
+    toast('Starting', `${task.id} · ${t('project checkout on the PC serving this page.')}`);
 
     let sessionId;
     try {
@@ -6767,6 +6934,9 @@
     if (messaggioFollowUp) { appendUserFollowUp(messaggioFollowUp); state.realSession.followUpBubbleInAttesa = true; }
     try {
       await apiPost(`/api/v1/sessions/${encodeURIComponent(sessionId)}/resume`, messaggioFollowUp ? { messaggio: messaggioFollowUp } : {});
+      // ⛔ Q2 0.1.53: il server ha accettato, quindi il giro che la persona riapre da qui è vivo, anche su una sessione tagliata
+      // da un riavvio. Tolto solo DOPO il sì: un elenco rinfrescato durante l'attesa rimetterebbe il segno.
+      if (state.realSession.sequenzeAlRipristino.get(sessionId) === Number.POSITIVE_INFINITY) state.realSession.sequenzeAlRipristino.delete(sessionId);
       // continua:true — STESSA vista: la conversazione resta a schermo, il
       // follow-up già mostrato (sopra) e la risposta che arriva bastano.
       const generation = nuovaGenerazioneSessione({ continua: true });
@@ -6797,7 +6967,8 @@
       if (sessionId !== state.realSession.id) return; // la sessione a schermo è già un'altra, questo accodamento non la riguarda più
       state.realSession.codaMessaggi.push(testo);
       renderizzaBannerCoda();
-      toast('Messaggio in coda', `Arriverà quando l'agente conclude il turno corrente (posizione ${dati.posizione}).`);
+      // ⛔ Q3 0.1.53: in inglese, tradotto da `t()`; il numero entra dopo la traduzione, mai dentro la chiave.
+      toast('Message queued', t('The agent reads it after its current step, in the order you wrote it (position {posizione}).').replace('{posizione}', String(dati.posizione)));
     } catch (error) {
       composerInput.value = testo;
       autoGrowTextarea();
@@ -6809,8 +6980,9 @@
    * ⭐ "Compatta ora" reale quando c'è una sessione reale CONCLUSA attiva.
    * Non avvia nessun giro nuovo: scrive un record che la PROSSIMA
    * resume/fork usa — la conversazione già mostrata non cambia.
-   * ⛔ P4-ter (02/10/2026): il pulsante e la palette aprono la conferma (owner, desktop 24/09 notte); la chiamata vera
-   * è eseguiCompattazione(), dal solo «Compatta ora» del foglio.
+   * ⛔ Riga 19, parte 153 (decisione 153 dell'owner, 04/11; Pad 09/12/2026, foto-0153-linea/10): «Compatta ora» non apre mai una
+   * finestra, come sul PC. La conferma di P4-ter (02/10) se n'è andata: il pulsante della testata e la palette compattano subito,
+   * un rifiuto resta l'avviso a tempo di eseguiCompattazione().
    */
   function compactSession() {
     // ⛔ B1 (23/09): senza una sessione reale non c'è niente da compattare —
@@ -6818,7 +6990,7 @@
     // pulsante è spento col motivo (aggiornaControlliSessione), e il clic
     // su un controllo aria-disabled non fa nulla.
     if (!state.realSession.id) return;
-    openSheet('compactSession');
+    void eseguiCompattazione();
   }
 
   async function eseguiCompattazione() {
@@ -6978,14 +7150,34 @@
    * (`chiusaDalServer`, O-48): se il server dice che quel giro è finito, è finito. Qui per SEQUENZA, così un giro nuovo dopo
    * il ripristino (sequenza più alta) torna «Running» senza dover ricordare di spegnere un interruttore.
    */
+  /*
+   * ⛔ Q2 0.1.53 (Pad, 08/12/2026 23:50-23:53, foto-0152-uscita-2 23-28): la cura di sopra non scattava mai sul telefono.
+   * L'app parla col server del Codice imbarcato (porta 4174, `talos-harness-ui/harness-ui`), che `sequenzaAlRipristino` non
+   * lo scrive: dice solo `interrotta: true` (`session-registry.mjs` `elenca()`), cioè «l'ultimo evento sul disco non è un
+   * RunFinished/RunError e il processo che lo eseguiva non c'è più». Su quel server una sessione interrotta non riparte mai
+   * (`resume` e la coda la rifiutano), quindi ogni suo `RunStarted` è di prima del riavvio. Un giro tagliato DOPO un giro
+   * finito si legge invece `conclusa: true` (la storia del giro prima c'è) con `ultimoEsito: null` (l'ultimo evento è un
+   * `RunStarted` senza fine): anche quello è morto, e lì `resume` riparte dalla storia salvata. In entrambi i casi l'unico
+   * giro vivo possibile è quello che la persona riapre da qui (`resumeSession` toglie il segno). Con un server che manda la
+   * sequenza (r4) vale la sequenza, perché lì un giro nuovo dopo il ripristino è possibile.
+   */
   function ricordaSequenzaAlRipristino(sessione) {
-    if (sessione && typeof sessione.sessionId === 'string' && Number.isSafeInteger(sessione.sequenzaAlRipristino)) {
+    if (!sessione || typeof sessione.sessionId !== 'string') return;
+    const tagliata = sessione.interrotta === true
+      || (sessione.conclusa === true && Object.hasOwn(sessione, 'ultimoEsito') && sessione.ultimoEsito === null);
+    if (Number.isSafeInteger(sessione.sequenzaAlRipristino)) {
       state.realSession.sequenzeAlRipristino.set(sessione.sessionId, sessione.sequenzaAlRipristino);
+    } else if (tagliata) {
+      state.realSession.sequenzeAlRipristino.set(sessione.sessionId, Number.POSITIVE_INFINITY);
     }
   }
 
+  /** Q4 0.1.53: quanto la pagina aspetta il server del Codice prima di dire che la cronologia non c'è (vedi sotto). */
+  const ATTESA_SERVER_MS = 15000;
+
   function giroDiPrimaDelRiavvio(evento) {
     const limite = state.realSession.sequenzeAlRipristino.get(state.realSession.id);
+    if (limite === Number.POSITIVE_INFINITY) return true;
     return Number.isSafeInteger(limite) && typeof evento?._sequenza === 'number' && evento._sequenza <= limite;
   }
 
@@ -6993,6 +7185,8 @@
     if (state.realSession.caricamentoInCorsoPer === sessionId) return;
     if (ripristinaDaCache(sessionId, taskIdFallback, nomeFallback)) return;
     state.realSession.caricamentoInCorsoPer = sessionId;
+    // ⛔ Q4 0.1.53: mentre si aspetta il server, niente «Demo UI · not connected» (styles.css, `data-codice-in-attesa`)
+    HOST().dataset.codiceInAttesa = 'true';
     try {
       /*
        * ⭐⭐⭐ 2/9 — owner: "non si accettano compromessi", ricerca fatta
@@ -7010,7 +7204,16 @@
        */
       let elenco;
       let ultimoErrore;
-      for (let tentativo = 1; tentativo <= 3; tentativo += 1) {
+      /*
+       * ⛔ Q4 0.1.53 (misurato sul Pad il 09/12/2026): dopo una chiusura forzata il server del Codice di questo dispositivo
+       * (porta 4174) apre la porta a 3,71 s dall'avvio e risponde a 3,8 s: prima ripristina dal disco ogni sessione, poi
+       * ascolta (`server.mjs`). La pagina invece si monta subito (HarnessSessionScreen.vue non aspetta il server per una
+       * sessione già esistente) e rinunciava dopo 3 tentativi, circa 3 s: «No history found» e «Demo UI · not connected»,
+       * con la cronologia lì a 5 s. Ora aspetta fino a ATTESA_SERVER_MS (15 s, quattro volte l'avvio misurato), un
+       * tentativo dopo mezzo secondo e poi ogni secondo, con «Fetching the history…» a schermo.
+       */
+      const scadenza = Date.now() + ATTESA_SERVER_MS;
+      for (let tentativo = 1; ; tentativo += 1) {
         // ⛔ 15/09/2026 — runtimeDistrutto PRIMA di rilanciare la fetch: il risveglio dal backoff di un
         // runtime già smontato non deve toccare la rete né il DOM (vedi la dichiarazione del flag).
         if (runtimeDistrutto || state.realSession.caricamentoInCorsoPer !== sessionId) return; // superato nel frattempo, non vale nemmeno il prossimo tentativo
@@ -7020,7 +7223,9 @@
           break;
         } catch (errore) {
           ultimoErrore = errore;
-          if (tentativo < 3) await new Promise((resolve) => window.setTimeout(resolve, tentativo * 1000));
+          const pausa = tentativo === 1 ? 500 : 1000;
+          if (Date.now() + pausa > scadenza) break;
+          await new Promise((resolve) => window.setTimeout(resolve, pausa));
         }
       }
       if (ultimoErrore) {
@@ -7057,6 +7262,7 @@
       passaASessione(sessione.sessionId, sessione.taskId ?? taskIdFallback, sessione.nome ?? nomeFallback);
     } finally {
       if (state.realSession.caricamentoInCorsoPer === sessionId) state.realSession.caricamentoInCorsoPer = null;
+      if (!state.realSession.caricamentoInCorsoPer) delete HOST().dataset.codiceInAttesa;
     }
   }
 
@@ -7429,7 +7635,7 @@
     // progetto, nessun id): prima diceva «Attività reale · libero:workspace» all'invio e «Attività libera · workspace» dopo.
     appendRealTaskStart({ consegna, progetto: nomeCartella });
     mostraAttesaRisposta();
-    toast('Avvio in corso', `${nomeCartella} · runs directly on the real folder, no copy.`);
+    toast('Starting', `${nomeCartella} · ${t('runs directly on the real folder, no copy.')}`); // ⛔ M3 0.1.53: vedi sopra
 
     let sessionId;
     try {
@@ -8463,6 +8669,15 @@
     // ⛔ 15/09/2026 — spegne anche le catene di caricaCronologiaSessione sospese sul backoff (1s/2s/3s):
     // al prossimo risveglio vedono il flag e escono SENZA rilanciare apiGet (vedi la dichiarazione del flag).
     runtimeDistrutto = true;
+    /*
+     * ⛔ Riga 300, N1 (Pad 08/12/2026, foto 44-b-50): il flusso degli eventi della sessione restava aperto dopo lo smontaggio.
+     * `ROOT()` legge `window.__talosHarnessRoot` a ogni chiamata, quindi questo runtime continuava a disegnare ogni evento nella
+     * schermata del montaggio NUOVO: dopo 3 rientri, 4 copie di messaggio, «Ran a command» e risposta. Si chiude qui, e il
+     * disegno già in coda non parte più. Succedeva già sulla base 5615662b2 (`codiceRientro.test.ts`).
+     */
+    state.realSession.eventSource?.close();
+    state.realSession.eventSource = null;
+    cancellaRenderMessaggiStreaming();
     seguiAutomazioni(false); // ⭐ AUT-2c: nessuna rilettura delle Automazioni dopo lo smontaggio
     document.removeEventListener('visibilitychange', rileggiAutomazioniAlRitorno);
     cancelMotionAnimations();

@@ -15,7 +15,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 const finto = (name: string) => ({ __esModule: true, default: { name, render: () => null } })
 vi.mock('@/components/shell/TalosMobileNotificationBell.vue', () => finto('TalosMobileNotificationBell'))
 vi.mock('@/components/updates/TalosMobileUpdateSignal.vue', () => finto('TalosMobileUpdateSignal'))
-vi.mock('@/components/shell/TalosMobileDownloadCenterTrigger.vue', () => finto('TalosMobileDownloadCenterTrigger'))
+vi.mock('@/components/shell/TalosMobileDownloadRing.vue', () => finto('TalosMobileDownloadRing'))
 vi.mock('@/components/shell/TalosMobileChatOptionsMenu.vue', () => finto('TalosMobileChatOptionsMenu'))
 
 import TalosMobileImmersiveChrome from '@/components/shell/TalosMobileImmersiveChrome.vue'
@@ -85,6 +85,29 @@ describe('la testa della risposta si toglie lo spazio della barra', () => {
         expect(testa).toContain('max(0px,')
         // giudice v2261: la colonna si centra nel riquadro della barra (sul tablet non è lo schermo: c'è il pannello)
         expect(testa).toMatch(/--talos-bordo-colonna: calc\(max\(0px, \(var\(--talos-barra-larghezza, 100vw\) - 820px\) \/ 2\) \+ \.75rem\)/u)
+    })
+    it('giudice, giro 285: il rientro vale solo mentre la testa sta sotto i tasti, a riposo è sul margine del testo', async () => {
+        const testa = regola('.assistant-header')
+        // i due lati moltiplicati per l'interruttore (0 a riposo, 1 sotto la barra), che segue lo scorrimento oltre il fondo dei tasti
+        expect(testa).toMatch(/padding-inline: calc\(var\(--talos-sotto-la-barra\) \* max\(0px,[^;]*calc\(var\(--talos-sotto-la-barra\) \* max\(0px,/u)
+        expect(testa).toMatch(/animation-timeline: view\(block var\(--talos-barra-fondo, 0px\) 0px\); animation-range: exit 0% exit 100%;/u)
+        // senza linee del tempo l'animazione da 1 ms resta a 1: il rientro di prima, mai una testa sotto i tasti
+        expect(testa).toMatch(/animation: talos-testa-sotto-la-barra 1ms linear forwards;/u)
+        expect(css).toContain("@property --talos-sotto-la-barra { syntax: '<number>'; inherits: false; initial-value: 0; }")
+        expect(css).toContain('@keyframes talos-testa-sotto-la-barra { from, to { --talos-sotto-la-barra: 1; } }')
+        // la barra pubblica il fondo dei tasti dal bordo alto del suo riquadro: tasti da 40 a 88, riquadro da 40 → 48 px
+        geometria(60, 254, 411)
+        const w = mount(TalosMobileImmersiveChrome, { props: { activeTitle: 'Chat', busy: false, canGoIncognito: false } })
+        await flushPromises()
+        expect(radice().getPropertyValue('--talos-barra-fondo')).toBe('48px')
+        w.unmount()
+        expect(radice().getPropertyValue('--talos-barra-fondo')).toBe('')
+    })
+    it('al contrario: nel Codice (foto 106) la barra della chat montata sotto non rientra la testa', () => {
+        const codice = readFileSync(resolve(__dirname, '..', '..', '..', 'src', 'screens', 'CodiceR4Screen.vue'), 'utf8')
+        const scorrimento = codice.slice(codice.indexOf('.talos-codice-r4-scorrimento {'))
+        const blocco = scorrimento.slice(0, scorrimento.indexOf('}'))
+        for (const v of ['--talos-barra-sinistra', '--talos-barra-destra', '--talos-barra-fondo']) expect(blocco).toContain(`${v}: 0px;`)
     })
     it('il nome si tronca coi puntini, mai a metà lettera, e sotto i 6 caratteri va a capo su una riga nascosta', () => {
         expect(regola('.talos-meta-riga')).toMatch(/flex-flow: row-reverse wrap;.*max-height: 1\.5em;.*overflow: hidden;/u)

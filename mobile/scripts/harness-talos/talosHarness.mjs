@@ -2965,7 +2965,24 @@ export async function talosLavora({
      * l'ultimo record salvato: il turno parte già proiettato. Assenti: vale il solo tetto di 200K del desktop.
      */
     finestraToken = null, riservaUscita = null, tettoToken = null, recordCompattazioneIniziale = null,
+    /*
+     * ⛔ Q1 0.1.53 (Pad, 08/12/2026 23:45-23:47, foto-0152-uscita-2 12-17): `codaMessaggiFn?: () => string|null` — i messaggi
+     *   che la persona scrive mentre il giro corre. Il server del Codice imbarcato lo passa da sempre (`session-registry.mjs`
+     *   `codaMessaggiFn`, `agent-service.mjs`), ma questo kernel non lo leggeva: la coda si riempiva e nessuno la svuotava.
+     *   Si legge dove la legge il nucleo del PC (`harness-ui/src/kernel/talosHarness.mjs`, FASE D e K5): subito dopo gli esiti
+     *   degli attrezzi, tutte le voci in ordine, e quando il modello si ferma da solo, una alla volta. Uno Stop non la consuma.
+     *   Assente (TALOS-BANCO): comportamento invariato.
+     */
+    codaMessaggiFn,
 }) {
+    /** Q1 0.1.53: la prossima voce della coda, o `null`. Una coda che lancia, o una voce vuota, contano come «niente». */
+    const prossimaDallaCoda = () => {
+        if (typeof codaMessaggiFn !== 'function' || segnaleStop?.aborted) return null
+        let voce
+        try { voce = codaMessaggiFn() } catch { return null }
+        const testo = typeof voce === 'string' ? voce : typeof voce?.testo === 'string' ? voce.testo : null
+        return testo && testo.trim() ? testo : null
+    }
     // ⛔ P4-quater: le radici dei confini si misurano una volta per giro (vedi «I CONFINI CHE NESSUN PERMESSO APRE»).
     const confiniDelGiro = preparaConfini({ cartella, cartelleProtette, cartelleConsentite, caseUtente })
     // ⛔ B1-11: web_search/document_create solo se configurati — vedi `attrezziOpenAIOfferti`.
@@ -3120,7 +3137,13 @@ export async function talosLavora({
         })
 
         const chiamate = risposta.tool_calls ?? []
-        if (chiamate.length === 0) break
+        if (chiamate.length === 0) {
+            // ⛔ Q1 0.1.53: il modello ha finito; un messaggio scritto nel frattempo apre il giro dopo, invece di restare in coda.
+            const inCoda = prossimaDallaCoda()
+            if (!inCoda) break
+            messaggi.push({ role: 'user', content: inCoda })
+            continue
+        }
 
         /*
          * ⭐⭐⭐ 6.2 — lo stesso corpo di prima, solo spostato in una
@@ -3951,6 +3974,8 @@ export async function talosLavora({
             const ultimo = messaggi[messaggi.length - 1]
             ultimo.content = String(ultimo.content) + NUDGE_RIFLESSIONE
         }
+        // ⛔ Q1 0.1.53: ciò che la persona ha scritto mentre gli attrezzi giravano entra adesso, dopo i loro esiti, nell'ordine.
+        for (let inCoda = prossimaDallaCoda(); inCoda; inCoda = prossimaDallaCoda()) messaggi.push({ role: 'user', content: inCoda })
     }
 
     /*

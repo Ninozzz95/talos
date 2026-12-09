@@ -253,8 +253,11 @@ describe('LISTA-DOPPIA-02..06 sul tablet, la pagina del Codice mentre si apre l\
         expect(app).toContain('console.warn(')
         expect(app).not.toContain('aperturaCodiceTablet')
         expect(existsSync(resolve(__dirname, '../../../src/lib/harness/aperturaCodiceTablet.ts'))).toBe(false)
-        // l'apertura vera resta dinamica: i suoi moduli non entrano nel chunk d'avvio
-        expect(app).toContain("import('@/lib/harness/codiceSessions')")
+        // l'apertura vera resta dinamica: i suoi moduli non entrano nel chunk d'avvio (riga 22, COD-257b: un passo più in là, nel
+        // collegamento a richiesta, perché App.vue col ricordo dell'ultima sessione aperta superava il tetto)
+        expect(app).toContain("import('@/lib/harness/r4/apriCodicePredefinitoR4')")
+        const collegamento = readFileSync(resolve(__dirname, '../../../src/lib/harness/r4/apriCodicePredefinitoR4.ts'), 'utf8')
+        expect(collegamento).toContain("import('@/lib/harness/codiceSessions')")
         expect(typeof riapriCodiceTablet).toBe('function')
     })
 })

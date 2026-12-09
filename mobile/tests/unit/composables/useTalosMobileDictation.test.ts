@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { useTalosMobileDictation } from '@/composables/useTalosMobileDictation'
 import type { TalosDictationEngine, TalosDictationEvents } from '@/services/dictation'
+import { effectScope } from 'vue'
+import { talosAzzeraVocePerTest, talosVoceInCorso } from '@/lib/voce/voceInCorso'
 
 // F2-T5 — dictation composable: live partials compose onto the draft base,
 // permission and availability are honest, stop/end always return to idle.
@@ -527,5 +529,25 @@ describe('DETT-LINGUA la lingua sentita dal motore', () => {
         dictation.cancel()
         await dictation.toggle()
         expect(dictation.linguaSentita.value).toBeNull()
+    })
+
+    // Owner 02/12/2026 (v3053): il cassetto degli aggiornamenti aspetta che il microfono si chiuda.
+    it('VOCE-01 un microfono aperto conta come voce in corso; chiuso, o smontata la schermata, no', async () => {
+        talosAzzeraVocePerTest()
+        const { engine, events } = engineStub()
+        const scope = effectScope()
+        const dictation = scope.run(() => useTalosMobileDictation({ base: () => '', onTranscript: vi.fn(), engine }))!
+        await flush()
+        expect(talosVoceInCorso()).toBe(false)
+        await dictation.toggle()
+        expect(talosVoceInCorso()).toBe(true)
+        events().onPartial('ciao')
+        expect(talosVoceInCorso()).toBe(true)
+        dictation.cancel()
+        expect(talosVoceInCorso()).toBe(false)
+        await dictation.toggle()
+        expect(talosVoceInCorso()).toBe(true)
+        scope.stop()
+        expect(talosVoceInCorso()).toBe(false)
     })
 })

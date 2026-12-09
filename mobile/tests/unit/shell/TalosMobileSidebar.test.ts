@@ -407,7 +407,7 @@ describe('TalosMobileSidebar — Fase 1 Calm (12/09): Strumenti, Dispositivi, pr
         expect(wrapper.emitted('navigate')).toEqual([['toolforge']])
     })
 
-    it('prevede «Dispositivi» ma la tiene spenta finche\' la stazione non esiste', async () => {
+    it('non mostra «Dispositivi»: la voce senza stazione è tolta (owner 02/12/2026, riga 284)', async () => {
         mountSidebar()
         await flushPromises()
         expect(document.querySelector('[data-testid="talos-sidebar-devices-entry"]')).toBeNull()

@@ -31,7 +31,7 @@ import { flushPromises, mount } from '@vue/test-utils'
  */
 const finto = (name: string) => ({ __esModule: true, default: { name, render: () => null } })
 vi.mock('@/components/shell/TalosMobileNotificationBell.vue', () => finto('TalosMobileNotificationBell'))
-vi.mock('@/components/shell/TalosMobileDownloadCenterTrigger.vue', () => finto('TalosMobileDownloadCenterTrigger'))
+vi.mock('@/components/shell/TalosMobileDownloadRing.vue', () => finto('TalosMobileDownloadRing'))
 vi.mock('@/components/shell/TalosMobileChatOptionsMenu.vue', () => finto('TalosMobileChatOptionsMenu'))
 
 import TalosMobileImmersiveChrome from '@/components/shell/TalosMobileImmersiveChrome.vue'
@@ -100,7 +100,7 @@ describe('l\'intestazione immersiva: il velo copre TUTTI i comandi', () => {
             global: {
                 stubs: {
                     TalosMobileNotificationBell: true,
-                    TalosMobileDownloadCenterTrigger: true,
+                    TalosMobileDownloadRing: true,
                     TalosMobileChatOptionsMenu: true,
                 },
                 mocks: { $t: (chiave: string) => chiave },

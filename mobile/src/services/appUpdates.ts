@@ -14,7 +14,12 @@ export type TalosFaseAggiornamento = 'NESSUNA' | 'IN_SCARICAMENTO' | 'PRONTA' | 
 export interface TalosNoteAggiornamento {
     en: readonly string[]
     it: readonly string[]
+    /** Release di sicurezza, dalle note FIRMATE (owner 02/12/2026, v3053): non si salta, si può solo rimandare a domani. */
+    sicurezza?: boolean
 }
+
+/** Le tre scelte per gli aggiornamenti automatici (owner 02/12/2026, v3053): Scarica e avvisa / Solo avvisa / Spento. */
+export type TalosModoAggiornamenti = 'scarica' | 'avvisa' | 'spento'
 
 export interface TalosStatoAggiornamenti {
     fase: TalosFaseAggiornamento
@@ -33,6 +38,12 @@ export interface TalosStatoAggiornamenti {
     automatici: boolean
     soloWifi: boolean
     avvisami: boolean
+    /** Con gli automatici accesi: false = «Solo avvisa», il controllo quotidiano trova la versione ma non la scarica. */
+    scaricaDaSola: boolean
+    /** La versione che la persona ha scelto di saltare («Salta la X»). Il nativo la tiene, così la notifica la rispetta. */
+    saltata: string | null
+    /** «Domani»: fino a quando (ms) il cassetto non risale da solo. */
+    rimandataFino: number | null
 }
 
 export type TalosEsitoControlloOra = 'trovata' | 'aggiornata' | 'rifiutata' | 'irraggiungibile'
@@ -40,7 +51,9 @@ export type TalosEsitoControlloOra = 'trovata' | 'aggiornata' | 'rifiutata' | 'i
 interface TalosAggiornamentiBridge {
     stato(): Promise<Partial<TalosStatoAggiornamenti>>
     controllaOra(): Promise<Partial<TalosStatoAggiornamenti> & { esito?: TalosEsitoControlloOra }>
-    impostazioni(opzioni: Partial<Pick<TalosStatoAggiornamenti, 'automatici' | 'soloWifi' | 'avvisami'>>): Promise<Partial<TalosStatoAggiornamenti>>
+    impostazioni(opzioni: Partial<Pick<TalosStatoAggiornamenti, 'automatici' | 'soloWifi' | 'avvisami' | 'scaricaDaSola'>>): Promise<Partial<TalosStatoAggiornamenti>>
+    /** `saltata: ''` toglie il salto. */
+    rinvio(opzioni: { saltata?: string; rimandataFino?: number }): Promise<Partial<TalosStatoAggiornamenti>>
     riavviaOra(): Promise<Partial<TalosStatoAggiornamenti> & { motivo?: string | null }>
     allProssimoAvvio(): Promise<Partial<TalosStatoAggiornamenti>>
     uscita(): Promise<void>
@@ -67,6 +80,9 @@ const state = reactive<TalosStatoAggiornamenti>({
     automatici: true,
     soloWifi: true,
     avvisami: true,
+    scaricaDaSola: true,
+    saltata: null,
+    rimandataFino: null,
 })
 
 export const talosAggiornamenti = readonly(state)
@@ -90,17 +106,19 @@ export function talosApplicaStatoAggiornamenti(arrivato: Partial<TalosStatoAggio
     for (const chiave of ['versione', 'pagina', 'motivo', 'appenaAggiornata'] as const) {
         if (chiave in arrivato) state[chiave] = typeof arrivato[chiave] === 'string' ? arrivato[chiave] as string : null
     }
-    for (const chiave of ['dimensione', 'scaricati', 'ultimoControllo'] as const) {
+    if ('saltata' in arrivato) state.saltata = typeof arrivato.saltata === 'string' && arrivato.saltata !== '' ? arrivato.saltata : null
+    for (const chiave of ['dimensione', 'scaricati', 'ultimoControllo', 'rimandataFino'] as const) {
         if (chiave in arrivato) state[chiave] = typeof arrivato[chiave] === 'number' ? arrivato[chiave] as number : null
     }
-    for (const chiave of ['allUscita', 'permessoConcesso', 'automatici', 'soloWifi', 'avvisami'] as const) {
+    for (const chiave of ['allUscita', 'permessoConcesso', 'automatici', 'soloWifi', 'avvisami', 'scaricaDaSola'] as const) {
         if (typeof arrivato[chiave] === 'boolean') state[chiave] = arrivato[chiave] as boolean
     }
     if ('note' in arrivato) {
-        const note = arrivato.note as { en?: unknown; it?: unknown } | null
+        const note = arrivato.note as { en?: unknown; it?: unknown; sicurezza?: unknown } | null
         const en = testi(note?.en)
         const it = testi(note?.it)
-        state.note = en && it ? { en, it } : null
+        // solo un vero `true`: un valore d'altro tipo non toglie a nessuno la possibilità di saltare
+        state.note = en && it ? (note?.sicurezza === true ? { en, it, sicurezza: true } : { en, it }) : null
     }
 }
 
@@ -141,6 +159,38 @@ export async function talosImpostaAggiornamenti(scelte: Partial<Pick<TalosStatoA
     await chiama(() => plugin().impostazioni(scelte))
 }
 
+export function talosModoAggiornamenti(s: Pick<TalosStatoAggiornamenti, 'automatici' | 'scaricaDaSola'> = state): TalosModoAggiornamenti {
+    if (!s.automatici) return 'spento'
+    return s.scaricaDaSola ? 'scarica' : 'avvisa'
+}
+
+/** Una scelta sola scrive la coppia: «Spento» lascia com'era «scarica da sola», così riaccendendo torna la scelta di prima. */
+export async function talosImpostaModoAggiornamenti(modo: TalosModoAggiornamenti): Promise<void> {
+    await chiama(() => plugin().impostazioni(modo === 'spento' ? { automatici: false } : { automatici: true, scaricaDaSola: modo === 'scarica' }))
+}
+
+const UN_GIORNO = 24 * 60 * 60 * 1000
+
+/** «Domani»: il cassetto non risale da solo per 24 ore; il segnale resta. È l'unico modo di rimandare (owner 02/12/2026). */
+export async function talosRimandaADomani(adesso: number = Date.now()): Promise<void> {
+    await chiama(() => plugin().rinvio({ rimandataFino: adesso + UN_GIORNO }))
+}
+
+export function talosVersioneDiSicurezza(s: Pick<TalosStatoAggiornamenti, 'note'> = state): boolean {
+    return s.note?.sicurezza === true
+}
+
+/** «Salta la X». Torna false, senza toccare il nativo, se non c'è una versione o se è di sicurezza: quella non si salta. */
+export async function talosSaltaVersione(): Promise<boolean> {
+    const versione = state.versione
+    if (versione === null || talosVersioneDiSicurezza()) return false
+    return (await chiama(() => plugin().rinvio({ saltata: versione }))) !== null
+}
+
+export async function talosAnnullaSalto(): Promise<void> {
+    await chiama(() => plugin().rinvio({ saltata: '' }))
+}
+
 /** Torna null se l'installazione è partita (TALOS si chiude), altrimenti il motivo per cui non è partita. */
 export async function talosRiavviaOra(): Promise<string | null> {
     const risposta = await chiama(() => plugin().riavviaOra())
@@ -169,9 +219,23 @@ export async function talosUscitaPerAggiornamento(): Promise<void> {
     }
 }
 
-/** Il cassetto e il segnale hanno qualcosa da dire? */
-export function talosAggiornamentoDaMostrare(s: Pick<TalosStatoAggiornamenti, 'fase' | 'appenaAggiornata'> = state): boolean {
-    return s.fase === 'PRONTA' || s.fase === 'FALLITA' || s.fase === 'IN_INSTALLAZIONE' || s.appenaAggiornata !== null
+type TalosStatoDaMostrare = Pick<TalosStatoAggiornamenti, 'fase' | 'appenaAggiornata'>
+    & Partial<Pick<TalosStatoAggiornamenti, 'versione' | 'saltata' | 'note'>>
+
+/** La versione trovata è stata saltata dalla persona? Una di sicurezza non lo è mai. */
+export function talosVersioneSaltata(s: Partial<Pick<TalosStatoAggiornamenti, 'versione' | 'saltata' | 'note'>> = state): boolean {
+    return s.versione != null && s.saltata === s.versione && s.note?.sicurezza !== true
+}
+
+/**
+ * Il cassetto e il segnale hanno qualcosa da dire? Anche una versione trovata e non ancora scaricata (la fonte è quella che il
+ * telefono ha già: il controllo del nativo, fase IN_SCARICAMENTO con la versione nota); una versione saltata no.
+ */
+export function talosAggiornamentoDaMostrare(s: TalosStatoDaMostrare = state): boolean {
+    if (s.appenaAggiornata !== null) return true
+    if (s.fase === 'FALLITA' || s.fase === 'IN_INSTALLAZIONE') return true
+    if (s.fase !== 'PRONTA' && !(s.fase === 'IN_SCARICAMENTO' && s.versione != null)) return false
+    return !talosVersioneSaltata(s)
 }
 
 /** Solo per i test: rimette lo stato iniziale. */
@@ -181,6 +245,6 @@ export function talosAzzeraAggiornamentiPerTest(): void {
     Object.assign(state, {
         fase: 'NESSUNA', installata: '', versione: null, note: null, pagina: null, dimensione: null, scaricati: null, motivo: null,
         ultimoControllo: null, appenaAggiornata: null, allUscita: false, permessoConcesso: false, automatici: true,
-        soloWifi: true, avvisami: true,
+        soloWifi: true, avvisami: true, scaricaDaSola: true, saltata: null, rimandataFino: null,
     } satisfies TalosStatoAggiornamenti)
 }

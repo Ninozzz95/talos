@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /*
@@ -27,5 +27,43 @@ describe('AVVIO — ciò che serve solo dopo non viaggia nel pezzo d’avvio', (
         for (const logo of ['deepseek', 'openai', 'anthropic']) {
             expect(icona).toContain(`@/assets/providers/${logo}.svg?no-inline`)
         }
+    })
+
+    /*
+     * ⛔ Riga 281 (owner v3058): l'estratto del registro di r4 (`fornitori-r4.json`, ~11 KB coi modelli di riserva) serve al Codice e
+     * alle impostazioni, non all'avvio. Un import da `mobileProviders.ts` (che `stores/chatController.ts` carica dall'avvio) lo
+     * portava nel pezzo d'avvio, sopra il tetto di `scripts/verify-initial-chunk.mjs` che ha meno di mille byte di margine.
+     * Si seguono gli import statici da `main.ts` (non `import type`, non `import()`), come fa Vite per il pezzo d'avvio.
+     */
+    it('AVVIO-03 l’estratto dei fornitori di r4 non entra nel pezzo d’avvio', () => {
+        const radice = resolve(__dirname, '../../../src')
+        const risolvi = (da: string, spec: string): string | null => {
+            const base = spec.startsWith('@/') ? join(radice, spec.slice(2)) : spec.startsWith('.') ? resolve(dirname(da), spec) : null
+            if (!base) return null
+            const pulito = base.replace(/\?.*$/u, '')
+            for (const e of ['', '.ts', '.vue', '.js', '.json', '/index.ts']) {
+                if (existsSync(pulito + e) && statSync(pulito + e).isFile()) return pulito + e
+            }
+            return null
+        }
+        const padre = new Map<string, string | null>([[join(radice, 'main.ts'), null]])
+        const coda = [join(radice, 'main.ts')]
+        while (coda.length) {
+            const file = coda.shift() as string
+            if (!/\.(ts|vue|js)$/u.test(file)) continue
+            let testo = readFileSync(file, 'utf8')
+            if (file.endsWith('.vue')) testo = [...testo.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gu)].map((m) => m[1]).join('\n')
+            for (const m of testo.matchAll(/^\s*(?:import|export)\s+(?!type\b)(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gmu)) {
+                const figlio = risolvi(file, m[1])
+                if (figlio && !padre.has(figlio)) { padre.set(figlio, file); coda.push(figlio) }
+            }
+        }
+        // il grafo è quello vero: il negozio della chat e l'elenco dei fornitori ci sono
+        expect(padre.has(join(radice, 'stores', 'chatController.ts'))).toBe(true)
+        expect(padre.has(join(radice, 'lib', 'mobileProviders.ts'))).toBe(true)
+        const estratto = join(radice, 'lib', 'harness', 'r4', 'testi', 'fornitori-r4.json')
+        const catena: string[] = []
+        for (let f: string | null | undefined = estratto; f; f = padre.get(f)) catena.unshift(relative(radice, f))
+        expect(padre.has(estratto) ? catena.join(' -> ') : 'fuori dall’avvio').toBe('fuori dall’avvio')
     })
 })

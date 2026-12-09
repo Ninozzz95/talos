@@ -69,7 +69,7 @@ async function openSource(source: TalosMobileWebSource): Promise<void> {
             type="button"
             data-testid="talos-sources-chip"
             aria-haspopup="dialog"
-            :aria-label="$t('chat.sourceCount', { count: sources.length })"
+            :aria-label="$t('chat.sourceCount', sources.length)"
             class="talos-pressable inline-flex min-h-9 items-center gap-2 rounded-full border border-[var(--talos-border)] px-3 text-xs text-[var(--talos-muted)] transition-colors duration-150 hover:text-[var(--talos-text)]"
             @click="open = true"
         >

@@ -37,6 +37,7 @@ public class TalosCanaliLinguaTest {
             "talos_canale_accoppiamento_nome", "talos_canale_accoppiamento_descrizione",
             "talos_canale_aggiornamenti_nome", "talos_canale_aggiornamenti_descrizione",
             "talos_aggiornamento_pronta_titolo", "talos_aggiornamento_pronta_testo",
+            "talos_aggiornamento_trovata_titolo", "talos_aggiornamento_trovata_testo",
             "talos_aggiornamento_fatta_titolo", "talos_aggiornamento_fatta_testo",
             "talos_parola_titolo", "talos_parola_testo",
             "talos_download_pausa", "talos_download_mancano", "talos_download_fine_ok", "talos_download_fine_cambiato",

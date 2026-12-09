@@ -6,11 +6,15 @@ import { flushPromises, mount } from '@vue/test-utils'
 const azioni = vi.hoisted(() => ({
     controlla: vi.fn(async () => 'aggiornata' as const),
     imposta: vi.fn(async () => undefined),
+    modo: vi.fn(async () => undefined),
+    annulla: vi.fn(async () => undefined),
 }))
 vi.mock('@/services/appUpdates', async (originale) => ({
     ...(await originale<typeof import('@/services/appUpdates')>()),
     talosControllaOra: azioni.controlla,
     talosImpostaAggiornamenti: azioni.imposta,
+    talosImpostaModoAggiornamenti: azioni.modo,
+    talosAnnullaSalto: azioni.annulla,
 }))
 
 import TalosMobileSettingsUpdatesPanel from '@/components/talos/settings/TalosMobileSettingsUpdatesPanel.vue'
@@ -34,12 +38,19 @@ function visibili(w: ReturnType<typeof mount>) {
 }
 
 describe('Impostazioni › Aggiornamenti', () => {
-    it('UPD-SET-01 a primo sguardo: versione, Controlla ora e un interruttore solo; Avanzate chiusa', () => {
+    // Owner 02/12/2026 (v3053): l'interruttore unico diventa tre scelte, Scarica e avvisa / Solo avvisa / Spento.
+    it('UPD-SET-01 a primo sguardo: versione, Controlla ora e le tre scelte; nessun interruttore; Avanzate chiusa', () => {
         talosApplicaStatoAggiornamenti({ installata: '0.1.43' })
         const w = mount(TalosMobileSettingsUpdatesPanel)
         expect(w.get('[data-testid="talos-updates-installed"]').text()).toBe('0.1.43')
         expect(w.get('[data-testid="talos-updates-check"]').text()).toContain('Check now')
-        expect(visibili(w)).toHaveLength(1)
+        expect(visibili(w)).toHaveLength(0)
+        const scelte = w.get('[data-testid="talos-updates-mode"]')
+        expect(scelte.attributes('role')).toBe('radiogroup')
+        const radio = scelte.findAll('[role="radio"]')
+        expect(radio.map((r) => r.attributes('data-mode'))).toEqual(['scarica', 'avvisa', 'spento'])
+        expect(radio.map((r) => r.find('[data-label]').text())).toEqual(['Download and tell me', 'Only tell me', 'Off'])
+        expect(radio.map((r) => r.attributes('aria-checked'))).toEqual(['true', 'false', 'false'])
         expect(w.get('[data-testid="talos-updates-advanced"]').attributes('aria-expanded')).toBe('false')
         expect(w.get('[data-testid="talos-updates-advanced-body"]').attributes('aria-hidden')).toBe('true')
     })
@@ -121,5 +132,28 @@ describe('Impostazioni › Aggiornamenti', () => {
         expect(corpo.text()).toContain('Wi-Fi only')
         expect(corpo.text()).toContain('Notify me when it’s ready')
         expect(w.get('[data-testid="talos-updates-permission"]').text()).toContain('Not granted yet')
+    })
+
+    it('UPD-SET-10 le tre scelte: quella scelta si scrive, quella attiva si legge dal nativo', async () => {
+        talosApplicaStatoAggiornamenti({ automatici: true, scaricaDaSola: false })
+        const w = mount(TalosMobileSettingsUpdatesPanel)
+        const avvisa = () => w.get('[data-testid="talos-updates-mode"] [data-mode="avvisa"]')
+        expect(avvisa().attributes('aria-checked')).toBe('true')
+        await w.get('[data-testid="talos-updates-mode"] [data-mode="spento"]').trigger('click')
+        expect(azioni.modo).toHaveBeenCalledWith('spento')
+        talosApplicaStatoAggiornamenti({ automatici: false })
+        await flushPromises()
+        expect(w.get('[data-testid="talos-updates-mode"] [data-mode="spento"]').attributes('aria-checked')).toBe('true')
+        expect(avvisa().attributes('aria-checked')).toBe('false')
+    })
+
+    it('UPD-SET-11 una versione saltata si vede e si può riprendere', async () => {
+        const w = mount(TalosMobileSettingsUpdatesPanel)
+        expect(w.find('[data-testid="talos-updates-skipped"]').exists()).toBe(false)
+        talosApplicaStatoAggiornamenti({ saltata: '0.1.52' })
+        await flushPromises()
+        expect(w.get('[data-testid="talos-updates-skipped"]').text()).toContain('You skipped 0.1.52')
+        await w.get('[data-testid="talos-updates-unskip"]').trigger('click')
+        expect(azioni.annulla).toHaveBeenCalledTimes(1)
     })
 })

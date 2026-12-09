@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { TalosLocalToolManifestV1 } from '@/lib/tools/dynamic/contracts'
 import type { ForgeAuditEntry, ForgeInstalledRecord } from '@/lib/tools/dynamic/forgeRegistryRepository'
@@ -40,6 +40,16 @@ beforeEach(() => {
     rollbackForgeTool.mockClear()
     removeForgeTool.mockClear()
 })
+
+/*
+ * Il foglio si importa nel test (dopo `vi.mock`): la prima importazione a freddo trasforma il componente e tutto ciò che tira
+ * con sé, e sotto il carico della suite intera superava da sola i 5 s del primo test («mostra la frase di rischio», 5289 ms il
+ * 09/12, candidata 0.1.53). Si carica qui, una volta, prima di tutti, come in `TalosMobileMessageList.test.ts`: ogni test misura
+ * il foglio, non l'import. Un import rotto fa cadere questo `beforeAll` e quindi tutti i test del file: non si nasconde niente.
+ */
+beforeAll(async () => {
+    await import('@/components/talos/tools/TalosToolForgeDetailSheet.vue')
+}, 30_000)
 
 async function mountSheet(record: ForgeInstalledRecord) {
     const Sheet = (await import('@/components/talos/tools/TalosToolForgeDetailSheet.vue')).default

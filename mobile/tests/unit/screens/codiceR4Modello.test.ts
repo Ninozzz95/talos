@@ -56,7 +56,7 @@ vi.mock('vue-router', async () => {
     return { useRoute: () => rotta, useRouter: () => ({ push: (r: unknown) => { stato.spinte.push(r) }, replace: vi.fn() }) }
 })
 vi.mock('@/lib/harness/terminalePonte', () => ({ talosR4Pronto: async () => ({ disponibile: true, acceso: true, porta: 4178, cartella: '/data/w' }) }))
-vi.mock('@/services/secureKeyStore', () => ({ getProviderKey: async (p: string) => stato.chiavi[p] ?? null }))
+vi.mock('@/services/secureKeyStore', () => ({ getProviderKey: async (p: string) => stato.chiavi[p] ?? null, hasProviderKey: async (p: string) => p in stato.chiavi }))
 vi.mock('@/services/chatgptAccesso', () => ({
     talosChatgpt: () => ({
         accessoValido: async (o: { almenoMs: number; forzaRinnovo?: boolean }) => {
@@ -130,7 +130,7 @@ vi.mock('@/stores/settings', () => ({
 }))
 vi.mock('@/composables/useTalosMobileDictation', async () => {
     const { ref } = await import('vue')
-    return { useTalosMobileDictation: () => ({ visible: ref(true), status: ref('idle'), level: ref(0), error: ref(''), errorCode: ref(null), toggle: vi.fn(), cancel: vi.fn(), finisci: vi.fn() }) }
+    return { useTalosMobileDictation: () => ({ visible: ref(true), status: ref('idle'), level: ref(0), error: ref(''), errorCode: ref(null), toggle: vi.fn(), cancel: vi.fn(), finisci: vi.fn(), dimenticaErrore: vi.fn() }) }
 })
 
 import CodiceR4Screen from '@/screens/CodiceR4Screen.vue'
@@ -197,6 +197,23 @@ describe('la scelta del modello nel Codice su r4 (K3-C)', () => {
         // J3 (24/10/2026): una sessione senza `reasoning` è «nessuna scelta» (la pillola dice «Auto»), non «off»
         expect(c.props('selectedEffort')).toBeNull()
         expect(c.props('discoveryProblems')).toEqual([])
+        w.unmount()
+    })
+
+    it('CMO-281 riga 281: un fornitore del registro di r4 che la chat non ha (Groq) è nel foglio quando l’app ha la chiave; sceglierlo porta la chiave in r4', async () => {
+        stato.chiavi = { groq: 'gsk-app' }
+        stato.fornitori = [{ ...vere.prima, id: 'groq' }]
+        const w = await schermata()
+        const c = compositore(w)
+        const ids = (c.props('modelProfiles') as TalosMobileModelProfileView[]).map((p) => p.id)
+        expect(ids).toEqual(['deepseek:deepseek-v4-pro', 'openrouter:z-ai/glm-4.7-flash', 'local:gemma.gguf', 'chatgpt:gpt-5', 'r4:groq:openai/gpt-oss-20b'])
+        // senza chiave Mistral non c'è: il foglio non promette un modello che non può rispondere
+        expect(ids.some((id) => id.startsWith('r4:mistral:'))).toBe(false)
+        c.vm.$emit('selectModelProfile', 'r4:groq:openai/gpt-oss-20b')
+        await asciuga()
+        expect(scritte()[0]).toBe('/api/v1/providers/groq/key {"key":"gsk-app"}')
+        expect(scritte()[1]).toMatch(new RegExp(`^/api/v1/sessions/${SESSIONE}/settings [{]"modello":"groq:openai/gpt-oss-20b"`))
+        expect(c.props('selectedModelProfileId')).toBe('r4:groq:openai/gpt-oss-20b')
         w.unmount()
     })
 

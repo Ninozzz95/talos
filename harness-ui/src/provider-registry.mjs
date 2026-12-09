@@ -115,7 +115,7 @@ export const REGISTRO_FORNITORI = congela({
     sonda: congela({ attiva: false, auth: 'nessuna', percorso: null, urlAssoluto: null, conta: () => null }),
     runtime: congela({ variabile: 'TALOS_AGENTE_ESTERNO', protocolVersion: 1,
       campi: congela(['comando', 'argomenti', 'cwd', 'variabiliAmbiente', 'timeoutMs']) }),
-    destinazioneChat: true, credenziale: false, esecuzione: 'da configurare sul computer',
+    destinazioneChat: true, telefono: false, credenziale: false, esecuzione: 'da configurare sul computer',
   }),
   // P-L · fine record.
   // ── OpenAI — wire Responses, non chat/completions ──────────────────────────────────────────
@@ -159,7 +159,7 @@ export const REGISTRO_FORNITORI = congela({
     prezzi: congela({ fonte: 'nessuna' }),
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null, conta: (c) => c?.data?.length }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -207,7 +207,7 @@ export const REGISTRO_FORNITORI = congela({
     prezzi: congela({ fonte: 'nessuna' }),
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: false }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: false,
     esecuzione: 'collegato',
   }),
@@ -299,7 +299,7 @@ export const REGISTRO_FORNITORI = congela({
     prezzi: congela({ fonte: 'https://api-docs.deepseek.com/quick_start/pricing/', data: '2026-10-21', valuta: 'USD', unita: 'million tokens' }),
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null, conta: (c) => c?.data?.length }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     /*
      * ⛔ 12/09 — ERA `in preparazione`, E IL ROUTER LO INSTRADAVA DA SEMPRE.
@@ -355,7 +355,7 @@ export const REGISTRO_FORNITORI = congela({
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null,
       conta: c => c?.data?.length, richiedeCatalogoValido: true }),
-    destinazioneChat: true, credenziale: true, esecuzione: 'collegato',
+    destinazioneChat: true, telefono: true, credenziale: true, esecuzione: 'collegato',
   }),
 
   minimax: congela({
@@ -405,7 +405,7 @@ export const REGISTRO_FORNITORI = congela({
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null,
       conta: c => c?.data?.length, richiedeCatalogoValido: true }),
-    destinazioneChat: true, credenziale: true, esecuzione: 'collegato',
+    destinazioneChat: true, telefono: true, credenziale: true, esecuzione: 'collegato',
   }),
 
   qwen: congela({
@@ -454,7 +454,7 @@ export const REGISTRO_FORNITORI = congela({
     // Il catalogo nativo è relativo all'origine, non alla base del wire OpenAI.
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/api/v1/models', dallaRadice: true, urlAssoluto: null,
       conta: c => c?.output?.models?.length, richiedeCatalogoValido: true }),
-    destinazioneChat: true, credenziale: true, esecuzione: 'collegato',
+    destinazioneChat: true, telefono: true, credenziale: true, esecuzione: 'collegato',
   }),
 
   // P-D — API diretta, contratto v4. Fonti ufficiali e snapshot: 12/09/2026.
@@ -540,7 +540,7 @@ export const REGISTRO_FORNITORI = congela({
     ]),
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true, frequenza: null, fonte: 'https://docs.z.ai/api-reference/rate-limit' }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null, conta: (c) => c?.data?.length, richiedeCatalogoValido: true }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -596,7 +596,7 @@ export const REGISTRO_FORNITORI = congela({
     prezzi: congela({ fonte: 'nessuna' }),
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'x-api-key', percorso: '/models', urlAssoluto: null, conta: (c) => c?.data?.length }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -652,7 +652,7 @@ export const REGISTRO_FORNITORI = congela({
     prezzi: congela({ fonte: 'nessuna' }),
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'query', percorso: '/models', urlAssoluto: null, conta: (c) => c?.models?.length }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -710,7 +710,7 @@ export const REGISTRO_FORNITORI = congela({
     prezzi: congela({ fonte: 'openrouter-models' }),
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null, conta: (c) => c?.data?.length }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -754,7 +754,7 @@ export const REGISTRO_FORNITORI = congela({
     prezzi: congela({ fonte: 'nessuna' }),
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'nessuna', percorso: '/api/tags', urlAssoluto: null, conta: (c) => c?.models?.length }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'runtime locale',
   }),
@@ -797,7 +797,7 @@ export const REGISTRO_FORNITORI = congela({
     prezzi: congela({ fonte: 'nessuna' }),
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'nessuna', percorso: '/api/v1/models', urlAssoluto: null, conta: (c) => c?.models?.length }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'runtime locale',
   }),
@@ -852,7 +852,7 @@ export const REGISTRO_FORNITORI = congela({
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null,
       conta: (c) => c?.data?.length, richiedeCatalogoValido: true }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -912,7 +912,7 @@ export const REGISTRO_FORNITORI = congela({
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null,
       conta: (c) => c?.data?.length, richiedeCatalogoValido: true }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -985,7 +985,7 @@ export const REGISTRO_FORNITORI = congela({
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null,
       conta: (c) => c?.data?.length, richiedeCatalogoValido: true }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -1032,7 +1032,7 @@ export const REGISTRO_FORNITORI = congela({
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null,
       conta: (c) => c?.data?.length, richiedeCatalogoValido: true }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -1079,7 +1079,7 @@ export const REGISTRO_FORNITORI = congela({
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null,
       conta: (c) => c?.data?.length, richiedeCatalogoValido: true }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -1134,7 +1134,7 @@ export const REGISTRO_FORNITORI = congela({
         corpo: congela({ model: 'openai/gpt-oss-20b', max_tokens: 1, stream: false, messages: congela([congela({ role: 'user', content: '.' })]) }),
         fonte: 'https://deepinfra.com/openai/gpt-oss-20b', data: '2026-09-17' }),
       fonte: 'https://docs.deepinfra.com/chat/overview', data: '2026-09-17' }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -1195,7 +1195,7 @@ export const REGISTRO_FORNITORI = congela({
         corpo: congela({ model: 'meta-llama/llama-3.1-8b-instruct', max_tokens: 1, stream: false, messages: congela([congela({ role: 'user', content: '.' })]) }),
         fonte: 'https://novita.ai/models/model-detail/meta-llama-llama-3.1-8b-instruct', data: '2026-09-17' }),
       fonte: 'https://docs.novita.ai/guides/llm-api', data: '2026-09-17' }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -1241,7 +1241,7 @@ export const REGISTRO_FORNITORI = congela({
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null,
       conta: (c) => c?.data?.length, richiedeCatalogoValido: true }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -1290,7 +1290,7 @@ export const REGISTRO_FORNITORI = congela({
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null,
       conta: (c) => c?.data?.length, richiedeCatalogoValido: true }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -1352,7 +1352,7 @@ export const REGISTRO_FORNITORI = congela({
         corpo: congela({ model: 'gemma4:31b', max_tokens: 1, stream: false, messages: congela([congela({ role: 'user', content: '.' })]) }),
         fonte: 'https://docs.ollama.com/cloud', data: '2026-09-17' }),
       fonte: 'https://docs.ollama.com/api/openai-compatibility', data: '2026-09-17' }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -1412,7 +1412,7 @@ export const REGISTRO_FORNITORI = congela({
         corpo: congela({ model: 'openai/gpt-oss-120b', max_tokens: 1, stream: false, messages: congela([congela({ role: 'user', content: '.' })]) }),
         fonte: 'https://huggingface.co/docs/inference-providers/index', data: '2026-09-17' }),
       fonte: 'https://huggingface.co/docs/inference-providers/index', data: '2026-09-17' }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: true,
     esecuzione: 'collegato',
   }),
@@ -1464,7 +1464,7 @@ export const REGISTRO_FORNITORI = congela({
         fonte: 'https://docs.z.ai/devpack/latest-model', data: '2026-09-12' }),
       fonte: 'https://code.claude.com/docs/en/llm-gateway-connect', data: '2026-09-12',
     }),
-    destinazioneChat: true, credenziale: true, esecuzione: 'collegato',
+    destinazioneChat: true, telefono: true, credenziale: true, esecuzione: 'collegato',
   }),
   // 12/09, review: P-I ha già `minimax` sul wire OpenAI (documentato come supportato): questa è la SECONDA porta, come `zai-anthropic`.
   'minimax-anthropic': congela({
@@ -1498,7 +1498,7 @@ export const REGISTRO_FORNITORI = congela({
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'x-api-key', percorso: '/models', urlAssoluto: null, conta: c => c?.data?.length, richiedeCatalogoValido: true,
       fonte: 'https://platform.minimax.io/docs/api-reference/models/anthropic/list-models', data: '2026-09-12' }),
-    destinazioneChat: true, credenziale: true, esecuzione: 'collegato',
+    destinazioneChat: true, telefono: true, credenziale: true, esecuzione: 'collegato',
   }),
   // P-J — FINE porte Anthropic terze.
   // P-K — inizio: contratti ufficiali e fonti consultati il 12/09/2026, nessuna chiamata cloud.
@@ -1524,7 +1524,7 @@ export const REGISTRO_FORNITORI = congela({
     modelliDiRiserva: congela([]), modelloAusiliario: null, modelsDevId: null,
     prezzi: congela({ fonte: 'nessuna' }), limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'header', percorso: '/models', urlAssoluto: null, conta: c => c?.data?.length, richiedeCatalogoValido: true }),
-    destinazioneChat: true, credenziale: true, esecuzione: 'collegato',
+    destinazioneChat: true, telefono: false, credenziale: true, esecuzione: 'collegato',
   }),
   bedrock: congela({
     id: 'bedrock', etichetta: 'Amazon Bedrock', descrizione: 'Models available in the chosen region.',
@@ -1545,7 +1545,7 @@ export const REGISTRO_FORNITORI = congela({
     modelliDiRiserva: congela([]), modelloAusiliario: null, modelsDevId: null,
     prezzi: congela({ fonte: 'nessuna' }), limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: true, auth: 'bearer', percorso: '/models', urlAssoluto: null, conta: c => c?.data?.length, richiedeCatalogoValido: true }),
-    destinazioneChat: true, credenziale: true, esecuzione: 'collegato',
+    destinazioneChat: true, telefono: false, credenziale: true, esecuzione: 'collegato',
   }),
   vertex: congela({
     id: 'vertex', etichetta: 'Google Vertex AI', descrizione: 'Models of the chosen project and region.',
@@ -1568,7 +1568,7 @@ export const REGISTRO_FORNITORI = congela({
     modelliDiRiserva: congela([]), modelloAusiliario: null, modelsDevId: null,
     prezzi: congela({ fonte: 'nessuna' }), limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: true }),
     sonda: congela({ attiva: false, auth: 'bearer', percorso: null, urlAssoluto: null, conta: () => null }),
-    destinazioneChat: true, credenziale: true, esecuzione: 'collegato',
+    destinazioneChat: true, telefono: false, credenziale: true, esecuzione: 'collegato',
   }),
   // P-K — fine
 
@@ -1604,7 +1604,7 @@ export const REGISTRO_FORNITORI = congela({
     prezzi: congela({ fonte: 'nessuna' }),
     limiti: congela({ timeoutPredefinitoSecondi: 60, tempoMassimoModificabile: false }),
     sonda: congela({ attiva: false, auth: 'nessuna', percorso: null, urlAssoluto: null, conta: () => null }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: false,
     credenziale: false,
     esecuzione: 'motore locale',
   }),
@@ -1648,7 +1648,7 @@ export const REGISTRO_FORNITORI = congela({
        contesto sono ~150 s prima del primo byte se l'app non manda subito gli header */
     limiti: congela({ timeoutPredefinitoSecondi: 300, tempoMassimoModificabile: false }),
     sonda: congela({ attiva: false, auth: 'nessuna', percorso: null, urlAssoluto: null, conta: () => null }),
-    destinazioneChat: true,
+    destinazioneChat: true, telefono: true,
     credenziale: false,
     esecuzione: 'motore locale',
   }),
@@ -1691,6 +1691,8 @@ export function verificaRegistro(registro = REGISTRO_FORNITORI) {
     if (typeof record.etichetta !== 'string' || record.etichetta.trim() === '') throw new ProviderRegistryError(`${dove}: label missing`);
     if (record.destinazioneChat === true && !WIRE.includes(record.wire)) throw new ProviderRegistryError(`${dove}: unknown wire "${record.wire}" on a chat destination`);
     if (record.destinazioneChat !== true && record.wire !== null && !WIRE.includes(record.wire)) throw new ProviderRegistryError(`${dove}: unknown wire "${record.wire}"`);
+    // giudice v3073: il segno è facoltativo (assente = non sul telefono); se c'è, è vero o falso
+    if (record.telefono !== undefined && typeof record.telefono !== 'boolean') throw new ProviderRegistryError(`${dove}: telefono must be true or false`);
     if (!AUTH.includes(record.auth?.tipo)) throw new ProviderRegistryError(`${dove}: unknown auth "${record.auth?.tipo}"`);
     if (!Array.isArray(record.auth?.nomeVariabile)) throw new ProviderRegistryError(`${dove}: nomeVariabile must be a list`);
     if (!['vendor/nome', 'nome'].includes(record.formaIdModello)) throw new ProviderRegistryError(`${dove}: unknown formaIdModello`);
@@ -1941,6 +1943,12 @@ export const ID_CON_CREDENZIALE = idFornitori((r) => r.credenziale === true);
 
 /** Chi si può scegliere in chat: è l'universo del prefisso `fonte:modello`. */
 export const ID_DESTINAZIONE_CHAT = idFornitori((r) => r.destinazioneChat === true);
+
+/**
+ * Riga 281 (owner v3058 punto 5, giudice v3059): chi il telefono offre in chat e nel Codice. È un dato in più del record: il PC e la
+ * CLI non lo leggono (`tests/provider-registry-telefono.test.mjs`); il telefono lo prende da qui invece che da un elenco a mano.
+ */
+export const ID_ADATTI_AL_TELEFONO = idFornitori((r) => r.telefono === true);
 
 /** Chi parla un dato wire. */
 export function idPerWire(wire) {
