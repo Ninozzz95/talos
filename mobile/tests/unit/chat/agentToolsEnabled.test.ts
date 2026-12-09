@@ -11,7 +11,10 @@ import { TALOS_EMPTY_TOOL_AUTHORIZATIONS } from '@/lib/tools/toolAuthorizations'
 // Il controller, il catalogo strumenti e buildChatCompletion sono reali.
 // Solo il confine del provider è simulato: nessuna rete o motore nativo.
 const provider = vi.hoisted(() => ({ complete: vi.fn() }))
-vi.mock('@/lib/chat/providerRegistry', () => ({
+vi.mock('@/lib/chat/providerRegistry', async (importOriginal) => ({
+    // Telefono 0.1.52: il pezzo dei ritiri VERO. Il controller lo carica dopo il catalogo di OpenAI e OpenRouter e prima di
+    // mostrarne i modelli; un registro simulato senza questo export fa fallire quei due cataloghi, e la scelta resta su un altro.
+    loadOpenAiCompatible: (await importOriginal<typeof import('@/lib/chat/providerRegistry')>()).loadOpenAiCompatible,
     providerAdapterFor: (id: string) => ({
         provider: id, requiresSecret: false, requiresEndpoint: false,
         listModels: async () => ({ provider: id, models: [{

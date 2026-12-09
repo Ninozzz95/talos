@@ -11,9 +11,6 @@ import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-
 import androidx.core.app.NotificationCompat;
 
 /**
@@ -49,12 +46,18 @@ public class TalosRunService extends Service {
      * (`ai.talos.terminal.TalosCodiceCustode`, titolare `codice:<sessione>`), il JavaScript è il titolare `web`, e il
      * servizio si ferma solo quando non resta nessuno: lo `stop` del JavaScript non spegne più il giro del Codice.
      * L'ultimo arrivato dà titolo e testo alla notifica.
+     *
+     * ⛔ D1 dell'uscita 0.1.52 (Pad, 08/12/2026): i titolari e gli avvii in volo li conta {@link TalosRunServiceRegistro},
+     * perché uno `stopService` prima dello `startForeground` di un avvio fa crollare l'app. Sempre sotto il lucchetto della classe.
      */
-    private static final LinkedHashMap<String, String[]> TITOLARI = new LinkedHashMap<>();
+    private static final TalosRunServiceRegistro REGISTRO = new TalosRunServiceRegistro();
 
     public static synchronized boolean acquisisci(Context context, String titolare, String title, String text) {
-        TITOLARI.remove(titolare);
-        TITOLARI.put(titolare, new String[] { title, text });
+        if (REGISTRO.acquisisci(titolare, title, text) == TalosRunServiceRegistro.Avvio.AGGIORNA_NOTIFICA) {
+            // Già in primo piano: un avvio nuovo porterebbe solo un obbligo nuovo di startForeground.
+            mostra(context, title, text);
+            return true;
+        }
         try {
             final Intent intent = new Intent(context, TalosRunService.class);
             intent.putExtra(EXTRA_TITLE, title);
@@ -64,40 +67,36 @@ public class TalosRunService extends Service {
             } else {
                 context.startService(intent);
             }
+            REGISTRO.avvioChiesto();
             return true;
         } catch (Exception failure) {
             // Reported, never thrown: the work continues without the keeper.
-            TITOLARI.remove(titolare);
+            REGISTRO.avvioFallito(titolare);
             return false;
         }
     }
 
     /** Nuove parole per un titolare che c'è già; la notifica cambia solo se è il suo turno (l'ultimo arrivato). */
     public static synchronized boolean aggiorna(Context context, String titolare, String title, String text) {
-        if (!TITOLARI.containsKey(titolare)) return false;
-        TITOLARI.put(titolare, new String[] { title, text });
-        if (!titolare.equals(ultimo())) return true;
+        if (!REGISTRO.aggiorna(titolare, title, text)) return false;
+        if (!titolare.equals(REGISTRO.ultimo())) return true;
         return mostra(context, title, text);
     }
 
     /** Il titolare se ne va. Se era l'ultimo il servizio si ferma; altrimenti la notifica torna a chi resta. */
     public static synchronized void rilascia(Context context, String titolare) {
-        if (TITOLARI.remove(titolare) == null) return;
-        if (TITOLARI.isEmpty()) {
+        final TalosRunServiceRegistro.Rilascio esito = REGISTRO.rilascia(titolare);
+        if (esito == TalosRunServiceRegistro.Rilascio.FERMA_SERVIZIO) {
             try {
                 context.stopService(new Intent(context, TalosRunService.class));
             } catch (Exception ignored) {
                 // Nothing else to do: the service is either gone already or will go with the process.
             }
-            return;
+        } else if (esito == TalosRunServiceRegistro.Rilascio.MOSTRA_ALTRO) {
+            final String[] resta = REGISTRO.testi(REGISTRO.ultimo());
+            if (resta != null) mostra(context, resta[0], resta[1]);
         }
-        final String[] resta = TITOLARI.get(ultimo());
-        mostra(context, resta[0], resta[1]);
-    }
-
-    private static String ultimo() {
-        final ArrayList<String> nomi = new ArrayList<>(TITOLARI.keySet());
-        return nomi.isEmpty() ? null : nomi.get(nomi.size() - 1);
+        // ATTENDI_AVVIO: un avvio deve ancora chiamare startForeground; lo stop lo fa il suo onStartCommand (stopSelf(startId)).
     }
 
     private static boolean mostra(Context context, String title, String text) {
@@ -125,15 +124,40 @@ public class TalosRunService extends Service {
                 ? intent.getStringExtra(EXTRA_TEXT)
                 : "";
 
-        ensureChannel(this);
-        final Notification notification = build(this, title, text);
+        // ⛔ D1 0.1.52: startForeground PRIMA di ogni altra decisione, sempre: è l'obbligo che ogni startForegroundService
+        // lascia a questo onStartCommand, anche quando il titolare se n'è già andato.
+        boolean inPrimoPiano = false;
+        try {
+            ensureChannel(this);
+            final Notification notification = build(this, title, text);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                // Android 14+ demands the type be declared at start, and it must
+                // match the manifest or the service is refused outright.
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+            inPrimoPiano = true;
+        } catch (Exception rifiuto) {
+            // Android 12+: ForegroundServiceStartNotAllowedException; 15+: budget di dataSync finito. Il lavoro continua senza
+            // custode (come quando l'avvio stesso è rifiutato), ma l'app non crolla per una notifica.
+        }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            // Android 14+ demands the type be declared at start, and it must
-            // match the manifest or the service is refused outright.
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        } else {
-            startForeground(NOTIFICATION_ID, notification);
+        final TalosRunServiceRegistro.Comando comando;
+        synchronized (TalosRunService.class) {
+            comando = REGISTRO.avviato(inPrimoPiano);
+        }
+        if (comando == TalosRunServiceRegistro.Comando.FERMATI) {
+            // Nessuno resta e nessun altro avvio aspetta: ci si ferma da soli, ora che startForeground è stato chiamato.
+            // stopSelf(startId) non ferma niente se nel frattempo è arrivato un avvio più nuovo: deciderà il suo onStartCommand.
+            if (inPrimoPiano) {
+                try {
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                } catch (Exception ignored) {
+                    // stopSelf below is what matters.
+                }
+            }
+            stopSelf(startId);
         }
 
         // NOT_STICKY: if Android kills us anyway, it must not resurrect the
@@ -175,8 +199,9 @@ public class TalosRunService extends Service {
 
     private void stopKeeper() {
         // Il budget è finito per tutti: nessun titolare può più dire che il lavoro è protetto.
+        final boolean subito;
         synchronized (TalosRunService.class) {
-            TITOLARI.clear();
+            subito = REGISTRO.scaduto();
         }
         try {
             // minSdk is 26, so the constant form is always available.
@@ -185,7 +210,17 @@ public class TalosRunService extends Service {
             // Stopping must happen regardless; a failure here must not prevent
             // stopSelf() below, which is the part that avoids the crash.
         }
-        stopSelf();
+        // Con un avvio in volo lo stop lo fa il suo onStartCommand (startForeground rifiutato ⇒ FERMATI): fermarsi prima
+        // del suo startForeground farebbe crollare l'app (D1 0.1.52).
+        if (subito) stopSelf();
+    }
+
+    @Override
+    public void onDestroy() {
+        synchronized (TalosRunService.class) {
+            REGISTRO.distrutto();
+        }
+        super.onDestroy();
     }
 
     static void ensureChannel(Context context) {

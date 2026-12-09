@@ -86,4 +86,25 @@ describe('la carta d\'approvazione del Codice su r4 (K3-AP1)', () => {
         }
         expect(descriviAzioneApprovazioneR4({ tipo: 'toString' }, 'it')).toBe((appApprovazione.it as Record<string, string>)['approval.wantsChangeSomething'])
     })
+
+    /*
+     * Lavoro 06g-bis (giudice 30/11/2026): la carta del kernel per un comando che cambia i ganci o la configurazione di git
+     * (`cancelloShellDeiGanciDiGit`, azione con `fileDiControllo` e `ganciDiGit`) dice il perché che dice il PC
+     * (`legacy/app.js` `descriviAzioneApprovazione`, testi `app.approval.wantsRunCommandGitHooks` di `i18n/testi/app.js:1095` e `:2862`),
+     * non il generico «Vuole eseguire questo comando nel terminale».
+     */
+    it('APR-08 il comando che cambia le impostazioni di git: la frase del PC, in italiano e in inglese', () => {
+        const pc = {
+            it: 'Vuole eseguire un comando che cambia le impostazioni di git di questo progetto: possono far partire programmi più tardi, quando usi git. Solo tu puoi consentirlo, una volta:',
+            en: 'It wants to run a command that changes the git settings of this project: they can start programs later, when you use git. Only you can allow it, one time:',
+        }
+        const azione = { tipo: 'shell', comando: 'git config core.hooksPath .hooks', fileDiControllo: true, ganciDiGit: true, sempreNonBasta: true }
+        for (const lingua of ['it', 'en'] as const) {
+            expect(descriviAzioneApprovazioneR4(azione, lingua), lingua).toBe(pc[lingua])
+            expect(cartaApprovazioneR4(azione, { permessi: 'Full access', perAttrezzo: {} }, lingua).perche, lingua).toBe(pc[lingua])
+            expect(descriviAzioneApprovazioneR4({ ...azione, ganciDiGit: false }, lingua), `${lingua} senza il segno`).toBe((appApprovazione[lingua] as Record<string, string>)['approval.wantsRunCommand'])
+            expect(descriviAzioneApprovazioneR4({ tipo: 'prova', ganciDiGit: true }, lingua), `${lingua} solo sulla shell, come il PC`).toBe((appApprovazione[lingua] as Record<string, string>)['approval.wantsRunTests'])
+            expect(descriviAzioneApprovazioneR4({ tipo: 'shell', comando: 'npm test' }, lingua), `${lingua} comando ordinario`).toBe((appApprovazione[lingua] as Record<string, string>)['approval.wantsRunCommand'])
+        }
+    })
 })

@@ -74,7 +74,8 @@ function lazyAdapter(
     return Object.freeze(adapter)
 }
 
-const loadOpenAiCompatible = () => import('@/lib/chat/providers/openAiCompatibleAdapter')
+/** Telefono 0.1.52: esportato perché il controller ci legge anche la scelta di un modello ritirato (`ritiri.ts`), dallo stesso pezzo. */
+export const loadOpenAiCompatible = () => import('@/lib/chat/providers/openAiCompatibleAdapter')
 
 /** A hosted service: the key is the whole of it, the URL is already known. */
 const KEY_ONLY: AdapterNeeds = Object.freeze({ requiresSecret: true, requiresEndpoint: false })

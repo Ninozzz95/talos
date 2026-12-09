@@ -695,6 +695,8 @@
       renderIncrementale: new Map(),
       /** ⛔⛔⛔ 27/8, owner: "ricevo risposte duplicate" — ogni evento.`_sequenza` (assegnato dal server, vedi session-registry.mjs broadcast()) entra qui la PRIMA volta che passa da handleRealEvent; una riconnessione (EventSource nativo dopo una caduta, o runDirectShell che ne apre una fresca) rimanda l'intero buffer da capo, e questo Set lo riconosce e lo scarta invece di duplicare bubble/testo. Sopravvive a un `continua:true` (stessa sessione, nuovo giro) — si azzera SOLO per una sessione davvero diversa. */
       sequenzeViste: new Set(),
+      /** ⛔ D2 0.1.52 (Pad, 08/12/2026): sessionId -> `sequenzaAlRipristino` dall'elenco del server (A6-bis), l'ultima sequenza scritta dal server di PRIMA di un riavvio. Un `RunStarted` fino a quella sequenza non è un giro vivo: il processo che lo eseguiva non c'è più. Vedi giroDiPrimaDelRiavvio(). */
+      sequenzeAlRipristino: new Map(),
       /** ⛔⛔⛔ 27/8, owner: "verifica che i messaggi... persistano dopo il refresh" — vero SOLO fra l'appendUserFollowUp ottimista di resumeSession() e il RunStarted (seguito:true) che arriva davvero: consumato una volta, evita che handleRealEvent mostri lo stesso follow-up due volte dal vivo. Vedi il case RunStarted per il perché non è sempre così. */
       followUpBubbleInAttesa: false,
       /**
@@ -4036,7 +4038,8 @@
     }
     const uscita = /^exit (-?\d+)/.exec(testo);
     if (uscita && Number(uscita[1]) !== 0) {
-      const dopoUscita = testo.slice(uscita[0].length).replace(/^[:\s]*\n?/, '').trim();
+      // riga 300 D6 (90cbc5feb), portata nella 0.1.52 per D3: l'intestazione «[sandbox: …]» dell'esito è per il modello, non per la riga dei passi
+      const dopoUscita = testo.slice(uscita[0].length).replace(/^[:\s]*\n?/, '').replace(/^\[sandbox:[^\]]*\]\s*/, '').trim();
       return dopoUscita ? tronca(`exit ${uscita[1]} · ${dopoUscita}`, 60) : `exit ${uscita[1]}`;
     }
     return tronca(testo, 60) || 'Failed';
@@ -5983,7 +5986,8 @@
         state.realSession.erroriStrumento = 0;
         state.realSession.runIniziatoAlle = Date.now();
         state.realSession.usage = null;
-        setRunState(true);
+        // ⛔ D2 0.1.52: un giro scritto dal server di prima di un riavvio (app crollata a metà) non è vivo, e non lo sarà mai.
+        setRunState(!giroDiPrimaDelRiavvio(evento));
         aggiornaRunKpis();
         chiudiGruppoToolCorrente(); // ⭐ 30/8 — un giro nuovo (anche un resume/continua) non eredita il gruppo tool-call del giro precedente
 
@@ -6966,6 +6970,25 @@
     return true;
   }
 
+  /**
+   * ⛔ D2 dell'uscita 0.1.52 (Pad, 08/12/2026 20:46): l'app è crollata a metà del secondo giro e, riaperta, la sessione
+   * restava «Running» per sempre — cronometro, «— steps», topologia «in progress», e uno Stop che nessun giro poteva più
+   * ascoltare. Il server rinato dal disco lo sapeva già (`interrotta: true`, e `sequenzaAlRipristino`, l'ultima sequenza del
+   * server di prima); la striscia rigiocava il `RunStarted` senza fine come un giro vivo. Stessa regola del desktop
+   * (`chiusaDalServer`, O-48): se il server dice che quel giro è finito, è finito. Qui per SEQUENZA, così un giro nuovo dopo
+   * il ripristino (sequenza più alta) torna «Running» senza dover ricordare di spegnere un interruttore.
+   */
+  function ricordaSequenzaAlRipristino(sessione) {
+    if (sessione && typeof sessione.sessionId === 'string' && Number.isSafeInteger(sessione.sequenzaAlRipristino)) {
+      state.realSession.sequenzeAlRipristino.set(sessione.sessionId, sessione.sequenzaAlRipristino);
+    }
+  }
+
+  function giroDiPrimaDelRiavvio(evento) {
+    const limite = state.realSession.sequenzeAlRipristino.get(state.realSession.id);
+    return Number.isSafeInteger(limite) && typeof evento?._sequenza === 'number' && evento._sequenza <= limite;
+  }
+
   async function caricaCronologiaSessione(sessionId, taskIdFallback, nomeFallback) {
     if (state.realSession.caricamentoInCorsoPer === sessionId) return;
     if (ripristinaDaCache(sessionId, taskIdFallback, nomeFallback)) return;
@@ -7030,6 +7053,7 @@
        * per entrambi.
        */
       if (!sessione) { mostraCronologiaNonDisponibile(nomeFallback); return; }
+      ricordaSequenzaAlRipristino(sessione);
       passaASessione(sessione.sessionId, sessione.taskId ?? taskIdFallback, sessione.nome ?? nomeFallback);
     } finally {
       if (state.realSession.caricamentoInCorsoPer === sessionId) state.realSession.caricamentoInCorsoPer = null;
@@ -7113,6 +7137,7 @@
 
     const pezzi = [textElement('div', 'list-heading', 'Real sessions')];
     for (const sessione of elenco) {
+      ricordaSequenzaAlRipristino(sessione); // D2 0.1.52: anche chi apre la sessione da qui sa quali giri sono di prima del riavvio
       const button = document.createElement('button');
       button.className = `session-item real-session-item${sessione.sessionId === state.realSession.id ? ' active' : ''}`;
       button.dataset.realSessionId = sessione.sessionId;

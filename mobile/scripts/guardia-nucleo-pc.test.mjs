@@ -31,9 +31,14 @@ function copiaDelNucleo(t) {
     return radice
 }
 
+/*
+ * GN-09 tolta col passaggio al nucleo del PC 0.2.6 uscito (telefono 0.1.52, giudice v3112 e v3238): le 6 righe con fonte
+ *   git:4d41edc14 in nucleo-eccezioni.json sono scadute e tolte, il telefono ha gli stessi byte del PC in tutto il nucleo.
+ */
+
 describe('guardia del nucleo del PC uscito (riga 28)', () => {
-    it('GN-01 il riferimento è uno solo, versionato, col commit intero del PC 0.2.5', () => {
-        assert.equal(commit, 'ee2d44803049b608620b7117f139b258849c1aff')
+    it('GN-01 il riferimento è uno solo, versionato, col commit intero del PC 0.2.6', () => {
+        assert.equal(commit, 'dcf38bf9b0502fb5918f69c4e167367d18be4ae6')
         assert.throws(() => leggiRiferimento(JSON.stringify({ schema: 'talos.nucleo-del-pc-uscito.v1', commit: '4cc08aa10' })), /commit/u)
     })
 
@@ -72,9 +77,9 @@ describe('guardia del nucleo del PC uscito (riga 28)', () => {
         assert.match(testo.slice(checkout, checkout + 300), /fetch-depth: 0/u, 'senza fetch-depth: 0 il commit del PC non c\'è e la guardia esce 2')
     })
 
-    it('GN-07 il commit pubblico del PC 0.2.5 ha lo stesso nucleo del commit privato (così vale come riferimento nel deposito pubblico)', { skip: senzaPrivato }, () => {
+    it('GN-07 il commit pubblico del PC 0.2.6 ha lo stesso nucleo del commit privato (così vale come riferimento nel deposito pubblico)', { skip: senzaPrivato }, () => {
         const r = leggiRiferimento(readFileSync(RIFERIMENTO, 'utf8'))
-        assert.equal(r.pubblico, '16b736f97955abeb9a46df5af4972058ee922021')
+        assert.equal(r.pubblico, '9347c1f6ad51bb2c8d91d86d88ea437d654f15fe')
         if (spawnSync('git', ['-C', DEPOSITO, 'cat-file', '-e', `${r.pubblico}^{commit}`]).status !== 0) return
         const e = spawnSync(process.execPath, [join(DEPOSITO, 'harness-ui/scripts/cancello/impronte-nucleo.mjs'), '--pc', `git:${r.commit}`, '--cli', `git:${r.commit}`, '--telefono', `git:${r.pubblico}`, '--deposito', DEPOSITO], { encoding: 'utf8' })
         assert.equal(e.status, 0, e.stdout + e.stderr)

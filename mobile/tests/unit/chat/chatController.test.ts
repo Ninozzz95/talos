@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest'
-import { reactive } from 'vue'
-import { createChatController, type ChatControllerDeps } from '@/stores/chatController'
+import { reactive, watch } from 'vue'
+import { createChatController, FONTI_DEI_RITIRI, type ChatControllerDeps } from '@/stores/chatController'
 import type { TalosMobileHttpTransport } from '@/lib/chat/httpTransport'
 import { createMemoryChatRepository } from '@/repositories/memoryChatRepository'
 import type { TalosChatRepository, TalosLocalVaultFile } from '@/repositories/chatRepository'
@@ -2590,6 +2590,658 @@ describe('chatController', () => {
         expect(controller.selectedModelId.value).toBe('gemini:gemini-live')
         // ⛔ Ma NON deve essere finito nel deposito come se fosse una scelta.
         expect(settings.state.shell?.composer_model).not.toBe('gemini:gemini-live')
+    })
+
+    /*
+     * Telefono 0.1.51.1 (giudice v3092): OpenAI spegne gpt-5, gpt-5-mini, gpt-5-nano, gpt-5-pro, o3 e o3-pro l'11/12/2026 e li toglie
+     * dal catalogo. Un modello SALVATO e ritirato non deve ricadere sul primo modello usabile: passa al sostituto ufficiale, letto
+     * dalla stessa tabella del nucleo (`harness-ui/src/modelli-ritirati.mjs`). Finché il catalogo lo elenca ancora, il compositore
+     * mostra già il sostituto, che è il modello che va sul filo. Tranne o3-pro e gpt-5-pro (REV05111): tengono il loro profilo
+     * finché esiste, perché l'adattatore li porta a gpt-6.2-sol IN MODO PRO e il profilo del sostituto ci andrebbe senza.
+     */
+    function conCatalogoOpenAi(request: ReturnType<typeof makeDeps>['request'], ids: string[]) {
+        const rispostaVera = request.getMockImplementation()!
+        request.mockImplementation(async (arg: { url: string }) => arg.url.includes('api.openai.com/v1/models')
+            ? { status: 200, data: { object: 'list', data: ids.map((id) => ({ id, object: 'model', owned_by: 'openai' })) } }
+            : await rispostaVera(arg))
+    }
+
+    for (const [salvato, catalogo, atteso] of [
+        ['openai:gpt-5-mini', ['gpt-6.2-sol', 'gpt-6.1-terra'], 'openai:gpt-6.1-terra'],
+        ['openai:o3', ['gpt-6.1-terra', 'gpt-6.2-sol'], 'openai:gpt-6.2-sol'],
+        ['openai:o3-pro', ['gpt-6.1-terra', 'o3-pro', 'gpt-6.2-sol'], 'openai:o3-pro'],
+        ['openai:gpt-6.1-terra', ['gpt-6.2-sol', 'gpt-6.1-terra'], 'openai:gpt-6.1-terra'],
+    ] as const) {
+        it(`TEL-0151 ${salvato} salvato riapre su ${atteso}, non sul primo modello usabile`, async () => {
+            const { deps, store, settings, request } = makeDeps()
+            store.set('anthropic', 'sk-ant')
+            store.set('openai', 'test-only-key')
+            settings.state.composer_defaults.model_profile_id = salvato
+            conCatalogoOpenAi(request, [...catalogo])
+            const controller = createChatController(deps)
+            await controller.init()
+            expect(controller.selectedModelId.value).toBe(atteso)
+            expect(settings.state.shell?.composer_model, 'un ripristino non è una scelta').not.toBe(atteso)
+        })
+    }
+
+    /* REV05111 (revisore avversario, 03/12/2026; giro 2 del giudice, 08:47): la pagina ufficiale dice gpt-5-pro e o3-pro ->
+     *   «gpt-6.2-sol (reasoning.mode: pro) in the Responses API». Un pro salvato va sul filo in modo pro ANCHE quando OpenAI lo ha
+     *   tolto dal catalogo (dopo l'11/12): allora si seleziona il profilo del sostituto, e il modo pro viaggia con lui. Le prove
+     *   passano dal controller intero (`send`) e leggono il corpo vero spedito a /v1/responses. */
+    async function giroSulFilo(salvato: string | null, catalogo: string[], scelte: string[] = [], catalogoRouter: string[] = []) {
+        const { deps, store, settings, request } = makeDeps()
+        store.set('anthropic', 'sk-ant')
+        store.set('openai', 'test-only-key')
+        store.set('openrouter', 'router-key')
+        if (salvato) settings.state.composer_defaults.model_profile_id = salvato
+        const rispostaVera = request.getMockImplementation()!
+        request.mockImplementation(async (arg: { url: string }) => {
+            if (arg.url.includes('api.openai.com/v1/models')) return { status: 200, data: { object: 'list', data: catalogo.map((id) => ({ id, object: 'model', owned_by: 'openai' })) } }
+            if (arg.url === 'https://openrouter.ai/api/v1/models') return { status: 200, data: { data: catalogoRouter.map((id) => ({ id, name: id, architecture: { input_modalities: ['text'], output_modalities: ['text'] }, supported_parameters: ['reasoning', 'tools'] })) } }
+            if (arg.url.endsWith('/v1/responses')) return { status: 200, data: { id: 'resp_1', object: 'response', status: 'completed', model: 'x',
+                output: [{ type: 'message', id: 'm', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'ok', annotations: [] }] }],
+                usage: { input_tokens: 1, output_tokens: 1 } } }
+            if (arg.url.endsWith('/chat/completions')) return { status: 200, data: { model: 'x', choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] } }
+            return await rispostaVera(arg)
+        })
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('stream unavailable')))
+        try {
+            const controller = createChatController(deps)
+            await controller.init()
+            // 'rileggi' = il catalogo OpenAI si rilegge (ensureSelection riapplica la selezione tenuta)
+            for (const scelta of scelte) await (scelta === 'rileggi' ? controller.refreshProvider('openai') : controller.selectModel(scelta))
+            const selezionato = controller.selectedModelId.value
+            await controller.send('Ciao.')
+            const corpi = (fine: string) => request.mock.calls.map(([c]) => c as { url: string, data?: { model?: string, reasoning?: { mode?: string } } })
+                .filter((c) => c.url.endsWith(fine)).map((c) => c.data)
+            return { selezionato, settings, responses: corpi('/v1/responses'), completions: corpi('/chat/completions') }
+        } finally { vi.unstubAllGlobals() }
+    }
+
+    for (const [salvato, catalogo, selezionato] of [
+        ['openai:o3-pro', ['o3-pro', 'gpt-6.2-sol'], 'openai:o3-pro'],
+        ['openai:gpt-5-pro', ['gpt-5-pro', 'gpt-6.2-sol'], 'openai:gpt-5-pro'],
+        ['openai:gpt-5-pro', ['gpt-6.2-sol'], 'openai:gpt-6.2-sol'],
+        ['openai:o3-pro-2025-06-10', ['gpt-6.2-sol'], 'openai:gpt-6.2-sol'],
+    ] as const) {
+        it(`REV05111 ${salvato} salvato (catalogo ${catalogo.join(', ')}) va sul filo Responses in modo pro`, async () => {
+            const giro = await giroSulFilo(salvato, [...catalogo])
+            expect(giro.selezionato).toBe(selezionato)
+            expect(giro.responses.map((corpo) => [corpo?.model, corpo?.reasoning?.mode])).toEqual([['gpt-6.2-sol', 'pro']])
+        })
+    }
+
+    it('REV05111 la scelta ESPLICITA di o3-pro dal menu tiene o3-pro, lo scrive in composer_model e va in modo pro', async () => {
+        const giro = await giroSulFilo(null, ['o3', 'o3-pro', 'gpt-6.2-sol'], ['openai:o3-pro'])
+        expect(giro.selezionato).toBe('openai:o3-pro')
+        expect(giro.settings.state.shell?.composer_model).toBe('openai:o3-pro')
+        expect(giro.responses.map((corpo) => [corpo?.model, corpo?.reasoning?.mode])).toEqual([['gpt-6.2-sol', 'pro']])
+        // al contrario: un ritirato SENZA modo pro va ancora al sostituto anche se il catalogo lo elenca, e senza pro
+        const senzaPro = await giroSulFilo(null, ['o3', 'o3-pro', 'gpt-6.2-sol'], ['openai:o3'])
+        expect(senzaPro.selezionato).toBe('openai:gpt-6.2-sol')
+        expect(senzaPro.responses.map((corpo) => [corpo?.model, corpo?.reasoning?.mode])).toEqual([['gpt-6.2-sol', undefined]])
+    })
+
+    it('REV05111 il modo pro del sostituto resta dopo una rilettura del catalogo', async () => {
+        const giro = await giroSulFilo('openai:gpt-5-pro', ['gpt-6.2-sol'], ['rileggi', 'rileggi'])
+        expect(giro.selezionato).toBe('openai:gpt-6.2-sol')
+        expect(giro.responses.map((corpo) => [corpo?.model, corpo?.reasoning?.mode])).toEqual([['gpt-6.2-sol', 'pro']])
+    })
+
+    it('REV05111 al contrario: il modo pro non resta attaccato al sostituto scelto a mano, né va su o3 od OpenRouter', async () => {
+        const sceltoAMano = await giroSulFilo('openai:gpt-5-pro', ['gpt-6.2-sol'], ['openai:gpt-6.2-sol'])
+        expect(sceltoAMano.responses.map((corpo) => [corpo?.model, corpo?.reasoning?.mode])).toEqual([['gpt-6.2-sol', undefined]])
+        const o3 = await giroSulFilo('openai:o3', ['gpt-6.2-sol'])
+        expect(o3.responses.map((corpo) => [corpo?.model, corpo?.reasoning?.mode])).toEqual([['gpt-6.2-sol', undefined]])
+        const router = await giroSulFilo('openrouter:openai/o3-pro', [], [], ['openai/gpt-6.2-sol'])
+        expect(router.selezionato).toBe('openrouter:openai/gpt-6.2-sol')
+        expect(router.responses).toEqual([])
+        expect(router.completions.length).toBeGreaterThan(0)
+        expect(JSON.stringify(router.completions)).not.toContain('"mode"')
+    })
+
+    /* Telefono 0.1.52 (giudice v3222; R-1 e R-2 del revisore avversario, 05/12): il modo pro del sostituto appartiene alla CHAT
+     *   che aveva o3-pro o gpt-5-pro, non a tutto il controller. Caso vero dopo l'11/12: gpt-5-pro salvato, nel catalogo solo
+     *   gpt-6.2-sol. R-1: la chat riaperta (anche dopo un riavvio) resta in pro. R-2: una chat nuova o un'altra chat non ci va mai
+     *   (mai un costo più alto di quello scelto). Le prove leggono il corpo vero spedito a /v1/responses. */
+    function chatPro(risposta = 'ok') {
+        const made = makeDeps()
+        made.store.set('anthropic', 'sk-ant')
+        made.store.set('openai', 'test-only-key')
+        made.settings.state.composer_defaults.model_profile_id = 'openai:gpt-5-pro'
+        const rispostaVera = made.request.getMockImplementation()!
+        made.request.mockImplementation(async (arg: { url: string }) => {
+            if (arg.url.includes('api.openai.com/v1/models')) return { status: 200, data: { object: 'list', data: [{ id: 'gpt-6.2-sol', object: 'model', owned_by: 'openai' }] } }
+            if (arg.url.endsWith('/v1/responses')) return { status: 200, data: { id: 'resp_1', object: 'response', status: 'completed', model: 'x',
+                output: [{ type: 'message', id: 'm', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: risposta, annotations: [] }] }],
+                usage: { input_tokens: 1, output_tokens: 1 } } }
+            return await rispostaVera(arg)
+        })
+        const filo = () => made.request.mock.calls.map(([c]) => c as { url: string, data?: { model?: string, reasoning?: { mode?: string } } })
+            .filter((c) => c.url.endsWith('/v1/responses')).map((c) => [c.data?.model, c.data?.reasoning?.mode ?? null])
+        return { ...made, filo }
+    }
+    const conStreamGiu = async (corpo: () => Promise<void>) => {
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('stream unavailable')))
+        try { await corpo() } finally { vi.unstubAllGlobals() }
+    }
+
+    it('REV0152 R1 la chat in modo pro, riaperta dopo il primo invio e dopo un riavvio dell\'app, va ancora in modo pro', () => conStreamGiu(async () => {
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Ciao.')
+        const sessionId = c1.chat.activeSession.value!.id
+        // l'app si riapre (stesso deposito) e la persona riapre la stessa chat
+        const c2 = createChatController(g.deps)
+        await c2.init()
+        await c2.selectSession(sessionId)
+        expect(c2.selectedModelId.value).toBe('openai:gpt-6.2-sol')
+        expect(c2.selectedProviderModel.value?.modoRagionamento).toBe('pro')
+        await c2.send('Ancora.')
+        expect(g.filo()).toEqual([['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', 'pro']])
+    }))
+
+    it('REV0152 R2 una chat nuova aperta dopo una chat pro va senza modo pro, e lo stato del selettore non lo porta', () => conStreamGiu(async () => {
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Ciao.')
+        await c1.newSession()
+        expect(c1.selectedProviderModel.value?.modoRagionamento ?? null).toBe(null)
+        await c1.send('Chat nuova.')
+        expect(g.filo()).toEqual([['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', null]])
+        expect(c1.chat.activeSession.value!.active_model_profile_id).toBe('openai:gpt-6.2-sol')
+    }))
+
+    it('REV0152 il modo pro segue la chat: tornando alla chat pro si torna in pro, la chat nuova resta senza, anche dopo un riavvio', () => conStreamGiu(async () => {
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Chat pro.')
+        const pro = c1.chat.activeSession.value!.id
+        await c1.newSession()
+        await c1.send('Chat nuova.')
+        const nuova = c1.chat.activeSession.value!.id
+        await c1.selectSession(pro)
+        await c1.send('Di nuovo nella chat pro.')
+        await c1.selectSession(nuova)
+        await c1.send('Di nuovo nella chat nuova.')
+        const c2 = createChatController(g.deps)
+        await c2.init()
+        await c2.selectSession(nuova)
+        await c2.send('Dopo il riavvio, chat nuova.')
+        await c2.selectSession(pro)
+        await c2.send('Dopo il riavvio, chat pro.')
+        expect(g.filo()).toEqual([
+            ['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', null], ['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', null],
+            ['gpt-6.2-sol', null], ['gpt-6.2-sol', 'pro'],
+        ])
+    }))
+
+    it('REV0152 riprovare una risposta della chat pro resta in pro; scegliere gpt-6.2-sol a mano lo toglie', () => conStreamGiu(async () => {
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Ciao.')
+        const risposta = [...c1.chat.messages].reverse().find((m) => m.role === 'assistant')!
+        await c1.retryAssistantMessage(risposta.id)
+        await c1.selectModel('openai:gpt-6.2-sol')
+        await c1.send('Scelto a mano.')
+        expect(g.filo()).toEqual([['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', null]])
+    }))
+
+    it('REV0152 una chat che non può riprendere il suo modello non eredita il modo pro della chat di prima', () => conStreamGiu(async () => {
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Chat pro.')
+        const pro = c1.chat.activeSession.value!.id
+        await c1.newSession()
+        await c1.selectModel('anthropic:claude-live')
+        await c1.send('Chat su Claude.')
+        const claude = c1.chat.activeSession.value!.id
+        await c1.selectSession(pro)
+        await c1.setModelVisibility('anthropic:claude-live', false)
+        await c1.selectSession(claude)
+        expect(c1.selectedModelId.value).toBe('openai:gpt-6.2-sol')
+        await c1.send('Claude nascosto: resta il modello di prima, senza pro.')
+        expect(g.filo()).toEqual([['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', null]])
+    }))
+
+    it('REV0152 cancellata l\'unica chat pro, la chat che nasce dopo va senza modo pro', () => conStreamGiu(async () => {
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Chat pro.')
+        await c1.deleteSession(c1.chat.activeSession.value!.id)
+        expect(c1.chat.activeSession.value).toBe(null)
+        await c1.send('Dopo la cancellazione.')
+        expect(g.filo()).toEqual([['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', null]])
+    }))
+
+    /* Telefono 0.1.52 giro 3 (giudice v3228). REV2 A, B, C, E, F copiate dal revisore 2 (C:/T/rev2-0152-lavoro/prove/rev2.test.ts);
+     *   le altre uccidono i suoi mutanti sopravvissuti. C-1: la barra dell'assistente usa lo stesso controller e la chat aperta. */
+    const attendi = async (cond: () => boolean) => { for (let i = 0; i < 200 && !cond(); i += 1) await new Promise((r) => setTimeout(r, 5)) }
+    it('REV2 A la barra dell\'assistente, nella chat pro, resta in pro e non risalva il sostituto (C-1)', () => conStreamGiu(async () => {
+        const { readFileSync } = await import('node:fs')
+        const { resolve } = await import('node:path')
+        // l'id che la barra passa a `chat.send`, letto da TalosBarraRoot.vue e valutato sul controller vero: è la stessa chiamata
+        const barra = readFileSync(resolve(__dirname, '../../../src/components/barra/TalosBarraRoot.vue'), 'utf8')
+        const espressione = /const inviato = await chat\.send\(\s*testo,\s*([^,\n]+?),/.exec(barra)?.[1]
+        expect(espressione, 'la chiamata della barra a chat.send').toBeTruthy()
+        const idDellaBarra = new Function('controller', `return ${espressione}`) as (c: unknown) => string | null
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Ciao.')
+        const sid = c1.chat.activeSession.value!.id
+        await c1.chat.send('Dalla barra.', idDellaBarra(c1), {})
+        const salvato = c1.chat.activeSession.value!.active_model_profile_id
+        const c2 = createChatController(g.deps)
+        await c2.init()
+        await c2.selectSession(sid)
+        await c2.send('Dopo il riavvio.')
+        expect({ filo: g.filo(), salvato }).toEqual({ filo: [['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', 'pro']], salvato: 'openai:gpt-5-pro' })
+    }))
+
+    it('REV2 B la chat salvata col ritirato, riaperta quando il catalogo rielenca gpt-5-pro, sceglie gpt-5-pro e va in pro', () => conStreamGiu(async () => {
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Ciao.')
+        const sid = c1.chat.activeSession.value!.id
+        const prima = g.request.getMockImplementation()!
+        g.request.mockImplementation(async (arg: { url: string }) => arg.url.includes('api.openai.com/v1/models')
+            ? { status: 200, data: { object: 'list', data: [{ id: 'gpt-6.2-sol', object: 'model', owned_by: 'openai' }, { id: 'gpt-5-pro', object: 'model', owned_by: 'openai' }] } }
+            : await prima(arg))
+        const c2 = createChatController(g.deps)
+        await c2.init()
+        await c2.selectSession(sid)
+        expect(c2.selectedModelId.value).toBe('openai:gpt-5-pro')
+        await c2.send('Rielencato.')
+        expect(g.filo()).toEqual([['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', 'pro']])
+    }))
+
+    it('REV2 C la coda: una voce per la chat pro parte in pro da un\'altra chat; una voce per l\'altra chat non prende il pro della chat aperta', () => conStreamGiu(async () => {
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Chat pro.')
+        const pro = c1.chat.activeSession.value!.id
+        await c1.newSession()
+        await c1.send('Chat normale.')
+        const normale = c1.chat.activeSession.value!.id
+        expect((await c1.chat.enqueue('Voce per la chat pro.', pro)).ok).toBe(true)
+        await attendi(() => g.filo().length === 3 && !c1.chat.state.sending)
+        await c1.selectSession(pro)
+        expect((await c1.chat.enqueue('Voce per la chat normale.', normale)).ok).toBe(true)
+        await attendi(() => g.filo().length === 4 && !c1.chat.state.sending)
+        expect(g.filo()).toEqual([['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', null], ['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', null]])
+    }))
+
+    it('REV2 E Riprendi nella chat pro resta in pro', () => conStreamGiu(async () => {
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Uno.')
+        const prima = g.request.getMockImplementation()!
+        let rotto = true
+        g.request.mockImplementation(async (arg: { url: string }) => (arg.url.endsWith('/v1/responses') && rotto)
+            ? { status: 500, data: { error: { message: 'giu' } } } : await prima(arg))
+        await c1.send('Due.')
+        rotto = false
+        expect(await c1.resumeSession()).toBe(true)
+        expect(g.filo().at(-1)).toEqual(['gpt-6.2-sol', 'pro'])
+    }))
+
+    it('REV2 F (C-3) una chat salvata con gpt-5 si risalva sul sostituto quando ci si scrive; il modello delle impostazioni resta com\'era', () => conStreamGiu(async () => {
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Ciao.')
+        const sid = c1.chat.activeSession.value!.id
+        await g.deps.chatRepository.updateSession(sid, { active_model_profile_id: 'openai:gpt-5' })
+        const c2 = createChatController(g.deps)
+        await c2.init()
+        await c2.selectSession(sid)
+        await c2.send('Ancora.')
+        const salvato = (await g.deps.chatRepository.listSessions()).find((s) => s.id === sid)?.active_model_profile_id
+        expect(g.filo().at(-1)).toEqual(['gpt-6.2-sol', null])
+        expect(salvato).toBe('openai:gpt-6.2-sol')
+        expect(g.settings.state.composer_defaults.model_profile_id).toBe('openai:gpt-5-pro')
+    }))
+
+    it('REV0152 rinviare un messaggio della chat pro resta in pro', () => conStreamGiu(async () => {
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Ciao.')
+        const domanda = c1.chat.messages.find((m) => m.role === 'user')!
+        await c1.resendMessage(domanda.id)
+        expect(g.filo()).toEqual([['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', 'pro']])
+    }))
+
+    it('REV0152 se il sostituto non si può più usare, la chat pro passa al ripiego e non manda col ritirato', () => conStreamGiu(async () => {
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Chat pro.')
+        await c1.setModelVisibility('openai:gpt-6.2-sol', false)
+        const ripiego = c1.selectedModelId.value
+        expect(ripiego?.startsWith('anthropic:')).toBe(true)
+        expect(c1.sceltaSalvata()).toBe(ripiego)
+        await c1.send('Sul ripiego.')
+        expect(c1.chat.activeSession.value!.active_model_profile_id).toBe(ripiego)
+        expect(g.request.mock.calls.filter(([c]) => (c as { url: string }).url.includes('anthropic.com/v1/messages'))).toHaveLength(1)
+        expect(g.filo()).toEqual([['gpt-6.2-sol', 'pro']])
+    }))
+
+    it('REV0152 cancellata la chat pro, la chat dove si atterra e il cui modello non si applica non eredita il pro', () => conStreamGiu(async () => {
+        const g = chatPro()
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Chat pro.')
+        const pro = c1.chat.activeSession.value!.id
+        await c1.newSession()
+        await c1.selectModel('anthropic:claude-live')
+        await c1.send('Chat su Claude.')
+        const claude = c1.chat.activeSession.value!.id
+        await c1.selectSession(pro)
+        await c1.setModelVisibility('anthropic:claude-live', false)
+        await c1.deleteSession(pro)
+        expect(c1.chat.activeSession.value?.id).toBe(claude)
+        await c1.send('Nella chat dove si atterra.')
+        expect(g.filo()).toEqual([['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', null]])
+    }))
+
+    it('REV0152 il riassunto della chat pro va al sostituto senza il modo pro', () => conStreamGiu(async () => {
+        // risposte lunghe: si riassume ciò che ha scritto il modello (le richieste della persona restano alla lettera)
+        const g = chatPro('Una risposta lunga da riassumere, con dentro qualche dettaglio. '.repeat(300))
+        // il conteggio del fornitore dice quanto è lunga davvero la richiesta (un quarto dei caratteri), non 1 token
+        const vera = g.request.getMockImplementation()!
+        g.request.mockImplementation(async (arg: { url: string, data?: unknown }) => {
+            const r = await vera(arg) as { status: number, data: { usage?: unknown } }
+            return arg.url.endsWith('/v1/responses') ? { ...r, data: { ...r.data, usage: { input_tokens: Math.ceil(JSON.stringify(arg.data).length / 4), output_tokens: 1 } } } : r
+        })
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        for (const n of ['Uno.', 'Due.', 'Tre.', 'Quattro.', 'Cinque.', 'Sei.']) await c1.send(n)
+        await c1.chat.compattaOra(c1.chat.activeSession.value!.id)
+        expect(g.filo()).toEqual([...Array(6).fill(['gpt-6.2-sol', 'pro']), ['gpt-6.2-sol', null]])
+    }))
+
+    it('REV0152 il file generato nella chat pro dice gpt-6.2-sol come modello, non un modello vuoto', () => conStreamGiu(async () => {
+        const g = chatPro('Pronto.\n[TALOS_SAVE_LIBRARY:Q2.md]\nVerificato.\n[/TALOS_SAVE_LIBRARY]')
+        g.settings.state.shell.library_autosave_generated = true
+        g.settings.state.tools.write = 'allow' as never
+        const base = attachmentRuntime(g.chatRepository).vault
+        const createGenerated = vi.fn(async (input: { name: string, mediaType: string, text: string }) => ({
+            file: {
+                id: 'gen-1', display_name: input.name, media_type: input.mediaType, size_bytes: input.text.length,
+                private_uri: 'talos-vault/files/gen-1.md', status: 'available' as const, trust: 'untrusted' as const, sha256: 'a'.repeat(64),
+                extracted_text: input.text, failure_code: null, metadata: { origin: 'generated' },
+                created_at: '2026-12-05T12:00:00.000Z', updated_at: '2026-12-05T12:00:00.000Z',
+            },
+            grant: {
+                id: 'gen-1-grant', vault_file_id: 'gen-1', permissions: ['model.read'] as const, status: 'active' as const, label: input.name,
+                created_at: '2026-12-05T12:00:00.000Z', updated_at: '2026-12-05T12:00:00.000Z', revoked_at: null,
+            },
+        }))
+        g.deps.vaultService = { ...base, createGenerated } as never
+        const c1 = createChatController(g.deps)
+        await c1.init()
+        await c1.send('Fai il rapporto Q2.')
+        await attendi(() => createGenerated.mock.calls.length > 0)
+        expect(g.filo()).toEqual([['gpt-6.2-sol', 'pro']])
+        expect(createGenerated.mock.calls[0]?.[1]).toMatchObject({ model: 'gpt-6.2-sol', provider: 'openai' })
+    }))
+
+    /* Telefono 0.1.52 giro 4 (giudice v3234): col registro VERO, la persona che tocca un modello OpenAI o OpenRouter subito dopo
+     *   l'avvio manda a quel fornitore. Le 3 rosse di agentToolsEnabled e limiteDelPianoNelController venivano dal loro registro
+     *   simulato senza `loadOpenAiCompatible`: lì i cataloghi OpenAI e OpenRouter fallivano e la scelta restava su un altro. */
+    it('GIRO4 tocco vero: subito dopo l\'avvio un modello OpenAI e uno OpenRouter vanno sul filo al loro fornitore', async () => {
+        const openai = await giroSulFilo(null, ['gpt-6.1-terra'], ['openai:gpt-6.1-terra'])
+        expect(openai.selezionato).toBe('openai:gpt-6.1-terra')
+        expect(openai.responses.map((corpo) => corpo?.model)).toEqual(['gpt-6.1-terra'])
+        const router = await giroSulFilo(null, [], ['openrouter:vendor/calm-test'], ['vendor/calm-test'])
+        expect(router.selezionato).toBe('openrouter:vendor/calm-test')
+        expect(router.completions.map((corpo) => corpo?.model)).toEqual(['vendor/calm-test'])
+        expect(router.responses).toEqual([])
+    })
+
+    it('TEL-0151 al contrario: un modello sparito che non è nella tabella ricade come prima', async () => {
+        const { deps, store, settings, request } = makeDeps()
+        store.set('anthropic', 'sk-ant')
+        store.set('openai', 'test-only-key')
+        settings.state.composer_defaults.model_profile_id = 'openai:gpt-4o'
+        conCatalogoOpenAi(request, ['gpt-6.1-terra', 'gpt-6.2-sol'])
+        const controller = createChatController(deps)
+        await controller.init()
+        expect(controller.selectedModelId.value).not.toBe('openai:gpt-4o')
+        expect(controller.profiles.value.some((p) => p.id === controller.selectedModelId.value)).toBe(true)
+    })
+
+    /* Telefono 0.1.52 (giudice v3108, condizione 2): la tabella dei ritiri (`harness-ui/src/modelli-ritirati.mjs`) e la scelta che la
+     *   legge (`src/lib/chat/ritiri.ts`) sono UN pezzo a richiesta, fuori dal pacco d'avvio. Se il pezzo non si carica, una chat
+     *   salvata con un modello ritirato NON va sul filo col modello vecchio: l'adattatore importa il pezzo in modo statico, quindi
+     *   senza pezzo non parte nessuna richiesta OpenAI (il catalogo OpenAI resta in errore, com'era già per un catalogo non letto);
+     *   riaperta l'app col pezzo, il ritirato esce col sostituto. Un guasto di passaggio lo riprova la lettura del catalogo, e già il
+     *   primo invio va giusto. Nessuna rete: il trasporto è finto, il guasto è un import che fallisce. */
+    const RITIRATI_SUL_FILO = ['o3', 'o3-pro', 'gpt-5', 'gpt-5-pro', 'gpt-5-mini', 'gpt-5-nano', 'o3-2025-04-16', 'o3-pro-2025-06-10',
+        'gpt-5-pro-2025-10-06', 'openai/o3', 'openai/o3-pro', 'openai/gpt-5', 'openai/gpt-5-pro']
+    function depsConCatalogo(salvato: string, catalogo: string[]) {
+        const { deps, store, settings, request } = makeDeps()
+        store.set('anthropic', 'sk-ant')
+        store.set('openai', 'test-only-key')
+        settings.state.composer_defaults.model_profile_id = salvato
+        const rispostaVera = request.getMockImplementation()!
+        request.mockImplementation(async (arg: { url: string }) => {
+            if (arg.url.includes('api.openai.com/v1/models')) return { status: 200, data: { object: 'list', data: catalogo.map((id) => ({ id, object: 'model', owned_by: 'openai' })) } }
+            if (arg.url.endsWith('/v1/responses')) return { status: 200, data: { id: 'resp_1', object: 'response', status: 'completed', model: 'x',
+                output: [{ type: 'message', id: 'm', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'ok', annotations: [] }] }],
+                usage: { input_tokens: 1, output_tokens: 1 } } }
+            return await rispostaVera(arg)
+        })
+        const sulFilo = () => request.mock.calls.map(([c]) => c as { url: string, data?: { model?: string, reasoning?: { mode?: string } } })
+            .filter((c) => !c.url.includes('/models')).map((c) => [c.url, c.data?.model, c.data?.reasoning?.mode])
+        return { deps, sulFilo }
+    }
+    async function unGiro(salvato: string, catalogo: string[]) {
+        const { deps, sulFilo } = depsConCatalogo(salvato, catalogo)
+        let crea: typeof createChatController
+        try {
+            crea = (await import('@/stores/chatController')).createChatController
+        } catch (errore) {
+            // Il controller stesso non si carica: è ciò che succede quando la tabella è un import STATICO del pacco d'avvio.
+            return { avvio: `controller non caricato: ${String(errore)}` }
+        }
+        const controller = crea(deps)
+        await controller.init()
+        const invio = await controller.send('Ciao.').then(() => 'ok', (e: unknown) => String(e))
+        return { avvio: 'ok', selezionato: controller.selectedModelId.value, openai: controller.catalogs.openai.status, invio, filo: sulFilo() }
+    }
+    async function giroConPezzoGuasto(percorso: string, volte: number, salvato: string, catalogo: string[]) {
+        vi.resetModules()
+        let guasti = 0
+        vi.doMock(percorso, async (originale) => {
+            if (guasti < volte) { guasti += 1; throw new TypeError('Failed to fetch dynamically imported module') }
+            return await originale()
+        })
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('stream unavailable')))
+        try {
+            const prima = await unGiro(salvato, catalogo)
+            // Il pezzo torna: l'app si riapre (moduli nuovi, deposito con la stessa scelta salvata).
+            guasti = volte
+            vi.resetModules()
+            const dopo = await unGiro(salvato, catalogo)
+            return { prima, dopo }
+        } finally {
+            vi.unstubAllGlobals()
+            vi.doUnmock(percorso)
+            vi.resetModules()
+        }
+    }
+    const atteso = (salvato: string, catalogo: readonly string[]) =>
+        salvato === 'openai:o3' ? ['openai:gpt-6.2-sol', undefined] : [catalogo.includes(salvato.slice(7)) ? salvato : 'openai:gpt-6.2-sol', 'pro']
+
+    for (const percorso of ['@/lib/chat/ritiri', '../../../../harness-ui/src/modelli-ritirati.mjs']) {
+        for (const [salvato, catalogo] of [
+            ['openai:o3', ['o3', 'gpt-6.2-sol']],
+            ['openai:o3-pro', ['o3-pro', 'gpt-6.2-sol']],
+            ['openai:gpt-5-pro', ['gpt-6.2-sol']],
+        ] as const) {
+            it(`RIT-0152 ${percorso} che non si carica: ${salvato} salvato non va MAI sul filo col modello vecchio, riaperta l'app va giusto`, async () => {
+                const giro = await giroConPezzoGuasto(percorso, Infinity, salvato, [...catalogo])
+                expect(giro.prima.avvio).toBe('ok')
+                expect(giro.prima.filo!.filter(([, modello]) => RITIRATI_SUL_FILO.includes(String(modello))), 'nessun ritirato sul filo').toEqual([])
+                // Senza il pezzo nessuna richiesta OpenAI parte: l'adattatore non si carica e il catalogo OpenAI resta in errore.
+                expect(giro.prima.openai).toBe('error')
+                expect(giro.prima.filo!.filter(([url]) => String(url).includes('api.openai.com'))).toEqual([])
+                expect(giro.prima.selezionato).not.toMatch(/^openai:/)
+                const [profilo, modo] = atteso(salvato, catalogo)
+                expect([giro.dopo.openai, giro.dopo.selezionato]).toEqual(['ready', profilo])
+                expect(giro.dopo.filo).toEqual([['https://api.openai.com/v1/responses', 'gpt-6.2-sol', modo]])
+            })
+        }
+    }
+
+    for (const [salvato, catalogo] of [
+        ['openai:o3', ['o3', 'gpt-6.2-sol']],
+        ['openai:gpt-5-pro', ['gpt-6.2-sol']],
+    ] as const) {
+        it(`RIT-0152 un guasto di passaggio del pezzo si riprova: ${salvato} va giusto già al primo invio`, async () => {
+            // Fallisce solo il caricamento chiesto dal controller all'avvio; quello dell'adattatore, dopo, riesce (rete che torna).
+            vi.resetModules()
+            let guasti = 0
+            vi.doMock('@/lib/chat/providerRegistry', async (originale) => {
+                const vero = await originale<typeof import('@/lib/chat/providerRegistry')>()
+                return { ...vero, loadOpenAiCompatible: () => guasti++ === 0
+                    ? Promise.reject(new TypeError('Failed to fetch dynamically imported module')) : vero.loadOpenAiCompatible() }
+            })
+            vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('stream unavailable')))
+            try {
+                const giro = await unGiro(salvato, [...catalogo])
+                const [profilo, modo] = atteso(salvato, catalogo)
+                expect(guasti, 'il controller ha riprovato').toBeGreaterThanOrEqual(2)
+                expect([giro.avvio, giro.openai, giro.selezionato]).toEqual(['ok', 'ready', profilo])
+                expect(giro.filo).toEqual([['https://api.openai.com/v1/responses', 'gpt-6.2-sol', modo]])
+            } finally {
+                vi.unstubAllGlobals()
+                vi.doUnmock('@/lib/chat/providerRegistry')
+                vi.resetModules()
+            }
+        })
+    }
+
+    it('RIT-0152 il pacco d\'avvio non importa la tabella né la scelta in modo statico; l\'adattatore sì (è lui che protegge il filo)', async () => {
+        const { readFileSync } = await import('node:fs')
+        const { resolve } = await import('node:path')
+        const leggi = (percorso: string) => readFileSync(resolve(__dirname, '../../../src', percorso), 'utf8')
+        const controller = leggi('stores/chatController.ts')
+        expect(controller).not.toMatch(/^\s*import\s[^;]*from\s+['"][^'"]*(modelli-ritirati\.mjs|lib\/chat\/ritiri)['"]/m)
+        expect(controller).toMatch(/ritiri \?\?= await loadOpenAiCompatible\(\)/)
+        expect(leggi('lib/chat/providerRegistry.ts')).toMatch(/^export const loadOpenAiCompatible = \(\) => import\('@\/lib\/chat\/providers\/openAiCompatibleAdapter'\)$/m)
+        const adattatore = leggi('lib/chat/providers/openAiCompatibleAdapter.ts')
+        expect(adattatore).toMatch(/^import\s*\{\s*sostituisciRitirato\s*\}\s*from\s+['"][^'"]*harness-ui\/src\/modelli-ritirati\.mjs['"]/m)
+        expect(adattatore).toMatch(/^export\s*\{\s*sceltaDelRitirato\s*\}\s*from\s+['"]@\/lib\/chat\/ritiri['"]/m)
+    })
+
+    /* Telefono 0.1.52 (giudice v3112, condizione 1): `init` non aspetta più il pezzo dei ritiri. Il selettore si riempie coi
+     *   cataloghi come prima della 0.1.52; il pezzo si carica solo per le fonti della tabella (FONTI_DEI_RITIRI), dopo il loro catalogo
+     *   e prima di ripristinare un loro modello salvato. Il pezzo è finto solo nei tempi (un cancello o un contatore davanti al vero). */
+    const ADATTATORE = '@/lib/chat/providers/openAiCompatibleAdapter'
+    async function conAdattatoreFinto<T>(davanti: () => Promise<void>, corpo: (crea: typeof createChatController) => Promise<T>) {
+        vi.resetModules()
+        let caricamenti = 0
+        vi.doMock(ADATTATORE, async (originale) => {
+            caricamenti += 1
+            await davanti()
+            return await originale()
+        })
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('stream unavailable')))
+        try {
+            const crea = (await import('@/stores/chatController')).createChatController
+            const esito = await corpo(crea)
+            return { esito, caricamenti }
+        } finally {
+            vi.unstubAllGlobals()
+            vi.doUnmock(ADATTATORE)
+            vi.resetModules()
+        }
+    }
+    function soloAnthropicConDue() {
+        const { deps, store, settings, request } = makeDeps()
+        store.set('anthropic', 'sk-ant')
+        settings.state.composer_defaults.model_profile_id = 'anthropic:claude-salvato'
+        const rispostaVera = request.getMockImplementation()!
+        request.mockImplementation(async (arg: { url: string }) => arg.url.includes('anthropic.com/v1/models')
+            ? { status: 200, data: { data: [{ id: 'claude-primo', display_name: 'Claude Primo' }, { id: 'claude-salvato', display_name: 'Claude Salvato' }], has_more: false } }
+            : await rispostaVera(arg))
+        return deps
+    }
+
+    it('RIT-0152 P1 solo Anthropic: il pezzo dei ritiri non si carica mai, e il modello salvato si riprende com\'è', async () => {
+        const { esito, caricamenti } = await conAdattatoreFinto(async () => {}, async (crea) => {
+            const controller = crea(soloAnthropicConDue())
+            await controller.init()
+            return controller.selectedModelId.value
+        })
+        expect(caricamenti, 'nessun caricamento del pezzo OpenAI per chi ha solo Anthropic').toBe(0)
+        expect(esito, 'il salvato, non il primo della lista').toBe('anthropic:claude-salvato')
+    })
+
+    it('RIT-0152 P2 un pezzo dei ritiri che non risponde mai non ferma init: il selettore è pieno', async () => {
+        const { esito } = await conAdattatoreFinto(() => new Promise<void>(() => {}), async (crea) => {
+            const controller = crea(soloAnthropicConDue())
+            const fine = await Promise.race([controller.init().then(() => 'finito'), new Promise((r) => setTimeout(() => r('fermo'), 3000))])
+            return [fine, controller.selectedModelId.value]
+        })
+        expect(esito).toEqual(['finito', 'anthropic:claude-salvato'])
+    })
+
+    it('RIT-0152 P3 una preferenza openai:o3 non compare MAI nella selezione, nemmeno per un istante', async () => {
+        const { deps, store, settings, request } = makeDeps()
+        store.set('openai', 'test-only-key')
+        settings.state.composer_defaults.model_profile_id = 'openai:o3'
+        Object.assign(settings.state.shell, { composer_model: 'openai:o3' })
+        conCatalogoOpenAi(request, ['o3', 'gpt-6.2-sol'])
+        const controller = createChatController(deps)
+        const visti: (string | null)[] = []
+        const smetti = watch(controller.selectedModelId, (id) => { visti.push(id) }, { flush: 'sync' })
+        await controller.init()
+        smetti()
+        expect(visti).not.toContain('openai:o3')
+        expect(controller.selectedModelId.value).toBe('openai:gpt-6.2-sol')
+    })
+
+    it('RIT-0152 P4 le fonti per cui il controller carica il pezzo sono ESATTAMENTE quelle della tabella del nucleo', async () => {
+        const { MODELLI_RITIRATI } = await import('../../../../harness-ui/src/modelli-ritirati.mjs')
+        expect([...FONTI_DEI_RITIRI].sort()).toEqual(Object.keys(MODELLI_RITIRATI).sort())
+    })
+
+    it('RIT-0152 P5 pezzo OpenAI lento, Anthropic veloce, gpt-5-pro salvato senza il suo profilo: selettore pieno subito, poi il sostituto in modo pro e l\'invio giusto', async () => {
+        let apri: () => void = () => {}
+        const cancello = new Promise<void>((r) => { apri = r })
+        const { esito } = await conAdattatoreFinto(() => cancello, async (crea) => {
+            const { deps, sulFilo } = depsConCatalogo('openai:gpt-5-pro', ['gpt-6.2-sol'])
+            const controller = crea(deps)
+            let finito = false
+            const avvio = controller.init().then(() => { finito = true })
+            // il pezzo è ancora fermo: Anthropic ha già riempito il selettore
+            await vi.waitFor(() => expect(controller.selectedModelId.value).toBe('anthropic:claude-live'), { timeout: 3000 })
+            const durante = [finito, controller.catalogs.openai.status, sulFilo()]
+            apri()
+            await avvio
+            const selezionato = controller.selectedModelId.value
+            const invio = await controller.send('Ciao.').then(() => 'ok', (e: unknown) => String(e))
+            return { durante, selezionato, invio, filo: sulFilo() }
+        })
+        expect(esito.durante).toEqual([false, 'loading', []])
+        expect(esito.selezionato).toBe('openai:gpt-6.2-sol')
+        expect(esito.invio).toBe('ok')
+        expect(esito.filo).toEqual([['https://api.openai.com/v1/responses', 'gpt-6.2-sol', 'pro']])
     })
 
     it('una scelta ESPLICITA invece si scrive, ed è così che si eredita', async () => {

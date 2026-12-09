@@ -6,6 +6,44 @@ signed APK under [Releases](../../releases).
 
 Numbers in this file are measured on a device unless a version says otherwise.
 
+## mobile-v0.1.52
+
+OpenAI models, and Code on the core of the computer app 0.2.6. OpenAI turns off gpt-5, gpt-5-mini, gpt-5-nano,
+gpt-5-pro, o3 and o3-pro on 11 December 2026. A chat saved with one of them keeps working: the app sends it to the
+official replacement instead of getting an error.
+
+### Changed
+
+- **A saved retired model goes to its official replacement.** gpt-5, gpt-5-pro, o3 and o3-pro go to gpt-6.2-sol,
+  gpt-5-mini to gpt-6.1-terra and gpt-5-nano to gpt-6-luna, also for their fine-tunes. The Chat reads the same table as
+  the computer app from version 0.2.6, so both send the same model. The model in your settings stays as you chose it.
+  A chat saved with gpt-5, gpt-5-mini, gpt-5-nano or o3 is saved on its replacement when you write in it again.
+- **o3-pro and gpt-5-pro keep the pro mode.** A chat saved with one of them goes to gpt-6.2-sol with the pro mode on,
+  as OpenAI asks. Through OpenRouter there is no pro mode, and the chat goes to gpt-6.2-sol alone.
+- **Code runs on the core of the computer app 0.2.6**, the one the computer app and the CLI 0.7.2 use. Among its
+  changes, a command that changes the git hooks or the git settings of a project now asks with its own card, also in
+  Full access, and only you can allow it, one time. The full list is in the
+  [desktop changelog](harness-ui/desktop/CHANGELOG.md) under desktop-v0.2.6.
+- Product code of the Chat: 104 lines added and 31 removed in 6 files. The table of replacements is the one of the
+  computer app 0.2.6.
+- **Third-party notices are complete.** The 0.1.51 app listed the licenses of 75 third-party packages out of 248 it
+  ships. This version lists all 248.
+
+### Fixed
+
+- **Code no longer closes the app when a turn ends as soon as it starts** (the 0.1.51 app has the same fault), a turn
+  left open by a closed app now reads Stopped instead of Running when you open the session again, and a failed
+  command's step no longer shows the internal "[sandbox: …]" tag.
+
+### Known limits
+
+- **The pro mode stays with its chat.** A chat saved with o3-pro or gpt-5-pro keeps the pro mode when you open it
+  again. A new chat opened from it starts on gpt-6.2-sol without the pro mode, and so does choosing gpt-6.2-sol by hand.
+  A chat that was already saved again on gpt-6.2-sol opens without the pro mode.
+- **The label keeps the old name.** In a chat saved with o3-pro or gpt-5-pro, the answers keep that name as their label,
+  while the app sends gpt-6.2-sol with the pro mode on.
+- ChatGPT plan: OpenAI removed GPT-5, GPT-5 Pro and o3 from the ChatGPT plan earlier this year. A chat saved with one of those models on the ChatGPT plan can stop with an error. Pick a model from the list again to continue. This was already the case in the previous version.
+
 ## mobile-v0.1.51
 
 A faster start, a model's text that is never run as a command, long chats from the PC that open on their last message,

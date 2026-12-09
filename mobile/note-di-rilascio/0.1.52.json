@@ -1,0 +1,22 @@
+{
+    "en": [
+        "OpenAI turns off gpt-5, gpt-5-mini, gpt-5-nano, gpt-5-pro, o3 and o3-pro on 11 December 2026: a chat saved with one of them now goes to the official replacement instead of failing.",
+        "gpt-5, gpt-5-pro, o3 and o3-pro go to gpt-6.2-sol, gpt-5-mini to gpt-6.1-terra, gpt-5-nano to gpt-6-luna. The Chat uses the same table as the computer app from version 0.2.6.",
+        "A chat saved with o3-pro or gpt-5-pro goes to gpt-6.2-sol with the pro mode on, as OpenAI asks. Through OpenRouter there is no pro mode.",
+        "Known limit: the pro mode stays with the chat that had o3-pro or gpt-5-pro. A new chat opened from it, or a chat already saved again on gpt-6.2-sol, goes without the pro mode.",
+        "In a chat saved with o3-pro or gpt-5-pro, the answers keep that name as their label, while the app sends gpt-6.2-sol with the pro mode on.",
+        "Code runs on the core of the computer app 0.2.6: for example, a command that changes the git hooks or git settings of a project asks with its own card, also in Full access, and only you can allow it.",
+        "ChatGPT plan: OpenAI removed GPT-5, GPT-5 Pro and o3 from it earlier this year. A chat saved with one of them on that plan can stop with an error: pick a model from the list again. Already the case in 0.1.51.",
+        "Third-party notices are complete: the 0.1.51 app listed 75 of the 248 third-party packages it ships, this version lists all of them."
+    ],
+    "it": [
+        "OpenAI spegne gpt-5, gpt-5-mini, gpt-5-nano, gpt-5-pro, o3 e o3-pro l'11 dicembre 2026: una chat salvata con uno di questi ora passa al sostituto ufficiale invece di dare errore.",
+        "gpt-5, gpt-5-pro, o3 e o3-pro passano a gpt-6.2-sol, gpt-5-mini a gpt-6.1-terra, gpt-5-nano a gpt-6-luna. La Chat usa la stessa tabella dell'app del computer dalla versione 0.2.6.",
+        "Una chat salvata con o3-pro o gpt-5-pro passa a gpt-6.2-sol col modo pro acceso, come chiede OpenAI. Con OpenRouter il modo pro non c'è.",
+        "Limite noto: il modo pro resta alla chat che aveva o3-pro o gpt-5-pro. Una chat nuova aperta da lì, o una chat già risalvata su gpt-6.2-sol, va senza il modo pro.",
+        "In una chat salvata con o3-pro o gpt-5-pro le risposte portano ancora quel nome come etichetta, mentre l'app manda gpt-6.2-sol col modo pro acceso.",
+        "Code usa il nucleo dell'app del computer 0.2.6: per esempio un comando che cambia i ganci o le impostazioni di git di un progetto chiede con la sua carta, anche in Accesso pieno, e solo tu puoi consentirlo.",
+        "Piano ChatGPT: OpenAI ha tolto GPT-5, GPT-5 Pro e o3 dal piano nei mesi scorsi. Una chat salvata con uno di quei modelli su quel piano può fermarsi con un errore: scegli di nuovo un modello. Succedeva già nella 0.1.51.",
+        "Le note sulle licenze di terzi sono complete: l'app 0.1.51 ne elencava 75 dei 248 pacchetti di terzi che contiene, questa versione li elenca tutti."
+    ]
+}

@@ -3751,6 +3751,17 @@ describe('Harness UI — gruppo di tool-call collassato, con diff per-file (owne
         expect(document.querySelector('.tool-group-warn')?.hasAttribute('hidden')).toBe(true)
     })
 
+    // D3 dell'uscita 0.1.52 (Pad, 08/12/2026; cura della riga 300 D6, 90cbc5feb): l'intestazione «[sandbox: …]» è per il modello
+    it('TOOLGROUP-08b la riga dei passi dice il motivo senza l’intestazione «[sandbox: …]» dell’esito', () => {
+        const generation = runtime().realSessionState.generation
+        runtime().handleRealEvent({ type: 'ToolCallStart', toolCallId: 't1', toolCallName: 'shell' }, generation)
+        runtime().handleRealEvent({ type: 'ToolCallResult', toolCallId: 't1', content: 'exit 127 [sandbox: shell-diretta-sul-telefono]\n/bin/sh: comandoinesistente456: inaccessible or not found' }, generation)
+
+        const riga = document.querySelector('.tool-note-summary-text')?.textContent ?? ''
+        expect(riga).toContain('exit 127 · /bin/sh: comandoinesistente456')
+        expect(riga).not.toContain('[sandbox')
+    })
+
     /*
      * ⛔ ESITO65 (30/09/2026, consegna desktop 65) — il server manda `isError` su ToolCallResult, deciso dal ramo del
      * kernel che conosce l'esito. Prima la UI indovinava dal testo (`pareFallito`), e «notes_delete failed: …» non
@@ -4379,6 +4390,99 @@ describe('Harness UI — riprendiSessioneDalHost(), riapertura di una sessione s
 
         expect(runtime().realSessionState.id).toBeNull()
         expect(document.querySelector('#toastRegion')?.textContent ?? '').toBe('')
+    })
+})
+
+/**
+ * ⛔ D2 dell'uscita 0.1.52 (Pad, 08/12/2026 20:46, foto 15-17): l'app è crollata a metà del secondo giro (D1). Alla riapertura
+ * il server rinato dal disco dice la sessione `interrotta` e dà `sequenzaAlRipristino`, ma la striscia rigiocava il
+ * `RunStarted` senza fine come un giro vivo: «Running» col cronometro da zero, «— steps», topologia «in progress», e lo Stop
+ * mandava una richiesta che nessun giro poteva più ascoltare. Un `RunStarted` scritto dal server di PRIMA del riavvio non è
+ * vivo: il processo che lo eseguiva non c'è più. Un giro nuovo (sequenza dopo il ripristino) torna «Running» come sempre.
+ */
+describe('Harness UI — D2 0.1.52: un giro interrotto da un crash non resta «Running» alla riapertura', () => {
+    const ID_SESSIONE = 'b0b5c1a2-0152-4d2d-9e00-000000000d02'
+
+    beforeEach(() => {
+        document.documentElement.classList.add('talos-embedded')
+    })
+
+    afterEach(() => {
+        document.documentElement.classList.remove('talos-embedded')
+        ;(window as unknown as { __talosHarnessDestroy?: () => void }).__talosHarnessDestroy?.()
+        delete (window as unknown as { __talosHarnessRoot?: unknown }).__talosHarnessRoot
+        delete (window as unknown as { __talosHarnessHost?: unknown }).__talosHarnessHost
+        document.documentElement.removeAttribute('data-harness-session-id')
+        document.body.replaceChildren()
+        document.body.className = ''
+        vi.unstubAllGlobals()
+        vi.restoreAllMocks()
+    })
+
+    /**
+     * Il replay arriva APPENA il flusso è collegato, prima che l'elenco rinfrescato dopo l'apertura torni: così la prova
+     * regge sul dato che `caricaCronologiaSessione` ha già in mano, non su una seconda lettura arrivata per caso prima.
+     */
+    const ascoltatori = new WeakMap<object, (event: { data: string }) => void>()
+    class FlussoCheRigioca extends FakeEventSource {
+        constructor(url: string) {
+            super(url)
+            Reflect.deleteProperty(this, 'onmessage') // se il campo della base sta sull'istanza, nasconderebbe l'accessorio
+        }
+        get onmessage() { return ascoltatori.get(this) ?? null }
+        set onmessage(fn) {
+            if (!fn) { ascoltatori.delete(this); return }
+            ascoltatori.set(this, fn)
+            giroInterrotto(this)
+        }
+    }
+
+    async function riapri(voce: Record<string, unknown>): Promise<FakeEventSource> {
+        document.documentElement.setAttribute('data-harness-session-id', ID_SESSIONE)
+        FakeEventSource.instances = []
+        vi.stubGlobal('EventSource', FlussoCheRigioca)
+        mockFetch([{
+            metodo: 'GET', percorso: '/api/v1/sessions',
+            corpo: { items: [{ sessionId: ID_SESSIONE, taskId: 'libero:0', nome: 'Esegui il comando echo ok', forkDa: null, avviataAlle: '2026-12-08T19:42:00.000Z', ...voce }] },
+        }])
+        mountStaticRuntime()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        const flusso = FakeEventSource.instances.at(-1)
+        if (!flusso) throw new Error('nessun flusso di eventi aperto')
+        return flusso
+    }
+
+    function striscia() {
+        const strip = document.querySelector('.run-strip')
+        const stop = document.querySelector<HTMLButtonElement>('.stop-run')
+        return { ferma: strip?.classList.contains('is-stopped') ?? null, stopAttivo: stop ? !stop.disabled : null }
+    }
+
+    function giroInterrotto(flusso: FakeEventSource): void {
+        flusso.emit({ type: 'RunStarted', _sequenza: 1, threadId: 't', runId: 'r1', input: { consegna: 'Esegui il comando echo ok' } })
+        flusso.emit({ type: 'RunFinished', _sequenza: 2, threadId: 't', runId: 'r1' })
+        // il secondo giro: il processo è morto qui, la sua fine non arriverà mai
+        flusso.emit({ type: 'RunStarted', _sequenza: 3, threadId: 't', runId: 'r2', input: { consegna: 'Crea la sottocartella provagit', seguito: true } })
+    }
+
+    it('il RunStarted senza fine scritto prima del riavvio non accende «Running» né lo Stop', async () => {
+        await riapri({ conclusa: false, interrotta: true, sequenzaAlRipristino: 3 })
+
+        expect(striscia()).toEqual({ ferma: true, stopAttivo: false })
+        expect(document.querySelector('.topology-row.root small')?.textContent ?? '').not.toMatch(/in progress|in corso/i)
+    })
+
+    it('un giro NUOVO dopo il ripristino (la persona riprende la sessione) torna «Running» con lo Stop', async () => {
+        const flusso = await riapri({ conclusa: false, interrotta: true, sequenzaAlRipristino: 3 })
+        flusso.emit({ type: 'RunStarted', _sequenza: 4, threadId: 't', runId: 'r3', input: { consegna: 'riprova', seguito: true } })
+
+        expect(striscia()).toEqual({ ferma: false, stopAttivo: true })
+    })
+
+    it('⛔ AL CONTRARIO — una sessione nata da questo server (sequenzaAlRipristino null) col giro aperto resta «Running»', async () => {
+        await riapri({ conclusa: false, interrotta: false, sequenzaAlRipristino: null })
+
+        expect(striscia()).toEqual({ ferma: false, stopAttivo: true })
     })
 })
 

@@ -54,6 +54,11 @@ import {
     sendWithProviderRetry,
 } from '@/lib/chat/providerErrors'
 import { talosFlatUsage, talosNumericUsage } from '@/lib/chat/providers/usage'
+// Telefono 0.1.51.1: un modello salvato e ritirato va sul filo col sostituto ufficiale, con la STESSA tabella del nucleo.
+import { sostituisciRitirato } from '../../../../../harness-ui/src/modelli-ritirati.mjs'
+// Telefono 0.1.52: la scelta del profilo di un ritirato viaggia in QUESTO pezzo, con la tabella che porta il modello sul filo.
+// Il controller lo carica da `providerRegistry.ts` (`loadOpenAiCompatible`): un pezzo solo, nessun nome nuovo nel pacco d'avvio.
+export { sceltaDelRitirato } from '@/lib/chat/ritiri'
 
 const modelSchema = z.object({
     id: z.string().min(1),
@@ -372,8 +377,9 @@ function responsesCompletionData(
         }
     }
 
+    const sulFilo = sostituisciRitirato(input.model.provider, input.model.id)
     const data: Record<string, unknown> = {
-        model: input.model.id,
+        model: sulFilo.modelloRemoto,
         input: items,
         stream,
         store: false,
@@ -393,6 +399,10 @@ function responsesCompletionData(
      * al modello come l'ha fatta.
      */
     if (input.effort !== 'off') data.reasoning = { effort: input.effort }
+    // gpt-5-pro e o3-pro vanno a «gpt-6.2-sol (reasoning.mode: pro) in the Responses API», come `fetchInModoPro` del nucleo.
+    // REV05111: oppure il modo che il controller porta col profilo del sostituto, quando il ritirato salvato non è più nel catalogo.
+    const modo = input.model.modoRagionamento ?? sulFilo.modoRagionamento
+    if (modo) data.reasoning = { ...(data.reasoning as object | undefined), mode: modo }
     return data
 }
 
@@ -464,7 +474,7 @@ export function compatibleCompletionData(
             } as never)
         }
     }
-    const data: Record<string, unknown> = { model: input.model.id, messages, stream }
+    const data: Record<string, unknown> = { model: sostituisciRitirato(input.model.provider, input.model.id).modelloRemoto, messages, stream }
     if (tetto !== undefined) data.max_tokens = tetto
     const compatibleTools = talosModelSupportsToolCalling(input.model) ? input.tools : undefined
     if (compatibleTools?.length) {
