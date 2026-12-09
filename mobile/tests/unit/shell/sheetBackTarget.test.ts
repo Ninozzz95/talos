@@ -71,7 +71,7 @@ function sheet(props: Record<string, unknown> = {}) {
  * ancora vivo che veda il recupero atterrare.
  */
 await import('@/components/shell/TalosMobileNotificationBell.vue')
-await import('@/components/shell/TalosMobileDownloadCenterTrigger.vue')
+await import('@/components/shell/TalosMobileDownloadRing.vue')
 
 describe('il pulsante indietro in alto', () => {
     it('da una pagina di dettaglio risale di UN passo, non chiude tutto', async () => {

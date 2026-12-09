@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { eliminaSessioneR4, fraseRifiutoSessioneR4, leggiSessioniR4, righeElencoSessioniR4, rinominaSessioneR4 } from '@/lib/harness/r4/elencoSessioniR4'
+import { eliminaSessioneR4, fissaSessioneR4, fissatePrimaR4, fraseRifiutoSessioneR4, leggiSessioniR4, righeElencoSessioniR4, rinominaSessioneR4 } from '@/lib/harness/r4/elencoSessioniR4'
 
 /**
  * ⛔ Owner 18/10 «non riesco andare alla lista delle sessioni … esattamente come sulla chat Legacy»
@@ -149,5 +149,42 @@ describe('ELENCO-AGENTI: gli agenti al lavoro di ogni sessione principale', () =
         ])
         expect(righe.map((r) => [r.id, r.agentiAlLavoro])).toEqual([['a', 3], ['b', undefined]])
         expect(righe[1]).not.toHaveProperty('agentiAlLavoro')
+    })
+})
+
+/*
+ * ⛔ UI-146, Fissate del telefono, variante A (decisione 132; ledger `LEDGER-FISSATE-TELEFONO-2026-11-04.md`). Il contratto è quello del PC
+ * (ramo feat/fissate-sul-server-2026-11-03): `fissata` booleano in OGNI voce, altrimenti il server è vecchio e la funzione non c'è
+ * (`sessioni-fissate.js` `fissateDalServer`); `POST /:id/pin {fissata}`; le fissate restano nell'ordine che hanno.
+ */
+describe('FISS-TEL: le fissate del Codice sul server', () => {
+    const cliente = (stato: number, corpo: unknown) => ({ richiesta: vi.fn(async () => ({ stato, corpo: JSON.stringify(corpo) })) })
+
+    it('FISS-TEL-01 il campo passa solo se ogni voce lo ha booleano; una voce senza (server vecchio) lo toglie a tutte', () => {
+        const nuove = righeElencoSessioniR4([voce('a', { fissata: true }), voce('b', { fissata: false })])
+        expect(nuove.map((r) => [r.id, r.fissata])).toEqual([['a', true], ['b', false]])
+        const vecchie = righeElencoSessioniR4([voce('a', { fissata: true }), voce('b')])
+        expect(vecchie.every((r) => !('fissata' in r))).toBe(true)
+        // un valore che non è booleano conta come assente
+        expect(righeElencoSessioniR4([voce('a', { fissata: 'sì' })]).every((r) => !('fissata' in r))).toBe(true)
+        // la regola del PC (`fissateDalServer`) guarda OGNI voce, deleghe comprese; le deleghe poi non entrano nell'elenco
+        const conDelega = righeElencoSessioniR4([voce('a', { fissata: true }), voce('d', { padreId: 'a', profonditaDelega: 1, fissata: false })])
+        expect(conDelega.map((r) => [r.id, r.fissata])).toEqual([['a', true]])
+    })
+
+    it('FISS-TEL-02 fissa e toglie con POST /:id/pin {fissata}; un rifiuto risale col suo messaggio', async () => {
+        const ok = cliente(200, { ok: true, data: { ok: true, fissata: true } })
+        await fissaSessioneR4(ok, 's:1', true)
+        expect(ok.richiesta).toHaveBeenLastCalledWith({ metodo: 'POST', percorso: '/api/v1/sessions/s%3A1/pin', corpo: JSON.stringify({ fissata: true }) })
+        await fissaSessioneR4(ok, 's:1', false)
+        expect(ok.richiesta).toHaveBeenLastCalledWith({ metodo: 'POST', percorso: '/api/v1/sessions/s%3A1/pin', corpo: JSON.stringify({ fissata: false }) })
+        await expect(fissaSessioneR4(cliente(404, { ok: false, error: { code: 'NOT_FOUND', message: 'Sessione sparita' } }), 'x', true))
+            .rejects.toThrow('Sessione sparita')
+    })
+
+    it("FISS-TEL-03 prima le fissate nell'ordine dato, poi le altre; senza fissate tutto resta fra le altre", () => {
+        const righe = [{ id: '1', fissata: false }, { id: '2', fissata: true }, { id: '3' }, { id: '4', fissata: true }]
+        expect(fissatePrimaR4(righe)).toEqual({ fissate: [righe[1], righe[3]], altre: [righe[0], righe[2]] })
+        expect(fissatePrimaR4([{ id: '1' }])).toEqual({ fissate: [], altre: [{ id: '1' }] })
     })
 })

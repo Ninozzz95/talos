@@ -2,9 +2,9 @@
     "schema_version": 1,
     "contract": "talos.mobile.feature-parity/v1",
     "payload": {
-        "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7",
-        "generated_at": "2026-07-27",
-        "generated_by": "Codex mobile parity lane, post-201d8ac promotion audit",
+        "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6",
+        "generated_at": "2026-12-02",
+        "generated_by": "Desktop lane, line 0.1.52 row 284: rows re-read against the phone code at f2f769298; models_runtime, theme_engine and research rewritten; every row checked by tests/unit/guards/noPlaceholders.test.ts rule 10",
         "expected_desktop_feature_ids": [
             "chat",
             "files_ingestion",
@@ -54,7 +54,7 @@
                     "mobile/tests/e2e/mobile-f4-regressions.e2e.spec.ts",
                     "mobile/tests/e2e/mobile-f5-regressions.e2e.spec.ts"
                 ],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "files_ingestion",
@@ -78,7 +78,7 @@
                     "mobile/tests/e2e/mobile-chat-files.e2e.spec.ts",
                     "mobile/tests/unit/chat/TalosMobileAttachmentTray.test.ts"
                 ],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "context_vault",
@@ -107,7 +107,7 @@
                     "mobile/tests/unit/services/saveVaultFileToDevice.test.ts",
                     "mobile/tests/unit/tools/libraryExportTools.test.ts"
                 ],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "browser_p0",
@@ -132,17 +132,16 @@
                     "mobile/tests/unit/services/inAppBrowserService.test.ts",
                     "mobile/tests/unit/build/androidBrowserNativeContract.test.ts"
                 ],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "models_runtime",
                 "desktop_contract": "Zethos: catalogo HF/Ollama reale, piano misurato, job durevoli, smoke prima della selezione, update/rollback; nessun runtime scelto senza benchmark",
                 "desktop_owner": "core",
                 "mobile_owner": "zethos_android",
-                "mobile_surface": "TalosMobileRuntimeCenter + TalosMobileDownloadCenter (M3); binding JNI/Capacitor, nessun daemon HTTP desktop nell'APK",
+                "mobile_surface": "SettingsModelsLocalScreen + SettingsModelsLocalRepoScreen + TalosMobileLocalModels/TalosMobileLocalModelRow + TalosMobileDownloadCenterTrigger; llama.cpp on the device through JNI (services/localEngine.ts, TalosLlamaEngine), no desktop HTTP daemon in the APK",
                 "execution_location": [
                     "local_mobile",
-                    "trusted_node",
                     "remote_provider"
                 ],
                 "required_capabilities": [
@@ -150,11 +149,16 @@
                     "model.load",
                     "inference.local"
                 ],
-                "evidence_contract": "M3 gate: install/run/benchmark/remove modello locale in airplane mode su tier fisici; 7-10B validation lane, 20/30B moonshot report onesto",
-                "status": "blocked",
-                "blocking_reason": "No Android-native inference runtime has been selected, integrated and benchmarked on physical hardware; the APK build toolchain alone does not satisfy the Zethos runtime gate",
-                "test_ids": [],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "evidence_contract": "Download, install, load, generate and remove a local GGUF model on the device; backend choice (CPU/GPU/NPU) and the fit check are unit-tested; physical-device runs are the release gate of each phone version",
+                "status": "implemented",
+                "blocking_reason": null,
+                "test_ids": [
+                    "tests/unit/services/localEngine.test.ts",
+                    "tests/unit/models/installedModels.test.ts",
+                    "tests/unit/models/localBackendChoice.test.ts",
+                    "tests/unit/screens/settingsModelsScreens.test.ts"
+                ],
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "model_profiles",
@@ -177,7 +181,7 @@
                     "mobile/tests/integration/providerUpstream.integration.test.ts",
                     "mobile/tests/unit/chat/chatController.test.ts"
                 ],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "settings",
@@ -200,14 +204,14 @@
                     "tests/unit/screens/settingsScreen.test.ts",
                     "mobile/tests/e2e/mobile-settings-parity.e2e.spec.ts"
                 ],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "theme_engine",
                 "desktop_contract": "Theme Engine V6: 13 preset + identity condivisa (preset id, ruoli palette, tipografia, intent motion), renderer/scene desktop separati dall'identita",
                 "desktop_owner": "talos_ui",
                 "mobile_owner": "mobile_shell",
-                "mobile_surface": "Theme Engine mobile con renderer/editor propri (P2-F/M12+); consuma @talos-mobile/design-tokens",
+                "mobile_surface": "Appearance settings (TalosMobileSettingsAppearancePanel) with the shared V6 presets, light/dark/system variants, motion and font scale; consumes @talos-mobile/design-tokens",
                 "execution_location": [
                     "local_mobile"
                 ],
@@ -222,7 +226,7 @@
                     "tests/unit/settings/TalosMobileSettingsAppearancePanel.test.ts",
                     "mobile/tests/e2e/mobile-settings-parity.e2e.spec.ts"
                 ],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "doctor",
@@ -244,7 +248,7 @@
                     "tests/unit/diagnostics/diagnosticsReport.test.ts",
                     "tests/unit/diagnostics/sendTrace.test.ts"
                 ],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "tasks",
@@ -265,7 +269,7 @@
                 "test_ids": [
                     "tests/unit/screens/standardScreens.test.ts"
                 ],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "notes",
@@ -286,7 +290,7 @@
                 "test_ids": [
                     "tests/unit/screens/standardScreens.test.ts"
                 ],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "calendar",
@@ -305,7 +309,7 @@
                 "status": "planned",
                 "blocking_reason": null,
                 "test_ids": [],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "memory",
@@ -326,7 +330,7 @@
                 "test_ids": [
                     "tests/unit/screens/standardScreens.test.ts"
                 ],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "skills",
@@ -344,30 +348,32 @@
                 "status": "planned",
                 "blocking_reason": null,
                 "test_ids": [],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "research",
                 "desktop_contract": "Research: talos_research_reports con sources/claims verificati, run events + artifact, draft steps marcati SKIPPED mai fake-success",
                 "desktop_owner": "control_plane",
                 "mobile_owner": "mobile_core",
-                "mobile_surface": "ResearchScreen honest unavailable state plus local search/read primitives; full Deep Research queue/worker not installed",
+                "mobile_surface": "ResearchScreen + ResearchNewScreen/ResearchReportScreen/ResearchSourceScreen/ResearchClaimScreen; durable run journal and runtime on the device (lib/research/researchJournal.ts, services/researchRuntime.ts) with sources, claims and reports",
                 "execution_location": [
-                    "trusted_node",
+                    "local_mobile",
                     "remote_provider"
                 ],
                 "required_capabilities": [
                     "research.remote.run"
                 ],
-                "evidence_contract": "Search source adapters, page extraction and read tools are tested locally, while the dedicated Research surface explicitly reports that no research worker is installed and never claims queued work",
-                "status": "blocked",
-                "blocking_reason": "The dedicated local research worker, durable queue, source/claim graph and artifact pipeline are not integrated; search/read primitives alone do not equal Deep Research parity",
+                "evidence_contract": "A run is planned, journalled step by step, survives the process being killed and resumes; sources, claims and the report are tested locally; no step is marked done without its result",
+                "status": "implemented",
+                "blocking_reason": null,
                 "test_ids": [
-                    "mobile/tests/unit/search/webTools.test.ts",
-                    "mobile/tests/unit/search/searchSources.test.ts",
-                    "mobile/tests/unit/screens/standardScreens.test.ts"
+                    "tests/unit/research/researchRuntime.test.ts",
+                    "tests/unit/research/researchJournal.test.ts",
+                    "tests/unit/research/researchReport.test.ts",
+                    "tests/unit/screens/researchStation.test.ts",
+                    "tests/unit/search/webTools.test.ts"
                 ],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "google_workspace",
@@ -386,7 +392,7 @@
                 "status": "blocked",
                 "blocking_reason": "fase P6/M7 non autorizzata; richiede decisione AppAuth e verifica client Google, pin OAuth freschi",
                 "test_ids": [],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "email_triage",
@@ -405,7 +411,7 @@
                 "status": "blocked",
                 "blocking_reason": "connettore email P6 non autorizzato; policy send disabilitata anche su desktop",
                 "test_ids": [],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "tools_registry",
@@ -430,7 +436,7 @@
                     "tests/unit/tools/toolWire.test.ts",
                     "tests/unit/chat/geminiOllamaTools.test.ts"
                 ],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "benchmarks",
@@ -449,7 +455,7 @@
                 "status": "blocked",
                 "blocking_reason": "harness benchmark Z14 non avviato e superficie mobile non assegnata a una fase M (MREG-010)",
                 "test_ids": [],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             },
             {
                 "feature_id": "kadmos_cli",
@@ -466,7 +472,7 @@
                 "status": "blocked",
                 "blocking_reason": "AVM Kernel Specification (P1) non avviata; toolchain Rust assente sull'host (K0); superficie CLI phone fuori scope",
                 "test_ids": [],
-                "desktop_revision": "76a0aa933bf0388e4f99fa06a943997d2129d8d7"
+                "desktop_revision": "f2f769298a36e79f4b6df3e8357402ae6cc61ed6"
             }
         ]
     }

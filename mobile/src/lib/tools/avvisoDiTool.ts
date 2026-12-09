@@ -110,6 +110,20 @@ const MOTIVI: Readonly<Record<string, string>> = {
     TALOS_WEB_SEARCH_NOT_CONFIGURED: 'toolActivity.perche.webSearchNotConfigured',
     TALOS_WEB_OFFLINE: 'toolActivity.perche.webOffline',
     TALOS_WEB_TIMEOUT: 'toolActivity.perche.webTimeout',
+    // Riga 300 N3 (Pad 08/12/2026, foto 12): la ricerca rifiutata diceva solo «Did not work»; il motivo vero era «HTTP 202»
+    TALOS_SEARCH_BLOCKED: 'toolActivity.perche.searchBlocked',
+    TALOS_SEARCH_RATE_LIMITED: 'toolActivity.perche.searchRateLimited',
+    TALOS_SEARCH_KEY_REJECTED: 'toolActivity.perche.searchKeyRejected',
+    TALOS_SEARCH_FAILED: 'toolActivity.perche.searchFailed',
+}
+
+/**
+ * Riga 300 N3: un codice può portare lo stato HTTP della risposta, «TALOS_SEARCH_BLOCKED:202» (`talosWebFailureCode`). Lo stato
+ * è un numero di tre cifre e nient'altro: si mostra nella frase, mai il testo dell'errore.
+ */
+function codiceEStato(codice: string): { base: string; stato: string | null } {
+    const [base = '', stato] = codice.split(':')
+    return { base, stato: stato !== undefined && /^\d{3}$/u.test(stato) ? stato : null }
 }
 
 /**
@@ -127,7 +141,15 @@ const MOTIVI: Readonly<Record<string, string>> = {
  */
 export function talosMotivoDiTool(codice: string | null | undefined): string | null {
     if (!codice) return null
-    return MOTIVI[codice] ?? null
+    return MOTIVI[codiceEStato(codice).base] ?? null
+}
+
+/** La frase del motivo, con lo stato HTTP quando il codice lo porta; `null` per un codice che non conosciamo. */
+export function talosFraseDelMotivo(codice: string | null | undefined, t: TalosTraduttore): string | null {
+    const chiave = talosMotivoDiTool(codice)
+    if (!chiave || !codice) return null
+    const { stato } = codiceEStato(codice)
+    return t(chiave, { status: stato ?? '?' })
 }
 
 export function talosAvvisoDiTool(
@@ -137,12 +159,12 @@ export function talosAvvisoDiTool(
     const title = talosEtichettaUmana(row.tool, t)
     if (row.status !== 'failed') return { title }
 
-    const chiave = talosMotivoDiTool(row.code)
+    const motivo = talosFraseDelMotivo(row.code, t)
     // ⛔ La frase generica resta il ripiego, non la regola: un codice che
     //   non conosciamo e' una nostra mancanza, e finche' non la colmiamo
     //   almeno il fatto si dice.
-    if (!chiave) return { title, body: t('toolActivity.failedNotice', { tool: title }) }
-    return { title, body: t(chiave) }
+    if (!motivo) return { title, body: t('toolActivity.failedNotice', { tool: title }) }
+    return { title, body: motivo }
 }
 
 /**

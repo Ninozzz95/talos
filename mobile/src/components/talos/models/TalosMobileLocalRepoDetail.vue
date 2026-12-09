@@ -1,40 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { AlertTriangle, CheckCircle2, ClipboardCopy, Download, ExternalLink, Pause, Play, ShieldAlert, Trash2 } from '@lucide/vue'
-import { Button } from '@/components/ui/button'
-import TalosModelFitBar from '@/components/talos/models/TalosModelFitBar.vue'
-import TalosModelResourceLedger from '@/components/talos/models/TalosModelResourceLedger.vue'
-import TalosMobileMessageContent from '@/components/chat/TalosMobileMessageContent.vue'
-import TalosThemedFilter from '@/components/talos/ui/TalosThemedFilter.vue'
+/**
+ * La pagina di un repository di Hugging Face — bozzetto approvato il 02/12/2026 (0.1.52, modo «Proposta»): `detail()`,
+ * `modelCard()` e `settingsView()`, seguiti alla lettera.
+ *
+ * In testa nome, repository e fatti. Poi una sola scheda: «La versione per questo telefono», scelta da TALOS (la più
+ * grande che entra con margine, mai la precisione piena), col suo pulsante di download; le altre versioni stanno sotto
+ * «Altre versioni», in un gruppo di scelte dove chi non entra è spento e dice perché. Sotto, due righe: le impostazioni
+ * (contesto e cache, che valgono per tutti i modelli) e la scheda dell'autore.
+ *
+ * `view` sceglie la stanza: niente = la pagina, `settings` = le impostazioni, `card` = la scheda del modello.
+ */
+import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import { useTalosI18n } from '@/i18n'
-import { talosModelCardMarkdown } from '@/lib/models/modelCardMarkdown'
-import { talosEstimatedCapacity } from '@/lib/models/fit'
-import { talosFitBadge } from '@/lib/models/fitBadge'
-import type { TalosHuggingFaceCard } from '@/lib/models/huggingFace'
-import {
-    talosFailureKey,
-    talosFitVerdict,
-    talosFormatBytes,
-    talosFormatCompactCount,
-    talosFormatParameterCount,
-    talosRetryAfterSeconds,
-    talosSetWarnings,
-    talosTransferCanPause,
-    talosTransferCanResume,
-} from '@/lib/models/presentation'
-import { talosModelSpeaks } from '@/lib/models/modelLanguages'
-import { talosReadmeSummary } from '@/lib/models/readmeSummary'
-import { talosSortChipClass } from '@/lib/sortChip'
-import { writeTalosClipboardText } from '@/services/clipboard'
-import { talosDiscardModelTransfer } from '@/services/modelTransfer'
-import { talosLocalInstalledModels, type TalosLocalModelFile } from '@/services/localEngine'
-import { talosVarianteGiaSulTelefono } from '@/lib/models/installedModels'
 import {
     talosCloseModelRepo,
     talosDescribeModelRepo,
     talosDownloadSet,
     talosExamineRepo,
-    talosExamineSet,
     talosLocalModels,
     talosOpenModelRepo,
     talosRefreshDeviceCapacity,
@@ -42,935 +25,651 @@ import {
     talosRefreshLeftovers,
     talosSetLocalContext,
     talosSetLocalKvCacheType,
+    type TalosLocalModelSet,
 } from '@/stores/localModels'
-// DEBT-MOBILE-014 (owner 26/8) — pausa/riprendi/annulla vivono già nello
-// store condiviso col Centro download globale (TalosMobileDownloadCenterTrigger.vue);
-// nessun poller o stato nuovo, solo lo stesso comando sul medesimo `id`.
 import {
     talosCancelManagedModelTransfer,
     talosPauseManagedModelTransfer,
     talosResumeManagedModelTransfer,
     talosRetainModelTransferObserver,
 } from '@/stores/modelTransfers'
+import { talosLocalInstalledModels, talosLocalModelDelete, type TalosLocalModelFile } from '@/services/localEngine'
+import { writeTalosClipboardText } from '@/services/clipboard'
+import { useChatController } from '@/stores/chatController'
+import { useSettingsStore } from '@/stores/settings'
+import type { TalosHuggingFaceCard } from '@/lib/models/huggingFace'
+import { talosFormatBytes, talosFormatCompactCount } from '@/lib/models/presentation'
+import { talosReadmeSummary } from '@/lib/models/readmeSummary'
+import { talosModelCardMarkdown } from '@/lib/models/modelCardMarkdown'
+import { talosModelSpeaks } from '@/lib/models/modelLanguages'
+import { talosOnlyModelFiles } from '@/lib/models/installedModels'
+import { talosAnnounceLocalCatalogueChange, talosOnLocalCatalogueChange } from '@/lib/models/localCatalogueSignal'
+import {
+    talosFitsOnDisk,
+    talosPickVersion,
+    talosReadableModelName,
+    talosRepoIdFromPath,
+    talosRepoVersions,
+    type TalosVersion,
+} from '@/lib/models/localModelsPage'
+import TalosModelFitBar from '@/components/talos/models/TalosModelFitBar.vue'
+import TalosLmpSheet from '@/components/talos/models/TalosLmpSheet.vue'
+import { TalosLmpIcon } from '@/components/talos/models/lmpIcons'
+import {
+    talosLmpCanPause,
+    talosLmpCanResume,
+    talosLmpEta,
+    talosLmpIndeterminate,
+    talosLmpOfTotal,
+    talosLmpPercent,
+    talosLmpPhaseText,
+    type TalosLmpTransfer,
+} from '@/components/talos/models/lmpTransfer'
+import './localModelsPage.css'
+
+/** La stessa strada dei messaggi (markdown-it + DOMPurify), a richiesta: serve solo sulla scheda del modello. */
+const TalosMobileMessageContent = defineAsyncComponent(() => import('@/components/chat/TalosMobileMessageContent.vue'))
 
 const props = defineProps<{
     repoId: string
     revision: string
+    view?: 'card' | 'settings'
 }>()
 
 const { t, locale } = useTalosI18n()
 const store = talosLocalModels
-const refused = ref<string | null>(null)
-const card = ref<TalosHuggingFaceCard | null>(null)
-let loadGeneration = 0
-/**
- * Model Lab Blocco 3 — vero SOLO mentre l'esame automatico gira in
- * sottofondo dopo l'apertura. Non riflette le riletture manuali per riga
- * (bottone "Ricontrolla"/controproposta): quelle restano quello che erano,
- * il `set.examination.state === 'reading'` per riga basta li'.
- */
-const examiningRepo = ref(false)
+const router = useRouter()
+const chat = useChatController()
+const settings = useSettingsStore()
+const fmt = (bytes: number) => talosFormatBytes(bytes, locale.value)
+const GIB = 1024 ** 3
 
+/* ---------------- il repository ---------------- */
 const repo = computed(() => store.repo?.id === props.repoId ? store.repo : null)
-const summary = computed(() => talosReadmeSummary(card.value?.readme ?? ''))
-const schedaLeggibile = computed(() => talosModelCardMarkdown(card.value?.readme ?? ''))
-const cardTags = computed(() => [card.value?.author, card.value?.license]
-    .filter((value): value is string => typeof value === 'string' && value.length > 0))
-
-/**
- * Restyle Blocco 6 (mockup, item 8) — le pillole complete: parametri e
- * formato accanto a publisher/licenza, download e like nella stessa riga
- * dei tag. `card.value` viene da `talosDescribeModelRepo`, che ora legge
- * anche `downloads`/`likes`/`gguf` dalla STESSA risposta HF già scaricata
- * per autore/licenza (huggingFace.ts, verificato su un repository vero via
- * WebFetch prima di scriverlo) — non e' una seconda richiesta di rete.
- */
-const parameterCountLabel = computed(() => talosFormatParameterCount(card.value?.gguf?.parameters))
-const downloadsLabel = computed(() => card.value
-    ? talosFormatCompactCount(card.value.downloads, locale.value)
-    : null)
-
-/** Restyle Blocco 6 (mockup, item 3) — il link esce SEMPRE, anche prima che la scheda arrivi: costruito dal solo repoId. */
-const hfUrl = computed(() => `https://huggingface.co/${props.repoId}`)
-
-/**
- * Restyle Blocco 6 (mockup, item 1) — le tre sezioni della pagina.
- * "Quantizzazioni" resta quella di sempre (rail + config + ledger);
- * "Scheda modello" e' la stessa `card` gia' scaricata, solo spostata
- * dentro un tab invece di stare sempre aperta in cima; "File" elenca i
- * percorsi VERI di ogni variante GGUF (row.set.paths) — dati che questo
- * store ha gia', non un elenco inventato ne' un secondo endpoint per
- * l'intero contenuto del repository.
- */
-const activeTab = ref<'quantizzazioni' | 'scheda' | 'file'>('quantizzazioni')
-const tabOptions = computed(() => ([
-    { value: 'quantizzazioni', label: t('localModels.tabQuantizzazioni'), testId: 'talos-models-tab-quant' },
-    { value: 'scheda', label: t('localModels.tabScheda'), testId: 'talos-models-tab-scheda' },
-    { value: 'file', label: t('localModels.tabFile'), testId: 'talos-models-tab-file' },
-]))
-function onTabChange(value: string): void {
-    if (value !== 'quantizzazioni' && value !== 'scheda' && value !== 'file') return
-    activeTab.value = value
-}
-const allFiles = computed(() => (repo.value?.sets ?? []).flatMap((set) => set.paths))
-
-/**
- * Restyle Blocco 6 (mockup, item 5) — un'unica azione reale dietro il
- * menu "altro", non un elenco con voci finte: copiare l'indirizzo del
- * repository. Stesso schema di DoctorScreen.vue (`copied`/`copyError`,
- * timer di due secondi, nessun toast nostro perche' Android 13+ mostra
- * gia' la propria conferma di sistema).
- */
-const linkCopied = ref(false)
-const linkCopyError = ref(false)
-let linkCopyTimer: ReturnType<typeof setTimeout> | null = null
-async function copyHfLink(): Promise<void> {
-    linkCopyError.value = false
-    try {
-        await writeTalosClipboardText(hfUrl.value)
-        linkCopied.value = true
-        if (linkCopyTimer !== null) clearTimeout(linkCopyTimer)
-        linkCopyTimer = setTimeout(() => { linkCopied.value = false }, 2_000)
-    } catch {
-        linkCopyError.value = true
-    }
-}
-
-/**
- * Restyle Blocco 6 (mockup, item 6) — le tacche dello slider. Valori
- * tondi DENTRO il range vero di questo blocco (CONTEXT_MIN/MAX qui
- * sotto), non i 2K/8K/16K/32K del mockup: quelli erano per il suo range
- * dimostrativo (max 32K), il nostro arriva a 131072.
- */
-const CONTEXT_TICKS = [2_048, 32_768, 65_536, 131_072] as const
-
-/**
- * Se questo modello dichiara di parlare la lingua dell'interfaccia.
- *
- * L'avviso si mostra QUI, sulla pagina del repository, perche' e' l'ultimo
- * momento prima di impegnare due gigabyte. Owner 2026-08-05: aveva scaricato un
- * modello coreano e gli aveva parlato italiano — e niente gliel'aveva detto.
- *
- * Solo `no` diventa un avviso: `unknown` non e' un'accusa, e `yes` non merita
- * una riga su ogni schermata.
- */
-const lingua = computed(() => talosModelSpeaks(card.value?.languages, locale.value))
-const freeMemory = computed(() => store.device?.availableRamBytes
-    ? talosFormatBytes(store.device.availableRamBytes)
-    : null)
-const rows = computed(() => (repo.value?.sets ?? []).map((set) => {
-    const fileBytes = set.incomplete ? null : set.totalBytes
-    const capacity = talosEstimatedCapacity({
-        fileBytes,
-        workingBytes: fileBytes === null ? null : fileBytes * 1.25,
-        device: store.device,
-    })
-    const badge = talosFitBadge(capacity)
-    return {
-        set,
-        key: set.paths[0]!,
-        size: talosFormatBytes(set.totalBytes),
-        warnings: talosSetWarnings(set),
-        verdict: set.examination.state === 'read'
-            ? talosFitVerdict(set.examination.fit, store.context)
-            : null,
-        badge: {
-            ...badge,
-            delta: capacity.state === 'unknown'
-                ? null
-                : talosFormatBytes(Math.abs(capacity.availableBytes - capacity.needsBytes)),
-            hasHeadroom: capacity.state === 'fits' || capacity.state === 'tight',
-        },
-    }
-}))
-
-/**
- * Restyle Blocco 6 — quale variante mostra la rail come "aperta" nel
- * pannello a due colonne (config + ledger), pattern master-detail
- * standard: la rail è il master, il pannello sotto è il detail dello
- * stesso stato, mai un secondo giro di dati.
- *
- * `null` finché l'utente non tocca una scheda della rail — a quel punto
- * `selectedRow` ripiega sulla prima variante, così il pannello non è mai
- * vuoto quando ci sono varianti da mostrare.
- */
-const selectedKey = ref<string | null>(null)
-
-const selectedRow = computed(() => {
-    if (selectedKey.value) {
-        const trovata = rows.value.find((row) => row.key === selectedKey.value)
-        if (trovata) return trovata
-    }
-    // ⛔ N13-SCARICA-01 (Pad, 12/10/2026): `LFM2.5-2.6B-Q4_0.gguf` e `…-QAD-Q4_0.gguf` hanno la stessa etichetta «Q4_0»;
-    // la pagina apriva la prima, NON scaricata, e diceva «Scarica Q4_0» a download finito. Senza una scelta della
-    // persona si apre sulla variante già sul telefono, se c'è.
-    // ⛔ Pad 22/10/2026: rientrando mentre Q8_0 scaricava, la pagina ripartiva su Q4_0 (già sul telefono) e la barra
-    // non si vedeva da nessuna parte. Prima della variante installata viene quella IN SCARICAMENTO.
-    return rigaInScaricamento.value // àncora: prima-la-variante-in-scaricamento
-        ?? rows.value.find((row) => talosVarianteGiaSulTelefono(installati.value, props.repoId, row.key))
-        ?? rows.value[0] ?? null
-})
-
-/** Il trasferimento di questa variante, se ce n'è uno: stesso repository, stessa revisione, chiave fra i `paths`. */
-function trasferimentoDellaRiga(key: string) {
-    return (store.transfer.items ?? []).find((item) => item.repo === props.repoId
-        && item.revision === props.revision
-        && item.paths.includes(key)) ?? null
-}
-
-/**
- * La variante che si sta scaricando (o che è in pausa a metà), nell'ordine della fila.
- * ⛔ Revisione del 22/10/2026 (rilievo 9c): prima quella che si MUOVE. Un trasferimento fallito o in pausa più in alto
- * nella fila nascondeva quello in corso, cioè proprio la barra che questa scelta esiste per mostrare.
- */
-const rigaInScaricamento = computed(() => rows.value.find((row) => trasferimentoDellaRiga(row.key)?.active === true) // àncora: prima-quella-che-si-muove
-    ?? rows.value.find((row) => trasferimentoDellaRiga(row.key) !== null) ?? null)
-
-/*
- * A download finito (o annullato) la riga sparisce, e senza una scelta della persona la pagina salterebbe sulla
- * variante già sul telefono — Q4_0 — proprio mentre si guardava Q8_0 arrivare. Si resta su quella che si guardava.
- * ⛔ Rilievo 9b (22/10/2026): anche quando un'ALTRA variante sta ancora scaricando — con due download, finita la prima
- * la pagina saltava sulla seconda.
- */
-watch(() => rigaInScaricamento.value?.key ?? null, (ora, prima) => {
-    if (prima && ora !== prima && selectedKey.value === null) selectedKey.value = prima // àncora: resta-sulla-variante-finita
-})
-
-const selectedTransfer = computed(() => {
-    const row = selectedRow.value
-    return row ? trasferimentoDellaRiga(row.key) : null
-})
-
-/** Il segno di download sulla scheda della fila: fase a parole e percentuale, come il Centro download. */
-function segnoDellaRiga(key: string): { phase: string, percent: number | null, paused: boolean } | null {
-    const item = trasferimentoDellaRiga(key)
-    if (!item) return null
-    return { phase: item.phase, percent: transferPercent(item), paused: item.phase === 'paused' }
-}
-
-/*
- * ⛔ N13-SCARICA-01 (Pad, 11-12/10/2026): a download finito la pagina diceva ancora «Scarica …». Si chiede al lato
- * nativo quali file sono già sul telefono all'apertura e ogni volta che un trasferimento di questa pagina finisce.
- * Se la lettura fallisce l'elenco resta vuoto e si torna al comportamento di prima (il pulsante), mai un falso «c'è».
- */
-const installati = ref<readonly TalosLocalModelFile[]>([])
-async function rileggiInstallati(): Promise<void> {
-    try { installati.value = (await talosLocalInstalledModels()).models } catch { /* elenco non leggibile: resta il pulsante */ }
-}
-onMounted(() => { void rileggiInstallati() })
-/*
- * ⛔ Pad 22/10/2026: sul tablet, dentro la stazione Impostazioni, il pulsante del Centro download non è montato, e
- * con lui l'unico osservatore dei trasferimenti. Questa pagina mostra la barra, quindi tiene acceso lo STESSO
- * orologio dello store (nessun secondo poller) finché è montata: riaperta mentre il nativo scarica, lo rilegge.
- */
-let lasciaOsservatore: (() => void) | null = null
-onMounted(() => { lasciaOsservatore = talosRetainModelTransferObserver() }) // àncora: osservatore-della-pagina
-onUnmounted(() => { lasciaOsservatore?.(); lasciaOsservatore = null })
-watch(selectedTransfer, (ora, prima) => { if (prima && !ora) void rileggiInstallati() })
-const selectedInstalled = computed(() => (selectedRow.value
-    ? talosVarianteGiaSulTelefono(installati.value, props.repoId, selectedRow.value.key)
-    : null))
-
-function transferPercent(item: NonNullable<typeof selectedTransfer.value>): number | null {
-    if (item.totalBytes <= 0) return null
-    return Math.max(0, Math.min(100, Math.round(item.haveBytes / item.totalBytes * 100)))
-}
-
-/**
- * DEBT-MOBILE-014 — la barra della variante selezionata porta ora gli
- * stessi comandi del Centro download (pausa/riprendi/annulla), non solo la
- * percentuale: owner 26/8, "il bottone per scaricare il modello abbia la
- * sua barra integrata di download, stop, annulla". `talosTransferCanPause`/
- * `talosTransferCanResume` sono lo stesso giudice condiviso col trigger
- * globale — i due punti non possono mai mostrare due stati diversi per lo
- * stesso `id`. Un solo trasferimento e' attivo per riga selezionata, quindi
- * un booleano basta (il Centro globale usa un Set perche' ne mostra molti).
- */
-const transferActionBusy = ref(false)
-const confirmingTransferCancel = ref(false)
-
-watch(selectedTransfer, (next) => {
-    if (!next) confirmingTransferCancel.value = false
-})
-
-async function runTransferAction(action: () => Promise<{ ok: boolean }>): Promise<void> {
-    if (transferActionBusy.value) return
-    transferActionBusy.value = true
-    try {
-        await action()
-    } finally {
-        transferActionBusy.value = false
-    }
-}
-
-function pauseSelectedTransfer(id: string): void {
-    void runTransferAction(() => talosPauseManagedModelTransfer(id))
-}
-
-function resumeSelectedTransfer(id: string): void {
-    void runTransferAction(() => talosResumeManagedModelTransfer(id))
-}
-
-async function confirmCancelSelectedTransfer(id: string): Promise<void> {
-    await runTransferAction(() => talosCancelManagedModelTransfer(id))
-    confirmingTransferCancel.value = false
-}
-
-function selectVariant(key: string): void {
-    selectedKey.value = key
-}
-
-const railOptions = computed(() => rows.value.map((row) => ({
-    value: row.key,
-    // Il nome vero è nella slot #option (serve anche la taglia e il
-    // bollino): questa label resta come nome accessibile di riserva per
-    // il caso raro in cui la slot non renderizzi nulla di leggibile.
-    label: row.set.label,
-    testId: `talos-models-rail-${row.key}`,
-})))
-
-function explain(reason: string): string {
-    const key = talosFailureKey(reason)
-    const seconds = talosRetryAfterSeconds(reason)
-    if (key === null) return reason
-    return seconds === null ? t(key) : `${t(key)} (${seconds}s)`
-}
+const name = computed(() => talosReadableModelName(props.repoId).name)
+const card = ref<TalosHuggingFaceCard | null>(null)
+let generation = 0
 
 async function load(): Promise<void> {
-    const generation = ++loadGeneration
-    refused.value = null
+    const mine = ++generation
     card.value = null
-    // Restyle Blocco 6 — un altro repository è un'altra rail: nessuna
-    // variante del vecchio repo resta "selezionata" su quello nuovo.
-    selectedKey.value = null
-    // Un altro repository riparte dalla prima sezione, non da quella dove
-    // si era fermato il precedente.
-    activeTab.value = 'quantizzazioni'
-
-    const description = Promise.resolve()
-        .then(() => talosDescribeModelRepo(props.repoId))
-        .catch(() => null)
+    selKey.value = null
+    showOther.value = false
+    const description = Promise.resolve().then(() => talosDescribeModelRepo(props.repoId)).catch(() => null)
     await Promise.all([
         talosOpenModelRepo(props.repoId, props.revision),
-        Promise.allSettled([
-            talosRefreshDeviceCapacity(),
-            talosRefreshLeftovers(),
-            talosRefreshHuggingFaceToken(),
-        ]),
+        Promise.allSettled([talosRefreshDeviceCapacity(), talosRefreshLeftovers(), talosRefreshHuggingFaceToken()]),
+        loadInstalled(),
     ])
-    const nextCard = await description
-    if (generation === loadGeneration) card.value = nextCard
-
-    /**
-     * Model Lab Blocco 3 — l'esame non aspetta piu' un tocco per riga.
-     *
-     * NON atteso qui di proposito: la lista deve comparire subito con ogni
-     * set "unread", e ogni riga transita a "reading" poi "read" da sola man
-     * mano che `talosExamineRepo` la completa — lo stesso schema reattivo
-     * gia' usato per il bottone manuale, solo innescato dal caricamento
-     * invece che dal tocco. `talosExamineRepo` raggruppa gia' per modello
-     * (una lettura di rete condivisa, non una per versione), quindi
-     * "automatico su tutte" non moltiplica il costo di rete.
-     */
-    if (generation === loadGeneration) void examineAutomatically(generation)
+    const next = await description
+    if (mine !== generation) return
+    card.value = next as TalosHuggingFaceCard | null
+    // L'esame degli header non si aspetta: ogni versione passa da «da leggere» a «letta» da sola.
+    void talosExamineRepo().catch(() => undefined)
 }
+function retry(): void { void load() }
 
-async function examineAutomatically(generation: number): Promise<void> {
-    examiningRepo.value = true
-    try {
-        await talosExamineRepo()
-    } catch {
-        /*
-         * Non raggiungibile nella pratica: `talosExamineSet`, che
-         * `talosExamineRepo` chiama per ogni capofila, ha gia' il suo
-         * try/catch e trasforma ogni guaio reale in
-         * `examination = { state: 'unreadable', reason }` per riga — quella
-         * e' la superficie che l'utente vede gia'. Qui solo per non lasciare
-         * un rifiuto di promessa non gestito se qualcosa di davvero
-         * inatteso sfuggisse.
-         */
-    } finally {
-        // Non l'ultimo `load()` in corso: chi ha navigato altrove non deve
-        // vedere spegnersi un indicatore che non e' piu' il suo.
-        if (generation === loadGeneration) examiningRepo.value = false
+
+/* ---------------- i fatti in testa ---------------- */
+function billions(parameters: number): string {
+    const b = parameters / 1e9
+    // Riga 285: sotto il miliardo due cifre significative («0,015»), mai «0 miliardi».
+    return new Intl.NumberFormat(locale.value, b < 1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: b < 10 ? 1 : 0 }).format(b)
+}
+const facts = computed(() => {
+    const c = card.value
+    if (!c) return ''
+    return [
+        c.gguf?.parameters ? t('localModelsPage.params', { b: billions(c.gguf.parameters) }) : '',
+        c.license ?? '',
+        c.downloads ? t('localModelsPage.dlsN', { s: talosFormatCompactCount(c.downloads, locale.value) }) : '',
+    ].filter(Boolean).join(' · ')
+})
+const summary = computed(() => talosReadmeSummary(card.value?.readme ?? ''))
+const speaksItalianNo = computed(() => locale.value === 'it' && talosModelSpeaks(card.value?.languages, 'it') === 'no')
+
+/* ---------------- le versioni ---------------- */
+const sets = computed(() => (repo.value?.sets ?? []) as readonly TalosLocalModelSet[])
+function exam(key: string) {
+    const set = sets.value.find((s) => s.paths[0] === key)
+    return set?.examination.state === 'read' ? set.examination : null
+}
+const versions = computed<TalosVersion[]>(() => talosRepoVersions(sets.value.map((set) => ({
+    key: set.paths[0]!,
+    label: set.label,
+    totalBytes: set.totalBytes,
+    incomplete: set.incomplete,
+    tokensPerSecond: set.examination.state === 'read' ? set.examination.fit.tokensPerSecond : null,
+})), store.device))
+const pick = computed(() => talosPickVersion(versions.value))
+const selKey = ref<string | null>(null)
+const sel = computed(() => versions.value.find((v) => v.key === selKey.value) ?? pick.value)
+const showOther = ref(false)
+
+function fitWord(tone: string): string {
+    return tone === 'ok' ? t('localModelsPage.fitOk')
+        : tone === 'tight' ? t('localModelsPage.fitTight')
+            : tone === 'over' ? t('localModelsPage.fitOver') : ''
+}
+function tps(v: TalosVersion): string {
+    const n = v.tokensPerSecond
+    if (n === null || n === undefined || !(n > 0)) return ''
+    return t('localModelsPage.tps', { n: new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }).format(n) })
+}
+function fitLabel(v: TalosVersion): string {
+    const speed = v.fit.tone !== 'over' ? tps(v) : ''
+    return speed ? `${fitWord(v.fit.tone)} · ${speed}` : fitWord(v.fit.tone)
+}
+function rowLabel(v: TalosVersion): string {
+    return v.fit.tone === 'over' ? t('localModelsPage.fitOver') : fitLabel(v)
+}
+function rowWhy(v: TalosVersion): string {
+    if (v.incomplete) {
+        const set = sets.value.find((s) => s.paths[0] === v.key)
+        const total = set?.expectedShards ?? 0
+        const found = set?.foundShards ?? 0
+        return t('localModelsPage.incomplete', { m: Math.max(0, total - found), t: total })
     }
+    if (v.fit.tone === 'over' && v.fit.needBytes !== null && v.fit.freeBytes !== null) {
+        return t('localModelsPage.needsMem', { need: fmt(v.fit.needBytes), free: fmt(v.fit.freeBytes) })
+    }
+    return ''
 }
-
-watch(() => [props.repoId, props.revision] as const, () => { void load() }, { immediate: true })
-
-onUnmounted(() => {
-    loadGeneration += 1
-    if (store.repo?.id === props.repoId) talosCloseModelRepo()
+function choose(v: TalosVersion): void {
+    if (v.fit.tone === 'over') return
+    selKey.value = v.key
+}
+const why = computed(() => {
+    const v = sel.value
+    if (!v) return ''
+    if (v.fit.tone === 'tight') return t('localModelsPage.whyTight')
+    return v.key === pick.value?.key ? t('localModelsPage.whyBest') : ''
+})
+const smallest = computed(() => versions.value[0] ?? null)
+const ramFree = computed(() => {
+    const d = store.device
+    if (!d || d.availableRamBytes === null || d.availableRamBytes === undefined) return null
+    return Math.max(0, d.availableRamBytes - (d.lowMemoryThresholdBytes ?? 0))
 })
 
-async function start(key: string, label: string): Promise<void> {
-    refused.value = null
-    const result = await talosDownloadSet(key, label)
-    if (result.ok) {
-        return
+/* ---------------- già sul telefono ---------------- */
+const installed = ref<readonly TalosLocalModelFile[]>([])
+async function loadInstalled(): Promise<void> {
+    try { installed.value = (await talosLocalInstalledModels()).models } catch { /* illeggibile: resta il pulsante */ }
+}
+/**
+ * I file di questo repository sul telefono, divisi come li divide la chat (`localAdapter.ts`): i GGUF che parlano da una
+ * parte, i proiettori (`mmproj-*.gguf`, `conversational: false`) dall'altra. Prima la pagina prendeva il primo file
+ * del repository, e col proiettore in testa diceva «F16», non offriva la chat ed Elimina toglieva il proiettore lasciando
+ * il modello (revisione avversaria 0.1.53).
+ */
+const ofRepo = computed(() => talosOnlyModelFiles(installed.value).filter((f) => talosRepoIdFromPath(f.path) === props.repoId))
+const phoneModels = computed(() => ofRepo.value.filter((f) => f.conversational !== false))
+const projectors = computed(() => ofRepo.value.filter((f) => f.conversational === false))
+type Profile = { id: string, provider?: string, model?: string }
+/** Quella in uso se è di questo repository, se no la prima: le altre sono nominate sotto, e si gestiscono da «I miei modelli». */
+const onPhone = computed(() => {
+    const selected = chat.selectedProfile.value as Profile | null
+    const inUse = selected?.provider === 'local' ? phoneModels.value.find((f) => f.path === selected.model) : undefined
+    return inUse ?? phoneModels.value[0] ?? null
+})
+const quantOf = (f: TalosLocalModelFile) => talosReadableModelName(f.name || f.path).quant ?? ''
+const onPhoneQuant = computed(() => onPhone.value ? quantOf(onPhone.value) : '')
+const onPhoneOthers = computed(() => phoneModels.value.filter((f) => f !== onPhone.value).map((f) => quantOf(f) || f.name).join(', '))
+/**
+ * Il proiettore se ne va con l'ultima versione che lo usa, mai prima: da solo non risponde e occupa centinaia di MB
+ * (PocketPal `cleanupOrphanedProjection`: cancella il proiettore solo se nessun modello scaricato lo usa ancora).
+ */
+const orphanedWith = (file: TalosLocalModelFile) => phoneModels.value.some((f) => f.path !== file.path) ? [] : projectors.value
+const freedBy = (file: TalosLocalModelFile) => orphanedWith(file).reduce((sum, f) => sum + f.bytes, file.bytes)
+const onPhoneProfile = computed(() => onPhone.value
+    ? (chat.profiles.value as readonly Profile[]).find((p) => p.provider === 'local' && p.model === onPhone.value!.path) ?? null
+    : null)
+const onPhoneInUse = computed(() => {
+    const selected = chat.selectedProfile.value as Profile | null
+    return !!onPhone.value && selected?.provider === 'local' && selected.model === onPhone.value.path
+})
+async function useInChat(): Promise<void> {
+    if (!onPhoneProfile.value) return
+    await chat.selectModel(onPhoneProfile.value.id)
+    void router?.push({ name: 'chat' })
+}
+function openChat(): void { void router?.push({ name: 'chat' }) }
+async function confirmDelete(file: TalosLocalModelFile): Promise<void> {
+    sheet.value = null
+    try {
+        const orphans = orphanedWith(file)
+        const freed = freedBy(file)
+        await talosLocalModelDelete(file.path)
+        const aliases = { ...settings.state.shell.local_model_aliases }
+        delete aliases[file.path]
+        await settings.setShell({ local_model_aliases: aliases })
+        for (const projector of orphans) await talosLocalModelDelete(projector.path)
+        await loadInstalled()
+        talosAnnounceLocalCatalogueChange('deleted')
+        say(t('localModelsPage.deleted', { s: fmt(freed) }))
+    } catch (failure) {
+        say(failure instanceof Error ? failure.message : String(failure))
     }
-    refused.value = result.reason === 'already-running'
-        ? t('localModels.alreadyRunning')
-        : `${t('localModels.refused')} ${explain(result.reason)}`
 }
 
-async function acceptCounterOffer(key: string, context: number): Promise<void> {
-    talosSetLocalContext(context)
-    await talosExamineSet(key)
+/* ---------------- il download ---------------- */
+const transfer = computed(() => ((store.transfer?.items ?? []) as readonly TalosLmpTransfer[])
+    .find((item) => item.repo === props.repoId) ?? null)
+const transferTitle = computed(() => {
+    const item = transfer.value
+    if (!item) return name.value
+    const quant = talosReadableModelName(item.modelName ?? item.paths[0] ?? '').quant
+    return quant ? `${name.value} ${quant}` : name.value
+})
+const diskFree = computed(() => store.device?.freeStorageBytes ?? null)
+const enoughDisk = computed(() => !sel.value || talosFitsOnDisk(sel.value.totalBytes, store.device) !== false)
+const refusal = ref<string | null>(null)
+async function download(): Promise<void> {
+    const v = sel.value
+    if (!v || v.fit.tone === 'over' || !enoughDisk.value) return
+    refusal.value = null
+    const result = await talosDownloadSet(v.key, v.label)
+    if (result.ok) return
+    refusal.value = result.reason === 'already-running' ? t('localModelsPage.oneAtTime') : String(result.reason ?? '')
+}
+function pause(item: TalosLmpTransfer): void { void talosPauseManagedModelTransfer(item.id) }
+function resume(item: TalosLmpTransfer): void { void talosResumeManagedModelTransfer(item.id) }
+async function confirmCancel(item: TalosLmpTransfer): Promise<void> {
+    sheet.value = null
+    await talosCancelManagedModelTransfer(item.id)
+}
+function seeMine(): void {
+    void router?.push({ name: 'settings-models-local' })
 }
 
+/* ---------------- le due righe sotto ---------------- */
+function target(view?: 'settings' | 'card') {
+    const [owner, repoName] = props.repoId.split('/')
+    return {
+        name: 'settings-models-local-repo',
+        params: { owner, repo: repoName },
+        query: { revision: props.revision, ...(view ? { view } : {}) },
+    }
+}
+const CONTEXTS = [2048, 4096, 8192, 16384, 32768] as const
+const ctxName = (c: number) => `${Math.round(c / 1024)}K`
+const kvName = computed(() => store.kvCacheType === 'f16' ? 'F16'
+    : store.kvCacheType === 'q8_0' ? 'Q8_0' : t('localModelsPage.kvAutoShort'))
+
+/* ---------------- le impostazioni ---------------- */
+const setFor = computed(() => {
+    const v = sel.value ?? versions.value[0] ?? null
+    if (onPhone.value) {
+        return { q: onPhoneQuant.value, bytes: onPhone.value.bytes, file: onPhone.value.name, key: null as string | null }
+    }
+    return v ? { q: v.label, bytes: v.totalBytes, file: v.key.split('/').pop() ?? v.key, key: v.key } : null
+})
+const setExam = computed(() => setFor.value?.key ? exam(setFor.value.key) : null)
+/** La cache in uso adesso: quella che l'esame ha risolto, o quella scelta. */
+const kvLive = computed<'f16' | 'q8_0'>(() => {
+    if (store.kvCacheType === 'f16' || store.kvCacheType === 'q8_0') return store.kvCacheType
+    return setExam.value?.kvCacheTypeLabel === 'q8_0' ? 'q8_0' : 'f16'
+})
 /**
- * Controllo globale, Model Lab Blocco 2 — non sostituisce
- * `acceptCounterOffer`: quello resta la risposta PRECISA a "questo modello
- * non sta al contesto attuale, prova esattamente questo" per una riga sola;
- * questo e' l'esplorazione libera su TUTTE le varianti insieme, prima di
- * scaricare qualunque cosa. Due bisogni diversi, non uno che scavalca
- * l'altro.
- *
- * 2K-128K passo 256: lo stesso passo di `talosMaxContextFor` (fit.ts) - un
- * arrotondamento diverso qui e li' sarebbe due fonti di verita' sullo
- * stesso numero. 131072 e' anche il trainedContext piu' comune negli header
- * reali visti da questo repository (Llama/Qwen/Gemma recenti).
+ * Le tre parti della memoria. Con l'header letto vengono dal conto dello store (`ledger`); senza, dalle costanti del
+ * bozzetto (0,12 GB ogni 4K di contesto, la metà circa con Q8_0; 0,25 GB per TALOS e il calcolo).
  */
-const CONTEXT_MIN = 2048
-const CONTEXT_MAX = 131_072
-const CONTEXT_STEP = 256
-
-function onContextChange(event: Event): void {
-    const target = event.target
-    if (!(target instanceof HTMLInputElement)) return
-    const next = Number(target.value)
-    if (!Number.isFinite(next)) return
-    talosSetLocalContext(next)
+function kvBytesAt(context: number): number {
+    return 0.12 * GIB * context / 4096 * (kvLive.value === 'q8_0' ? 0.55 : 1)
 }
-
-const kvCacheOptions = computed(() => ([
-    { value: 'auto', label: t('localModels.kvCacheType.auto'), testId: 'talos-models-kv-auto' },
-    { value: 'f16', label: t('localModels.kvCacheType.f16'), testId: 'talos-models-kv-f16' },
-    { value: 'q8_0', label: t('localModels.kvCacheType.q8_0'), testId: 'talos-models-kv-q8_0' },
+const RUN_BYTES = 0.25 * GIB
+const memory = computed(() => {
+    const f = setFor.value
+    if (!f) return null
+    const ledger = setExam.value?.ledger ?? null
+    const row = (label: string) => ledger?.find((r) => r.label === label)?.bytes ?? null
+    const weights = row('weights') ?? f.bytes
+    const kv = row('kvCache') ?? kvBytesAt(store.context)
+    const run = ledger ? (row('compute') ?? 0) + (row('runtime') ?? 0) : RUN_BYTES
+    const total = weights + kv + run
+    const free = ramFree.value
+    const ratio = free ? total / free : null
+    const tone = ratio === null ? 'unknown' : ratio <= 0.82 ? 'ok' : ratio <= 1 ? 'tight' : 'over'
+    const scale = Math.max(total, free ?? 0) * 1.04
+    const w = (x: number) => `${(x / scale * 100).toFixed(1)}%`
+    return { weights, kv, run, total, free, tone, w }
+})
+const toneColour = (tone: string) => tone === 'ok' ? 'var(--talos-success)'
+    : tone === 'tight' ? 'var(--talos-warning)' : tone === 'over' ? 'var(--talos-danger)' : 'var(--talos-muted)'
+const contexts = computed(() => CONTEXTS.map((c) => {
+    const f = setFor.value
+    const need = f ? f.bytes + RUN_BYTES + kvBytesAt(c) : null
+    const over = need !== null && ramFree.value !== null && need > ramFree.value
+    return { c, need, over }
+}))
+function setContext(c: number, over: boolean): void {
+    if (!over) talosSetLocalContext(c)
+}
+const kvOptions = computed(() => ([
+    { k: 'auto' as const, n: t('localModelsPage.kvAuto'), d: t('localModelsPage.kvAutoD', { k: kvLive.value === 'q8_0' ? 'Q8_0' : 'F16' }) },
+    { k: 'f16' as const, n: t('localModelsPage.kvF16'), d: t('localModelsPage.kvF16D') },
+    { k: 'q8_0' as const, n: t('localModelsPage.kvQ8'), d: t('localModelsPage.kvQ8D') },
 ]))
+const setSpeed = computed(() => {
+    const n = setExam.value?.fit.tokensPerSecond
+    return n && n > 0 ? t('localModelsPage.tps', { n: new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }).format(n) }) : ''
+})
 
-/**
- * `TalosThemedFilter` emette una stringa qualunque per contratto (e'
- * generico, riusato anche per l'ordinamento della lista installati): la
- * guardia qui e' cio' che restringe al tipo vero prima di passarlo allo
- * store, non un controllo ridondante.
- */
-function onKvCacheTypeChange(value: string): void {
-    if (value !== 'auto' && value !== 'f16' && value !== 'q8_0') return
-    talosSetLocalKvCacheType(value)
+/* ---------------- la scheda del modello ---------------- */
+const cardFacts = computed(() => {
+    const c = card.value
+    const trained = sets.value.map((s) => s.examination.state === 'read' ? s.examination.trainedContext : 0).find((n) => n > 0)
+        ?? c?.gguf?.contextLength ?? 0
+    return [
+        { k: t('localModelsPage.cardParams'), v: c?.gguf?.parameters ? t('localModelsPage.cardParamsValue', { b: billions(c.gguf.parameters) }) : '', mono: false },
+        { k: t('localModelsPage.cardContext'), v: trained > 0 ? ctxName(trained) : '', mono: false },
+        { k: t('localModelsPage.cardLanguages'), v: (c?.languages ?? []).join(', '), mono: false },
+        { k: t('localModelsPage.cardLicence'), v: c?.license ?? '', mono: false },
+        { k: t('localModelsPage.cardArchitecture'), v: c?.gguf?.architecture ?? '', mono: true },
+    ].filter((f) => f.v)
+})
+/** Il README dell'autore, intero: via il frontmatter, l'HTML e OGNI immagine (la nota sopra lo dice: costano dati). */
+const readme = computed(() => talosModelCardMarkdown(card.value?.readme ?? '', { images: false }))
+
+/* ---------------- fogli, link, avvisi ---------------- */
+type Sheet = { type: 'repomenu' } | { type: 'cancel', item: TalosLmpTransfer } | { type: 'del', file: TalosLocalModelFile }
+const sheet = ref<Sheet | null>(null)
+const hfUrl = computed(() => `https://huggingface.co/${props.repoId}`)
+const toast = ref<string | null>(null)
+let toastTimer: ReturnType<typeof setTimeout> | null = null
+function say(text: string): void {
+    toast.value = text
+    if (toastTimer) clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => { toast.value = null }, 2600)
+}
+function sheetLabel(s: Sheet): string {
+    if (s.type === 'repomenu') return name.value
+    if (s.type === 'cancel') return t('localModelsPage.cancelQ', { m: transferTitle.value })
+    return t('localModelsPage.delQ', { n: name.value })
+}
+async function copyLink(): Promise<void> {
+    sheet.value = null
+    try {
+        await writeTalosClipboardText(hfUrl.value)
+        say(t('localModelsPage.linkCopied'))
+    } catch {
+        say(t('localModels.pathCopyRefused'))
+    }
 }
 
-/**
- * Restyle Blocco 6 — stile della scheda della rail, non un pill di
- * ordinamento: card più larga, bordo pieno quando selezionata. Funzione a
- * parte da `talosSortChipClass` di proposito: quella è per i chip di una
- * riga di testo (ordina/KV), questa per una card multi-riga con nome,
- * taglia e barra — un primitivo visivo diverso, non lo stesso riusato a
- * forza.
- */
-function railChipClass(selected: boolean): string {
-    const base = 'talos-pressable min-w-[9.5rem] shrink-0 rounded-[var(--talos-radius-card)] p-[var(--talos-space-inline)] text-left transition-colors'
-    return selected
-        ? `${base} border-2 border-[var(--talos-accent)] bg-[var(--talos-accent-soft)]`
-        : `${base} border border-[var(--talos-border)] bg-[var(--talos-panel)]`
-}
-
-/** La slot della rail riceve solo {value,label}: qui si recupera il resto (taglia, bollino, avvisi). */
-function rowByKey(key: string) {
-    return rows.value.find((row) => row.key === key) ?? null
-}
-
-/**
- * Restyle Blocco 6 (mockup, item 1) — stile a sottolineatura per i tre
- * tab, non a pillola: stesso `TalosThemedFilter` di rail/KV/ordina, un
- * terzo primitivo visivo per lo stesso radiogroup accessibile.
- */
-function tabOptionClass(selected: boolean): string {
-    const base = 'talos-pressable min-h-touch shrink-0 border-b-2 px-[calc(var(--talos-space-inline)/2)] text-sm font-medium transition-colors'
-    return selected
-        ? `${base} border-[var(--talos-accent)] text-[var(--talos-text)]`
-        : `${base} border-transparent text-[var(--talos-muted)]`
-}
-
-async function reclaim(): Promise<void> {
-    for (const leftover of store.leftovers.items) await talosDiscardModelTransfer(leftover.path)
-    await talosRefreshLeftovers()
-}
+/* ---------------- vita della pagina: in fondo, quando tutto ciò che `load` tocca esiste già ---------------- */
+const releaseTransfers = talosRetainModelTransferObserver()
+const stopCatalogue = talosOnLocalCatalogueChange(() => { void loadInstalled() })
+watch(() => [props.repoId, props.revision] as const, () => { void load() }, { immediate: true })
+onUnmounted(() => {
+    generation += 1
+    releaseTransfers()
+    stopCatalogue()
+    if (toastTimer) clearTimeout(toastTimer)
+    if (store.repo?.id === props.repoId) talosCloseModelRepo()
+})
 </script>
 
 <template>
-    <div data-testid="talos-models-repo-detail" class="flex min-w-0 flex-col gap-[var(--talos-space-section)]">
-        <h1 data-testid="talos-models-repo-title" class="break-words font-mono text-base font-semibold leading-snug text-[var(--talos-text)]">{{ repoId }}</h1>
-
-        <!-- Blocco SEMPRE visibile, sopra le sezioni: tag, descrizione,
-             link a Hugging Face. Restyle Blocco 6 (mockup) — nel mockup
-             questo sta sopra i tab, non dentro "Scheda modello". -->
-        <section v-if="card" data-testid="talos-models-card" class="flex min-w-0 flex-col gap-[var(--talos-space-inline)] rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 p-[var(--talos-space-control)]">
-            <div class="flex flex-wrap gap-[var(--talos-space-inline)]">
-                <span v-for="tag in cardTags" :key="tag" class="rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-[var(--talos-space-inline)] py-[calc(var(--talos-space-inline)/2)] font-mono text-2xs text-[var(--talos-muted)]">{{ tag }}</span>
-                <!-- item 8: parametri e formato, come publisher/licenza sopra. -->
-                <span v-if="parameterCountLabel" data-testid="talos-models-card-params" class="rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-[var(--talos-space-inline)] py-[calc(var(--talos-space-inline)/2)] font-mono text-2xs text-[var(--talos-muted)]">{{ parameterCountLabel }}</span>
-                <span class="rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-[var(--talos-space-inline)] py-[calc(var(--talos-space-inline)/2)] font-mono text-2xs text-[var(--talos-muted)]">{{ t('localModels.ggufFormatTag') }}</span>
+    <div class="lmp" data-testid="talos-models-repo-detail">
+        <!-- ============ le impostazioni del modello ============ -->
+        <template v-if="view === 'settings'">
+            <div class="lmp-head">
+                <h1>{{ name }}</h1>
+                <div v-if="setFor" class="lmp-repo lmp-mono">{{ [setFor.q, fmt(setFor.bytes)].filter(Boolean).join(' · ') }}</div>
             </div>
-            <div v-if="card" class="flex flex-wrap items-center gap-x-[var(--talos-space-inline)] font-mono text-2xs tabular-nums text-[var(--talos-muted)]">
-                <span v-if="downloadsLabel" data-testid="talos-models-card-downloads">{{ t('localModels.downloadsShort', { count: downloadsLabel }) }}</span>
-                <span v-if="card.likes">{{ card.likes }} ★</span>
+            <div v-if="memory" class="lmp-setsec">
+                <h4>{{ t('localModelsPage.memUse') }}</h4>
+                <div class="lmp-stack" role="img" :aria-label="`${t('localModelsPage.lTot')} ${fmt(memory.total)}${memory.free !== null ? `, ${t('localModelsPage.freeMark', { s: fmt(memory.free) })}` : ''}`">
+                    <i :style="{ width: memory.w(memory.weights), background: 'var(--talos-accent)' }" />
+                    <i :style="{ width: memory.w(memory.kv), background: 'var(--talos-accent-mid)' }" />
+                    <i class="lmp-end" :style="{ width: memory.w(memory.run), background: 'var(--talos-border-strong)' }" />
+                    <b v-if="memory.free !== null" :style="{ left: memory.w(memory.free) }" :data-l="t('localModelsPage.freeMark', { s: fmt(memory.free) })" />
+                </div>
+                <div class="lmp-legend lmp-num">
+                    <span class="lmp-sw" style="background:var(--talos-accent)" /><span>{{ t('localModelsPage.lWeights') }}</span><span class="lmp-v">{{ fmt(memory.weights) }}</span>
+                    <span class="lmp-sw" style="background:var(--talos-accent-mid)" /><span>{{ t('localModelsPage.lKv') }} · {{ ctxName(store.context) }}</span><span class="lmp-v">{{ fmt(memory.kv) }}</span>
+                    <span class="lmp-sw" style="background:var(--talos-border-strong)" /><span>{{ t('localModelsPage.lRun') }}</span><span class="lmp-v">{{ fmt(memory.run) }}</span>
+                    <span /><span class="lmp-tot">{{ t('localModelsPage.lTot') }}<template v-if="memory.tone !== 'unknown'"> · <span :style="{ color: toneColour(memory.tone) }">{{ fitWord(memory.tone) }}</span></template></span><span class="lmp-v lmp-tot">{{ fmt(memory.total) }}</span>
+                </div>
             </div>
-            <!-- L'avviso di lingua. Solo quando il modello DICHIARA le sue
-                 lingue e la tua non c'e': un «non si sa» qui sarebbe rumore, e
-                 un «si» una riga inutile su ogni schermata. -->
-            <p
-                v-if="lingua === 'no'"
-                role="status"
-                data-testid="talos-models-language-warning"
-                class="flex min-w-0 items-start gap-[var(--talos-space-inline)] rounded-[var(--talos-radius-control)] border border-[var(--talos-warning)]/40 bg-[var(--talos-warning)]/10 px-[var(--talos-space-inline)] py-[calc(var(--talos-space-inline)/2)] text-xs leading-5 text-[var(--talos-text)]"
-            >{{ t('localModels.languageWarning', { languages: (card?.languages ?? []).join(', ') }) }}</p>
-            <p v-if="summary" data-testid="talos-models-readme-summary" class="line-clamp-2 text-xs leading-5 text-[var(--talos-text)]">{{ summary }}</p>
-
-            <!-- item 3 + item 5: apri su Hugging Face, e l'unica azione
-                 reale dietro "altro" — copiare il link. -->
-            <div class="flex items-center gap-[var(--talos-space-inline)]">
-                <a
-                    :href="hfUrl"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-testid="talos-models-open-hf"
-                    class="talos-pressable flex min-h-touch flex-1 items-center justify-center gap-[calc(var(--talos-space-inline)/2)] rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-[var(--talos-space-control)] text-sm font-semibold text-[var(--talos-text)]"
-                >
-                    {{ t('localModels.openOnHuggingFace') }}
-                    <ExternalLink class="size-[var(--talos-icon-size)] shrink-0" aria-hidden="true" />
-                </a>
-                <button
-                    type="button"
-                    data-testid="talos-models-copy-link"
-                    :aria-label="t('localModels.copyLink')"
-                    class="talos-pressable inline-flex size-[var(--talos-touch-target)] shrink-0 items-center justify-center rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] text-[var(--talos-text)]"
-                    @click="copyHfLink"
-                >
-                    <ClipboardCopy class="size-[var(--talos-icon-size)]" aria-hidden="true" />
-                </button>
-            </div>
-            <p v-if="linkCopied" role="status" data-testid="talos-models-copy-confirm" class="text-2xs text-[var(--talos-success)]">{{ t('localModels.linkCopied') }}</p>
-            <p v-if="linkCopyError" role="alert" class="text-2xs text-[var(--talos-danger)]">{{ t('localModels.linkCopyFailed') }}</p>
-        </section>
-
-        <!-- item 2: il riquadro di spiegazione. Sempre visibile sopra i
-             tab, come nel mockup — non ripete nulla che il ledger o il
-             verdetto dicano gia', spiega il MECCANISMO. -->
-        <p
-            v-if="repo?.sets.length"
-            data-testid="talos-models-analysis-banner"
-            class="rounded-[var(--talos-radius-card)] border border-[var(--talos-accent)]/40 bg-[var(--talos-accent-soft)] px-[var(--talos-space-control)] py-[var(--talos-space-inline)] text-xs leading-5 text-[var(--talos-text)]"
-        >
-            <strong class="text-[var(--talos-accent)]">{{ t('localModels.analysisBannerTitle') }}</strong>
-            {{ t('localModels.analysisBannerBody') }}
-        </p>
-
-        <!-- item 1: i tre tab. Stesso radiogroup accessibile di rail/KV
-             (TalosThemedFilter), stile a sottolineatura invece che a
-             scheda — un primitivo di stile diverso, la stessa semantica. -->
-        <TalosThemedFilter
-            v-if="repo?.sets.length || card"
-            data-testid="talos-models-tabs"
-            :model-value="activeTab"
-            :options="tabOptions"
-            :group-label="t('localModels.tabsGroupLabel')"
-            group-class="flex gap-[var(--talos-space-control)] border-b border-[var(--talos-border)]"
-            :option-class="tabOptionClass"
-            @update:model-value="onTabChange"
-        />
-
-        <!-- Tab "Scheda modello" — il README per intero, prima dietro una
-             divulgazione dentro la card, ora la sua sezione: stesso
-             montaggio pigro (si legge solo quando il tab è attivo). -->
-        <section v-if="activeTab === 'scheda'" data-testid="talos-models-readme-full">
-            <TalosMobileMessageContent v-if="schedaLeggibile" class="text-xs" :content="schedaLeggibile" allow-external-images />
-            <p v-else class="text-sm text-[var(--talos-muted)]">{{ t('localModels.noReadme') }}</p>
-        </section>
-
-        <!-- Tab "File" — item 1: i percorsi VERI di ogni variante GGUF, non un elenco inventato. -->
-        <ul v-else-if="activeTab === 'file'" data-testid="talos-models-file-tab" class="flex min-w-0 flex-col divide-y divide-[var(--talos-border)] rounded-[var(--talos-radius-card)] border border-[var(--talos-border)]">
-            <li v-for="path in allFiles" :key="path" class="min-w-0 truncate px-[var(--talos-space-control)] py-[var(--talos-space-inline)] font-mono text-2xs text-[var(--talos-text)]">{{ path }}</li>
-            <li v-if="!allFiles.length" class="px-[var(--talos-space-control)] py-[var(--talos-space-inline)] text-2xs text-[var(--talos-muted)]">{{ t('localModels.emptyRepo') }}</li>
-        </ul>
-
-        <template v-else-if="activeTab === 'quantizzazioni'">
-        <p v-if="repo?.sets.length" class="font-mono text-2xs uppercase tracking-wider text-[var(--talos-muted)]">
-            {{ t('localModels.variants') }}<template v-if="freeMemory"> · {{ t('models.fitFree', { free: freeMemory }) }}</template>
-        </p>
-
-        <!-- Model Lab Blocco 3 — piccolo, mai un overlay che copre la
-             rail: le schede sono gia' visibili e leggibili, questo dice
-             solo che il resto sta ancora arrivando in sottofondo. -->
-        <p
-            v-if="examiningRepo"
-            role="status"
-            data-testid="talos-models-examining-repo"
-            class="flex items-center gap-[var(--talos-space-inline)] font-mono text-2xs text-[var(--talos-muted)]"
-        >
-            <span class="size-[calc(var(--talos-icon-size)/2)] shrink-0 animate-pulse rounded-full bg-[var(--talos-accent)]" aria-hidden="true" />
-            {{ t('localModels.examiningRepo') }}
-        </p>
-
-        <p v-if="!repo || repo.loading" class="py-[var(--talos-space-page)] text-center text-sm text-[var(--talos-muted)]">{{ t('localModels.loadingFiles') }}</p>
-        <p v-else-if="repo.failure" role="alert" data-testid="talos-models-repo-failed" class="py-[var(--talos-space-page)] text-center text-sm text-[var(--talos-danger)]">{{ t('localModels.repoFailed') }} {{ explain(repo.failure) }}</p>
-        <p v-else-if="!repo.sets.length" class="py-[var(--talos-space-page)] text-center text-sm text-[var(--talos-muted)]">{{ t('localModels.emptyRepo') }}</p>
-
-        <template v-else>
-            <!-- RESTYLE Blocco 6 — la rail (master del pattern master-detail,
-                 ricerca in testa a questo blocco). Sostituisce l'elenco
-                 verticale con tocco "Dettagli" per riga: stessi `rows`,
-                 stesso TalosModelFitBar dentro la slot, cambia solo il
-                 contenitore. Radiogroup accessibile riusato da
-                 TalosThemedFilter (stesso di sort/KV), con contenuto ricco
-                 nella slot #option — esattamente il caso che quella slot
-                 esiste per coprire. -->
-            <TalosThemedFilter
-                data-testid="talos-models-variant-rail"
-                :model-value="selectedRow?.key ?? ''"
-                :options="railOptions"
-                :group-label="t('localModels.variants')"
-                group-class="flex gap-[var(--talos-space-inline)] overflow-x-auto pb-[calc(var(--talos-space-inline)/2)]"
-                :option-class="railChipClass"
-                @update:model-value="selectVariant"
-            >
-                <template #option="{ option, selected }">
-                    <span class="flex min-w-0 flex-col gap-[calc(var(--talos-space-inline)/2)]">
-                        <span class="flex min-w-0 items-center gap-[calc(var(--talos-space-inline)/2)]">
-                            <span
-                                class="truncate font-mono text-xs font-semibold"
-                                :class="selected ? 'text-[var(--talos-accent-text)]' : 'text-[var(--talos-text)]'"
-                            >{{ option.label }}</span>
-                            <AlertTriangle v-if="rowByKey(option.value)?.warnings.incomplete" class="size-[calc(var(--talos-icon-size)*0.75)] shrink-0 text-[var(--talos-danger)]" aria-hidden="true" />
-                            <ShieldAlert v-else-if="rowByKey(option.value)?.warnings.flagged" class="size-[calc(var(--talos-icon-size)*0.75)] shrink-0 text-[var(--talos-danger)]" aria-hidden="true" />
-                        </span>
-                        <span class="font-mono text-3xs tabular-nums text-[var(--talos-muted)]">{{ rowByKey(option.value)?.size }}</span>
-                        <!-- ⛔ Pad 22/10/2026: nella fila nessun segno di quale variante si stava scaricando. Come le schede
-                             file di PocketPal, la scheda porta il proprio stato: fase a parole e percentuale. -->
-                        <span
-                            v-if="segnoDellaRiga(option.value)"
-                            :data-testid="`talos-models-rail-downloading-${option.value}`"
-                            class="flex min-w-0 items-center gap-[calc(var(--talos-space-inline)/2)] font-mono text-3xs tabular-nums text-[var(--talos-accent-text)]"
-                        >
-                            <Pause v-if="segnoDellaRiga(option.value)!.paused" class="size-[calc(var(--talos-icon-size)*0.75)] shrink-0" aria-hidden="true" />
-                            <Download v-else class="size-[calc(var(--talos-icon-size)*0.75)] shrink-0" aria-hidden="true" />
-                            <span class="truncate">{{ t(`localModels.downloadCenter.phases.${segnoDellaRiga(option.value)!.phase}`) }}</span>
-                            <span v-if="segnoDellaRiga(option.value)!.percent !== null" class="shrink-0">{{ segnoDellaRiga(option.value)!.percent }}%</span>
-                        </span>
-                        <TalosModelFitBar
-                            v-if="rowByKey(option.value)"
-                            class="w-full"
-                            :tone="rowByKey(option.value)!.badge.tone"
-                            :ratio="rowByKey(option.value)!.badge.ratio"
-                            :label="t(rowByKey(option.value)!.badge.labelKey)"
-                        />
-                    </span>
-                </template>
-            </TalosThemedFilter>
-
-            <!-- Pannello a due colonne per la variante selezionata: config a
-                 sinistra, ledger a destra su schermi larghi, impilati su
-                 stretti (pattern master-detail standard, ricerca web di
-                 questo blocco). -->
-            <div v-if="selectedRow" class="grid min-w-0 gap-[var(--talos-space-section)] lg:grid-cols-2">
-                <div data-testid="talos-models-runtime-config" class="flex min-w-0 flex-col gap-[var(--talos-space-control)] rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 p-[var(--talos-space-control)]">
-                    <h2 class="font-mono text-2xs uppercase tracking-wider text-[var(--talos-muted)]">{{ t('localModels.runtimeConfigTitle') }}</h2>
-
-                    <div class="flex min-w-0 items-center justify-between gap-[var(--talos-space-inline)]">
-                        <span data-testid="talos-models-variant-identity" class="min-w-0">
-                            <span data-testid="talos-models-variant-label" class="block truncate font-mono text-sm font-semibold text-[var(--talos-text)]">{{ selectedRow.set.label }}</span>
-                            <span data-testid="talos-models-variant-size" class="font-mono text-2xs tabular-nums text-[var(--talos-muted)]">{{ selectedRow.size }}</span>
-                        </span>
-                    </div>
-
-                    <!-- item 4: il bottone porta il nome della variante e
-                         la taglia, come nel mockup ("Scarica Q6_K ·
-                         3.31 GB") — non piu' una sola icona. -->
-                    <div v-if="selectedTransfer" class="flex min-w-0 flex-col gap-[calc(var(--talos-space-inline)/2)]">
-                        <div
-                            data-testid="talos-models-download-progress"
-                            role="progressbar"
-                            :aria-label="`${t('localModels.downloading')} ${selectedRow.set.label}`"
-                            :aria-valuemin="transferPercent(selectedTransfer) === null ? undefined : 0"
-                            :aria-valuemax="transferPercent(selectedTransfer) === null ? undefined : 100"
-                            :aria-valuenow="transferPercent(selectedTransfer) ?? undefined"
-                            class="flex min-h-touch w-full flex-col justify-center gap-[calc(var(--talos-space-inline)/2)] rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] px-[var(--talos-space-control)] text-sm text-[var(--talos-text)]"
-                        >
-                            <span class="flex items-center justify-between gap-[var(--talos-space-inline)]">
-                                <span class="truncate font-semibold">{{ t('localModels.downloading') }} · {{ selectedRow.set.label }}</span>
-                                <span v-if="transferPercent(selectedTransfer) !== null" class="font-mono text-2xs tabular-nums text-[var(--talos-muted)]">{{ transferPercent(selectedTransfer) }}%</span>
-                            </span>
-                            <span class="h-2 overflow-hidden rounded-full bg-[var(--talos-active)]" aria-hidden="true">
-                                <span
-                                    class="block h-full rounded-full bg-[var(--talos-accent)] transition-[width] duration-[var(--talos-motion-duration-activity-progress)] motion-reduce:transition-none"
-                                    :style="transferPercent(selectedTransfer) === null ? undefined : { width: `${transferPercent(selectedTransfer)}%` }"
-                                ></span>
-                            </span>
-                            <span class="font-mono text-2xs tabular-nums text-[var(--talos-muted)]">{{ talosFormatBytes(selectedTransfer.haveBytes) }} / {{ talosFormatBytes(selectedTransfer.totalBytes) }}</span>
-                        </div>
-
-                        <!-- DEBT-MOBILE-014 (owner 26/8) — stessi comandi del
-                             Centro download, integrati qui: nessuna corsa in
-                             piu' va aperta in un altro foglio per fermarla. -->
-                        <div class="flex items-center gap-[calc(var(--talos-space-inline)/2)]">
-                            <button
-                                v-if="talosTransferCanPause(selectedTransfer)"
-                                type="button"
-                                data-testid="talos-models-download-pause"
-                                :aria-label="t('localModels.downloadCenter.pauseModel', { model: selectedRow.set.label })"
-                                :disabled="transferActionBusy"
-                                class="talos-pressable flex min-h-touch flex-1 items-center justify-center gap-[calc(var(--talos-space-inline)/2)] rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-[var(--talos-space-control)] text-xs font-semibold text-[var(--talos-text)] disabled:opacity-50"
-                                @click="pauseSelectedTransfer(selectedTransfer.id)"
-                            >
-                                <Pause class="size-[var(--talos-icon-size)] shrink-0" aria-hidden="true" />
-                                {{ t('localModels.downloadCenter.pause') }}
-                            </button>
-                            <button
-                                v-else-if="talosTransferCanResume(selectedTransfer)"
-                                type="button"
-                                data-testid="talos-models-download-resume"
-                                :aria-label="t('localModels.downloadCenter.resumeModel', { model: selectedRow.set.label })"
-                                :disabled="transferActionBusy"
-                                class="talos-pressable flex min-h-touch flex-1 items-center justify-center gap-[calc(var(--talos-space-inline)/2)] rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-[var(--talos-space-control)] text-xs font-semibold text-[var(--talos-text)] disabled:opacity-50"
-                                @click="resumeSelectedTransfer(selectedTransfer.id)"
-                            >
-                                <Play class="size-[var(--talos-icon-size)] shrink-0" aria-hidden="true" />
-                                {{ t('localModels.downloadCenter.resume') }}
-                            </button>
-                            <button
-                                type="button"
-                                data-testid="talos-models-download-cancel"
-                                :aria-label="t('localModels.downloadCenter.cancelModel', { model: selectedRow.set.label })"
-                                :disabled="transferActionBusy"
-                                class="talos-pressable flex min-h-touch items-center justify-center gap-[calc(var(--talos-space-inline)/2)] rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-[var(--talos-space-control)] text-xs font-semibold text-[var(--talos-danger)] disabled:opacity-50"
-                                @click="confirmingTransferCancel = true"
-                            >
-                                <Trash2 class="size-[var(--talos-icon-size)] shrink-0" aria-hidden="true" />
-                                {{ t('localModels.downloadCenter.cancel') }}
-                            </button>
-                        </div>
-
-                        <div
-                            v-if="confirmingTransferCancel"
-                            data-testid="talos-models-download-cancel-warning"
-                            class="rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] p-[var(--talos-space-control)]"
-                        >
-                            <p class="text-2xs leading-4 text-[var(--talos-muted)]">{{ t('localModels.downloadCenter.cancelWarning') }}</p>
-                            <div class="mt-[var(--talos-space-inline)] grid grid-cols-2 gap-[var(--talos-space-inline)]">
-                                <button
-                                    type="button"
-                                    :aria-label="t('localModels.downloadCenter.keepModel', { model: selectedRow.set.label })"
-                                    class="talos-pressable min-h-touch rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-[var(--talos-space-control)] text-xs"
-                                    @click="confirmingTransferCancel = false"
-                                >{{ t('localModels.downloadCenter.keep') }}</button>
-                                <button
-                                    type="button"
-                                    data-testid="talos-models-download-cancel-confirm"
-                                    :aria-label="t('localModels.downloadCenter.confirmCancelModel', { model: selectedRow.set.label })"
-                                    :disabled="transferActionBusy"
-                                    class="talos-pressable min-h-touch rounded-[var(--talos-radius-control)] border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] px-[var(--talos-space-control)] text-xs font-semibold text-[var(--talos-danger)] disabled:opacity-50"
-                                    @click="confirmCancelSelectedTransfer(selectedTransfer.id)"
-                                >{{ t('localModels.downloadCenter.confirmCancel') }}</button>
-                            </div>
-                        </div>
-                    </div>
-                    <p
-                        v-else-if="selectedInstalled"
-                        data-testid="talos-models-downloaded"
-                        role="status"
-                        class="flex min-h-touch w-full items-center justify-center gap-[calc(var(--talos-space-inline)/2)] rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-[var(--talos-space-control)] text-sm font-semibold text-[var(--talos-text)]"
-                    >
-                        <CheckCircle2 class="size-[var(--talos-icon-size)] shrink-0 text-[var(--talos-success,currentColor)]" aria-hidden="true" />
-                        {{ t('localModels.downloadedNamed', { label: selectedRow.set.label }) }}
-                    </p>
+            <div class="lmp-setsec">
+                <h4>{{ t('localModelsPage.ctxH') }}</h4>
+                <p>{{ t('localModelsPage.ctxP') }}</p>
+                <div class="lmp-ctxgrid" role="radiogroup" :aria-label="t('localModelsPage.ctxH')">
                     <button
-                        v-else
+                        v-for="opt in contexts"
+                        :key="opt.c"
                         type="button"
-                        data-testid="talos-models-download"
-                        :aria-label="`${t('localModels.download')} ${selectedRow.set.label}`"
-                        :disabled="selectedRow.set.incomplete"
-                        class="talos-pressable flex min-h-touch w-full items-center justify-center gap-[calc(var(--talos-space-inline)/2)] rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] px-[var(--talos-space-control)] text-sm font-semibold text-[var(--talos-accent-text)] disabled:opacity-50"
-                        @click="start(selectedRow.key, `${repoId.split('/').pop()} ${selectedRow.set.label}`)"
+                        class="lmp-ctxopt"
+                        role="radio"
+                        :aria-checked="store.context === opt.c"
+                        :aria-disabled="opt.over ? 'true' : undefined"
+                        :aria-label="`${ctxName(opt.c)}${opt.need !== null ? `, ${fmt(opt.need)}` : ''}${opt.over ? `, ${t('localModelsPage.ctxOver')}` : ''}`"
+                        @click="setContext(opt.c, opt.over)"
                     >
-                        <Download class="size-[var(--talos-icon-size)] shrink-0" aria-hidden="true" />
-                        {{ t('localModels.downloadNamed', { label: selectedRow.set.label, size: selectedRow.size }) }}
+                        <b class="lmp-num">{{ ctxName(opt.c) }}</b>
+                        <span class="lmp-num">{{ opt.over ? t('localModelsPage.ctxOver') : opt.need !== null ? fmt(opt.need) : '' }}</span>
                     </button>
-
-                    <p class="text-2xs leading-4 text-[var(--talos-muted)]">{{ t(selectedRow.badge.reasonKey, selectedRow.badge.delta === null ? {} : (selectedRow.badge.hasHeadroom ? { left: selectedRow.badge.delta } : { missing: selectedRow.badge.delta })) }}</p>
-                    <p v-if="selectedRow.warnings.incomplete" data-testid="talos-models-incomplete" class="flex items-start gap-[var(--talos-space-inline)] text-2xs text-[var(--talos-danger)]">
-                        <AlertTriangle class="size-[var(--talos-icon-size)] shrink-0" aria-hidden="true" />
-                        {{ t('localModels.incompleteSet', { missing: selectedRow.warnings.incomplete.missing, total: selectedRow.warnings.incomplete.total }) }}
-                    </p>
-                    <p v-if="selectedRow.warnings.flagged" class="flex items-start gap-[var(--talos-space-inline)] text-2xs text-[var(--talos-danger)]">
-                        <ShieldAlert class="size-[var(--talos-icon-size)] shrink-0" aria-hidden="true" /> {{ t('localModels.flagged') }} {{ selectedRow.warnings.flagged }}
-                    </p>
-                    <p v-if="selectedRow.warnings.unverifiable" data-testid="talos-models-unverifiable" class="text-2xs text-[var(--talos-muted)]">{{ t('localModels.unverifiable') }}</p>
-
-                    <!-- Model Lab Blocco 2 — controllo globale, non per
-                         variante: cambia contesto o cache KV una volta, ogni
-                         variante gia' esaminata si ricalcola sul posto
-                         (talosRicalcolaEsaminati in localModels.ts), mai una
-                         nuova lettura di rete. -->
-                    <label class="flex flex-col gap-[calc(var(--talos-space-inline)/2)]">
-                        <span class="flex items-center justify-between font-mono text-2xs uppercase tracking-wider text-[var(--talos-muted)]">
-                            {{ t('localModels.contextLabel') }}
-                            <span data-testid="talos-models-context-value" class="tabular-nums text-[var(--talos-text)]">{{ store.context }}</span>
-                        </span>
-                        <input
-                            type="range"
-                            data-testid="talos-models-context-slider"
-                            class="talos-context-slider"
-                            :min="CONTEXT_MIN"
-                            :max="CONTEXT_MAX"
-                            :step="CONTEXT_STEP"
-                            :value="store.context"
-                            :aria-label="t('localModels.contextLabel')"
-                            :aria-valuetext="`${store.context} token`"
-                            @change="onContextChange"
-                        >
-                        <!-- item 6: le tacche numeriche sotto lo slider. -->
-                        <span data-testid="talos-models-context-ticks" class="flex justify-between font-mono text-3xs text-[var(--talos-muted)]">
-                            <span v-for="tick in CONTEXT_TICKS" :key="tick">{{ tick >= 1024 ? `${Math.round(tick / 1024)}K` : tick }}</span>
-                        </span>
-                    </label>
-                    <div class="flex flex-col gap-[calc(var(--talos-space-inline)/2)]">
-                        <!-- item 7: il tipo risolto DAVVERO, anche in
-                             AUTOMATICA — non solo il nome del selettore. -->
-                        <span class="flex items-center justify-between font-mono text-2xs uppercase tracking-wider text-[var(--talos-muted)]">
-                            {{ t('localModels.kvCacheTypeLabel') }}
-                            <span v-if="selectedRow.set.examination.state === 'read'" data-testid="talos-models-kv-resolved" class="tabular-nums text-[var(--talos-text)]">{{ t(`localModels.kvCacheType.${selectedRow.set.examination.kvCacheTypeLabel}`) }}</span>
-                        </span>
-                        <TalosThemedFilter
-                            data-testid="talos-models-kv-cache-type"
-                            group-class="flex gap-[var(--talos-space-inline)]"
-                            :model-value="store.kvCacheType"
-                            :options="kvCacheOptions"
-                            :group-label="t('localModels.kvCacheTypeLabel')"
-                            :option-class="talosSortChipClass"
-                            @update:model-value="onKvCacheTypeChange"
-                        />
-                    </div>
-
-                    <!-- Caselle statistiche — i due numeri che contano di
-                         piu' tirati fuori dalla frase, non affogati dentro,
-                         solo quando la variante e' stata esaminata. -->
-                    <div v-if="selectedRow.verdict" class="grid grid-cols-2 gap-[var(--talos-space-inline)]">
-                        <div data-testid="talos-models-speed-stat" class="rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] p-[var(--talos-space-inline)]">
-                            <p class="font-mono text-3xs uppercase tracking-wider text-[var(--talos-muted)]">{{ t('localModels.speedStatLabel') }}</p>
-                            <p class="font-mono text-sm font-semibold tabular-nums text-[var(--talos-text)]">
-                                {{ selectedRow.verdict.tokensPerSecond === null ? t('localModels.speedUnknown') : t('localModels.speed', { rate: selectedRow.verdict.tokensPerSecond }) }}
-                            </p>
-                        </div>
-                        <div data-testid="talos-models-max-context-stat" class="rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] p-[var(--talos-space-inline)]">
-                            <p class="font-mono text-3xs uppercase tracking-wider text-[var(--talos-muted)]">{{ t('localModels.maxContextStatLabel') }}</p>
-                            <p class="font-mono text-sm font-semibold tabular-nums text-[var(--talos-text)]">{{ selectedRow.set.examination.state === 'read' ? selectedRow.set.examination.fit.maxContext : '—' }}</p>
-                        </div>
-                    </div>
-
-                    <p v-if="selectedRow.verdict" data-testid="talos-models-verdict" class="text-xs font-semibold" :class="{ 'text-[var(--talos-success)]': selectedRow.verdict.tone === 'good', 'text-[var(--talos-warning)]': selectedRow.verdict.tone === 'warn', 'text-[var(--talos-danger)]': selectedRow.verdict.tone === 'bad' }">
-                        {{ t(selectedRow.verdict.bandKey) }}
-                    </p>
-                    <template v-if="selectedRow.verdict">
-                        <p v-if="selectedRow.verdict.reasonKey" class="text-2xs text-[var(--talos-muted)]">{{ t(selectedRow.verdict.reasonKey) }}</p>
-                        <p data-testid="talos-models-context" class="text-3xs text-[var(--talos-muted)]">{{ t('localModels.contextExplain', { context: store.context }) }}</p>
-                        <button v-if="selectedRow.verdict.counterOfferContext" type="button" data-testid="talos-models-counteroffer" class="talos-pressable min-h-touch text-left text-2xs text-[var(--talos-accent)] underline" @click="acceptCounterOffer(selectedRow.key, selectedRow.verdict.counterOfferContext)">{{ t('localModels.counterOffer', { context: selectedRow.verdict.counterOfferContext }) }}</button>
-                    </template>
-                    <p v-else-if="selectedRow.set.examination.state === 'reading'" class="text-2xs text-[var(--talos-muted)]">{{ t('localModels.examining') }}</p>
-                    <p v-else-if="selectedRow.set.examination.state === 'unreadable'" class="text-2xs text-[var(--talos-muted)]">{{ t('localModels.unreadable') }} {{ explain(selectedRow.set.examination.reason) }}</p>
-
-                    <Button v-if="selectedRow.set.examination.state !== 'reading'" type="button" data-testid="talos-models-examine" class="talos-pressable min-h-touch self-start rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-[var(--talos-space-control)] text-xs text-[var(--talos-text)]" @click="talosExamineSet(selectedRow.key)">{{ selectedRow.set.examination.state === 'unread' ? t('localModels.examine') : t('localModels.recheck') }}</Button>
-                </div>
-
-                <!-- Model Lab Blocco 4 — il ledger di provenienza, sempre
-                     visibile per la variante scelta (non piu' dietro un
-                     tocco "Dettagli"): stessi dati di selectedRow.verdict,
-                     nessun secondo calcolo. -->
-                <div data-testid="talos-models-ledger-panel" class="min-w-0 rounded-[var(--talos-radius-card)] border border-[var(--talos-border)] bg-[var(--talos-panel)]/70 p-[var(--talos-space-control)]">
-                    <TalosModelResourceLedger v-if="selectedRow.set.examination.state === 'read'" :rows="selectedRow.set.examination.ledger" />
-                    <p v-else-if="selectedRow.set.examination.state === 'reading'" class="text-2xs text-[var(--talos-muted)]">{{ t('localModels.examining') }}</p>
-                    <p v-else class="text-2xs text-[var(--talos-muted)]">{{ t('localModels.ledgerTitle') }}</p>
                 </div>
             </div>
-        </template>
+            <div class="lmp-setsec">
+                <h4>{{ t('localModelsPage.kvH') }}</h4>
+                <p>{{ t('localModelsPage.kvP') }}</p>
+                <div class="lmp-list" role="radiogroup" data-testid="talos-lmp-kv" :aria-label="t('localModelsPage.kvH')">
+                    <button
+                        v-for="opt in kvOptions"
+                        :key="opt.k"
+                        type="button"
+                        class="lmp-vrow"
+                        role="radio"
+                        :aria-checked="store.kvCacheType === opt.k"
+                        @click="talosSetLocalKvCacheType(opt.k)"
+                    >
+                        <span class="lmp-radio" aria-hidden="true" />
+                        <span class="lmp-rb"><span class="lmp-rn">{{ opt.n }}</span><span class="lmp-rs" style="display:block">{{ opt.d }}</span></span>
+                    </button>
+                </div>
+            </div>
+            <div class="lmp-setsec">
+                <div class="lmp-legend lmp-two">
+                    <template v-if="setSpeed"><span>{{ t('localModelsPage.speed') }}</span><span class="lmp-v lmp-num">{{ setSpeed }}</span></template>
+                    <template v-if="setFor"><span>{{ t('localModelsPage.fileL') }}</span><span class="lmp-v lmp-mono lmp-file">{{ setFor.file }}</span></template>
+                </div>
+                <p class="lmp-hint" style="margin-top:12px">{{ t('localModelsPage.globalNote') }}</p>
+            </div>
         </template>
 
-        <div v-if="store.leftovers.totalBytes > 0" data-testid="talos-models-leftovers" class="flex flex-wrap items-center gap-[var(--talos-space-inline)] text-2xs text-[var(--talos-muted)]">
-            <span>{{ t('localModels.leftovers', { size: talosFormatBytes(store.leftovers.totalBytes) }) }}</span>
-            <button type="button" data-testid="talos-models-reclaim" class="talos-pressable min-h-touch rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-[var(--talos-space-control)] text-[var(--talos-text)]" @click="reclaim">{{ t('localModels.reclaim') }}</button>
-        </div>
-        <p v-if="refused" role="alert" data-testid="talos-models-refused" class="text-xs text-[var(--talos-danger)]">{{ refused }}</p>
+        <!-- ============ la scheda del modello ============ -->
+        <template v-else-if="view === 'card'">
+            <div class="lmp-head">
+                <h1>{{ name }}</h1>
+                <div class="lmp-repo lmp-mono">{{ t('localModelsPage.cardFrom', { id: repoId }) }}</div>
+            </div>
+            <dl v-if="cardFacts.length" class="lmp-kv">
+                <template v-for="f in cardFacts" :key="f.k">
+                    <dt>{{ f.k }}</dt><dd :class="f.mono ? 'lmp-mono' : 'lmp-num'">{{ f.v }}</dd>
+                </template>
+            </dl>
+            <p class="lmp-small">{{ t('localModelsPage.cardImgs') }}</p>
+            <!-- Giudice v3091, punto 9: il README dell'autore INTERO, letto con la stessa strada dei messaggi della chat, senza immagini né badge. -->
+            <div class="lmp-prose" data-testid="talos-lmp-card">
+                <TalosMobileMessageContent v-if="readme" :content="readme" />
+                <p v-else-if="card" class="lmp-hint">{{ t('localModels.noReadme') }}</p>
+            </div>
+            <a class="lmp-btn lmp-full" style="margin-top:8px" :href="hfUrl" target="_blank" rel="noopener noreferrer" data-testid="talos-lmp-card-hf"><TalosLmpIcon name="ext" />{{ t('localModelsPage.openHF') }}</a>
+        </template>
+
+        <!-- ============ la pagina ============ -->
+        <template v-else>
+            <!-- Giudice v3091, punto 5: il ⋮ sta nella barra in alto (la `.appbar` del bozzetto), non dentro la testa col nome. -->
+            <div class="lmp-appbar">
+                <button type="button" class="lmp-ib" data-testid="talos-lmp-repo-menu" :aria-label="t('localModelsPage.more')" aria-haspopup="dialog" @click="sheet = { type: 'repomenu' }"><TalosLmpIcon name="more" /></button>
+            </div>
+            <div class="lmp-head">
+                <h1>{{ name }}</h1>
+                <div class="lmp-repo lmp-mono">{{ repoId }}</div>
+                <div v-if="facts" class="lmp-facts lmp-num">{{ facts }}</div>
+            </div>
+
+            <template v-if="repo?.failure">
+                <div class="lmp-msg lmp-err" role="alert" style="margin-top:14px" data-testid="talos-lmp-repo-error">{{ t('localModelsPage.repoErr') }}</div>
+                <button type="button" class="lmp-btn lmp-full" style="margin-top:10px" data-testid="talos-lmp-repo-retry" @click="retry">{{ t('localModelsPage.retry') }}</button>
+            </template>
+            <template v-else-if="!repo || repo.loading">
+                <div class="lmp-card lmp-skel" role="status" :aria-label="t('localModels.loading')" style="margin-top:16px" />
+            </template>
+            <template v-else>
+                <p v-if="summary" class="lmp-sum">{{ summary }}</p>
+                <div v-if="speaksItalianNo" class="lmp-msg lmp-warn" role="status">{{ t('localModelsPage.langWarn') }}</div>
+
+                <!-- nessuna versione entra -->
+                <div v-if="!pick" class="lmp-card lmp-pick" data-testid="talos-lmp-pick">
+                    <div class="lmp-lbl">{{ t('localModelsPage.bestFor') }}</div>
+                    <div class="lmp-q">{{ t('localModelsPage.noneFits') }}</div>
+                    <template v-if="smallest">
+                        <TalosModelFitBar :tone="'over'" :ratio="smallest.fit.ratio" :label="t('localModelsPage.fitOver')" />
+                        <p v-if="smallest.fit.needBytes !== null && ramFree !== null" class="lmp-small">{{ t('localModelsPage.notFitWhy', { q: smallest.label, need: fmt(smallest.fit.needBytes), free: fmt(ramFree) }) }}</p>
+                    </template>
+                    <button v-if="versions.length > 1" type="button" class="lmp-linkb" style="margin-top:6px" data-testid="talos-lmp-other" :aria-expanded="showOther" @click="showOther = !showOther">{{ showOther ? t('localModelsPage.hideVers') : t('localModelsPage.otherVers', { n: versions.length - 1 }) }}</button>
+                    <div v-if="showOther" class="lmp-list lmp-vers" role="radiogroup" :aria-label="t('localModelsPage.chooseVer')">
+                        <button v-for="v in versions" :key="v.key" type="button" class="lmp-vrow" role="radio" :aria-checked="false" :aria-disabled="v.fit.tone === 'over' ? 'true' : undefined" @click="choose(v)">
+                            <span class="lmp-radio" aria-hidden="true" />
+                            <span class="lmp-rb">
+                                <span class="lmp-rt"><span class="lmp-rn lmp-mono">{{ v.label }}</span><span class="lmp-small lmp-num">{{ fmt(v.totalBytes) }}</span></span>
+                                <TalosModelFitBar :tone="v.fit.tone" :ratio="v.fit.ratio" :label="rowLabel(v)" :muted="v.fit.tone === 'over'" />
+                                <span v-if="rowWhy(v)" class="lmp-why">{{ rowWhy(v) }}</span>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- la versione per questo telefono -->
+                <div v-else-if="sel" class="lmp-card lmp-pick" data-testid="talos-lmp-pick">
+                    <div class="lmp-lbl">{{ t('localModelsPage.bestFor') }}</div>
+                    <div class="lmp-q">
+                        <span class="lmp-mono">{{ sel.label }}</span><small class="lmp-num">{{ fmt(sel.totalBytes) }}</small>
+                        <span v-if="sel.key === pick.key" class="lmp-chip lmp-acc">{{ t('localModelsPage.recBadge') }}</span>
+                    </div>
+                    <TalosModelFitBar :tone="sel.fit.tone" :ratio="sel.fit.ratio" :label="fitLabel(sel)" />
+                    <p v-if="why" class="lmp-small">{{ why }}</p>
+                    <div class="lmp-act">
+                        <!-- già sul telefono -->
+                        <template v-if="onPhone">
+                            <div v-if="onPhoneInUse" class="lmp-btns">
+                                <span class="lmp-chip lmp-acc lmp-big"><TalosLmpIcon name="check" />{{ t('localModelsPage.inUseNow') }}<template v-if="onPhoneQuant"> · {{ onPhoneQuant }}</template></span>
+                                <button type="button" class="lmp-btn" data-testid="talos-lmp-open-chat" @click="openChat">{{ t('localModelsPage.openChat') }}</button>
+                            </div>
+                            <template v-else>
+                                <div class="lmp-small" style="margin-bottom:8px">{{ t('localModelsPage.onPhone', { q: onPhoneQuant }) }}</div>
+                                <div class="lmp-btns">
+                                    <button v-if="onPhoneProfile" type="button" class="lmp-btn lmp-pri" data-testid="talos-lmp-use" @click="useInChat"><TalosLmpIcon name="chat" />{{ t('localModelsPage.useInChat') }}</button>
+                                    <button type="button" class="lmp-btn lmp-dan" data-testid="talos-lmp-delete" @click="sheet = { type: 'del', file: onPhone }">{{ t('localModelsPage.del') }}</button>
+                                </div>
+                            </template>
+                            <p v-if="onPhoneOthers" class="lmp-small" data-testid="talos-lmp-on-phone-more">
+                                {{ t('localModelsPage.onPhoneMore', { list: onPhoneOthers }) }}
+                                <button type="button" class="lmp-linkb" @click="seeMine">{{ t('localModelsPage.seeMine') }}</button>
+                            </p>
+                        </template>
+                        <!-- sta arrivando -->
+                        <template v-else-if="transfer">
+                            <div class="lmp-dlh"><b>{{ transfer.phase === 'failed' ? '' : talosLmpPhaseText(transfer, t, locale) }}</b></div>
+                            <div v-if="transfer.phase === 'failed'" class="lmp-msg lmp-err" role="alert" style="margin:0 0 4px">
+                                {{ talosLmpPhaseText(transfer, t, locale) }}
+                                <button v-if="/space|storage|disk|ENOSPC/i.test(transfer.failure ?? '')" type="button" class="lmp-linkb" @click="seeMine">{{ t('localModelsPage.seeMine') }}</button>
+                            </div>
+                            <div
+                                class="lmp-pbar"
+                                :class="{ 'lmp-ind': talosLmpIndeterminate(transfer), 'lmp-stop': transfer.phase === 'failed' }"
+                                role="progressbar"
+                                :aria-label="transferTitle"
+                                v-bind="talosLmpIndeterminate(transfer) ? {} : { 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': talosLmpPercent(transfer) }"
+                            ><i :style="talosLmpIndeterminate(transfer) ? {} : { width: `${talosLmpPercent(transfer)}%` }" /></div>
+                            <div class="lmp-dlh lmp-small lmp-num"><span>{{ talosLmpOfTotal(transfer, t, locale) }}</span><span>{{ talosLmpEta(transfer, t) }}</span></div>
+                            <p v-if="transfer.phase === 'running'" class="lmp-small">{{ t('localModelsPage.mobileData') }}</p>
+                            <div v-if="transfer.phase !== 'verifying' && transfer.phase !== 'pausing'" class="lmp-btns" style="margin-top:10px">
+                                <button v-if="talosLmpCanPause(transfer)" type="button" class="lmp-btn" data-testid="talos-lmp-dl-pause" @click="pause(transfer)"><TalosLmpIcon name="pause" />{{ t('localModelsPage.pause') }}</button>
+                                <button v-else-if="talosLmpCanResume(transfer)" type="button" class="lmp-btn lmp-pri" data-testid="talos-lmp-dl-resume" @click="resume(transfer)"><TalosLmpIcon name="play" />{{ transfer.phase === 'failed' && !/space|storage|disk|ENOSPC/i.test(transfer.failure ?? '') ? t('localModelsPage.retryDl') : t('localModelsPage.resume') }}</button>
+                                <button type="button" class="lmp-btn lmp-dan" data-testid="talos-lmp-dl-cancel" @click="sheet = { type: 'cancel', item: transfer }">{{ t('localModelsPage.cancel') }}</button>
+                            </div>
+                        </template>
+                        <!-- da scaricare -->
+                        <template v-else>
+                            <button type="button" class="lmp-btn lmp-pri lmp-full" data-testid="talos-lmp-download" :disabled="!enoughDisk || sel.fit.tone === 'over'" @click="download"><TalosLmpIcon name="dl" />{{ t('localModelsPage.download', { q: sel.label, s: fmt(sel.totalBytes) }) }}</button>
+                            <div v-if="!enoughDisk && diskFree !== null" class="lmp-msg lmp-err" role="alert">
+                                <b>{{ t('localModelsPage.needSpace', { need: fmt(sel.totalBytes), have: fmt(diskFree) }) }}</b>{{ t('localModelsPage.needSpaceFix') }}
+                                <button type="button" class="lmp-linkb" @click="seeMine">{{ t('localModelsPage.seeMine') }}</button>
+                            </div>
+                            <div v-if="refusal" class="lmp-msg lmp-warn" role="alert">{{ refusal }}</div>
+                        </template>
+                    </div>
+                    <button v-if="versions.length > 1" type="button" class="lmp-linkb" style="margin-top:6px" data-testid="talos-lmp-other" :aria-expanded="showOther" @click="showOther = !showOther">{{ showOther ? t('localModelsPage.hideVers') : t('localModelsPage.otherVers', { n: versions.length - 1 }) }}</button>
+                    <div v-if="showOther" class="lmp-list lmp-vers" role="radiogroup" :aria-label="t('localModelsPage.chooseVer')">
+                        <button
+                            v-for="v in versions"
+                            :key="v.key"
+                            type="button"
+                            class="lmp-vrow"
+                            role="radio"
+                            :aria-checked="v.key === sel.key"
+                            :aria-disabled="v.fit.tone === 'over' ? 'true' : undefined"
+                            @click="choose(v)"
+                        >
+                            <span class="lmp-radio" aria-hidden="true" />
+                            <span class="lmp-rb">
+                                <span class="lmp-rt">
+                                    <span class="lmp-rn lmp-mono">{{ v.label }}</span><span class="lmp-small lmp-num">{{ fmt(v.totalBytes) }}</span>
+                                    <span v-if="v.key === pick.key" class="lmp-chip lmp-acc">{{ t('localModelsPage.recBadge') }}</span>
+                                </span>
+                                <TalosModelFitBar :tone="v.fit.tone" :ratio="v.fit.ratio" :label="rowLabel(v)" :muted="v.fit.tone === 'over'" />
+                                <span v-if="rowWhy(v)" class="lmp-why">{{ rowWhy(v) }}</span>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <RouterLink :to="target('settings')" class="lmp-navrow" data-testid="talos-lmp-nav-settings">
+                    <TalosLmpIcon name="tune" />
+                    <span class="lmp-rb">{{ t('localModelsPage.settings') }}<small class="lmp-num">{{ t('localModelsPage.settingsRow', { c: ctxName(store.context), k: kvName }) }}</small></span>
+                    <TalosLmpIcon name="chev" />
+                </RouterLink>
+                <RouterLink :to="target('card')" class="lmp-navrow" data-testid="talos-lmp-nav-card">
+                    <TalosLmpIcon name="doc" />
+                    <span class="lmp-rb">{{ t('localModelsPage.readCard') }}<small>{{ t('localModelsPage.readCardSub') }}</small></span>
+                    <TalosLmpIcon name="chev" />
+                </RouterLink>
+            </template>
+        </template>
+
+        <!-- ============ fogli ============ -->
+        <TalosLmpSheet v-if="sheet" :label="sheetLabel(sheet)" @close="sheet = null">
+            <template v-if="sheet.type === 'repomenu'">
+                <h3>{{ name }}</h3>
+                <p class="lmp-mono" style="font-size:calc(.78rem * var(--talos-ui-scale, 1))">{{ repoId }}</p>
+                <a class="lmp-sitem" :href="hfUrl" target="_blank" rel="noopener noreferrer" data-testid="talos-lmp-open-hf" @click="sheet = null"><TalosLmpIcon name="ext" />{{ t('localModelsPage.openHF') }}</a>
+                <button type="button" class="lmp-sitem" data-testid="talos-lmp-copy-link" @click="copyLink"><TalosLmpIcon name="link" />{{ t('localModelsPage.copyLink') }}</button>
+            </template>
+            <template v-else-if="sheet.type === 'cancel'">
+                <h3>{{ t('localModelsPage.cancelQ', { m: transferTitle }) }}</h3>
+                <p>{{ t('localModelsPage.cancelP') }}</p>
+                <div class="lmp-btns">
+                    <button type="button" class="lmp-btn" @click="sheet = null">{{ t('localModelsPage.keep') }}</button>
+                    <button type="button" class="lmp-btn lmp-dan lmp-fill" data-testid="talos-lmp-dl-confirm-cancel" @click="confirmCancel(sheet.item)">{{ t('localModelsPage.confirmCancel') }}</button>
+                </div>
+            </template>
+            <template v-else>
+                <h3>{{ t('localModelsPage.delQ', { n: name }) }}</h3>
+                <p>{{ t('localModelsPage.delP', { s: fmt(freedBy(sheet.file)) }) }}<template v-if="onPhoneInUse"> {{ t('localModelsPage.delInUse') }}</template></p>
+                <div class="lmp-btns">
+                    <button type="button" class="lmp-btn" @click="sheet = null">{{ t('localModelsPage.cancel') }}</button>
+                    <button type="button" class="lmp-btn lmp-dan lmp-fill" data-testid="talos-models-delete-confirm" @click="confirmDelete(sheet.file)">{{ t('localModelsPage.delConfirm') }}</button>
+                </div>
+            </template>
+        </TalosLmpSheet>
+        <Teleport to="body">
+            <div v-if="toast" class="lmp-toast" role="status">{{ toast }}</div>
+        </Teleport>
     </div>
 </template>
-
-<style scoped>
-/*
- * Slider di contesto, Model Lab Blocco 2. Nessun precedente in questo
- * albero (nessun altro componente talos/ usa <input type="range">): niente
- * da riusare. Le pseudo-classi vendor (::-webkit-*, ::-moz-*) non hanno
- * equivalente nelle classi utility di Tailwind, motivo per cui questo file
- * guadagna il suo primo blocco <style> — il solo altro precedente
- * nell'albero e' TalosConsensoAutonomia.vue, per lo stesso motivo:
- * animazione/pseudo-elementi che le utility non esprimono. Stile minimo,
- * sugli stessi token --talos-* di ogni altro controllo di questa pagina.
- *
- * Ricerca di questo blocco: rimuovere l'appearance nativa, stilare
- * -webkit-slider-thumb/-moz-range-thumb e -webkit-slider-runnable-track/
- * -moz-range-track separatamente (i browser non condividono un selettore),
- * mantenere il focus-visible nativo — mai perdere tastiera/touch/screen
- * reader mentre si ridisegna solo l'aspetto.
- */
-.talos-context-slider {
-    appearance: none;
-    -webkit-appearance: none;
-    width: 100%;
-    /* Area toccabile piena altezza; il track visivo resta sottile sotto. */
-    height: var(--talos-touch-target);
-    background: transparent;
-    cursor: pointer;
-}
-
-.talos-context-slider::-webkit-slider-runnable-track {
-    height: 4px;
-    border-radius: 9999px;
-    background: var(--talos-border);
-}
-
-.talos-context-slider::-moz-range-track {
-    height: 4px;
-    border-radius: 9999px;
-    background: var(--talos-border);
-}
-
-.talos-context-slider::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 20px;
-    height: 20px;
-    margin-top: -8px;
-    border-radius: 9999px;
-    background: var(--talos-accent);
-    border: none;
-}
-
-.talos-context-slider::-moz-range-thumb {
-    width: 20px;
-    height: 20px;
-    border-radius: 9999px;
-    background: var(--talos-accent);
-    border: none;
-}
-
-.talos-context-slider:focus-visible {
-    outline: 2px solid var(--talos-ring, var(--talos-accent));
-    outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .talos-context-slider::-webkit-slider-thumb { transition: transform 120ms ease-out; }
-    .talos-context-slider::-moz-range-thumb { transition: transform 120ms ease-out; }
-}
-
-.talos-context-slider:active::-webkit-slider-thumb { transform: scale(1.1); }
-.talos-context-slider:active::-moz-range-thumb { transform: scale(1.1); }
-</style>

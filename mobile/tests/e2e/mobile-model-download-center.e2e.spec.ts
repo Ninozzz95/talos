@@ -133,20 +133,36 @@ test.beforeEach(async ({ page }) => {
     await installTransferBridge(page)
 })
 
+
+/*
+ * Owner 2026-12-02, mockup «Modelli locali e Hugging Face» 0.1.52 (TalosMobileDownloadRing.vue:1-10): the header
+ * button is no longer a drop-down centre with its own pause, resume and cancel — a second, smaller copy of what «I miei
+ * modelli» already shows. It is a ring, its name says the real state, and the tap lands on «I miei modelli», where the
+ * commands live (TalosMobileLocalModels.vue:490-513, one cancel sheet at :699-706). These journeys walk that path with
+ * the same promises they made on the old centre.
+ */
+const LOCAL_SCREEN = 'settings-models-local-screen'
+
+async function transferState(page: Page): Promise<Array<{ id: string, phase: string, active: boolean }>> {
+    return page.evaluate(() => (JSON.parse(localStorage.getItem('talos.e2e.model-transfer') ?? '{"items":[]}') as {
+        items: Array<{ id: string, phase: string, active: boolean }>
+    }).items.map(({ id, phase, active }) => ({ id, phase, active })))
+}
+
 test('two rows keep their actions isolated and never create a third active worker', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/')
     await page.evaluate(() => {
         const first = {
             id: 'transfer-a', jobId: 100_201, createdAtMs: 1,
-            phase: 'running', active: true, repo: 'owner/a', revision: 'pin-a',
+            phase: 'running', active: true, repo: 'owner/Model-A-GGUF', revision: 'pin-a',
             paths: ['a.gguf'], modelName: 'Model A', haveBytes: 25, totalBytes: 100,
             runner: 'USER_INITIATED_JOB', networkBound: true,
             failure: null, resumable: true,
         }
         const second = {
             id: 'transfer-b', jobId: 100_202, createdAtMs: 2,
-            phase: 'running', active: true, repo: 'owner/b', revision: 'pin-b',
+            phase: 'running', active: true, repo: 'owner/Model-B-GGUF', revision: 'pin-b',
             paths: ['b.gguf'], modelName: 'Model B', haveBytes: 50, totalBytes: 200,
             runner: 'USER_INITIATED_JOB', networkBound: true,
             failure: null, resumable: true,
@@ -155,20 +171,30 @@ test('two rows keep their actions isolated and never create a third active worke
     })
     await page.reload()
     await page.getByTestId('talos-download-center-trigger').click()
+    await expect(page.getByTestId(LOCAL_SCREEN)).toBeVisible()
 
-    const rows = page.getByTestId('talos-download-center-item')
+    const rows = page.getByTestId('talos-lmp-dl-row')
     await expect(rows).toHaveCount(2)
     const first = rows.filter({ hasText: 'Model A' })
     const second = rows.filter({ hasText: 'Model B' })
-    await first.getByTestId('talos-download-center-pause').click()
-    await expect(first.getByTestId('talos-download-center-resume')).toBeVisible()
-    await expect(second.getByTestId('talos-download-center-pause')).toBeVisible()
+    await first.getByTestId('talos-lmp-dl-pause').click()
+    await expect(first.getByTestId('talos-lmp-dl-resume')).toBeVisible()
+    await expect(second.getByTestId('talos-lmp-dl-pause')).toBeVisible()
 
-    await second.getByTestId('talos-download-center-cancel').click()
-    await expect(first.getByTestId('talos-download-center-cancel-confirm')).toHaveCount(0)
-    await second.getByTestId('talos-download-center-cancel-confirm').click()
+    await second.getByTestId('talos-lmp-dl-cancel').click()
+    // One question, about the row that asked: never a second sheet, never the other download's name.
+    const sheet = page.getByTestId('talos-lmp-sheet')
+    await expect(sheet).toHaveCount(1)
+    await expect(sheet).toContainText('Model B')
+    await expect(sheet).not.toContainText('Model A')
+    await sheet.getByTestId('talos-lmp-dl-confirm-cancel').click()
+    await expect(sheet).toHaveCount(0)
     await expect(rows).toHaveCount(1)
     await expect(rows.filter({ hasText: 'Model A' })).toBeVisible()
+    await expect(rows.filter({ hasText: 'Model A' }).getByTestId('talos-lmp-dl-resume')).toBeVisible()
+
+    // What the device was told: B is gone, A is still paused, and no worker was started or resumed on the side.
+    expect(await transferState(page)).toEqual([{ id: 'transfer-a', phase: 'paused', active: false }])
 })
 
 test('C45-RED-08G a durable transfer pauses, survives reload, resumes and cancels from the global center', async ({ page }) => {
@@ -176,26 +202,40 @@ test('C45-RED-08G a durable transfer pauses, survives reload, resumes and cancel
     await page.goto('/')
 
     const trigger = page.getByTestId('talos-download-center-trigger')
+    const row = page.getByTestId('talos-lmp-dl-row')
     await expect(trigger).toBeVisible()
-    await expect(trigger).toHaveAttribute('aria-label', /SmolLM2 360M Q5_K_M, 25%/)
+    await expect(trigger).toHaveAttribute('aria-label', 'Downloading: SmolLM2 360M Q5_K_M 25%')
     await trigger.click()
-    await expect(page.getByTestId('talos-download-center-progress')).toHaveAttribute('aria-valuenow', '25')
+    await expect(page.getByTestId(LOCAL_SCREEN)).toBeVisible()
+    await expect(row).toHaveCount(1)
+    await expect(row.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25')
 
-    await page.getByTestId('talos-download-center-pause').click()
-    await expect(page.getByTestId('talos-download-center-resume')).toBeVisible()
+    await row.getByTestId('talos-lmp-dl-pause').click()
+    await expect(row.getByTestId('talos-lmp-dl-resume')).toBeVisible()
+    // Back in chat the global button names the real state, not «Downloading».
+    await page.getByRole('button', { name: 'Close Local models' }).click()
+    await expect(page.getByTestId('talos-mobile-tool-sheet')).toHaveCount(0)
+    await expect(trigger).toBeVisible()
+    await expect(trigger).toHaveAttribute('aria-label', 'Paused: SmolLM2 360M Q5_K_M 25%')
 
     await page.reload()
     await expect(trigger).toBeVisible()
+    await expect(trigger).toHaveAttribute('aria-label', 'Paused: SmolLM2 360M Q5_K_M 25%')
     await trigger.click()
-    await expect(page.getByTestId('talos-download-center-resume')).toBeVisible()
-    await page.getByTestId('talos-download-center-resume').click()
-    await expect(page.getByTestId('talos-download-center-pause')).toBeVisible()
+    await expect(page.getByTestId(LOCAL_SCREEN)).toBeVisible()
+    await expect(row.getByTestId('talos-lmp-dl-resume')).toBeVisible()
+    await row.getByTestId('talos-lmp-dl-resume').click()
+    await expect(row.getByTestId('talos-lmp-dl-pause')).toBeVisible()
 
-    await page.getByTestId('talos-download-center-cancel').click()
-    const confirmCancel = page.getByTestId('talos-download-center-cancel-confirm')
+    await row.getByTestId('talos-lmp-dl-cancel').click()
+    const confirmCancel = page.getByTestId('talos-lmp-dl-confirm-cancel')
     await expect(confirmCancel).toBeVisible()
     await confirmCancel.click()
+    await expect(row).toHaveCount(0)
+    await page.getByRole('button', { name: 'Close Local models' }).click()
+    await expect(page.getByTestId('talos-mobile-tool-sheet')).toHaveCount(0)
     await expect(trigger).toHaveCount(0)
+    expect(await transferState(page)).toEqual([])
 
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
         .toBeLessThanOrEqual(0)
@@ -209,16 +249,23 @@ test('Download Center stays in chat navigation and returns after leaving Model L
     const drawer = page.getByTestId('talos-mobile-sidebar')
     await expect(drawer.getByTestId('talos-download-center-trigger')).toBeVisible()
     await drawer.getByTestId('talos-download-center-trigger').click()
-    const drawerCenter = page.getByTestId('talos-download-center-content')
-    await expect(drawerCenter).toBeVisible()
-    await drawerCenter.getByLabel('Close').click()
-    await expect(drawerCenter).toHaveCount(0)
-    await drawer.getByRole('button', { name: 'Open Settings' }).click()
+    // The main menu is a native modal dialog: left open, it would sit over the page the button just opened.
+    await expect(drawer).toBeHidden()
     const sheet = page.getByTestId('talos-mobile-tool-sheet')
+    await expect(sheet).toBeVisible()
+    await expect(sheet.getByTestId(LOCAL_SCREEN)).toBeVisible()
+    await expect(sheet.getByTestId('talos-lmp-dl-row')).toHaveCount(1)
+    await page.getByRole('button', { name: 'Close Local models' }).click()
+    await expect(sheet).toHaveCount(0)
+
+    // The same list through Settings, and the station chrome carries no second button.
+    await page.getByLabel('Open menu').click()
+    await drawer.getByRole('button', { name: 'Open Settings' }).click()
     await expect(sheet).toBeVisible()
     await page.getByTestId('settings-model-lab-link').click()
     await page.getByTestId('talos-model-lab-destination').filter({ hasText: 'Local models' }).click()
-    await expect(page.getByTestId('settings-models-local-screen')).toBeVisible()
+    await expect(page.getByTestId(LOCAL_SCREEN)).toBeVisible()
+    await expect(page.getByTestId('talos-lmp-dl-row')).toHaveCount(1)
     await expect(page.getByTestId('talos-models-transfer')).toHaveCount(0)
 
     // Owner 2026-09-14: downloads belong in chat/sidebar, not station chrome.
@@ -239,6 +286,6 @@ test('Download Center stays in chat navigation and returns after leaving Model L
     await expect(tablet.getByTestId('talos-download-center-trigger')).toBeVisible()
     await expect(page.getByTestId('talos-download-center-trigger')).toHaveCount(1)
     await tablet.getByTestId('talos-download-center-trigger').click()
-    await expect(page.getByTestId('talos-download-center-content')).toBeVisible()
-    await page.getByTestId('talos-download-center-content').getByLabel('Close').click()
+    await expect(page.getByTestId(LOCAL_SCREEN)).toBeVisible()
+    await expect(page.getByTestId('talos-lmp-dl-row')).toHaveCount(1)
 })

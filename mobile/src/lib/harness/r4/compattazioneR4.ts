@@ -250,10 +250,51 @@ const MOTIVI: Record<string, string> = {
     'non-salvata': 'chat.compaction.failure.notSaved',
     interrotta: 'chat.compaction.failure.interrupted',
     ripiego: 'chat.compaction.failure.fellBack',
+    // Collaudo 0.1.53, giro 285: i motivi del nucleo del PC che il telefono non diceva (cli/src/tui/app.ts `KERNEL_COMPACTION_CODES`)
+    'al-minimo': 'chat.compaction.failure.atMinimum',
+    inefficace: 'chat.compaction.failure.ineffective',
+    'poco-utile': 'chat.compaction.failure.littleGain',
+    rifiuto: 'chat.compaction.failure.refused',
+    esaurito: 'chat.compaction.failure.exhausted',
+    'non-disponibile': 'chat.compaction.failure.modelUnavailable',
+    // `motivoPubblico` del registro quando il nucleo non ha dato un motivo
+    'non-riuscita': 'chat.compaction.failure.unknown',
 }
 export function motivoUmanoR4(motivo: string | null | undefined, dettaglio: string | null | undefined, t: TraduttoreR4): string {
     const frase = motivo && Object.hasOwn(MOTIVI, motivo) ? t(MOTIVI[motivo]) : String(motivo ?? '')
     return dettaglio ? `${frase} (${dettaglio})` : frase
+}
+
+/**
+ * L'esito di «Compatta» (`POST /:id/compact`), come r4 lo manda: `compattato`, il `motivo` del nucleo quando non ha compattato
+ * (session-registry.mjs `compatta`) o l'`error` del motore del contesto (sul PC).
+ */
+export interface EsitoCompattaOraR4 {
+    compattato: boolean
+    motivo: string | null
+    codice: string | null
+    messaggio: string | null
+}
+export function leggiEsitoCompattaOraR4(dati: unknown): EsitoCompattaOraR4 {
+    const d = (dati && typeof dati === 'object' ? dati : {}) as { compattato?: unknown; motivo?: unknown; error?: { code?: unknown; message?: unknown } | null }
+    const errore = d.error && typeof d.error === 'object' ? d.error : null
+    return { compattato: d.compattato === true, motivo: testo(d.motivo), codice: testo(errore?.code), messaggio: testo(errore?.message) }
+}
+
+/**
+ * Collaudo 0.1.53, giro 285 (foto 39, 44, 47): «Ancora niente da compattare» valeva per QUALUNQUE `compattato:false`, anche con 31,5k
+ * di contesto e un riassunto fallito. Come la CLI (cli/src/tui/app.ts `compactResultView`): «niente da compattare» solo quando il
+ * nucleo lo dice (`niente-da-compattare`, o `CTX_NOTHING_TO_COMPACT` del motore del contesto); nessuno spazio liberato è un esito;
+ * ogni altro `false` dice il suo motivo, con le parole della riga della conversazione.
+ */
+export function testoCompattaOraR4(esito: EsitoCompattaOraR4, t: TraduttoreR4): string {
+    if (esito.compattato) return t('harness.r4Compacted')
+    if (esito.motivo === 'niente-da-compattare' || esito.codice === 'CTX_NOTHING_TO_COMPACT') return t('harness.r4NothingToCompact')
+    if (esito.codice === 'CTX_NO_REDUCTION') return t('harness.r4CompactNoSpaceFreed')
+    const motivo = esito.motivo
+        ? motivoUmanoR4(esito.motivo, null, t)
+        : esito.codice ? (esito.messaggio ?? esito.codice) : t('chat.compaction.failure.unknown')
+    return `${t('chat.compaction.row.notSummarized')} · ${motivo}`
 }
 
 export interface EsitoCompattazioneR4 {

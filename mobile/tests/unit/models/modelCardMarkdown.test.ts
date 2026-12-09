@@ -101,6 +101,31 @@ describe('la sorgente della scheda modello', () => {
         expect(renderTalosMarkdown(prepared, { allowExternalImages: true }).html).toContain(`<img src="${src}"`)
     })
 
+    it('images:false (scheda 0.1.52, giudice v3091 punto 9): via ogni immagine, ma non dentro il codice', () => {
+        const src = 'https://cdn-uploads.huggingface.co/production/uploads/liquid.png'
+        const readme = [
+            'Prima ![grafico](https://example.com/bench.png) dopo',
+            `<img src="${src}" alt="Liquid AI" />`,
+            `<div align="center">\n  <img\n    src="${src}"\n    alt="Liquid AI"\n  />\n</div>`,
+            '[![logo](https://example.com/logo.png)](https://example.com)',
+            '```md',
+            '![resta](https://example.com/codice.png)',
+            '```',
+        ].join('\n')
+        const senza = talosModelCardMarkdown(readme, { images: false })
+        expect(senza).toContain('Prima  dopo')
+        expect(senza).not.toContain('bench.png')
+        expect(senza).not.toContain('liquid.png')
+        expect(senza).not.toContain('logo.png')
+        expect(senza).not.toContain('](https://example.com)')
+        expect(senza).toContain('![resta](https://example.com/codice.png)')
+        expect(renderTalosMarkdown(senza, { allowExternalImages: true }).html).not.toContain('<img')
+        // di serie resta tutto come prima
+        const con = talosModelCardMarkdown(readme)
+        expect(con).toContain('bench.png')
+        expect(con).toContain(`![Liquid AI](${src})`)
+    })
+
     /**
      * ⛔ MISURATO sul Pad, sulla scheda di `unsloth/Qwen3-4B-GGUF`: due
      * paragrafi comparivano in monospaziato dentro un riquadro. Nel README

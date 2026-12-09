@@ -119,9 +119,12 @@ describe('⛔ la scheda di provenienza e il codice dicono la stessa cosa', () =>
         const servizio = leggi(SERVIZIO)
 
         // Quelli che la scheda promette di scaricare e verificare.
+        // ⛔ Riga 279 (09/12/2026): nessuno. Mel ed embedding venivano da openWakeWord (CC BY-NC-SA 4.0); adesso sono
+        // rifatti da noi dalla fonte Google Apache-2.0 e stanno nel repo, fra i nostri. Il formato a tre colonne resta
+        // valido per il cancello di Gradle, se un giorno servisse di nuovo un file pubblicato.
         const scaricati = [...scheda.matchAll(/^\|\s*`parola\/([^`]+)`\s*\|\s*\d+\s*\|\s*`[0-9a-f]{64}`\s*\|$/gm)]
             .map((m) => m[1])
-        expect(scaricati.length).toBeGreaterThan(0)
+        expect(scaricati).toEqual([])
         /*
          * ⛔ E quelli NATI IN CASA — quattro colonne, perché portano anche il
          * percorso nel repo.
@@ -137,6 +140,9 @@ describe('⛔ la scheda di provenienza e il codice dicono la stessa cosa', () =>
             /^\|\s*`parola\/([^`]+)`\s*\|\s*`[^`]+`\s*\|\s*\d+\s*\|\s*`[0-9a-f]{64}`\s*\|$/gm,
         )].map((m) => m[1])
         expect(inCasa, 'la parola in servizio è nostra: deve stare nella scheda').toContain('talos.onnx')
+        expect(inCasa, 'riga 279: mel ed embedding rifatti da noi').toEqual(
+            expect.arrayContaining(['melspectrogram.onnx', 'embedding_model.onnx']),
+        )
         const dichiarati = [...scaricati, ...inCasa]
 
         // Quelli che il codice apre davvero: i due fissi più la parola in corso.
@@ -227,6 +233,7 @@ describe('⛔ preparaOrecchioParola: ritentativi e impronta', () => {
     it('peso e impronta restano il cancello dopo lo scaricamento', () => {
         const testo = compito()
         expect(testo).toMatch(/if \(giu\.length\(\) != peso\)[\s\S]{0,200}?giu\.delete\(\)[\s\S]{0,80}?throw new GradleException\(\s*"PESO DIVERSO/)
-        expect(testo).toMatch(/def vera = improntaDi\(giu\.bytes\)\s*\n\s*if \(vera != impronta\)\s*\{\s*\n\s*giu\.delete\(\)\s*\n\s*throw new GradleException\(\s*"IMPRONTA DIVERSA/)
+        // riga 279: fra l'impronta vera e il suo confronto può stare solo il fermo dei modelli vietati (CC BY-NC-SA), che viene prima
+        expect(testo).toMatch(/def vera = improntaDi\(giu\.bytes\)\s*\n(?:\s*fermaSeVietata\(apk, vera\)\s*\n)?\s*if \(vera != impronta\)\s*\{\s*\n\s*giu\.delete\(\)\s*\n\s*throw new GradleException\(\s*"IMPRONTA DIVERSA/)
     })
 })

@@ -42,7 +42,8 @@ const SCELTE: Array<[string, string, RegExp, RegExp | null]> = [
     ['P20', 'components/codice/TalosCodiceR4Processi.vue', /'in-corso': LoaderCircle/u, /'in-corso': Zap/u],
     ['P21', 'components/chat/TalosMobileStatoChat.vue', /'in-coda': ListEnd/u, /\bHourglass\b/u],
     ['P22', 'components/codice/TalosCodiceR4Header.vue', /<EllipsisVertical /u, /\bMoreHorizontal\b/u],
-    ['P24', 'components/shell/TalosMobileDownloadCenterTrigger.vue', /<CircleX /u, /\bTrash2\b/u],
+    // P24 (la «X» di annullo nella tendina dei download) è uscita col bozzetto 0.1.52 approvato il 02/12/2026: la tendina
+    // non c'è più, il pulsante è un anello che porta a «I miei modelli» (prova `shell/anelloDeiDownload.test.ts`).
     ['P25', 'components/chat/TalosMobileChatMediaPanel.vue', /<Globe v-if/u, /size-2\.5|\bGlobe2\b/u],
     ['P27', 'components/codice/TalosCodiceR4Viste.vue', /icona: MessageSquareText/u, null],
     ['P28', 'lib/tools/toolIcons.ts', /audio: Music,/u, null],

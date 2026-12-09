@@ -25,7 +25,7 @@
     "attachments.loading": "Caricamento allegato",
     "attachments.loadingBody": "Attendi la ricevuta del file prima di inviare.",
     "attachments.screenshot": "Ultima schermata",
-    "attachments.screenshotBody": "Incolla lo screenshot nel composer con Ctrl+V: TALOS lo allega e ti dice quanto contesto costa.",
+    "attachments.screenshotBody": "Incolla lo screenshot nella casella di scrittura con Ctrl+V: TALOS lo allega e ti dice quanto contesto costa.",
     "attachments.imageFormat": "Formato immagine non supportato",
     "attachments.imageFormatBody": "Usa PNG, JPEG o WebP.",
     "attachments.imageTooLarge": "Immagine troppo grande",

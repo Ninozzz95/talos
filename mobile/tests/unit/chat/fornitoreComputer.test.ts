@@ -89,3 +89,20 @@ describe('il fornitore `computer` (anomalia 3 di Marco)', () => {
         expect(w.text()).not.toContain('mai provato')
     })
 })
+
+// ⛔ Riga 281 (owner v3058): i fornitori nuovi del Codice vengono dal registro di r4: il gruppo e l'icona dicono il loro nome, nella
+// lingua dell'app (Z.AI porta Anthropic → «Z.AI (porta Anthropic)»), non l'id grezzo né «Fornitore sconosciuto»
+describe('i fornitori del registro di r4 nel foglio (riga 281)', () => {
+    const dalNucleo: TalosMobileModelProfileView = {
+        id: 'r4:zai-anthropic:glm-5.3', provider: 'zai-anthropic' as TalosMobileModelProfileView['provider'], model: 'glm-5.3', display_name: 'GLM-5.3',
+        status: 'untested', has_secret: true, effort_levels: [], supports_thinking: false, show_in_composer: true, capabilities: null, probe_ok: null,
+    }
+    it('PRV-281b il gruppo del foglio e l’icona hanno il nome del registro nella lingua dell’app', async () => {
+        await lingua('it')
+        const w = mount(TalosMobileComposerModelPicker, { props: { modelProfiles: [dalNucleo], selectedModelProfileId: dalNucleo.id } })
+        expect(w.get('[data-testid="talos-model-group-zai-anthropic"]').text()).toContain('Z.AI (porta Anthropic)')
+        expect(mount(TalosMobileProviderIcon, { props: { provider: 'zai-anthropic' } }).attributes('aria-label')).toBe('Z.AI (porta Anthropic)')
+        await lingua('en')
+        expect(mount(TalosMobileProviderIcon, { props: { provider: 'groq' } }).attributes('aria-label')).toBe('Groq')
+    })
+})

@@ -105,9 +105,10 @@ describe('i risultati dei sotto-agenti nella conversazione del Codice (K3-RISDEL
         expect(vivo.messaggi.map((m) => m.role)).toEqual(['user', 'assistant', 'system'])
         expect(vivo.messaggi[1].reasoning).toBe('Delego.')
         expect(vivo.inCorso).toEqual({ testo: '', ragionamento: '', confini: [], attivi: [] })
-        // una consegna della persona (senza `origine`) non divide il giro: la coda della persona è un'altra fase (Accoda)
+        // una consegna della persona (senza `origine`) non è un risultato: è la SUA bolla, come sul PC (Pad 0.1.52,
+        // `riaperturaInterrottaR4.test.ts` CODA-01..04); nessuna riga di risultato
         const persona = applicaEventoR4(applicaEventoR4(creaConversazioneR4(), { type: 'RunStarted', runId: 'g3', input: { consegna: 'x' } }),
             { type: 'QueuedMessageDelivered', testo: 'Un seguito' })
-        expect(persona.messaggi.map((m) => m.role)).toEqual(['user'])
+        expect(persona.messaggi.map((m) => [m.role, m.content])).toEqual([['user', 'x'], ['user', 'Un seguito']])
     })
 })

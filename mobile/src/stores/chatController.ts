@@ -342,6 +342,7 @@ import { talosOriginForWrite } from '@/lib/tools/security'
 import { talosOnLocalCatalogueChange } from '@/lib/models/localCatalogueSignal'
 import { chooseTalosImageProvider } from '@/lib/images/imageProviderSelection'
 import { createTalosDeviceSources } from '@/lib/device/devicePlugin'
+import { talosSegnaToccoLocale } from '@/lib/chat/providers/localTrace'
 import { createTalosNotificationSources } from '@/lib/device/notificationSources'
 import type { TalosImageModelCandidate, TalosImageProvider } from '@/lib/images/imageGateway'
 
@@ -1498,6 +1499,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
     const promptEnhancement = ref<TalosMobilePromptEnhancementResult | null>(null)
     const promptEnhancementError = ref<string | null>(null)
     let initialized = false
+    /** Riga 285 p1: vero solo a avvio finito (chiavi E cataloghi letti); prima, «manca la chiave» sarebbe una bugia. */
+    const profiliCaricati = ref(false)
     let initialization: Promise<void> | null = null
     let modelLabWrite: Promise<void> = Promise.resolve()
     let promptEnhancementRevision = 0
@@ -1630,9 +1633,9 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         (provider) => provider === 'local' || secrets[provider] === true,
         modelLabPreferences.value,
     ))
-    const selectedProfile = computed(() =>
-        profiles.value.find((profile) => profile.id === selectedModelId.value) ?? null,
-    )
+    /** Unione 0.1.52 nella linea 0.1.53: il profilo di un id, letto in un posto solo (col lavoro di tutte e due il pezzo d'avvio sforava il tetto). */
+    const profiloPer = (id: string | null | undefined) => profiles.value.find((candidate) => candidate.id === id) ?? null
+    const selectedProfile = computed(() => profiloPer(selectedModelId.value))
     // Coherence audit 2026-07-25: `ai_defaults.vision_enabled` shipped as an inert
     // switch promising "prefer a vision-capable profile when an image is attached".
     // It now does exactly that: with an image in the tray and a text-only model
@@ -1680,7 +1683,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
     const sceltaSalvata = () => modoDelSostituto.value?.per === selectedModelId.value ? modoDelSostituto.value.da : selectedModelId.value
     const profiloDelFilo = (id: string | null): { profile: (typeof profiles.value)[number] | null, modo?: string } => {
         const esito = id && ritiri ? ritiri.sceltaDelRitirato(id, usabile) : null
-        return esito?.profile ? esito : { profile: profiles.value.find((candidate) => candidate.id === id) ?? null }
+        return esito?.profile ? esito : { profile: profiloPer(id) }
     }
     const colModo = ({ profile, modo }: ReturnType<typeof profiloDelFilo>): TalosMobileProviderModel | null => {
         const model = profile && availableProviderModels.value.find((m) => m.provider === profile.provider && m.id === profile.model)
@@ -5049,6 +5052,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
                     // ⭐ B3 — da qui gli attrezzi sono IN USO: esiste un passo fra attrezzi dove un indirizzo può entrare.
                     giroConAttrezzi.value = sendIdentity.sessionId
                 },
+                // Riga 300 (D1, D3): com'è andato ogni attrezzo del giro e con quali argomenti (la «Richiesta» del riepilogo).
+                onToolResults: stream?.onToolEsiti,
                 ...(authorizationCheckpoint
                     ? {
                         onBeforeModelCheckpoint: async (checkpoint: TalosAgentLoopCheckpointV1) => {
@@ -5615,7 +5620,26 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             syncToolAuthorizations()
         },
     })
-    const chat = createChatStore<TalosChatControllerSendRuntime>(complete, {
+    /**
+     * Riga 285 p2 (Pad 09/12, foto 13): Haiku aveva appena risposto e il selettore diceva ancora «mai provato», perché lo stato
+     * nasceva solo dalla verifica del Laboratorio. Una risposta vera in chat è una prova riuscita: si scrive una volta, finché
+     * il modello non è già «healthy», mai a ogni giro.
+     */
+    const completeEProva: ChatCompletion<TalosChatControllerSendRuntime> = async (turns, stream, tools, invocation) => {
+        const startedAt = Date.now()
+        const esito = await complete(turns, stream, tools, invocation)
+        const profilo = profiloPer(invocation?.identity.modelProfileId)
+        if (profilo && profilo.status !== 'healthy' && esito.text.trim() !== '') {
+            const record: TalosMobileModelProbeRecord = {
+                profile_id: profilo.id, provider: profilo.provider, model: profilo.model, ok: true,
+                checked_at: new Date().toISOString(), latency_ms: Math.min(300_000, Math.max(0, Date.now() - startedAt)),
+                message: deps.translate('models.answeredInChat'),
+            }
+            void updateModelLab((preferences) => { preferences.probe_results[profilo.id] = record }).catch(() => {})
+        }
+        return esito
+    }
+    const chat = createChatStore<TalosChatControllerSendRuntime>(completeEProva, {
         repository: deps.chatRepository,
         translate: deps.translate,
         resolveMessageParts: vaultService.resolveMessageParts,
@@ -5724,6 +5748,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
          * different corner of the app.
          */
         if (composerBusy.value === 'other-chat') return talosT('chat.answeringElsewhere')
+        if (!profiliCaricati.value) return ''
         if (!selectedProfile.value) return talosT('chat.addProviderKeyOrEndpoint')
         if (!talosMobileModelProfileIsCallable(selectedProfile.value)) {
             return talosT('chat.addSpecificProviderKey', { provider: selectedProfile.value.provider })
@@ -5998,9 +6023,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
              * Portano a quattro rimedi diversi, e senza questa riga si continua
              * a indovinare quale.
              */
-            const p = restoredModel
-                ? profiles.value.find((candidate) => candidate.id === restoredModel) ?? null
-                : null
+            const p = profiloPer(restoredModel)
             const perche = !restoredModel
                 ? 'nessun-id'
                 : !p
@@ -6023,6 +6046,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         effort.value = clampMobileEffortFor(selectedProfile.value, effort.value)
         if (!selectedProfile.value?.supports_thinking) thinking.value = false
         initialized = true
+        profiliCaricati.value = true
     }
 
     async function init(): Promise<void> {
@@ -6183,8 +6207,11 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
         // all'apertura, e offrire la modale lì vorrebbe dire chiederlo a chi
         // non ha scelto niente in questa sessione. Guardia scritta e non
         // collegata vale come non scritta — vedi `il-difetto-e-che-non-li-chiamano`.
-        const profiloScelto = profiles.value.find((candidate) => candidate.id === id)
+        const profiloScelto = profiloPer(id)
         if (profiloScelto?.provider === 'local') {
+            // ⭐ 0.1.52, cura 6: scegliere un modello locale è un tocco — da qui
+            // parte l'orologio del primo caricamento, se nessun invio lo segue.
+            talosSegnaToccoLocale('model-choice')
             /*
              * ⭐ D7 (owner, 01/10/2026): la prova dei motori parte DA SOLA, non
              * con una domanda. Sul Pad, chi rispondeva «Non ora» restava sulla
@@ -6339,10 +6366,8 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
     }
 
     async function probeModel(profileId: string): Promise<TalosMobileModelProbeRecord> {
-        const profile = profiles.value.find((candidate) => candidate.id === profileId)
-        const providerModel = availableProviderModels.value.find((candidate) =>
-            candidate.provider === profile?.provider && candidate.id === profile?.model,
-        )
+        const profile = profiloPer(profileId)
+        const providerModel = colModo({ profile })
         if (!profile || !providerModel) {
             throw new Error(deps.translate('models.selectedMissing'))
         }
@@ -6393,7 +6418,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
             latency_ms: latency,
             message: message.slice(0, 500),
         }
-        const current = profiles.value.find((candidate) => candidate.id === profile.id)
+        const current = profiloPer(profile.id)
         if (!current || current.provider !== profile.provider || current.model !== profile.model) {
             throw new Error(deps.translate('models.changedDuringProbe'))
         }
@@ -6446,9 +6471,7 @@ export function createChatController(deps: ChatControllerDeps = realDeps): ChatC
          * ottiene esattamente il comportamento di prima.
          */
         const enhancer = deps.settings.state.shell?.prompt_enhancer
-        const chosen = enhancer?.model
-            ? profiles.value.find((entry) => entry.id === enhancer.model) ?? null
-            : null
+        const chosen = profiloPer(enhancer?.model)
         const profile = chosen ?? selectedProfile.value
         const providerModel = chosen ? null : selectedProviderModel.value
         let apiKey: string | null = null

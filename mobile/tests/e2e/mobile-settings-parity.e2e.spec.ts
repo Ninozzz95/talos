@@ -243,10 +243,14 @@ test('Settings remains reachable without horizontal overflow at 360x640', async 
     await page.setViewportSize({ width: 360, height: 640 })
     await openSettings(page)
 
-    const systemRow = page.locator('[data-settings-tab="system"]')
-    await systemRow.scrollIntoViewIfNeeded()
-    await systemRow.click()
-    await expect(page.locator('[data-settings-panel="system"]')).toBeVisible()
+    // The bottom row of the category list is the one a short screen hides. It was «System» until owner 2026-12-02
+    // removed the four «Not available yet» entries (settingsTabs.ts TALOS_MOBILE_SETTINGS_GROUPS): the row that closes
+    // the list is read from the page and must be «Legal notices», so a new last row shows up here instead of hiding.
+    const lastRow = page.getByTestId('settings-category-pane').locator('[data-settings-tab]').last()
+    await expect(lastRow).toHaveAttribute('data-settings-tab', 'legal')
+    await lastRow.scrollIntoViewIfNeeded()
+    await lastRow.click()
+    await expect(page.locator('[data-settings-panel="legal"]')).toBeVisible()
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(overflow).toBeLessThanOrEqual(0)

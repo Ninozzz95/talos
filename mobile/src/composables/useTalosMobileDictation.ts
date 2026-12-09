@@ -1,7 +1,8 @@
-import { computed, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { talosDettaturaAnnota, talosDictationEngine, type TalosDictationEngine } from '@/services/dictation'
 import type { TalosDictationErrorCode } from '@/lib/dictationPolicy'
+import { talosSegnaVoce } from '@/lib/voce/voceInCorso'
 
 /**
  * F2-T5 — dictation state for the composer. Live partials compose onto the
@@ -92,13 +93,24 @@ export interface TalosMobileDictation {
      * (mai più di qualche secondo); altrimenti è come `cancel`.
      */
     finisci(): Promise<void>
+    /**
+     * Toglie l'esito di una dettatura già finita (l'avviso «non ho sentito niente» o un guasto), senza toccare un
+     * microfono aperto. Collaudo 0.1.53, giro 285: nel Codice l'avviso restava per minuti e seguiva il cambio di sessione.
+     */
+    dimenticaErrore(): void
 }
+
+let dettature = 0
 
 export function useTalosMobileDictation(options: UseTalosMobileDictationOptions): TalosMobileDictation {
     const engine = options.engine ?? talosDictationEngine({ locale: options.motoreLocale === true })
     const native = options.native ?? Capacitor.isNativePlatform()
     const supported = ref(false)
     const status = ref<TalosMobileDictationStatus>('idle')
+    // il microfono aperto è «voce in corso»: il cassetto degli aggiornamenti aspetta che si chiuda (owner 02/12/2026, v3053)
+    const voce = `dettatura:${++dettature}`
+    watch(status, (s) => { talosSegnaVoce(voce, s === 'starting' || s === 'listening') }, { flush: 'sync' })
+    if (getCurrentScope()) onScopeDispose(() => { talosSegnaVoce(voce, false) })
     const error = ref<string | null>(null)
     /**
      * ⛔ QUALE esito, non solo che testo — owner 2026-08-10, dal Pad.
@@ -538,5 +550,12 @@ export function useTalosMobileDictation(options: UseTalosMobileDictationOptions)
         clearTimeout(sveglia)
     }
 
-    return { supported, visible, status, error, errorCode, level, chiusaDalMotore, linguaSentita, toggle, cancel, finisci }
+    function dimenticaErrore(): void {
+        // Un microfono aperto non ha esiti da togliere: lo stato resta il suo.
+        if (status.value === 'error') status.value = 'idle'
+        error.value = null
+        errorCode.value = null
+    }
+
+    return { supported, visible, status, error, errorCode, level, chiusaDalMotore, linguaSentita, toggle, cancel, finisci, dimenticaErrore }
 }

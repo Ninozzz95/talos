@@ -5,12 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import TalosMobileSettingsLegalPanel from '@/components/talos/settings/TalosMobileSettingsLegalPanel.vue'
 import { TALOS_MOBILE_SETTINGS_TABS } from '@/components/talos/settings/settingsTabs'
-import { TALOS_EN_MESSAGES } from '@/i18n/locales/en'
-import { TALOS_IT_MESSAGES } from '@/i18n/locales/it'
 import { TALOS_NATIVE_COMPONENTS } from '@/lib/legal/nativeComponents'
-
-const chiave = (catalogo: unknown, percorso = ''): string => String(percorso.split('.')
-    .reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), catalogo))
 
 /**
  * ⛔ Note legali complete (owner, 01/10/2026) e PKLA Qualcomm 3.8: l'avviso
@@ -45,14 +40,17 @@ describe('Note legali', () => {
         expect(nativi).toContain('Node.js')
         // il trasporto del controllo remoto, compilato da noi (`jniLibs/PROVENIENZA-IROH.md`, 20/10/2026)
         expect(nativi).toContain('iroh')
-        // Una licenza non chiarita si dice tale, non si arrotonda a «permissiva»: chiave del catalogo, in inglese E in italiano
-        // (N1-bis, 25/10/2026), e a schermo la frase della lingua attiva.
-        const voce = TALOS_NATIVE_COMPONENTS.find((v) => v.name.startsWith('openWakeWord'))
-        const en = chiave(TALOS_EN_MESSAGES, voce?.licenseKey)
-        const it = chiave(TALOS_IT_MESSAGES, voce?.licenseKey)
-        expect(en).toMatch(/to be confirmed/u)
-        expect(it).toMatch(/da confermare/u)
-        expect([en, it].some((frase) => nativi.includes(frase))).toBe(true)
+        // Una licenza si dice com'è, non si arrotonda: openWakeWord era «Apache-2.0 (da confermare)»; dal 02/12/2026
+        // (riga 284, 0.1.52) CC BY-NC-SA 4.0, la licenza che il README dichiara per i modelli inclusi. Dal 09/12/2026
+        // (riga 279, 0.1.53) quei due file non ci sono più: mel ed embedding sono rifatti da noi dalla fonte Google
+        // Apache-2.0, e nessun componente spedito è non commerciale.
+        expect(TALOS_NATIVE_COMPONENTS.find((v) => v.name.startsWith('openWakeWord'))).toBeUndefined()
+        const voce = TALOS_NATIVE_COMPONENTS.find((v) => v.name.startsWith('Google speech_embedding'))
+        expect(voce?.license).toBe('Apache-2.0')
+        expect(voce?.source).toBe('https://www.kaggle.com/models/google/speech-embedding')
+        expect(TALOS_NATIVE_COMPONENTS.filter((v) => /NC/u.test(v.license))).toEqual([])
+        expect(nativi).toMatch(/Google speech_embedding/u)
+        expect(nativi).not.toMatch(/CC-BY-NC|to be confirmed|da confermare/u)
     })
 
     it('LEG-04 le librerie Android e dell\'interfaccia, dagli elenchi generati', async () => {

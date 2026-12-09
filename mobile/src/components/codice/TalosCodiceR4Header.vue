@@ -25,6 +25,8 @@ defineProps<{
     titolo: string
     /** Vero mentre un giro lavora: riprendere o compattare adesso non ha senso. */
     occupato: boolean
+    /** Vero mentre una compattazione chiesta a mano lavora: Compatta non riparte (revisione avversaria 0.1.53). */
+    compattando?: boolean
     /** K3-C3b-1: il pannello ▤ è aperto (foglio sul telefono, colonna sul tablet). */
     pannelloAperto?: boolean
     /** K3-C Esporta e Condividi: c'è una sessione su r4 da esportare (prima del primo messaggio no). */
@@ -108,7 +110,7 @@ function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' 
             class="talos-pressable hidden min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)] disabled:opacity-50 sm:inline-flex"
             :aria-label="$t('harness.r4Compact')"
             :title="$t('harness.r4Compact')"
-            :disabled="occupato"
+            :disabled="occupato || compattando"
             @click="emit('compatta')"
         >
             <FoldVertical class="size-5" aria-hidden="true" />
@@ -175,7 +177,7 @@ function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' 
                         type="button"
                         data-testid="talos-codice-r4-compatta"
                         class="talos-codice-r4-azione"
-                        :disabled="occupato"
+                        :disabled="occupato || compattando"
                         @click="scegli('compatta')"
                     >
                         <FoldVertical class="talos-codice-r4-azione-icona" aria-hidden="true" />

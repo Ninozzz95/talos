@@ -61,7 +61,8 @@ describe('ROTELLE una sola rotella, quella della Chat', () => {
             'screens/ChatScreen.vue',
             'screens/ContextScreen.vue',
             'screens/HarnessScreen.vue',
-            'components/talos/models/TalosMobileLocalModels.vue',
+            // TalosMobileLocalModels.vue esce dalla classe A: giudice v3091, punto 2 («torna al bozzetto»), la ricerca su
+            // Hugging Face mostra la riga `.hint` con role=status del bozzetto, non la carta della Chat (prova in localModelsPageUi).
             'components/talos/settings/voice/TalosMobilePersonalVoiceEnrollment.vue',
         ]
         const senza = classeA.filter((file) => !sorgenti.find((s) => s.file === file)?.testo.includes('<TalosAttesaCarta'))

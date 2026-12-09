@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest'
  */
 describe('i pannelli in cima si aprono con il movimento del motore', () => {
     it.each([
-        ['centro download', '@/components/shell/TalosMobileDownloadCenterTrigger.vue?raw'],
+        // il centro download a tendina è uscito col bozzetto 0.1.52 approvato il 02/12/2026: niente pannello, niente intento
         ['centro notifiche', '@/components/shell/TalosMobileNotificationBell.vue?raw'],
     ])('%s dichiara l\'intento del motore', async (_nome, modulo) => {
         const sorgente = (await import(/* @vite-ignore */ modulo)).default as string

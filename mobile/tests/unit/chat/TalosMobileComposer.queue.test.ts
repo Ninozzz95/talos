@@ -11,8 +11,8 @@
  *   24/09/2026: «When a disabled element does need to remain discoverable, aria-disabled="true" is applied»);
  * - la chat B mentre risponde la chat A: con testo compare Accoda, al posto dell'invio spento.
  */
-import { afterEach, describe, expect, it } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import TalosMobileComposer from '@/components/chat/TalosMobileComposer.vue'
 import type { TalosMobileModelProfileView } from '@/components/chat/mobileChatTypes'
 
@@ -159,5 +159,93 @@ describe('TalosMobileComposer — Accoda a giro vivo (B3 F4-A)', () => {
         await field.trigger('keydown', { key: 'Enter' })
         expect(view.emitted('send')).toHaveLength(1)
         expect(view.emitted('queue')).toBeUndefined()
+    })
+})
+
+/**
+ * ⭐ Owner 09/12/2026, «Coda a destra». Durante il giro, col testo, il posto dell'invio (l'estremo destro della riga) è
+ * «Metti in coda», col colore principale; «Ferma» passa al posto del microfono, secondario. Prima Ferma stava all'estremo
+ * destro: chi toccava dove di solito c'è Invia fermava il giro invece di accodare. A campo vuoto Ferma resta a destra.
+ * Il PC (`harness-ui/frontend/src/legacy/app.js:14431-14449`) e Codex (`chat_composer.rs:888-889`, Enter invia e Tab
+ * accoda, nessuno dei due ferma) tengono la stessa regola per la tastiera.
+ */
+function bottoniDellaRiga(view: VueWrapper): HTMLElement[] {
+    const riga = view.get('.talos-composer-field-row').element
+    return Array.from(riga.children).filter((el): el is HTMLElement => el.tagName === 'BUTTON')
+}
+
+describe('TalosMobileComposer — Coda a destra (owner 09/12/2026)', () => {
+    it('CODA-DESTRA-01 col testo durante il giro il tocco al posto dell\'invio accoda e non ferma', async () => {
+        const view = mountComposer({ prompt: 'Poi aggiorna il README' })
+        const bottoni = bottoniDellaRiga(view)
+        const ultimo = bottoni[bottoni.length - 1]!
+        expect(ultimo.dataset.testid).toBe('talos-composer-queue')
+        expect(ultimo.classList.contains('is-secondary')).toBe(false)
+        // Ferma è subito prima, dove a riposo sta il microfono, ed è secondario.
+        const penultimo = bottoni[bottoni.length - 2]!
+        expect(penultimo.dataset.testid).toBe('talos-composer-action')
+        expect(penultimo.dataset.talosAction).toBe('stop')
+        expect(penultimo.classList.contains('is-secondary')).toBe(true)
+        ultimo.click()
+        await view.vm.$nextTick()
+        expect(view.emitted('queue')).toEqual([['Poi aggiorna il README']])
+        expect(view.emitted('stop')).toBeUndefined()
+    })
+
+    it('CODA-DESTRA-02 a campo vuoto durante il giro Ferma resta a destra, primario', () => {
+        const view = mountComposer({ prompt: '' })
+        const bottoni = bottoniDellaRiga(view)
+        const ultimo = bottoni[bottoni.length - 1]!
+        expect(ultimo.dataset.testid).toBe('talos-composer-action')
+        expect(ultimo.dataset.talosAction).toBe('stop')
+        expect(ultimo.classList.contains('is-secondary')).toBe(false)
+    })
+
+    it('CODA-DESTRA-03 l\'Invio da tastiera col testo durante il giro accoda e non ferma mai', async () => {
+        const view = mountComposer({ prompt: 'dalla tastiera' })
+        const field = view.get<HTMLTextAreaElement>('textarea')
+        await field.trigger('keydown', { key: 'Enter' })
+        await field.trigger('keydown', { key: 'Enter' })
+        expect(view.emitted('queue')).toEqual([['dalla tastiera']])
+        expect(view.emitted('stop')).toBeUndefined()
+        expect(view.emitted('send')).toBeUndefined()
+    })
+
+    it('CODA-DESTRA-04 a schermo intero: col testo durante il giro a destra c\'è «Metti in coda», Ferma prima', async () => {
+        const view = mountComposer({ prompt: 'un testo lungo da accodare' })
+        ;(view.vm as unknown as { openComposerExpanded(): void }).openComposerExpanded()
+        await flushPromises()
+        await vi.waitFor(() => expect(document.querySelector('[data-testid="talos-composer-expanded"]')).not.toBeNull())
+        const espanso = document.querySelector('[data-testid="talos-composer-expanded"]')!
+        const piede = Array.from(espanso.querySelectorAll('button')).filter((b) => b.dataset.testid !== 'talos-composer-collapse')
+        const ultimo = piede[piede.length - 1]!
+        expect(ultimo.dataset.testid).toBe('talos-composer-expanded-queue')
+        expect(ultimo.getAttribute('aria-label')).toBe('Queue')
+        const ferma = piede[piede.length - 2]!
+        expect(ferma.dataset.testid).toBe('talos-composer-expanded-action')
+        expect(ferma.getAttribute('aria-label')).toBe('Stop response')
+        ultimo.click()
+        await view.vm.$nextTick()
+        expect(view.emitted('queue')).toEqual([['un testo lungo da accodare']])
+        expect(view.emitted('stop')).toBeUndefined()
+    })
+
+    it('CODA-DESTRA-05 a schermo intero a campo vuoto durante il giro: solo Ferma, a destra', async () => {
+        const view = mountComposer({ prompt: '' })
+        ;(view.vm as unknown as { openComposerExpanded(): void }).openComposerExpanded()
+        await flushPromises()
+        await vi.waitFor(() => expect(document.querySelector('[data-testid="talos-composer-expanded"]')).not.toBeNull())
+        const espanso = document.querySelector('[data-testid="talos-composer-expanded"]')!
+        expect(espanso.querySelector('[data-testid="talos-composer-expanded-queue"]')).toBeNull()
+        expect(espanso.querySelector('[data-testid="talos-composer-expanded-action"]')!.getAttribute('aria-label')).toBe('Stop response')
+    })
+})
+
+describe('TalosMobileComposer — i nomi di «Metti in coda» (owner 09/12/2026)', () => {
+    it('CODA-DESTRA-06 en «Queue», it «Metti in coda»: le parole dell\'owner, non «Accoda»', async () => {
+        const { TALOS_EN_MESSAGES } = await import('@/i18n/locales/en')
+        const { TALOS_IT_MESSAGES } = await import('@/i18n/locales/it')
+        expect((TALOS_EN_MESSAGES as unknown as { chat: { queue: string } }).chat.queue).toBe('Queue')
+        expect((TALOS_IT_MESSAGES as unknown as { chat: { queue: string } }).chat.queue).toBe('Metti in coda')
     })
 })

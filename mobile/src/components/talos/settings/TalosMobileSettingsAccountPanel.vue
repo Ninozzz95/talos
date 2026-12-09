@@ -33,8 +33,9 @@ const account = useTalosAccountStore()
 const controller = useChatController()
 const toasts = useTalosMobileToasts()
 
-// Owner 2026-07-24: local account identity + PREDISPOSED OAuth (honestly gated,
-// no fake sign-in). The name drives the avatar initial across the shell.
+// Owner 2026-07-24: local account identity. The name drives the avatar initial across the shell.
+// Owner 2026-12-02 (line 0.1.52): the «Continue with Google/Apple · Soon» buttons are gone — they only answered
+// «not yet». Sign-in comes back when it signs in.
 const nameDraft = ref(account.state.display_name)
 const nameSaved = ref(false)
 async function saveName(): Promise<void> {
@@ -51,21 +52,6 @@ async function saveName(): Promise<void> {
         })
     }
 }
-const OAUTH_LABEL_KEYS: Record<string, string> = {
-    google: 'account.continueWithGoogle',
-    apple: 'account.continueWithApple',
-}
-function oauthProviderLabel(provider: { id: string }): string {
-    const key = OAUTH_LABEL_KEYS[provider.id]
-    return key
-        ? t(key)
-        : t('account.continueWithProvider', { provider: provider.id })
-}
-function tryOAuth(): void {
-    // No fake session: surface the honest gate.
-    toasts.push({ message: t('account.oauthGateReason'), durationMs: 6000 })
-}
-
 // F5-#32 (owner) — the whole PIN journey lives in a dedicated FULLSCREEN
 // modal (setup: 6 digits + confirm; verify: current PIN or biometrics before
 // the lock may fall). The panel only opens it and applies the outcome.
@@ -190,28 +176,6 @@ async function toggleBiometric(): Promise<void> {
                         </Button>
                     </div>
                 </div>
-            </div>
-        </section>
-
-        <!-- Predisposed OAuth — present but honestly gated (local-first). -->
-        <section>
-            <h4 class="text-sm font-semibold text-[var(--talos-text)]">{{ t('account.signIn') }}</h4>
-            <p class="mt-1 text-xs leading-5 text-[var(--talos-muted)]">
-                {{ t('account.signInBody') }}
-            </p>
-            <div class="mt-2 flex flex-col gap-2">
-                <Button
-                    v-for="provider in account.oauthProviders"
-                    :key="provider.id"
-                    type="button"
-                    variant="outline"
-                    :data-testid="`talos-oauth-${provider.id}`"
-                    class="talos-pressable min-h-12 w-full justify-center gap-2 rounded-xl border-[var(--talos-border)] text-[var(--talos-text)]"
-                    @click="tryOAuth"
-                >
-                    {{ oauthProviderLabel(provider) }}
-                    <span class="text-3xs font-semibold uppercase tracking-wide text-[var(--talos-muted)]">{{ t('account.soon') }}</span>
-                </Button>
             </div>
         </section>
 

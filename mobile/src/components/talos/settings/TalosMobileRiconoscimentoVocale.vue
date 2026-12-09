@@ -72,7 +72,7 @@ async function rimuovi(): Promise<void> {
 
         <p data-testid="talos-voice-recognition-status" role="status" class="mt-3 inline-flex items-center gap-1.5 rounded-md bg-[var(--talos-surface-2)] px-2 py-0.5 text-xs text-[var(--talos-text)]">
             <span class="size-1.5 rounded-full" :class="pronto ? 'bg-[var(--talos-success)]' : 'bg-[var(--talos-muted)]'" aria-hidden="true" />
-            {{ pronto ? t('voiceRecognition.ready') : t('voiceRecognition.notInstalled') }}
+            {{ pronto ? t('voiceRecognition.ready') : pronto === null ? t('voiceRecognition.verifying') : t('voiceRecognition.notInstalled') }}
         </p>
 
         <template v-if="pronto && chiedeConferma">

@@ -29,15 +29,7 @@ import { TALOS_PROMPT_ENHANCER_DEFAULT_DEPTH } from '@/lib/chat/promptEnhancerDe
 import type { TalosMobileEffortLevel } from '@/lib/mobileEffort'
 import { talosLightImpact } from '@/services/haptics'
 import { talosHarnessUiAvailable } from '@/services/harnessUi'
-import {
-    createTalosManualBrowserActivity,
-} from '@/lib/browser/browserEvidence'
 import type { TalosMobileCommandId } from '@/lib/mobileCommandRegistry'
-import { newTalosMobileId } from '@/lib/mobileIds'
-import {
-    createTalosInAppBrowserService,
-    type TalosInAppBrowserEvent,
-} from '@/services/inAppBrowserService'
 import { createSessionActionRunner } from '@/lib/sessionActionRunner'
 import { createTalosChatLiveEdge } from '@/composables/useTalosChatLiveEdge'
 import { useChatController } from '@/stores/chatController'
@@ -75,6 +67,10 @@ const TalosMobileChatgptPastiglia = defineAsyncComponent(
 /** N15 — la carta del limite d'uso del piano: compare solo mentre un giro aspetta, quindi si carica a richiesta. */
 const TalosMobileChatgptLimite = defineAsyncComponent(
     () => import('@/components/chat/TalosMobileChatgptLimite.vue'),
+)
+/** Bozzetto 0.1.52: la carta dell'apertura del modello locale (primo caricamento, apertura fallita), a richiesta. */
+const TalosMobileLocalOpenCard = defineAsyncComponent(
+    () => import('@/components/chat/TalosMobileLocalOpenCard.vue'),
 )
 /** ⭐ B3 «Riprendi»: compare solo su una chat interrotta, quindi si carica a richiesta anche lui. */
 const TalosMobileRiprendiGiro = defineAsyncComponent(
@@ -317,6 +313,8 @@ const enhancer = computed(() => settings.state.shell?.prompt_enhancer ?? {
 /** Solo i modelli che questo dispositivo puo' davvero chiamare. */
 /** N15 — il giro che sta per partire lo paga il piano ChatGPT della persona: il compositore lo dice con la sua pastiglia. */
 const pianoChatgptInUso = computed(() => profiles.value.some((p) => p.id === selectedModelId.value && p.provider === 'chatgpt'))
+/** Bozzetto 0.1.52: il file del modello locale scelto, per la carta che ne mostra l'apertura sopra il compositore. */
+const fileLocaleScelto = computed(() => profiles.value.find((p) => p.id === selectedModelId.value && p.provider === 'local')?.model ?? null)
 /** N15 — il giro di QUESTA chat è fermo al limite d'uso del piano e riprenderà da solo. */
 const attesaDelPianoQui = computed(() => {
     const attesa = controller.attesaDelPiano.value
@@ -347,8 +345,6 @@ const toasts = useTalosMobileToasts()
 const sessionActions = createSessionActionRunner(toasts, t)
 const sessionActionBusy = sessionActions.busy
 const messageActionError = ref<string | null>(null)
-const browserError = ref<string | null>(null)
-const browserStatus = ref('')
 const activeSessionId = computed(() => chat.activeSession.value?.id ?? null)
 /**
  * L'AMBITO della bozza: la sua chat, sempre — owner 2026-09-13, «una bozza per ogni
@@ -642,49 +638,12 @@ const showUntrustedBrowserEvidence = computed(() => (
     import.meta.env.DEV && settings.state.browser.developer_untrusted_evidence
 ))
 let heightObserver: ResizeObserver | null = null
-let browserOwnerSessionId: string | null = null
-let browserSessionId: string | null = null
-let browserPresentation = settings.state.browser.presentation
-let browserActivityQueue: Promise<void> = Promise.resolve()
-
-function browserEventStatus(event: TalosInAppBrowserEvent): string {
-    if (event.type === 'opening') return t('chat.browserOpening')
-    if (event.type === 'loaded' || event.type === 'navigated') return t('chat.browserOpened')
-    if (event.type === 'closed') return t('chat.browserClosed')
-    return event.message ?? t('chat.browserFailed')
-}
-
-function queueBrowserEvent(event: TalosInAppBrowserEvent): void {
-    const ownerSessionId = browserOwnerSessionId
-    const ownerBrowserSessionId = browserSessionId
-    if (!ownerSessionId || !ownerBrowserSessionId) return
-    const occurredAt = new Date().toISOString()
-    const activityId = newTalosMobileId()
-    const activity = createTalosManualBrowserActivity(event, {
-        activityId,
-        browserSessionId: ownerBrowserSessionId,
-        occurredAt,
-        presentation: browserPresentation,
-    })
-    browserStatus.value = browserEventStatus(event)
-    browserActivityQueue = browserActivityQueue
-        .catch(() => undefined)
-        .then(() => chat.recordBrowserActivity(ownerSessionId, {
-            id: activityId,
-            operation: activity.operation,
-            status: activity.status,
-            payload: activity.payload,
-            evidence: activity.evidence,
-            created_at: occurredAt,
-        }))
-        .catch((error) => {
-            browserError.value = error instanceof Error && error.message
-                ? t('chat.browserActivitySaveFailedDetail', { detail: error.message })
-                : t('chat.browserActivitySaveFailed')
-        })
-}
-
-const browserService = createTalosInAppBrowserService({ onEvent: queueBrowserEvent })
+/*
+ * ⛔ 09/12/2026 (line 0.1.53, initial chunk): the Browse session this screen used to own is gone. Since 12/09 (owner, «levi
+ * ricerca web dalla chat») nothing here opened it: the service was built and disposed, never opened, and the owner ids its
+ * events needed were never set, so its activity queue, status and error could not run. Links open through
+ * `openTalosLinkOnce` where they are tapped; this screen no longer pulls the browser service into the first chunk.
+ */
 
 // F2-T6 first-run setup checklist — REAL state only (no fake progress):
 // a key exists when any profile carries a stored secret; the model step is
@@ -1395,7 +1354,6 @@ onBeforeUnmount(() => {
     heightObserver?.disconnect()
     heightObserver = null
     void draft.dispose()
-    void browserService.dispose()
 })
 </script>
 
@@ -1426,10 +1384,6 @@ onBeforeUnmount(() => {
 
         <div v-if="messageActionError" role="alert" class="mx-3 mt-3 rounded-md border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] p-3 text-sm text-[var(--talos-danger)]">
             {{ messageActionError }}
-        </div>
-
-        <div v-if="browserError" role="alert" class="mx-3 mt-3 rounded-md border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] p-3 text-sm text-[var(--talos-danger)]">
-            {{ browserError }}
         </div>
 
         <div v-if="draftError || preferenceError" role="alert" class="mx-3 mt-3 rounded-md border border-[var(--talos-danger-border)] bg-[var(--talos-danger-soft)] p-3 text-sm text-[var(--talos-danger)]">
@@ -1665,6 +1619,7 @@ onBeforeUnmount(() => {
                             @rejoin="rejoinLiveEdge"
                         />
                         <TalosMobileChatgptLimite v-if="attesaDelPianoQui" :attesa="attesaDelPianoQui" @ferma="chat.stopStreaming()" />
+                        <TalosMobileLocalOpenCard v-if="fileLocaleScelto" :model-path="fileLocaleScelto" />
                         <TalosMobileComposer
                             ref="composer"
                             :prompt="prompt"

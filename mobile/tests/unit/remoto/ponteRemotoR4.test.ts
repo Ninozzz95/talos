@@ -44,6 +44,8 @@ describe('il ponte r4 sopra il canale remoto', () => {
             ['POST', `/api/v1/sessions/${id}/plan-decision`, 'session.plan', { sessionId: 'sess:1', corpo: { a: 1 } }],
             ['POST', `/api/v1/sessions/${id}/settings`, 'session.settings', { sessionId: 'sess:1', corpo: { a: 1 } }],
             ['POST', `/api/v1/sessions/${id}/rename`, 'session.rename', { sessionId: 'sess:1', corpo: { a: 1 } }],
+            // UI-146 (decisione 69 del PC, 132 del telefono): FISS-TEL-04, la stella del PC dal telefono (r4 `operazioni.mjs:369`)
+            ['POST', `/api/v1/sessions/${id}/pin`, 'session.pin', { sessionId: 'sess:1', corpo: { a: 1 } }],
             // revisione del blocco 3 (S3), owner 24/10 «Sì, uguali alle locali»: `session.delete` del PC da 9e548d7b8
             ['POST', `/api/v1/sessions/${id}/delete`, 'session.delete', { sessionId: 'sess:1', corpo: { a: 1 } }],
             ['GET', `/api/v1/sessions/${id}/file-undo`, 'session.undo.list', { sessionId: 'sess:1' }],

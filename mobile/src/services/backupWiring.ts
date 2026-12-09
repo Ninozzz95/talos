@@ -2,6 +2,7 @@ import type { TalosChatRepository } from '@/repositories/chatRepository'
 import type { TalosBackupSection } from '@/lib/backup/bundle'
 import type { TalosBackupSources } from '@/services/backupExport'
 import type { TalosBackupSinks } from '@/services/backupImport'
+import { ID_APP_DEL_TELEFONO_R4 } from '@/lib/harness/r4/fornitoriR4'
 
 /**
  * Dove il backup incontra l'app vera.
@@ -27,8 +28,13 @@ import type { TalosBackupSinks } from '@/services/backupImport'
  * capacità aggiunta invalida la copertura» esiste per impedire.
  */
 
-/** I provider di cui si esportano le chiavi, se richiesto. */
-const PROVIDER_IDS = ['openai', 'anthropic', 'gemini', 'deepseek', 'openrouter', 'ollama'] as const
+/**
+ * I provider di cui si esportano le chiavi, se richiesto: i fornitori del telefono del registro di r4 (riga 281, owner v3058), tolti
+ * il piano ChatGPT (un accesso, non una chiave) e il motore dell'app. Prima era un elenco a mano di 6.
+ */
+export const FORNITORI_CON_CHIAVE_DEL_BACKUP: readonly string[] = Object.freeze(
+    ID_APP_DEL_TELEFONO_R4.filter((id) => id !== 'chatgpt' && id !== 'local'),
+)
 
 export interface TalosBackupWiringDeps {
     repository: TalosChatRepository
@@ -71,8 +77,9 @@ export function talosBackupSourcesFrom(deps: TalosBackupWiringDeps): TalosBackup
         async readProviderKeys() {
             const { getProviderKey } = await import('@/services/secureKeyStore')
             const chiavi: Record<string, string> = {}
-            for (const provider of PROVIDER_IDS) {
-                const chiave = await getProviderKey(provider).catch(() => null)
+            for (const provider of FORNITORI_CON_CHIAVE_DEL_BACKUP) {
+                // una chiave che non si legge ferma il backup (backupExport.ts: nessuna sezione si salta in silenzio)
+                const chiave = await getProviderKey(provider)
                 if (chiave !== null) chiavi[provider] = chiave
             }
             return chiavi
@@ -119,6 +126,11 @@ export function talosBackupSinksFrom(deps: TalosBackupWiringDeps): TalosBackupSi
             return (await idsEsistenti(repository, section)).size
         },
         async findCollisions(section, ids) {
+            if (section === 'providerKeys') {
+                const { hasProviderKey } = await import('@/services/secureKeyStore')
+                const presenti = await Promise.all(ids.map((id) => hasProviderKey(id)))
+                return ids.filter((_, i) => presenti[i])
+            }
             const presenti = await idsEsistenti(repository, section)
             return ids.filter((id) => presenti.has(id))
         },

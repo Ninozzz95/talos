@@ -46,6 +46,8 @@ export type TalosLocalWarmPhase =
     | 'skipped'
     /** Ci ha provato e non ce l'ha fatta. Il primo messaggio riaprira' comunque. */
     | 'failed'
+    /** La persona l'ha fermata dalla carta della Chat (bozzetto 0.1.52): il file resta sul telefono. */
+    | 'cancelled'
 
 export interface TalosLocalWarmState {
     phase: TalosLocalWarmPhase
@@ -73,6 +75,14 @@ export interface TalosLocalWarmState {
      * «CPU perche' non ho aspettato», e va tenuta.
      */
     withoutMeasuredProfiles: boolean
+    /**
+     * Bozzetto 0.1.52, la carta della Chat: quanto pesa il file («la prima volta legge 1,3 GB dal disco») e, quando
+     * l'apertura fallisce, la memoria libera che c'era e quella che serviva. Null = non misurato, e allora la carta
+     * non scrive numeri inventati.
+     */
+    bytes?: number | null
+    freeBytes?: number | null
+    needBytes?: number | null
 }
 
 const IDLE: TalosLocalWarmState = Object.freeze({
@@ -95,7 +105,29 @@ export function talosSetLocalWarmState(next: TalosLocalWarmState): void {
     stato.value = next
 }
 
+/**
+ * Quante superfici stanno MOSTRANDO l'apertura adesso (la carta della Chat). Finché ce n'è una, gli avvisi a comparsa
+ * di `localWarmSelectedModel.ts` tacciono: la stessa notizia due volte sullo stesso schermo è rumore.
+ */
+let superfici = 0
+
+/** La carta si iscrive montandosi; la funzione restituita la cancella. Idempotente. */
+export function talosClaimLocalWarmSurface(): () => void {
+    superfici += 1
+    let rilasciata = false
+    return () => {
+        if (rilasciata) return
+        rilasciata = true
+        superfici -= 1
+    }
+}
+
+export function talosLocalWarmSurfaceShown(): boolean {
+    return superfici > 0
+}
+
 /** Solo per i test: riporta il processo allo stato di chi non ha ancora scelto niente. */
 export function __resetTalosLocalWarmStateForTests(): void {
     stato.value = IDLE
+    superfici = 0
 }

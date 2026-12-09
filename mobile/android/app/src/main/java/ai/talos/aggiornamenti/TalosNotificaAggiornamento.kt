@@ -38,6 +38,13 @@ object TalosNotificaAggiornamento {
             context.getString(R.string.talos_aggiornamento_pronta_testo))
     }
 
+    /** «Solo avvisa» (owner 02/12/2026): c'è una versione nuova, non scaricata. */
+    fun trovata(context: Context) {
+        val versione = TalosStatoAggiornamento.trovata(context)?.versione ?: return
+        pubblica(context, context.getString(R.string.talos_aggiornamento_trovata_titolo, versione),
+            context.getString(R.string.talos_aggiornamento_trovata_testo))
+    }
+
     fun fatta(context: Context, versione: String) {
         pubblica(context, context.getString(R.string.talos_aggiornamento_fatta_titolo, versione),
             context.getString(R.string.talos_aggiornamento_fatta_testo))

@@ -1,0 +1,44 @@
+{
+  "origine": {
+    "commit": "c40258a9fa2c8dc55726ff059a692989cd7de0f6",
+    "percorso": "harness-ui/frontend/src/i18n/testi/chat.js",
+    "sha256": "1a982151a56b9c4031541d9d8b03f1d1e67fcd5d8d6e29e861d40ffa7bd011dd",
+    "prefisso": "trust."
+  },
+  "it": {
+    "trust.title": "Ti fidi di questa cartella?",
+    "trust.plain": "TALOS caricherà le istruzioni, i ganci automatici e gli strumenti collegati di questa cartella.",
+    "trust.fullAccess": "In Accesso pieno TALOS lavora qui senza chiedere. Se dici No, qui lavora come in Chiede prima.",
+    "trust.plainOpen": "Le istruzioni, i ganci e gli strumenti di questa cartella restano accesi. Se dici No, si spengono dal prossimo messaggio.",
+    "trust.noHintOpen": "Con No la conversazione resta in Chiede prima",
+    "trust.yes": "Sì, mi fido di questa cartella",
+    "trust.yesThisChat": "Mi fido solo per questa conversazione",
+    "trust.plainWide": "Questo è un disco intero o la tua cartella utente: qui TALOS non salva mai la fiducia. Puoi fidarti solo per questa conversazione, finché la chiudi o riavvii TALOS.",
+    "trust.no": "No",
+    "trust.noHint": "Apri senza le istruzioni di questa cartella",
+    "trust.fixedLine": "Questa cartella non è fidata: le sue istruzioni sono spente.",
+    "trust.fixedLineFullAccess": "Non fidata: istruzioni spente, l’Accesso pieno chiede prima di modificare.",
+    "trust.fixedLineGesture": "Dai fiducia dal menu dei permessi.",
+    "trust.fixedLineAsk": "L’Accesso pieno aspetta la tua risposta: ti fidi di questa cartella?",
+    "trust.menuItem": "Fidati di questa cartella",
+    "trust.saveFailed": "La fiducia non è stata salvata: {errore}"
+  },
+  "en": {
+    "trust.title": "Trust this folder?",
+    "trust.plain": "TALOS will load this folder’s instructions, hooks and connected tools.",
+    "trust.fullAccess": "In Full access TALOS works here without asking. If you say No, it works here as in Asks first.",
+    "trust.plainOpen": "This folder’s instructions, hooks and connected tools stay on. If you say No, they turn off from the next message.",
+    "trust.noHintOpen": "With No the conversation stays in Asks first",
+    "trust.yes": "Yes, trust this folder",
+    "trust.yesThisChat": "Trust for this conversation only",
+    "trust.plainWide": "This is a whole disk or your user folder: TALOS never saves trust here. You can trust it for this conversation only, until you close it or restart TALOS.",
+    "trust.no": "No",
+    "trust.noHint": "Open without this folder’s instructions",
+    "trust.fixedLine": "This folder isn’t trusted: its instructions are off.",
+    "trust.fixedLineFullAccess": "Not trusted: instructions off, Full access asks before edits.",
+    "trust.fixedLineGesture": "Trust it from the permissions menu.",
+    "trust.fixedLineAsk": "Full access is waiting for your answer: do you trust this folder?",
+    "trust.menuItem": "Trust this folder",
+    "trust.saveFailed": "Trust was not saved: {errore}"
+  }
+}

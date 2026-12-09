@@ -27,9 +27,9 @@ vi.mock('@/components/shell/TalosMobileNotificationBell.vue', () => ({
     __esModule: true,
     default: { name: 'TalosMobileNotificationBell', render: () => null },
 }))
-vi.mock('@/components/shell/TalosMobileDownloadCenterTrigger.vue', () => ({
+vi.mock('@/components/shell/TalosMobileDownloadRing.vue', () => ({
     __esModule: true,
-    default: { name: 'TalosMobileDownloadCenterTrigger', render: () => null },
+    default: { name: 'TalosMobileDownloadRing', render: () => null },
 }))
 
 describe('sheet chrome dedup (F3-T3)', () => {

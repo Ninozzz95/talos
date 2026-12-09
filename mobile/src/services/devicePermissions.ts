@@ -79,6 +79,9 @@ export interface TalosDeviceState {
      * vuole — mandare un messaggio a una persona sì.
      */
     runtime: Readonly<Record<string, TalosPermissionState>>
+    /** Riga 285 p4: l'accesso alle notifiche e il ponte dei comandi; `null` = il telefono non ha risposto, e la riga tace. */
+    notificationAccess?: boolean | null
+    bridgeConnected?: boolean | null
 }
 
 export async function readTalosDeviceState(): Promise<TalosDeviceState> {
@@ -99,11 +102,13 @@ export async function readTalosDeviceState(): Promise<TalosDeviceState> {
             runtime: {},
         }
     }
-    const [device, biometric] = await Promise.all([
+    const [device, biometric, notificationAccess, ponte] = await Promise.all([
         plugin.state().catch(() => null),
         import('@/services/appLock')
             .then((module) => module.biometricUnlockAvailable())
             .catch(() => false),
+        import('@/lib/device/notificationsBridge').then((m) => m.TalosNotificationsBridge.status()).then((s) => s.granted === true, () => null),
+        import('@/lib/harness/avvisoPonteCodice').then((m) => m.leggiStatoPonteCodice(), () => 'sconosciuto'),
     ])
     return {
         microphone: asState(device?.microphone ?? 'prompt'),
@@ -125,6 +130,8 @@ export async function readTalosDeviceState(): Promise<TalosDeviceState> {
         runtime: Object.fromEntries(
             Object.entries(device?.runtime ?? {}).map(([id, valore]) => [id, asState(valore)]),
         ),
+        notificationAccess,
+        bridgeConnected: ponte === 'collegato' ? true : ponte === 'staccato' ? false : null,
     }
 }
 

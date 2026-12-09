@@ -23,8 +23,8 @@ const TalosMobileNotificationBell = defineAsyncComponent(
 const TalosMobileUpdateSignal = defineAsyncComponent(
     () => import('@/components/updates/TalosMobileUpdateSignal.vue'),
 )
-const TalosMobileDownloadCenterTrigger = defineAsyncComponent(
-    () => import('@/components/shell/TalosMobileDownloadCenterTrigger.vue'),
+const TalosMobileDownloadRing = defineAsyncComponent(
+    () => import('@/components/shell/TalosMobileDownloadRing.vue'),
 )
 
 /**
@@ -78,7 +78,8 @@ const harnessCollapsed = computed(() => props.variant === 'harness' && props.col
         :style="{ width: `${width}px` }"
     >
         <div
-            class="flex items-center pb-1 pt-[max(0.75rem,env(safe-area-inset-top))]"
+            data-testid="talos-tablet-head"
+            class="talos-tablet-head flex items-center pb-1 pt-[max(0.75rem,env(safe-area-inset-top))]"
             :class="harnessCollapsed ? 'flex-col gap-1 px-2' : 'gap-2 px-4'"
         >
             <Button
@@ -120,11 +121,26 @@ const harnessCollapsed = computed(() => props.variant === 'harness' && props.col
                 <ChevronRight v-if="harnessCollapsed" aria-hidden="true" />
                 <ChevronLeft v-else aria-hidden="true" />
             </Button>
-            <span v-if="!harnessCollapsed" class="talos-orbitron-brand text-sm tracking-[0.2em] text-[var(--talos-text)]">TALOS</span>
-            <div v-if="!harnessCollapsed" data-testid="talos-tablet-app-actions" class="ml-auto flex items-center"><TalosMobileNotificationBell /><TalosMobileUpdateSignal v-if="talosSegnaleAggiornamento.visibile" />
-            <TalosMobileDownloadCenterTrigger /></div>
+            <!-- Pad 0.1.53 (foto-0153-linea-r4 29): nel Codice ☰, freccia, marchio, campanella e anello non stavano nei 260 px
+                 e l'anello finiva sotto il pannello principale. Il marchio cede: si stringe per primo, e nel Codice si
+                 nasconde sotto la larghezza che lo contiene intero (regola in fondo). -->
+            <span
+                v-if="!harnessCollapsed"
+                data-testid="talos-tablet-brand"
+                class="talos-orbitron-brand min-w-0 truncate text-sm tracking-[0.2em] text-[var(--talos-text)]"
+                :class="{ 'talos-tablet-brand-codice': variant === 'harness' }"
+            >TALOS</span>
+            <div v-if="!harnessCollapsed" data-testid="talos-tablet-app-actions" class="ml-auto flex shrink-0 items-center"><TalosMobileNotificationBell /><TalosMobileUpdateSignal v-if="talosSegnaleAggiornamento.visibile" />
+            <TalosMobileDownloadRing /></div>
         </div>
         <HarnessScreen v-if="variant === 'harness' && !harnessCollapsed" embedded class="min-h-0 flex-1" />
         <ChatsScreen v-else-if="variant === 'chat'" embedded class="min-h-0 flex-1" @activated="emit('activated')" />
     </aside>
 </template>
+
+<style scoped>
+/* La testa misura sé stessa: 17.5rem di contenuto = ☰, freccia, campanella, anello (4 × 3rem), tre passi e «TALOS» (56 px
+   sul Pad), con 8 px di scarto. In rem, così segue la scala del testo come i pulsanti. */
+.talos-tablet-head { container-type: inline-size; }
+@container (max-width: 17.5rem) { .talos-tablet-brand-codice { display: none; } }
+</style>

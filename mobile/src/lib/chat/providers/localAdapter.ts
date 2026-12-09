@@ -38,6 +38,7 @@ import {
     talosLocalTrace,
     talosNewLocalTraceId,
     talosRegistraMisuraLocale,
+    talosLeggiToccoLocale,
 } from '@/lib/chat/providers/localTrace'
 import {
     talosPrefixCacheFileName,
@@ -1617,6 +1618,8 @@ function registraMisureDellaGenerazione(
     generazione: { tokens?: number } | undefined,
     inizioGenerazione: number,
     primoTokenVisibileMs: number | null,
+    /** 0.1.52, cura 6: dal tocco della persona al primo token visibile, o `null`. */
+    dalToccoMs: number | null,
     /**
      * ⛔ Obbligatorio, non opzionale: se avesse un valore predefinito, chi
      * aggiunge una strada nuova potrebbe dimenticare di passarlo e la riga
@@ -1653,6 +1656,7 @@ function registraMisureDellaGenerazione(
         traceId,
         finishedAt: Date.now(),
         firstVisibleMs: primoTokenVisibileMs,
+        fromTouchMs: dalToccoMs,
         tokensPerSecond,
         msPerToken: tokensPerSecond !== null && tokensPerSecond > 0 ? 1000 / tokensPerSecond : null,
         producedTokens: prodotti,
@@ -1870,6 +1874,12 @@ async function runBody(
      * ancora tracciato: dichiarato, non nascosto.
      */
     talosLocalTrace(traceId, 'adapter_start')
+    /*
+     * ⭐⭐⭐ 0.1.52, cura 6 — il tocco che ha fatto partire QUESTA risposta,
+     * letto qui, prima dell'apertura del modello: l'orologio «dal tocco»
+     * comprende tensori, JIT e prompt. Non si consuma (`localTrace.ts`).
+     */
+    const tocco = talosLeggiToccoLocale()
 
     /**
      * I tool, nella STESSA forma che ricevono i provider di rete.
@@ -2091,6 +2101,7 @@ async function runBody(
          */
         const inizioGenerazione = Date.now()
         let primoTokenVisibileMs: number | null = null
+        let dalToccoMs: number | null = null
         talosLocalTrace(traceId, 'generate_start')
         generation = await talosLocalEngineGenerate(
             plan.prompt,
@@ -2113,6 +2124,10 @@ async function runBody(
                              */
                             primoTokenVisibileMs = Date.now() - inizioGenerazione
                             talosLocalTrace(traceId, 'first_visible_token')
+                            if (tocco !== null) {
+                                dalToccoMs = Date.now() - tocco.at
+                                talosLocalTrace(traceId, `from_touch ${tocco.origine} ms=${dalToccoMs}`)
+                            }
                         }
                         onChunk?.(visibile)
                     }
@@ -2165,7 +2180,7 @@ async function runBody(
          */
         esitoPrefisso = await decidiPrefisso(congelato, riletti, plan.promptTokens, status.shape)
         registraMisureDellaGenerazione(
-            traceId, tempi, generation, inizioGenerazione, primoTokenVisibileMs, esitoPrefisso,
+            traceId, tempi, generation, inizioGenerazione, primoTokenVisibileMs, dalToccoMs, esitoPrefisso,
         )
     } catch (error) {
         talosLocalTrace(traceId, `error ${error instanceof Error ? error.message : String(error)}`)

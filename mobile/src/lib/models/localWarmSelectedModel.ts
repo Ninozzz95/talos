@@ -102,14 +102,41 @@ export async function talosWarmSelectedLocalModel(path: string): Promise<void> {
     }
 }
 
+/**
+ * Il file la cui apertura la persona ha fermato dalla carta della Chat (bozzetto 0.1.52, «Annulla»). L'apertura che
+ * torna `failed` dopo la fermata non è un guasto: è quello che si è chiesto, e lo stato lo dice (`cancelled`).
+ */
+let fermato: string | null = null
+
+/**
+ * «Annulla» della carta della Chat: ferma l'apertura in corso. Come `talosWarmSelectedLocalModel`, non rifiuta mai.
+ * Se l'apertura finisce lo stesso (la fermata è arrivata tardi) lo stato diventa `ready`, che è la verità.
+ */
+export async function talosCancelSelectedLocalModelOpen(): Promise<void> {
+    try {
+        const [{ talosLocalWarmState }, motore] = await Promise.all([
+            import('@/lib/models/localWarmState'),
+            talosLocalEngineLazy(),
+        ])
+        const ora = talosLocalWarmState().value
+        if (ora.phase !== 'opening' || !ora.path) return
+        fermato = ora.path
+        await motore.talosCancelLocalModelLoad()
+    } catch {
+        // Una fermata che non arriva lascia finire l'apertura: nessun danno.
+    }
+}
+
 async function apriInAnticipo(path: string): Promise<void> {
+    fermato = null
     const [
         { talosMeasureDevice },
         { talosWhyNotWarmLocalModel },
         { talosShortModelLabel },
-        { talosSetLocalWarmState },
+        { talosSetLocalWarmState, talosLocalWarmState, talosLocalWarmSurfaceShown },
         { useTalosMobileToasts },
         { talosT },
+        { talosMemoryFit },
         motore,
     ] = await Promise.all([
         import('@/services/deviceCapacity'),
@@ -118,6 +145,7 @@ async function apriInAnticipo(path: string): Promise<void> {
         import('@/lib/models/localWarmState'),
         import('@/stores/toasts'),
         import('@/i18n'),
+        import('@/lib/models/localModelsPage'),
         talosLocalEngineLazy(),
     ])
 
@@ -167,6 +195,26 @@ async function apriInAnticipo(path: string): Promise<void> {
         openMs: null,
         refusal: null,
         withoutMeasuredProfiles: false,
+        bytes: null,
+    })
+
+    /*
+     * Bozzetto 0.1.52: la carta della Chat dice quanto legge dal disco, e se l'apertura fallisce quanta memoria
+     * c'era e quanta ne serviva. Il peso del file si legge di lato, senza ritardare l'apertura; se non arriva la
+     * carta non scrive numeri.
+     */
+    const pesoDelFile = (async (): Promise<number | null> => {
+        try {
+            const elenco = await motore.talosLocalInstalledModels()
+            const file = elenco.models.find((m) => m.path === path)
+            return file && Number.isFinite(file.bytes) && file.bytes > 0 ? file.bytes : null
+        } catch {
+            return null
+        }
+    })()
+    void pesoDelFile.then((bytes) => {
+        const ora = talosLocalWarmState().value
+        if (bytes !== null && ora.phase === 'opening' && ora.path === path) talosSetLocalWarmState({ ...ora, bytes })
     })
 
     /*
@@ -177,6 +225,8 @@ async function apriInAnticipo(path: string): Promise<void> {
      */
     let avviso: number | null = null
     const timer = setTimeout(() => {
+        // Con la carta della Chat a schermo l'avviso tace: la stessa notizia due volte è rumore.
+        if (talosLocalWarmSurfaceShown()) return
         avviso = toasts.push({ message: talosT('models.localWarm.loading', { model: modello }) })
     }, SOGLIA_AVVISO_MS)
 
@@ -225,15 +275,22 @@ async function apriInAnticipo(path: string): Promise<void> {
          * non spiega niente a chi lo legge. La distinzione resta nello stato,
          * dove serve a chi ripara.
          */
+        const bytes = await pesoDelFile
+        const misura = bytes !== null && device ? talosMemoryFit(bytes, device) : null
+        const annullata = fermato === path
+        fermato = null
         talosSetLocalWarmState({
-            phase: 'failed',
+            phase: annullata ? 'cancelled' : 'failed',
             model: modello,
             path,
             openMs: null,
             refusal: null,
             withoutMeasuredProfiles: false,
+            bytes,
+            freeBytes: misura?.freeBytes ?? null,
+            needBytes: misura?.needBytes ?? null,
         })
-        if (avviso !== null) {
+        if (avviso !== null && !annullata) {
             toasts.push({
                 message: talosT('models.localWarm.failed', { model: modello }),
                 durationMs: 10_000,

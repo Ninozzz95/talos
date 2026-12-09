@@ -32,8 +32,10 @@ function copiaDelNucleo(t) {
 }
 
 /*
- * GN-09 tolta col passaggio al nucleo del PC 0.2.6 uscito (telefono 0.1.52, giudice v3112 e v3238): le 6 righe con fonte
- *   git:4d41edc14 in nucleo-eccezioni.json sono scadute e tolte, il telefono ha gli stessi byte del PC in tutto il nucleo.
+ * GN-09a/b della 0.1.52 tolte col passaggio al nucleo del PC 0.2.6 uscito (telefono 0.1.52, giudice v3112 e v3238): le 6 righe con
+ *   fonte git:4d41edc14 in nucleo-eccezioni.json sono scadute e tolte, e con loro la prova che le fissava.
+ * GN-09 qui sotto è un'altra prova (linea 0.1.53, riga 281): fissa l'UNICA eccezione rimasta al telefono, il registro dei fornitori
+ *   scusato a impronta (decisione owner 08/12 16:40). Finché quella riga c'è, la prova serve: un byte diverso o un altro file rosso.
  */
 
 describe('guardia del nucleo del PC uscito (riga 28)', () => {
@@ -55,6 +57,21 @@ describe('guardia del nucleo del PC uscito (riga 28)', () => {
         const e = guardia({ telefono: copia })
         assert.equal(e.codice, 1, e.testo)
         assert.match(e.testo, /DIVERSO {2}harness-ui\/server\.mjs/u)
+    })
+
+    it('GN-09 rossa: l\'eccezione del registro (decisione owner 08/12 16:40) scusa solo quei byte; un altro file o un altro byte del registro ferma l\'uscita', { skip: senzaPc }, (t) => {
+        const copia = copiaDelNucleo(t)
+        assert.equal(guardia({ telefono: copia }).codice, 0, 'la copia intatta deve passare, altrimenti la prova non prova niente')
+        appendFileSync(join(copia, 'harness-ui', 'src', 'provider-registry.mjs'), '\n// un byte in più\n')
+        const e = guardia({ telefono: copia })
+        assert.equal(e.codice, 1, e.testo)
+        assert.match(e.testo, /DIVERSO {2}harness-ui\/src\/provider-registry\.mjs/u)
+        const altra = copiaDelNucleo(t)
+        appendFileSync(join(altra, 'harness-ui', 'src', 'agent-service.mjs'), '\n// un byte in più\n')
+        const d = guardia({ telefono: altra })
+        assert.equal(d.codice, 1, d.testo)
+        assert.match(d.testo, /DIVERSO {2}harness-ui\/src\/agent-service\.mjs/u)
+        assert.doesNotMatch(d.testo, /provider-registry/u)
     })
 
     it('GN-04 rossa: un riferimento finto o rotto ferma l\'uscita', (t) => {

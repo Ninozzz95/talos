@@ -1,5 +1,6 @@
-import { readonly, ref } from 'vue'
+import { readonly, ref, watch } from 'vue'
 import { talosDettaturaAnnota } from '@/services/dictation'
+import { talosSegnaVoce } from '@/lib/voce/voceInCorso'
 import { useSettingsStore } from '@/stores/settings'
 import { useTalosMobileToasts } from '@/stores/toasts'
 import { useTalosI18n } from '@/i18n'
@@ -26,6 +27,8 @@ import type { TalosVoiceReadingSource, VoiceReadingRoute } from '@/lib/voice/per
  * disegnare era proprio la riga sbagliata.
  */
 const speakingId = ref<string | null>(null)
+// una risposta letta ad alta voce è «voce in corso»: il cassetto degli aggiornamenti aspetta la fine (owner 02/12/2026, v3053)
+watch(speakingId, (id) => { talosSegnaVoce('lettura', id !== null) }, { flush: 'sync' })
 
 /**
  * ⭐ QUALI RISPOSTE SONO STATE LETTE AD ALTA VOCE, su richiesta.

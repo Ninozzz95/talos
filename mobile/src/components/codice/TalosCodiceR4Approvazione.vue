@@ -1,3 +1,8 @@
+<script lang="ts">
+/** UI-160: un id per frase, unico anche con più carte aperte (un contatore del modulo, come `useId` ma fra app montate a parte). */
+let prossimaNota = 0
+</script>
+
 <script setup lang="ts">
 /**
  * ⛔ K3-AP1 (ledger `LEDGER-K3-APPROVAZIONI-2026-10-16.md`; owner 16/10 «Carta nella conversazione»): r4 è fermo e chiede un permesso.
@@ -33,6 +38,7 @@ const sempreNonSalvato = ref<string | null>(null)
 const valida = computed(() => typeof props.voce?.requestId === 'string' && Boolean(props.voce.azione) && typeof props.voce.azione === 'object')
 const azione = computed<Record<string, unknown>>(() => (valida.value ? props.voce.azione : {}))
 const tipo = computed(() => (typeof azione.value.tipo === 'string' ? azione.value.tipo : null))
+const idNota = `talos-codice-r4-nota-${++prossimaNota}`
 const carta = computed(() => {
     // K3-AP3: la carta di una sotto-sessione si spiega con la politica che ha DECISO (`pending.politica`), mai con quella di qui
     if (props.voce.figlia) {
@@ -104,18 +110,31 @@ onMounted(() => { if (nataInAttesa && ponte && !props.voce.figlia) void ponte.le
                     :disabled="inviando || partita || !ponte"
                     @click="rispondi('nega')"
                 >{{ carta.negaEtichetta }}</Button>
-                <Button type="button" data-scelta="unaVolta" class="min-h-touch" :disabled="inviando || partita || !ponte" @click="rispondi('unaVolta')">{{ carta.unaVolta }}</Button>
-                <Button
-                    v-if="carta.terzo"
-                    type="button"
-                    variant="outline"
-                    :data-scelta="carta.terzo.scelta"
-                    class="talos-codice-r4-approvazione__terzo min-h-touch"
-                    :disabled="inviando || partita || !ponte"
-                    @click="rispondi(carta.terzo!.scelta)"
-                >{{ carta.terzo.etichetta }}</Button>
+                <!-- UI-160 (decisione 236, variante A): la frase che dice quanto vale un sì sta subito sotto il pulsante che spiega -->
+                <div class="talos-codice-r4-approvazione__coppia">
+                    <Button
+                        type="button"
+                        data-scelta="unaVolta"
+                        class="min-h-touch"
+                        :aria-describedby="carta.notaDi === 'unaVolta' ? idNota : undefined"
+                        :disabled="inviando || partita || !ponte"
+                        @click="rispondi('unaVolta')"
+                    >{{ carta.unaVolta }}</Button>
+                    <p v-if="carta.notaDi === 'unaVolta'" :id="idNota" data-parte="nota" class="text-2xs leading-4 text-[var(--talos-muted)]">{{ carta.nota }}</p>
+                </div>
+                <div v-if="carta.terzo" class="talos-codice-r4-approvazione__coppia talos-codice-r4-approvazione__terzo">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        :data-scelta="carta.terzo.scelta"
+                        class="min-h-touch"
+                        :aria-describedby="carta.notaDi === 'terzo' ? idNota : undefined"
+                        :disabled="inviando || partita || !ponte"
+                        @click="rispondi(carta.terzo!.scelta)"
+                    >{{ carta.terzo.etichetta }}</Button>
+                    <p v-if="carta.notaDi === 'terzo'" :id="idNota" data-parte="nota" class="text-2xs leading-4 text-[var(--talos-muted)]">{{ carta.nota }}</p>
+                </div>
             </div>
-            <p data-parte="nota" class="mt-1.5 text-2xs leading-4 text-[var(--talos-muted)]">{{ carta.nota }}</p>
             <p v-if="nonInviata" role="alert" data-parte="non-inviata" class="mt-1 text-xs leading-5 text-[var(--talos-danger)]">{{ tr('app.approval.responseFailed') }}</p>
         </template>
         <template v-else>

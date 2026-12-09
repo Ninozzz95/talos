@@ -49,7 +49,7 @@ function createFixture(options: FixtureOptions = {}): string {
     const modelCatalogKey = 'src/components/talos/models/TalosMobileModelCatalog.vue'
     const modelAdvancedKey = 'src/components/talos/models/TalosMobileModelAdvancedOptions.vue'
     const modelLocalKey = 'src/components/talos/models/TalosMobileLocalModels.vue'
-    const downloadCenterKey = 'src/components/shell/TalosMobileDownloadCenterTrigger.vue'
+    const downloadCenterKey = 'src/components/shell/TalosMobileDownloadRing.vue'
     const chatOptionsMenuKey = 'src/components/shell/TalosMobileChatOptionsMenu.vue'
     // The tool suite: loaded on the first send, never at boot.
     const toolsetKey = 'src/lib/tools/toolset.ts'
@@ -409,7 +409,7 @@ describe('initial JavaScript chunk contract', () => {
         ]) expect(report.dynamic_entries[route]).toBeDefined()
         expect(report.dynamic_entries['src/components/talos/models/TalosMobileLocalModels.vue'])
             .toBeDefined()
-        expect(report.dynamic_entries['src/components/shell/TalosMobileDownloadCenterTrigger.vue'])
+        expect(report.dynamic_entries['src/components/shell/TalosMobileDownloadRing.vue'])
             .toBeDefined()
         expect(report.dynamic_entries['src/components/shell/TalosMobileChatOptionsMenu.vue'])
             .toBeDefined()

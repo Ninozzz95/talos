@@ -25,6 +25,8 @@ import {
 import { useChatController } from '@/stores/chatController'
 import { useSettingsStore } from '@/stores/settings'
 import { useTalosMobileToasts } from '@/stores/toasts'
+// static: it already lives in the initial chunk, and a dynamic import() there would keep its whole namespace (+1346 bytes)
+import { talosOnlyModelFiles } from '@/lib/models/installedModels'
 import type { TalosLocalBackendQualification } from '@/services/localEngine'
 
 /**
@@ -96,7 +98,9 @@ function stateOf(row: TalosPermissionRow): TalosPermissionState | null {
      * chiedere, quindi entra nella stessa macchina a stati delle altre.
      */
     if (row.id === 'background') return device.value.batteryExempt ? 'granted' : 'prompt'
-    return null
+    // Riga 285 p4: le due righe che si aprono a mano; senza risposta del telefono tacciono
+    const aperta = row.id === 'notificationAccess' ? device.value.notificationAccess : row.id === 'bridge' ? device.value.bridgeConnected : null
+    return typeof aperta === 'boolean' ? (aperta ? 'granted' : 'not-enabled') : null
 }
 
 /**
@@ -178,6 +182,14 @@ async function act(row: TalosPermissionRow): Promise<void> {
             await talosApriImpostazioniDaScheda('android.settings.ACCESSIBILITY_SETTINGS')
             return
         }
+        if (row.id === 'notificationAccess') {
+            await (await import('@/lib/device/notificationsBridge')).TalosNotificationsBridge.openSettings()
+            return
+        }
+        if (row.id === 'bridge') {
+            await (await import('@/router')).router.push({ name: 'settings-privilege' })
+            return
+        }
         if (talosPermissionAction(state) === 'settings') {
             await openTalosAppSettings(row.id === 'notifications' ? 'notifications' : 'app')
             return
@@ -255,13 +267,16 @@ const localEngineProbeNoModel = ref(false)
  * Il percorso da sondare: il modello locale scelto ADESSO se c'è, altrimenti
  * il primo che il telefono ha davvero sul disco — mai un percorso scritto a
  * mano, vedi `nothing-hardcoded-must-adapt`.
+ *
+ * «Il primo» è il primo che la chat offrirebbe (GGUF che sa parlare, come `localAdapter.ts`): sotto models/ ci sono anche
+ * i file della dettatura (`tokens.txt`, `*.onnx`) e i proiettori, in un ordine che il disco non garantisce (09/12/2026).
  */
 async function resolveLocalEngineProbePath(): Promise<string | null> {
     const active = controller.selectedProfile.value
     if (active?.provider === 'local') return active.model
     const { talosLocalInstalledModels } = await import('@/services/localEngine')
     const listing = await talosLocalInstalledModels()
-    return listing.models[0]?.path ?? null
+    return talosOnlyModelFiles(listing.models).find((model) => model.conversational !== false)?.path ?? null
 }
 
 async function runLocalEngineProbeFromSettings(): Promise<void> {
@@ -334,7 +349,7 @@ async function runLocalEngineProbeFromSettings(): Promise<void> {
         >
             <div class="flex items-center gap-2">
                 <CircleCheck
-                    v-if="stateOf(row) === 'granted'"
+                    v-if="stateOf(row) === 'granted' || row.kind === 'install'"
                     class="size-4 shrink-0 text-[var(--talos-success,#3f9d6b)]"
                     aria-hidden="true"
                 />
@@ -377,11 +392,11 @@ async function runLocalEngineProbeFromSettings(): Promise<void> {
                 v-else-if="stateOf(row) === 'not-enabled'"
                 type="button"
                 variant="outline"
-                data-testid="talos-permission-accessibility-settings"
+                :data-testid="row.id === 'accessibility' ? 'talos-permission-accessibility-settings' : 'talos-permission-open'"
                 class="mt-2 min-h-touch w-full rounded-xl text-sm"
                 :disabled="busy === row.id"
                 @click="act(row)"
-            >{{ t('privacyPermissions.openAccessibilitySettings') }}</Button>
+            >{{ t(row.id === 'accessibility' ? 'privacyPermissions.openAccessibilitySettings' : row.id === 'bridge' ? 'privacyPermissions.openDeviceControl' : 'privacyPermissions.openSystemSettings') }}</Button>
             <Button
                 v-else-if="stateOf(row) && talosPermissionAction(stateOf(row)!) === 'request'"
                 type="button"

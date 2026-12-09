@@ -135,6 +135,8 @@ export interface CartaApprovazioneR4 {
     codice: string
     motivo: string
     nota: string
+    /** UI-160 (decisione 236): il pulsante che la frase spiega; sulla carta sta subito sotto di lui. */
+    notaDi: 'unaVolta' | 'terzo'
     unaVolta: string
     terzo: { etichetta: string; scelta: 'sessione' | 'cartella' | 'percorso' } | null
     negaEtichetta: string
@@ -242,6 +244,8 @@ export function cartaApprovazioneR4(azione: unknown, politica: PoliticaSessioneR
     const critica = Boolean(a.cancellazioneCritica)
     const percorsoConsentibile = davantiAUnSegreto && !a.contenutoSospetto && !a.percorsoDiRete && !a.wslRoot && !a.fuoriDalProgetto && !critica
         && typeof segreto?.percorso === 'string' && segreto.percorso !== ''
+        // ⛔ 220 (riga 252 sul nucleo del PC 0.2.6): il nucleo non sa se il comando scrive il segreto, il sì vale una volta (`legacy/app.js`)
+        && segreto.senzaSessione !== true
     if (percorsoConsentibile) {
         terzo = { etichetta: tr('app.approval.allowSecretSession'), scelta: 'percorso' }
         nota = tr('app.approval.appliesSession')
@@ -252,6 +256,8 @@ export function cartaApprovazioneR4(azione: unknown, politica: PoliticaSessioneR
     if (critica) terzo = null
     // P018: il telefono non disegna «Per questo strumento» (`legacy/app.js:18812-18819`): restano «una volta» e «No»
     if (typeof a.tipo === 'string' && TIPI_STRUMENTO_DI_FUORI.has(a.tipo)) terzo = null
+    // ⛔ D5/121: la chiamata scritta nel testo chiede sempre (`verificaChiamataDalTesto`); un «sempre» su `chiamata-dal-testo` non vale niente
+    if (a.tipo === 'chiamata-dal-testo') terzo = null
     if ((a.percorsoDiRete as Record<string, unknown> | undefined)?.ambito === 'sessione' && !critica) {
         unaVolta = tr('app.approval.allowSession')
         nota = tr('app.approval.appliesSession')
@@ -267,9 +273,13 @@ export function cartaApprovazioneR4(azione: unknown, politica: PoliticaSessioneR
         terzo = cartellaConsentibile && terzo ? { etichetta: tr('app.approval.allowFolderSession'), scelta: 'cartella' } : null
     }
     if (a.sempreNonBasta && !percorsoConsentibile && !cartellaConsentibile) terzo = null
+    // UI-160: se una regola qui sopra ha tolto il pulsante del percorso, il sì vale di nuovo una volta e la frase lo dice
+    if (percorsoConsentibile && terzo?.scelta !== 'percorso') nota = tr('app.approval.appliesOnce')
     return {
         badge: tr(typeof a.tipo === 'string' && Object.hasOwn(BADGE, a.tipo) ? BADGE[a.tipo] : 'app.approval.badgePermission'),
-        bersaglio, perche: perche(a, lingua), codice: codice(a), motivo: motivo(a, politica, lingua, senzaPolitica), nota, unaVolta, terzo,
+        bersaglio, perche: perche(a, lingua), codice: codice(a), motivo: motivo(a, politica, lingua, senzaPolitica), nota,
+        // UI-160: col percorso del segreto la frase spiega il terzo pulsante; ogni altra frase spiega «Consenti una volta» o l'unico sì
+        notaDi: terzo?.scelta === 'percorso' ? 'terzo' : 'unaVolta', unaVolta, terzo,
         negaEtichetta: tr('chat.approval.deny'),
     }
 }

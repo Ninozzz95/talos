@@ -86,8 +86,9 @@ describe('TalosMobileSettingsCenter — on the phone, it is navigation', () => {
         expect(rail.attributes('aria-label')).toBe('TALOS settings categories')
         // 2026-08-10: quattordici — la Voce e' uscita da «Aspetto» ed e' una
         // stazione sua; 2026-10-01 quindici — le Note legali (CAMBIATO APPOSTA); 2026-10-22 sedici — gli Aggiornamenti
-        // (CAMBIATO APPOSTA). Vedi settingsTabs.test.ts.
-        expect(wrapper.findAll('[data-settings-tab]')).toHaveLength(16)
+        // (CAMBIATO APPOSTA); 2026-12-02 dodici — escono le quattro voci «non disponibile» (CAMBIATO APPOSTA, riga 284).
+        // Vedi settingsTabs.test.ts.
+        expect(wrapper.findAll('[data-settings-tab]')).toHaveLength(12)
         expect(wrapper.findAll('[data-testid="settings-model-lab-link"]')).toHaveLength(1)
         expect(wrapper.get('[data-testid="settings-model-lab-link"]').text()).toContain('Models')
 
@@ -176,8 +177,9 @@ describe('TalosMobileSettingsCenter — on the tablet, it remains navigation', (
 
         // 2026-08-10: quattordici — la Voce e' uscita da «Aspetto» ed e' una
         // stazione sua; 2026-10-01 quindici — le Note legali (CAMBIATO APPOSTA); 2026-10-22 sedici — gli Aggiornamenti
-        // (CAMBIATO APPOSTA). Vedi settingsTabs.test.ts.
-        expect(wrapper.findAll('[data-settings-tab]')).toHaveLength(16)
+        // (CAMBIATO APPOSTA); 2026-12-02 dodici — escono le quattro voci «non disponibile» (CAMBIATO APPOSTA, riga 284).
+        // Vedi settingsTabs.test.ts.
+        expect(wrapper.findAll('[data-settings-tab]')).toHaveLength(12)
         expect(wrapper.findAll('[data-settings-tab]').every((row) => row.attributes('tabindex') === undefined))
             .toBe(true)
         wrapper.unmount()
@@ -202,53 +204,19 @@ describe('TalosMobileSettingsCenter — on the tablet, it remains navigation', (
 describe('TalosMobileSettingsCenter', () => {
 
     /**
-     * Owner 2026-08-02: the entries that say "not in this build" go into a
-     * declared section, or they go away. They used to be salted through the
-     * live ones — three of the five under Connections led nowhere, and someone
-     * scanning had to tap to find out which.
+     * Owner 2026-12-02 (line 0.1.52): «togliere tutto ciò che è finto o non collegato». The section that gathered
+     * the entries saying "not in this build" is gone with them: every row left opens a panel that works.
      */
-    it('gathers everything unavailable under one declared heading, at the end', () => {
+    it('lists no unavailable section and no entry that says it is not installed', async () => {
         const wrapper = mountCenter()
-        // By test id rather than by sniffing classes: the heading reads as
-        // uppercase because of CSS, not because the string is.
         const headings = wrapper.findAll('[data-testid="settings-group-heading"]').map((node) => node.text())
-
-        expect(headings.at(-1)).toBe('Unavailable')
-        // …and the live groups keep only live entries.
+        expect(headings).not.toContain('Unavailable')
         const rows = wrapper.findAll('[data-settings-tab]').map((row) => row.attributes('data-settings-tab'))
-        expect(rows.slice(-4)).toEqual(['integrations', 'email', 'reminders', 'system'])
+        for (const id of ['integrations', 'email', 'reminders', 'system']) expect(rows).not.toContain(id)
+        expect(wrapper.text()).not.toContain('Not available in this version')
+        await activateTab(wrapper, 'appearance')
+        expect(wrapper.find('[data-capability-state="gated"]').exists()).toBe(false)
         wrapper.unmount()
-    })
-
-    it('stops the System entry denying a Doctor that ships', async () => {
-        // Exactly the defect the Search entry had: an entry announcing the
-        // absence of something the app does. What is genuinely missing is
-        // policy, audit and backup — so that is what it says.
-        const wrapper = mountCenter()
-        await activateTab(wrapper, 'system')
-
-        const panel = wrapper.get('[data-capability="system"]')
-        expect(panel.text()).toContain('Doctor')
-        expect(panel.text()).not.toContain('Doctor and backup services are not installed')
-        wrapper.unmount()
-    })
-
-    it('keeps every remaining runtime-dependent category visible and explicitly gated', async () => {
-        const wrapper = mountCenter()
-        // F2-T6: 'account' left this list — it is now a real local panel.
-        // 'search' left this list on 2026-08-01. It had been announcing "not
-        // installed in this build" for as long as web search had been working,
-        // while the configuration that made it work lived under AI Defaults —
-        // so the one entry named Search was the one that said no.
-        const gated = ['integrations', 'email', 'reminders', 'system']
-
-        for (const id of gated) {
-            await activateTab(wrapper, id)
-            const panel = wrapper.get(`[data-capability="${id}"]`)
-            expect(panel.attributes('data-capability-state')).toBe('gated')
-            expect(panel.text()).toContain('Not available yet')
-            expect(panel.findAll('button:not([disabled])')).toHaveLength(0)
-        }
     })
 
     /**

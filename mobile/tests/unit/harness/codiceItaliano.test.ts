@@ -200,6 +200,27 @@ describe('il Codice in italiano', () => {
         }
     })
 
+    // ⛔ M3 0.1.53 (Pad, 09/12/2026, foto-0153-coda 15): «Avvio in corso — workspace · runs directly on the real folder, no copy»
+    // nell'app inglese, metà italiano e metà inglese. Ora tutto nella lingua dell'app.
+    it('ITA-M3-01 l’avviso dell’avvio di un’attività libera è tutto nella lingua dell’app, in inglese e in italiano', async () => {
+        for (const [lingua, attese, mai] of [
+            ['en', ['Starting', 'workspace · runs directly on the real folder, no copy.'], /Avvio|cartella vera/],
+            ['it', ['Avvio in corso', 'workspace · lavora direttamente sulla cartella vera, nessuna copia.'], /Starting|real folder/],
+        ] as const) {
+            monta(lingua)
+            vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ sessionId: 's-libera' }), { status: 200 })))
+            try {
+                const avvio = rt().startCustomSession({ cartellaLibera: '/dati/workspace', nomeCartella: 'workspace', consegna: 'Scrivi uno script' })
+                const avviso = document.querySelector('#toastRegion')?.textContent ?? ''
+                for (const parte of attese) expect(avviso).toContain(parte)
+                expect(avviso).not.toMatch(mai)
+                await avvio.catch(() => {})
+            } finally {
+                vi.unstubAllGlobals()
+            }
+        }
+    })
+
     it('ITA-04 la conversazione: riga dell’autore, riassunto e categorie dei gruppi di strumenti in italiano', () => {
         monta('it')
         const generazione = rt().realSessionState.generation
@@ -271,7 +292,7 @@ describe('il Codice in italiano', () => {
         const traduci = (rt() as unknown as { traduci(testo: string): string }).traduci
         // Già scritti in italiano nel sorgente: non hanno bisogno di una voce.
         const GIA_ITALIANI = new Set([
-            'Avvio in corso', 'Hook fidato', 'File rinominato', 'Messaggio in coda', 'Movimento', 'Snapshot copiato',
+            'Hook fidato', 'File rinominato', 'Movimento', 'Snapshot copiato',
             'Snapshot pronto', 'Pronto da condividere.', 'Stato, diff e output restano disponibili per la review.',
             'Un nuovo giro è iniziato sulla stessa conversazione.', 'Scrivi qualcosa dopo "!".',
         ])

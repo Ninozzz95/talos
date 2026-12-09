@@ -5,7 +5,7 @@ import { useTalosTouchWave } from '@/composables/useTalosTouchWave'
 import { useTalosI18n } from '@/i18n'
 import {
     BookMarked, Library, ListTodo, MessageSquareText, Telescope,
-    Check, Code2, Cpu, Laptop, MonitorSmartphone, Search, Settings, StickyNote, Stethoscope, Wrench, X,
+    Check, Code2, Cpu, Laptop, Search, Settings, StickyNote, Stethoscope, Wrench, X,
 } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import { Button } from '@/components/ui/button'
@@ -47,8 +47,8 @@ const TalosMobileNotificationBell = defineAsyncComponent(
 const TalosMobileUpdateSignal = defineAsyncComponent(
     () => import('@/components/updates/TalosMobileUpdateSignal.vue'),
 )
-const TalosMobileDownloadCenterTrigger = defineAsyncComponent(
-    () => import('@/components/shell/TalosMobileDownloadCenterTrigger.vue'),
+const TalosMobileDownloadRing = defineAsyncComponent(
+    () => import('@/components/shell/TalosMobileDownloadRing.vue'),
 )
 const TalosGlobalSearchDialog = defineAsyncComponent(() => import('@/components/shell/TalosGlobalSearchDialog.vue'))
 const searchOpen = ref(false)
@@ -190,14 +190,6 @@ const sezioni = computed<Array<{ route: TalosMobileRouteName, key: string, icon:
     // R-M3 (owner 20/10/2026: «Computer», come il mockup v5): il PC collegato per il controllo remoto, accanto al Codice.
     { route: 'computer', key: 'navigation.computer', icon: Laptop },
 ])
-
-/**
- * «Dispositivi» — owner 12/09: «nascosta ma prevedila, perche' poi dovremo
- * crearla effettivamente (remote control su PC, tipo Claude Code)». La voce
- * e' qui, con la sua icona e il suo testo, e si accende quando la stazione
- * esistera' davvero: finche' non ha una rotta resta spenta, non "in arrivo".
- */
-const DISPOSITIVI_PRONTA = false
 
 /* ------------------------------------------------------------------ pannello */
 /** `<dialog>` nel cassetto, `<div>` nella forma fissa: i metodi del dialog si usano solo se ci sono. */
@@ -542,6 +534,16 @@ function vaiA(route: TalosMobileRouteName): void {
     suppressSidebarFocusRestore()
     emit('navigate', route)
 }
+/*
+ * Il pulsante dei download porta a «I miei modelli» da solo (TalosMobileDownloadRing.vue goToMine). Il cassetto è un
+ * <dialog> modale: lasciato aperto, la pagina che il tocco apre gli resta sotto e il tocco sembra non fare niente.
+ * Si chiude come per ogni altra destinazione del menu (App.vue sidebarNavigate).
+ */
+function chiudiPerIDownload(): void {
+    if (props.fixed) return
+    suppressSidebarFocusRestore()
+    emit('update:open', false)
+}
 /**
  * ⛔ Foto del Pad, 13/09: una chat nuova con una bozza entrava in cronologia come
  * «New chat» — il gettone inglese salvato nel database, mostrato com'era. Le altre
@@ -686,18 +688,6 @@ const onda = useTalosTouchWave()
                             <component :is="voce.icon" class="icon" aria-hidden="true" />
                             <span>{{ $t(voce.key) }}</span>
                         </button>
-                        <!-- «Dispositivi»: prevista, spenta finche' la stazione non esiste (owner 12/09). -->
-                        <button
-                            v-if="DISPOSITIVI_PRONTA"
-                            type="button"
-                            data-testid="talos-sidebar-devices-entry"
-                            class="nav-row talos-pressable talos-pressable-row talos-wave-host"
-                            :aria-label="$t('shell.openItem', { item: $t('navigation.devices') })"
-                            @pointerdown="onda.onPointerDown"
-                        >
-                            <MonitorSmartphone class="icon" aria-hidden="true" />
-                            <span>{{ $t('navigation.devices') }}</span>
-                        </button>
                     </nav>
 
                     <section data-testid="talos-sidebar-recents" class="nav-section" :aria-label="$t('shell.recentChats')">
@@ -780,7 +770,7 @@ const onda = useTalosTouchWave()
                         <span class="local-indicator" aria-hidden="true" />
                     </button>
                     <TalosMobileNotificationBell /><TalosMobileUpdateSignal v-if="talosSegnaleAggiornamento.visibile" />
-                    <TalosMobileDownloadCenterTrigger />
+                    <TalosMobileDownloadRing @click="chiudiPerIDownload" />
                 </div>
             </aside>
         </component>

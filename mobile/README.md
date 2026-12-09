@@ -131,32 +131,13 @@ That is also the house rule for what does **not** ship by default: Flash Attenti
 
 ## Know whether a model fits before downloading it
 
-<img src="docs/immagini/tablet-10-huggingface-list.png" alt="Browsing Hugging Face with the fits-in-memory filter active, twelve matching models">
+TALOS can browse Hugging Face from the device and weigh every model against what **this device** can actually hold. Search by name, filter by Chat, Code or open licence and by size, and sort by downloads, likes or date. «Recommended for this device» lists models that write text; models that do not fit go to the bottom, greyed, with the reason. Only complete chat models are offered: LoRA adapters, vision projectors and importance matrices are never offered as a version.
 
-TALOS can browse Hugging Face from the device and filter models by what **this device** can actually hold. Each model includes a memory verdict, while publisher, licence, parameter band and popularity help make the choice explicit.
+A model's page has three views:
 
-Opening a model splits it into three tabs — quantizations, the full model card, and the raw file list — instead of one long scroll. Every quantization is checked against your device automatically as soon as the page opens.
-
-### Every quantisation, measured against your RAM
-
-<img src="docs/immagini/tablet-8-model-detail.png" alt="Model detail page with Quantizations, Model card and Files tabs, and the runtime configuration panel">
-
-A resource ledger shows exactly where each memory estimate comes from — weights and file size are exact, the KV-cache size is exact once the header is read, compute and runtime overhead are the app's own declared safety margin — instead of a single unexplained number. The KV-cache type can be forced globally (F16 or Q8_0) instead of only reading whatever the file happened to ship with, and the resolved type is always shown, even on Automatic.
-
-Quantisations are shown against the device's actual memory:
-
-```text
-Q4_K_M   2.6 GB   Memory: little room · about 6.6 tokens/second
-                  Fits in memory: 810 MB of RAM left once it is loaded
-                  Checked at 4096 tokens of context
-Q5_K_S   2.8 GB   Memory is tight
-```
-
-TALOS reports:
-
-- **RAM left after loading**, not just model size;
-- the **context length** assumed by the estimate;
-- **measured speed** on the device.
+- **The main view** — the version for this device: TALOS picks the highest quality that leaves room in memory and says why, with a memory verdict (fits, little room, does not fit) and, once the file header is read, an expected speed. The other versions sit under «Other versions», each with its own verdict; one that does not fit says how much memory it needs and how much is free. From here you download, pause, resume or cancel, use a version already on the device in chat, or delete it.
+- **Model settings** — the context length (2K to 32K, each with the memory it needs; a length that does not fit cannot be chosen), the context cache (Automatic, F16 or Q8_0; on Automatic the type TALOS picked is shown) and the memory the model uses, part by part: the model, the context, TALOS and compute, and the total against the free memory. Once the file header is read the parts are computed from it; before that they are the app's fixed estimates. Context and cache apply to every model on the device.
+- **Model card** — the author's README, without images or badges (they cost data and say nothing about the device), with the parameters, maximum context, languages, licence and architecture, and a link to open the model on Hugging Face.
 
 > Peak RSS can misrepresent local-model memory because `llama.cpp` maps weights with `mmap`. On one measured 1.79 GiB model, peak RSS was 3,869 MB while only **2,031 MB** could not be dropped. TALOS sizes against the latter.
 

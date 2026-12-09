@@ -1,15 +1,17 @@
 # Provenienza del motore della PAROLA DI ATTIVAZIONE
 
-> ⛔⛔ **Tre li abbiamo presi, UNO l'abbiamo addestrato noi** — e stanno tutti
-> dentro un APK firmato da Antonino Rizzo.
+> ⛔⛔ **Dalla 0.1.53 (riga 279, 09/12/2026) i tre modelli sono tutti nostri** —
+> e stanno tutti dentro un APK firmato da Antonino Rizzo.
 >
-> I tre presi valgono la disciplina di sempre: **niente binari nella repo**,
-> scaricati e verificati a OGNI compilazione. Se domani qualcuno ripubblica un
-> file diverso con lo stesso nome, la build si ferma qui.
+> `talos.onnx` l'abbiamo addestrato noi. `melspectrogram.onnx` ed
+> `embedding_model.onnx` li abbiamo **rifatti noi dalla fonte Google
+> Apache-2.0**, con uno script nel repo: prima si scaricavano dal rilascio di
+> openWakeWord, che li mette sotto CC BY-NC-SA 4.0 (non commerciale).
 >
-> Il nostro — `talos.onnx` — **sta nel repo**, perché non esiste nessun posto da
-> cui scaricarlo e senza di lui l'APK non ha la parola di attivazione. ⛔ Cambia
-> DA DOVE arriva, non SE si verifica: peso e impronta si controllano identici.
+> Stanno **nel repo**, perché non esiste nessun posto da cui scaricarli così.
+> ⛔ Cambia DA DOVE arrivano, non SE si verificano: peso e impronta si
+> controllano a OGNI compilazione, e le impronte dei vecchi file non commerciali
+> fermano la build se tornano.
 
 ## ⛔ Perché questo file ha sostituito `PROVENIENZA-VOCE.md`
 
@@ -84,29 +86,102 @@ addestrati con `livekit-wakeword` lo chiamano `embeddings`. Leggerli a runtime
 
 ## I file, e con che impronta
 
-Fonte: [openWakeWord v0.5.1](https://github.com/dscripka/openWakeWord/releases/tag/v0.5.1)
-(dscripka, Apache-2.0). I due modelli di testa derivano da
-[`google/speech_embedding/1`](https://tfhub.dev/google/speech_embedding/1),
-pubblicato da Google in Apache-2.0.
+⛔⛔ **Riga 279 (09/12/2026): mel ed embedding sono nostri, rifatti dalla fonte
+Google Apache-2.0.** Fino alla 0.1.52 si scaricavano dal rilascio
+[openWakeWord v0.5.1](https://github.com/dscripka/openWakeWord/releases/tag/v0.5.1),
+il cui README (sezione License) dice che **tutti i modelli pre-addestrati
+inclusi** sono CC BY-NC-SA 4.0, non commerciale.
 
-| file nell'APK | byte | impronta SHA-256 |
+| file nell'APK | sorgente nel repo | byte | impronta SHA-256 |
+| --- | --- | --- | --- |
+| `parola/melspectrogram.onnx` | `src/main/parola/melspectrogram.onnx` | 1086693 | `90df9140b45d2c6e166da3d0413302bfc3acf1dd29f945a538d7cdc781a5f635` |
+| `parola/embedding_model.onnx` | `src/main/parola/embedding_model.onnx` | 1354760 | `0d76632b229f734a186f8b530b6c7efaec744479eee555ea198f36283b69990a` |
+
+### Da dove vengono
+
+- **La fonte**: `google/speech-embedding`, TensorFlow1, versione 1, pubblicato
+  da Google su Kaggle con **licenza Apache 2.0** (campo `licenseName` della
+  pagina, <https://www.kaggle.com/models/google/speech-embedding>; è il modulo
+  che prima stava a `tfhub.dev/google/speech_embedding/1`). Archivio scaricato
+  da `https://www.kaggle.com/api/v1/models/google/speech-embedding/tensorFlow1/speech-embedding/1/download`,
+  1.336.273 byte, sha256 `0f626c42009c1eb916401b7b2800229a211e43100115bc591b9afbf1b60da27f`
+  (fissato nello script: un archivio diverso lo ferma).
+- **Lo script**: `mobile/scripts/parola/rifai_modelli_parola.py`, versioni in
+  `mobile/scripts/parola/requirements.txt` (Python 3.12). Rifatto due volte,
+  una con uno scaricamento nuovo: stesse due impronte, byte per byte.
+- **`embedding_model.onnx`** è il grafo di Google tradotto operazione per
+  operazione: pesi, statistiche di batch norm, padding, pooling e le due
+  costanti d'attivazione (0,2 e -0,4) si leggono dal SavedModel e dal
+  checkpoint di Google, niente è scritto a mano. Lo script lo confronta col
+  grafo TensorFlow di Google su 64 ingressi casuali: differenza massima
+  **4,96e-5**.
+- **⛔ UNA differenza voluta dal grafo di Google**: Google ha una ReLU subito
+  dopo la prima convoluzione (`ZeroMeanConv2d/Relu`, prima di `BatchNorm`).
+  L'embedding di openWakeWord non ce l'ha, e su quello è stato addestrato
+  `talos.onnx` (livekit-wakeword `cdb82b8` usa gli stessi due file). Senza la
+  ReLU il nostro embedding coincide **bit per bit** col vecchio; con la ReLU
+  le decisioni cambiano (misura qui sotto). Lo script la toglie per
+  impostazione (`--relu-iniziale togli`), e `--relu-iniziale tieni` dà il
+  grafo Google tale e quale: serve il giorno in cui si riaddestra la parola.
+- **`melspectrogram.onnx`** non ha pesi appresi: è lo spettro log-mel che
+  l'embedding si aspetta, **calcolato da formule** coi parametri che la scheda
+  di Google dichiara (finestra 25 ms = 400 campioni, passo 10 ms = 160, FFT da
+  512, 32 bande mel fra 60 e 3800 Hz): Hann periodica centrata, potenza, filtri
+  mel di Slaney normalizzati per area, `10·log10` con pavimento 1e-10 e 80 dB
+  di gamma. Ingresso `input` (lotto, campioni), uscita (lotto, 1, fotogrammi, 32),
+  come prima: `x/10 + 2` resta in `TalosOrecchio.kt`.
+
+### ⭐ La misura, prima di sostituire (09/12/2026)
+
+Tolleranza dichiarata **prima** di misurare: mel ed embedding con differenza
+massima ≤ 1e-3 e media ≤ 1e-4 sugli stessi ingressi, punteggio di
+`talos.onnx` ≤ 1e-3, e al punto di lavoro dell'app (soglia 0,50, tre punteggi
+di fila) veri positivi e falsi allarmi **identici clip per clip**.
+
+Il banco: 732 frasi dalla sintesi vocale di Windows
+(`mobile/scripts/parola/banco_sintetico.ps1`; quattro voci, tre ritmi, tre
+toni; 360 con «talos», 372 senza, comprese Carlos, talco, tavolo, Atlas, hey
+Jarvis), nessuna registrazione di una persona. Ogni frase in tre versioni
+(com'è, 12 dB più bassa, rumore bianco a 10 dB di SNR): 1.080 positive e 1.116
+negative, più un flusso continuo di 1.787 s con tutte le negative. La catena è
+quella del telefono, riga per riga (`mobile/scripts/parola/confronta_modelli_parola.py`).
+
+| | vecchi (openWakeWord) | nuovi, senza ReLU (spediti) | nuovi, con ReLU (non spediti) |
+| --- | --- | --- | --- |
+| mel, differenza massima / media | — | 1,9e-6 / 6,0e-9 | 1,9e-6 / 6,0e-9 |
+| embedding, differenza massima / media | — | **0 / 0** | 29,1 / 1,41 |
+| punteggio, differenza massima | — | 1,5e-6 | 0,555 |
+| veri positivi (su 1.080) | 121 | **121** | 113 |
+| falsi allarmi (su 1.116) | 10 | **10** | 7 |
+| attivazioni nel flusso di 1.787 s | 3 | **3** | 2 |
+| decisioni ribaltate | — | **0** | 21 |
+
+⇒ **Senza ReLU i numeri restano uguali: entrano nella 0.1.53.** Con la ReLU
+no: sarebbe una versione a parte, col riaddestramento di `talos.onnx` e la
+prova sul Pad.
+
+⛔ I veri positivi sono bassi (11%) perché le voci di Windows non sono quelle
+su cui la parola è addestrata: il banco serve a confrontare vecchio e nuovo,
+non a misurare la parola. Quella si misura sul Pad.
+
+### ⛔⛔ Le impronte vietate
+
+I file di openWakeWord sotto CC BY-NC-SA 4.0 che sono passati da qui. Se una di
+queste impronte torna — dichiarata nella scheda, scaricata o commessa —
+`preparaOrecchioParola` ferma la build, e
+`mobile/tests/unit/build/parolaSenzaModelliNc.test.ts` fallisce.
+
+| impronta SHA-256 vietata | file | licenza |
 | --- | --- | --- |
-| `parola/melspectrogram.onnx` | 1087958 | `ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f` |
-| `parola/embedding_model.onnx` | 1326578 | `70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f` |
+| `ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f` | openWakeWord v0.5.1 `melspectrogram.onnx`, 1.087.958 byte | CC BY-NC-SA 4.0 |
+| `70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f` | openWakeWord v0.5.1 `embedding_model.onnx`, 1.326.578 byte | CC BY-NC-SA 4.0 |
+| `94a13cfe60075b132f6a472e7e462e8123ee70861bc3fb58434a73712ee0d2cb` | openWakeWord v0.5.1 `hey_jarvis_v0.1.onnx`, 1.271.370 byte | CC BY-NC-SA 4.0 |
 
-⛔ `hey_jarvis.onnx` è USCITO dall'APK il 01/10/2026 (owner): è un modello
-pre-addestrato di openWakeWord, e il README di openWakeWord (sezione License,
-letto il 01/10/2026) dice che i modelli pre-addestrati inclusi sono **CC BY-NC-SA
-4.0** — non commerciale. L'app non lo apriva mai: era il banco di prova con cui si
-distingue «il montaggio è rotto» da «il nostro modello non sente». Per quel
-confronto si scarica a mano, solo sul PC: `hey_jarvis_v0.1.onnx` dalla base qui
-sotto, 1.271.370 byte, sha256
-`94a13cfe60075b132f6a472e7e462e8123ee70861bc3fb58434a73712ee0d2cb`.
-
-Base: `https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/`
-
-| nome nell'APK | nome nel rilascio |
-| --- | --- |
+⛔ `hey_jarvis.onnx` è USCITO dall'APK il 01/10/2026 (owner). L'app non lo
+apriva mai: era il banco di prova con cui si distingue «il montaggio è rotto»
+da «il nostro modello non sente». Per quel confronto si scarica a mano, solo
+sul PC, da https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_jarvis_v0.1.onnx
+— e mai nell'APK: la sua impronta è qui sopra.
 
 ## ⭐⭐⭐ IL NOSTRO: `talos.onnx`, addestrato il 2026-08-15
 
@@ -208,8 +283,9 @@ spendere una notte ad addestrare.
 
 ⇒ `hey_jarvis.onnx` era un **banco di prova**, non la funzione. Ha scattato sul
 Pad, quindi la catena era sana — e il 2026-08-15 `talos.onnx` ne ha preso il
-posto. ⛔ Resta scaricato: il giorno in cui la nostra parola non sentisse, è
-l'unico modo di distinguere «il montaggio è rotto» da «il modello non sente».
+posto. ⛔ Dal 01/10/2026 non è più nell'APK (CC BY-NC-SA 4.0): se la nostra
+parola un giorno non sentisse, si scarica a mano sul PC per lo stesso confronto
+(vedi «Le impronte vietate»).
 
 ## ⛔ Il conto, misurato — e COSTA, non guadagna
 
@@ -241,10 +317,18 @@ funzione litigano, si tiene la funzione e si alza il tetto.
 
 ## Licenza
 
-Il **codice** di openWakeWord è Apache-2.0 (David Scripka); `speech_embedding`
-di Google è Apache-2.0. ⛔ Ma il README di openWakeWord (letto il 01/10/2026)
-dice che **tutti i modelli pre-addestrati inclusi** sono CC BY-NC-SA 4.0: per
-`melspectrogram.onnx` ed `embedding_model.onnx` la licenza è quindi da chiarire.
-Decisione dell'owner (01/10/2026): dopo la release si rifanno dalla fonte Google
-Apache-2.0, con provenienza nostra. Il classificatore della nostra parola lo addestriamo noi con
-[`livekit-wakeword`](https://github.com/livekit/livekit-wakeword), Apache-2.0.
+- `melspectrogram.onnx` ed `embedding_model.onnx`: **Apache-2.0**. L'embedding
+  porta i pesi di `google/speech-embedding` (Google, Apache 2.0 su Kaggle); il
+  mel non ha pesi ed è calcolato da formule dal nostro script. Nessun byte
+  viene dai file di openWakeWord: lo script non li legge, li usa solo
+  `confronta_modelli_parola.py` per la misura.
+- `talos.onnx`: nostro, addestrato con
+  [`livekit-wakeword`](https://github.com/livekit/livekit-wakeword), Apache-2.0.
+- openWakeWord: il **codice** è Apache-2.0 (David Scripka) e la catena del
+  telefono ne segue lo schema; i suoi **modelli pre-addestrati** sono
+  CC BY-NC-SA 4.0 (README, sezione License) e dalla 0.1.53 nessuno è
+  nell'APK.
+
+Storia: il 01/10/2026 l'owner ha deciso di rifarli dalla fonte Google
+Apache-2.0 «dopo la release»; il 08/12/2026, nella 0.1.53 solo se il
+riconoscimento resta uguale. È rimasto uguale (misura sopra): riga 279.

@@ -70,6 +70,7 @@ import TalosMobileComposer from '@/components/chat/TalosMobileComposer.vue'
 import type { TalosMobileModelProfileView } from '@/components/chat/mobileChatTypes'
 import { TALOS_APP_BUILD } from '@/lib/appBuild'
 import { createCodiceSession, findCodiceSession } from '@/lib/harness/codiceSessions'
+import { ricordaSessioneClassica } from '@/lib/harness/r4/ultimaSessioneAperta'
 import {
     listCodiceNotes, createCodiceNote, updateCodiceNote, deleteCodiceNote,
     listCodiceTasks, createCodiceTask, setCodiceTaskStatus, updateCodiceTask, deleteCodiceTask,
@@ -79,6 +80,7 @@ import {
     listCodiceResearch, readCodiceResearchReport,
 } from '@/lib/harness/codiceDati'
 import type { TalosLocalChatSession } from '@/repositories/chatRepository'
+import type { TalosPassoDelRiepilogo, TalosVoceDelCodice } from '@/lib/chat/riepilogoDeiPassi'
 import {
     announceTalosHarnessUiComposerAction,
     dismissTalosHarnessUiTransientLayers,
@@ -165,7 +167,7 @@ function apriDallaSchedaErrore(bersaglio: string): void {
     else if (bersaglio === 'new-session') void router.push({ name: 'harness-session', params: { id: 'new' } })
     else if (bersaglio === 'pick-model') codeComposer.value?.openModelPicker()
 }
-const { t, locale } = useTalosI18n()
+const { t, tTesto, locale } = useTalosI18n()
 const settings = useSettingsStore()
 const toasts = useTalosMobileToasts()
 
@@ -220,12 +222,53 @@ async function resolveSession(): Promise<void> {
     }
     loadedSession.value = await findCodiceSession(sessionId.value)
     sessionResolving.value = false
+    // ⛔ Riga 22 sul Pad (09/12/2026): senza r4 è questa la schermata del Codice; la sessione mostrata si riapre al prossimo avvio
+    if (loadedSession.value) void ricordaSessioneClassica(loadedSession.value.id)
     // Il catalogo può essere arrivato PRIMA della sessione (vanno in parallelo
     // al montaggio): la scelta ricordata si applica a chi arriva per secondo.
     applicaModelloRicordato()
 }
 
 const hostEl = ref<HTMLDivElement | null>(null)
+
+/**
+ * ⭐ Riga 300 (Pad 08/12/2026, D2) — «Riepilogo dei passi» nel Codice. Il tocco sulla riga dei passi di app.js apriva il suo
+ * riquadro centrale («7 AZIONI»: dall'inizio dell'uscita, sotto la barra di stato, in italiano nell'app inglese). Ora app.js chiama
+ * il ponte `__talosHarnessRiepilogoPassi` e si apre il foglio dell'app, lo stesso della chat (bozzetto approvato): filtri,
+ * +N/−N con l'anteprima del diff, l'uscita dei comandi, il dettaglio con le ultime 40 righe. Modello e foglio si caricano al tocco.
+ */
+const TalosMobileRiepilogoPassi = defineAsyncComponent(() => import('@/components/chat/TalosMobileRiepilogoPassi.vue'))
+const riepilogoCodice = ref<TalosPassoDelRiepilogo[] | null>(null)
+let apriFileDelCodice: ((percorso: string) => void) | null = null
+async function passiDelCodice(voci: unknown): Promise<TalosPassoDelRiepilogo[]> {
+    const { talosPassiDelCodice } = await import('@/lib/chat/riepilogoDeiPassi')
+    return talosPassiDelCodice(Array.isArray(voci) ? voci as TalosVoceDelCodice[] : [])
+}
+const ponteRiepilogo = {
+    apri(voci: unknown, azioni?: { apriFile?: (percorso: string) => void }): void {
+        apriFileDelCodice = typeof azioni?.apriFile === 'function' ? azioni.apriFile : null
+        void passiDelCodice(voci).then((passi) => { riepilogoCodice.value = passi })
+    },
+    /** Mentre il foglio è aperto, i passi nuovi del giro; chiuso, niente (un aggiornamento non riapre). */
+    aggiorna(voci: unknown): void {
+        void passiDelCodice(voci).then((passi) => { if (riepilogoCodice.value) riepilogoCodice.value = passi })
+    },
+    /** Riga 300: parole e conti della pillola dei passi di app.js, quelli della pillola della chat (`talosPillolaDelCodice`). */
+    async frase(voci: unknown) {
+        // app.js sets these words with textContent: `tTesto`, or «&&» arrives as «&amp;&amp;» (Pad 09/12/2026)
+        const { talosPillolaDelCodice } = await import('@/components/chat/TalosMobileRiepilogoPillola.vue')
+        return talosPillolaDelCodice(Array.isArray(voci) ? voci as TalosVoceDelCodice[] : [], tTesto, locale.value)
+    },
+}
+/** Solo un percorso dentro la cartella della sessione (relativo, senza «..»): il visore di app.js legge da lì. */
+function percorsoApribileDelCodice(percorso: string): string | null {
+    if (!apriFileDelCodice || !percorso || /^(?:[\\/]|[A-Za-z]:)/u.test(percorso) || percorso.split(/[\\/]/u).includes('..')) return null
+    return percorso
+}
+function apriFileDalRiepilogo(percorso: string): void {
+    riepilogoCodice.value = null
+    apriFileDelCodice?.(percorso)
+}
 const composerDockEl = ref<HTMLDivElement | null>(null)
 const loading = ref(true)
 const loadError = ref(false)
@@ -787,6 +830,8 @@ function teardown(): void {
     delete (window as unknown as { __talosHarnessArtefatto?: unknown }).__talosHarnessArtefatto
     delete (window as unknown as { __talosHarnessRichiediDato?: unknown }).__talosHarnessRichiediDato
     delete (window as unknown as { __talosHarnessLocale?: unknown }).__talosHarnessLocale
+    delete (window as unknown as { __talosHarnessRiepilogoPassi?: unknown }).__talosHarnessRiepilogoPassi
+    riepilogoCodice.value = null
     scriptEl?.remove()
     scriptEl = null
 }
@@ -1095,6 +1140,7 @@ async function mountMockup(): Promise<void> {
         // vale dal prossimo ingresso in Codice, non a caldo — la stessa
         // scelta "semplice" già presa per il resto di questo lavoro.
         ;(window as unknown as { __talosHarnessLocale?: string }).__talosHarnessLocale = locale.value
+        ;(window as unknown as { __talosHarnessRiepilogoPassi?: typeof ponteRiepilogo }).__talosHarnessRiepilogoPassi = ponteRiepilogo
 
         await new Promise<void>((resolve, reject) => {
             const script = document.createElement('script')
@@ -1355,6 +1401,13 @@ onBeforeUnmount(() => {
                 </TalosMobileComposer>
             </div>
         </template>
+        <TalosMobileRiepilogoPassi
+            v-if="riepilogoCodice"
+            :passi="riepilogoCodice"
+            :apri-percorso="percorsoApribileDelCodice"
+            @close="riepilogoCodice = null"
+            @apri-file="apriFileDalRiepilogo"
+        />
     </TalosMobileScreen>
 </template>
 

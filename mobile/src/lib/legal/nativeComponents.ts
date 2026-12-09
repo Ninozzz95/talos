@@ -3,8 +3,8 @@
  * quelli che né AboutLibraries (Gradle) né license-checker (npm) vedono.
  *
  * Fonti (01/10/2026): `android/app/src/main/jniLibs/PROVENIENZA.md` (adb e
- * librerie da Termux), `PROVENIENZA-PAROLA.md` + README di openWakeWord
- * (letto il 01/10: codice Apache-2.0, modelli addestrati CC BY-NC-SA 4.0),
+ * librerie da Termux), `PROVENIENZA-PAROLA.md` (dal 09/12/2026, riga 279:
+ * mel ed embedding rifatti da noi dalla fonte Google Apache-2.0),
  * `docs/upstream-provenance.md` (llama.cpp), versioni lette dai binari di
  * Node e delle sue librerie (pacchetti Termux), che dal 14/10/2026 stanno in
  * `android/app/src/main/jniLibs/arm64-v8a/libtalos*.so` col solo RUNPATH e i
@@ -58,7 +58,10 @@ export const TALOS_NATIVE_COMPONENTS: readonly TalosNativeComponent[] = Object.f
     { name: 'sherpa-onnx', version: '1.13.8', license: 'Apache-2.0', source: 'https://github.com/k2-fsa/sherpa-onnx', noteKey: 'legal.nativeNotes.sherpa' },
     { name: 'Silero VAD', version: '066409f', license: 'MIT', source: 'https://github.com/snakers4/silero-vad', noteKey: 'legal.nativeNotes.silero' },
     { name: 'NVIDIA Parakeet TDT 0.6B v3', version: null, license: 'CC-BY-4.0', source: 'https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3', noteKey: 'legal.nativeNotes.parakeet' },
-    { name: 'openWakeWord — melspectrogram ed embedding', nameKey: 'legal.nativeNames.openWakeWord', version: '0.5.1', license: 'Apache-2.0', licenseKey: 'legal.licenseLabels.apache2ToConfirm', source: 'https://github.com/dscripka/openWakeWord', noteKey: 'legal.nativeNotes.openWakeWord' },
+    // Riga 284 (0.1.52, 02/12/2026): i due file di openWakeWord v0.5.1 erano CC BY-NC-SA 4.0 (README di openWakeWord).
+    // Riga 279 (0.1.53, 09/12/2026): rifatti da noi dalla fonte Google Apache-2.0 (`scripts/parola/rifai_modelli_parola.py`,
+    // `PROVENIENZA-PAROLA.md`); di openWakeWord non resta nessun modello. «1» è la versione del modello Google su Kaggle.
+    { name: 'Google speech_embedding — melspectrogram ed embedding', nameKey: 'legal.nativeNames.speechEmbedding', version: '1', license: 'Apache-2.0', source: 'https://www.kaggle.com/models/google/speech-embedding', noteKey: 'legal.nativeNotes.speechEmbedding' },
     // Controllo remoto (20/10/2026): fonti e impronte in `android/app/src/main/jniLibs/PROVENIENZA-IROH.md`.
     // F (24/10/2026): questa voce copre anche `android/app/src/main/java/computer/iroh/IrohAndroid.kt`, copiata invariata da
     // iroh-ffi v1.1.0 (`5e45109`, `kotlin/android/…/IrohAndroid.kt`): stesso progetto, stessa licenza (MIT OR Apache-2.0,

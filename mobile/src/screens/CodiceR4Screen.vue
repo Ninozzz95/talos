@@ -32,8 +32,11 @@ import TalosCodiceR4Viste, { type VistaCodiceR4 } from '@/components/codice/Talo
 import TalosCodiceR4Revisione from '@/components/codice/TalosCodiceR4Revisione.vue'
 import TalosCodiceR4RigaViva from '@/components/codice/TalosCodiceR4RigaViva.vue'
 import { numeroSchedaRevisioneR4 } from '@/lib/harness/r4/revisioneR4'
+import { testoCompattaOraR4 } from '@/lib/harness/r4/compattazioneR4'
 // K3-C Accoda: la striscia della coda, caricata a richiesta come nella chat (la coda esiste solo quando qualcuno ha accodato)
 const TalosCodiceR4Coda = defineAsyncComponent(() => import('@/components/codice/TalosCodiceR4Coda.vue'))
+/* riga 70 (owner 11/11 13:30 e 16:35): «Ti fidi di questa cartella?» per una chat del PC trattenuta; a richiesta, solo quando il PC chiede */
+const TalosCodiceR4Fiducia = defineAsyncComponent(() => import('@/components/codice/TalosCodiceR4Fiducia.vue'))
 // ⛔ CHATGPT NEL CODICE: la stessa pastiglia della chat, a richiesta come lì
 const TalosMobileChatgptPastiglia = defineAsyncComponent(() => import('@/components/chat/TalosMobileChatgptPastiglia.vue'))
 // K3-C Esporta: lo stesso foglio di esportazione della chat, caricato a richiesta
@@ -75,6 +78,7 @@ import { carteAperteR4, creaSegnaleVista } from '@/lib/remoto/cartaVista'
 import { TALOS_APPROVAZIONI_R4 } from '@/lib/harness/r4/approvazioniPonte'
 import { talosR4Pronto } from '@/lib/harness/terminalePonte'
 import { ROTTA_RIPIEGO_R4 } from '@/lib/harness/r4/sceltaCodiceR4'
+import { ricordaSessioneAperta } from '@/lib/harness/r4/ultimaSessioneAperta'
 import { resolveTalosDictationLanguageTag, talosRilevamentoAcceso } from '@/lib/dictationPolicy'
 import { useConversazioneR4, type ErroreR4 } from '@/composables/useConversazioneR4'
 import { avvisoImpostazioneRifiutataR4 } from '@/lib/harness/r4/avvisoImpostazioneR4'
@@ -86,7 +90,8 @@ import { useTalosMobileDictation } from '@/composables/useTalosMobileDictation'
 import { useTalosSpeech } from '@/composables/useTalosSpeech'
 import { useSettingsStore } from '@/stores/settings'
 import { useChatController } from '@/stores/chatController'
-import { getProviderKey } from '@/services/secureKeyStore'
+import { getProviderKey, hasProviderKey } from '@/services/secureKeyStore'
+import { fornitoreDelTelefonoR4, fornitoriConChiaveR4, nomeAScermoDelFornitore, profiliDelNucleoR4 } from '@/lib/harness/r4/fornitoriR4'
 import { clampMobileEffortFor } from '@/lib/mobileEffort'
 import type { TalosMobileModelProfileView } from '@/components/chat/mobileChatTypes'
 import {
@@ -101,7 +106,7 @@ import { Button } from '@/components/ui/button'
 import { useAllegatiR4 } from '@/composables/useAllegatiR4'
 import { TALOS_BYTE_IMMAGINE } from '@/lib/chat/byteImmagine'
 import { bollaDaInviareR4, testoPerIlModelloR4 } from '@/lib/harness/r4/allegatiR4'
-import { TALOS_MOBILE_PROVIDERS, talosMobileProviderLabel } from '@/lib/mobileProviders'
+import { TALOS_MOBILE_PROVIDERS } from '@/lib/mobileProviders'
 import { talosSegnaleAggiornamento } from '@/lib/updates/segnaleAggiornamento'
 import { annotaOraDelPc, dimenticaScartoDelPc, oraSulDispositivo, scartoDelPc } from '@/lib/remoto/scartoOrologioPc'
 // la domanda sul consenso è quella della chat (`App.vue`), caricata solo quando serve
@@ -646,6 +651,7 @@ async function apriSessione(id: string | null): Promise<void> {
     scope.stop()
     scope = effectScope()
     prompt.value = ''
+    dettatura.dimenticaErrore() // l'avviso della dettatura era della sessione di prima (collaudo 0.1.53, giro 285)
     memoriaPannello.value = creaMemoriaPannelloR4()
     allegati.svuota()
     preparaLaFinestra(id !== null)
@@ -676,6 +682,7 @@ async function apriSessione(id: string | null): Promise<void> {
 
 onMounted(async () => {
     void ascoltaTastiera()
+    if (!pcRemoto) void fornitoriConChiaveR4((id) => hasProviderKey(id), FORNITORI_DELLA_CHAT).then((c) => { fornitoriNuoviConChiave.value = c })
     if (pcRemoto) {
         // R-M4: una sessione che il PC ha già, o una nuova in una cartella scelta (Q2, owner 20/10). Mockup remoto del 23/10, tavola 3:
         // la cartella si sceglie dalla lista del Codice filtrata su quel PC («Nuova sessione su …»), non più dal dettaglio del computer
@@ -757,9 +764,14 @@ onMounted(async () => {
     await apriSessione(idDallaRotta())
 })
 
+/** Riga 22: l'ultima delega aperta dall'albero o dal pannello; una sotto-sessione non è «l'ultima sessione aperta» da riaprire. */
+let delegaAperta: string | null = null
 // La sessione appena creata entra nell'indirizzo: ricaricando si riapre la stessa conversazione.
 watch(() => conversazione.value?.sessioneId.value ?? null, (id) => {
     if (id && route.params.id !== id) void router.replace(rottaDellaSessione(id))
+    // ⛔ Riga 22 (241, COD-257): ogni sessione che si apre o nasce qui, col suo posto, anche cambiandola dalla colonna del tablet (la
+    // schermata resta la stessa e `onMounted` non torna); la riapertura dell'app la riapre (`sceltaCodiceR4.ts`)
+    if (id && id !== delegaAperta) void ricordaSessioneAperta({ id, dove: pcRemoto ?? 'qui' })
 })
 
 // K3-C2: una delega aperta dall'albero cambia la sessione nella rotta; la schermata la segue.
@@ -785,6 +797,7 @@ watch(() => route.query?.cartella, (c) => {
 })
 
 function apriDelega(id: string): void {
+    delegaAperta = id
     foglio.value = null
     void router.push(rottaDellaSessione(id))
 }
@@ -833,7 +846,7 @@ async function eseguiComando(comando: ComandoCodiceR4): Promise<void> {
             break
         }
         case 'riprendi': void c?.riprendi(); break
-        case 'compatta': confermaCompatta.value = true; break
+        case 'compatta': void compattaIlContesto(); break
         case 'albero': foglio.value = 'albero'; break
         case 'hook': foglio.value = 'hook'; break
         case 'doctor': foglio.value = 'doctor'; break
@@ -920,6 +933,19 @@ function buttaDettatura(): void {
     dettatura.cancel()
     prompt.value = bozzaPrimaDelDettato.value
 }
+/*
+ * Collaudo 0.1.53, giro 285 (foto 33-47): «TALOS did not hear any speech» restava oltre 5 minuti, seguiva il cambio di
+ * sessione e copriva le schede; si toglieva solo toccando di nuovo il microfono. Ora l'esito di una dettatura finita se ne
+ * va anche dopo 10 secondi (il tempo dell'avviso della barra), all'invio e quando cambia la sessione.
+ * codiceR4DettaturaAvviso.test.ts
+ */
+const AVVISO_DETTATURA_MS = 10_000
+let svegliaAvvisoDettatura: ReturnType<typeof setTimeout> | undefined
+watch(() => dettatura.error.value, (errore) => {
+    clearTimeout(svegliaAvvisoDettatura)
+    if (errore) svegliaAvvisoDettatura = setTimeout(() => dettatura.dimenticaErrore(), AVVISO_DETTATURA_MS)
+})
+onBeforeUnmount(() => clearTimeout(svegliaAvvisoDettatura))
 async function inviaDettatura(): Promise<void> {
     await dettatura.finisci()
     await nextTick()
@@ -940,7 +966,9 @@ const allegati = useAllegatiR4({
     ricordaSempre: async () => { await settings.setShell({ image_attachment_consent: 'allow' }).catch(() => undefined) },
     fornitore: () => {
         const id = fornitoreDelModelloR4(conversazione.value?.modello.value)
-        return { id, nome: TALOS_MOBILE_PROVIDERS.some((p) => p.id === id) ? talosMobileProviderLabel(id, t) : t('chat.imageConsentProviderUnknown') }
+        // riga 281: anche un fornitore del registro di r4 (Groq…) ha il suo nome nella domanda del consenso
+        const conosciuto = id !== null && (TALOS_MOBILE_PROVIDERS.some((p) => p.id === id) || fornitoreDelTelefonoR4(id) !== null)
+        return { id, nome: conosciuto ? nomeAScermoDelFornitore(id, t, locale.value) : t('chat.imageConsentProviderUnknown') }
     },
     lingua: () => locale.value,
     t: (chiave) => t(chiave),
@@ -964,6 +992,7 @@ async function invia(): Promise<void> {
     if (!conversazione.value || (!scritto.trim() && !allegati.pronte().voci.length)) return
     if (!(await allegati.puoPartire())) return
     const { testo, extra } = messaggioConAllegati(scritto)
+    dettatura.dimenticaErrore()
     prompt.value = ''
     tornaInFondo()
     const partito = await conversazione.value.invia(testo, extra)
@@ -989,7 +1018,16 @@ const chat = useChatController()
  * all'apertura del ponte, mai i profili del telefono; la scelta manda al PC il SUO id e il PC la conferma nella sessione.
  */
 const modelliDelPc = shallowRef<ModelliDelPc>({ profili: [], problemi: [] })
-const profiliDelCodice = computed(() => (pcRemoto ? modelliDelPc.value.profili : chat.profiles.value.filter((p) => FORNITORI_DEL_CODICE_R4.has(p.provider))))
+/**
+ * ⛔ Riga 281 (owner v3058): i fornitori del registro di r4 che la chat non ha (Groq, Mistral, xAI…) entrano nel foglio coi modelli
+ * di riserva del registro, quando l'app ha la loro chiave (letto all'apertura: le chiavi si mettono nelle impostazioni, un'altra schermata).
+ */
+const FORNITORI_DELLA_CHAT: ReadonlySet<string> = new Set(TALOS_MOBILE_PROVIDERS.map((p) => p.id))
+const fornitoriNuoviConChiave = shallowRef<ReadonlySet<string>>(new Set())
+const profiliDelCodice = computed(() => (pcRemoto ? modelliDelPc.value.profili : [
+    ...chat.profiles.value.filter((p) => FORNITORI_DEL_CODICE_R4.has(p.provider)),
+    ...profiliDelNucleoR4({ conChiave: fornitoriNuoviConChiave.value, giaNellaChat: FORNITORI_DELLA_CHAT }),
+]))
 const profiloScelto = computed(() => (pcRemoto
     ? (profiliDelCodice.value.find((p) => p.model === conversazione.value?.modello.value) ?? profiloDelModelloR4(conversazione.value?.modello.value, [], { dispositivo: false }))
     : profiloDelModelloR4(conversazione.value?.modello.value, profiliDelCodice.value)))
@@ -1042,7 +1080,7 @@ async function aggiornaModelli(): Promise<void> {
 async function sincronizzaFornitore(fornitore: string | null, modello: string | null): Promise<void> {
     if (pcRemoto) return // ⛔ R-M4: il PC usa le sue chiavi; quelle del telefono non partono
     if (fornitore === FONTE_LOCALE_OSPITE_R4) return sincronizzaLocale(modello)
-    if (!fornitore || !FORNITORI_DEL_CODICE_R4.has(fornitore as TalosMobileModelProfileView['provider'])) return
+    if (!fornitore || !FORNITORI_DEL_CODICE_R4.has(fornitore)) return
     if (fornitore === 'chatgpt') return sincronizzaChatgpt(false)
     const chiave = await getProviderKey(fornitore).catch(() => null)
     const indirizzo = (chat.endpoints as Record<string, string | null | undefined>)[fornitore] ?? null
@@ -1165,6 +1203,7 @@ async function accoda(scritto: string): Promise<void> {
     if (!conversazione.value || (!scritto.trim() && !allegati.pronte().voci.length)) return
     if (!(await allegati.puoPartire())) return
     const { testo, extra } = messaggioConAllegati(scritto)
+    dettatura.dimenticaErrore()
     prompt.value = ''
     tornaInFondo()
     const accodato = await conversazione.value.accoda(testo, extra)
@@ -1187,15 +1226,14 @@ async function riportaDallaCoda(id: string): Promise<void> {
 
 /**
  * K3-C1, «Compatta il contesto» dal menu dell'header: com'è andata lo dice un avviso; un rifiuto di r4 va nella riga d'errore.
- * ⛔ R-M4-C1 (revisione del Desktop, 20/10/2026): prima la conferma, come la chat e come il PC («Compatta ora» chiede conferma,
- * owner 24/09; testi del PC `chat.js:560-561`). Vale anche in locale: il Codice è identico alla chat.
+ * ⛔ Decisione 153 dell'owner (04/11/2026 16:28; 16:35 «Parte subito anche lì»): «Compatta ora» parte al primo tocco, nessuna
+ * finestra di conferma (supera R-M4-C1 del 20/10 e la PAR-036). Vale anche in locale: il Codice è identico alla chat.
  */
-const confermaCompatta = ref(false)
 async function compattaIlContesto(): Promise<void> {
-    confermaCompatta.value = false
     const esito = await conversazione.value?.compatta()
     if (!esito) return
-    toasts.push({ message: esito.compattato ? t('harness.r4Compacted') : t('harness.r4NothingToCompact'), durationMs: 4000 })
+    // Collaudo 0.1.53, giro 285: il motivo vero del nucleo, non «niente da compattare» per ogni `false` (compattazioneR4.ts)
+    toasts.push({ message: testoCompattaOraR4(esito, t), durationMs: esito.compattato ? 4000 : 6000 })
 }
 
 function riutilizza(messageId: string): void {
@@ -1475,9 +1513,10 @@ onBeforeUnmount(() => {
             <TalosCodiceR4Header
                 :titolo="conversazione?.titolo.value || t('harness.r4Title')"
                 :occupato="sending"
+                :compattando="conversazione?.rigaVivaAMano.value === true"
                 @indietro="indietro"
                 @riprendi="void conversazione?.riprendi()"
-                @compatta="confermaCompatta = true"
+                @compatta="void compattaIlContesto()"
                 @dettagli="foglio = 'albero'"
                 @hook="foglio = 'hook'"
                 @doctor="foglio = 'doctor'"
@@ -1724,6 +1763,11 @@ onBeforeUnmount(() => {
                         @salta="saltaRiassunto"
                         @ferma="suStop"
                     />
+                    <TalosCodiceR4Fiducia
+                        v-if="conversazione?.fiducia.value.daChiedere"
+                        :solo-qui="conversazione.fiducia.value.soloQui"
+                        :rispondi="(fidata: boolean) => conversazione!.rispondiFiducia(fidata)"
+                    />
                     <!-- K3 piano: la fascia del Piano chiesto dal modello (`index.template.html:623`) -->
                     <div v-if="pianoRichiesto" data-testid="talos-codice-r4-fascia-piano" class="talos-codice-r4-fascia">
                         <ClipboardList class="mt-0.5 size-4 shrink-0 text-[var(--talos-accent)]" aria-hidden="true" />
@@ -1756,6 +1800,7 @@ onBeforeUnmount(() => {
                     <TalosCodiceR4Coda
                         v-if="conversazione && conversazione.coda.value.voci.length > 0"
                         :coda="conversazione.coda.value"
+                        :pausa-per-chiusura="conversazione.codaPausaPerChiusura.value"
                         :giro-vivo="sending"
                         :sessione-id="conversazione.sessioneId.value"
                         @invia="(id) => void conversazione?.inviaDallaCoda(id)"
@@ -1905,20 +1950,6 @@ onBeforeUnmount(() => {
             </div>
             <TalosCodiceR4Viste v-if="!visteInTestata" v-show="!tastieraAperta" :vista="vista" forma="barra" :file-revisione="fileRevisione" @scegli="scegliVista" />
             <TalosMobileConfirmDialog
-                v-if="confermaCompatta"
-                data-testid="talos-codice-r4-compatta-domanda"
-                :title="t('harness.r4Compact')"
-                :description="t('harness.r4CompactConfirmBody')"
-                @close="confermaCompatta = false"
-            >
-                <template #footer>
-                    <Button variant="ghost" class="min-h-12" @click="confermaCompatta = false">{{ t('common.cancel') }}</Button>
-                    <Button data-testid="talos-codice-r4-compatta-conferma" class="min-h-12" :disabled="sending" @click="void compattaIlContesto()">
-                        {{ t('harness.r4CompactConfirmYes') }}
-                    </Button>
-                </template>
-            </TalosMobileConfirmDialog>
-            <TalosMobileConfirmDialog
                 v-if="allegati.domanda.value"
                 data-testid="talos-image-consent"
                 :title="t('chat.imageConsentTitle')"
@@ -2009,6 +2040,12 @@ onBeforeUnmount(() => {
 
 .talos-codice-r4-scorrimento {
     padding-bottom: var(--talos-codice-r4-spazio, 180px);
+    /* ⛔ Giudice, giro 285 (foto 106, Codice in verticale): la barra della CHAT resta montata sotto la stazione e pubblica i suoi
+       lati sulla radice; qui sopra la conversazione c'è la testata del Codice, mai quei tasti: la testa della risposta sta sul
+       margine del testo (talosCalmMessages.css). */
+    --talos-barra-sinistra: 0px;
+    --talos-barra-destra: 0px;
+    --talos-barra-fondo: 0px;
 }
 
 /* Dentro il foglio della stazione, a filo del suo fondo; respiro e larghezza sono quelli della chat (style.css). */

@@ -530,10 +530,36 @@ describe('HarnessScreen (28/8) — real sessions, no more the five-row demo arra
             expect(status.getAttribute('data-harness-status')).toBe('interrupted')
         })
 
-        // ELENCO-R4-PAG-06 cambia l'ordine solo per r4: nel Codice classico una sessione che riparte non è più interrotta (2/9)
-        it('HARNESS-STATUS-PRECEDENCE-02 nel Codice classico "in corso" vince ancora su "interrotta"', async () => {
+        /*
+         * ⛔ M1 0.1.53 (Pad, 09/12/2026, foto-0153-coda 15): this test said the opposite («in corso» wins over «interrotta» in the
+         * classic Code, because «a session that restarts is no longer interrupted», 2/9). On this device's server that never
+         * happens: `interrotta` never goes back, and resume, the queue and a direct command refuse it (`session-registry.mjs`). The
+         * row read «In progress» with the spinner while the session, inside, read Stopped.
+         */
+        it('HARNESS-STATUS-PRECEDENCE-02 nel Codice classico una sessione interrotta da un riavvio è interrotta, mai «In progress»', async () => {
             fetchTalosHarnessSessionsStatus.mockResolvedValue(new Map([
                 ['session-a', { conclusa: false, interrotta: true, ultimoMessaggio: null, inAttesaApprovazione: false, ultimoEsito: null }],
+            ]))
+            const w = await mountScreen()
+            const row = w.get('[data-harness-session-id="session-a"]').element.closest('[role="listitem"]')!
+            const status = row.querySelector('[data-testid="talos-harness-row-status"]')!
+            expect(status.getAttribute('data-harness-status')).toBe('interrupted')
+            expect(status.textContent).toContain('Interrupted')
+            expect(row.querySelector('.animate-spin')).toBeNull()
+        })
+
+        it('M1 0.1.53 un giro tagliato dopo un giro finito (`conclusa`, nessun ultimo esito) è interrotto, come dentro la sessione', async () => {
+            fetchTalosHarnessSessionsStatus.mockResolvedValue(new Map([
+                ['session-a', { conclusa: true, interrotta: false, ultimoMessaggio: 'Ho eseguito echo ok.', inAttesaApprovazione: false, ultimoEsito: null }],
+            ]))
+            const w = await mountScreen()
+            const status = w.get('[data-harness-session-id="session-a"]').element.closest('[role="listitem"]')!.querySelector('[data-testid="talos-harness-row-status"]')!
+            expect(status.getAttribute('data-harness-status')).toBe('interrupted')
+        })
+
+        it('M1 0.1.53 AL CONTRARIO una sessione che riparte (resume: non più `conclusa`, non interrotta) torna «In progress»', async () => {
+            fetchTalosHarnessSessionsStatus.mockResolvedValue(new Map([
+                ['session-a', { conclusa: false, interrotta: false, ultimoMessaggio: 'Ho eseguito echo ok.', inAttesaApprovazione: false, ultimoEsito: null }],
             ]))
             const w = await mountScreen()
             const status = w.get('[data-harness-session-id="session-a"]').element.closest('[role="listitem"]')!.querySelector('[data-testid="talos-harness-row-status"]')!

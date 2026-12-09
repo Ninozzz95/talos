@@ -78,7 +78,7 @@ vi.mock('@/composables/useTalosMobileDictation', async () => {
     return {
         useTalosMobileDictation: () => ({
             visible: ref(true), status: ref('idle'), level: ref(0), error: ref(''), errorCode: ref(null),
-            toggle: vi.fn(), cancel: vi.fn(), finisci: vi.fn(),
+            toggle: vi.fn(), cancel: vi.fn(), finisci: vi.fn(), dimenticaErrore: vi.fn(),
         }),
     }
 })

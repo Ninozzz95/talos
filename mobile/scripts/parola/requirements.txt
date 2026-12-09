@@ -1,0 +1,6 @@
+# Python 3.12 — the versions that produced the hashes in PROVENIENZA-PAROLA.md (row 279, 09/12/2026).
+numpy==2.0.2
+onnx==1.22.0
+onnxruntime==1.32.0
+protobuf==5.29.6
+tensorflow-cpu==2.18.1

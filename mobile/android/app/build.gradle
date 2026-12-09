@@ -1287,9 +1287,16 @@ tasks.register('preparaPonteAdb') {
  * ⛔ Si verifica ANCHE il numero di byte, non solo l'impronta. Non aggiunge
  * sicurezza — l'impronta basta — ma quando qualcosa non torna dice subito se hai
  * scaricato un file diverso o una pagina di errore travestita da file.
+ *
+ * ⛔⛔ Riga 279 (09/12/2026): dalla 0.1.53 nessun modello si scarica piu'. Mel ed
+ * embedding sono rifatti da noi dalla fonte Google Apache-2.0
+ * (`scripts/parola/rifai_modelli_parola.py`) e stanno nel repo come `talos.onnx`.
+ * La scheda tiene anche le IMPRONTE VIETATE: i file di openWakeWord v0.5.1, che
+ * il loro README mette sotto CC BY-NC-SA 4.0 (non commerciale). Se una di quelle
+ * impronte torna, scaricata o commessa, la build si ferma qui.
  */
 tasks.register('preparaOrecchioParola') {
-    description = 'Scarica e verifica i modelli della parola di attivazione dichiarati in PROVENIENZA-PAROLA.md'
+    description = 'Verifica i modelli della parola di attivazione dichiarati in PROVENIENZA-PAROLA.md (e scarica quelli da scaricare)'
     def scheda = file('src/main/jniLibs/PROVENIENZA-PAROLA.md')
     def fuori = file("${buildDir}/parola/assets/parola")
     // La cache sta FUORI da build/: un `clean` non deve costare un altro
@@ -1309,11 +1316,14 @@ tasks.register('preparaOrecchioParola') {
         def attesi = [:]      // nome nell'APK -> [byte, impronta]
         def rinominati = [:]  // nome nell'APK -> nome nel rilascio
         def inCasa = [:]      // nome nell'APK -> [percorso nel repo, byte, impronta]
+        def vietate = [:]     // impronta -> che cos'era (riga 279: modelli non commerciali)
         def base = null
         testo.eachLine { riga ->
             def r = riga.trim()
             def b = (r =~ /^Base: `(\S+)`$/)
             if (b.matches()) { base = b[0][1]; return }
+            def v = (r =~ /^\|\s*`([0-9a-f]{64})`\s*\|\s*([^|]+?)\s*\|.*\|$/)
+            if (v.matches()) { vietate[v[0][1]] = v[0][2]; return }
             def f = (r =~ /^\|\s*`(parola\/[^`]+)`\s*\|\s*(\d+)\s*\|\s*`([0-9a-f]{64})`\s*\|$/)
             if (f.matches()) { attesi[f[0][1]] = [f[0][2].toLong(), f[0][3]]; return }
             /*
@@ -1334,11 +1344,27 @@ tasks.register('preparaOrecchioParola') {
             def n = (r =~ /^\|\s*`(parola\/[^`]+)`\s*\|\s*`([^`]+)`\s*\|$/)
             if (n.matches()) { rinominati[n[0][1]] = n[0][2] }
         }
-        if (attesi.isEmpty() || base == null) {
+        if ((attesi.isEmpty() && inCasa.isEmpty()) || (!attesi.isEmpty() && base == null) || vietate.isEmpty()) {
             throw new GradleException(
-                    "PROVENIENZA-PAROLA.md non ha prodotto le righe attese (file=${attesi.size()}, base=${base}). " +
+                    "PROVENIENZA-PAROLA.md non ha prodotto le righe attese (scaricati=${attesi.size()}, " +
+                            "nostri=${inCasa.size()}, base=${base}, impronte vietate=${vietate.size()}). " +
                             "La tabella e' cambiata e questo compito non la riconosce piu'. Non e' una scheda vuota.")
         }
+        /*
+         * ⛔⛔ Riga 279: un modello non commerciale non entra nell'APK, da
+         * nessuna porta. Si controlla l'impronta DICHIARATA (prima di scaricare)
+         * e, piu' sotto, quella VERA di ogni file copiato.
+         */
+        def fermaSeVietata = { String nome, String impronta ->
+            if (vietate.containsKey(impronta)) {
+                throw new GradleException(
+                        "MODELLO VIETATO: ${nome} ha l'impronta ${impronta}, cioe' ${vietate[impronta]}.\n" +
+                                "E' un file di openWakeWord sotto CC BY-NC-SA 4.0 (non commerciale): riga 279, " +
+                                "PROVENIENZA-PAROLA.md. Si rifa' con scripts/parola/rifai_modelli_parola.py.")
+            }
+        }
+        attesi.each { apk, dati -> fermaSeVietata(apk, dati[1]) }
+        inCasa.each { apk, dati -> fermaSeVietata(apk, dati[2]) }
 
         /*
          * ⛔ Un primo tentativo e tre ritentativi, con attese di 2, 4 e 8 secondi (giudice v2984, 01/12/2026):
@@ -1394,6 +1420,7 @@ tasks.register('preparaOrecchioParola') {
                                 "Quasi sempre vuol dire che al posto del file e' arrivata una pagina di errore.")
             }
             def vera = improntaDi(giu.bytes)
+            fermaSeVietata(apk, vera)
             if (vera != impronta) {
                 giu.delete()
                 throw new GradleException(
@@ -1430,6 +1457,7 @@ tasks.register('preparaOrecchioParola') {
                                 "Il modello e' stato sostituito senza aggiornare la scheda.")
             }
             def vera = improntaDi(sorgente.bytes)
+            fermaSeVietata(apk, vera)
             if (vera != impronta) {
                 throw new GradleException(
                         "IMPRONTA DIVERSA per ${dati[0]}.\n  atteso  ${impronta}\n  trovato ${vera}\n" +

@@ -53,8 +53,30 @@ class TalosAggiornamentiPlugin : Plugin() {
 
     @PluginMethod
     fun impostazioni(call: PluginCall) {
-        TalosStatoAggiornamento.impostaScelte(context, call.getBoolean("automatici"), call.getBoolean("soloWifi"), call.getBoolean("avvisami"))
+        val prima = TalosStatoAggiornamento.scelte(context)
+        TalosStatoAggiornamento.impostaScelte(context, call.getBoolean("automatici"), call.getBoolean("soloWifi"), call.getBoolean("avvisami"),
+            call.getBoolean("scaricaDaSola"))
         TalosLavoroAggiornamenti.programmaControllo(context)
+        // da «Solo avvisa» a «Scarica e avvisa» con una versione già trovata: lo scaricamento parte adesso, non al controllo di domani
+        val dopo = TalosStatoAggiornamento.scelte(context)
+        val oraScarica = TalosSceltaPersona.scaricaSubito(false, dopo.automatici, dopo.scaricaDaSola)
+        if (oraScarica && !TalosSceltaPersona.scaricaSubito(false, prima.automatici, prima.scaricaDaSola)
+            && TalosStatoAggiornamento.fase(context) == TalosFaseAggiornamento.IN_SCARICAMENTO) {
+            TalosLavoroAggiornamenti.programmaScaricamento(context, dallaPersona = false)
+        }
+        call.resolve(stato())
+    }
+
+    /**
+     * «Domani» e «Salta la X» (owner 02/12/2026, v3053). `saltata: ""` toglie il salto («Annulla» nelle impostazioni). Il cassetto
+     * non offre «Salta» per una versione di sicurezza; se arrivasse lo stesso, `TalosSceltaPersona.tace` e l'app lo ignorano.
+     */
+    @PluginMethod
+    fun rinvio(call: PluginCall) {
+        if (call.data.has("saltata")) TalosStatoAggiornamento.segnaSaltata(context, call.getString("saltata"))
+        if (call.data.has("rimandataFino")) {
+            TalosStatoAggiornamento.segnaRimandataFino(context, call.data.optLong("rimandataFino").takeIf { it > 0 })
+        }
         call.resolve(stato())
     }
 
@@ -125,6 +147,9 @@ class TalosAggiornamentiPlugin : Plugin() {
             automatici = scelte.automatici,
             soloWifi = scelte.soloWifi,
             avvisami = scelte.avvisami,
+            scaricaDaSola = scelte.scaricaDaSola,
+            saltata = TalosStatoAggiornamento.saltata(context),
+            rimandataFino = TalosStatoAggiornamento.rimandataFino(context),
         ))
     }
 }
@@ -146,6 +171,9 @@ internal data class TalosValoriStato(
     val automatici: Boolean,
     val soloWifi: Boolean,
     val avvisami: Boolean,
+    val scaricaDaSola: Boolean,
+    val saltata: String?,
+    val rimandataFino: Long?,
 )
 
 /**
@@ -169,3 +197,6 @@ internal fun statoPerJs(v: TalosValoriStato): JSObject = JSObject()
     .put("automatici", v.automatici)
     .put("soloWifi", v.soloWifi)
     .put("avvisami", v.avvisami)
+    .put("scaricaDaSola", v.scaricaDaSola)
+    .put("saltata", v.saltata ?: JSONObject.NULL)
+    .put("rimandataFino", v.rimandataFino ?: JSONObject.NULL)

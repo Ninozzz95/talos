@@ -10,7 +10,7 @@ import { talosSegnaleAggiornamento } from '@/lib/updates/segnaleAggiornamento'
  * Il segnale nell'intestazione (owner 22/10/2026, 1): chiuso il cassetto resta per riaprirlo; come il campanello sparisce quando
  * non c'è niente da dire.
  */
-afterEach(() => { Object.assign(talosSegnaleAggiornamento, { visibile: false, fallita: false, aperto: false }) })
+afterEach(() => { Object.assign(talosSegnaleAggiornamento, { visibile: false, fallita: false, nuova: false, aperto: false }) })
 
 describe('TalosMobileUpdateSignal', () => {
     it('UPD-SIG-01 niente da dire, niente segnale; col cassetto aperto nemmeno', async () => {
@@ -36,5 +36,11 @@ describe('TalosMobileUpdateSignal', () => {
         const w = mount(TalosMobileUpdateSignal)
         expect(w.get('[data-testid="talos-update-signal"]').attributes('aria-label')).toBe('Update discarded')
         expect(w.get('[data-testid="talos-update-signal"]').attributes('data-update-failed')).toBe('true')
+    })
+
+    it('UPD-SIG-04 trovata, non ancora scaricata: il segnale dice «New version»', () => {
+        Object.assign(talosSegnaleAggiornamento, { visibile: true, nuova: true })
+        const w = mount(TalosMobileUpdateSignal)
+        expect(w.get('[data-testid="talos-update-signal"]').attributes('aria-label')).toBe('New version')
     })
 })

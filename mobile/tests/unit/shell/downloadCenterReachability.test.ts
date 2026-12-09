@@ -15,11 +15,11 @@ describe('Download Center reachability', () => {
         for (const file of surfaces) {
             const source = readFileSync(resolve(process.cwd(), 'src/components/shell', file), 'utf8')
             expect(source, file).toContain(
-                "import('@/components/shell/TalosMobileDownloadCenterTrigger.vue')",
+                "import('@/components/shell/TalosMobileDownloadRing.vue')",
             )
-            expect(source, file).toContain('<TalosMobileDownloadCenterTrigger')
+            expect(source, file).toContain('<TalosMobileDownloadRing')
             expect(source, file).not.toContain(
-                "import TalosMobileDownloadCenterTrigger from '@/components/shell/TalosMobileDownloadCenterTrigger.vue'",
+                "import TalosMobileDownloadRing from '@/components/shell/TalosMobileDownloadRing.vue'",
             )
         }
     })

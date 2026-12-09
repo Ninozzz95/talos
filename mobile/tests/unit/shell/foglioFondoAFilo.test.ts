@@ -14,7 +14,7 @@ import { resolve } from 'node:path'
  */
 const finto = (name: string) => ({ __esModule: true, default: { name, render: () => null } })
 vi.mock('@/components/shell/TalosMobileNotificationBell.vue', () => finto('TalosMobileNotificationBell'))
-vi.mock('@/components/shell/TalosMobileDownloadCenterTrigger.vue', () => finto('TalosMobileDownloadCenterTrigger'))
+vi.mock('@/components/shell/TalosMobileDownloadRing.vue', () => finto('TalosMobileDownloadRing'))
 
 import TalosMobileToolSheet from '@/components/shell/TalosMobileToolSheet.vue'
 

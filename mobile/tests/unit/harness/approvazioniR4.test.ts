@@ -14,11 +14,17 @@ const golden = JSON.parse(readFileSync(resolve(__dirname, '..', '..', 'fixtures'
 type Scenario = { nome: string; azione: Record<string, unknown>; politica: { permessi: string; perAttrezzo: Record<string, string> } }
 const scenario = (nome: string) => (golden.scenari as Scenario[]).find((s) => s.nome === nome)!
 
+/** UI-160: `notaDi` dice dove sta la frase sulla carta del TELEFONO; le carte d'oro vengono dal PC e non lo hanno (lo prova `notaDellaCarta160`). */
+function senzaPostoDellaNota<T extends { notaDi?: unknown }>(carta: T): Omit<T, 'notaDi'> {
+    const { notaDi: _posto, ...resto } = carta
+    return resto
+}
+
 describe('la carta d\'approvazione del Codice su r4 (K3-AP1)', () => {
     it('APR-01 ogni carta del golden, in italiano e in inglese, uguale al desktop', () => {
         for (const lingua of ['it', 'en'] as const) {
             for (const s of golden.scenari as Scenario[]) {
-                expect(cartaApprovazioneR4(s.azione, s.politica, lingua), `${lingua} ${s.nome}`).toEqual(golden[lingua].carte[s.nome])
+                expect(senzaPostoDellaNota(cartaApprovazioneR4(s.azione, s.politica, lingua)), `${lingua} ${s.nome}`).toEqual(golden[lingua].carte[s.nome])
             }
         }
     })
@@ -60,7 +66,7 @@ describe('la carta d\'approvazione del Codice su r4 (K3-AP1)', () => {
         for (const lingua of ['it', 'en'] as const) {
             for (const f of golden.figlie as Array<{ nome: string; azione: Record<string, unknown>; politica: unknown }>) {
                 const { politica, senzaPolitica } = politicaDellaFigliaR4(f.politica)
-                expect(cartaApprovazioneR4(f.azione, politica, lingua, { senzaPolitica }), `${lingua} ${f.nome}`).toEqual(golden[lingua].figlie[f.nome])
+                expect(senzaPostoDellaNota(cartaApprovazioneR4(f.azione, politica, lingua, { senzaPolitica })), `${lingua} ${f.nome}`).toEqual(golden[lingua].figlie[f.nome])
             }
             expect(chiChiedeR4('Esegui i test del progetto', lingua)).toEqual({ prima: golden[lingua].chi.prima, nome: 'Esegui i test del progetto', dopo: golden[lingua].chi.dopo })
             expect(chiChiedeR4(null, lingua)).toEqual({ prima: golden[lingua].chi.senza, nome: null, dopo: '' })

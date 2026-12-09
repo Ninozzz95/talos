@@ -6,7 +6,11 @@
  *
  * K3-C2b: anche le chiavi `doctor.*` dell'area `varie` (i testi del Doctor), filtrate per prefisso; il prefisso entra nella provenienza.
  *
- * Uso: node scripts/kernel-r4/testi-server-r4.mjs --r4 <checkout r4> --commit <sha> --uscita <file.json> [--area server|varie-doctor|processi-inspector|varie-pannello|modello-inspector|processi-scheda|kernel-prova|errori-processi|agenti-scheda|varie-attrezzi|app-risultato-delega|chat-risultato-delega|errori-punti|app-file|errori-file|app-terminale|processi-terminale|modello-viste|app-approvazione|chat-approvazione|kernel-approvazione|chat-permessi|chat-domande|errori-domande|chat-coda|agenti-coda|errori-fermato|chat-nota|errori-modello|app-allegati|app-trascrizione|errori-motivi|chat-piano|app-piano|modello-permessi|errori-piano|errori-generici|varie-esiti|app-esiti|app-impostazioni|errori-remoti|sezioni-automazioni|app-coordinazione|varie-fornitori|errori-sessioni|errori-chatgpt|errori-locale|errori-kernel|errori-turno-no|chat-comando|app-attivita]
+ * Uso: node scripts/kernel-r4/testi-server-r4.mjs --r4 <checkout r4> --commit <sha> --uscita <file.json> [--area server|varie-doctor|processi-inspector|varie-pannello|modello-inspector|processi-scheda|kernel-prova|errori-processi|agenti-scheda|varie-attrezzi|app-risultato-delega|chat-risultato-delega|errori-punti|app-file|errori-file|app-terminale|processi-terminale|modello-viste|app-approvazione|chat-approvazione|kernel-approvazione|chat-permessi|chat-domande|errori-domande|chat-coda|agenti-coda|errori-fermato|chat-nota|errori-modello|app-allegati|app-trascrizione|errori-motivi|chat-piano|app-piano|modello-permessi|errori-piano|errori-generici|varie-esiti|app-esiti|app-impostazioni|errori-remoti|sezioni-automazioni|app-coordinazione|varie-fornitori|errori-sessioni|errori-chatgpt|errori-locale|errori-kernel|errori-turno-no|chat-comando|app-attivita|fornitori|chat-fiducia]
+ *
+ * ⛔ Riga 281 (owner v3058, giudice v3059): `--area fornitori` scrive `fornitori-r4.json`, i fornitori del telefono dal registro di r4
+ * (`provider-registry.mjs` al commit: il segno `telefono` di ogni record e `ID_DESTINAZIONE_CHAT`), coi nomi tradotti del dizionario
+ * `server`. Sta qui e non in un file suo perché l'eccezione di `scripts/kernel-r4` resta di questi file (LANE-01b).
  */
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -28,6 +32,9 @@ export const PERCORSO_TESTI_CHAT = 'harness-ui/frontend/src/i18n/testi/chat.js'
 export const PERCORSO_TESTI_SEZIONI = 'harness-ui/frontend/src/i18n/testi/sezioni.js'
 /** Le regole che riconoscono i messaggi del kernel (`MESSAGGI_DEL_KERNEL`): codice, non dizionario. */
 export const PERCORSO_REGOLE_ERRORI = 'harness-ui/frontend/src/components/errori.js'
+/** Il registro dei fornitori di r4: il telefono ne legge il segno `telefono` (riga 281). */
+export const PERCORSO_REGISTRO_FORNITORI = 'harness-ui/src/provider-registry.mjs'
+export const SCHEMA_FORNITORI_R4 = 'talos.mobile.fornitori-r4.v1'
 
 const AREE = {
     server: { percorso: PERCORSO_TESTI_SERVER, prefisso: null },
@@ -68,6 +75,8 @@ const AREE = {
     // K3 Stop come il desktop (owner 16/10): la nota d'accento «Hai fermato il giro.» (`errori.js` famiglia `fermato`, `creaNotaErrore`)
     'errori-fermato': { percorso: PERCORSO_TESTI_ERRORI, prefisso: ['turno.fermato.', 'turno.vestizione.fermato.'] },
     'chat-nota': { percorso: PERCORSO_TESTI_CHAT, prefisso: 'note.serverText' },
+    // Riga 70 (owner 11/11 13:30 e 16:35): la carta «Ti fidi di questa cartella?» del Codice remoto, con le parole del PC (`fiducia-cartella.js`)
+    'chat-fiducia': { percorso: PERCORSO_TESTI_CHAT, prefisso: 'trust.' },
     // K3-C Scelta del modello: i rifiuti di `/settings` e dell'invio senza chiave, con le parole del desktop (`testoErroreServer`)
     // K3-C Allegati A2/A3: le parole degli allegati e le frasi per il modello (`allegaFile`, `testoConAllegati`, `perIlModello`)
     'app-allegati': { percorso: PERCORSO_TESTI_APP, prefisso: 'attachments.' },
@@ -205,6 +214,62 @@ export function estraiTestiServerR4({ r4, commit }) {
     return estraiTestiR4({ r4, commit, percorso: PERCORSO_TESTI_SERVER })
 }
 
+/** Il fornitore di r4 per il motore dell'app: nel telefono è `local` (`modelloR4.ts` `FONTE_LOCALE_OSPITE_R4`). */
+const LOCALE_OSPITE = 'locale-ospite'
+
+/**
+ * I dati che il telefono usa, dal modulo del registro e dal dizionario `server` (`{ it, en }`): per i 26 «adatti al telefono»
+ * l'id, l'id dell'app, il nome nelle due lingue, se serve una chiave, se si sceglie l'indirizzo, la pagina delle chiavi, i modelli
+ * di riserva. Pura. Un registro senza `ID_ADATTI_AL_TELEFONO` (prima della riga 281) si ferma con un errore.
+ */
+export function fornitoriDalRegistro(registro, testiServer) {
+    const { REGISTRO_FORNITORI, ID_DESTINAZIONE_CHAT, ID_ADATTI_AL_TELEFONO, ID_MOTORI_LOCALI_OPENAI } = registro
+    if (!Array.isArray(ID_ADATTI_AL_TELEFONO)) throw new Error(`${PERCORSO_REGISTRO_FORNITORI}: manca ID_ADATTI_AL_TELEFONO (il segno «telefono», riga 281)`)
+    const nome = (r) => {
+        if (!r.etichettaChiave) return { en: r.etichetta, it: r.etichetta }
+        const chiave = r.etichettaChiave.replace(/^server\./u, '')
+        const en = testiServer.en[chiave]
+        const it = testiServer.it[chiave]
+        if (typeof en !== 'string' || typeof it !== 'string') throw new Error(`${r.id}: ${r.etichettaChiave} non è nel dizionario server`)
+        return { en, it }
+    }
+    return {
+        fonti: [...ID_DESTINAZIONE_CHAT],
+        telefono: ID_ADATTI_AL_TELEFONO.map((id) => {
+            const r = REGISTRO_FORNITORI[id]
+            return {
+                id,
+                app: id === LOCALE_OSPITE ? 'local' : id,
+                nome: nome(r),
+                chiave: r.chiaveObbligatoria === true,
+                indirizzo: ID_MOTORI_LOCALI_OPENAI.includes(id),
+                paginaChiavi: r.paginaChiavi ?? null,
+                modelli: (r.modelliDiRiserva ?? []).map((m) => ({ id: m.id, nome: m.nome ?? m.id })),
+            }
+        }),
+    }
+}
+
+/** `fornitori-r4.json`: il registro di r4 a quel commit (letto come modulo, da git) e i nomi del dizionario `server` dello stesso commit. */
+export async function estraiFornitoriR4({ r4, commit }) {
+    const completo = execFileSync('git', ['-C', r4, 'rev-parse', '--verify', `${commit}^{commit}`], { encoding: 'utf8' }).trim()
+    const sorgente = execFileSync('git', ['-C', r4, 'show', `${completo}:${PERCORSO_REGISTRO_FORNITORI}`])
+    const cartella = mkdtempSync(join(tmpdir(), 'fornitori-r4-'))
+    try {
+        const file = join(cartella, 'registro.mjs')
+        writeFileSync(file, sorgente)
+        const registro = await import(pathToFileURL(file).href)
+        const testi = await estraiTestiServerR4({ r4, commit: completo })
+        return {
+            schema: SCHEMA_FORNITORI_R4,
+            origine: { commit: completo, percorso: PERCORSO_REGISTRO_FORNITORI, sha256: createHash('sha256').update(sorgente).digest('hex') },
+            ...fornitoriDalRegistro(registro, testi),
+        }
+    } finally {
+        rmSync(cartella, { recursive: true, force: true })
+    }
+}
+
 function argomento(nome, riserva) {
     const i = process.argv.indexOf(`--${nome}`)
     if (i < 0 || !process.argv[i + 1]) {
@@ -215,6 +280,12 @@ function argomento(nome, riserva) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    if (argomento('area', 'server') === 'fornitori') {
+        const dati = await estraiFornitoriR4({ r4: argomento('r4'), commit: argomento('commit') })
+        writeFileSync(argomento('uscita'), `${JSON.stringify(dati, null, 2)}\n`)
+        console.log(`${dati.telefono.length} fornitori del telefono, ${dati.fonti.length} fonti, da ${dati.origine.commit.slice(0, 9)}`)
+        process.exit(0)
+    }
     const area = AREE[argomento('area', 'server')]
     if (!area) throw new Error(`area sconosciuta: ${argomento('area')}`)
     const { regole: tabellaRegole, ...dizionario } = area

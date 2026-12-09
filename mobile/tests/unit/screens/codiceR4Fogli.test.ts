@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import TalosCodiceR4AlberoSheet from '@/components/codice/TalosCodiceR4AlberoSheet.vue'
 import TalosCodiceR4HookSheet from '@/components/codice/TalosCodiceR4HookSheet.vue'
@@ -221,6 +221,20 @@ describe('i colori della gravità del Doctor (K3-C2b)', () => {
  * ⛔ K3-C3b-1: il contenuto del pannello ▤ con i dati VERI (golden di una sessione r4 che scrive un file, politica del Pad).
  */
 describe('il pannello ▤ (K3-C3b-1)', () => {
+    /*
+     * FOG-08 è il primo a importare il pannello, i suoi eventi e la sua riduzione: l'importazione a freddo del componente, sotto
+     * il carico della suite intera, superava da sola i 5 s del test (scaduto l'08/12). Si carica qui, una volta, prima del test,
+     * come in `TalosMobileMessageList.test.ts`: il test misura il pannello, non l'import. Un import rotto fa cadere questo
+     * `beforeAll`: non si nasconde niente. Le schede Processi più sotto trovano i moduli già caricati, come prima.
+     */
+    beforeAll(async () => {
+        await Promise.all([
+            import('@/lib/harness/r4/eventiR4'),
+            import('@/lib/harness/r4/pannelloR4'),
+            import('@/components/codice/TalosCodiceR4Pannello.vue'),
+        ])
+    }, 30_000)
+
     it('FOG-08 Contesto: ambiente, finestra sul limite «~200k» col suo perché, indice dei giri; File: +4 −1', async () => {
         const { readFileSync } = await import('node:fs')
         const { resolve } = await import('node:path')

@@ -28,21 +28,22 @@ import erroriKernel from './testi/errori-kernel-r4.json'
 import erroriSessioni from './testi/errori-sessioni-r4.json'
 import { testoApprovazioneR4 } from './approvazioniR4'
 import { fraseDelMotivoR4, fraseErroreR4 } from './fraseErroreR4'
+import { FONTI_R4, ID_APP_DEL_TELEFONO_R4 } from './fornitoriR4'
 
-export const FORNITORI_DEL_CODICE_R4: ReadonlySet<TalosMobileProviderId> = new Set<TalosMobileProviderId>(['openai', 'chatgpt', 'deepseek', 'anthropic', 'gemini', 'openrouter', 'ollama', 'local'])
+/**
+ * I fornitori che il Codice porta: i 26 «adatti al telefono» del registro di r4 (riga 281, owner v3058), con gli id dell'app
+ * (`local` per il motore dell'app). Prima era un elenco a mano di 8.
+ */
+export const FORNITORI_DEL_CODICE_R4: ReadonlySet<string> = new Set<string>(ID_APP_DEL_TELEFONO_R4)
 
 /** La fonte di r4 per il motore dell'app (`FONTE_LOCALE_OSPITE` @ 0f3f90f8e). */
 export const FONTE_LOCALE_OSPITE_R4 = 'locale-ospite'
 
 /**
- * Le fonti che r4 riconosce davanti ai due punti (`provider-registry.mjs` `ID_DESTINAZIONE_CHAT` @ 0f3f90f8e, golden
- * `modello-fonti-0f3f90f8e.json`; da 701c6c0d2 si aggiunge solo `locale-ospite`). Senza, `lmstudio:finto` sembrerebbe un id OpenRouter e si sincronizzerebbe la chiave sbagliata.
+ * Le fonti che r4 riconosce davanti ai due punti (`provider-registry.mjs` `ID_DESTINAZIONE_CHAT`, dall'estratto del registro: riga
+ * 281). Senza, `lmstudio:finto` sembrerebbe un id OpenRouter e si sincronizzerebbe la chiave sbagliata.
  */
-export const FONTI_DI_CHAT_R4: readonly string[] = Object.freeze([
-    'esterno', 'openai', 'chatgpt', 'deepseek', 'kimi', 'minimax', 'qwen', 'zai', 'anthropic', 'gemini', 'openrouter', 'ollama', 'lmstudio',
-    'groq', 'cerebras', 'mistral', 'together', 'fireworks', 'deepinfra', 'novita', 'nebius', 'xai', 'ollama-cloud', 'huggingface',
-    'zai-anthropic', 'minimax-anthropic', 'azure', 'bedrock', 'vertex', 'local', 'locale-ospite',
-])
+export const FONTI_DI_CHAT_R4: readonly string[] = FONTI_R4
 
 /** La grammatica di r4 per il nome di un modello locale (`FORMA_ID_MODELLO_LOCALE` @ 0f3f90f8e, senza maiuscole/minuscole). */
 const NOME_LOCALE_R4 = /^[a-z0-9][a-z0-9._-]{0,127}$/iu
@@ -245,7 +246,7 @@ export async function sincronizzaFornitoreR4(
     { chiave, indirizzo }: { chiave: string | null; indirizzo: string | null },
 ): Promise<void> {
     // il piano ChatGPT non ha una chiave: il suo accesso passa da `spingiAccessoChatgptR4`; il motore dell'app da `spingiAccessoLocaleR4`
-    if (!FORNITORI_DEL_CODICE_R4.has(fornitore as TalosMobileProviderId) || fornitore === 'chatgpt' || fornitore === 'local') return
+    if (!FORNITORI_DEL_CODICE_R4.has(fornitore) || fornitore === 'chatgpt' || fornitore === 'local') return
     const chiama = async (metodo: 'GET' | 'POST', percorso: string, corpo?: unknown): Promise<string> => {
         const r = await cliente.richiesta({ metodo, percorso, ...(corpo === undefined ? {} : { corpo: JSON.stringify(corpo) }) })
         if (r.stato < 200 || r.stato >= 300) throw rifiuto(r.stato, r.corpo)

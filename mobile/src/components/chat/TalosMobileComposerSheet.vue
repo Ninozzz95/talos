@@ -13,7 +13,7 @@ import { useTalosOverlayBack } from '@/composables/useTalosOverlayBack'
  * overlay inside the card. Modal semantics: initial focus, Escape, backdrop
  * tap to close.
  */
-defineProps<{
+const props = defineProps<{
     title: string
     testid: string
     /**
@@ -22,6 +22,12 @@ defineProps<{
      * nel CSS d'avvio (tetto 240.000).
      */
     alto?: boolean
+    /**
+     * Riepilogo dei passi (bozzetto 08/12/2026, screen 4): the sheet shows a page INSIDE itself, and its corner is «←», not «✕».
+     * Given, the arrow, Escape and Android's Back go back one page by calling it; dragging down still closes the whole sheet. A
+     * function and not an event: only the sheet that has inner pages passes it, and the others have nothing to listen to.
+     */
+    indietro?: () => void
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -68,7 +74,12 @@ function requestClose(): void {
         && window.matchMedia('(prefers-reduced-motion: reduce)').matches
     window.setTimeout(() => emit('close'), reduce ? 0 : USCITA_MS)
 }
-useTalosOverlayBack(requestClose)
+/** «←» on an inner page: back one page; otherwise close. */
+function requestBack(): void {
+    if (props.indietro) props.indietro()
+    else requestClose()
+}
+useTalosOverlayBack(requestBack)
 
 /** Il mockup esce in 210 ms (`sheet-exit`), non nei 300 di prima. */
 const USCITA_MS = 210
@@ -183,7 +194,7 @@ onBeforeUnmount(() => { molla?.cancel(); molla = null })
             :data-testid="testid"
             class="relative z-10 flex max-h-[85dvh] touch-none flex-col overflow-hidden rounded-t-2xl border-t border-[var(--talos-border)] bg-[var(--talos-window-bg)] pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-[var(--talos-text)] outline-none md:mx-auto md:w-[clamp(480px,50vw,600px)] md:border-x"
             :class="closing ? 'translate-y-full transition-transform duration-[210ms] ease-in-out' : ''"
-            @keydown.escape="requestClose"
+            @keydown.escape="requestBack"
             @keydown="trapTab"
             @pointerdown="iniziaTrascinamento"
             @pointermove="muoviTrascinamento"
@@ -203,11 +214,15 @@ onBeforeUnmount(() => { molla?.cancel(); molla = null })
                 <div data-lato-intestazione="inizio" class="flex min-w-touch flex-1 basis-0 items-center justify-start">
                     <button
                         type="button"
-                        :aria-label="$t('common.close')"
+                        :aria-label="indietro ? $t('common.back') : $t('common.close')"
+                        :data-testid="indietro ? 'talos-sheet-indietro' : undefined"
                         class="talos-pressable flex min-h-touch min-w-touch items-center justify-center rounded-full text-[var(--talos-muted)]"
-                        @click="requestClose"
+                        @click="requestBack"
                     >
-                        <X class="size-5" aria-hidden="true" />
+                        <!-- The «←» comes from the sheet that has inner pages (slot `indietro`): an icon imported here becomes a shared
+                             chunk listed by every sheet's import in the start bundle (08/12/2026, +20 references over 669.000). -->
+                        <slot v-if="indietro" name="indietro" />
+                        <X v-else class="size-5" aria-hidden="true" />
                     </button>
                 </div>
                 <h2 class="min-w-0 shrink truncate text-center text-base font-semibold">{{ title }}</h2>

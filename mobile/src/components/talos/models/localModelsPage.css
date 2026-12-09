@@ -1,0 +1,215 @@
+/*
+ * Modelli locali e Hugging Face — il foglio del bozzetto approvato il 02/12/2026 (0.1.52, modo «Proposta»),
+ * BOZZETTO-MODELLI-LOCALI-HF-0152-APPROVATO-2026-12-02.html righe 27-334, portato classe per classe con il
+ * prefisso `lmp-` e i colori del tema al posto delle variabili del bozzetto:
+ *   --bg → --talos-background, --panel, --text, --muted, --faint, --border, --border-strong, --active,
+ *   --accent, --accent-soft, --accent-mid, --accent-text, --success/--warning/--danger, i tre «-bar»,
+ *   --danger-soft, --scrim, e `.theme-light .linkb` → --talos-link.
+ * Due sole traduzioni di forma, perché il tema vieta le ombre locali (prova `modelLabThemeTokenContract`):
+ *   la riga di versione scelta (`inset 3px 0 0`) diventa una striscia di sfondo a gradiente, la casella
+ *   di contesto scelta (`inset 0 0 0 1px`) un `outline` interno; lo scheletro disegna la seconda riga con
+ *   `::before` invece che con l'ombra.
+ */
+.lmp{font-size:calc(.9375rem * var(--talos-ui-scale, 1));line-height:1.45;color:var(--talos-text);min-width:0}
+.lmp :where(button,select,input){font:inherit;color:inherit}
+.lmp :focus-visible{outline:2px solid var(--talos-accent);outline-offset:2px}
+.lmp .lmp-mono{font-family:var(--talos-font-mono);font-variant-numeric:tabular-nums}
+.lmp .lmp-num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){.lmp *{transition:none!important;animation:none!important}}
+
+/* barra della pagina (scheda del repo, scheda del modello, impostazioni) */
+.lmp-appbar{display:flex;align-items:center;gap:2px;min-height:56px;padding:0 4px 0 8px;border-bottom:1px solid var(--talos-border);margin:-12px -16px 12px}
+.lmp-appbar h2{font-size:calc(1.06rem * var(--talos-ui-scale, 1));font-weight:600;margin:0 4px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lmp-ib{width:48px;height:48px;display:inline-grid;place-items:center;border:0;background:transparent;border-radius:999px;cursor:pointer;color:var(--talos-text);flex:none;position:relative;text-decoration:none}
+.lmp-ib svg{width:22px;height:22px}
+.lmp-ib:active{background:var(--talos-active)}
+.lmp-ring{position:absolute;inset:6px;pointer-events:none}
+
+.lmp-page{padding:12px 16px 28px;min-width:0;position:relative}
+.lmp-tabs{display:flex;border-bottom:1px solid var(--talos-border);margin:-12px -16px 12px;padding:0 8px}
+.lmp-tabs button{flex:1;min-height:48px;border:0;background:transparent;cursor:pointer;color:var(--talos-muted);font-weight:500;border-bottom:2px solid transparent;white-space:nowrap}
+.lmp-tabs button[aria-selected="true"]{color:var(--talos-text);border-bottom-color:var(--talos-accent);font-weight:600}
+.lmp-dev{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:calc(.84rem * var(--talos-ui-scale, 1));color:var(--talos-muted);margin:0 2px 12px}
+.lmp-dev b{color:var(--talos-text);font-weight:600}
+.lmp-dev b.lmp-bad{color:var(--talos-danger)}
+.lmp-sec{font-size:calc(.92rem * var(--talos-ui-scale, 1));font-weight:600;margin:20px 2px 8px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.lmp-sec small{font-weight:400;color:var(--talos-muted);font-size:calc(.8rem * var(--talos-ui-scale, 1));white-space:nowrap}
+.lmp-sec.lmp-first{margin-top:4px}
+.lmp-incoming{margin-top:16px}
+/* Giudice v3091, punto 5: il ⋮ della pagina sta nella barra in alto, come la `.appbar` del bozzetto; la testa resta il nome. */
+.lmp-appbar{display:flex;justify-content:flex-end;margin:-6px -8px 0 0}
+.lmp-card{border:1px solid var(--talos-border);border-radius:12px;background:var(--talos-panel);min-width:0}
+.lmp-list{border:1px solid var(--talos-border);border-radius:12px;background:var(--talos-panel);overflow:hidden}
+.lmp-list>*+*{border-top:1px solid var(--talos-border)}
+.lmp-row{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;border:0;background:transparent;padding:12px;min-height:64px;cursor:pointer;min-width:0;color:var(--talos-text)}
+div.lmp-row{cursor:default}
+.lmp-row:active{background:var(--talos-active)}
+.lmp-rb{flex:1;min-width:0}
+.lmp-rt{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.lmp-rn{font-weight:600;overflow-wrap:anywhere;line-height:1.3}
+.lmp-rs{font-size:calc(.8rem * var(--talos-ui-scale, 1));color:var(--talos-muted);overflow-wrap:anywhere;margin-top:2px}
+.lmp-row.lmp-out .lmp-rn{color:var(--talos-muted);font-weight:500}
+.lmp-row.lmp-out .lmp-rs{color:var(--talos-faint)}
+.lmp-why{font-size:calc(.8rem * var(--talos-ui-scale, 1));color:var(--talos-muted);margin-top:6px;overflow-wrap:anywhere}
+.lmp-chip{display:inline-flex;align-items:center;gap:4px;font-size:calc(.72rem * var(--talos-ui-scale, 1));padding:1px 8px;border-radius:999px;border:1px solid var(--talos-border-strong);white-space:nowrap;line-height:1.5}
+.lmp-chip.lmp-ok{border-color:var(--talos-success-bar);color:var(--talos-success)}
+.lmp-chip.lmp-acc{border-color:var(--talos-accent);color:var(--talos-text);background:var(--talos-accent-soft)}
+.lmp-chip.lmp-busy{border-color:var(--talos-warning-bar);color:var(--talos-warning)}
+.lmp-chip.lmp-bad{border-color:var(--talos-danger-bar);color:var(--talos-danger)}
+.lmp-chip svg{width:13px;height:13px}
+.lmp-chip.lmp-big{min-height:48px;padding:0 14px;flex:1 1 120px;justify-content:center}
+
+/* la barra «entra in memoria» */
+.lmp-fit{display:flex;align-items:center;gap:8px;margin-top:8px;min-width:0}
+.lmp-track{position:relative;flex:1 1 60px;height:6px;border-radius:999px;background:var(--talos-active);min-width:48px}
+.lmp-track i{position:absolute;left:0;top:0;bottom:0;border-radius:999px}
+.lmp-track b{position:absolute;top:-4px;bottom:-4px;width:2px;border-radius:2px;background:var(--talos-text)}
+.lmp-fitl{font-size:calc(.76rem * var(--talos-ui-scale, 1));font-weight:600;flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+
+/* ricerca, pillole, tendine */
+.lmp-search{position:relative;margin-bottom:10px}
+.lmp-search input{width:100%;min-height:48px;border-radius:999px;border:1px solid var(--talos-border);background:var(--talos-panel);padding:0 16px 0 44px;outline:none}
+.lmp-search input:focus{border-color:var(--talos-accent)}
+.lmp-search svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:18px;height:18px;color:var(--talos-muted)}
+.lmp-chips{display:flex;flex-wrap:wrap;gap:8px;padding:2px 0 6px}
+.lmp-fchip{flex:none;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--talos-border);background:var(--talos-panel);cursor:pointer;color:var(--talos-muted);font-size:calc(.86rem * var(--talos-ui-scale, 1));white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.lmp-fchip[aria-pressed="true"]{border-color:var(--talos-accent);background:var(--talos-accent-soft);color:var(--talos-text);font-weight:600}
+.lmp-fchip svg{width:15px;height:15px}
+.lmp-selrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 4px}
+.lmp-selrow select{min-height:44px;width:100%;min-width:0;border-radius:12px;border:1px solid var(--talos-border);background:var(--talos-panel);padding:0 10px}
+.lmp-hint{font-size:calc(.8rem * var(--talos-ui-scale, 1));color:var(--talos-muted);margin:6px 2px}
+.lmp-hint.lmp-center{text-align:center;margin-top:14px}
+.lmp-linkb{border:0;background:transparent;color:var(--talos-link);text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:0 2px;min-height:40px;font-size:inherit;text-align:left}
+
+/* pulsanti */
+.lmp-btn{min-height:48px;border-radius:12px;border:1px solid var(--talos-border-strong);background:transparent;padding:0 16px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;color:var(--talos-text);text-align:center;text-decoration:none}
+.lmp-btn svg{width:18px;height:18px;flex:none}
+.lmp-btn.lmp-pri{background:var(--talos-accent);border-color:var(--talos-accent);color:var(--talos-accent-text)}
+.lmp-btn.lmp-dan{color:var(--talos-danger);border-color:var(--talos-danger-bar)}
+.lmp-btn.lmp-dan.lmp-fill{background:var(--talos-danger-soft)}
+.lmp-btn.lmp-sm{min-height:40px;padding:0 12px;font-size:calc(.86rem * var(--talos-ui-scale, 1))}
+.lmp-btn[disabled]{opacity:.45;cursor:not-allowed}
+.lmp-btn.lmp-full{width:100%}
+.lmp-btns{display:flex;gap:8px;flex-wrap:wrap}
+.lmp-btns>.lmp-btn{flex:1 1 120px}
+.lmp-btns.lmp-col{flex-direction:column}
+
+/* messaggi, vuoti, attese */
+.lmp-msg{border-radius:12px;padding:10px 12px;font-size:calc(.86rem * var(--talos-ui-scale, 1));margin:10px 0 0;border:1px solid var(--talos-border);overflow-wrap:anywhere}
+.lmp-msg.lmp-err{border-color:var(--talos-danger-bar);background:var(--talos-danger-soft);color:var(--talos-text)}
+.lmp-msg.lmp-warn{border-color:var(--talos-warning-bar)}
+.lmp-msg b{display:block;margin-bottom:2px}
+.lmp-empty{text-align:center;padding:28px 16px;margin-top:12px}
+.lmp-empty h4{margin:0 0 6px;font-size:calc(1.05rem * var(--talos-ui-scale, 1))}
+.lmp-empty p{margin:0 auto 14px;color:var(--talos-muted);font-size:calc(.9rem * var(--talos-ui-scale, 1));max-width:34ch}
+.lmp-skel{height:72px;position:relative;overflow:hidden}
+.lmp-skel::before,.lmp-skel::after{content:"";position:absolute;left:12px;right:40%;top:16px;height:12px;border-radius:6px;background:var(--talos-active)}
+.lmp-skel::before{top:36px;left:14px;right:calc(40% + 2px);height:8px}
+.lmp-pbar{height:8px;border-radius:999px;background:var(--talos-active);overflow:hidden;margin:8px 0 6px;position:relative}
+.lmp-pbar i{display:block;height:100%;background:var(--talos-accent);border-radius:999px;transition:width .3s}
+.lmp-pbar.lmp-ind i{width:35%;animation:lmp-ind 1.4s ease-in-out infinite}
+.lmp-pbar.lmp-stop i{background:var(--talos-danger-bar)}
+@keyframes lmp-ind{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}
+.lmp-dlh{display:flex;justify-content:space-between;gap:8px;align-items:baseline;min-width:0}
+.lmp-dlh>*{min-width:0;overflow-wrap:anywhere}
+.lmp-small{font-size:calc(.8rem * var(--talos-ui-scale, 1));color:var(--talos-muted)}
+.lmp-small.lmp-bad{color:var(--talos-danger)}
+.lmp-dlrow{display:flex;gap:6px;align-items:center;padding:10px 4px 10px 12px}
+.lmp-dlrow .lmp-rb{padding-right:4px}
+.lmp-dlname{border:0;background:transparent;padding:0;cursor:pointer;color:var(--talos-text);font-weight:600;text-align:left;overflow-wrap:anywhere}
+.lmp-icbtn{width:48px;height:48px;border-radius:12px;border:1px solid var(--talos-border);background:transparent;display:inline-grid;place-items:center;cursor:pointer;color:var(--talos-text);flex:none}
+.lmp-icbtn svg{width:20px;height:20px}
+.lmp-icbtn.lmp-dan{color:var(--talos-danger)}
+.lmp-inuse{padding:12px;display:flex;gap:12px;align-items:center;margin-bottom:4px}
+.lmp-inuse .lmp-btn{flex:none}
+.lmp-import{margin-top:16px}
+
+/* scheda del repo */
+.lmp-head h1{font-size:calc(1.3rem * var(--talos-ui-scale, 1));line-height:1.25;margin:2px 0 2px;overflow-wrap:anywhere;letter-spacing:-.01em;font-weight:700}
+.lmp-repo{font-size:calc(.76rem * var(--talos-ui-scale, 1));color:var(--talos-muted);overflow-wrap:anywhere}
+.lmp-facts{font-size:calc(.84rem * var(--talos-ui-scale, 1));color:var(--talos-muted);margin:8px 0 0;overflow-wrap:anywhere}
+.lmp-sum{margin:10px 0 0;font-size:calc(.92rem * var(--talos-ui-scale, 1));line-height:1.5}
+.lmp-navrow{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:8px 12px;border:1px solid var(--talos-border);border-radius:12px;background:var(--talos-panel);cursor:pointer;text-align:left;color:var(--talos-text);margin-top:10px;text-decoration:none}
+.lmp-navrow .lmp-rb small{display:block;color:var(--talos-muted);font-size:calc(.8rem * var(--talos-ui-scale, 1));overflow-wrap:anywhere}
+.lmp-navrow svg{width:18px;height:18px;color:var(--talos-muted);flex:none}
+.lmp-pick{padding:14px;margin:16px 0 0}
+.lmp-pick .lmp-lbl{font-size:calc(.82rem * var(--talos-ui-scale, 1));color:var(--talos-muted)}
+.lmp-pick .lmp-q{font-size:calc(1.25rem * var(--talos-ui-scale, 1));font-weight:700;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:2px 0 0}
+.lmp-pick .lmp-q small{font-size:calc(.9rem * var(--talos-ui-scale, 1));font-weight:500;color:var(--talos-muted)}
+.lmp-pick .lmp-act{margin-top:12px}
+.lmp-pick p.lmp-small{margin:8px 0 0}
+.lmp-vers{margin-top:10px}
+.lmp-vrow{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:0;background:transparent;width:100%;text-align:left;cursor:pointer;color:var(--talos-text);min-height:56px}
+.lmp-vrow[aria-checked="true"]{background:linear-gradient(to right,var(--talos-accent) 0 3px,var(--talos-accent-soft) 3px)}
+.lmp-vrow[aria-disabled="true"]{cursor:not-allowed}
+.lmp-vrow[aria-disabled="true"] .lmp-rn{color:var(--talos-muted);font-weight:500}
+.lmp-vrow .lmp-why{display:block;margin-top:4px}
+.lmp-radio{width:20px;height:20px;border-radius:999px;border:2px solid var(--talos-border-strong);flex:none;margin-top:2px;display:grid;place-items:center}
+.lmp-vrow[aria-checked="true"] .lmp-radio{border-color:var(--talos-accent)}
+.lmp-vrow[aria-checked="true"] .lmp-radio::after{content:"";width:10px;height:10px;border-radius:999px;background:var(--talos-accent)}
+.lmp-vrow[aria-disabled="true"] .lmp-radio{border-style:dashed;opacity:.6}
+
+/* impostazioni: la barra della memoria */
+.lmp-stack{position:relative;display:flex;height:16px;border-radius:999px;background:var(--talos-active);margin:10px 0 4px}
+.lmp-stack>i{display:block;height:100%}
+.lmp-stack>i:first-child{border-radius:999px 0 0 999px}
+.lmp-stack>i.lmp-end{border-radius:0 999px 999px 0}
+.lmp-stack>b{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--talos-text);border-radius:2px}
+.lmp-stack>b::after{content:attr(data-l);position:absolute;top:-18px;right:0;font-size:calc(.66rem * var(--talos-ui-scale, 1));color:var(--talos-muted);white-space:nowrap;font-weight:500}
+.lmp-legend{display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;font-size:calc(.84rem * var(--talos-ui-scale, 1));margin-top:12px;align-items:center}
+.lmp-legend.lmp-two{grid-template-columns:1fr auto;margin-top:0}
+.lmp-legend .lmp-sw{width:10px;height:10px;border-radius:3px}
+.lmp-legend .lmp-v{text-align:right}
+.lmp-legend .lmp-file{font-size:calc(.76rem * var(--talos-ui-scale, 1));overflow-wrap:anywhere}
+.lmp-legend .lmp-tot{border-top:1px solid var(--talos-border);padding-top:6px;font-weight:600}
+.lmp-ctxgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:8px}
+.lmp-ctxopt{min-height:56px;border-radius:12px;border:1px solid var(--talos-border);background:var(--talos-panel);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:4px 2px;color:var(--talos-text)}
+.lmp-ctxopt b{font-size:calc(.95rem * var(--talos-ui-scale, 1))}
+.lmp-ctxopt span{font-size:calc(.68rem * var(--talos-ui-scale, 1));color:var(--talos-muted);white-space:nowrap}
+.lmp-ctxopt[aria-checked="true"]{border-color:var(--talos-accent);background:var(--talos-accent-soft);outline:1px solid var(--talos-accent);outline-offset:-2px}
+.lmp-ctxopt[aria-disabled="true"]{cursor:not-allowed;opacity:.55;border-style:dashed}
+.lmp-setsec{margin-top:18px}
+.lmp-setsec h4{margin:0 0 2px;font-size:calc(.95rem * var(--talos-ui-scale, 1))}
+.lmp-setsec>p{margin:0;font-size:calc(.82rem * var(--talos-ui-scale, 1));color:var(--talos-muted)}
+.lmp-setsec .lmp-list{margin-top:8px}
+
+/* scheda del modello (README) */
+.lmp-prose{font-size:calc(.92rem * var(--talos-ui-scale, 1));line-height:1.55}
+.lmp-prose h4{font-size:calc(1rem * var(--talos-ui-scale, 1));margin:20px 0 6px}
+.lmp-prose p{margin:0 0 10px}
+.lmp-prose pre{background:var(--talos-panel);border:1px solid var(--talos-border);border-radius:10px;padding:10px 12px;overflow-x:auto;font-size:calc(.78rem * var(--talos-ui-scale, 1));line-height:1.5;margin:0 0 10px}
+.lmp-prose ul{margin:0 0 10px;padding-left:1.2em}
+.lmp-kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:calc(.86rem * var(--talos-ui-scale, 1));margin:12px 0 4px;padding:12px;border:1px solid var(--talos-border);border-radius:12px;background:var(--talos-panel)}
+.lmp-kv dt{color:var(--talos-muted)}
+.lmp-kv dd{margin:0;overflow-wrap:anywhere}
+.lmp-qt{width:100%;border-collapse:collapse;font-size:calc(.82rem * var(--talos-ui-scale, 1));margin:0 0 10px}
+.lmp-qt td,.lmp-qt th{padding:5px 0;border-top:1px solid var(--talos-border);text-align:left}
+.lmp-qt td:last-child,.lmp-qt th:last-child{text-align:right}
+
+/* fogli. Vanno in body col Teleport e gareggiano col foglio della stazione che contiene la pagina (z-70): a 60 si
+   aprivano sotto, sul tablet l'annullo era invisibile (Pad 0.1.53). 85 come TalosMobileConfirmDialog: sopra stazione e
+   avvisi dell'app (80), sotto il pulsante dei permessi (94), il consenso (95) e il blocco (120). L'avviso subito sopra. */
+.lmp-sheetwrap{position:fixed;inset:0;background:var(--talos-scrim);display:flex;align-items:flex-end;z-index:85}
+.lmp-sheet{background:var(--talos-panel);color:var(--talos-text);width:100%;border-radius:20px 20px 0 0;padding:8px 16px 20px;max-height:82%;overflow:auto;border:1px solid var(--talos-border);font-size:calc(.9375rem * var(--talos-ui-scale, 1));line-height:1.45}
+.lmp-sheet h3{margin:10px 0 2px;font-size:calc(1.05rem * var(--talos-ui-scale, 1));overflow-wrap:anywhere;font-weight:700}
+.lmp-sheet p{margin:0 0 12px;color:var(--talos-muted);font-size:calc(.9rem * var(--talos-ui-scale, 1));overflow-wrap:anywhere}
+.lmp-sheet input.lmp-field{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--talos-border);background:var(--talos-background);padding:0 12px;margin-bottom:12px}
+.lmp-grab{width:36px;height:4px;border-radius:2px;background:var(--talos-border-strong);margin:4px auto 4px}
+.lmp-sitem{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;border:0;background:transparent;text-align:left;cursor:pointer;padding:0 6px;color:var(--talos-text);font-size:calc(.95rem * var(--talos-ui-scale, 1));border-radius:10px;text-decoration:none}
+.lmp-sitem svg{width:20px;height:20px;color:var(--talos-muted);flex:none}
+.lmp-sitem.lmp-dan,.lmp-sitem.lmp-dan svg{color:var(--talos-danger)}
+.lmp-sitem:active{background:var(--talos-active)}
+.lmp-sitem.lmp-pick-item{align-items:flex-start;padding:10px 8px}
+.lmp-sitem.lmp-pick-item[aria-pressed="true"]{background:var(--talos-accent-soft)}
+.lmp-sdiv{height:1px;background:var(--talos-border);margin:6px 0}
+.lmp-toast{position:fixed;left:16px;right:16px;bottom:16px;background:var(--talos-text);color:var(--talos-background);padding:12px 14px;border-radius:12px;font-size:calc(.9rem * var(--talos-ui-scale, 1));z-index:86;overflow-wrap:anywhere}
+
+/* tablet: elenco a sinistra, scheda a destra */
+.lmp-split{display:grid;grid-template-columns:400px minmax(0,1fr);min-height:100%}
+.lmp-split>.lmp-pane{min-width:0;position:relative;padding:12px 16px 28px}
+.lmp-split>.lmp-pane+.lmp-pane{border-left:1px solid var(--talos-border)}
+.lmp-placeholder{display:grid;place-items:center;height:100%;color:var(--talos-muted);text-align:center;padding:24px}
+@media (min-width:768px){
+  .lmp-sheetwrap{align-items:center;justify-content:center}
+  .lmp-sheet{width:440px;border-radius:20px}
+}

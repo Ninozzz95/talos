@@ -29,11 +29,20 @@ function monta(stato: Record<string, unknown>, attivi: Array<{ name: string; det
     return mount(TalosMobileStreamingReply)
 }
 
-/** Ragionamento (R), righe degli attrezzi (A), nell'ordine del documento. */
+/** Ragionamento (R), righe degli attrezzi (A), la pillola del riepilogo (P), nell'ordine del documento. */
 function ordine(w: ReturnType<typeof monta>): string[] {
     // 22/10/2026 (owner: «ragionamento dentro il gruppo»): le righe a vista una per una, non i contenitori
-    return [...w.element.querySelectorAll('[data-testid="talos-reasoning-block"], [data-voce="attrezzo"]')].map((nodo) =>
-        nodo.matches('[data-voce="attrezzo"]') ? 'A' : 'R')
+    // ⭐ 08/12/2026 (riepilogo dei passi): i passi del turno sono UNA pillola; righe e ragionamenti fra i passi stanno nel pannello
+    return [...w.element.querySelectorAll('[data-testid="talos-reasoning-block"], [data-voce="attrezzo"], [data-testid="talos-riepilogo-pillola"]')].map((nodo) =>
+        nodo.matches('[data-voce="attrezzo"]') ? 'A' : nodo.matches('[data-testid="talos-riepilogo-pillola"]') ? 'P' : 'R')
+}
+
+/** I titoli dei passi nel pannello del riepilogo, dopo il tocco sulla pillola. */
+async function passiDelFoglio(w: ReturnType<typeof monta>): Promise<string[]> {
+    await w.get('[data-testid="talos-riepilogo-pillola"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    return [...document.querySelectorAll('[data-testid="talos-riepilogo-passo"] .talos-riepilogo-passo__titolo')].map((titolo) => titolo.textContent ?? '')
 }
 
 describe('N13 — l’ordine mentre la risposta arriva', () => {
@@ -44,9 +53,15 @@ describe('N13 — l’ordine mentre la risposta arriva', () => {
             streamingConfini: [{ testo: 0, ragionamento: 'Cerco il meteo.'.length, attrezzi: attivi }],
         }, attivi)
         await vi.waitFor(() => expect(w.find('[data-segmento="attrezzi"]').exists()).toBe(true))
-        expect(ordine(w)).toEqual(['R', 'A'])
-        expect(w.get('[data-testid="talos-tool-activity"]').text()).toContain('meteo Messina')
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        // il ragionamento che apre il giro sta nel pannello, prima del passo; la pillola è viva e dice il passo in corso
+        expect(ordine(w)).toEqual(['P'])
+        expect(w.get('[data-testid="talos-tool-activity"] [data-testid="talos-riepilogo-pillola"]').attributes('data-vivo')).toBe('true')
+        expect(w.get('[data-testid="talos-tool-activity"]').text()).toContain('Searching the web…')
         expect(w.text()).not.toContain('web_search')
+        expect(await passiDelFoglio(w)).toEqual(['Cerco il meteo.', 'Searching the web…'])
+        w.unmount()
     })
 
     it('SEQ-LIVE-02 col ragionamento del giro dopo, la riga resta in mezzo e non è più «in corso»', async () => {
@@ -57,10 +72,13 @@ describe('N13 — l’ordine mentre la risposta arriva', () => {
         }, attivi)
         await vi.waitFor(() => expect(w.find('[data-segmento="attrezzi"]').exists()).toBe(true))
         await flushPromises()
-        expect(ordine(w)).toEqual(['R', 'A', 'R'])
-        // Il ragionamento vivo è solo quello del giro nuovo: il primo è già sopra la riga, non si ripete.
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        expect(ordine(w)).toEqual(['P', 'R'])
+        // Il ragionamento vivo è solo quello del giro nuovo: il primo sta nel pannello del riepilogo, non si ripete.
         const blocchi = w.findAll('[data-testid="talos-reasoning-block"]')
-        expect(blocchi[1]!.text()).not.toContain('Cerco il meteo.')
+        expect(blocchi).toHaveLength(1)
+        expect(blocchi[0]!.text()).not.toContain('Cerco il meteo.')
         expect(w.find('[data-testid="talos-tool-activity"]').exists()).toBe(false)
         expect(w.find('[data-testid="talos-tool-trail"]').exists()).toBe(true)
     })
@@ -77,8 +95,10 @@ describe('N13 — l’ordine mentre la risposta arriva', () => {
 
         const w2 = monta({}, [{ name: ' ', detail: null }, { name: 'web_search', detail: 'meteo Messina' }])
         await vi.waitFor(() => expect(w2.find('[data-segmento="attrezzi"]').exists()).toBe(true))
-        const righe = w2.get('[data-segmento="attrezzi"]').element.children
-        expect(righe).toHaveLength(1)
-        expect(w2.get('[data-segmento="attrezzi"]').text()).toContain('meteo Messina')
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        // un passo solo nella pillola: quello senza nome non conta
+        expect(w2.get('[data-testid="talos-riepilogo-conteggio"]').text()).toBe('1')
+        expect(w2.get('[data-segmento="attrezzi"]').text()).toContain('Searching the web…')
     })
 })

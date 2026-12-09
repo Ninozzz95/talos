@@ -4,9 +4,10 @@ import { talosBridgeCall } from '@/lib/talosBridge'
 
 /**
  * Owner 2026-07-24 (Claude-style Settings): a LOCAL account — a display name
- * and an avatar initial, persisted on device. OAuth (Google/Apple) is
- * PREDISPOSED but honestly gated: the app is local-first with no backend, so
- * the token exchange waits for the sovereign core (M2). No fake sign-in.
+ * and an avatar initial, persisted on device. No sign-in: the app is
+ * local-first with no backend. The «Continue with Google/Apple · Soon» buttons
+ * that only answered «not yet» were removed on 2026-12-02 (line 0.1.52);
+ * `auth_provider` still parses 'google'/'apple' so a stored value stays readable.
  */
 export type TalosAccountProvider = 'local' | 'google' | 'apple'
 
@@ -15,18 +16,9 @@ export interface TalosAccountState {
     auth_provider: TalosAccountProvider
 }
 
-export interface TalosOAuthProvider {
-    id: 'google' | 'apple'
-    label: string
-    /** false until a backend token endpoint exists (local-first, M2). */
-    available: boolean
-    gateReason: string
-}
-
 export interface TalosAccountStore {
     readonly state: Readonly<TalosAccountState>
     readonly initial: ComputedRef<string>
-    readonly oauthProviders: readonly TalosOAuthProvider[]
     hydrate(): Promise<void>
     setDisplayName(name: string): Promise<void>
 }
@@ -43,11 +35,6 @@ export function talosAccountInitialFrom(name: string): string {
     return trimmed ? [...trimmed][0]!.toUpperCase() : 'T'
 }
 
-const OAUTH_PROVIDERS: readonly TalosOAuthProvider[] = Object.freeze([
-    { id: 'google', label: 'Continue with Google', available: false, gateReason: 'Sign-in syncs with the sovereign core — arriving with local encrypted sync.' },
-    { id: 'apple', label: 'Continue with Apple', available: false, gateReason: 'Sign-in syncs with the sovereign core — arriving with local encrypted sync.' },
-])
-
 function parseAccount(value: string | null): TalosAccountState {
     const base: TalosAccountState = { display_name: '', auth_provider: 'local' }
     if (!value) return base
@@ -55,7 +42,7 @@ function parseAccount(value: string | null): TalosAccountState {
         const record = JSON.parse(value) as Record<string, unknown>
         return {
             display_name: typeof record.display_name === 'string' ? record.display_name.slice(0, 60) : '',
-            // Only 'local' is ever persisted today; OAuth is gated.
+            // Only 'local' is ever written today; the others stay readable.
             auth_provider: record.auth_provider === 'google' || record.auth_provider === 'apple' ? record.auth_provider : 'local',
         }
     } catch {
@@ -83,7 +70,6 @@ export function useTalosAccountStore(): TalosAccountStore {
     singleton = {
         state: readonly(state) as Readonly<TalosAccountState>,
         initial,
-        oauthProviders: OAUTH_PROVIDERS,
         async hydrate() {
             const { value } = await talosBridgeCall('TALOS_ACCOUNT_HYDRATE', () => Preferences.get({ key: ACCOUNT_KEY }))
             const parsed = parseAccount(value ?? null)

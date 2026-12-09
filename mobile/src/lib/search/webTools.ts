@@ -64,6 +64,16 @@ export function talosWebFailureCode(error: unknown): string | null {
     // I nostri viaggiano interi: si riconoscono per nome.
     const nostro = /TALOS_WEB_[A-Z_]+/.exec(message)
     if (nostro) return nostro[0]
+    /*
+     * MISURATO (Pad 08/12/2026, riga 300 N3, foto 12): «TALOS_SEARCH_BLOCKED: DuckDuckGo refused the request (HTTP 202) …» —
+     * nostro anche questo (`webSearchRuntime.ts`), con lo stato HTTP: viaggia nel codice («TALOS_SEARCH_BLOCKED:202»), solo le
+     * tre cifre, perché la frase per la persona lo dica (`talosFraseDelMotivo`).
+     */
+    const ricerca = /TALOS_SEARCH_(?:BLOCKED|RATE_LIMITED|KEY_REJECTED|FAILED)\b/u.exec(message)
+    if (ricerca) {
+        const stato = /\b(?:HTTP|answered) (\d{3})\b/u.exec(message)?.[1]
+        return stato ? `${ricerca[0]}:${stato}` : ricerca[0]
+    }
     // MISURATO: Android, dominio che non si risolve.
     if (/Unable to resolve host|No address associated with hostname/i.test(message)) {
         return 'TALOS_WEB_ADDRESS_NOT_FOUND'

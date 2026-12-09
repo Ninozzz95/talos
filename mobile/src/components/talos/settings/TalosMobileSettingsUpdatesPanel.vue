@@ -3,6 +3,8 @@
  * Impostazioni › Aggiornamenti (owner 22/10/2026, tavola 6 del mockup adattata a «semplice a primo sguardo»): a primo sguardo
  * solo la versione, «Controlla ora» e UN interruttore; «Solo con Wi-Fi», «Avvisami quando è pronta», il permesso e le note di
  * rilascio stanno sotto «Avanzate», che si apre a richiesta.
+ * Owner 02/12/2026 (v3053): l'interruttore diventa tre scelte, Scarica e avvisa / Solo avvisa / Spento; una versione saltata si vede
+ * qui, con «Annulla».
  */
 import { computed, onMounted, ref } from 'vue'
 import { ChevronRight, RefreshCw } from '@lucide/vue'
@@ -14,9 +16,13 @@ import { talosFormatBytes } from '@/lib/models/presentation'
 import {
     talosAggiornamenti,
     talosAvviaAggiornamenti,
+    talosAnnullaSalto,
     talosControllaOra,
     talosImpostaAggiornamenti,
+    talosImpostaModoAggiornamenti,
+    talosModoAggiornamenti,
     type TalosEsitoControlloOra,
+    type TalosModoAggiornamenti,
 } from '@/services/appUpdates'
 import { talosApriCassettoAggiornamento } from '@/lib/updates/segnaleAggiornamento'
 
@@ -88,6 +94,24 @@ async function controllaOra(): Promise<void> {
     }
 }
 
+const modo = computed(() => talosModoAggiornamenti(talosAggiornamenti))
+const MODI: readonly { modo: TalosModoAggiornamenti; etichetta: string; spiega: string }[] = [
+    { modo: 'scarica', etichetta: 'updates.modeDownload', spiega: 'updates.modeDownloadHint' },
+    { modo: 'avvisa', etichetta: 'updates.modeNotify', spiega: 'updates.modeNotifyHint' },
+    { modo: 'spento', etichetta: 'updates.modeOff', spiega: 'updates.modeOffHint' },
+]
+
+/** Le frecce spostano la scelta come in un gruppo di radio nativo (un solo punto di tabulazione: quello scelto). */
+function suTasto(evento: KeyboardEvent, indice: number): void {
+    const passo = evento.key === 'ArrowDown' || evento.key === 'ArrowRight' ? 1 : evento.key === 'ArrowUp' || evento.key === 'ArrowLeft' ? -1 : 0
+    if (passo === 0) return
+    evento.preventDefault()
+    const prossimo = MODI[(indice + passo + MODI.length) % MODI.length]
+    void talosImpostaModoAggiornamenti(prossimo.modo)
+    const gruppo = (evento.currentTarget as HTMLElement).parentElement
+    gruppo?.querySelector<HTMLElement>(`[data-mode="${prossimo.modo}"]`)?.focus()
+}
+
 const rigaInterruttore = 'flex min-h-14 cursor-pointer items-start justify-between gap-3 border-t border-[var(--talos-border)] py-3'
 </script>
 
@@ -134,18 +158,54 @@ const rigaInterruttore = 'flex min-h-14 cursor-pointer items-start justify-betwe
             >{{ esitoTesto }}</p>
         </div>
 
-        <div :class="rigaInterruttore" class="border-t-0">
-            <span>
-                <span class="block text-sm font-semibold text-[var(--talos-text)]">{{ t('updates.automatic') }}</span>
-                <span class="mt-1 block text-xs text-[var(--talos-muted)]">{{ t('updates.automaticHint') }}</span>
-            </span>
-            <TalosThemedSwitch
-                class="mt-1"
-                test-id="talos-updates-automatic"
-                :aria-label="t('updates.automatic')"
-                :model-value="talosAggiornamenti.automatici"
-                @update:model-value="talosImpostaAggiornamenti({ automatici: $event })"
-            />
+        <div>
+            <p id="talos-updates-mode-title" class="text-sm font-semibold text-[var(--talos-text)]">{{ t('updates.modeTitle') }}</p>
+            <div
+                role="radiogroup"
+                data-testid="talos-updates-mode"
+                aria-labelledby="talos-updates-mode-title"
+                class="mt-2 overflow-hidden rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel)]/70"
+            >
+                <button
+                    v-for="(voce, indice) in MODI"
+                    :key="voce.modo"
+                    type="button"
+                    role="radio"
+                    :data-mode="voce.modo"
+                    :aria-checked="modo === voce.modo"
+                    :tabindex="modo === voce.modo ? 0 : -1"
+                    class="talos-pressable flex min-h-touch w-full items-start gap-3 px-3 py-3 text-left"
+                    :class="indice > 0 ? 'border-t border-[var(--talos-border)]' : ''"
+                    @click="talosImpostaModoAggiornamenti(voce.modo)"
+                    @keydown="suTasto($event, indice)"
+                >
+                    <span
+                        class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2"
+                        :class="modo === voce.modo ? 'border-[var(--talos-accent)]' : 'border-[var(--talos-border-strong)]'"
+                        aria-hidden="true"
+                    >
+                        <span v-if="modo === voce.modo" class="size-2.5 rounded-full bg-[var(--talos-accent)]" />
+                    </span>
+                    <span class="min-w-0">
+                        <span data-label class="block text-sm font-semibold text-[var(--talos-text)]">{{ t(voce.etichetta) }}</span>
+                        <span class="mt-0.5 block text-xs text-[var(--talos-muted)]">{{ t(voce.spiega) }}</span>
+                    </span>
+                </button>
+            </div>
+        </div>
+
+        <div
+            v-if="talosAggiornamenti.saltata"
+            data-testid="talos-updates-skipped"
+            class="flex min-h-touch items-center justify-between gap-3 rounded-xl border border-[var(--talos-border)] px-3"
+        >
+            <span class="min-w-0 text-sm text-[var(--talos-text)]">{{ t('updates.skipped', { version: talosAggiornamenti.saltata }) }}</span>
+            <button
+                type="button"
+                data-testid="talos-updates-unskip"
+                class="talos-pressable inline-flex min-h-touch shrink-0 items-center px-2 text-sm font-semibold text-[var(--talos-accent)]"
+                @click="talosAnnullaSalto()"
+            >{{ t('updates.unskip') }}</button>
         </div>
 
         <button
@@ -181,7 +241,7 @@ const rigaInterruttore = 'flex min-h-14 cursor-pointer items-start justify-betwe
                     test-id="talos-updates-wifi"
                     :aria-label="t('updates.wifiOnly')"
                     :model-value="talosAggiornamenti.soloWifi"
-                    :disabled="!talosAggiornamenti.automatici"
+                    :disabled="modo !== 'scarica'"
                     @update:model-value="talosImpostaAggiornamenti({ soloWifi: $event })"
                 />
             </div>

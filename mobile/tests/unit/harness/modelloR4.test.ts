@@ -86,7 +86,11 @@ describe('il modello del Codice su r4 (K3-C Scelta del modello)', () => {
         // che r4 riconosce (`chatgpt:<modello>`, lo stesso della prova vera K4-C sul Pad: `chatgpt:gpt-6.1-sol`)
         expect(modelloR4DelProfilo(profilo('chatgpt', 'gpt-6.1-sol'))).toBe('chatgpt:gpt-6.1-sol')
         expect(fornitoreDelModelloR4('chatgpt:gpt-6.1-sol')).toBe('chatgpt')
-        expect([...FORNITORI_DEL_CODICE_R4].sort()).toEqual(['anthropic', 'chatgpt', 'deepseek', 'gemini', 'local', 'ollama', 'openai', 'openrouter'])
+        // riga 281 (owner v3058): i 26 del registro di r4, non più gli 8 scritti a mano; Azure, Bedrock, Vertex no (fornitoriR4.test.ts)
+        expect(FORNITORI_DEL_CODICE_R4.size).toBe(26)
+        for (const id of ['anthropic', 'chatgpt', 'deepseek', 'gemini', 'local', 'ollama', 'openai', 'openrouter', 'groq', 'lmstudio']) expect(FORNITORI_DEL_CODICE_R4.has(id)).toBe(true)
+        for (const id of ['azure', 'bedrock', 'vertex', 'esterno', 'locale-ospite']) expect(FORNITORI_DEL_CODICE_R4.has(id)).toBe(false)
+        expect(modelloR4DelProfilo(profilo('groq', 'llama-4'))).toBe('groq:llama-4')
     })
 
     /*
