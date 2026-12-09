@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch, type Component } from 'vue'
 import { useTalosI18n } from '@/i18n'
 import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.vue'
-import { Bell, Bot, BrainCircuit, ChevronRight, Download, Globe2, Languages, Mail, Palette, Scale, Search, Settings, Shield, ShieldCheck, Smartphone, DatabaseBackup, User, Volume2, Wrench } from '@lucide/vue'
+import { Bot, BrainCircuit, ChevronRight, Download, Globe2, Languages, Palette, Scale, Search, Settings, Shield, ShieldCheck, Smartphone, DatabaseBackup, User, Volume2 } from '@lucide/vue'
 import { useTalosSheetNav } from '@/composables/useTalosSheetNav'
 import { useTalosMediaQuery } from '@/composables/useTalosMediaQuery'
 import { useTalosAccountStore } from '@/stores/account'
@@ -16,7 +16,6 @@ import TalosMobileSettingsBackupPanel from './TalosMobileSettingsBackupPanel.vue
 import TalosMobileSettingsBrowserPanel from './TalosMobileSettingsBrowserPanel.vue'
 import TalosMobileSettingsAccountPanel from './TalosMobileSettingsAccountPanel.vue'
 import TalosMobileSettingsAgentToolsPanel from './TalosMobileSettingsAgentToolsPanel.vue'
-import TalosMobileSettingsCapabilityPanel from './TalosMobileSettingsCapabilityPanel.vue'
 import TalosMobileSettingsSearchPanel from './TalosMobileSettingsSearchPanel.vue'
 import {
     TALOS_MOBILE_SETTINGS_ACCOUNT_TAB,
@@ -54,14 +53,13 @@ function localizedTab(tab: TalosMobileSettingsTab): TalosMobileSettingsTab {
         ...tab,
         label: t(`settingsCenter.tabs.${tab.id}.label`),
         description: t(`settingsCenter.tabs.${tab.id}.description`),
-        gateReason: tab.gateReason ? t(`settingsCenter.tabs.${tab.id}.gate`) : undefined,
     }
 }
 const localizedTabs = computed(() => TALOS_MOBILE_SETTINGS_TABS.map(localizedTab))
 const selectedTab = computed(() => localizedTabs.value.find((tab) => tab.id === activeTab.value)
     ?? localizedTab(talosMobileSettingsTab(activeTab.value)))
 const accountTab = computed(() => localizedTab(talosMobileSettingsTab(TALOS_MOBILE_SETTINGS_ACCOUNT_TAB)))
-// Resolve each grouped tab once (label + availability) rather than running the
+// Resolve each grouped tab once (label + description) rather than running the
 // linear settingsTab() lookup twice per row on every render.
 const resolvedGroups = computed(() => TALOS_MOBILE_SETTINGS_GROUPS.map((group) => ({
     // ⛔ La chiave NON tradotta serve a decidere DOVE va il controllo del
@@ -173,9 +171,6 @@ const ICONS: Record<TalosMobileSettingsTabId, Component> = {
     ai_defaults: BrainCircuit,
     search: Search,
     browser: Globe2,
-    integrations: Wrench,
-    email: Mail,
-    reminders: Bell,
     appearance: Palette,
     voice: Volume2,
     language: Languages,
@@ -185,7 +180,6 @@ const ICONS: Record<TalosMobileSettingsTabId, Component> = {
     agent_tools: Shield,
     legal: Scale,
     updates: Download,
-    system: Settings,
 }
 
 function rowId(id: TalosMobileSettingsTabId): string {
@@ -321,7 +315,6 @@ const LOCAL_PANELS: Partial<Record<TalosMobileSettingsTabId, Component>> = {
                                 <span class="settings-row-copy">
                                     <strong>{{ tab.label }}</strong>
                                     <small v-if="mobilePane === 'categories'">{{ tab.description }}</small>
-                                    <small v-if="tab.availability === 'gated'">{{ t('settingsCenter.notInstalled') }}</small>
                                 </span>
                                 <ChevronRight aria-hidden="true" />
                             </button>
@@ -362,10 +355,9 @@ const LOCAL_PANELS: Partial<Record<TalosMobileSettingsTabId, Component>> = {
                 />
                 <component
                     :is="LOCAL_PANELS[tab.id]"
-                    v-else-if="tab.availability === 'available' && LOCAL_PANELS[tab.id]"
+                    v-else-if="LOCAL_PANELS[tab.id]"
                     @vai-al-motore="selectRow('search')"
                 />
-                <TalosMobileSettingsCapabilityPanel v-else :tab="tab" />
             </div>
         </section>
     </div>

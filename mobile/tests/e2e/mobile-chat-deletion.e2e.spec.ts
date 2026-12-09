@@ -94,19 +94,52 @@ test('the delete confirmation is never a trap, whatever the shell is doing', asy
     // The BLOCKER the SF critic found: with no chat to delete, the handler does
     // nothing, no busy edge ever arrives, and the dialog used to spin with every
     // exit disabled over an inert shell — the app was unusable until killed.
+    //
+    // Collaudo 0.1.53, round 285 (TalosMobileChatOptionsMenu.vue:241-261) closed
+    // that door: an empty chat offers no Delete at all, so the inert parent can no
+    // longer be reached from the shell. The dialog's own promise for a parent that
+    // does nothing stays pinned by deleteChatDialog.test.ts («is never a trap when
+    // the parent does nothing at all»); here the real shell proves the door is
+    // shut, and that on a real chat every exit works and the confirm never sticks.
+    await mockProvider(page)
     await page.goto('/')
-    await page.locator('[aria-label="Chat options"]').click()
-    await page.getByRole('menuitem', { name: 'Delete chat' }).click()
-    await expect(page.getByText('Delete chat?', { exact: true })).toBeVisible()
+    const composer = page.getByLabel('Message TALOS')
+    const options = page.locator('[aria-label="Chat options"]')
+    const menu = page.getByTestId('talos-chat-options-menu')
+    const title = page.getByText('Delete chat?', { exact: true })
 
+    await options.click()
+    await expect(menu).toBeVisible()
+    await expect(menu.getByRole('menuitem', { name: 'Delete chat' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(composer).toBeEnabled()
+
+    await sendMessage(page, 'A chat that will be deleted')
+    // Cancel and Escape: both alive, both close, and the shell is usable again.
+    for (const exit of ['cancel', 'escape'] as const) {
+        await options.click()
+        await menu.getByRole('menuitem', { name: 'Delete chat' }).click()
+        await expect(title).toBeVisible()
+        if (exit === 'cancel') {
+            const cancel = page.getByRole('button', { name: 'Cancel' })
+            await expect(cancel).toBeEnabled()
+            await cancel.click()
+        } else {
+            await page.keyboard.press('Escape')
+        }
+        await expect(title).toHaveCount(0)
+        await expect(composer).toBeEnabled()
+        await expect(page.getByText('Understood.', { exact: true }).first()).toBeVisible()
+    }
+
+    // The confirm does the work and the dialog goes with it: nothing left spinning.
+    await options.click()
+    await menu.getByRole('menuitem', { name: 'Delete chat' }).click()
     await page.getByTestId('talos-session-delete-confirm').click()
-    // Cancel must still be alive, and must still close.
-    const cancel = page.getByRole('button', { name: 'Cancel' })
-    await expect(cancel).toBeEnabled()
-    await cancel.click()
-    await expect(page.getByText('Delete chat?', { exact: true })).toHaveCount(0)
-    // And the shell is usable again, which is the whole point.
-    await expect(page.getByLabel('Message TALOS')).toBeEnabled()
+    await expect(title).toHaveCount(0)
+    await expect(page.getByText('Understood.', { exact: true })).toHaveCount(0)
+    await expect(composer).toBeEnabled()
 })
 
 test('deleting a chat asks about its files only when it has some', async ({ page }) => {

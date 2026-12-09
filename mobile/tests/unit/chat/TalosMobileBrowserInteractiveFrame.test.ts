@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+
+const apri = vi.hoisted(() => vi.fn<(url: string, presentation?: string) => Promise<boolean>>())
+vi.mock('@/services/inAppBrowserService', () => ({ openTalosLinkOnce: apri }))
 import TalosMobileBrowserInteractiveFrame from '@/components/chat/TalosMobileBrowserInteractiveFrame.vue'
 import type { TalosMobileBrowserEvidenceArtifact } from '@/lib/browser/browserContracts'
 
@@ -21,10 +24,15 @@ const artifacts: TalosMobileBrowserEvidenceArtifact[] = [
 ]
 
 describe('TalosMobileBrowserInteractiveFrame', () => {
+    beforeEach(() => {
+        apri.mockReset()
+        apri.mockResolvedValue(true)
+    })
+
     it('opens an accessible Dialog, navigates captures and clamps zoom', async () => {
         const wrapper = mount(TalosMobileBrowserInteractiveFrame, {
             attachTo: document.body,
-            props: { artifacts, interactionAvailable: false, retryArtifactId: null },
+            props: { artifacts },
         })
         wrapper.vm.openArtifact('artifact-1')
         await flushPromises()
@@ -32,7 +40,7 @@ describe('TalosMobileBrowserInteractiveFrame', () => {
         const frame = document.body.querySelector('[data-testid="talos-mobile-browser-frame"]')!
         expect(frame).not.toBeNull()
         expect(frame.textContent).toContain('Capture 1 of 2')
-        expect(frame.textContent).toContain('Trusted interaction unavailable')
+        expect(frame.textContent).not.toContain('Trusted interaction unavailable')
 
         const zoomIn = document.body.querySelector('[aria-label="Zoom browser capture in"]') as HTMLButtonElement
         for (let index = 0; index < 10; index += 1) zoomIn.click()
@@ -44,20 +52,41 @@ describe('TalosMobileBrowserInteractiveFrame', () => {
         wrapper.unmount()
     })
 
-    it('emits retry for the current verified frame and never pointer-interacts while locked', async () => {
+    it("opens the live page in the user's own browser and offers no dead Retry", async () => {
         const wrapper = mount(TalosMobileBrowserInteractiveFrame, {
             attachTo: document.body,
-            props: { artifacts, interactionAvailable: false, retryArtifactId: 'artifact-2' },
+            props: { artifacts },
         })
         wrapper.vm.openArtifact('artifact-2')
         await flushPromises()
-        ;(document.body.querySelector('[aria-label="Retry browser action on current frame"]') as HTMLButtonElement).click()
-        ;(document.body.querySelector('[data-testid="talos-mobile-browser-frame-image"]') as HTMLImageElement)
-            .dispatchEvent(new MouseEvent('click', { clientX: 10, clientY: 10, bubbles: true }))
+
+        expect(document.body.querySelector('[aria-label="Retry browser action on current frame"]')).toBeNull()
+        expect(document.body.querySelector('.cursor-crosshair')).toBeNull()
+        const live = document.body.querySelector('[data-testid="talos-mobile-browser-open-live"]') as HTMLButtonElement
+        expect(live.textContent).toContain('Open live page')
+        live.click()
         await flushPromises()
 
-        expect(wrapper.emitted('retry')).toEqual([['artifact-2']])
-        expect(wrapper.emitted('interact')).toBeUndefined()
+        expect(apri).toHaveBeenCalledTimes(1)
+        expect(apri).toHaveBeenCalledWith('https://example.com/two', 'system_browser')
+        expect(wrapper.emitted('openLive')).toBeUndefined()
+        expect(document.body.querySelector('[data-testid="talos-mobile-browser-frame"] [role="alert"]')).toBeNull()
+        wrapper.unmount()
+    })
+
+    it('says so when the page will not open instead of staying silent', async () => {
+        apri.mockResolvedValue(false)
+        const wrapper = mount(TalosMobileBrowserInteractiveFrame, {
+            attachTo: document.body,
+            props: { artifacts },
+        })
+        wrapper.vm.openArtifact('artifact-1')
+        await flushPromises()
+        ;(document.body.querySelector('[data-testid="talos-mobile-browser-open-live"]') as HTMLButtonElement).click()
+        await flushPromises()
+
+        const alert = document.body.querySelector('[data-testid="talos-mobile-browser-frame"] [role="alert"]')
+        expect(alert?.textContent).toContain('https://example.com/one could not be opened on this device.')
         wrapper.unmount()
     })
 })

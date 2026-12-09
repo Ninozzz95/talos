@@ -74,6 +74,14 @@ export interface TalosLocalGenerationMetrics {
     finishedAt: number
     /** Dal via alla generazione al primo token VISIBILE della risposta. */
     firstVisibleMs: number | null
+    /**
+     * ⭐⭐⭐ 0.1.52, cura 6 — dal TOCCO della persona (invio, o scelta del
+     * modello) al primo token VISIBILE: apertura del modello compresa. È il
+     * numero che la persona vive; `firstVisibleMs` resta il TTFT della
+     * letteratura. `null` senza tocco recente o senza token visibile;
+     * facoltativo perché le misure salvate prima della 0.1.52 non lo hanno.
+     */
+    fromTouchMs?: number | null
     /** Solo la fase di generazione, dal cronometro nativo o dal ripiego dell'adattatore. */
     tokensPerSecond: number | null
     msPerToken: number | null
@@ -239,4 +247,47 @@ export function talosRitiraMisuraLocale(adesso: number = Date.now()): TalosLocal
 /** Solo per i test: riporta la coda a com'era prima del turno. */
 export function talosScordaMisureLocali(): void {
     misureInAttesa.length = 0
+}
+
+/**
+ * ⭐⭐⭐ 0.1.52, riga 282, cura 6 — IL TOCCO, da dove parte l'orologio del
+ * primo caricamento.
+ *
+ * Misurato: gemma-4-E2B a cache fredda, ~76 s dal tocco alla prima parola,
+ * lo schermo ne diceva 24,2 — perché il cronometro parte a `generate_start`,
+ * DOPO `native_open_done`. Qui si segna l'istante in cui la persona tocca:
+ * l'invio (`chat.send`, porta unica di composer, barra, riprova e coda) e la
+ * scelta di un modello locale (`chatController.selectModel`).
+ *
+ * ⛔ Vale il tocco PIÙ RECENTE, e leggerlo NON lo consuma: nel flusso
+ * normale (scelgo, scrivo, invio) conta l'invio; se l'apertura anticipata
+ * dopo la scelta è ancora in corso, il numero dall'invio la include comunque.
+ * ⛔ Oltre dieci minuti un tocco non appartiene più a questa risposta.
+ */
+export type TalosLocalTouchOrigin = 'send' | 'model-choice'
+
+export interface TalosLocalTouch {
+    origine: TalosLocalTouchOrigin
+    at: number
+}
+
+const VALIDITA_TOCCO_MS = 600_000
+
+let ultimoTocco: TalosLocalTouch | null = null
+
+export function talosSegnaToccoLocale(origine: TalosLocalTouchOrigin, adesso: number = Date.now()): void {
+    ultimoTocco = { origine, at: adesso }
+    talosTracciaFuori(`local:touch ${origine} at=${adesso}`)
+}
+
+export function talosLeggiToccoLocale(adesso: number = Date.now()): TalosLocalTouch | null {
+    if (ultimoTocco === null) return null
+    const eta = adesso - ultimoTocco.at
+    if (eta < 0 || eta > VALIDITA_TOCCO_MS) return null
+    return { ...ultimoTocco }
+}
+
+/** Solo per i test. */
+export function talosScordaToccoLocale(): void {
+    ultimoTocco = null
 }

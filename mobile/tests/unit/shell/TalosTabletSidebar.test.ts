@@ -34,7 +34,7 @@ function mountSidebar(props: Record<string, unknown> = {}) {
                 ChatsScreen: { template: '<div data-testid="stub-chats-screen" />' },
                 HarnessScreen: { template: '<div data-testid="stub-harness-screen" />' },
                 TalosMobileNotificationBell: true,
-                TalosMobileDownloadCenterTrigger: true,
+                TalosMobileDownloadRing: true,
             },
         },
         props: { width: 320, ...props },

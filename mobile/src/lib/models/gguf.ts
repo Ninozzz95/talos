@@ -142,6 +142,16 @@ const FILE_TYPES: Record<number, string> = {
  * than being dropped — a format this actively developed adds types faster
  * than any app tracks them, and a model is still readable without one.
  */
+/**
+ * I formati tolti da llama.cpp, nei due vocabolari. Tensore: `ggml_type` 31-33
+ * (`ggml/include/ggml.h:421-423`, ora commenti). File: `llama_ftype` 33-35
+ * (`include/llama.h:152-154`, idem). ⛔ Gli stessi numeri nell'ALTRO vocabolario
+ * sono formati vivi (tensore 34-35 = TQ1_0/TQ2_0, file 32 = BF16): ogni tabella
+ * si legge solo col suo campo.
+ */
+const FORMATI_RIMOSSI_DEL_TENSORE: Readonly<Record<number, string>> = { 31: 'Q4_0_4_4', 32: 'Q4_0_4_8', 33: 'Q4_0_8_8' }
+const FORMATI_RIMOSSI_DEL_FILE: Readonly<Record<number, string>> = { 33: 'Q4_0_4_4', 34: 'Q4_0_4_8', 35: 'Q4_0_8_8' }
+
 const GGML_TYPE_NAMES: Record<number, string> = {
     0: 'F32', 1: 'F16', 2: 'Q4_0', 3: 'Q4_1', 6: 'Q5_0', 7: 'Q5_1', 8: 'Q8_0', 9: 'Q8_1',
     10: 'Q2_K', 11: 'Q3_K', 12: 'Q4_K', 13: 'Q5_K', 14: 'Q6_K', 15: 'Q8_K',
@@ -196,6 +206,17 @@ export type TalosGgufFailure =
      * carried that key since GGUFv3 and llama.cpp writes `model` on models.
      */
     | { ok: false; reason: 'not-a-model'; kind: string }
+    /**
+     * ⛔ 0.1.52 (riga 282, cura 6): un formato che il motore fissato NON APRE PIÙ.
+     *
+     * `Q4_0_4_4`, `Q4_0_4_8`, `Q4_0_8_8` erano Q4_0 già riordinati per ARM; upstream
+     * li ha tolti e ora riordina il Q4_0 normale da sé all'apertura
+     * (`third_party/llama.cpp/ggml/src/ggml.c:905`: «TYPE_Q4_0_4_4 REMOVED, use Q4_0
+     * with runtime repacking», blocco di dimensione zero). L'header si legge, il file
+     * si scaricherebbe per intero, e solo l'apertura fallirebbe con un motivo che non
+     * dice cosa fare. Detto qui, prima: il nome del formato serve alla frase.
+     */
+    | { ok: false; reason: 'removed-format'; format: string }
 
 export type TalosGgufResult = { ok: true; header: TalosGgufHeader } | TalosGgufFailure
 
@@ -496,6 +517,7 @@ export function talosReadGgufHeader(bytes: ArrayBuffer, fileBytes: number): Talo
          */
         const tensorTypeHistogram: Record<string, number> = {}
         let parameterCount = 0
+        let formatoRimosso: string | null = null
         for (let index = 0; index < tensorCount; index += 1) {
             reader.text()
             const dimensions = reader.u32()
@@ -503,10 +525,15 @@ export function talosReadGgufHeader(bytes: ArrayBuffer, fileBytes: number): Talo
             for (let dimension = 0; dimension < dimensions; dimension += 1) elements *= reader.u64()
             parameterCount += elements
             const tensorType = reader.u32()
+            formatoRimosso ??= FORMATI_RIMOSSI_DEL_TENSORE[tensorType] ?? null
             const typeName = GGML_TYPE_NAMES[tensorType] ?? `unknown-${tensorType}`
             tensorTypeHistogram[typeName] = (tensorTypeHistogram[typeName] ?? 0) + 1
             reader.skip(8)
         }
+        // Prima dei campi del modello: un file che il motore non apre non diventa
+        // «intestazione incompleta», che direbbe la cosa vera sbagliata.
+        formatoRimosso ??= FORMATI_RIMOSSI_DEL_FILE[Number(fields.get('general.file_type'))] ?? null
+        if (formatoRimosso !== null) return { ok: false, reason: 'removed-format', format: formatoRimosso }
 
         const architecture = String(fields.get('general.architecture') ?? '')
         const alignment = Number(fields.get('general.alignment') ?? 32)

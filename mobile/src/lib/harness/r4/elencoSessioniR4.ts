@@ -21,6 +21,12 @@ export interface TalosRigaSessioneR4 {
      * prima che le deleghe escano dalle righe. Assente a zero: una sessione finita con agenti al lavoro sta «In corso» e lo dice.
      */
     agentiAlLavoro?: number
+    /**
+     * ⛔ UI-146, Fissate (decisione 69 del PC, 132 del telefono): la stella del server. Presente solo se OGNI voce di
+     * `GET /api/v1/sessions` ha `fissata` booleano, come `fissateDalServer` del PC (`sessioni-fissate.js`); assente = server vecchio,
+     * e allora né la voce del menu né il titolo «Fissate».
+     */
+    fissata?: boolean
 }
 
 type ClienteElencoR4 = Pick<TalosR4ClientePonte, 'richiesta'>
@@ -29,6 +35,7 @@ const ATTESE = ['inAttesaApprovazione', 'inAttesaDomanda', 'inAttesaPiano', 'inA
 
 export function righeElencoSessioniR4(voci: unknown[]): TalosRigaSessioneR4[] {
     const righe: TalosRigaSessioneR4[] = []
+    const conFissate = voci.length > 0 && voci.every((v) => typeof (v as { fissata?: unknown } | null)?.fissata === 'boolean')
     for (const v of voci) {
         if (!v || typeof v !== 'object') continue
         const s = v as Record<string, unknown>
@@ -50,6 +57,7 @@ export function righeElencoSessioniR4(voci: unknown[]): TalosRigaSessioneR4[] {
             },
             ...(typeof s.progetto === 'string' && s.progetto ? { progetto: s.progetto } : {}),
             ...(agentiAlLavoro > 0 ? { agentiAlLavoro } : {}),
+            ...(conFissate ? { fissata: s.fissata === true } : {}),
         })
     }
     return righe.sort((a, b) => b.updated_at.localeCompare(a.updated_at))
@@ -133,6 +141,19 @@ export async function leggiSessioniR4(cliente: ClienteElencoR4, {
 /** `POST /api/v1/sessions/:id/rename {nome}` (r4 taglia gli spazi e accetta 1-80 caratteri). */
 export async function rinominaSessioneR4(cliente: ClienteElencoR4, id: string, nome: string): Promise<void> {
     await chiedi(cliente, { metodo: 'POST', percorso: `/api/v1/sessions/${encodeURIComponent(id)}/rename`, corpo: JSON.stringify({ nome }) })
+}
+
+/** UI-146: `POST /api/v1/sessions/:id/pin {fissata}` (r4 `http-app.mjs:7941`, `session-registry.mjs` `fissa`), come la stella del PC. */
+export async function fissaSessioneR4(cliente: ClienteElencoR4, id: string, fissata: boolean): Promise<void> {
+    await chiedi(cliente, { metodo: 'POST', percorso: `/api/v1/sessions/${encodeURIComponent(id)}/pin`, corpo: JSON.stringify({ fissata }) })
+}
+
+/** UI-146: prima le fissate, nell'ordine che le righe hanno già, poi le altre (`fissatePrima` del PC). */
+export function fissatePrimaR4<R extends { fissata?: boolean }>(righe: readonly R[]): { fissate: R[], altre: R[] } {
+    const fissate: R[] = []
+    const altre: R[] = []
+    for (const riga of righe) (riga.fissata === true ? fissate : altre).push(riga)
+    return { fissate, altre }
 }
 
 /** `POST /api/v1/sessions/:id/delete`; r4 rifiuta con `WORKFLOW_RUN_NOT_FINISHED` se un Workflow della sessione è ancora in corso. */

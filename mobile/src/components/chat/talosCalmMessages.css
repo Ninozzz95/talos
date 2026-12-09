@@ -19,7 +19,16 @@
    barra e non da 100vw; (2) la soglia sta nella BASE `7.5ch`, che `max-width: max-content` riduce al nome corto: un `min-width: 7.5ch`
    vinceva sul massimo e lasciava un buco fra «gpt-5 ·» e l'ora. Prove: nomeDelModelloPrimaDellaCapsula.test.ts (unità) e
    tests/e2e/mobile-barra-capsula.e2e.spec.ts (rettangoli veri, 4 misure × 2 temi). */
-.assistant-header { --talos-bordo-colonna: calc(max(0px, (var(--talos-barra-larghezza, 100vw) - 820px) / 2) + .75rem); padding-inline: max(0px, calc(var(--talos-barra-sinistra, 0px) - var(--talos-bordo-colonna))) max(0px, calc(var(--talos-barra-destra, 0px) - var(--talos-bordo-colonna))); }
+/* ⛔ Giudice, giro 285 (09/12, foto 103-111 dell'APK 0.1.53 in verticale): il rientro valeva SEMPRE, anche con la testa ben sotto la
+   barra, e «Talos» stava ~120 px (del Pad) più in dentro del testo e delle bolle, in Chat e nel Codice. La regola resta, ma vale solo
+   mentre la testa sta DAVVERO sotto la barra: `--talos-sotto-la-barra` è 0 a riposo e 1 da quando il bordo alto della testa passa il
+   fondo dei tasti (`--talos-barra-fondo`, pubblicato dalla barra) in su. CSS puro: una linea del tempo di vista sullo scorrimento
+   della chat (`view()` col margine alto della barra, Chrome 115+; WebView del Pad 154, come TalosMobileToolSheet). Senza linee del
+   tempo l'animazione dura 1 ms e resta a 1 (`forwards`): il rientro di prima, mai una testa sotto i tasti. Il Codice non ha la
+   barra sopra la conversazione e azzera le variabili sul suo scorrimento (CodiceR4Screen.vue). Prova: mobile-testa-allineata.e2e. */
+@property --talos-sotto-la-barra { syntax: '<number>'; inherits: false; initial-value: 0; }
+@keyframes talos-testa-sotto-la-barra { from, to { --talos-sotto-la-barra: 1; } }
+.assistant-header { --talos-bordo-colonna: calc(max(0px, (var(--talos-barra-larghezza, 100vw) - 820px) / 2) + .75rem); padding-inline: calc(var(--talos-sotto-la-barra) * max(0px, calc(var(--talos-barra-sinistra, 0px) - var(--talos-bordo-colonna)))) calc(var(--talos-sotto-la-barra) * max(0px, calc(var(--talos-barra-destra, 0px) - var(--talos-bordo-colonna)))); animation: talos-testa-sotto-la-barra 1ms linear forwards; animation-timeline: view(block var(--talos-barra-fondo, 0px) 0px); animation-range: exit 0% exit 100%; }
 .talos-meta-riga { display: flex; flex-flow: row-reverse wrap; line-height: 1.5; max-height: 1.5em; overflow: hidden; }
 .talos-meta-riga > * { flex: none; white-space: pre; }
 .talos-meta-riga > .talos-meta-modello { order: 1; display: flex; flex: 1 1 7.5ch; min-width: 0; max-width: max-content; }

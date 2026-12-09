@@ -72,9 +72,10 @@ export function talosStripReadmeFrontmatter(readme: string): string {
     return readme.replace(FRONTMATTER, '')
 }
 
-function pulisciTesto(testo: string): string {
+function pulisciTesto(testo: string, immagini: boolean): string {
     return testo
         .replace(MARKDOWN_IMAGE, (match, _alt: string, url: string) => {
+            if (!immagini) return ''
             try {
                 return new URL(url, 'https://huggingface.co').hostname.endsWith('shields.io') ? '' : match
             } catch {
@@ -106,15 +107,15 @@ function conservaImmagineHuggingFace(testo: string): string {
  * deve perdere il tag, `` usa `<think>` per ragionare `` deve tenerlo, e le due
  * frasi possono stare sulla stessa riga.
  */
-function pulisciRiga(riga: string): string {
+function pulisciRiga(riga: string, immagini: boolean): string {
     let risultato = ''
     let ultimo = 0
     INLINE_CODE.lastIndex = 0
     for (let trovato = INLINE_CODE.exec(riga); trovato; trovato = INLINE_CODE.exec(riga)) {
-        risultato += pulisciTesto(conservaImmagineHuggingFace(riga.slice(ultimo, trovato.index))) + trovato[0]
+        risultato += pulisciTesto(conservaImmagineHuggingFace(riga.slice(ultimo, trovato.index)), immagini) + trovato[0]
         ultimo = trovato.index + trovato[0].length
     }
-    risultato += pulisciTesto(conservaImmagineHuggingFace(riga.slice(ultimo)))
+    risultato += pulisciTesto(conservaImmagineHuggingFace(riga.slice(ultimo)), immagini)
 
     /**
      * ⛔ Il rientro dell'HTML non è il rientro del Markdown.
@@ -133,8 +134,14 @@ function pulisciRiga(riga: string): string {
     return /^\s*</.test(riga) ? risultato.replace(/^\s+/, '') : risultato
 }
 
-export function talosModelCardMarkdown(readme: string): string {
+/**
+ * `images: false` (la scheda del modello del bozzetto 0.1.52, giudice v3091 punto 9): via OGNI immagine, non solo i
+ * badge — la scheda lo dice in cima, «le immagini e i badge del README non si caricano: costano dati». Di serie restano
+ * quelle del CDN di Hugging Face, come prima.
+ */
+export function talosModelCardMarkdown(readme: string, options: { images?: boolean } = {}): string {
     if (typeof readme !== 'string' || readme.trim() === '') return ''
+    const immagini = options.images !== false
     // I commenti possono attraversare le righe, quindi vanno via prima che il
     // testo diventi un elenco di righe — ma solo fuori dai fence, e per questo
     // il taglio avviene riga per riga sotto. Qui si tolgono quelli su una riga
@@ -188,11 +195,11 @@ export function talosModelCardMarkdown(readme: string): string {
             dentroCommento = true
             testo = testo.slice(0, apertura)
         }
-        risultato.push(pulisciRiga(testo))
+        risultato.push(pulisciRiga(testo, immagini))
     }
 
     // Un tag troncato non diventa HTML attivo: resta testo leggibile e inerte.
-    if (immagineAperta !== null) risultato.push(pulisciRiga(immagineAperta))
+    if (immagineAperta !== null) risultato.push(pulisciRiga(immagineAperta, immagini))
 
     // Tre righe vuote di fila non aggiungono niente, e dopo aver tolto badge e
     // `<div>` ne restano parecchie.

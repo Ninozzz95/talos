@@ -741,7 +741,12 @@ describe('Harness UI — real session, la parte portata da lane/harness-ui', () 
         expect(document.querySelector('.real-compaction-note')).toBeNull()
     })
 
-    it('COMP-UI-03 «Compatta» apre la conferma: nessuna chiamata finché non si sceglie «Compatta ora»', async () => {
+    /*
+     * ⛔ Row 19, part 153 (owner decision 153, 04/11; Pad 09/12/2026 02:03, photo foto-0153-linea/10): «Compact now» never opens a
+     * window, as on the PC. The Pad's Code is this bundle (HarnessSessionScreen.vue mounts app.js; the APK it ran had no r4), and its
+     * header button still opened «Compact the conversation» with Cancel and Compact now. The cure c623156ad touched only r4.
+     */
+    it('COMP-UI-03 «Compatta» dalla testata parte al primo tocco: nessuna finestra di conferma, la chiamata subito', async () => {
         usaItaliano()
         mockFetch([
             { metodo: 'POST', percorso: '/api/v1/sessions', corpo: { sessionId: 'sess-comp-conferma' } },
@@ -751,12 +756,13 @@ describe('Harness UI — real session, la parte portata da lane/harness-ui', () 
         const fetchMock = mockFetch([{ metodo: 'POST', percorso: '/api/v1/sessions/sess-comp-conferma/compact', corpo: { compattato: true, tokenPrima: 9_000, tokenDopo: 1_200, at: 'b1' } }])
         document.querySelector<HTMLButtonElement>('#compactSessionBtn')!.click()
         await new Promise((r) => setTimeout(r, 0))
-        expect(chiamateCompatta(fetchMock)).toHaveLength(0)
-        const conferma = document.querySelector<HTMLButtonElement>('#compactConfirm')!
-        expect(conferma.textContent).toBe('Compatta ora')
-        conferma.click()
-        await new Promise((r) => setTimeout(r, 0))
+        expect(document.querySelector('#compactConfirm')).toBeNull()
+        expect(document.querySelector('#sheetDialog')?.hasAttribute('open')).toBe(false)
+        expect(document.querySelector('#sheetTitle')?.textContent).not.toBe('Compatta la conversazione')
+        expect(chiamateCompatta(fetchMock)).toHaveLength(1)
         expect(fetchMock).toHaveBeenCalledWith('/api/v1/sessions/sess-comp-conferma/compact', expect.objectContaining({ method: 'POST' }))
+        // the five texts of the gone window leave the dictionary too
+        expect(asset('app.js')).not.toMatch(/Compact the conversation|data-compact-cancel|compactConfirm/)
     })
 
     /*
@@ -773,8 +779,6 @@ describe('Harness UI — real session, la parte portata da lane/harness-ui', () 
         await runtime().startRealSession({ id: 'storia-comp-corta' })
         mockFetch([{ metodo: 'POST', percorso: '/api/v1/sessions/sess-comp-corta/compact', corpo: { ok: true, compattato: false, motivo: 'niente-da-compattare' } }])
         document.querySelector<HTMLButtonElement>('#compactSessionBtn')!.click()
-        await new Promise((r) => setTimeout(r, 0))
-        document.querySelector<HTMLButtonElement>('#compactConfirm')!.click()
         await new Promise((r) => setTimeout(r, 0))
         const avviso = document.querySelector('#toastRegion')?.textContent ?? ''
         expect(avviso).toContain('Niente da compattare')
@@ -1402,21 +1406,23 @@ describe('Harness UI — real session, la parte portata da lane/harness-ui', () 
         const kpi = (nome: string) => document.querySelector(`[data-run-kpi="${nome}"] b`)?.textContent
 
         runtime().handleRealEvent({ type: 'RunStarted', input: { consegna: 'x' } }, generation)
-        expect(kpi('step')).toBe('—') // nessun /usage ancora arrivato: onestamente ignoto
+        // ⛔ riga 300 N2: i passi sono quelli del riepilogo (uno per attrezzo), noti da subito: zero, non «ignoti»
+        expect(kpi('step')).toBe('0')
         expect(kpi('ctx')).toBe('—')
         expect(kpi('errors')).toBe('0') // gli errori si SANNO da subito (zero finora), non "ignoti" come i token
 
         runtime().handleRealEvent({ type: 'StateDelta', delta: [{ path: '/usage', value: { prompt_tokens: 900, completion_tokens: 100, giri: 2 } }] }, generation)
-        expect(kpi('step')).toBe('2')
+        expect(kpi('step')).toBe('0') // i giri del modello non sono passi
         expect(kpi('ctx')).toBe('1.0k') // 900+100, stessa formattaKilo di formattaUsageBreve
 
         runtime().handleRealEvent({ type: 'ToolCallStart', toolCallId: 'tk1', toolCallName: 'leggi' }, generation)
         runtime().handleRealEvent({ type: 'ToolCallResult', toolCallId: 'tk1', content: "error: ENOENT: no such file or directory, open 'nonexistent-xyz.txt'" }, generation)
         expect(kpi('errors')).toBe('1')
+        expect(kpi('step')).toBe('1')
 
         // ⭐ un giro NUOVO (follow-up sulla stessa sessione) riparte da zero — mai i numeri del giro precedente appesi a schermo
         runtime().handleRealEvent({ type: 'RunStarted', input: { consegna: 'y', seguito: true } }, generation)
-        expect(kpi('step')).toBe('—')
+        expect(kpi('step')).toBe('0')
         expect(kpi('ctx')).toBe('—')
         expect(kpi('errors')).toBe('0')
     })
@@ -1433,16 +1439,20 @@ describe('Harness UI — real session, la parte portata da lane/harness-ui', () 
         await runtime().startRealSession({ id: 'storia-x' })
         const generation = runtime().realSessionState.generation
         const striscia = () => document.querySelector('[data-run-kpi="step"]')?.textContent?.replace(/\s+/g, ' ').trim()
+        // riga 300 N2: i passi del riepilogo, uno per attrezzo chiamato
+        const passo = (id: string) => runtime().handleRealEvent({ type: 'ToolCallStart', toolCallId: id, toolCallName: 'leggi' }, generation)
         runtime().handleRealEvent({ type: 'RunStarted', input: { consegna: 'x' } }, generation)
-        runtime().handleRealEvent({ type: 'StateDelta', delta: [{ path: '/usage', value: { prompt_tokens: 1, completion_tokens: 1, giri: 1 } }] }, generation)
+        passo('p1')
         expect(striscia()).toBe('1 step')
-        runtime().handleRealEvent({ type: 'StateDelta', delta: [{ path: '/usage', value: { prompt_tokens: 1, completion_tokens: 1, giri: 2 } }] }, generation)
+        passo('p2')
         expect(striscia()).toBe('2 steps')
         ;(window as unknown as { __talosHarnessLocale?: string }).__talosHarnessLocale = 'it'
         try {
-            runtime().handleRealEvent({ type: 'StateDelta', delta: [{ path: '/usage', value: { prompt_tokens: 1, completion_tokens: 1, giri: 1 } }] }, generation)
+            runtime().handleRealEvent({ type: 'RunStarted', input: { consegna: 'y', seguito: true } }, generation)
+            passo('p3')
             expect(striscia()).toBe('1 passo')
-            runtime().handleRealEvent({ type: 'StateDelta', delta: [{ path: '/usage', value: { prompt_tokens: 1, completion_tokens: 1, giri: 3 } }] }, generation)
+            passo('p4')
+            passo('p5')
             expect(striscia()).toBe('3 passi')
         } finally {
             delete (window as unknown as { __talosHarnessLocale?: string }).__talosHarnessLocale
@@ -1687,7 +1697,7 @@ describe('Harness UI — real session, la parte portata da lane/harness-ui', () 
 
         expect(chiamateSuResume()).toBe(primaResume) // zero chiamate a /resume — una sessione IN CORSO non le usa mai
         expect(chiamateSuQueue()).toBe(1) // la STRADA giusta per una sessione in corso, ORA reale
-        expect(document.querySelector('#toastRegion')?.textContent).toContain('Messaggio in coda')
+        expect(document.querySelector('#toastRegion')?.textContent).toContain('Message queued') // Q3 0.1.53: English app, English toast
     })
 
     it('⭐⭐⭐⭐ REAL-SESSION-QUEUE-01 FILO INTERO — FASE D (28/8): accodare mostra il banner (mai un bubble ancora), QueuedMessageDelivered mostra il bubble e svuota il banner', async () => {
@@ -1717,7 +1727,7 @@ describe('Harness UI — real session, la parte portata da lane/harness-ui', () 
         expect(document.querySelector('#queuedMessage')?.classList.contains('show')).toBe(false) // coda vuota: il banner sparisce da solo
     })
 
-    it('⛔ REAL-SESSION-QUEUE-02 AL CONTRARIO — due messaggi accodati: il banner mostra "+1 altro" finché SOLO un QueuedMessageDelivered arriva', async () => {
+    it('⛔ REAL-SESSION-QUEUE-02 AL CONTRARIO — due messaggi accodati: il banner mostra "+1 more" (Q3 0.1.53: era «+1 altro» anche in inglese) finché SOLO un QueuedMessageDelivered arriva', async () => {
         mockFetch([
             { metodo: 'POST', percorso: '/api/v1/sessions', corpo: { sessionId: 'sess-coda-2' } },
             { metodo: 'GET', percorso: '/api/v1/sessions', corpo: { items: [] } },
@@ -1738,14 +1748,41 @@ describe('Harness UI — real session, la parte portata da lane/harness-ui', () 
         expect(runtime().submitPrompt('secondo')).toBe(true)
         await new Promise((r) => setTimeout(r, 0))
 
-        expect(document.querySelector('#queuedMessageText')?.textContent).toContain('+1 altro')
+        expect(document.querySelector('#queuedMessageText')?.textContent).toContain('+1 more')
 
         runtime().handleRealEvent({ type: 'QueuedMessageDelivered', testo: 'primo' }, generation)
 
         expect(document.querySelector('#conversation')?.textContent).toContain('primo')
         expect(document.querySelector('#queuedMessage')?.classList.contains('show')).toBe(true) // ANCORA visibile: "secondo" resta in coda
         expect(document.querySelector('#queuedMessageText')?.textContent).toContain('secondo')
-        expect(document.querySelector('#queuedMessageText')?.textContent).not.toContain('+1 altro')
+        expect(document.querySelector('#queuedMessageText')?.textContent).not.toContain('+1 more')
+    })
+
+    it('Q3 0.1.53 la coda parla la lingua dell’app: in italiano il toast e il banner sono in italiano, col numero giusto', async () => {
+        mockFetch([
+            { metodo: 'POST', percorso: '/api/v1/sessions', corpo: { sessionId: 'sess-coda-it' } },
+            { metodo: 'GET', percorso: '/api/v1/sessions', corpo: { items: [] } },
+        ])
+        await runtime().startRealSession({ id: 'storia-coda-it' })
+        ;(window as unknown as { __talosHarnessLocale?: string }).__talosHarnessLocale = 'it'
+        try {
+            for (const [testo, posizione] of [['primo', 1], ['secondo', 2], ['terzo', 3]] as const) {
+                if (posizione === 3) expect(document.querySelector('#queuedMessageText')?.textContent).toContain('primo (+1 altro)')
+                mockFetch([
+                    { metodo: 'POST', percorso: '/api/v1/sessions/sess-coda-it/queue', corpo: { ok: true, posizione } },
+                    { metodo: 'GET', percorso: '/api/v1/sessions', corpo: { items: [] } },
+                ])
+                expect(runtime().submitPrompt(testo)).toBe(true)
+                await new Promise((r) => setTimeout(r, 0))
+            }
+            const toast = document.querySelector('#toastRegion')?.textContent ?? ''
+            expect(toast).toContain('Messaggio in coda')
+            expect(toast).toContain('(posizione 3)')
+            expect(toast).not.toMatch(/Message queued|position/)
+            expect(document.querySelector('#queuedMessageText')?.textContent).toContain('primo (+2 altri)')
+        } finally {
+            delete (window as unknown as { __talosHarnessLocale?: string }).__talosHarnessLocale
+        }
     })
 
     it('REAL-SESSION-SHELL-01 runDirectShell senza sessione attiva non chiama niente — rifiuto onesto, mai una finta esecuzione', async () => {
@@ -1886,10 +1923,9 @@ describe('Harness UI — real session, la parte portata da lane/harness-ui', () 
             { metodo: 'POST', percorso: '/api/v1/sessions/sess-compatta/compact', corpo: { compattato: true } },
         ])
         await runtime().compactSession()
-        // ⛔ P4-ter: compactSession() apre la conferma; la chiamata parte solo da «Compatta ora».
-        expect(chiamateCompatta(fetchMock)).toHaveLength(0)
-        document.querySelector<HTMLButtonElement>('#compactConfirm')!.click()
+        // ⛔ Row 19, part 153: compactSession() starts at once, no confirm window.
         await new Promise((r) => setTimeout(r, 0))
+        expect(document.querySelector('#compactConfirm')).toBeNull()
 
         expect(fetchMock).toHaveBeenCalledWith('/api/v1/sessions/sess-compatta/compact', expect.objectContaining({ method: 'POST' }))
         expect(FakeEventSource.instances).toHaveLength(1) // nessun giro nuovo avviato
@@ -1916,10 +1952,8 @@ describe('Harness UI — real session, la parte portata da lane/harness-ui', () 
         ])
         runtime().executeCommand('compact')
         await new Promise((r) => setTimeout(r, 0))
-        // ⛔ P4-ter (owner, desktop 24/09 notte): il comando apre la conferma; la chiamata parte solo con «Compatta ora».
-        expect(chiamateCompatta(fetchMock)).toHaveLength(0)
-        document.querySelector<HTMLButtonElement>('#compactConfirm')!.click()
-        await new Promise((r) => setTimeout(r, 0))
+        // ⛔ Row 19, part 153: the command starts the compaction at once, no confirm window.
+        expect(document.querySelector('#compactConfirm')).toBeNull()
 
         expect(fetchMock).toHaveBeenCalledWith('/api/v1/sessions/sess-palette-compatta/compact', expect.objectContaining({ method: 'POST' }))
     })
@@ -1982,10 +2016,8 @@ describe('Harness UI — real session, la parte portata da lane/harness-ui', () 
         ])
         ;(document.querySelector('#compactSessionBtn') as HTMLButtonElement).click()
         await new Promise((r) => setTimeout(r, 0))
-        // ⛔ P4-ter: il bottone apre la conferma; la chiamata parte solo da «Compatta ora».
-        expect(chiamateCompatta(fetchMock)).toHaveLength(0)
-        document.querySelector<HTMLButtonElement>('#compactConfirm')!.click()
-        await new Promise((r) => setTimeout(r, 0))
+        // ⛔ Row 19, part 153: the header button starts the compaction at once, no confirm window.
+        expect(document.querySelector('#compactConfirm')).toBeNull()
 
         expect(fetchMock).toHaveBeenCalledWith('/api/v1/sessions/sess-topbar-compatta/compact', expect.objectContaining({ method: 'POST' }))
     })
@@ -2454,10 +2486,8 @@ describe('Harness UI — real session, la parte portata da lane/harness-ui', () 
         ])
         ;(document.querySelector('[data-command="compact"]') as HTMLButtonElement).click()
         await new Promise((r) => setTimeout(r, 0))
-        // ⛔ P4-ter: il comando apre la conferma; la chiamata parte solo da «Compatta ora».
-        expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/compact'))).toHaveLength(0)
-        document.querySelector<HTMLButtonElement>('#compactConfirm')!.click()
-        await new Promise((r) => setTimeout(r, 0))
+        // ⛔ Row 19, part 153: the palette command starts the compaction at once, no confirm window.
+        expect(document.querySelector('#compactConfirm')).toBeNull()
 
         expect(fetchMock).toHaveBeenCalledWith(
             '/api/v1/sessions/sess-compatta-bottone/compact',
@@ -3202,14 +3232,15 @@ describe('Harness UI — Doctor, Hooks, deleghe sub-agenti (porting FASE A/C dal
         vi.restoreAllMocks()
     })
 
-    it('DOCTOR-01 il foglio control mostra "Verifica…" finché la fetch non torna, poi il badge reale', async () => {
+    it('DOCTOR-01 il foglio control mostra "Checking…" finché la fetch non torna, poi il badge reale', async () => {
         mockFetch([
             { metodo: 'GET', percorso: '/api/v1/doctor', corpo: { chiaveApi: true, shell: 'wsl2', git: true, naviga: true } },
         ])
 
         runtime().openSheet('control')
         const badge = document.querySelector('[data-doctor-status]')
-        expect(badge?.textContent).toBe('Verifica…')
+        // Pad 09/12/2026: the English Code said «Verifica…»; the Italian lives in the dictionary now.
+        expect(badge?.textContent).toBe('Checking…')
         await new Promise((r) => setTimeout(r, 0))
 
         expect(document.querySelector('[data-doctor-status]')?.textContent).toBe('Healthy')
@@ -3223,7 +3254,7 @@ describe('Harness UI — Doctor, Hooks, deleghe sub-agenti (porting FASE A/C dal
         runtime().openSheet('control')
         await new Promise((r) => setTimeout(r, 0))
 
-        expect(document.querySelector('[data-doctor-status]')?.textContent).toBe('2 da rivedere')
+        expect(document.querySelector('[data-doctor-status]')?.textContent).toBe('2 to review')
     })
 
     it('⛔ DOCTOR-03 AL CONTRARIO: /api/v1/doctor fallisce, il badge dice "Non disponibile", nessun crash', async () => {
@@ -3656,13 +3687,16 @@ describe('Harness UI — gruppo di tool-call collassato, con diff per-file (owne
         expect(document.querySelector('.tool-note-summary-text')?.textContent).toBe('Ran a command, modified a file') // ⭐ 3/9 — testo tradotto in inglese
     })
 
-    it('TOOLGROUP-03 un messaggio di testo NUOVO chiude il gruppo: il prossimo tool-call ne apre uno SEPARATO', () => {
+    // ⛔ Riga 300 (Pad 08/12/2026, foto 23, 45, 50): non più «un testo nuovo chiude il gruppo». Come in chat e nel bozzetto
+    // approvato, i passi di un giro sono UN gruppo, e il gruppo scende sotto il testo arrivato dopo di lui.
+    it('TOOLGROUP-03 un messaggio di testo NUOVO non apre un secondo gruppo nello stesso giro: il gruppo scende sotto il testo', () => {
         const generation = runtime().realSessionState.generation
         runtime().handleRealEvent({ type: 'ToolCallStart', toolCallId: 't1', toolCallName: 'leggi' }, generation)
         runtime().handleRealEvent({ type: 'TextMessageContent', messageId: 'm1', delta: 'Ecco cosa faccio ora:' }, generation)
         runtime().handleRealEvent({ type: 'ToolCallStart', toolCallId: 't2', toolCallName: 'shell' }, generation)
 
-        expect(document.querySelectorAll('.real-tool-group').length).toBe(2)
+        expect(document.querySelectorAll('.real-tool-group').length).toBe(1)
+        expect(document.querySelector('#conversation')!.lastElementChild!.classList.contains('real-tool-group')).toBe(true)
     })
 
     it('⛔ TOOLGROUP-03B AL CONTRARIO: un SECONDO delta dello STESSO messaggio (messageId già visto) non apre un terzo gruppo', () => {
@@ -3672,7 +3706,7 @@ describe('Harness UI — gruppo di tool-call collassato, con diff per-file (owne
         runtime().handleRealEvent({ type: 'TextMessageContent', messageId: 'm1', delta: 'cosa faccio:' }, generation)
         runtime().handleRealEvent({ type: 'ToolCallStart', toolCallId: 't2', toolCallName: 'shell' }, generation)
 
-        expect(document.querySelectorAll('.real-tool-group').length).toBe(2) // non 3: il secondo delta non ha richiuso un gruppo già chiuso/inesistente
+        expect(document.querySelectorAll('.real-tool-group').length).toBe(1) // riga 300: un gruppo per giro, i delta non lo richiudono
     })
 
     it('TOOLGROUP-04 un tocco sul riassunto apre il foglio con la lista COMPLETA (comportamento attuale conservato) — icona+etichetta+bersaglio per riga', () => {
@@ -3793,7 +3827,8 @@ describe('Harness UI — gruppo di tool-call collassato, con diff per-file (owne
 
         document.querySelector<HTMLButtonElement>('.tool-group-summary')!.click()
         const bersagli = Array.from(document.querySelectorAll('.tool-group-sheet-target')).map((el) => el.textContent)
-        expect(bersagli).toEqual(['README.md', 'nel progetto'])
+        // riga 300 (D6): le parole seguono la lingua dell'app — qui l'inglese di serie
+        expect(bersagli).toEqual(['README.md', 'in the project'])
     })
 
     it('TOOLGROUP-10 un tocco su una riga del foglio apre il SUO dettaglio (argomenti+esito) — "comportamento attuale" conservato, niente va perso rispetto a prima', () => {
@@ -3803,7 +3838,7 @@ describe('Harness UI — gruppo di tool-call collassato, con diff per-file (owne
 
         document.querySelector<HTMLButtonElement>('.tool-group-summary')!.click()
         const riga = document.querySelector<HTMLButtonElement>('.tool-group-sheet-row')!
-        expect(riga.querySelector('.tool-group-sheet-target')?.textContent).toBe('✓ Test verdi — 12/12')
+        expect(riga.querySelector('.tool-group-sheet-target')?.textContent).toBe('✓ Tests passed — 12/12')
         expect(riga.getAttribute('aria-expanded')).toBe('false')
 
         riga.click()
@@ -3812,7 +3847,7 @@ describe('Harness UI — gruppo di tool-call collassato, con diff per-file (owne
         const dettaglio = riga.nextElementSibling as HTMLElement
         expect(dettaglio.hidden).toBe(false)
         const chiavi = Array.from(dettaglio.querySelectorAll('.tool-arg-key')).map((el) => el.textContent)
-        expect(chiavi).toContain('Esito:')
+        expect(chiavi).toContain('Result:')
         expect(dettaglio.textContent).toContain('pass 12')
     })
 
@@ -4433,7 +4468,7 @@ describe('Harness UI — D2 0.1.52: un giro interrotto da un crash non resta «R
         set onmessage(fn) {
             if (!fn) { ascoltatori.delete(this); return }
             ascoltatori.set(this, fn)
-            giroInterrotto(this)
+            rigioco(this)
         }
     }
 
@@ -4457,6 +4492,10 @@ describe('Harness UI — D2 0.1.52: un giro interrotto da un crash non resta «R
         const stop = document.querySelector<HTMLButtonElement>('.stop-run')
         return { ferma: strip?.classList.contains('is-stopped') ?? null, stopAttivo: stop ? !stop.disabled : null }
     }
+
+    /** Il replay del server; i casi Q2 qui sotto lo cambiano. Torna quello di serie dopo ogni prova. */
+    let rigioco: (flusso: FakeEventSource) => void = (flusso) => giroInterrotto(flusso)
+    afterEach(() => { rigioco = (flusso) => giroInterrotto(flusso) })
 
     function giroInterrotto(flusso: FakeEventSource): void {
         flusso.emit({ type: 'RunStarted', _sequenza: 1, threadId: 't', runId: 'r1', input: { consegna: 'Esegui il comando echo ok' } })
@@ -4482,6 +4521,134 @@ describe('Harness UI — D2 0.1.52: un giro interrotto da un crash non resta «R
     it('⛔ AL CONTRARIO — una sessione nata da questo server (sequenzaAlRipristino null) col giro aperto resta «Running»', async () => {
         await riapri({ conclusa: false, interrotta: false, sequenzaAlRipristino: null })
 
+        expect(striscia()).toEqual({ ferma: false, stopAttivo: true })
+    })
+
+    /*
+     * ⛔ Q2 0.1.53 (Pad, 08/12/2026 23:50-23:53, foto-0152-uscita-2 23-28): sul telefono la cura di sopra non scattava mai. Il
+     * server che l'app usa (porta 4174, `talos-harness-ui/harness-ui/src/session-registry.mjs` `elenca()`) non manda
+     * `sequenzaAlRipristino`: dice `interrotta: true`, oppure, se il giro tagliato veniva dopo uno finito, `conclusa: true` con
+     * `ultimoEsito: null`. Le voci qui sotto sono quelle che quel server scrive.
+     */
+    function rispondi(chiamate: string[], resume: { status: number, corpo: unknown }) {
+        vi.mocked(window.fetch).mockImplementation(async (input, init) => {
+            const percorso = String(input).split('?')[0]
+            chiamate.push(`${(init?.method ?? 'GET').toUpperCase()} ${percorso}`)
+            if (percorso.endsWith('/resume')) return new Response(JSON.stringify(resume.corpo), { status: resume.status })
+            if (percorso.endsWith('/tree')) return new Response(JSON.stringify({ ok: true, data: { voci: [] } }), { status: 200 })
+            return new Response(JSON.stringify({ ok: true, data: { items: [] } }), { status: 200 })
+        })
+    }
+
+    it('Q2 il server del telefono (solo `interrotta`, nessuna sequenza): il giro tagliato non accende «Running» né lo Stop', async () => {
+        await riapri({ conclusa: false, interrotta: true, ultimoEsito: null })
+
+        expect(striscia()).toEqual({ ferma: true, stopAttivo: false })
+    })
+
+    it('Q2 il giro tagliato DOPO un giro finito (`conclusa: true`, `ultimoEsito: null`) non accende «Running»', async () => {
+        await riapri({ conclusa: true, interrotta: false, ultimoEsito: null })
+
+        expect(striscia()).toEqual({ ferma: true, stopAttivo: false })
+    })
+
+    it('Q2 un messaggio nuovo sul giro tagliato va a `resume`, mai a una coda che nessuno svuota: la bolla resta e il rifiuto si vede', async () => {
+        await riapri({ conclusa: false, interrotta: true, ultimoEsito: null })
+        const chiamate: string[] = []
+        rispondi(chiamate, { status: 409, corpo: { ok: false, error: { code: 'SESSION_NOT_READY', message: 'Sessione non pronta per questa azione' } } })
+
+        expect(runtime().submitPrompt('Ora esegui echo due')).toBe(true)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+
+        expect(chiamate).toContain(`POST /api/v1/sessions/${ID_SESSIONE}/resume`)
+        expect(chiamate.some((c) => c.endsWith('/queue'))).toBe(false)
+        expect([...document.querySelectorAll('#conversation .user-message')].at(-1)?.textContent).toContain('Ora esegui echo due')
+        expect(document.querySelector('#conversation .error-card')).not.toBeNull()
+    })
+
+    it('Q2 il giro tagliato è il PRIMO della sessione (un passo fatto, nessuna fine sul disco): il messaggio nuovo va a `resume`, non in coda', async () => {
+        // il caso del Pad: «sleep 25», forza-chiusura dopo ~8 s, un passo già fatto; nessun RunFinished in tutta la storia
+        rigioco = (flusso) => {
+            flusso.emit({ type: 'RunStarted', _sequenza: 1, threadId: 't', runId: 'r1', input: { consegna: 'Esegui sleep 25' } })
+            flusso.emit({ type: 'ToolCallStart', _sequenza: 2, toolCallId: 'c1', toolCallName: 'shell' })
+            flusso.emit({ type: 'ToolCallResult', _sequenza: 3, toolCallId: 'c1', content: 'exit 0' })
+        }
+        await riapri({ conclusa: false, interrotta: true, ultimoEsito: null })
+        const chiamate: string[] = []
+        rispondi(chiamate, { status: 409, corpo: { ok: false, error: { code: 'SESSION_NOT_READY', message: 'Sessione non pronta per questa azione' } } })
+
+        expect(striscia()).toEqual({ ferma: true, stopAttivo: false })
+        expect(runtime().submitPrompt('Ora esegui echo due')).toBe(true)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+
+        expect(chiamate).toContain(`POST /api/v1/sessions/${ID_SESSIONE}/resume`)
+        expect(chiamate.some((c) => c.endsWith('/queue'))).toBe(false)
+        expect([...document.querySelectorAll('#conversation .user-message')].at(-1)?.textContent).toContain('Ora esegui echo due')
+        expect(document.querySelector('#conversation .error-card')).not.toBeNull()
+    })
+
+    /*
+     * ⛔ M2 0.1.53 (Pad, 09/12/2026, foto-0153-coda 16): nella sessione ferma la riga dei passi diceva ancora «Running a command… 1».
+     * Il passo del giro tagliato non avrà mai un esito: alla pillola (il ponte di `HarnessSessionScreen.vue`) arriva interrotto.
+     */
+    function ponteCheAscolta() {
+        const voci: Array<Array<Record<string, unknown>>> = []
+        const ponte = {
+            apri: vi.fn(), aggiorna: vi.fn(),
+            frase: vi.fn(async (v: Array<Record<string, unknown>>) => { voci.push(v); return { forte: 'x', resto: '', passi: v.length, vivo: false, specie: 'comando', falliti: 0, scrittaFalliti: '', etichetta: 'x' } }),
+        }
+        ;(window as unknown as { __talosHarnessRiepilogoPassi?: unknown }).__talosHarnessRiepilogoPassi = ponte
+        onTestFinished(() => { delete (window as unknown as { __talosHarnessRiepilogoPassi?: unknown }).__talosHarnessRiepilogoPassi })
+        return voci
+    }
+    const giroTagliatoConUnPasso = (flusso: FakeEventSource) => {
+        flusso.emit({ type: 'RunStarted', _sequenza: 1, threadId: 't', runId: 'r1', input: { consegna: 'Esegui il commando sleep 25 poi echo fine' } })
+        flusso.emit({ type: 'ToolCallStart', _sequenza: 2, toolCallId: 'c1', toolCallName: 'shell' })
+        flusso.emit({ type: 'ToolCallArgs', _sequenza: 3, toolCallId: 'c1', delta: JSON.stringify({ comando: 'sleep 25' }) })
+    }
+
+    it('M2 il passo che il giro tagliato ha lasciato senza esito arriva alla pillola interrotto, e la pillola non è viva', async () => {
+        const voci = ponteCheAscolta()
+        rigioco = giroTagliatoConUnPasso
+        await riapri({ conclusa: false, interrotta: true, ultimoEsito: null })
+        await new Promise((resolve) => setTimeout(resolve, 0))
+
+        expect(voci.at(-1)).toEqual([expect.objectContaining({ nome: 'shell', esito: null, interrotta: true })])
+        expect(document.querySelector<HTMLElement>('#conversation .real-tool-group')?.dataset.vivo).toBe('false')
+    })
+
+    it('M2 AL CONTRARIO — lo stesso passo in un giro vivo resta in corso', async () => {
+        const voci = ponteCheAscolta()
+        rigioco = giroTagliatoConUnPasso
+        await riapri({ conclusa: false, interrotta: false, ultimoEsito: null })
+        await new Promise((resolve) => setTimeout(resolve, 0))
+
+        expect(voci.at(-1)).toEqual([expect.objectContaining({ nome: 'shell', esito: null, interrotta: false })])
+    })
+
+    it('Q2 AL CONTRARIO — la persona riapre da qui il giro tagliato: il suo giro nuovo è «Running» con lo Stop', async () => {
+        const primo = await riapri({ conclusa: true, interrotta: false, ultimoEsito: null })
+        rispondi([], { status: 200, corpo: { ok: true, data: { sessionId: ID_SESSIONE } } })
+
+        expect(runtime().submitPrompt('riprova')).toBe(true)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        const flusso = FakeEventSource.instances.at(-1) as FakeEventSource
+        expect(flusso, 'premise: the resume opened a new event stream').not.toBe(primo)
+        flusso.emit({ type: 'RunStarted', _sequenza: 4, threadId: 't', runId: 'r3', input: { consegna: 'riprova', seguito: true } })
+
+        expect(striscia()).toEqual({ ferma: false, stopAttivo: true })
+    })
+
+    it('Q2 AL CONTRARIO — un giro vivo su questo server (`conclusa: false`, `interrotta: false`, `ultimoEsito: null`) resta «Running»', async () => {
+        await riapri({ conclusa: false, interrotta: false, ultimoEsito: null })
+
+        expect(striscia()).toEqual({ ferma: false, stopAttivo: true })
+    })
+
+    it('Q2 AL CONTRARIO — una sessione finita bene (`conclusa: true`, `ultimoEsito: "successo"`) non è un giro tagliato', async () => {
+        await riapri({ conclusa: true, interrotta: false, ultimoEsito: 'successo' })
+
+        // l'ultimo RunStarted del replay è senza fine, quindi «Running»: la voce dice che il giro è finito, non tagliato
         expect(striscia()).toEqual({ ferma: false, stopAttivo: true })
     })
 })

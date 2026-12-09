@@ -1,98 +1,87 @@
 <script setup lang="ts">
+/**
+ * Una riga del Hub, come nel bozzetto approvato il 02/12/2026 (0.1.52, modo «Proposta»).
+ *
+ * Nome leggibile (lo stesso della pillola della chat), chi l'ha pubblicato e quanti l'hanno scaricato, poi la barra
+ * con versione, taglia e verdetto. Chi non entra sta in fondo, grigio, e dice perché.
+ */
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ChevronRight } from '@lucide/vue'
 import { useTalosI18n } from '@/i18n'
 import type { TalosHuggingFaceModel } from '@/lib/models/huggingFace'
-import type { TalosFitTone } from '@/lib/models/fitBadge'
-import { talosModelLicenceId } from '@/lib/models/licensePolicy'
-import { talosFormatCompactCount, talosFormatParameterCount } from '@/lib/models/presentation'
+import { talosFormatBytes, talosFormatCompactCount } from '@/lib/models/presentation'
+import { talosBrowseRowJudgement, talosMemoryFit, talosReadableModelName, type TalosLocalDevice } from '@/lib/models/localModelsPage'
 import TalosModelFitBar from '@/components/talos/models/TalosModelFitBar.vue'
+import { TalosLmpIcon } from '@/components/talos/models/lmpIcons'
 
 const props = defineProps<{
     model: TalosHuggingFaceModel
-    capacity: {
-        tone: TalosFitTone
-        ratio: number | null
-        label: string
-        size: string | null
-        estimated: boolean
-    }
+    device: TalosLocalDevice | null
+    /** In fondo, fra ciò che non entra. */
+    out?: boolean
+    /** Già sul telefono. */
+    installed?: boolean
+    /** Percentuale del download in corso, o «failed». */
+    progress?: number | 'failed' | null
 }>()
 
 const { t, locale } = useTalosI18n()
 
-const routeTarget = computed(() => {
-    const firstSlash = props.model.id.indexOf('/')
-    if (firstSlash <= 0 || firstSlash === props.model.id.length - 1) return null
-    if (props.model.id.indexOf('/', firstSlash + 1) !== -1) return null
-    const owner = props.model.id.slice(0, firstSlash)
-    const repo = props.model.id.slice(firstSlash + 1)
-    if (!owner.trim() || !repo.trim() || /[\u0000-\u001f\u007f]/.test(`${owner}${repo}`)) return null
-    return {
-        name: 'settings-models-local-repo' as const,
-        params: { owner, repo },
-        query: { revision: props.model.revision ?? 'main' },
-    }
+const target = computed(() => {
+    const [owner, repo, ...rest] = props.model.id.split('/')
+    if (!owner || !repo || rest.length) return null
+    return { name: 'settings-models-local-repo', params: { owner, repo }, query: { revision: props.model.revision ?? 'main' } }
 })
-
-const licence = computed(() => talosModelLicenceId(props.model.tags, props.model.licence))
-
-/**
- * Restyle Blocco 5 — l'iniziale del publisher, come nel mockup ("UN",
- * "BA", "GG"): due lettere, non un colore per publisher (nessuna
- * funzione di hash-a-colore nel mockup né altrove in questo albero — non
- * se ne inventa una qui). Deriva dallo stesso `owner` di `routeTarget`,
- * mai un secondo parsing dell'id.
- */
-const publisherInitials = computed(() => {
-    const owner = routeTarget.value?.params.owner ?? props.model.id.split('/')[0] ?? ''
-    return owner.slice(0, 2).toUpperCase()
+const name = computed(() => talosReadableModelName(props.model.id).name)
+const publisher = computed(() => props.model.id.split('/')[0] ?? '')
+const downloads = computed(() => t('localModelsPage.dlsN', { s: talosFormatCompactCount(props.model.downloads, locale.value) }))
+// La versione che la pagina sceglierà (anche una Q8, se è l'unica); senza scelta, la Q4 della ricerca.
+const judged = computed(() => talosBrowseRowJudgement(props.model, props.device))
+const variant = computed(() => {
+    const v = judged.value.version
+    return v ? { quantisation: v.label, fileBytes: v.totalBytes } : props.model.browseVariant
 })
-const parameters = computed(() => talosFormatParameterCount(props.model.gguf?.parameters))
-const downloads = computed(() => talosFormatCompactCount(props.model.downloads, locale.value))
+const fit = computed(() => talosMemoryFit(variant.value?.fileBytes ?? null, props.device))
+const fitWord = computed(() => fit.value.tone === 'ok' ? t('localModelsPage.fitOk')
+    : fit.value.tone === 'tight' ? t('localModelsPage.fitTight')
+        : fit.value.tone === 'over' ? t('localModelsPage.fitOver') : '')
+const label = computed(() => {
+    const v = variant.value
+    if (!v) return ''
+    return [v.quantisation, talosFormatBytes(v.fileBytes, locale.value), fitWord.value].filter(Boolean).join(' · ')
+})
+// Senza una versione misurata non c'è «la più piccola» da citare: si dice quello, non «0 B».
+const why = computed(() => !variant.value ? t('localModelsPage.notFitNoVersion') : t('localModelsPage.notFitWhy', {
+    q: variant.value?.quantisation ?? '',
+    need: talosFormatBytes(fit.value.needBytes ?? 0, locale.value),
+    free: talosFormatBytes(fit.value.freeBytes ?? 0, locale.value),
+}))
 </script>
 
 <template>
     <component
-        :is="routeTarget ? RouterLink : 'div'"
-        :to="routeTarget ?? undefined"
+        :is="target ? RouterLink : 'div'"
+        :to="target ?? undefined"
+        class="lmp-row"
+        :class="{ 'lmp-out': out }"
         data-testid="talos-models-result"
-        :data-testid-invalid="routeTarget ? undefined : 'true'"
-        :aria-label="routeTarget ? `${t('localModels.open')} ${model.id}` : undefined"
-        :aria-disabled="routeTarget ? undefined : 'true'"
         :data-model-repo="model.id"
-        class="talos-pressable block min-w-0 bg-[var(--talos-panel)] px-[var(--talos-space-control)] py-[var(--talos-space-inline)] text-left"
     >
-        <span v-if="!routeTarget" data-testid="talos-model-row-invalid" aria-disabled="true" class="sr-only">{{ model.id }}</span>
-        <span class="flex min-w-0 items-center gap-[var(--talos-space-inline)]">
-            <!-- Restyle Blocco 5 — l'iniziale del publisher, come nel
-                 mockup: aiuta a scorrere un elenco raggruppato quando le
-                 sole due lettere bastano a riconoscere chi l'ha pubblicato. -->
-            <span
-                data-testid="talos-model-row-avatar"
-                aria-hidden="true"
-                class="flex size-8 shrink-0 items-center justify-center rounded-full border border-[var(--talos-border)] font-mono text-2xs font-semibold text-[var(--talos-muted)]"
-            >{{ publisherInitials }}</span>
-            <span class="min-w-0 flex-1">
-                <span data-testid="talos-model-row-title" class="line-clamp-2 break-words font-mono text-sm font-semibold leading-snug text-[var(--talos-text)]">{{ model.id }}</span>
-                <span data-testid="talos-model-row-metadata" class="mt-[calc(var(--talos-space-inline)/2)] flex flex-wrap items-center gap-[calc(var(--talos-space-inline)/2)] font-mono text-2xs tabular-nums text-[var(--talos-muted)]">
-                    <span v-if="licence" class="rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-[calc(var(--talos-space-inline)/2)]">{{ licence }}</span>
-                    <span v-if="parameters" class="rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] px-[calc(var(--talos-space-inline)/2)]">{{ parameters }}</span>
-                    <span>{{ t('localModels.downloadsShort', { count: downloads }) }}</span>
-                    <template v-if="model.likes"><span class="opacity-40">·</span><span>{{ model.likes }} ★</span></template>
-                    <span v-if="model.gated" class="rounded-full bg-[var(--talos-active)] px-[var(--talos-space-inline)] font-semibold uppercase tracking-wide">{{ t('localModels.gated') }}</span>
-                </span>
-            </span>
-            <ChevronRight v-if="routeTarget" class="size-[var(--talos-icon-size)] shrink-0 text-[var(--talos-muted)]" aria-hidden="true" />
-        </span>
-        <TalosModelFitBar
-            class="mt-[calc(var(--talos-space-inline)/2)]"
-            :tone="capacity.tone"
-            :ratio="capacity.ratio"
-            :label="capacity.label"
-            :size="capacity.size"
-            :estimated="capacity.estimated"
-        />
+        <div class="lmp-rb">
+            <div class="lmp-rt">
+                <span class="lmp-rn">{{ name }}</span>
+                <span v-if="installed" class="lmp-chip lmp-ok"><TalosLmpIcon name="check" />{{ t('localModelsPage.mine') }}</span>
+                <span v-else-if="!out && progress !== null && progress !== undefined" class="lmp-chip lmp-busy lmp-num">{{ progress === 'failed' ? '!' : `${progress}%` }}</span>
+            </div>
+            <div class="lmp-rs">{{ publisher }} · {{ downloads }}</div>
+            <TalosModelFitBar
+                v-if="variant"
+                :tone="out ? 'over' : fit.tone"
+                :ratio="fit.ratio"
+                :label="out ? t('localModelsPage.fitOver') : label"
+                :muted="out"
+            />
+            <div v-if="out || judged.verdict === 'unsized'" class="lmp-why" data-testid="talos-lmp-why">{{ out ? why : t('localModelsPage.unsizedWhy') }}</div>
+        </div>
     </component>
 </template>

@@ -5,7 +5,7 @@
  * (`:125-142`, la riga diventa contenitore: vedi `SCHEDA-DI-CONSEGNA.md`, voce 3). Lo stato lo tiene la scheda (`fermaAgente.ts`).
  * ⛔ Nessun pezzo nuovo (owner 29/10: niente finestra, la conferma NELLA riga):
  *   · la conferma è quella del Centro download, che chiede «Annullare lo scaricamento?» dentro la riga del modello
- *     (`components/shell/TalosMobileDownloadCenterTrigger.vue:247-268`): riquadro col bordo, la frase in piccolo, due pulsanti affiancati da
+ *     (`components/shell/TalosMobileDownloadRing.vue:247-268`): riquadro col bordo, la frase in piccolo, due pulsanti affiancati da
  *     44 px, a sinistra quello che lascia com'è, a destra quello rosso (la terna del pericolo, la stessa di `TALOS_DANGER_ACTION_CLASS`,
  *     `lib/dangerAction.ts:25-31`); la domanda in testa con la riga «cosa» della nota dello Stop (`TalosCodiceR4Fermato.vue:28`);
  *   · «Lo fermo…» è la riga in corso dell'app (`TalosRigaInCorso`, compatta, la rotella), coi secondi solo dopo 2 s (UI-110,

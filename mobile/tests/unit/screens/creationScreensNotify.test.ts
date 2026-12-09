@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { TALOS_MOBILE_ROUTES } from '@/lib/mobileRoutes'
@@ -73,6 +73,16 @@ const casi = [
 ]
 
 describe('le creazioni a mano lasciano traccia senza interrompere', () => {
+    /*
+     * Ogni caso importa la sua schermata nel test: l'importazione a freddo di NoteNewScreen, il primo caso, sotto il carico
+     * della suite intera superava da sola i 5 s («nota», 09/12, candidata 0.1.53). Si caricano qui, una volta, prima dei casi,
+     * come in `TalosMobileMessageList.test.ts`: ogni caso misura la schermata, non l'import. Un import rotto fa cadere questo
+     * `beforeAll`: non si nasconde niente.
+     */
+    beforeAll(async () => {
+        await Promise.all(casi.map((caso) => caso.modulo()))
+    }, 30_000)
+
     it.each(casi)('$nome', async ({ modulo, titolo, corpo, salva, chiave }) => {
         const r = router()
         await r.push('/')

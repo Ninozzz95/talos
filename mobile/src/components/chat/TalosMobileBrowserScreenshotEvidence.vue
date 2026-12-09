@@ -4,16 +4,8 @@ import type { TalosMobileBrowserActivityView } from '@/components/chat/mobileCha
 import type { TalosMobileBrowserEvidenceArtifact } from '@/lib/browser/browserContracts'
 import TalosMobileBrowserInteractiveFrame from '@/components/chat/TalosMobileBrowserInteractiveFrame.vue'
 
-const props = withDefaults(defineProps<{
+const props = defineProps<{
     activities: readonly TalosMobileBrowserActivityView[]
-    interactionAvailable?: boolean
-}>(), {
-    interactionAvailable: false,
-})
-
-const emit = defineEmits<{
-    retry: [artifactId: string]
-    openLive: [url: string]
 }>()
 
 const frame = ref<InstanceType<typeof TalosMobileBrowserInteractiveFrame> | null>(null)
@@ -26,13 +18,6 @@ const artifacts = computed(() => {
         }
     }
     return [...unique.values()].slice(-8)
-})
-const retryArtifactId = computed(() => {
-    for (const activity of [...props.activities].reverse()) {
-        const retry = activity.evidence?.retry
-        if (retry?.status === 'available' && retry.current_artifact_id) return retry.current_artifact_id
-    }
-    return null
 })
 </script>
 
@@ -69,9 +54,5 @@ const retryArtifactId = computed(() => {
     <TalosMobileBrowserInteractiveFrame
         ref="frame"
         :artifacts="artifacts"
-        :interaction-available="interactionAvailable"
-        :retry-artifact-id="retryArtifactId"
-        @retry="emit('retry', $event)"
-        @open-live="emit('openLive', $event)"
     />
 </template>

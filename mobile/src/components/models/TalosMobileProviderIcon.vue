@@ -10,7 +10,8 @@ import ollamaLogo from '@/assets/providers/ollama.svg'
 import openaiLogo from '@/assets/providers/openai.svg?no-inline'
 import openrouterLogo from '@/assets/providers/openrouter.svg'
 import type { TalosMobileProviderId } from '@/components/chat/mobileChatTypes'
-import { talosMobileProviderById, talosMobileProviderLabel } from '@/lib/mobileProviders'
+import { talosMobileProviderById } from '@/lib/mobileProviders'
+import { nomeAScermoDelFornitore } from '@/lib/harness/r4/fornitoriR4'
 import { useTalosI18n } from '@/i18n'
 
 const props = defineProps<{
@@ -23,9 +24,10 @@ const props = defineProps<{
 }>()
 
 const provider = computed(() => talosMobileProviderById(props.provider))
-const { t } = useTalosI18n()
+const { t, locale } = useTalosI18n()
 /** Il nome a schermo e per i lettori di schermo, nella lingua dell'app (22/10/2026). */
-const nome = computed(() => talosMobileProviderLabel(props.provider, t))
+// riga 281: un fornitore del registro di r4 (Groq…) ha il nome del registro, non «Fornitore sconosciuto»
+const nome = computed(() => nomeAScermoDelFornitore(props.provider, t, locale.value))
 const providerLogos: Record<TalosMobileProviderId, string> = {
     anthropic: anthropicLogo,
     deepseek: deepseekLogo,

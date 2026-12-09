@@ -13,7 +13,8 @@ import TalosMobileCodaDelGiro from '@/components/chat/TalosMobileCodaDelGiro.vue
 import { useTalosI18n } from '@/i18n'
 import { azioneCodaR4, partonoColProssimoR4, vociDellaStrisciaR4, type StatoCodaR4 } from '@/lib/harness/r4/codaR4'
 
-const props = defineProps<{ coda: StatoCodaR4; giroVivo: boolean; sessioneId: string | null }>()
+/** `pausaPerChiusura`: la coda è in pausa perché r4 è ripartito con l'app chiusa (force-stop), non per uno Stop. */
+const props = defineProps<{ coda: StatoCodaR4; giroVivo: boolean; sessioneId: string | null; pausaPerChiusura?: boolean }>()
 const emit = defineEmits<{ invia: [id: string]; togli: [id: string]; riporta: [id: string] }>()
 const { locale } = useTalosI18n()
 
@@ -31,6 +32,7 @@ const nessunaModifica = async () => ({ ok: false as const, rifiuto: 'nessuna-cha
         v-if="voci.length > 0"
         :voci="voci"
         :in-pausa="coda.inPausa"
+        :pausa-per-chiusura="pausaPerChiusura === true"
         :azione="azione"
         :altra-chat-in-corso="false"
         :partono-col-prossimo="partonoColProssimo"

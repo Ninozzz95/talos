@@ -89,6 +89,21 @@ describe('manifesto dell\'aggiornamento mobile', () => {
         assert.throws(() => scriviNote('0.1.44', JSON.stringify({ en: ['x'.repeat(241)], it: ['B'] })), /240/)
     })
 
+    // Owner 02/12/2026 (v3053): una release di sicurezza non si salta. Il segno va nelle note firmate, e solo quando è vero: la
+    // 0.1.51 rifiuta le note con un campo in più, quindi una release normale resta byte per byte com'era.
+    it('AGG-CI-10 security vero passa nelle note firmate, falso non le cambia, non booleano si ferma', () => {
+        assert.equal(
+            scriviNote('0.1.53', JSON.stringify({ en: ['Fix.'], it: ['Correzione.'], security: true })),
+            '{"version":"0.1.53","en":["Fix."],"it":["Correzione."],"security":true}\n',
+        )
+        assert.equal(
+            scriviNote('0.1.53', JSON.stringify({ en: ['Fix.'], it: ['Correzione.'], security: false })),
+            '{"version":"0.1.53","en":["Fix."],"it":["Correzione."]}\n',
+        )
+        assert.throws(() => scriviNote('0.1.53', JSON.stringify({ en: ['A'], it: ['B'], security: 'yes' })), /security/)
+        assert.throws(() => scriviNote('0.1.53', JSON.stringify({ en: ['A'], it: ['B'], html: '<b>' })), /solo "en" e "it"/)
+    })
+
     it('AGG-CI-07 ogni file di note-di-rilascio ha la forma giusta e dice «dispositivo», mai telefono', () => {
         const file = readdirSync(CARTELLA_NOTE).filter((f) => f.endsWith('.json'))
         assert.ok(file.length > 0, 'nessun file di novità')

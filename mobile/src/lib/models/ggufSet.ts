@@ -1,5 +1,6 @@
 import { talosParseGgufFileName } from '@/lib/models/huggingFace'
 import type { TalosHuggingFaceFile } from '@/lib/models/huggingFace'
+import { talosIsAuxiliaryGgufName } from '@/lib/models/auxiliaryGguf'
 
 /**
  * Turn a repository's files into the things a person actually chooses.
@@ -149,6 +150,8 @@ export function talosGroupGgufFiles(files: readonly TalosHuggingFaceFile[]): Tal
     const groups = new Map<string, TalosHuggingFaceFile[]>()
 
     for (const file of files) {
+        // Riga 285: un LoRA, un proiettore o una matrice d'importanza non è una versione del modello.
+        if (talosIsAuxiliaryGgufName(file.path)) continue
         const parsed = talosParseGgufFileName(file.path.split('/').pop() ?? '')
         if (parsed === null) continue
         const key = setKeyOf(file.path)

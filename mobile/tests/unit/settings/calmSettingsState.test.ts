@@ -3,13 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { ref } from 'vue'
-import { createMemoryHistory, createRouter } from 'vue-router'
 import { __resetSettingsStoreForTests, useSettingsStore } from '@/stores/settings'
 import AgentTools from '@/components/talos/settings/TalosMobileSettingsAgentToolsPanel.vue'
 import Privacy from '@/components/talos/settings/TalosMobileSettingsPrivacyPanel.vue'
-import Capability from '@/components/talos/settings/TalosMobileSettingsCapabilityPanel.vue'
 import Select from '@/components/talos/ui/TalosThemedSelect.vue'
-import { talosMobileSettingsTab } from '@/components/talos/settings/settingsTabs'
 
 // Keep persistence real while every device/model boundary stays inert.
 vi.mock('@/stores/chatController', () => ({ useChatController: () => ({ selectedProfile: ref(null) }) }))
@@ -176,20 +173,5 @@ describe('Calm settings save the choices consumed by the product', () => {
         expect(wrapper.get('[data-testid="talos-local-engine-probe-no-model"]').exists()).toBe(true)
         expect(wrapper.get('[data-testid="privacy-phone-control"]').exists()).toBe(true)
         expect(wrapper.findAll('[data-permission-row]').length).toBeGreaterThan(5)
-    })
-
-    it.each([['reminders', 'tasks'], ['system', 'doctor']] as const)('opens the existing destination from %s', async (tab, destination) => {
-        const router = createRouter({ history: createMemoryHistory(), routes: [
-            { path: '/', component: { template: '<div />' } },
-            { path: '/tasks', name: 'tasks', component: { template: '<div />' } },
-            { path: '/doctor', name: 'doctor', component: { template: '<div />' } },
-        ] })
-        await router.push('/')
-        const wrapper = mount(Capability, { props: { tab: talosMobileSettingsTab(tab) }, global: { plugins: [router] } })
-        wrappers.push(wrapper)
-        expect(wrapper.get('[data-capability-state="gated"]').exists()).toBe(true)
-        await wrapper.get('a').trigger('click')
-        await flushPromises()
-        expect(router.currentRoute.value.name).toBe(destination)
     })
 })

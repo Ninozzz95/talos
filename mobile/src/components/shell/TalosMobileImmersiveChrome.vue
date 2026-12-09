@@ -12,8 +12,8 @@ const TalosMobileNotificationBell = defineAsyncComponent(
 const TalosMobileUpdateSignal = defineAsyncComponent(
     () => import('@/components/updates/TalosMobileUpdateSignal.vue'),
 )
-const TalosMobileDownloadCenterTrigger = defineAsyncComponent(
-    () => import('@/components/shell/TalosMobileDownloadCenterTrigger.vue'),
+const TalosMobileDownloadRing = defineAsyncComponent(
+    () => import('@/components/shell/TalosMobileDownloadRing.vue'),
 )
 const TalosMobileChatOptionsMenu = defineAsyncComponent(
     () => import('@/components/shell/TalosMobileChatOptionsMenu.vue'),
@@ -88,7 +88,7 @@ const emit = defineEmits<{
     export: []
     /** Owner 2026-07-26: this chat's media gallery. */
     media: []
-    /** ⭐⭐ P4-ter passo 2 — «Compatta ora», già confermato nel menu. */
+    /** ⭐⭐ P4-ter passo 2 — «Compatta ora» dal menu, al primo tocco (decisione 153). */
     compact: []
 }>()
 
@@ -97,7 +97,9 @@ const emit = defineEmits<{
 // Giudice v2261 (foto vere del Pad): anche il tablet, dove a sinistra c'è «indietro» e il riquadro comincia dopo il pannello.
 // Sul telefono il riquadro è lo schermo (sinistra 0, destra = larghezza): gli stessi numeri di prima.
 const radice = ref<HTMLElement | null>(null)
-const VARIABILI = ['--talos-barra-sinistra', '--talos-barra-destra', '--talos-barra-larghezza']
+// Giudice, giro 285: anche il FONDO dei tasti, in px dal bordo alto del riquadro (che è anche quello dello scorrimento della chat):
+// la testa si rientra solo da quando ci passa sotto (talosCalmMessages.css, `--talos-sotto-la-barra`).
+const VARIABILI = ['--talos-barra-sinistra', '--talos-barra-destra', '--talos-barra-larghezza', '--talos-barra-fondo']
 const togli = () => VARIABILI.forEach((v) => document.documentElement.style.removeProperty(v))
 function misura() {
     const azioni = radice.value?.querySelector('[data-testid="talos-immersive-actions"]')
@@ -105,10 +107,12 @@ function misura() {
     const riquadro = radice.value.getBoundingClientRect()
     const tasto = radice.value.querySelector('[data-testid="talos-shell-menu"], [data-testid="talos-chat-back"]')
     const capsula = azioni.getBoundingClientRect()
+    const fondi = [tasto?.getBoundingClientRect().bottom ?? 0, capsula.height > 0 ? capsula.bottom : 0]
     const valori = [
         tasto ? Math.ceil(tasto.getBoundingClientRect().right - riquadro.left) + 8 : 0,
         capsula.width > 0 ? Math.ceil(riquadro.right - capsula.left) + 4 : 0,
         riquadro.width,
+        Math.max(0, Math.ceil(Math.max(...fondi) - riquadro.top)),
     ]
     VARIABILI.forEach((v, i) => document.documentElement.style.setProperty(v, `${valori[i]}px`))
 }
@@ -232,7 +236,7 @@ onBeforeUnmount(() => { osservatore?.disconnect(); togli() })
             >
                 <template v-if="!hideAppActions">
                     <TalosMobileNotificationBell /><TalosMobileUpdateSignal v-if="talosSegnaleAggiornamento.visibile" />
-                    <TalosMobileDownloadCenterTrigger />
+                    <TalosMobileDownloadRing />
                 </template>
                 <TalosMobileChatOptionsMenu
                     v-if="!hideChatOptions"

@@ -150,6 +150,26 @@ describe('N12 — il motore locale della dettatura', () => {
         }
     })
 
+    /*
+     * ⛔ Pad 09/12/2026: premuto il microfono e non detto nulla, compariva «On-device recognition could not finish: this text
+     * comes from the system recognizer». Non c'era nessun testo né del sistema né di Parakeet: il ripiego non è avvenuto, e
+     * l'avviso diceva il falso. Lo stesso avviso resta vero (e resta) quando il sistema un testo l'ha scritto.
+     */
+    it('N12-IBRIDO-03: finale vuoto E nessun testo del sistema (non si è detto nulla): niente avviso di ripiego, la dettatura finisce e basta', async () => {
+        for (const finale of [{ testo: '' }, { testo: '   ' }]) {
+            const b = ponte({ finale })
+            const motore = creaMotoreLocale({ ponte: b.p, tettoFinaleMs: 30 })
+            const { e } = eventi()
+            await motore.start(e)
+            // il sistema ha sentito solo silenzio: vive vuote, nessun tratto
+            b.manda('talosAsrViva', { text: '' })
+            await motore.stop()
+            expect(e.onFallback).not.toHaveBeenCalled()
+            expect(e.onError).not.toHaveBeenCalled()
+            expect(e.onEnd).toHaveBeenCalledTimes(1)
+        }
+    })
+
     it('N12-SCELTA-02 AL CONTRARIO: se il locale non parte, la dettatura passa al sistema nella stessa pressione, e lo dice; mai una dettatura muta', async () => {
         const s = sistema()
         const b = ponte({ avvio: 'TALOS_ASR_MIC_BUSY' })
@@ -391,5 +411,70 @@ describe('N12 — il motore locale della dettatura', () => {
         expect(b.p.anticipa).not.toHaveBeenCalled()
         await motore.stop()
         expect(ultimaTrascrizione(b)?.anticipo).not.toBe(true)
+    })
+})
+
+/**
+ * Riga 285 p3 (Pad 09/12/2026). La dettatura sceglieva Parakeet SOLO col sigillo valido (`disponibile()`); senza sigillo — un
+ * download finito a schermata Voce chiusa, o (prima della cura in `TalosModelSeal`) dopo ogni riavvio — passava al
+ * riconoscitore di sistema senza dirlo, per sempre, finché qualcuno non apriva Impostazioni › Voce. Ora usa la stessa soglia
+ * della schermata Voce (`talosModelloVocalePronto`): con TUTTI i file al peso esatto fa verificare e sigillare i file in
+ * sottofondo (670 MB: qualche secondo, troppo per far aspettare un microfono), e QUESTA pressione va al sistema dicendolo.
+ */
+describe('Riga 285 p3 — la dettatura e il sigillo perso', () => {
+    function ponteConVerifica({ file = TUTTI as Record<string, number>, sigilliDopo = SIGILLI as Record<string, string> } = {}) {
+        const b = ponte({ file, sigilli: {} })
+        let sigilli: Record<string, string> = {}
+        let finisci: () => void = () => {}
+        const verifica = vi.fn(() => new Promise<{ sigilli: Record<string, string> }>((risolvi) => {
+            finisci = () => { sigilli = sigilliDopo; risolvi({ sigilli }) }
+        }))
+        b.p.stato.mockImplementation(async () => ({ file, sigilli, caricato: false }))
+        Object.assign(b.p, { verifica })
+        return { p: b.p as typeof b.p & { verifica: typeof verifica }, finisci: () => finisci() }
+    }
+
+    it('DETT-SIGILLO-01 file al peso esatto senza sigillo: questa pressione al sistema E lo dice; la verifica parte; la prossima è Parakeet', async () => {
+        const s = sistema()
+        const b = ponteConVerifica()
+        const locale = creaMotoreLocale({ ponte: b.p })
+        const scelto = await motorePerQuestaDettatura(s, locale)
+        const { e } = eventi()
+        await scelto.start(e, { language: 'it-IT' })
+        expect(s.start).toHaveBeenCalledWith(e, { language: 'it-IT' })
+        expect(e.onFallback).toHaveBeenCalledWith('TALOS_ASR_DA_VERIFICARE')
+        expect(b.p.verifica).toHaveBeenCalledWith({ deposito: TALOS_MODELLO_PARAKEET.deposito, revisione: TALOS_MODELLO_PARAKEET.revisione })
+        expect(b.p.ascolta).not.toHaveBeenCalled()
+        // la verifica finisce e sigilla: la pressione dopo è Parakeet
+        b.finisci()
+        await vi.waitFor(async () => expect(await locale.disponibile()).toBe(true))
+        expect(await motorePerQuestaDettatura(s, locale)).not.toBe(s)
+    })
+
+    it('DETT-SIGILLO-02 AL CONTRARIO: un file corto (download a metà) non si rilegge, e il sistema non dice niente (il modello non c\'è)', async () => {
+        const s = sistema()
+        const b = ponteConVerifica({ file: { ...TUTTI, 'encoder.int8.onnx': 1 } })
+        const scelto = await motorePerQuestaDettatura(s, creaMotoreLocale({ ponte: b.p }))
+        expect(scelto).toBe(s)
+        expect(b.p.verifica).not.toHaveBeenCalled()
+    })
+
+    it('DETT-SIGILLO-03 UNA verifica sola: due pressioni durante la verifica, e dopo una verifica fallita non si rilegge a ogni pressione', async () => {
+        const s = sistema()
+        const b = ponteConVerifica({ sigilliDopo: { ...SIGILLI, 'tokens.txt': 'f'.repeat(64) } })
+        const locale = creaMotoreLocale({ ponte: b.p })
+        await (await motorePerQuestaDettatura(s, locale)).start(eventi().e, {})
+        const seconda = eventi().e
+        await (await motorePerQuestaDettatura(s, locale)).start(seconda, {})
+        expect(b.p.verifica).toHaveBeenCalledTimes(1)
+        // anche la seconda pressione, a verifica in corso, dice perché detta il sistema
+        expect(seconda.onFallback).toHaveBeenCalledWith('TALOS_ASR_DA_VERIFICARE')
+        b.finisci()
+        await vi.waitFor(() => expect(b.p.stato).toHaveBeenCalled())
+        await new Promise((r) => setTimeout(r, 0))
+        expect(await locale.disponibile()).toBe(false)
+        const dopo = await motorePerQuestaDettatura(s, locale)
+        expect(dopo).toBe(s)
+        expect(b.p.verifica).toHaveBeenCalledTimes(1)
     })
 })

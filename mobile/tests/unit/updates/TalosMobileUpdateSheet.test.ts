@@ -10,6 +10,8 @@ const azioni = vi.hoisted(() => ({
     permesso: vi.fn(async () => undefined),
     visto: vi.fn(async () => undefined),
     controlla: vi.fn(async () => null),
+    domani: vi.fn(async () => undefined),
+    salta: vi.fn(async () => true),
 }))
 vi.mock('@/services/appUpdates', async (originale) => ({
     ...(await originale<typeof import('@/services/appUpdates')>()),
@@ -18,6 +20,8 @@ vi.mock('@/services/appUpdates', async (originale) => ({
     talosApriPermessoAggiornamenti: azioni.permesso,
     talosAggiornamentoVisto: azioni.visto,
     talosControllaOra: azioni.controlla,
+    talosRimandaADomani: azioni.domani,
+    talosSaltaVersione: azioni.salta,
 }))
 
 import TalosMobileUpdateSheet from '@/components/updates/TalosMobileUpdateSheet.vue'
@@ -28,8 +32,8 @@ import { talosSegnaleAggiornamento } from '@/lib/updates/segnaleAggiornamento'
  * Il cassetto dell'aggiornamento (mockup approvato il 22/10/2026, tavole 1-5 e 7). Le azioni stanno una SOTTO l'altra (regola
  * dell'owner), «Riavvia ora» con lavoro in corso chiede conferma come il desktop, la prima volta passa dal permesso di Android.
  */
-function monta(chatAlLavoro = false) {
-    return mount(TalosMobileUpdateSheet, { props: { chatAlLavoro }, global: { stubs: { teleport: true } } })
+function monta(chatAlLavoro = false, cartaAperta = false) {
+    return mount(TalosMobileUpdateSheet, { props: { chatAlLavoro, cartaAperta }, global: { stubs: { teleport: true } } })
 }
 
 const pronta = {
@@ -212,5 +216,90 @@ describe('TalosMobileUpdateSheet', () => {
         } finally {
             globale.locale.value = prima
         }
+    })
+})
+
+/*
+ * Owner 02/12/2026 (v3053, variante B del bozzetto): il cassetto dice anche una versione uscita e non ancora scaricata; per rimandare
+ * c'è solo «Domani»; una versione di sicurezza non ha «Salta». Le azioni restano una SOTTO l'altra.
+ */
+const trovata = {
+    fase: 'IN_SCARICAMENTO' as const, installata: '0.1.51', versione: '0.1.52', dimensione: 154_000_000, permessoConcesso: true,
+    note: { en: ['One.', 'Two.', 'Three.', 'Four.', 'Five.'], it: ['Uno.', 'Due.', 'Tre.', 'Quattro.', 'Cinque.'] },
+}
+
+describe('TalosMobileUpdateSheet — avviso di versione nuova (variante B)', () => {
+    it('UPD-SHEET-B1 trovata: «New version», da→a, firma verificata, tre novità e «+ 2 more», Scarica / Domani / Salta in colonna', () => {
+        talosApplicaStatoAggiornamenti(trovata)
+        const w = monta()
+        expect(w.get('[data-testid="talos-update-sheet"]').attributes('aria-label')).toBe('New version')
+        expect(w.get('[data-testid="talos-update-version"]').text()).toBe('TALOS 0.1.52')
+        expect(w.get('[data-testid="talos-update-from-to"]').text()).toBe('0.1.51 → 0.1.52')
+        expect(w.get('[data-testid="talos-update-verified"]').text()).toBe('Signature verified: published by TALOS')
+        expect(w.findAll('[data-testid="talos-update-note"]').map((n) => n.text())).toEqual(['One.', 'Two.', 'Three.'])
+        expect(w.get('[data-testid="talos-update-more-notes"]').text()).toBe('+ 2 more changes')
+        const scarica = w.get('[data-testid="talos-update-download"]')
+        expect(scarica.text()).toBe('Download and install (147 MB)')
+        const domani = w.get('[data-testid="talos-update-later"]')
+        const salta = w.get('[data-testid="talos-update-skip"]')
+        expect(domani.text()).toBe('Tomorrow')
+        expect(salta.text()).toBe('Skip 0.1.52')
+        expect(scarica.element.parentElement).toBe(domani.element.parentElement)
+        expect(scarica.element.parentElement).toBe(salta.element.parentElement)
+        expect(scarica.element.parentElement?.className).toContain('flex-col')
+        expect(w.find('[data-testid="talos-update-restart"]').exists()).toBe(false)
+    })
+
+    it('UPD-SHEET-B2 «Scarica e installa» chiede lo scaricamento su qualunque rete (controllo della persona)', async () => {
+        talosApplicaStatoAggiornamenti(trovata)
+        const w = monta()
+        await w.get('[data-testid="talos-update-download"]').trigger('click')
+        await flushPromises()
+        expect(azioni.controlla).toHaveBeenCalledTimes(1)
+    })
+
+    it('UPD-SHEET-B3 «Domani» rimanda e chiude', async () => {
+        talosApplicaStatoAggiornamenti(pronta)
+        const w = monta()
+        await w.get('[data-testid="talos-update-later"]').trigger('click')
+        await flushPromises()
+        expect(azioni.domani).toHaveBeenCalledTimes(1)
+        expect(w.emitted('close')).toHaveLength(1)
+    })
+
+    it('UPD-SHEET-B4 «Salta» salta la versione e chiude', async () => {
+        talosApplicaStatoAggiornamenti(pronta)
+        const w = monta()
+        await w.get('[data-testid="talos-update-skip"]').trigger('click')
+        await flushPromises()
+        expect(azioni.salta).toHaveBeenCalledTimes(1)
+        expect(w.emitted('close')).toHaveLength(1)
+    })
+
+    it('UPD-SHEET-B5 ⛔ versione di sicurezza: niente «Salta», lo dice, «Domani» resta', () => {
+        for (const stato of [trovata, pronta]) {
+            talosApplicaStatoAggiornamenti({ ...stato, note: { ...stato.note, sicurezza: true } })
+            const w = monta()
+            expect(w.find('[data-testid="talos-update-skip"]').exists(), stato.fase).toBe(false)
+            expect(w.get('[data-testid="talos-update-security"]').text())
+                .toBe('This is a security release: it can’t be skipped. You can only put it off until tomorrow.')
+            expect(w.find('[data-testid="talos-update-later"]').exists()).toBe(true)
+            w.unmount()
+        }
+    })
+
+    it('UPD-SHEET-B6 pronta: Riavvia ora, Al prossimo avvio, Domani, Salta, in ordine e in colonna', () => {
+        talosApplicaStatoAggiornamenti(pronta)
+        const w = monta()
+        const ids = w.findAll('button[data-testid^="talos-update-"]').map((b) => b.attributes('data-testid'))
+        expect(ids).toEqual(['talos-update-restart', 'talos-update-next-launch', 'talos-update-later', 'talos-update-skip'])
+    })
+
+    it('UPD-SHEET-B7 una carta dei permessi aperta conta fra i lavori che «Riavvia ora» interrompe', async () => {
+        talosApplicaStatoAggiornamenti(pronta)
+        const w = monta(false, true)
+        await w.get('[data-testid="talos-update-restart"]').trigger('click')
+        expect(azioni.riavvia).not.toHaveBeenCalled()
+        expect(w.get('[data-testid="talos-update-busy"]').text()).toBe('One task is working: restarting will interrupt it.')
     })
 })

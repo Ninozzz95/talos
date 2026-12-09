@@ -87,6 +87,19 @@ describe('l\'header del Codice su r4 (K3-C1)', () => {
         w.unmount()
     })
 
+    // ⛔ revisione avversaria 0.1.53: sul tablet ⊞ restava acceso durante la compattazione, e il secondo tocco ne mandava un'altra.
+    it('HDR-04b mentre la compattazione è in corso ⊞ e la voce Compatta sono spente; Riprendi no', async () => {
+        const w = testata({ compattando: true })
+        expect(w.get('[data-testid="talos-codice-r4-compatta-in-vista"]').attributes('disabled')).toBeDefined()
+        expect(w.get('[data-testid="talos-codice-r4-riprendi-in-vista"]').attributes('disabled')).toBeUndefined()
+        await w.get('[data-testid="talos-codice-r4-compatta-in-vista"]').trigger('click')
+        expect(w.emitted('compatta')).toBeUndefined()
+        await w.get('[data-testid="talos-codice-r4-altro"]').trigger('click')
+        await flushPromises()
+        expect(document.body.querySelector('[data-testid="talos-codice-r4-compatta"]')!.hasAttribute('disabled')).toBe(true)
+        w.unmount()
+    })
+
     /*
      * Owner 15/10 sera: «compatto solo nella versione telefonino portrait; nel tablet … rimane com'è». Sotto i 640 px «•••» col menu;
      * da 640 px in su ▷ Riprendi e ⊞ Compatta in vista e niente «•••» (Tailwind `sm:`). jsdom non valuta le media query: si

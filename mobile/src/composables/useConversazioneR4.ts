@@ -8,13 +8,14 @@
  * metà si butta, e r4 rimanda tutto ciò che viene dopo.
  */
 import { computed, getCurrentScope, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { applicaEventoR4, conRigaVivaAMano, creaConversazioneR4, leggiFlussoSse, type OpzioniEventiR4 } from '@/lib/harness/r4/eventiR4'
+import { applicaEventoR4, chiudiGiroInterrottoR4, conRigaVivaAMano, creaConversazioneR4, leggiFlussoSse, type OpzioniEventiR4 } from '@/lib/harness/r4/eventiR4'
 import { testoDelServerR4 } from '@/lib/harness/r4/testiServerR4'
-import { applicaEventoPannelloR4, creaPannelloR4 } from '@/lib/harness/r4/pannelloR4'
+import { applicaEventoPannelloR4, creaPannelloR4, senzaGiroInCorsoR4 } from '@/lib/harness/r4/pannelloR4'
 import { motivoDelRifiutoR4, type AzioneProcessoR4, type RisorsaR4 } from '@/lib/harness/r4/processiR4'
 import { corpoStopR4, figlieFermateDallaRispostaR4, type SceltaStopR4 } from '@/lib/harness/r4/fermaTuttoR4'
 import { richiestaFermaFigliaR4 } from '@/lib/harness/r4/fermaAgenteR4'
 import { suUnaRigaR4 } from '@/lib/harness/r4/agentiR4'
+import { leggiEsitoCompattaOraR4, type EsitoCompattaOraR4 } from '@/lib/harness/r4/compattazioneR4'
 import { motivoErroreFileR4, riassuntoRicercaR4, vociAlberoR4, type AzioneFileR4, type RisultatoRicercaR4, type VoceAlberoR4 } from '@/lib/harness/r4/alberoR4'
 import { talosCurrentLocale } from '@/i18n'
 import { corpoApprovazioneR4, type PoliticaSessioneR4, type SceltaApprovazioneR4 } from '@/lib/harness/r4/approvazioniR4'
@@ -31,6 +32,7 @@ import type { DecisionePianoR4 } from '@/lib/harness/r4/pianoChiave'
 import { CHIAVE_COORDINAZIONE_R4, catenaDellaSessioneR4, coordinazioneAccesaNellaCatenaR4 } from '@/lib/harness/r4/coordinazioneR4'
 import { annunciaCambioSessioneR4 } from '@/lib/harness/r4/avvisiSessioniR4'
 import { arrivaIstantanea, creaStatoImpostazioniR4, fineScrittura, inizioScrittura, istantaneaR4, type IstantaneaR4 } from '@/lib/harness/r4/impostazioniDalVivoR4'
+import { FIDUCIA_NESSUNA_R4, corpoFiduciaR4, fiduciaDaFonteR4, fidataDallaRispostaR4, type FiduciaR4 } from '@/lib/harness/r4/fiduciaR4'
 import {
     MOTIVO_TROPPE_RICHIESTE, attendiConsenso, chiediConsenso as apriRichiestaDiConsenso, consensoRichiesto, leggiAttesaConsenso, type AttesaConsenso, type EsitoConsenso,
 } from '@/lib/remoto/consensoDelPc'
@@ -211,6 +213,11 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
     const coordinazione = ref<{ accesa: boolean; delega: boolean; conosciuta: boolean }>({ accesa: false, delega: false, conosciuta: true })
     let modoScelto = false
     let permessoScelto = false
+    /**
+     * Riga 70 (owner 11/11 13:30 e 16:35): la fiducia della cartella di questa chat del PC, dall'istantanea (evento per evento, anche dalla
+     * storia: la riga fissa cambia senza una versione nuova, `riapplicaFiducia`) e dalla riga dell'elenco. Il r4 del telefono non la dice.
+     */
+    const fiducia = ref<FiduciaR4>(FIDUCIA_NESSUNA_R4)
 
     /*
      * ⛔ IMPOSTAZIONI-DAL-VIVO (owner 27/10/2026, contratto F, r4 `f573cdc93`): la fotografia intera delle impostazioni, decisa dalla
@@ -351,6 +358,8 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         let p = statoPannello.value
         const eraFinita = c.storiaFinita
         let daRinnovare = false
+        /** Pad 0.1.52: il giro rimasto aperto quando la rigiocata di QUESTO flusso è finita (`null` = nessuno, o nessuna fine nel pezzo). */
+        let apertoAllaFine: string | null = null
         for (const evento of leggiFlussoSse(interi)) {
             // la fine della storia può stare nello stesso pezzo: il vivo si decide evento per evento
             if (c.storiaFinita && evento.dati.type === 'RunError' && evento.dati.code === 'CHATGPT_TOKEN_DA_RINNOVARE') daRinnovare = true
@@ -382,7 +391,22 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
             const richiesta = richiestaDellaFigliaR4(evento.dati, sessioneId.value)
             if (richiesta) richiestaDellaFiglia(richiesta)
             if (evento.dati.type === 'CUSTOM' && evento.dati.name === 'talos.coda') coda.value = statoCodaR4(evento.dati.value)
+            if (evento.dati.type === 'CUSTOM' && evento.dati.name === 'talos.impostazioni-sessione') {
+                const istantanea = (evento.dati.value as { istantanea?: unknown } | null | undefined)?.istantanea
+                if (istantanea && typeof istantanea === 'object') {
+                    const prima = fiducia.value
+                    fiducia.value = fiduciaDaFonteR4(istantanea)
+                    /* la fiducia data o tolta (anche dal PC) riapplica il permesso SENZA una versione nuova (`riapplicaFiducia`): la versione
+                       qui sopra la scarta, e la pillola resterebbe a «Chiede prima». Il permesso segue la fotografia che cambia la fiducia. */
+                    const permessi = (istantanea as { permessi?: unknown }).permessi
+                    if ((prima.daChiedere !== fiducia.value.daChiedere || prima.nonFidata !== fiducia.value.nonFidata) && typeof permessi === 'string' && statoImpostazioni.inVolo === 0) {
+                        politica.value = { ...politica.value, permessi }
+                    }
+                }
+            }
             if (evento.dati.type === 'RunStarted' || evento.dati.type === 'RunError') inviando.value = false
+            if (evento.dati.type === 'RunStarted') interrottaDaUnRiavvio.value = false
+            if (evento.dati.type === 'CUSTOM' && evento.dati.name === 'talos.fine-rigiocata') apertoAllaFine = c.giro?.runId ?? null
         }
         // K3 piano: dopo il sì al piano r4 cambia modo e permesso; dal vivo si rileggono da qui, dalla storia no (`legacy/app.js:21141`)
         const impostazioni = c.impostazioni
@@ -394,6 +418,29 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         if (p !== statoPannello.value) statoPannello.value = p
         if (!eraFinita && c.storiaFinita) void riprendiFiglie()
         if (daRinnovare) void riprendiDopoIlRinnovo()
+        if (apertoAllaFine !== null && stato.value.giro?.runId === apertoAllaFine) void chiudiSeInterrottaSulPc(apertoAllaFine)
+    }
+
+    /**
+     * ⛔ Pad 0.1.52 (foto-0152-r4 15-21; difetto già nella 0.1.51): Codice › sessione nuova › `sleep 20` › l'app chiusa a forza dopo
+     * 6 s › riaperta. Il server di r4 riparte e ripristina la sessione come interrotta (`session-registry.mjs`, `interrotta: !conclusa`),
+     * ma la rigiocata finisce col `RunStarted` senza fine: il giro restava «al lavoro» con Stop acceso (oltre 4 minuti e mezzo: il
+     * `:battito` del flusso locale teneva buono il guardiano), e il compositore mandava alla coda, che il server rifiuta per una sessione
+     * interrotta. Come il PC (`legacy/app.js:29846-29856`, O-48 e O-50): finita la rigiocata con un giro aperto, si chiede la riga
+     * della sessione; se il server la dice interrotta il giro è finito e si chiude come interrotto, senza aspettare. Il messaggio dopo va
+     * allora a `resume`, che il server accetta (`session-registry.mjs`, decisione 198). Solo per il giro aperto alla fine della
+     * rigiocata e ancora lo stesso alla risposta: `resume` toglie `interrotta` prima del suo `RunStarted`, quindi un giro più nuovo non
+     * si tocca.
+     */
+    const interrottaDaUnRiavvio = ref(false)
+    async function chiudiSeInterrottaSulPc(runId: string): Promise<void> {
+        const id = sessioneId.value
+        if (!id) return
+        const riga = await rigaSulPc(id)
+        if (riga !== 'interrotta' || chiuso || sessioneId.value !== id || stato.value.giro?.runId !== runId) return
+        stato.value = chiudiGiroInterrottoR4(stato.value)
+        statoPannello.value = senzaGiroInCorsoR4(statoPannello.value)
+        interrottaDaUnRiavvio.value = true
     }
 
     // ---- K3-AP3: le richieste delle sotto-sessioni (`cartaDellaFiglia`, `leggiDomandaDellaFiglia`, `legacy/app.js:11320-11390`) ----
@@ -527,6 +574,8 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
             const fresca = !Number.isSafeInteger(versione)
                 || ((versione as number) > statoImpostazioni.applicata && statoImpostazioni.inVolo === 0)
             if (fresca && Number.isSafeInteger(versione)) statoImpostazioni = { ...statoImpostazioni, applicata: versione as number }
+            // riga 70: la fiducia è lo stato di adesso del PC, non un'impostazione scritta dal telefono: vale sempre
+            if (voce && sessioneId.value === id) fiducia.value = fiduciaDaFonteR4(voce)
             if (voce && sessioneId.value === id && !fresca) {
                 const catena = catenaDellaSessioneR4(id, elenco as { sessionId?: unknown; padreId?: unknown; permessiPerAttrezzo?: unknown }[], politica.value.perAttrezzo)
                 coordinazione.value = { accesa: catena.scelte ? coordinazioneAccesaNellaCatenaR4(catena.scelte) : false, delega: catena.delega, conosciuta: catena.scelte !== null }
@@ -718,6 +767,34 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         }
         return { ok: true }
     }
+    /**
+     * Riga 70: la risposta della persona alla domanda sulla fiducia (`POST /api/v1/folder-trust`, che il ponte remoto porta a
+     * `session.folder-trust`). Su un disco intero o sulla cartella utente sì e No valgono per questa conversazione sola. Il PC dice la
+     * decisione vera (un'altra finestra può aver risposto prima, e un No già dato non lo rovescia il telefono); poi la riga si rilegge.
+     */
+    async function rispondiFiducia(fidata: boolean): Promise<{ ok: true } | { ok: false; messaggio: string }> {
+        const id = sessioneId.value
+        if (!id) return { ok: false, messaggio: '' }
+        const soloQui = fiducia.value.soloQui
+        try {
+            const r = await cliente.richiesta({ metodo: 'POST', percorso: '/api/v1/folder-trust', corpo: JSON.stringify(corpoFiduciaR4(id, fidata, soloQui)) })
+            if (r.stato < 200 || r.stato >= 300) {
+                const e = erroreDalCorpo(r.stato, r.corpo)
+                return { ok: false, messaggio: messaggioErroreServerR4(e, talosCurrentLocale()) || e.message }
+            }
+            const detta = fidataDallaRispostaR4(r.corpo, fidata)
+            if (sessioneId.value === id) {
+                const trattenuta = fiducia.value.daChiedere
+                fiducia.value = { daChiedere: false, nonFidata: !detta, soloQui }
+                // come il PC (`dopoLaRisposta`): col Sì il server rimette l'Accesso pieno scelto senza una versione nuova, la pillola lo dice subito
+                if (detta && trattenuta) politica.value = { ...politica.value, permessi: 'Full access' }
+            }
+            void leggiTitolo()
+            return { ok: true }
+        } catch (guasto) {
+            return { ok: false, messaggio: guasto instanceof Error ? guasto.message : String(guasto) }
+        }
+    }
     async function impostaPermesso(permesso: string): Promise<{ ok: true } | { ok: false; messaggio: string }> {
         const esito = await scriviImpostazioni({ permessi: permesso })
         if (!esito.ok) return esito
@@ -905,7 +982,8 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
     let avantiDiFila = 0
     const alLavoro = () => inviando.value || inCorso.value !== null
 
-    type RigaSulPc = 'terminale' | 'viva' | 'ignota'
+    /** `interrotta` (da un riavvio del server) è anche terminale per il guardiano; `chiudiSeInterrottaSulPc` la distingue. */
+    type RigaSulPc = 'terminale' | 'interrotta' | 'viva' | 'ignota'
     async function rigaSulPc(id: string): Promise<RigaSulPc> {
         try {
             const risposta = await cliente.richiesta({ metodo: 'GET', percorso: '/api/v1/sessions' })
@@ -915,7 +993,7 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
             const voce = elenco.find((v) => typeof v === 'object' && v !== null && (v as { sessionId?: unknown }).sessionId === id) as
                 { conclusa?: unknown; interrotta?: unknown } | undefined
             if (!voce) return 'ignota'
-            return voce.conclusa === true || voce.interrotta === true ? 'terminale' : 'viva'
+            return voce.interrotta === true ? 'interrotta' : voce.conclusa === true ? 'terminale' : 'viva'
         } catch {
             return 'ignota'
         }
@@ -1302,9 +1380,11 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         return false
     }
 
-    /** K3-C1, «Compatta il contesto»: `{ compattato }` com'è andata, `null` se non è partita (errore in `errore`). */
-    async function compatta(): Promise<{ compattato: boolean } | null> {
-        if (!sessioneId.value) return null
+    /** K3-C1, «Compatta il contesto»: com'è andata (`compattato` e il motivo del nucleo), `null` se non è partita (errore in `errore`). */
+    async function compatta(): Promise<EsitoCompattaOraR4 | null> {
+        // Una alla volta, come la guardia `inviando` dell'invio: il secondo tocco mandava un'altra POST, e il suo rifiuto
+        // finiva nella riga d'errore mentre la prima lavorava ancora (revisione avversaria 0.1.53).
+        if (!sessioneId.value || aMano.value) return null
         errore.value = null
         /*
          * Revisione avversaria (1): r4 non manda l'inizio della compattazione a mano, solo i passi `manuale` e la fine. La riga viva la
@@ -1318,10 +1398,9 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         })
         if (!esito.ok) return null
         try {
-            const dati = (JSON.parse(esito.corpo) as { data?: { compattato?: unknown } }).data
-            return { compattato: dati?.compattato === true }
+            return leggiEsitoCompattaOraR4((JSON.parse(esito.corpo) as { data?: unknown }).data)
         } catch {
-            return { compattato: false }
+            return leggiEsitoCompattaOraR4(null)
         }
     }
 
@@ -1557,11 +1636,17 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         // R3: la linea caduta a giro vivo e il «Ricollegato» di 2 s
         ricollegamento, ricollegato,
         riconnettibile: computed(() => collegamentoPerso.value && motivoResa.value !== 'interrotta'),
+        // Pad 0.1.52: il giro rimasto aperto alla riapertura è stato chiuso perché il server dice la sessione interrotta da un riavvio
+        interrottaDaUnRiavvio,
+        // Pad 0.1.53: r4 ripristina in pausa la coda di una sessione interrotta da un riavvio; quella pausa non è dello Stop
+        codaPausaPerChiusura: computed(() => coda.value.inPausa && interrottaDaUnRiavvio.value),
         modello, ragionamento, impostaModello, impostaRagionamento,
         // K3 piano
         modalita, impostaModo, impostaPermesso, decidiPiano,
         // K3 Coordinazione
         coordinazione, impostaCoordinazione,
+        // riga 70: «Mi fido» dal telefono
+        fiducia, rispondiFiducia,
         pianoRichiesto: computed(() => stato.value.pianoRichiesto === true),
         revisioneDalVivo: computed(() => stato.value.revisioneDalVivo ?? null),
         // D-MO-12: la riga viva del riassunto che il giro aspetta (`null` quando non c'è)

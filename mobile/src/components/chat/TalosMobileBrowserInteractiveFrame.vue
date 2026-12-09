@@ -1,22 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowLeft, ArrowRight, ExternalLink, Minus, Plus, RefreshCw, X } from '@lucide/vue'
+import { ArrowLeft, ArrowRight, ExternalLink, Minus, Plus, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { useTalosModalSurface } from '@/composables/useTalosModalSurface'
+import { useTalosI18n } from '@/i18n'
 import type { TalosMobileBrowserEvidenceArtifact } from '@/lib/browser/browserContracts'
-import { mapBrowserImagePointer } from '@/lib/browser/browserImageGeometry'
 
 const props = defineProps<{
     artifacts: readonly TalosMobileBrowserEvidenceArtifact[]
-    interactionAvailable: boolean
-    retryArtifactId: string | null
 }>()
 
-const emit = defineEmits<{
-    retry: [artifactId: string]
-    openLive: [url: string]
-    interact: [value: { artifactId: string; normalizedX: number; normalizedY: number }]
-}>()
+const { tTesto } = useTalosI18n()
 
 const open = ref(false)
 const activeIndex = ref(0)
@@ -52,25 +46,18 @@ function changeZoom(delta: number): void {
     zoom.value = Math.min(4, Math.max(1, Number((zoom.value + delta).toFixed(2))))
 }
 
-function interact(event: MouseEvent): void {
-    const artifact = activeArtifact.value
-    const image = event.currentTarget as HTMLImageElement
-    const container = image.parentElement
-    if (!props.interactionAvailable || !artifact || !artifact.width || !artifact.height || !container) return
-    const rect = container.getBoundingClientRect()
-    const mapped = mapBrowserImagePointer(
-        { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-        artifact.width,
-        artifact.height,
-        { clientX: event.clientX, clientY: event.clientY },
-        { zoom: zoom.value },
-    )
-    if (!mapped) return
-    emit('interact', {
-        artifactId: artifact.id,
-        normalizedX: mapped.normalizedX,
-        normalizedY: mapped.normalizedY,
-    })
+// Owner 2026-12-02: «Apri pagina attiva» emitted an event nobody listened to,
+// and «Riprova» / the tap on the capture had no real action behind them. The
+// first now opens the page in the user's own browser (his tap, his cookies);
+// the other two are gone until something real can answer them.
+const openFailure = ref<string | null>(null)
+
+async function openLive(url: string): Promise<void> {
+    openFailure.value = null
+    const { openTalosLinkOnce } = await import('@/services/inAppBrowserService')
+    if (!await openTalosLinkOnce(url, 'system_browser')) {
+        openFailure.value = tTesto('library.linkOpenFailed', { url })
+    }
 }
 
 defineExpose({ openArtifact })
@@ -124,22 +111,13 @@ defineExpose({ openArtifact })
                     <Plus class="size-4" aria-hidden="true" />
                 </Button>
                 <Button
-                    v-if="activeArtifact.id === retryArtifactId"
-                    type="button"
-                    size="icon"
-                    variant="outline"
-                    :aria-label="$t('browser.retryCurrentFrame')"
-                    @click="emit('retry', activeArtifact.id)"
-                >
-                    <RefreshCw class="size-4" aria-hidden="true" />
-                </Button>
-                <Button
                     v-if="activeArtifact.source_url"
                     type="button"
                     size="sm"
                     variant="outline"
                     class="ml-auto min-h-touch"
-                    @click="emit('openLive', activeArtifact.source_url)"
+                    data-testid="talos-mobile-browser-open-live"
+                    @click="openLive(activeArtifact.source_url)"
                 >
                     <ExternalLink class="size-4" aria-hidden="true" />
                     {{ $t('browser.openLivePage') }}
@@ -152,13 +130,11 @@ defineExpose({ openArtifact })
                     :src="activeArtifact.preview_uri ?? undefined"
                     :alt="$t('browser.currentCapture')"
                     class="h-full w-full object-contain transition-transform motion-reduce:transition-none"
-                    :class="interactionAvailable ? 'cursor-crosshair' : 'cursor-default'"
                     :style="{ transform: `scale(${zoom})` }"
-                    @click="interact"
                 >
             </div>
-            <p v-if="!interactionAvailable" class="text-xs leading-5 text-[var(--talos-muted)]">
-                {{ $t('browser.trustedInteractionUnavailable') }}
+            <p v-if="openFailure" role="alert" class="text-xs leading-5 text-[var(--talos-muted)]">
+                {{ openFailure }}
             </p>
         </div>
     </div>

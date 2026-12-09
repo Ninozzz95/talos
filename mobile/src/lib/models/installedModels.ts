@@ -91,15 +91,30 @@ export function talosInstalledModelsView(
 ): TalosInstalledModelsView {
     const needle = (options.query ?? '').trim().toLowerCase()
     const sort = options.sort ?? TALOS_INSTALLED_MODEL_SORT_DEFAULT
-    // Pad, 21/10/2026: the on-device dictation model (`*.int8.onnx`, `tokens.txt`) was listed and counted as «models». It is
-    // managed from Settings → Voice; here only GGUF files are models.
-    const gguf = models.filter((model) => /\.gguf$/i.test(model.name))
+    const gguf = talosOnlyModelFiles(models)
     let kept = needle.length === 0 ? [...gguf] : gguf.filter((model) => matches(model, needle))
     if (typeof options.fitsWithinBytes === 'number') {
         kept = kept.filter((model) => talosInstalledModelFits(model, options.fitsWithinBytes))
     }
     kept.sort((left, right) => compare(sort, left, right))
     return { models: kept, total: gguf.length }
+}
+
+/**
+ * Pad, 21/10/2026, and again 09/12/2026 (foto-0153-linea-r4b/13, «tokens.txt 92 KB» in My models): the on-device dictation model
+ * (`*.int8.onnx`, `tokens.txt`, downloaded under `models/` like any repository) was listed and counted as «models». It is managed
+ * from Settings → Voice and stays where it is; only GGUF files are models (the local engine opens nothing else, `localAdapter.ts`).
+ */
+export function talosOnlyModelFiles<T extends { readonly name: string }>(files: readonly T[]): T[] {
+    return files.filter((file) => /\.gguf$/i.test(file.name))
+}
+
+/** The saved order (`models_sort`) applied as is, nothing filtered: the order chosen is the order found on reopening. */
+export function talosSortInstalledModels(
+    models: readonly TalosLocalModelFile[],
+    sort: TalosInstalledModelSort = TALOS_INSTALLED_MODEL_SORT_DEFAULT,
+): TalosLocalModelFile[] {
+    return [...models].sort((left, right) => compare(sort, left, right))
 }
 
 /**

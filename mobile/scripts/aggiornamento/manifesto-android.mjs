@@ -27,7 +27,9 @@ const CONTROLLO = /[\u0000-\u001f\u007f]/
 /** Le novità di una versione, nella forma che `TalosNoteAggiornamento.kt` accetta; lancia con un messaggio che dice cosa manca. */
 export function scriviNote(versione, sorgente) {
     const note = JSON.parse(sorgente)
-    const chiavi = Object.keys(note).sort().join(',')
+    // owner 02/12/2026 (v3053): `security: true` segna una release di sicurezza (niente «Salta»); scritta solo se vera
+    if ('security' in note && typeof note.security !== 'boolean') throw new Error(`note della ${versione}: "security" è true o false`)
+    const chiavi = Object.keys(note).filter((k) => k !== 'security').sort().join(',')
     if (chiavi !== 'en,it') throw new Error(`le note della ${versione} devono avere solo "en" e "it" (trovato: ${chiavi})`)
     for (const lingua of ['en', 'it']) {
         const voci = note[lingua]
@@ -38,7 +40,8 @@ export function scriviNote(versione, sorgente) {
             }
         }
     }
-    return JSON.stringify({ version: versione, en: note.en.map((v) => v.trim()), it: note.it.map((v) => v.trim()) }) + '\n'
+    const uscita = { version: versione, en: note.en.map((v) => v.trim()), it: note.it.map((v) => v.trim()) }
+    return JSON.stringify(note.security === true ? { ...uscita, security: true } : uscita) + '\n'
 }
 
 export function scriviManifesto({ apk, versione, data = new Date() }) {

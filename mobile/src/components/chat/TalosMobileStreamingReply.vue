@@ -621,6 +621,7 @@ onBeforeUnmount(() => {
             :ragionamento="sorgente.ragionamento.value"
             :attivi="attivi"
             :vivo="codaVuota"
+            riepilogo
         />
         <TalosMobileReasoningBlock v-if="streamingReasoning" :reasoning="streamingReasoning" live />
         <!-- Owner 2026-07-27: "si compenetra con le parole già renderizzate".

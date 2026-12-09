@@ -64,7 +64,13 @@ describe('ACAPO — gli a capo del modello restano a capo', () => {
         expect(senza.findAll('br')).toHaveLength(0)
     })
 
-    it('ACAPO-05 nella lista, la risposta del modello va a capo come l’ha scritta', async () => {
+    /*
+     * La lista monta pigri (`defineAsyncComponent`) i pezzi di una risposta e il test li aspetta tutti con
+     * `vi.dynamicImportSettled()`: la loro prima importazione a freddo, sotto il carico della suite intera, superava da sola i
+     * 5 s di serie (7601 ms il file, 09/12, candidata 0.1.53). Il test non ha un'attesa sua da proteggere, quindi gli si dà il
+     * tempo dell'import, come a `riepilogoPercorsoVero.test.ts`: un import che si blocca cade lo stesso, a 20 s.
+     */
+    it('ACAPO-05 nella lista, la risposta del modello va a capo come l’ha scritta', { timeout: 20_000 }, async () => {
         const w = mount(TalosMobileMessageList, {
             props: {
                 messages: [{

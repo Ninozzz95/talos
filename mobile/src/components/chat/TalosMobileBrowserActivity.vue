@@ -11,16 +11,9 @@ const TalosMobileBrowserScreenshotEvidence = defineAsyncComponent(
 const props = withDefaults(defineProps<{
     activities: readonly TalosMobileBrowserActivityView[]
     showUntrustedEvidence?: boolean
-    interactionAvailable?: boolean
 }>(), {
     showUntrustedEvidence: false,
-    interactionAvailable: false,
 })
-
-const emit = defineEmits<{
-    retry: [artifactId: string]
-    openLive: [url: string]
-}>()
 
 const { t } = useTalosI18n()
 const rawOpen = ref(false)
@@ -93,9 +86,6 @@ const rawAvailable = computed(() => props.showUntrustedEvidence && snapshots.val
 
         <TalosMobileBrowserScreenshotEvidence
             :activities="validActivities"
-            :interaction-available="interactionAvailable"
-            @retry="emit('retry', $event)"
-            @open-live="emit('openLive', $event)"
         />
 
         <div v-if="rawAvailable" class="mt-3 border-t border-[var(--talos-border)] pt-2">

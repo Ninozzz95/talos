@@ -240,6 +240,31 @@ describe('la sezione «Computer»', () => {
         await expect(c.eliminaSessione('pc-uno', 'negata')).rejects.toMatchObject({ code: 'CONSENT_REQUIRED', params: { cartellaId: 'c-1', nome: 'talos' } })
     })
 
+    it('FISS-TEL-05 fissa e toglie una sessione del PC sul ponte (session.pin); il canale si chiude; un rifiuto del PC risale col suo codice', async () => {
+        const f = pluginFinto()
+        const richieste: Array<{ op: string, args: unknown }> = []
+        f.plugin.invia = vi.fn(async ({ canale, json }) => {
+            const m = JSON.parse(json)
+            f.inviati.push({ canale, m })
+            if (m.t !== 'req') return
+            richieste.push({ op: m.op, args: m.args })
+            const risposta = m.args?.sessionId === 'negata'
+                ? { v: 1, t: 'res', n: m.n, ok: false, code: 'CONSENT_REQUIRED', message: 'The computer must allow this device to write in this folder.',
+                    reason: 'consent-required', params: { cartellaId: 'c-1', nome: 'talos' } }
+                : { v: 1, t: 'res', n: m.n, ok: true, data: { ok: true, fissata: m.args?.corpo?.fissata } }
+            queueMicrotask(() => f.emetti('remoto-messaggio', { canale, json: JSON.stringify(risposta) }))
+        })
+        const c = creaComputerRemoti(f.plugin)
+        await c.fissaSessione('pc-uno', 's1', true)
+        await c.fissaSessione('pc-uno', 's1', false)
+        expect(richieste).toEqual([
+            { op: 'session.pin', args: { sessionId: 's1', corpo: { fissata: true } } },
+            { op: 'session.pin', args: { sessionId: 's1', corpo: { fissata: false } } },
+        ])
+        expect((f.plugin.chiudi as ReturnType<typeof vi.fn>).mock.calls.filter(([a]) => a.canale === 'c2')).toHaveLength(2)
+        await expect(c.fissaSessione('pc-uno', 'negata', true)).rejects.toMatchObject({ code: 'CONSENT_REQUIRED', params: { cartellaId: 'c-1' } })
+    })
+
     it('RCM-11 R-M4 Q2: le cartelle ammesse del PC (projects.list), solo id e nome validi; il canale si chiude; un guasto torna col codice', async () => {
         const f = pluginFinto()
         f.plugin.invia = vi.fn(async ({ canale, json }) => {

@@ -9,7 +9,7 @@ import { creaClienteRemoto } from './clienteRemoto'
 import { trasportoNativo } from './trasportoNativo'
 import { pluginRemoto } from './pluginRemoto'
 import { apriPonteRemoto, collegaConRitentativo } from './sessioneRemota'
-import { eliminaSessioneR4, leggiSessioniR4, rinominaSessioneR4, type TalosRigaSessioneR4 } from '@/lib/harness/r4/elencoSessioniR4'
+import { eliminaSessioneR4, fissaSessioneR4, leggiSessioniR4, rinominaSessioneR4, type TalosRigaSessioneR4 } from '@/lib/harness/r4/elencoSessioniR4'
 import { idValidoDelPc } from './ponteRemotoR4'
 import { attendiConsenso, chiediConsenso, type AttesaConsenso, type EsitoConsenso } from './consensoDelPc'
 import { requestTalosNotifications } from '@/services/devicePermissions'
@@ -283,6 +283,8 @@ export function creaComputerRemoti(plugin: PluginComputer, {
     }
     const rinominaSessione = (pcId: string, sessionId: string, nome: string) => conIlPonte(pcId, (ponte) => rinominaSessioneR4(ponte, sessionId, nome))
     const eliminaSessione = (pcId: string, sessionId: string) => conIlPonte(pcId, (ponte) => eliminaSessioneR4(ponte, sessionId))
+    /** UI-146: fissa o toglie una sessione del PC (`session.pin`), col consenso della cartella come Rinomina. */
+    const fissaSessione = (pcId: string, sessionId: string, fissata: boolean) => conIlPonte(pcId, (ponte) => fissaSessioneR4(ponte, sessionId, fissata))
 
     /**
      * ⛔ D-MOCK-11 (contratto R5.12, parte 1, punto 3): «Chiedi al PC» dopo un `CONSENT_REQUIRED` su una riga del PC (Rinomina,
@@ -447,7 +449,7 @@ export function creaComputerRemoti(plugin: PluginComputer, {
     }
 
     return {
-        elenco, fase, aggiorna, accoppia, collegaUnComputer, annulla, riposa, controlla, sessioni, riepilogo, cartelle, dimentica, dimenticaSoloQui, rinominaSessione, eliminaSessione,
+        elenco, fase, aggiorna, accoppia, collegaUnComputer, annulla, riposa, controlla, sessioni, riepilogo, cartelle, dimentica, dimenticaSoloQui, rinominaSessione, eliminaSessione, fissaSessione,
         chiediConsensoAlPc,
         notifiche, attivaNotifiche, provaNotifica, disattivaNotifiche,
     }

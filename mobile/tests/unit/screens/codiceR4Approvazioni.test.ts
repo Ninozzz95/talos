@@ -61,7 +61,7 @@ vi.mock('@/stores/settings', () => ({
 }))
 vi.mock('@/composables/useTalosMobileDictation', async () => {
     const { ref } = await import('vue')
-    return { useTalosMobileDictation: () => ({ visible: ref(true), status: ref('idle'), level: ref(0), error: ref(''), errorCode: ref(null), toggle: vi.fn(), cancel: vi.fn(), finisci: vi.fn() }) }
+    return { useTalosMobileDictation: () => ({ visible: ref(true), status: ref('idle'), level: ref(0), error: ref(''), errorCode: ref(null), toggle: vi.fn(), cancel: vi.fn(), finisci: vi.fn(), dimenticaErrore: vi.fn() }) }
 })
 
 import CodiceR4Screen from '@/screens/CodiceR4Screen.vue'
@@ -99,9 +99,19 @@ describe('le approvazioni nel Codice su r4 (K3-AP1)', () => {
         expect(carta.get('[data-parte="motivo"]').text()).toContain('“Asks first”')
         expect(carta.findAll('[data-scelta]').map((b) => b.attributes('data-scelta'))).toEqual(['nega', 'unaVolta', 'sessione'])
         // sotto la riga dell'attrezzo: la parte del giro con «Lancia i test» viene prima della carta
+        // ⭐ 08/12/2026 (riepilogo dei passi): la riga è la pillola del giro; il comando esatto sta nel suo pannello
         const riga = w.findAll('[data-testid="talos-tool-trail"]').at(-1)!
-        expect(riga.text()).toContain('echo test-ok')
+        expect(riga.text()).toContain('Ran a command')
         expect(riga.element.compareDocumentPosition(carta.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        await riga.get('[data-testid="talos-riepilogo-pillola"]').trigger('click')
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        // la riga dice la descrizione del modello; il dettaglio del passo, nella Richiesta, il comando esatto
+        const passo = riga.findAll('[data-testid="talos-riepilogo-passo"]').find((p) => p.text().includes('Ran a command'))!
+        expect(passo.text()).toContain('Lancia i test')
+        await passo.get('button').trigger('click')
+        await flushPromises()
+        expect(riga.get('[data-testid="talos-riepilogo-richiesta"]').text()).toBe('echo test-ok')
         w.unmount()
     })
 

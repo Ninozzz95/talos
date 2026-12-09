@@ -62,6 +62,13 @@ describe('TalosMobileProviderIcon', () => {
         }
     })
 
+    // ⛔ Riga 281 (owner v3058): un fornitore del registro di r4 che la chat non disegna (Groq…) ha il suo nome, non «Unknown provider»
+    it('PROV-LABEL-281 a provider from the r4 registry is named, with the fallback mark', () => {
+        const wrapper = mount(TalosMobileProviderIcon, { props: { provider: 'zai-anthropic' } })
+        expect(wrapper.get('[role="img"]').attributes('aria-label')).toBe('Z.AI (Anthropic port)')
+        expect(wrapper.get('[data-provider-fallback]').exists()).toBe(true)
+    })
+
     it('renders a controlled fallback for unknown provider input', () => {
         const wrapper = mount(TalosMobileProviderIcon, {
             props: { provider: 'unsupported-provider' },

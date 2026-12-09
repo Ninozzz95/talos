@@ -29,8 +29,18 @@ export type TalosAsrInstallProgress =
 
 export const TALOS_ASR_NOME_DEL_TRASFERIMENTO = TALOS_MODELLO_PARAKEET.nome
 
-export function talosModelloVocalePronto(): Promise<boolean> {
-    return talosMotoreLocale().disponibile()
+/**
+ * Riga 285 p3 (Pad 09/12, foto 68-70): i file c'erano e la schermata diceva «Non scaricato». Il sigillo lo scrive `verifica`,
+ * che girava solo dentro l'attesa del download: un download finito a schermata chiusa lasciava i file senza sigillo.
+ * ⇒ Con TUTTI i file al peso esatto si verifica qui; un file corto non si rilegge mai. Il sigillo poi regge: anche ai
+ *   riavvii, da quando `TalosModelSeal` non confronta più il numero di dispositivo nello storage esterno (FUSE lo cambia a
+ *   ogni riavvio: prima il sigillo decadeva e qui si rileggevano 670 MB a ogni accensione). Si rilegge solo se un file
+ *   cambia davvero (dimensione, data o inode). La dettatura usa la stessa soglia (`avviaVerificaSeIntero`).
+ */
+export async function talosModelloVocalePronto(): Promise<boolean> {
+    if (await talosMotoreLocale().disponibile()) return true
+    const { file } = await talosAsrLocalePonte().stato(TALOS_ASR_DOVE).catch(() => ({ file: {} as Record<string, number> }))
+    return TALOS_MODELLO_PARAKEET.file.every((f) => file?.[f.nome] === f.byte) && verificaEPronto()
 }
 
 /**
@@ -39,9 +49,9 @@ export function talosModelloVocalePronto(): Promise<boolean> {
  * già — si fa ricalcolare l'impronta dal file com'è e la si sigilla; «pronto» resta il confronto con le impronte fissate.
  */
 async function verificaEPronto(): Promise<boolean> {
-    if (await talosModelloVocalePronto()) return true
+    if (await talosMotoreLocale().disponibile()) return true
     await talosAsrLocalePonte().verifica(TALOS_ASR_DOVE).catch(() => null)
-    return talosModelloVocalePronto()
+    return talosMotoreLocale().disponibile()
 }
 
 export async function talosInstallaModelloVocale(

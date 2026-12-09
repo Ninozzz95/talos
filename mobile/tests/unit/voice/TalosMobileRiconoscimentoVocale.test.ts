@@ -71,4 +71,17 @@ describe('N12 — «Riconoscimento vocale sul dispositivo» nelle Impostazioni',
         expect(s.rimuovi).toHaveBeenCalledTimes(1)
         expect(t(w, 'talos-voice-recognition-status').text()).toBe('Not downloaded')
     })
+
+    // Riga 285 p3: while the files on the device are being checked (a few seconds of hashing), it never says «Not downloaded».
+    it('riga 285 p3: while the device is still being read it says it is checking, with no Download button', async () => {
+        let rispondi: (v: boolean) => void = () => {}
+        const s = { ...servizio(false), pronto: vi.fn(() => new Promise<boolean>((ok) => { rispondi = ok })) }
+        const w = mount(TalosMobileRiconoscimentoVocale, { props: { servizio: s } })
+        await flushPromises()
+        expect(t(w, 'talos-voice-recognition-status').text()).toBe('Checking the files…')
+        expect(t(w, 'talos-voice-recognition-download').exists()).toBe(false)
+        rispondi(true)
+        await flushPromises()
+        expect(t(w, 'talos-voice-recognition-status').text()).not.toBe('Not downloaded')
+    })
 })

@@ -325,6 +325,12 @@ function chiudiGiro(ultimo: GiroR4): GiroR4 {
     return { ...resto, inCorso: false, ...(titolo ? { titolo } : {}) }
 }
 
+/** Pad 0.1.52: il giro interrotto da un riavvio (`chiudiGiroInterrottoR4`) non resta «in corso» nell'indice dei giri. */
+export function senzaGiroInCorsoR4(p: PannelloR4): PannelloR4 {
+    const ultimo = p.giri.at(-1)
+    return ultimo?.inCorso ? { ...p, giri: [...p.giri.slice(0, -1), chiudiGiro(ultimo)] } : p
+}
+
 function applicaAlResto(p: PannelloR4, evento: Record<string, unknown>): PannelloR4 {
     switch (evento.type) {
         case 'RunStarted': {

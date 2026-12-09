@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { computed, reactive } from 'vue'
 
 /**
@@ -36,7 +36,14 @@ describe('la coda in streaming con una sorgente iniettata (K3-B2)', () => {
         }
         const w = mount(TalosMobileStreamingReply, { global: { provide: { [TALOS_SORGENTE_STREAMING as symbol]: sorgente } } })
         // La riga dell'attrezzo e il ragionamento vengono SOLO dalla sorgente iniettata (il testo si rivela a fotogrammi).
-        await vi.waitFor(() => expect(w.text()).toContain('NOTA.md'))
+        // ⭐ 08/12/2026 (riepilogo dei passi): la riga è il passo vivo della pillola; il file che legge sta nel pannello
+        await vi.waitFor(() => expect(w.find('[data-testid="talos-riepilogo-pillola"]').exists()).toBe(true))
+        expect(w.get('[data-testid="talos-riepilogo-pillola"]').text()).toContain('Reading a file…')
+        await w.get('[data-testid="talos-riepilogo-pillola"]').trigger('click')
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        expect(document.body.textContent).toContain('NOTA.md · in progress')
+        w.unmount()
         expect(w.find('[data-testid="talos-reasoning-block"]').exists()).toBe(true)
         expect(w.text()).not.toContain('TESTO DELLA CHAT')
     })

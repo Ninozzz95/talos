@@ -11,6 +11,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import TalosMobileCodaDelGiro from '@/components/chat/TalosMobileCodaDelGiro.vue'
+import TalosCodiceR4Coda from '@/components/codice/TalosCodiceR4Coda.vue'
 import type { TalosCodaVoce } from '@/lib/chat/codaDelGiro'
 import { __resetTalosTabletLayoutForTests } from '@/composables/useTalosTabletLayout'
 import { readFileSync } from 'node:fs'
@@ -92,6 +93,25 @@ describe('TalosMobileCodaDelGiro', () => {
         expect(view.get('[data-testid="talos-queue-hint"]').text()).toContain('Paused by Stop: it goes only when you send it.')
         await view.get('[data-testid="talos-queue-resume"]').trigger('click')
         expect(view.emitted('riprendi')).toEqual([[]])
+    })
+
+    it('CODA-UI-03b in pausa per la chiusura dell’app (force-stop): nessuno ha premuto Stop, e la riga non lo dice', () => {
+        const view = mountStrip({ inPausa: true, pausaPerChiusura: true, azione: 'invia-ora' })
+        const riga = view.get('[data-testid="talos-queue-hint"]').text()
+        expect(riga).toContain('Paused: the app was closed. It goes only when you send it.')
+        expect(riga).not.toContain('Stop')
+    })
+
+    it('CODA-UI-03c il Codice su r4 passa alla striscia il motivo della pausa', () => {
+        wrapper = mount(TalosCodiceR4Coda, {
+            attachTo: document.body,
+            global: { stubs: { teleport: true } },
+            props: { coda: { voci: [{ id: 'a', testo: 'ciao', immagini: 0 }], inPausa: true }, pausaPerChiusura: true, giroVivo: false, sessioneId: 's' },
+        })
+        expect(wrapper.get('[data-testid="talos-queue-hint"]').text()).toContain('the app was closed')
+        // and the Code screen hands it the reason its conversation knows (`useConversazioneR4`, `codaPausaPerChiusura`)
+        const schermata = readFileSync(resolve(process.cwd(), 'src/screens/CodiceR4Screen.vue'), 'utf8')
+        expect(schermata).toContain(':pausa-per-chiusura="conversazione.codaPausaPerChiusura.value"')
     })
 
     it('CODA-UI-04 «Riprendi la coda» SOLO in pausa', () => {

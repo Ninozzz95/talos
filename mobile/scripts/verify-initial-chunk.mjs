@@ -961,7 +961,7 @@ const DYNAMIC_BOUNDARIES = [
     // popover are needed only while a durable transfer exists. Keep that
     // global reachability without charging first chat paint for the panel.
     {
-        suffix: 'src/components/shell/TalosMobileDownloadCenterTrigger.vue',
+        suffix: 'src/components/shell/TalosMobileDownloadRing.vue',
         code: 'TALOS_DOWNLOAD_CENTER_NOT_LAZY',
     },
     {

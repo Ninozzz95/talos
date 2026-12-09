@@ -30,6 +30,14 @@ import java.io.File;
  *
  * ⛔ Nel dubbio il sigillo non vale e si ricalcola: dimensione, data, inode o
  * dispositivo diversi, o un sigillo nato nello stesso secondo della modifica.
+ *
+ * ⛔ Il dispositivo NON conta nello storage esterno (riga 285 p3, Pad 09/12/2026,
+ * letto in sola lettura): sotto `/storage` (`getExternalFilesDir`, servito da
+ * FUSE) il numero di dispositivo di `stat` cambia a OGNI riavvio, mentre
+ * dimensione, data e inode restano. Prima il sigillo decadeva a ogni riavvio:
+ * la schermata Voce rileggeva 670 MB e la dettatura saltava Parakeet senza
+ * dirlo. Lì restano dimensione, data e inode: un file sostituito con la stessa
+ * dimensione e la stessa data ha un altro inode, e il sigillo non vale.
  */
 public final class TalosModelSeal {
 
@@ -76,14 +84,36 @@ public final class TalosModelSeal {
      * essere cambiato dopo il calcolo senza che la data lo mostri.
      */
     public static boolean stillValid(Seal seal, Stat now) {
+        return stillValid(seal, now, null);
+    }
+
+    /**
+     * Come {@link #stillValid(Seal, Stat)}, sapendo dove sta il file: nello storage
+     * esterno il numero di dispositivo non si confronta ({@link #deviceChangesOnReboot}).
+     * Senza percorso si resta severi e il dispositivo conta.
+     */
+    public static boolean stillValid(Seal seal, Stat now, String absolutePath) {
         if (seal == null || now == null || seal.stat == null) return false;
         if (seal.sha256 == null || seal.sha256.isEmpty()) return false;
         Stat a = seal.stat;
-        if (a.bytes != now.bytes || a.mtimeMs != now.mtimeMs
-                || a.inode != now.inode || a.device != now.device) {
+        if (a.bytes != now.bytes || a.mtimeMs != now.mtimeMs || a.inode != now.inode) {
             return false;
         }
+        if (a.device != now.device && !deviceChangesOnReboot(absolutePath)) return false;
         return seal.sealedAtMs / 1000L > now.mtimeMs / 1000L;
+    }
+
+    /**
+     * Se il percorso sta nello storage esterno, dove `st_dev` non è stabile fra un
+     * riavvio e l'altro: `/storage/…` (dove Android dà `getExternalFilesDir`),
+     * `/sdcard/…` e `/mnt/…` che ci portano. Solo il PREFISSO del percorso conta:
+     * un nome che contiene «storage» più in giù non basta.
+     */
+    static boolean deviceChangesOnReboot(String absolutePath) {
+        if (absolutePath == null) return false;
+        return absolutePath.startsWith("/storage/")
+                || absolutePath.startsWith("/sdcard/")
+                || absolutePath.startsWith("/mnt/");
     }
 
     /** I dati di `stat` di un file, o null se non si leggono. */
@@ -103,7 +133,7 @@ public final class TalosModelSeal {
         Stat now = statOf(file);
         if (now == null) return null;
         Seal seal = load(context, file);
-        return stillValid(seal, now) ? seal.sha256 : null;
+        return stillValid(seal, now, file.getAbsolutePath()) ? seal.sha256 : null;
     }
 
     /**

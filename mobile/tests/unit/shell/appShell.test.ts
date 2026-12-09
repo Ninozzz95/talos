@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { nextTick, reactive, ref } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
-import { createRouter, createMemoryHistory, type Router } from 'vue-router'
+import { createRouter, createMemoryHistory, createWebHistory, type Router } from 'vue-router'
 import { TALOS_MOBILE_ROUTES } from '@/lib/mobileRoutes'
 import { __resetSettingsStoreForTests, useSettingsStore } from '@/stores/settings'
 
@@ -59,6 +59,20 @@ vi.mock('@/services/localEngine', async (originale) => ({
     ...(await originale<typeof import('@/services/localEngine')>()),
     talosPrepareGpuInBackground: gpuSpy.prepare,
 }))
+
+/*
+ * Indietro di Android, per le prove della cronologia (collaudo 0.1.53, giro 285). Le altre prove spengono il ciclo di vita
+ * (`__TALOS_M1_DISABLE__ = ['lifecycle']`) e non toccano queste finte; qui si tiene il gestore che App registra.
+ */
+const indietro = vi.hoisted(() => ({ onBack: null as null | ((e: { canGoBack: boolean }) => unknown) }))
+vi.mock('@/services/nativeAppLifecycle', async (originale) => ({
+    ...(await originale<typeof import('@/services/nativeAppLifecycle')>()),
+    registerNativeAppLifecycle: (opzioni: { onBack: (e: { canGoBack: boolean }) => unknown }) => {
+        indietro.onBack = opzioni.onBack
+        return { ready: Promise.resolve(), dispose: async () => undefined }
+    },
+}))
+vi.mock('@/services/resumeRelock', () => ({ registerTalosResumeRelock: () => ({ dispose: async () => undefined }) }))
 
 import App from '@/App.vue'
 import Sidebar from '@/components/shell/TalosMobileSidebar.vue'
@@ -1025,5 +1039,78 @@ describe('la voce Codice della barra laterale', () => {
         expect(barra).toContain("key: 'navigation.harness', icon: Code2 }")
         expect(barra).not.toMatch(/navigation\.harness', icon: Settings/)
         expect(readFileSync(resolve(radice, 'src/App.vue'), 'utf8')).toContain('harness: Code2')
+    })
+})
+
+/**
+ * Collaudo 0.1.53, giro 285. Foto 61: «Back to Settings» nel Laboratorio dei modelli (aperto dalla voce «Models» della barra,
+ * cioè dalla chat) portava alla chat. Foto 08, 17: Indietro di Android dalla chat portava a Impostazioni › Account aperte minuti
+ * prima, e la bozza si perdeva. In tutti e due i casi Indietro tornava alla voce precedente della cronologia anche quando era
+ * in un'ALTRA stazione. Cronologia vera del browser (`createWebHistory`), come nell'app.
+ */
+describe('Indietro non esce dalla stazione per la cronologia (collaudo 0.1.53, giro 285)', () => {
+    beforeEach(() => {
+        __resetToastsForTests()
+        window.__TALOS_M1_DISABLE__ = []
+        indietro.onBack = null
+        mockState.controller = makeController()
+        __resetSettingsStoreForTests()
+        __resetPreferencesStoreForTests()
+        window.localStorage.setItem('CapacitorStorage.talos.mobile.settings', JSON.stringify({
+            defaults_v3: true,
+            presentation_v2: true,
+            shell: { immersive_header: false, composer_shape: 'classic' },
+            onboarding: { intro_version: 2, intro_outcome: 'completed', setup_dismissed: true },
+        }))
+        window.history.replaceState(null, '', '/')
+    })
+    afterEach(() => {
+        __resetToastsForTests()
+        window.__TALOS_M1_DISABLE__ = undefined
+        window.localStorage.clear()
+    })
+
+    async function app() {
+        const router = createRouter({
+            history: createWebHistory(),
+            routes: TALOS_MOBILE_ROUTES.map((r) => ({ path: r.path, name: r.name, component: r.component })),
+        })
+        router.push('/')
+        await router.isReady()
+        const wrapper = mount(App, { global: { plugins: [router] }, attachTo: document.body })
+        await flushPromises()
+        await vi.waitFor(() => expect(indietro.onBack).not.toBeNull())
+        return { router, wrapper }
+    }
+
+    it('INDIETRO-01 «Back to Settings» nel Laboratorio aperto dalla chat porta alle Impostazioni', async () => {
+        const { router, wrapper } = await app()
+        await router.push({ name: 'settings-models' }) // la voce «Models» della barra, dalla chat
+        await vi.waitFor(() => expect(wrapper.find('[aria-label="Back to Settings"]').exists()).toBe(true))
+        await wrapper.get('[aria-label="Back to Settings"]').trigger('click')
+        await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('settings'))
+        await new Promise((fatto) => setTimeout(fatto, 50))
+        expect(router.currentRoute.value.name).toBe('settings')
+        wrapper.unmount()
+    })
+
+    it('INDIETRO-02 dentro la stessa stazione Indietro resta temporale: dalla prova torna alla fonte da cui ci si è arrivati', async () => {
+        const { router, wrapper } = await app()
+        await router.push('/research/r1/source/0')
+        await router.push('/research/r1/claim/0')
+        await flushPromises()
+        expect(await indietro.onBack!({ canGoBack: true })).toBe('history')
+        wrapper.unmount()
+    })
+
+    it('INDIETRO-03 dalla chat Indietro non riapre Impostazioni › Account di prima: chiede il secondo colpo per uscire', async () => {
+        const { router, wrapper } = await app()
+        await router.push({ name: 'settings', query: { tab: 'account' } })
+        await router.push({ name: 'chat' }) // tornata alla chat
+        await flushPromises()
+        expect(await indietro.onBack!({ canGoBack: true })).toBe('handled')
+        expect(router.currentRoute.value.name).toBe('chat')
+        expect(useTalosMobileToasts().items.value.at(-1)?.message).toBe('Press back again to leave TALOS')
+        wrapper.unmount()
     })
 })

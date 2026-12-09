@@ -110,24 +110,20 @@ function mountPanel(replayIntro = vi.fn()) {
 }
 
 describe('TalosMobileSettingsAccountPanel (F2-T6)', () => {
-    it('states the local-first identity honestly with PREDISPOSED (gated) sign-in', () => {
+    it('states the local-first identity without a sign-in that does not sign in', () => {
         const { wrapper } = mountPanel()
         expect(wrapper.text()).toMatch(/local/i)
         expect(wrapper.text()).toMatch(/no account is required/i)
-        // Owner 2026-07-24: OAuth is present but PREDISPOSED — gated ("Soon"),
-        // no fake session; the local-first honesty is preserved.
-        expect(wrapper.find('[data-testid="talos-oauth-google"]').exists()).toBe(true)
-        expect(wrapper.find('[data-testid="talos-oauth-apple"]').exists()).toBe(true)
-        expect(wrapper.text()).toMatch(/predisposed/i)
-        expect(wrapper.text()).toMatch(/soon/i)
+        // Owner 2026-12-02 (riga 284, 0.1.52): «Continue with Google/Apple · Soon» only answered «not yet» — gone.
+        expect(wrapper.find('[data-testid^="talos-oauth-"]').exists()).toBe(false)
+        expect(wrapper.text()).not.toMatch(/soon|roadmap|predisposed/i)
     })
 
-    it('I18N-08 localizes OAuth controls instead of rendering store-owned English', () => {
+    it('says the same in Italian, with no «Presto» and nothing «previsto»', () => {
         testI18n.global.locale.value = 'it'
         const { wrapper } = mountPanel()
-
-        expect(wrapper.get('[data-testid="talos-oauth-google"]').text()).toContain('Continua con Google')
-        expect(wrapper.get('[data-testid="talos-oauth-apple"]').text()).toContain('Continua con Apple')
+        expect(wrapper.text()).toContain('Non serve un account.')
+        expect(wrapper.text()).not.toMatch(/presto|prevista|Continua con Google/i)
     })
 
     it('edits and persists the local display name', async () => {

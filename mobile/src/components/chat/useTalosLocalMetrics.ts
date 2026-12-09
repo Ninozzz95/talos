@@ -48,7 +48,7 @@ function misuraValida(valore: unknown): valore is TalosLocalGenerationMetrics {
     if (!valore || typeof valore !== 'object') return false
     const m = valore as Record<string, unknown>
     return typeof m.traceId === 'string' && typeof m.finishedAt === 'number'
-        && ['firstVisibleMs', 'tokensPerSecond', 'msPerToken', 'producedTokens', 'promptTokens', 'prefillMs', 'engineFirstTokenMs']
+        && ['firstVisibleMs', 'tokensPerSecond', 'msPerToken', 'producedTokens', 'promptTokens', 'prefillMs', 'engineFirstTokenMs', 'fromTouchMs']
             .every((campo) => numeroONull(m[campo] ?? null))
 }
 

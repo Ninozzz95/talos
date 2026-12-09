@@ -93,6 +93,9 @@ test('the reply header never runs under the bar, with no hole before the time (j
     await configureChatProvider(page)
     await sendChatMessage(page, 'Reply with the single word OK.', 'OK')
     await sendChatMessage(page, `Reply with OK. ${FILLER}`, 'OK')
+    // judge, round 285: the helper waits for the FIRST «OK»; the second reply must land too before the chat stops moving
+    await expect(page.locator('.assistant-header')).toHaveCount(2)
+    await expect(page.getByTestId('talos-mobile-streaming')).toHaveCount(0)
     const risultati: Record<string, Misura> = {}
 
     for (const m of MISURE) {
@@ -103,6 +106,9 @@ test('the reply header never runs under the bar, with no hole before the time (j
             for (const nome of [CORTO, LUNGO, ENORME]) {
                 const chiave = `${m.nome}-${tema}-${nome === CORTO ? 'corto' : nome === LUNGO ? 'lungo' : 'enorme'}`
                 await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(tema === 'dark')
+                // judge, round 285: the header leaves the text margin only while it sits under the bar, so it is measured THERE
+                await portaSottoLaBarra(page)
+                await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
                 const x = await misura(page, nome)
                 risultati[chiave] = x
                 // «Talos» clear of the menu pill (phone) or of the back button (tablet)

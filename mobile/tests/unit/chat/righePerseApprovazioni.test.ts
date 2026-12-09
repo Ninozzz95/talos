@@ -158,22 +158,26 @@ function ricevute(nodo: ReturnType<typeof bolle>[number]): string[] {
     return nodo.findAll('[data-testid="talos-authorization-outcome"]').map((riga) => riga.text().replace('chat.permissionGranted', '').trim())
 }
 
-/** Apre il gruppo degli attrezzi, se c'è, perché tutte le righe siano nel testo. */
+/**
+ * ⭐ Riepilogo dei passi (owner 08/12/2026, riga 300): le righe stanno nel pannello che la pillola apre. Lo apre, perché tutte le
+ * righe siano nel testo (il `teleport` è finto: il pannello si disegna dentro la bolla).
+ */
 async function apri(nodo: ReturnType<typeof bolle>[number]): Promise<void> {
-    const gruppo = nodo.find('[data-testid="talos-tool-group"] button')
-    if (gruppo.exists() && gruppo.attributes('aria-expanded') === 'false') await gruppo.trigger('click')
+    const pillola = nodo.find('[data-testid="talos-riepilogo-pillola"]')
+    if (!pillola.exists()) return
+    await pillola.trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
 }
 
-/** Il testo delle righe degli attrezzi, senza la riga di riassunto del gruppo (che le nomina tutte). */
+/** Il testo dei passi nel pannello del riepilogo, in ordine (titolo e dettaglio di ognuno). */
 function testoDelleRighe(nodo: ReturnType<typeof bolle>[number]): string {
-    const riassunto = nodo.find('[data-testid="talos-tool-group"] button')
-    return nodo.findAll('[data-segmento="attrezzi"]').map((blocco) => blocco.text()).join(' ')
-        .replace(riassunto.exists() ? riassunto.text() : '', '')
+    return nodo.findAll('[data-testid="talos-riepilogo-passo"]').map((passo) => passo.text()).join(' ')
 }
 
 /** Le quattro righe del copione, nell'ordine: posizione nel testo delle righe. */
 function ordineDelleRighe(testo: string): number[] {
-    return ['Looking at your notes', 'Looking at your tasks', 'Checking what it remembers: caffè', 'Making an interactive visual'].map((pezzo) => testo.indexOf(pezzo))
+    return ['Looking at your notes', 'Looking at your tasks', 'Checking what it remembers', 'Making an interactive visual'].map((pezzo) => testo.indexOf(pezzo))
 }
 
 describe('righe degli attrezzi dopo tre permessi (Pad 20/10)', () => {
@@ -198,7 +202,9 @@ describe('righe degli attrezzi dopo tre permessi (Pad 20/10)', () => {
         const posizioni = ordineDelleRighe(testoDelleRighe(bolla))
         expect(posizioni.every((posizione) => posizione >= 0), bolla.text()).toBe(true)
         expect([...posizioni].sort((a, b) => a - b)).toEqual(posizioni)
-        expect(bolla.get('[data-testid="talos-tool-group"] button').text()).toContain('4 steps')
+        expect(bolla.get('[data-testid="talos-riepilogo-conteggio"]').text()).toBe('4')
+        // il dettaglio della riga (la query) resta, sotto il titolo del passo
+        expect(testoDelleRighe(bolla)).toContain('caffè')
         expect(ricevute(bolla)).toEqual([titolo(NOTE.name), titolo(ATTIVITA.name), titolo(MEMORIA.name)])
         expect(bolla.text()).toContain(RISPOSTA)
     })
@@ -225,8 +231,9 @@ describe('righe degli attrezzi dopo tre permessi (Pad 20/10)', () => {
         expect(visibili.map((nodo) => nodo.attributes('data-testid') ?? nodo.attributes('data-message-id'))).toEqual(['talos-mobile-streaming'])
         const bolla = visibili[0]!
         expect(ricevute(bolla)).toEqual([titolo(NOTE.name), titolo(ATTIVITA.name), titolo(MEMORIA.name)])
-        // La riga viva si vede anche a gruppo chiuso.
-        expect(bolla.get('[data-testid="talos-tool-activity"]').text()).toContain('caffè')
+        // Il passo vivo si vede nella pillola, e nel pannello col suo dettaglio.
+        expect(bolla.get('[data-testid="talos-tool-activity"] [data-testid="talos-riepilogo-pillola"]').attributes('data-vivo')).toBe('true')
+        expect(bolla.get('[data-testid="talos-tool-activity"]').text()).toContain('Checking what it remembers…')
         await apri(bolla)
         const testo = testoDelleRighe(bolla)
         const [note, attivita, memoria] = ordineDelleRighe(testo)
@@ -245,6 +252,7 @@ describe('righe degli attrezzi dopo tre permessi (Pad 20/10)', () => {
         const bolla = visibili[0]!
         expect(ricevute(bolla)).toEqual([titolo(NOTE.name), titolo(ATTIVITA.name), titolo(MEMORIA.name)])
         expect(bolla.find('[data-testid="talos-tool-activity"]').exists()).toBe(false)
+        await apri(bolla)
         const testo = testoDelleRighe(bolla)
         expect(testo).toContain('Looking at your notes')
         expect(testo.indexOf('Looking at your notes')).toBeLessThan(testo.indexOf('Looking at your tasks'))

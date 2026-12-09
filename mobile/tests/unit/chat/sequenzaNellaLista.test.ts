@@ -35,12 +35,23 @@ async function lista(extra: Record<string, unknown>) {
 function ordine(w: Awaited<ReturnType<typeof lista>>): string[] {
     // 22/10/2026 (owner: «ragionamento dentro il gruppo»): il ragionamento sta DENTRO il contenitore degli attrezzi, quindi si leggono
     // le righe a vista una per una (`data-voce="attrezzo"`), non i contenitori
-    const nodi = w.element.querySelectorAll('[data-segmento="ragionamento"], [data-voce="attrezzo"], [data-segmento="testo"]')
+    // ⭐ Riepilogo dei passi (owner 08/12/2026, riga 300): i passi del turno sono UNA pillola (`P`) dove stava l'ultimo blocco; le
+    // righe e i ragionamenti fra un attrezzo e l'altro stanno, nello stesso ordine, nel pannello che la pillola apre (`passiDelFoglio`)
+    const nodi = w.element.querySelectorAll('[data-segmento="ragionamento"], [data-voce="attrezzo"], [data-segmento="testo"], [data-testid="talos-riepilogo-pillola"]')
     return [...nodi].map((nodo) => {
+        if (nodo.matches('[data-testid="talos-riepilogo-pillola"]')) return `P:${nodo.textContent?.trim()}`
         if (nodo.matches('[data-segmento="ragionamento"]')) return `R:${nodo.textContent?.trim().slice(0, 12)}`
         if (nodo.matches('[data-voce="attrezzo"]')) return `A:${nodo.textContent?.trim()}`
         return `T:${nodo.textContent?.trim()}`
     })
+}
+
+/** I titoli dei passi nel pannello del riepilogo, dopo il tocco sulla pillola. */
+async function passiDelFoglio(w: Awaited<ReturnType<typeof lista>>): Promise<string[]> {
+    await w.get('[data-testid="talos-riepilogo-pillola"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    return w.findAll('[data-testid="talos-riepilogo-passo"] .talos-riepilogo-passo__titolo').map((titolo) => titolo.text())
 }
 
 describe('N13 — la sequenza nel messaggio salvato', () => {
@@ -59,15 +70,17 @@ describe('N13 — la sequenza nel messaggio salvato', () => {
             },
         })
         const visti = ordine(w)
-        expect(visti.map((voce) => voce[0])).toEqual(['R', 'A', 'T', 'A', 'R', 'T'])
-        expect(visti[1]).toContain('meteo Messina')
-        expect(visti[3]).toContain('ilmeteo.it')
-        expect(visti[2]).toBe('T:Leggo la pagina.')
-        // Un ragionamento per giro: quello intero del messaggio non si ripete anche in cima.
-        expect(w.findAll('[data-testid="talos-reasoning-block"]')).toHaveLength(2)
+        // Riepilogo dei passi (08/12/2026): il testo resta in chat, i passi diventano UNA pillola sotto la risposta (Pad 08/12, riga 300)
+        expect(visti.map((voce) => voce[0])).toEqual(['T', 'T', 'P'])
+        expect(visti[0]).toBe('T:Leggo la pagina.')
+        expect(visti[2]).toContain('Read ilmeteo.it')
+        // I ragionamenti fra i passi stanno nel pannello: quello intero del messaggio non si ripete in cima.
+        expect(w.findAll('[data-testid="talos-reasoning-block"]')).toHaveLength(0)
         // Le righe di una risposta finita non sono «in corso», e nessuna stringa tecnica arriva allo schermo.
         expect(w.find('[data-testid="talos-tool-activity"]').exists()).toBe(false)
         expect(w.text()).not.toContain('web_search')
+        // nel pannello l'ordine cronologico resta intero: ragionamento, attrezzo, attrezzo, ragionamento
+        expect(await passiDelFoglio(w)).toEqual(['Cerco il meteo.', 'Searched the web', 'Read ilmeteo.it', 'La pagina dice pioggia.'])
     })
 
     it('SEQ-UI-02 senza sequenza la risposta resta come oggi: un ragionamento sopra, poi il testo, nessuna riga', async () => {
@@ -91,8 +104,8 @@ describe('N13 — la sequenza nel messaggio salvato', () => {
                 ],
             },
         })
-        expect(ordine(w).map((voce) => voce[0])).toEqual(['A', 'R', 'R', 'T'])
-        expect(ordine(w)[0]).toContain('meteo Messina')
+        expect(ordine(w).map((voce) => voce[0])).toEqual(['T', 'P'])
+        expect(await passiDelFoglio(w)).toEqual(['Searched the web', 'Leggo i risultati.', 'Non bastano.'])
     })
 
     it('SEQ-UI-03 una sequenza storta non nasconde la risposta: si mostra il testo', async () => {

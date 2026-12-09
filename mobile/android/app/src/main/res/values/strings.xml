@@ -96,6 +96,8 @@
     <string name="talos_canale_aggiornamenti_descrizione">When a new version of TALOS is ready, and when it has been installed.</string>
     <string name="talos_aggiornamento_pronta_titolo">TALOS %1$s is ready</string>
     <string name="talos_aggiornamento_pronta_testo">Open TALOS to see what\'s new and install it.</string>
+    <string name="talos_aggiornamento_trovata_titolo">TALOS %1$s is out</string>
+    <string name="talos_aggiornamento_trovata_testo">Open TALOS to see what\'s new and download it.</string>
     <string name="talos_aggiornamento_fatta_titolo">TALOS updated to %1$s</string>
     <string name="talos_aggiornamento_fatta_testo">Tap to open it.</string>
     <string name="talos_parola_titolo">TALOS is waiting for “hey TALOS”</string>

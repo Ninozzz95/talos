@@ -12,7 +12,8 @@ import { useTalosI18n } from '@/i18n'
 import { talosApriCassettoAggiornamento, talosSegnaleAggiornamento } from '@/lib/updates/segnaleAggiornamento'
 
 const { t } = useTalosI18n()
-const etichetta = computed(() => t(talosSegnaleAggiornamento.fallita ? 'updates.signalFailed' : 'updates.signalReady'))
+const etichetta = computed(() => t(talosSegnaleAggiornamento.fallita ? 'updates.signalFailed'
+    : talosSegnaleAggiornamento.nuova ? 'updates.signalFound' : 'updates.signalReady'))
 </script>
 
 <template>

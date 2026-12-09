@@ -36,7 +36,9 @@ describe('TALOS mobile settings registry', () => {
         // ⭐ CAMBIATO APPOSTA il 01/10/2026: entrano le Note legali (14).
         // ⭐ CAMBIATO APPOSTA il 22/10/2026: entrano gli Aggiornamenti (15) — come il backup, NON fra i mobile-only: il desktop li
         // ha (dentro «Account, Doctor e backup»), e finché non sono una categoria sua questa riga è il ticket di parità.
-        expect(desktopIds).toHaveLength(15)
+        // ⭐ CAMBIATO APPOSTA il 02/12/2026 (riga 284, 0.1.52): escono Integrazioni, Email, Promemoria e Sistema (11), che
+        // aprivano solo «Non ancora disponibile». Tornano quando ciò che aprono funziona.
+        expect(desktopIds).toHaveLength(11)
         for (const id of Object.keys(MOBILE_ONLY)) {
             expect(TALOS_MOBILE_SETTINGS_TABS.some((tab) => tab.id === id)).toBe(true)
         }
@@ -79,9 +81,6 @@ describe('TALOS mobile settings registry', () => {
             'ai_defaults',
             'search',
             'browser',
-            'integrations',
-            'email',
-            'reminders',
             'appearance',
             'voice',
             'backup',
@@ -89,7 +88,6 @@ describe('TALOS mobile settings registry', () => {
             'legal',
             'updates',
             'agent_tools',
-            'system',
         ])
         expect(TALOS_MOBILE_SETTINGS_TABS
             .filter((tab) => !(tab.id in MOBILE_ONLY))
@@ -98,9 +96,6 @@ describe('TALOS mobile settings registry', () => {
             'AI Defaults',
             'Search',
             'Browser',
-            'Integrations',
-            'Email',
-            'Reminders',
             'Appearance',
             'Voice',
             'Backup and restore',
@@ -108,28 +103,19 @@ describe('TALOS mobile settings registry', () => {
             'Legal notices',
             'Updates',
             'Agent Tools',
-            'System',
         ])
     })
 
-    it('marks only real local panels available in this slice', () => {
-        const available = TALOS_MOBILE_SETTINGS_TABS.filter((tab) => tab.availability === 'available')
-        // F2-T6: Account became a REAL local panel (replay intro + app lock).
-        // Privacy is mobile-only (see MOBILE_ONLY) and is a real local panel:
-        // it reads live device state rather than gating on a missing service.
-        // 2026-08-01: Search joined them, and it had been the odd one out —
-        // gated on a worker it never needed, while the source picker and its
-        // key sat under AI Defaults doing the job.
-        expect(available.map((tab) => tab.id))
-            // 2026-08-07: Backup joined them. It is a real local panel — it reads
-            // the durable repository and writes through the system file picker —
-            // and it exists because the APK signing key was lost: reinstalling
-            // means uninstalling, and uninstalling without an export means
-            // losing the chats, the Library, the memories and the keys.
-            // 2026-08-10: Voice joined them, ed e' un pannello locale vero —
-            // legge le voci del motore del telefono e ne applica una.
-            // 2026-10-01: Legal notices, pannello locale vero (elenchi generati + condizioni Qualcomm).
-            // 2026-10-22: Updates, pannello locale vero (stato dal plugin nativo dell'aggiornamento automatico).
-            .toEqual(['models', 'ai_defaults', 'search', 'browser', 'appearance', 'voice', 'language', 'privacy', 'backup', 'account', 'legal', 'updates', 'agent_tools'])
+    /**
+     * Owner 2026-12-02 (line 0.1.52): «togliere tutto ciò che è finto o non collegato». Integrations, Email,
+     * Reminders and System opened a «Not available yet» panel; they are gone, and so is the notion of a gated entry.
+     */
+    it('has no entry that opens a «not available» panel', () => {
+        for (const id of ['integrations', 'email', 'reminders', 'system']) {
+            expect(TALOS_MOBILE_SETTINGS_TABS.some((tab) => tab.id === id)).toBe(false)
+        }
+        for (const tab of TALOS_MOBILE_SETTINGS_TABS) expect(tab).not.toHaveProperty('availability')
+        expect(TALOS_MOBILE_SETTINGS_GROUPS.map((group) => group.label)).not.toContain('Unavailable')
     })
+
 })

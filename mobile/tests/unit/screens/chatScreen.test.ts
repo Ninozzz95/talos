@@ -1552,3 +1552,37 @@ describe('il ragionamento della Chat sta nel chip unico del compositore unico (o
         wrapper.unmount()
     })
 })
+
+/**
+ * Bozzetto 0.1.52 (giudice v3091): con un modello locale scelto, la carta della sua apertura sta sopra il compositore e
+ * riceve il FILE del modello; con un modello di un fornitore non c'è. Cosa mostra la carta lo prova
+ * `tests/unit/chat/localOpenCardChat.test.ts` sulla strada vera.
+ */
+vi.mock('@/components/chat/TalosMobileLocalOpenCard.vue', async () => {
+    const { h } = await import('vue')
+    return { __esModule: true, default: { props: ['modelPath'], render(this: { modelPath: string }) {
+        return h('div', { 'data-testid': 'talos-local-open-slot' }, this.modelPath)
+    } } }
+})
+describe('bozzetto 0.1.52 — la carta dell’apertura del modello locale sopra il compositore', () => {
+    const profilo = (id: string, provider: string, model: string) => ({
+        id, provider, model, display_name: id, status: 'healthy', has_secret: provider !== 'local', effort_levels: [],
+        supports_thinking: false, show_in_composer: true, capabilities: null, probe_ok: true,
+    })
+    it('LOCAL-OPEN-01 c’è solo col modello locale scelto, e riceve il suo file', async () => {
+        const controller = makeController()
+        controller.profiles.value = [
+            profilo('locale', 'local', '/models/unsloth/Qwen3.5-4B-GGUF/main/q4.gguf'),
+            profilo('chiave', 'openai', 'gpt-6'),
+        ] as never
+        controller.selectedModelId.value = 'locale' as never
+        mockState.controller = controller
+        const wrapper = mount(ChatScreen)
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-local-open-slot"]').exists()).toBe(true))
+        expect(wrapper.get('[data-testid="talos-local-open-slot"]').text()).toBe('/models/unsloth/Qwen3.5-4B-GGUF/main/q4.gguf')
+        controller.selectedModelId.value = 'chiave' as never
+        await flushPromises()
+        expect(wrapper.find('[data-testid="talos-local-open-slot"]').exists()).toBe(false)
+        wrapper.unmount()
+    })
+})

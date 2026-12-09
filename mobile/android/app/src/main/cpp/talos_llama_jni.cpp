@@ -2429,6 +2429,7 @@ static bool talos_esiste_dispositivo_offload() {
 
 static bool talos_risolvi_bersaglio(const std::string & backend,
                                     const std::string & dispositivo,
+                                    int gpuLayers,
                                     std::vector<ggml_backend_dev_t> & dispositivi,
                                     std::string & errore,
                                     std::string & scelto) {
@@ -2437,6 +2438,28 @@ static bool talos_risolvi_bersaglio(const std::string & backend,
 
     // Nessuna richiesta: il motore decide come ha sempre fatto.
     if (backend.empty() && dispositivo.empty()) {
+        /*
+         * ⛔⛔ 0.1.52, cura 2 — TRANNE con zero strati: allora la CPU si nomina.
+         *
+         * Con `devices = nullptr` llama.cpp aggiunge da sé OGNI GPU registrata
+         * (`src/llama.cpp:221-285`), anche con `n_gpu_layers = 0`; e in AUTO
+         * basta un dispositivo senza `caps.mmap_support` per spegnere mmap
+         * (`src/llama-model.cpp:1576-1585`). OpenCL lo dichiara falso
+         * (`ggml-opencl.cpp:14211`) ⇒ ogni apertura CPU leggeva il file intero
+         * (`load_mode = none`), il doppio della RAM al picco, e un OOM su
+         * Qwen3-4B (`LEDGER-MOTORE-A3…:139-140`).
+         * `[nullptr]` è la lista vuota terminata che llama.cpp legge a
+         * `src/llama.cpp:181`: nessuna GPU nel modello, AUTO resta mmap. Gli
+         * strati da spostare sono zero, quindi non si perde niente: OpenCL e
+         * Hexagon non hanno `offload_op` (`ggml-opencl.cpp:14286`,
+         * `ggml-hexagon.cpp:9612`), nessuna operazione andava comunque lì.
+         * ⛔ Solo `== 0`: `-1` vuol dire «tutti» e quell'apertura resta «auto».
+         */
+        if (gpuLayers == 0) {
+            dispositivi.push_back(nullptr);
+            scelto = "none";
+            return true;
+        }
         scelto = "auto";
         return true;
     }
@@ -2956,7 +2979,7 @@ static jlong talos_apri_modello(JNIEnv * env, jstring modelPath,
     std::string bersaglioScelto;
     {
         std::string errore;
-        if (!talos_risolvi_bersaglio(backendRichiesto, deviceRichiesto,
+        if (!talos_risolvi_bersaglio(backendRichiesto, deviceRichiesto, gpuLayers,
                                      dispositivi, errore, bersaglioScelto)) {
             talos_last_open_error = "backend-target";
             TALOS_LOGE("bersaglio non risolto: %s", errore.c_str());

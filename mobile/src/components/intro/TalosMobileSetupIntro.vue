@@ -168,7 +168,7 @@ const step = computed(() => TALOS_SETUP_STEPS[index.value]!)
 const onLastStep = computed(() => index.value === TALOS_SETUP_STEPS.length - 1)
 
 /**
- * ⛔ TRE TRATTI NUOVI, e uno spostato da «in arrivo» — 2026-08-16.
+ * ⛔ TRE TRATTI NUOVI, e uno spostato dalla vecchia sezione del futuro — 2026-08-16.
  *
  * `comingShizuku` prometteva le azioni sul telefono «col ponte in casa, sempre
  * tipizzate, mostrate in anteprima»: **è uscito**, e da allora il ponte non
@@ -188,10 +188,6 @@ const traits = computed(() => [
     { title: t('onboarding.traitMemoryTitle'), body: t('onboarding.traitMemoryBody') },
     { title: t('onboarding.traitTwoModelsTitle'), body: t('onboarding.traitTwoModelsBody') },
     { title: t('onboarding.traitFilesTitle'), body: t('onboarding.traitFilesBody') },
-])
-const coming = computed(() => [
-    t('onboarding.comingZethos'),
-    t('onboarding.comingSync'),
 ])
 
 function setupStepLabel(id: TalosSetupStepId): string {
@@ -487,16 +483,8 @@ function onKeydown(event: KeyboardEvent): void {
                     </li>
                 </ul>
 
-                <div class="mt-9 border-t border-[var(--talos-border)] pt-5">
-                    <p class="font-mono text-3xs uppercase tracking-[0.25em] text-[var(--talos-accent)]">
-                        {{ t('onboarding.comingLabel') }}
-                    </p>
-                    <ul class="mt-3 flex flex-col gap-2.5">
-                        <li v-for="line in coming" :key="line" class="text-sm leading-6 text-[var(--talos-muted)]">
-                            {{ line }}
-                        </li>
-                    </ul>
-                </div>
+                <!-- Owner 2026-12-02 (riga 284, 0.1.52): la sezione «In arrivo» (Zethos, sincronizzazione) è tolta.
+                     L'introduzione racconta ciò che c'è; una promessa torna quando è una funzione. -->
                 <p class="mt-6 text-sm leading-6 text-[var(--talos-muted)]">
                     {{ t('onboarding.pricing') }}
                 </p>
