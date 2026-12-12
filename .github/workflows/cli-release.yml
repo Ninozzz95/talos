@@ -41,7 +41,8 @@ jobs:
   desktop-gate:
     runs-on: windows-latest
     # release.yml's `cancelli` and ci.yml's desktop job: 40 minutes (server ~22, frontend ~3), plus the installs.
-    timeout-minutes: 60
+    # 0.7.3: as release.yml's desktop job since 0.2.6 (PR 118, judge v3284): the server alone took 1741-2119 s on the runner.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -96,11 +97,17 @@ jobs:
           npm --prefix harness-ui run build:chat-upload
       # 23/11/2026 (judge v2669): the list release.yml's `cancelli` and ci.yml's desktop job already run green on GitHub's runners
       # (server, kernel, kernel source check, frontend build and unit tests), in ci.yml's order.
+      # 0.7.3: as release.yml since 0.2.6 (PR 118, judge v3284): the one file with the real sensor's children (PowerShell +
+      # Add-Type) runs alone, without the other lanes; on the shared runner its start went past the product's 15 s.
+      - name: Desktop gate, the real sensor alone
+        shell: pwsh
+        timeout-minutes: 10
+        run: node --test --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs --test-concurrency=1 harness-ui/tests/computer-use-cu-urgente-giro4-parte2.test.mjs
       - name: Desktop gate on the release commit
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          node --test --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs harness-ui/tests/*.test.mjs
+          node --test --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs 'harness-ui/tests/!(computer-use-cu-urgente-giro4-parte2).test.mjs'
           npm --prefix harness-ui run test:kernel
           npm --prefix harness-ui run kernel:controlla
           npm --prefix harness-ui/frontend run build
@@ -141,6 +148,17 @@ jobs:
           $channel = if ($preview) { 'preview' } else { 'stable' }
           $prerelease = $version.Contains('-')
           node cli/scripts/release-plan.mjs notes "$version" cli/CHANGELOG.md cli/RELEASE-NOTES.md
+          # 0.7.3 (adversarial review, 11/12/2026): the CHANGELOG heading dated and the README on this version, or the tag stops
+          # here, before the build; a dry run, which may come before the release date is written, only warns.
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            node cli/scripts/release-plan.mjs ready "talos-cli-v$version" cli/CHANGELOG.md
+          } else {
+            $PSNativeCommandUseErrorActionPreference = $false
+            node cli/scripts/release-plan.mjs ready "talos-cli-v$version" cli/CHANGELOG.md
+            if ($LASTEXITCODE -ne 0) { Write-Host "::warning::talos-cli-v$version is not ready for its tag: see the lines above" }
+            $global:LASTEXITCODE = 0
+            $PSNativeCommandUseErrorActionPreference = $true
+          }
           "version=$version" >> $env:GITHUB_OUTPUT
           "channel=$channel" >> $env:GITHUB_OUTPUT
           "prerelease=$($prerelease.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
@@ -222,7 +240,7 @@ jobs:
             if (-not $result.ok -or $result.result.text -notmatch 'LIVE_PROVIDER_OK') { throw "$label live response mismatch: $raw" }
             Write-Host "$label live provider gate: ok"
           }
-          Test-TalosProvider 'OpenAI' 'openai:gpt-5-nano'
+          Test-TalosProvider 'OpenAI' 'openai:gpt-6-luna'
           Test-TalosProvider 'Anthropic' 'anthropic:claude-haiku-4-5-20251001'
           Test-TalosProvider 'Gemini' 'google:gemini-2.5-flash-lite'
       # The desktop gate runs in its own job (desktop-gate, above); here only what the standalone build ships is kept.

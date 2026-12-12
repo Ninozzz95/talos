@@ -53,6 +53,15 @@ test('the two EPERM-prone kernel files are excluded whole, none of their tests b
   const workflow=readFileSync(new URL('../../../.github/workflows/cli-release.yml',import.meta.url),'utf8');
   const server=workflow.split(/\r?\n/u).filter(line=>line.trim().startsWith('node --test --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs'));
   assert.equal(server.length,1,'the release job runs the server suite once');
-  assert.match(server[0]!,/ harness-ui\/tests\/\*\.test\.mjs$/u,'the server suite runs every harness-ui test file, these two included');
+  /* 0.7.3 (b3012142a), as release.yml since 0.2.6: the one file with the real sensor's children runs alone in its own step, and
+     the server suite takes every other harness-ui test file through the `!(…)` extglob, these two EPERM files included */
+  const SENSOR='computer-use-cu-urgente-giro4-parte2';
+  const alone=workflow.split(/\r?\n/u).filter(line=>/^\s*run: node --test /u.test(line)&&line.trimEnd().endsWith(` harness-ui/tests/${SENSOR}.test.mjs`));
+  assert.equal(alone.length,1,'the real-sensor file runs alone in its own step');
+  const glob=/ 'harness-ui\/tests\/!\(([^)]+)\)\.test\.mjs'$/u.exec(server[0]!.trimEnd());
+  assert.ok(glob,`the server suite runs every harness-ui test file but the real-sensor one, these two included: ${server[0]}`);
+  const left=glob[1]!.split('|');
+  assert.deepEqual(left,[SENSOR],'the server suite leaves out the real-sensor file and nothing else');
+  for(const file of EPERM_FILES)assert.ok(!left.includes(file.replace(/\.test\.mjs$/u,'')),`${file} still runs in the server suite`);
   assert.doesNotMatch(server[0]!,/--test-skip-pattern/u,'the server suite skips nothing');
 });

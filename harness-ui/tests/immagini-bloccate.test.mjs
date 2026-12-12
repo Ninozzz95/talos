@@ -129,3 +129,24 @@ test('IB-6: document_create non scrive in una cartella delle creazioni bloccata 
   assert.doesNotMatch(fuori, /REFUSED/u);
   assert.equal(existsSync(join(cartella, 'foto', 'nota.md')), true);
 });
+
+test('IB-7: generate_image con la cartella delle creazioni bloccata non chiama il generatore (non si paga un rifiuto)', async (t) => {
+  /* Reperto 10 della revisione Gemini (02/12, riga 290): il controllo F1 stava DOPO `generaImmagineFn`, la generazione a pagamento. */
+  const cartella = cartellaConSegreta(t);
+  let chiamate = 0;
+  const generaImmagineFn = async () => { chiamate += 1; return { mediaType: 'image/png', bytes: PNG, fileStem: 'muro' }; };
+  const esito = await giroDallOspite(cartella, chiamata('generate_image', { prompt: 'muro' }),
+    { immagine: { modello: 'm', nativo: true }, generaImmagineFn, cartellaCreazioni: join(cartella, 'segreta') });
+  assert.match(esito, /^REFUSED\. .*segreta.* Nothing was created\.$/su);
+  assert.equal(chiamate, 0, 'il generatore a pagamento non parte per un rifiuto già deciso');
+  const rotto = await avviaSessione({ cartella, task: { consegna: 'prova' }, modello: 'z-ai/glm-5.3-flash', chiave: 'k', onEvento: () => {},
+    livelloAccesso: 'accesso-pieno', strumentiEstesi: ['generate_image'], strumentiDaSoli: true, immagine: { modello: 'm', nativo: true }, generaImmagineFn,
+    cartellaCreazioni: join(cartella, 'foto'), percorsiBloccatiFn: async () => { throw new Error('consensi illeggibili'); },
+    talosLavoraFn: (opzioni) => talosLavora({ ...opzioni, fetchDiRete: rete(chiamata('generate_image', { prompt: 'muro' }), FINITO).fetch }) });
+  assert.equal(rotto.erroreInterno ?? null, null);
+  assert.equal(chiamate, 0, 'elenco delle bloccate illeggibile: si rifiuta prima di pagare');
+  const fuori = await giroDallOspite(cartella, chiamata('generate_image', { prompt: 'muro' }),
+    { immagine: { modello: 'm', nativo: true }, generaImmagineFn, cartellaCreazioni: join(cartella, 'foto') });
+  assert.doesNotMatch(fuori, /REFUSED/u);
+  assert.equal(chiamate, 1, 'fuori dalle bloccate si genera una volta');
+});

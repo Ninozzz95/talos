@@ -242,3 +242,84 @@ test('T14-02 — AL CONTRARIO: parole che non ci sono non trovano niente, anche 
   const memorie = [{ id: 'm-1', titolo: 'Prova', contenuto: 'TOKEN_OK_V4' }];
   assert.deepEqual(cercaMemorie(memorie, { query: 'ASSENTE_UNO ASSENTE_DUE' }).memorie, []);
 });
+
+test('⛔ creaMemoria e aggiornaMemoria: una chiave nel titolo o nel contenuto non arriva mai in chiaro sul disco (finta)', async () => {
+  const cartella = cartellaVera();
+  const chiaveFinta = `sk-ant-api03-${'Z9'.repeat(30)}`;
+  const githubFinto = `ghp_${'a1B2'.repeat(9)}`;
+  try {
+    const { voce } = await creaMemoria({ cartella, title: `chiave ${githubFinto}`, content: `la mia chiave è ${chiaveFinta}` });
+    assert.ok(!voce.titolo.includes(githubFinto), voce.titolo);
+    assert.ok(!voce.contenuto.includes(chiaveFinta), voce.contenuto);
+    assert.match(voce.contenuto, /\[redacted\]/u);
+    const riletta = await leggiMemoria({ cartella, id: voce.id });
+    assert.ok(!JSON.stringify(riletta).includes(chiaveFinta));
+    const aggiornata = await aggiornaMemoria({ cartella, id: voce.id, title: `nuova ${chiaveFinta}`, content: `token ${githubFinto}` });
+    assert.ok(!JSON.stringify(aggiornata).includes(chiaveFinta));
+    assert.ok(!JSON.stringify(aggiornata).includes(githubFinto));
+    assert.ok(!JSON.stringify(await leggiMemoria({ cartella, id: voce.id })).includes(githubFinto));
+  } finally {
+    rimuoviCartellaDiProva(cartella);
+  }
+});
+
+/* Revisione avversaria dell'eb43a9623 (BASSO): la maschera dei segreti riscriveva la prosa di una memoria («the secret: always run tests
+   first» diventava «the secret: [redacted] run tests first»). In una memoria il valore dopo un nome di segreto si oscura solo se HA la
+   forma di un segreto: senza spazi, almeno 8 caratteri, non una parola comune (come Hermes `agent/redact.py:445-457`). Le forme delle
+   chiavi vere (sk-ant, ghp_, Bearer con 20+ caratteri) si oscurano sempre. */
+test('⛔ memoria: la prosa con un nome di segreto resta com\'è; un valore che ha la forma di un segreto si oscura (finti)', async () => {
+  const cartella = cartellaVera();
+  try {
+    for (const prosa of ['the secret: always run tests first', 'Use token: Bearer flow', 'Prefers DB_PASSWORD=env var', 'password: environment variable only', 'Use token: v2 flow', 'the secret: "keep the main branch green"']) {
+      const { voce } = await creaMemoria({ cartella, title: prosa.slice(0, 30), content: prosa });
+      assert.equal(voce.contenuto, prosa);
+      assert.equal(voce.titolo, prosa.slice(0, 30));
+    }
+    for (const [segreto, valore] of [['DB_PASSWORD=Hunter2Hunter2', 'Hunter2Hunter2'], ['api_key: 9f8e7d6c5b4a3210', '9f8e7d6c5b4a3210'], ['token = abc123def456ghi', 'abc123def456ghi']]) {
+      const { voce } = await creaMemoria({ cartella, title: `t ${valore.slice(0, 4)}`, content: `remember ${segreto} please` });
+      assert.ok(!voce.contenuto.includes(valore), voce.contenuto);
+      assert.match(voce.contenuto, /\[redacted\]/u);
+    }
+  } finally {
+    rimuoviCartellaDiProva(cartella);
+  }
+});
+
+test('⛔ memoria: due titoli che differiscono solo nella chiave oscurata restano due memorie, non un duplicato (finti)', async () => {
+  const cartella = cartellaVera();
+  const prima = `ghp_${'a1B2'.repeat(9)}`;
+  const seconda = `ghp_${'c3D4'.repeat(9)}`;
+  try {
+    const uno = await creaMemoria({ cartella, title: `deploy key ${prima}`, content: 'first' });
+    const due = await creaMemoria({ cartella, title: `deploy key ${seconda}`, content: 'second' });
+    assert.equal(due.duplicato, false);
+    assert.notEqual(due.voce.id, uno.voce.id);
+    assert.equal((await elencaMemorie({ cartella })).length, 2);
+    const ripetuta = await creaMemoria({ cartella, title: 'Plain title', content: 'a' });
+    assert.equal((await creaMemoria({ cartella, title: 'plain title', content: 'b' })).voce.id, ripetuta.voce.id, 'un titolo senza segreti si deduplica come prima');
+  } finally {
+    rimuoviCartellaDiProva(cartella);
+  }
+});
+
+/* Revisione avversaria del 6dbb34337 (MEDIO, R8): in una memoria una frase segreta fra virgolette, con gli spazi, restava in chiaro
+   («password: "correct horse battery staple"»): la forma del segreto chiedeva un valore senza spazi. Ora un valore fra virgolette di
+   almeno 8 caratteri si oscura anche con gli spazi quando il nome è una password (password, passwd, passphrase, pwd) o un nome composto
+   (`DB_PASSWORD`, `api_key`). La prosa senza virgolette, e una frase fra virgolette dopo un `secret` o un `token` nudi, restano. */
+test('⛔ memoria R8: una frase segreta fra virgolette, con gli spazi, si oscura; la prosa resta (finti)', async () => {
+  const cartella = cartellaVera();
+  try {
+    for (const [testo, valore] of [['password: "correct horse battery staple"', 'correct horse'], ["DB_PASSWORD='my long pass phrase 2024'", 'my long pass'],
+      ['api_key="abc def ghi jkl"', 'abc def'], ['{"password": "Tr0ub4dor&3 x"}', 'Tr0ub4dor']]) {
+      const { voce } = await creaMemoria({ cartella, title: `r8 ${valore.slice(0, 6)}`, content: `remember ${testo} please` });
+      assert.ok(!voce.contenuto.includes(valore), voce.contenuto);
+      assert.match(voce.contenuto, /\[redacted\]/u);
+    }
+    for (const prosa of ['the secret: always run tests first', 'password: see the vault entry', 'Use token: Bearer flow', 'the secret: "keep the main branch green"', 'password: "short"']) {
+      const { voce } = await creaMemoria({ cartella, title: `p ${prosa.slice(0, 20)}`, content: prosa });
+      assert.equal(voce.contenuto, prosa);
+    }
+  } finally {
+    rimuoviCartellaDiProva(cartella);
+  }
+});

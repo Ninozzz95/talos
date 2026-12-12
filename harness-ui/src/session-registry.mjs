@@ -1020,7 +1020,7 @@ export function storiaPerIlMotore(righe) {
  * `senzaInterfacciaNelGiro` (vero o falso) ad `avvia`, `avviaLibero` e `resume`: vive solo in memoria, mai sul disco, e le riprese
  * interne (il padre che riparte, la coda) lo tengono. L'opzione del giro vince; senza, vale quella salvata.
  */
-function nessunoDavanti(voce) {
+function nessunoDavantiDellaVoce(voce) {
   return typeof voce?.senzaInterfacciaNelGiro === 'boolean' ? voce.senzaInterfacciaNelGiro : voce?.senzaInterfaccia === true;
 }
 
@@ -3676,6 +3676,23 @@ export function createSessionRegistry({
 } = {}) {
   const preparaTask = preparaEsecuzioneFn ?? ((taskId) => preparaEsecuzioneReale(taskId, taskCatalogProvider));
   const sessioni = new Map();
+  /*
+   * ⛔ STABILE 0.2.7 (dopo la cura 9c92e4ca8: con «nessuno davanti» il kernel rifiuta git push, gh pr merge, gh release) — una figlia
+   *   non è MAI «più seguita» di chi l'ha fatta nascere. La nascita copiava già il giro del padre (C2Q-07-GIRO), ma una figlia nata in
+   *   un giro con la persona (TUI) e poi RIPRESA dal padre in un giro `talos -p` (resume/retry di child_control, ask_child, la coda)
+   *   teneva il suo segno vecchio, e poteva fare push. Si legge dal vivo tutta la catena dei padri: basta UN antenato senza nessuno
+   *   davanti. Va in un verso solo: un padre seguito non toglie il «nessuno davanti» a una figlia (confutatore, automazioni).
+   *   Codex: `build_agent_resume_config` copia la politica VIVA del giro del padre anche alla ripresa (codex-rs/core/src/agent/
+   *   child_config.rs:151-157, 212-223); Claude Code: una figlia ripresa segue i permessi della sessione (CHANGELOG.md:1420).
+   */
+  function nessunoDavanti(voce) {
+    const visti = new Set();
+    for (let v = voce; v && !visti.has(v) && visti.size < 64; v = typeof v.padreId === 'string' ? sessioni.get(v.padreId) : null) {
+      if (nessunoDavantiDellaVoce(v)) return true;
+      visti.add(v);
+    }
+    return false;
+  }
   /*
    * ⛔ 16/10/2026, owner («-2 anche dal server»): due sessioni nate dallo stesso compito (API, deleghe, CLI) avevano lo STESSO nome, e
    *   il «-N» lo dava solo l'interfaccia alla rinomina (`nomeUnicoSessione`, app.js). Qui la stessa regola, col numero dentro il tetto

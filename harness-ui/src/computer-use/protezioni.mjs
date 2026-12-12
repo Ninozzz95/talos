@@ -377,7 +377,7 @@ const RUOLI_NON_WIDGET = new Set(['testo', 'collegamento']);
    italiano dice «Rimuovere in modo definitivo il file?» (letto dal vero cua-driver il 04/11 alle 19:35), non «definitivamente»: è
    «permanently» delle linee guida Microsoft («Confirmations», Win32 UX: «use the term permanently to indicate that an action can't be
    undone») tradotto. Vale nel nome di un pulsante (qui) e nel testo di una finestra (TESTO_IRREVERSIBILE). */
-const NOME_CANCELLAZIONE = parole("(?:elimina|eliminare|cancella|cancellare|rimuovi|rimuovere) (?:definitivamente|per sempre|in modo definitivo)|svuota (?:il )?cestino|(?:elimina|chiudi|disattiva|cancella|rimuovi) (?:il |l'|questo |il mio |l'intero )?account|delete (?:permanently|forever)|permanently delete|empty (?:the )?(?:recycle bin|trash|bin)|empty trash|(?:delete|close|deactivate|remove) (?:my |the |this )?account|(?:elimina|cancella) tutto|cancella tutti i dati|elimina tutti i (?:dati|messaggi|file)|delete all(?: data| messages| files)?|erase all(?: data| content)?|ripristin[ao] (?:i )?dati di fabbrica|factory (?:reset|data reset)|elimina per tutti|delete for everyone|elimina (?:la |questa )?(?:chat|conversazione)|delete (?:this )?(?:chat|conversation)|delete (?:this )?repository|elimina (?:questo )?repository|formatta|format disk|format drive|endgültig löschen|papierkorb leeren|supprimer définitivement|vider la corbeille|eliminar definitivamente|vaciar (?:la )?papelera");
+const NOME_CANCELLAZIONE = parole("(?:elimina|eliminare|cancella|cancellare|rimuovi|rimuovere) (?:definitivamente|per sempre|in modo definitivo)|svuota (?:il )?cestino|(?:elimina|chiudi|disattiva|cancella|rimuovi) (?:il |l'|questo |il mio |l'intero )?account|delete (?:permanently|forever)|permanently delete|empty (?:the )?(?:recycle bin|trash|bin)|empty trash|(?:delete|close|deactivate|remove) (?:my |the |this )?account|(?:elimina|cancella) tutto|cancella tutti i dati|elimina tutti i (?:dati|messaggi|file)|delete all(?: data| messages| files)?|erase all(?: data| content)?|ripristin[ao] (?:i )?dati di fabbrica|(?:ripristin[ao]|reimposta) (?:le )?impostazioni di fabbrica|factory (?:reset|data reset)|(?:restore|reset to) factory (?:settings|defaults)|(?:annulla|disdici|cancella) (?:l'|il (?:tuo |mio )?)?abbonamento|cancel (?:my |your |the )?subscription|elimina per tutti|delete for everyone|elimina (?:la |questa )?(?:chat|conversazione)|delete (?:this )?(?:chat|conversation)|delete (?:this )?repository|elimina (?:questo )?repository|formatta|format disk|format drive|endgültig löschen|papierkorb leeren|supprimer définitivement|vider la corbeille|eliminar definitivamente|vaciar (?:la )?papelera");
 /* Giro 3 della 0.2.2-CU (10/11/2026; revisori CLI N3, Telefono R3, Performance N4): il testo di una finestra che dice «non si torna
    indietro». Misurati senza carta sulla testa 07b9bd3de e aggiunti: l'italiano di Windows 11 («in modo definitivo», «in modo
    permanente», «non potrà essere recuperato», «non è reversibile», «non potrai tornare indietro»), l'inglese «there is no undo»,
@@ -396,6 +396,19 @@ const TESTO_IRREVERSIBILE = parole([
   "there(?: is|'s) no undo|no way to undo|(?:won'?t|will not) be able to (?:undo|recover|restore)|gone for good",
   "will be (?:permanently )?(?:lost|deleted forever)|permanently|(?:is|are|be) permanent|permanent (?:delet|remov|eras|loss)\\p{L}*",
   "(?:delet|remov|eras|destroy|wip)\\p{L}*(?: [\\p{L}']+){0,3} forever|(?:lost|gone) forever|forever (?:delet|remov|eras|lost|gone)\\p{L}*",
+  /* P036 (giudice/PROPOSTE-DI-MIGLIORAMENTO.md:27; reperto 10 Gemini del 02/12): «Tutti i dati andranno persi.», «la formattazione
+     cancellerà TUTTI i dati», «Formatting will erase ALL data», «Ripristinare le impostazioni di fabbrica?». Al futuro o all'infinito:
+     il passato («sono stati cancellati», «è stato ripristinato», «has been reset») e il negato («non andranno persi») non chiedono.
+     Revisione del 10/12: il futuro della perdita vale solo per i DATI o per TUTTI i file dell'utente («tutti i dati verranno eliminati»,
+     «i tuoi file saranno cancellati»), non per «il file verrà eliminato» (senza domanda resta libero: RC-04, decisione 204), né per «le
+     modifiche non salvate andranno perse» o «la qualità sarà persa»; «nessun dato» e «non» non chiedono.
+     «Vuoi disinstallare questa app?» è la finestra vera di Android: disinstallare toglie l'app e i suoi dati. */
+  "(?<!(?:nessun[oa]?|non) (?:[\\p{L}']+ ){0,3})(?:dati|dato|(?:tutti i|tutte le|tuoi|vostri|tue|vostre) (?:file|contenuti|documenti|foto|messaggi|elementi))(?: (?!non )[\\p{L}']+){0,3} (?:andr[àa]|andranno|verr[àa]|verranno|sar[àa]|saranno) (?:\\p{L}+ )?(?:pers[oaie]|distrutt[oaie]|eliminat[oaie]|cancellat[oaie]|rimoss[oaie]|sovrascritt[oaie])",
+  "vuoi disinstallare (?:quest[oa] |quest'|l')?(?:app|applicazione)|(?:do you )?want to uninstall this (?:app|application)",
+  "(?<!non )(?:cancell|elimin|rimuov|distrugg|sovrascriv)(?:er[àa]|eranno) (?:\\p{L}+ ){0,2}(?:tutti i|tutte le|tutto)",
+  "will (?:erase|delete|remove|wipe|destroy|overwrite) (?:\\p{L}+ ){0,2}(?:all|everything)",
+  "(?:ripristinare|reimpostare|resettare|riportare) (?:\\p{L}+ ){0,3}(?:impostazioni|dati) di fabbrica",
+  "(?<!(?:been|was|were|is|are|be) )(?:reset|restore) (?:\\p{L}+ ){0,3}(?:factory (?:settings|defaults)|to factory)",
   "this action is final|nicht rückgängig|endgültig|unwiderruflich|définitivement|ne peut pas être annul\\p{L}*",
   "no se puede deshacer|permanentemente|de (?:forma|manera) permanente",
   "não (?:pode|poderá|podem) ser (?:desfeit|revertid|recuperad)\\p{L}*|não é possível (?:desfazer|reverter|recuperar)",
@@ -411,7 +424,7 @@ const eIrreversibile = (testo) => TESTO_IRREVERSIBILE.test(testo) || TESTO_IRREV
    simboli ai bordi («Elimina…», «🗑 Elimina»), con al più un «Sì,» / «Yes,» davanti. Vale solo con le politiche che lo dichiarano
    (`eliminaNudoInFinestra`): Accesso pieno, Consenti sempre e Normale del PC e Accesso pieno del telefono; il telefono di serie lo
    decide il Mobile (decisione 170). Sul PC vero scatta quando l'ospite segna le finestre modali (Q2-F1, decisione 181). */
-const ELIMINA_NUDO = intero("(?:(?:sì|si|yes|ok),? )?(?:elimina|elimina per tutti|elimina per me|delete|delete for everyone|delete for me|rimuovi|remove|cancella|löschen|supprimer|eliminar|borrar)");
+const ELIMINA_NUDO = intero("(?:(?:sì|si|yes|ok),? )?(?:elimina|elimina per tutti|elimina per me|delete|delete for everyone|delete for me|rimuovi|remove|cancella|löschen|supprimer|eliminar|borrar|disinstalla|uninstall|sovrascrivi|overwrite|deinstallieren|überschreiben|désinstaller|écraser|desinstalar|sobrescribir|sobrescrever)");
 const BORDI_NON_PAROLA = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
 const eliminaNudo = (nome) => ELIMINA_NUDO.test(nome.replace(BORDI_NON_PAROLA, ''));
 /* Le uscite di un dialogo: premerle è sempre libero. Decisione 204 (owner 04/11/2026 20:57): «Non eliminare», «Don't delete», «Nicht
@@ -481,11 +494,19 @@ function fraseCheCancella(s) {
   }
   return false;
 }
+const ESISTE_GIA = parole("esiste già|esistono già|contiene già (?:(?:un|una|il|lo|la|i|gli|le|\\d+) )?(?:file|elementi|elemento|cartelle|cartella)|already (?:has|contains) (?:(?:a|\\d+) )?(?:files?|folders?|items?)|destination (?:already )?has (?:(?:a|\\d+) )?(?:files?|folders?|items?) with the same names?|already exists?|existe déjà|existiert bereits|ya existe|já existe");
+/* Ultimo giro (giudice 10/12): «Le modifiche non salvate andranno perse.» libera «Salva» ma non chi scarta («Non salvare», «Scarta»,
+   «Ignora modifiche»), come l'inglese «Don't save» dentro «Unsaved changes will be lost». Vale su ogni politica, come il dialogo irreversibile. */
+const MODIFICHE_PERSE = parole("modifiche non salvate|unsaved changes");
+const SCARTA_MODIFICHE = intero("non salvare|non salvarle|non salvarlo|non salvarla|scarta|scarta (?:le )?modifiche|ignora (?:le )?modifiche|don't save|do not save|discard(?: changes)?");
+const VERBO_DI_SOSTITUZIONE = parole("sostitu\\p{L}*|sovrascriv\\p{L}*|replace|overwrite|remplacer|écraser|ersetzen|überschreiben|reemplazar|sobrescribir|substituir|sobrescrever");
 /** C3 (decisioni 195 e 204): i testi di UNA finestra (titolo e testi) chiedono di cancellare una cosa? O una domanda cancella da sé, o
  *  una domanda nuda conferma una frase che cancella. */
 function chiedeDiCancellare(testi) {
   const frasi = testi.flatMap(frasiDi);
   const domande = frasi.filter((f) => f.domanda);
+  /* P036: «Il file … esiste già. Sostituirlo?», «… already exists. Do you want to replace it?»: sostituire un file che c'è lo cancella */
+  if (frasi.some((f) => ESISTE_GIA.test(f.testo)) && domande.some((f) => VERBO_DI_SOSTITUZIONE.test(f.testo))) return true;
   if (domande.some((f) => fraseCheCancella(f.testo))) return true;
   return domande.some((f) => !nominaUnaCosa(f.testo)) && frasi.some((f) => !f.domanda && fraseCheCancella(f.testo));
 }
@@ -1085,6 +1106,7 @@ function riconosciConferma(bersaglio, elementi, schermata, f, viaTastiera, extra
   if (viaTastiera && !SI_PREMONO.has(ruolo) && CAMPO_CHAT.test(nome) && !CORPO_A_PIU_RIGHE.test(nome)) return { protezione: 'invio', motivo: 'tasti-in-campo-chat', prova };
   const irreversibile = dialogoIrreversibile(nome, bersaglio, f);
   if (irreversibile) return irreversibile;
+  if (SCARTA_MODIFICHE.test(nome) && modaliDelBersaglio(bersaglio, f).some((r) => testiDellaModale(r, f).some((t) => MODIFICHE_PERSE.test(t)))) return { protezione: 'cancellazione', motivo: 'dialogo', prova };
   // Decisioni 167 e 170: «Elimina», «Delete», «Rimuovi» nudi (anche a link) dentro una finestra di conferma modale sono una cancellazione
   if (f.eliminaNudo && (conferma || ruolo === 'collegamento') && eliminaNudo(nome) && dentroModale(bersaglio, f)) return { protezione: 'cancellazione', motivo: 'pulsante-in-finestra', prova };
   // C3, decisioni 195 e 204: un pulsante o un collegamento qualsiasi che non è un'uscita («Sì», «OK», «Elimina file», «Elimina comunque»),
@@ -1092,6 +1114,9 @@ function riconosciConferma(bersaglio, elementi, schermata, f, viaTastiera, extra
   // regola la accende la politica, come per l'«Elimina» nudo)
   if (f.eliminaNudo && (ruolo === 'pulsante' || ruolo === 'collegamento') && dentroModale(bersaglio, f)
     && chiedeLaModale(bersaglio.finestra, f)) return { protezione: 'cancellazione', motivo: 'pulsante-in-finestra', prova };
+  // P036, revisione del 10/12: «La destinazione contiene già un file…» + «Sostituisci il file nella destinazione» (la copia di Esplora file)
+  if (f.eliminaNudo && (ruolo === 'pulsante' || ruolo === 'collegamento') && dentroModale(bersaglio, f) && VERBO_DI_SOSTITUZIONE.test(nome)
+    && testiDellaModale(bersaglio.finestra, f).some((t) => ESISTE_GIA.test(t))) return { protezione: 'cancellazione', motivo: 'pulsante-in-finestra', prova };
   return null;
 }
 /** Dentro una finestra modale che parla di qualcosa di irreversibile, ogni conferma è una cancellazione; uscire («Annulla») no. */

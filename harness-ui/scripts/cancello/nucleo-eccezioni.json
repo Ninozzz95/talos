@@ -4,7 +4,6 @@
   "eccezioni": [
     { "file": "harness-ui/server.mjs", "prodotto": "cli", "motivo": "la CLI non lo impacchetta: il suo nucleo parte da harness-ui/src, non dal server HTTP", "fonte": "cli/scripts/pack-vendor.mjs:17-25 (VENDOR_TREES)" },
     { "file": "harness-ui/package-lock.json", "prodotto": "cli", "motivo": "la CLI non lo impacchetta: le dipendenze le fissa il suo package-lock", "fonte": "cli/scripts/pack-vendor.mjs:17-25 (VENDOR_TREES)" },
-    { "file": "harness-ui/aiuto/index.json", "prodotto": "telefono", "motivo": "il telefono non lo copia: l'aiuto del sito non è nel suo pacchetto r4", "fonte": "mobile/scripts/kernel-r4/copia-r4.mjs:24-33 (PERCORSI_R4)" },
-    { "file": "harness-ui/src/provider-registry.mjs", "prodotto": "telefono", "impronta": "e4ad6495a436d48dcdf087bfc0f332550259de16d8ff6cb6e6103d84da9bd06b", "motivo": "owner v3058 punto 5 + decisione owner 08/12/2026 16:40 (giudice/DECISIONE-OWNER-2026-12-08-1640-NUCLEO-TELEFONO-0153.md): il segno «telefono» nel registro condiviso arriva sul PC con la 0.2.7; fino ad allora il telefono porta solo questi byte (riga 281)", "fonte": "commit 8cfb04c9c e ff6971586 (riga 281); harness-ui/tests/provider-registry-telefono.test.mjs TEL-03/TEL-04: uscita del PC e della CLI identica", "scadenza": "uscita del PC 0.2.7: poi si sposta mobile/nucleo-del-pc-uscito.json e l eccezione si toglie" }
+    { "file": "harness-ui/aiuto/index.json", "prodotto": "telefono", "motivo": "il telefono non lo copia: l'aiuto del sito non è nel suo pacchetto r4", "fonte": "mobile/scripts/kernel-r4/copia-r4.mjs:24-33 (PERCORSI_R4)" }
   ]
 }

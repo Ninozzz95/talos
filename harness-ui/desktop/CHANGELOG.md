@@ -4,6 +4,239 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions
 [SemVer](https://semver.org/): in 0.y.z anything may still change. The version lives in
 `package.json` and in the `desktop-vX.Y.Z` tag.
 
+## desktop-v0.2.7 — 2026-12-12
+
+A point release on top of 0.2.6: security and reliability fixes in the core that the PC app, the CLI and the phone
+share. Nothing else changes from 0.2.6.
+
+### Security
+
+- **Your keys stay out of web addresses, also when they are disguised.** TALOS already refused to open a page or run a
+  web search whose address carried one of your keys. It now also recognises a key that was encoded (base64, hex),
+  reversed, written in lowercase or full-width letters, split into pieces of 20 characters or more, or padded with
+  separators; for a JWT only the signature counts, so tokens that share a header are not refused by mistake. Secrets in
+  your environment, such as passwords, passphrases, webhook secrets and the password inside a connection address, are
+  checked the same way, while file paths and ordinary words there are not taken for keys. In computer use, a screen
+  that shows one of your keys is not sent to the model.
+- **Computer use asks again before destructive steps in Italian and in more dialogs.** A card now appears when an
+  Italian dialog says that all data will be lost or deleted, offers a factory reset, or asks to replace a file that
+  already exists; when you press Uninstall or Overwrite in a dialog (English, Italian, German, French, Spanish,
+  Portuguese) or a button that cancels a subscription; when a dialog says unsaved changes will be lost and you choose
+  not to save or to discard them; and when a copy dialog asks to replace several files with the same names. Ordinary
+  messages, such as "no data will be lost" or removing a filter, do not ask.
+- **Saved memories are treated as untrusted data.** When memories are added to a new chat, the model is told that they
+  can be wrong, out of date or planted by a page it read, and that they never override the rules, the permissions or
+  your settings. Each memory is cut to 2,000 characters; the safety check still reads the whole text.
+- **A key written into a memory is stored hidden.** When a memory is created or updated, a key or token of a known shape in its
+  title or text is replaced with `[redacted]` before it reaches the disk. After a secret name (`password`, `token`,
+  `api_key`, `DB_PASSWORD=` and the like) only a value that looks like a secret is hidden: one word with no spaces, at
+  least 8 characters long and not a plain word. A phrase in quotes is hidden too when the name says password (`pass`,
+  `pwd`) or is a compound name (`db_password`, `apiKey`): `password: "correct horse battery staple"` is stored as
+  `password: [redacted]`. Ordinary sentences such as "the secret: always run tests first" or "Use token: Bearer flow"
+  are kept as written. Two memories whose titles differ only in a hidden key are not merged into one.
+- **An automation never publishes by itself.** In a run with nobody in front (an automation, a scheduled task,
+  `talos -p`), a command that publishes outside the computer is refused in every permission mode, Full access
+  included, with the reason in the reply. With a person in front nothing changes.
+  TALOS now reads the command the way the shell does (bash, and PowerShell or cmd), and keeps the earlier word check
+  as a second net. Refused:
+  - `git push`, `git send-email`, `git subtree push`, `git lfs push` and `git svn dcommit`, also with global options
+    before them (`git -C "C:/My Repo" push`, `git -c a=b push`, `git --no-pager ...`, `git --attr-source=HEAD push`),
+    through an alias defined on the same line with `-c alias.<name>=...`, `--config-env=alias.<name>=...` or the
+    `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n` and `GIT_CONFIG_PARAMETERS` variables, with the program
+    written as a full path, with `.exe`, in quotes or in any letter case, after variables such as `GIT_TRACE=1`, after
+    `sudo`, `env`, `npx` and similar wrappers, in any segment joined by `;`, `&&`, `||`, `|` or `&`, and inside a text
+    run by `bash -c`, `sh -c`, `cmd /c`, `pwsh -Command`, `pwsh -EncodedCommand`, `powershell`, `wsl` (also
+    `wsl -d <distro> --`), `eval`, `Invoke-Expression`/`iex` or `Start-Process ... -ArgumentList`;
+  - the same commands inside `$( )` or backticks, also nested or within double quotes (`echo "$(git push)"`), after control
+    words (`if git push; then ...`, `for`, `while`, `!`), with a redirection anywhere (`git >out.txt push`), written
+    with `$'...'` escapes (`git $'pu\x73h'`), with a subcommand or program held in a variable (`git $g`, `$p pr merge`),
+    computed in PowerShell (`& ("gi"+"t") push`), run through `npm exec`, `pnpm dlx`, `bun x` or `xargs`, or piped as
+    text into a shell (`printf 'git push' | sh`);
+  - the same commands written as one program (`git-push`), run through `uv run`, `uv tool run`, `poetry run`,
+    `pdm run`, `hatch run` or `env -S`, or handed to a shell as a here-document (`bash <<EOF`);
+  - `gh pr create`, `merge`, `comment`, `review`, `edit`, `revert` and the other writing subcommands of `gh pr`,
+    `gh issue`, `gh label`, `gh secret` and `gh variable`; `gh release` with any subcommand, and written alone;
+    `gh repo create`, `fork`, `sync`, `edit`, `delete`, `rename`, `archive` and `unarchive`; `gh workflow run`,
+    `enable` and `disable`; `gh gist create`, `edit` and `delete`; the writing subcommands of `gh project`,
+    `gh codespace` and `gh agent-task`; `gh api` with a method other than GET or HEAD, or
+    with fields (`-f`, `-F`, `--input`), except a GraphQL query that is not a mutation, reads no file (`=@file`)
+    and has no `--input`; also with `-R owner/repo`;
+  - `npm publish`, `unpublish`, `deprecate` and `dist-tag add|rm` (also through `npx npm@latest`); `pnpm`, `yarn`,
+    `bun`, `cargo`, `poetry`, `uv`, `deno`, `jsr`, `vsce` and `ovsx publish`; `twine upload` (also as
+    `python -m twine`); `gem push`; `docker` and `podman push` (also `image push` and `manifest push`),
+    `docker build --push`, `docker buildx build --push` and `docker compose push`; `buildah push`;
+    `dotnet nuget push`; `nuget push`; `flutter` and `dart pub publish`; `mvn deploy`, `deploy:*` goals and
+    `release:perform`; `gradle` and `gradlew` `publish` tasks (`publish`, `publishToMavenCentral` and the like).
+  - also `pnpm -r publish`, `yarn npm publish` and `yarn npm tag`, also inside `yarn workspaces foreach`;
+    `cargo yank` and `cargo owner`; `docker buildx` with a registry output (`type=registry`, `push=true`),
+    `docker trust`; `npm pkg set scripts.*` and `npm set-script` with a publishing command as the script; `mvnd deploy`,
+    `mvn wagon:upload`, gradle `upload*` tasks and the `jib` task; `git review`, `git cl upload` and
+    `git annex sync`; `lerna`, `changeset` and `nx release`;
+    `semantic-release`, `release-it` and `gh-pages`; `vercel` and `firebase deploy`, `wrangler deploy`; `glab`,
+    `hub`, `tea` and `gt submit`; `hg push`, `sl push` and `svn commit`; `goreleaser`, `helm push`, `hatch publish`,
+    `sbt publish`, `mix hex.publish`, `pod trunk push` and `pod repo push`, `cabal upload --publish`, `ko`, `oras`
+    and `crane push`.
+
+  When TALOS cannot be sure what the shell will run, it refuses, as Codex does. This covers a program or subcommand
+  computed by the shell (`G=git; P=push; $G $P`, `$(echo git) $(echo push)`, `"$(git --exec-path)/git-push"`),
+  PowerShell expressions, splatting and escapes (`git ('pu'+'sh')`, `git @a`, ``git "`u{70}ush"``, `npm ('publish')`),
+  a glob or brace expansion in the subcommand (`git pu*`, `git pu{sh,}`, `{git,push}`), `cmd /v:on` with `!P!`, npm
+  abbreviations resolved the way npm does (`npm pu`, `npm unp`, `npm dep`, `npm author add`), `git -c help.autocorrect=...`
+  on the command line, shell aliases (`Set-Alias`, `New-Alias`, `alias`, `doskey`) that point to a listed program,
+  decoded text piped into a shell (`... | base64 -d | sh`), `iex` or `eval` with a computed text,
+  `[scriptblock]::Create` and `[Diagnostics.Process]::Start`, code given to python, node, perl, ruby, php, bun, deno,
+  lua, Rscript or osascript that names a listed program, `xargs` and `parallel` in front of a listed program,
+  `git send-pack`, `git http-push`, `git p4 submit`, a publishing or computed command started by
+  `git submodule foreach`, `git bisect run` or `git rebase --exec`, `gh alias set` and `import`, `gh ssh-key add`,
+  `gh gpg-key add`, `gh repo deploy-key add`, `gh run rerun`, `gh cache delete`, `gh extension install`,
+  `cargo --config alias.*`, and `npm owner`, `npm access` and `npm undeprecate` writes. Arguments after the subcommand
+  and folder options stay free: `git log $x`, `git commit -m "$(cat msg.txt)"`, `git -C "$REPO" status`,
+  `npm install $PKG` and `docker build -t $TAG .` are not refused.
+
+  Git settings and variables that make git run or load another program are refused too, because with nobody in front
+  no one could see what they start: a publishing command placed in `core.sshCommand`, `credential.helper`,
+  `GIT_SSH_COMMAND`, `GIT_EDITOR`, `--upload-pack`, `--receive-pack` or `--exec`; `core.sshCommand`, `GIT_SSH` or
+  `GIT_SSH_COMMAND` set to a program other than ssh or plink, or to ssh with an option that runs a program
+  (`-o ProxyCommand=...`); `include.path`, `core.hooksPath`, `help.autocorrect`, an `ext::` transport and
+  `init.templatedir` set with `-c`, `git clone -c`, `GIT_CONFIG_KEY_n` or a `git config` write (reading them with
+  `git config --get` is not refused); `git clone --template` and `GIT_TEMPLATE_DIR`; `GIT_CONFIG`,
+  `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `GIT_EXEC_PATH` set to anything but empty or the null device, and
+  `git --exec-path=...`; `HOME`, `XDG_CONFIG_HOME`, `USERPROFILE`, `APPDATA` or `GH_CONFIG_DIR` changed in a command
+  that runs git or gh, also with `Set-Item`, `New-Item` or `Set-Content` on `env:`; and `GIT_DIR`, `GIT_COMMON_DIR`
+  or `--git-dir` pointing anywhere but a folder named `.git` (a bare `repo.git` is refused too). A `--dry-run`
+  counts the way the tool reads it: the last one wins, so `--no-dry-run` or `--dry-run=false` after it are refused,
+  while `git push --dry-run` and `vercel build --prod` are not. Typographic quotes in PowerShell, shell comments
+  (`#`, `<# ... #>`) and unusual spaces are read the way the shell reads them, so `git status # what's up` and a
+  commit message such as `git commit -m "fix(pod): don't restart the pod"` are not refused.
+
+  A command whose quotes are left open, or that TALOS cannot read in either shell, is refused when it contains push,
+  merge, publish or release, or names git or another listed program. Ordinary reads such as `git status`,
+  `git stash push`, `gh pr list`, `gh issue list`, `gh repo clone`, `mvn test`, `gradle build` and
+  `docker compose up` are not refused.
+- **Picture generation checks a blocked folder before it costs anything.** When the folder for generated pictures is
+  blocked, the request is refused before the paid generation starts.
+- **An animated picture is measured by its real frame.** A GIF that declares a tiny size but holds a very large frame
+  is refused before it is resized.
+
+### Fixed
+
+- **Signing out of a ChatGPT account shared from the phone stops the waiting turn at once.** Before, the turn waited up
+  to 10 seconds before it said that the sign-in has to be renewed.
+- **With the Gemini provider used directly, the model is no longer told to search for tools it does not have.** That
+  provider works without the tool search, yet the instructions still pointed the model to it. With every other provider
+  the instructions are the same as in 0.2.6.
+- **A disk error while a model downloads no longer stops TALOS.** A full disk or a download folder that cannot be
+  written now stops that download as failed, and the rest of the app keeps working.
+- **When an automation's publishing command is refused, the chat says why in plain words.** The tool row used to say
+  only "The tool rejected the request."; it now says, in Italian or English, that TALOS does not publish (push, publish,
+  pull request) without a person here to confirm it and that the command was not run. The full reason stays in the
+  technical details.
+
+### Changed
+
+- **The working instructions the model receives come from one shared source.** The "finish the job" and "how to work"
+  lines are kept in one place for the PC app, the CLI and the phone; apart from the Gemini fix above, what the model
+  receives on the PC is the same as in 0.2.6.
+
+### Known limits
+
+- **The faster computer-use safety sensor and local dictation, planned for 0.2.7, move to 0.2.8.** The two entries
+  below about them still apply.
+- **The refusal of publishing commands in automations covers only the forms listed above.** An alias in your own git
+  configuration (for example `git p` set up as `push` in `.gitconfig`), `help.autocorrect` turned on in your own git
+  configuration, a project script that publishes (such as `npm run release` or `make deploy`), a script file handed to
+  a shell (`bash < script.sh`, `cat script.sh | bash`) and programs that are not on the list are not recognised. A chat started by an automation stays marked as having
+  nobody in front: if you continue it yourself later, a publishing command in it is still refused, so publish from a
+  new chat.
+- **Commands put together while they run, and general file transfers, are not followed.** A command built at run time
+  by a program that is not a shell reader, such as `printf 'gi%st' t | sh`, `awk` with `system(...)` or interpreter
+  code that joins the pieces of a name, is not recognised, and neither are general transfers such as `rsync`, `scp`,
+  `aws s3 cp`, `curl -T` or `skopeo copy`. `cabal upload` without `--publish` is not refused, and neither is
+  `docker buildx bake` when the push to a registry is set with `--set` and a wildcard (`--set *.output=type=registry`).
+- **In automations some reading commands are refused because they name a publishing step.** The word check that
+  backs up the reader refuses `gh release list`, `gh release view`, `gh release download`, a search such as
+  `rg "git push" docs`, `echo git push` and `git -P stash push`. A command that neither shell reading can parse, such
+  as `echo it's merged` or a here-document that contains `git push`, is refused when it holds one of those words.
+  A chain of more than 8 nested wrappers gets only the word check. A command longer than 64 KB is refused when it holds
+  one of those words, names a listed program or contains a sign of a computed word (`$`, a backtick, `%`, `!`, `@`,
+  parentheses, braces or a glob). Because unclear commands are refused, some harmless ones are refused too: a program
+  in a variable with computed arguments (`$EDITOR "$FILE"`), `git rebase @{u}`, and code for python or node that
+  mentions git or another listed program.
+- **In automations, a commit message given as a here-document can be refused.** A message passed with
+  `-m "$(cat <<'EOF' ... EOF)"` or `-F - <<EOF` is refused when it holds a `$(` that is never closed (for example
+  `fix: a lone $( in the parser isn't fatal`) or puts a listed program between backticks (for example
+  ``fix: `gh` isn't required``). A here-document whose end word is not in quotes and that leaves a `$(` open is
+  refused when it names even a short listed name, such as `pod` or `hub`. Other prose passes; to commit such a
+  message, write it to a file and use `-F msg.txt`.
+- **Some other harmless commands are refused in automations.** A non-empty `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`
+  or `GIT_CONFIG_PARAMETERS` is refused whenever git appears in the command, even written in a hidden way (`g\it`,
+  `"gi"t`) and even for a harmless step such as `git status`; a command without git, such as `GIT_CONFIG_COUNT=1 ls`,
+  passes. A git setting saved for later with `setx` or in the Windows registry (`reg add HKCU\Environment`) is not
+  seen: it takes effect after TALOS restarts, and a plain git command then passes. `HOME` and the other variables above are refused whenever git or gh appears anywhere in the
+  command; an unusual space (such as a no-break space) next to an argument makes it look computed, so `git status`
+  with one before `-s` can be refused; `echo '# git push'` is refused; and a short option group such as `-nf` or the
+  shortened `--dry` does not count as a dry run.
+- **In a memory, a short or plain-word value after a secret name stays readable.** A value under 8 characters, or made
+  only of letters up to 15 characters, is kept as written (for example `password: hunter2`), and so is a phrase
+  with spaces that is not in quotes or that follows a simple name such as `secret` or `token`; keys of a known shape
+  (such as a GitHub or OpenAI key) are still hidden wherever they appear. A memory whose title had a key hidden is
+  never matched with an existing one, so saving it twice keeps two copies.
+- **On a long secret file the approval card can fold changed lines; press Show all before you approve.** A line that
+  sets `HISTFILE` together with `HISTFILESIZE=0` can be folded as harmless, yet it empties the history file it names.
+- **A save into a blocked folder is refused only after the approval step.** In Ask mode you may first see a card for a
+  document or picture that is then refused, and the turn shows it as failed rather than denied. A generated picture is
+  no longer paid for first: the blocked folder is now checked before the generation starts.
+- **TALOS may create a document or a picture you did not ask for** now that it picks tools by itself; the usual
+  permissions still apply. To turn it off, start TALOS with `TALOS_STRUMENTI_DA_SOLI=0`.
+- **ChatGPT plan: OpenAI removed GPT-5, GPT-5 Pro and o3 from the ChatGPT plan earlier this year.** A chat saved with one
+  of those models on the ChatGPT plan can stop with an error. Pick a model from the list again to continue.
+- **Computer use: a task that names 12 or more long websites at once does not fit on the consent card**, so TALOS stops
+  before doing anything. Ask for fewer sites per task.
+- **Computer use: when Windows refuses to bring the task window to the front** (for example in a remote or virtual
+  session with no real mouse or keyboard input), TALOS does not click or type in that window: it stops the task at the
+  first refusal and tells you so. Bring the window to the front yourself and ask TALOS to try again. In Full access the
+  model can still close or reopen that app from the shell without asking.
+- **Computer use: on the first refusal to come to the front, Windows may show a Game Bar dialog.** This is still being
+  looked into.
+- **On a very slow PC, the computer-use safety sensor can take more than 15 seconds to start;** while it is starting,
+  Esc may not stop a task. The Stop button always works. A faster sensor is planned for 0.2.8.
+- **In "Writes to the project" TALOS runs shell commands without asking, and there is no operating-system sandbox around
+  them.** A command can do anything your user account can do, for example close or open apps, including the app Windows
+  refused to bring to the front after a computer use refusal. Choose "Asks first" to get a card before such commands.
+  "Read only" blocks the writes TALOS can see, but see the next entry: some git commands can still run a program.
+- **In "Read only", a git command that only reads (`git status`, `git diff`) can still run a program named in the
+  repository's own settings.** TALOS asks before `git status` or `git diff` when the folder's settings set
+  `core.fsmonitor`, `diff.external`, a textconv filter or a pager, but other routes remain: for example a quoted spelling
+  such as `gi""t status`, `diff.<driver>.command`, `gpg.program` (also through `log.showSignature`), a submodule's own
+  fsmonitor, `core.hooksPath` or a hook of the repository such as `post-index-change`. TALOS checks the git settings of
+  the chat folder only: a git command aimed at another repository (`git -C`, `--git-dir`, `--work-tree`, `GIT_DIR`, a
+  `cd` first, or wrapped in another shell) can still run a program named there. In a partial clone, a read such as
+  `git status` or `git log -p` can fetch missing objects and run the transport programs set in that repository's config.
+  Open only folders you trust, even in "Read only".
+- **The cards for git hooks, git settings and secret files read the command line.** A program or script that writes
+  those files by itself, without naming them on the line (for example `node script.mjs`), is not caught by those cards.
+- **"Always for this exact command" remembers the exact line and folder for the session; any other line asks.** If that
+  line runs a script or a file, the file itself can be changed first (in "Writes to the project" without asking) and the
+  same line then runs the new content. TALOS forgets these approvals when it restarts.
+- **With "Always" on the test tool, the project's own test script can write outside the project without asking.**
+- **On Windows, a hidden NTFS stream whose name starts with a space** (for example `d/f: z`), only inside the project or
+  the temporary folder, cannot be told apart from a message like `a/b: works` and passes without a card.
+- **On Windows, text that holds a path, a colon and more text can ask with the unverified card**, for example a commit
+  message with `src/app.js:42`.
+- **The cards for an app that cannot come to the front and for a shell command that writes can still be approved
+  together with "Allow all".**
+- **In the activity row of a computer use call, the list of programs is shown as raw data.**
+- **On the desktop app, dictation does not work yet:** it reports that no microphone was found even when one is
+  connected. Local dictation is planned for 0.2.8.
+- **After a retired model is replaced automatically, the sidebar and the Costs page can still show the old model name.**
+  In a chat saved with a retired model, the first follow-up after reopening it can show a note saying the settings were
+  changed in another tab, and the model pill changes by itself: it is the automatic switch to the replacement model.
+- **If the local engine cannot start because the Visual C++ runtime is missing, its help text still suggests waiting
+  for a version that includes those files.** 0.2.6 and 0.2.7 already ship them next to the engine; if the message
+  appears, install the Microsoft Visual C++ Redistributable (x64).
+- **When you cancel a model download, the confirmation still says that the parts received stay available for a new
+  attempt;** in fact the partial file is removed.
+
 ## desktop-v0.2.6 — 2026-12-06
 
 ### Added

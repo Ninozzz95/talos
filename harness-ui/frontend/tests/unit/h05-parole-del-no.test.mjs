@@ -77,3 +77,34 @@ test('H05-GIA-DETTO-NO-BORDI: la regola vince sulle altre anche col nome del ser
   const ponte = spiegaRifiutoAttrezzo('REFUSED. The person already said no twice in this turn; no more cards are shown. Nothing was done. Go on without it, or say in one line what you can do instead.');
   assert.deepEqual([ponte.rifiutato, ponte.tipo, ponte.detto], [true, 'rifiuto', 'Lo strumento ha rifiutato la richiesta.']);
 });
+
+/*
+ * Cura STABILE 0.2.7 (parità col telefono, 2d26f3aed): con nessuno davanti il nucleo rifiuta un comando che pubblica fuori dal computer
+ *   (`motivoDellaPubblicazioneSenzaPersona`, via `pubblica-senza-persona`). La riga dell'attrezzo diceva «Lo strumento ha rifiutato la
+ *   richiesta.»; ora lo dice con le parole dell'app, nelle due lingue, e il testo del nucleo resta intero nel riquadro tecnico. Testo
+ *   copiato dal sorgente del nucleo (motivo dentro la forma della shell, `REFUSED. ${motivo} The command was not run.`), mai inventato.
+ */
+const NO_PUBBLICA_SENZA_PERSONA = 'REFUSED. this command publishes outside this computer (a git push, a pull request created or merged, a release, '
+  + 'a package publish, a workflow run or a change through the GitHub API), and nobody is here to see it: in a run with no person in front (an '
+  + 'automation or a scheduled task) it is refused in every permission mode, Full access included. Leave the publishing step to the person and '
+  + 'say what is ready. The command was not run.';
+
+test('H05-PUBBLICA-SENZA-PERSONA: il no del nucleo a una pubblicazione senza persona si dice con le parole dell’app, nelle due lingue; AL CONTRARIO un altro REFUSED resta generico', async () => {
+  const { impostaLingua } = await import('../../src/components/lingua.js');
+  try {
+    impostaLingua('en');
+    const en = spiegaRifiutoAttrezzo(NO_PUBBLICA_SENZA_PERSONA);
+    assert.deepEqual([en.rifiutato, en.tipo], [true, 'rifiuto']);
+    assert.equal(en.detto, 'TALOS does not publish (push, publish, pull request) without a person here to confirm it: the command was not run.');
+    assert.equal(en.tecnico, NO_PUBBLICA_SENZA_PERSONA, 'il testo del nucleo resta intero nel riquadro tecnico');
+    assert.equal(spiegaRifiutoAttrezzo('REFUSED. the person blocked this. The command was not run.').detto, 'The tool rejected the request.');
+    impostaLingua('it');
+    assert.equal(spiegaRifiutoAttrezzo(NO_PUBBLICA_SENZA_PERSONA).detto,
+      'TALOS non pubblica (push, publish, pull request) se non c’è una persona davanti a confermarlo: il comando non è partito.');
+    const altro = spiegaRifiutoAttrezzo('REFUSED. the person blocked this. The command was not run.');
+    assert.deepEqual([altro.rifiutato, altro.tipo, altro.detto], [true, 'rifiuto', 'Lo strumento ha rifiutato la richiesta.']);
+    // ancorata in testa: la frase citata a metà di un altro rifiuto non vince
+    assert.equal(spiegaRifiutoAttrezzo('REFUSED. the output said "this command publishes outside this computer". Nothing was done.').detto,
+      'Lo strumento ha rifiutato la richiesta.');
+  } finally { impostaLingua('it'); }
+});

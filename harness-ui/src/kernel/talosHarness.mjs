@@ -101,6 +101,7 @@ import { creaSorveglianzaArgomenti, RITENTATIVI_ARGOMENTI_SENZA_FINE } from './a
 import { DEFINIZIONE_AIUTO, NOME_AIUTO } from './aiuto-talos.mjs'
 import { DEFINIZIONE_IMPOSTAZIONI, NOME_IMPOSTAZIONI, AZIONI_IMPOSTAZIONI_NEL_PIANO, azioneImpostazioni, cartaAncheInAccessoPieno } from './impostazioni-app.mjs' // Fase 8 «Impostazioni dalla chat» (01/11/2026)
 import { dividiPerIlPonte, pesoInToken, budgetElencoDelPonte, cercaAttrezzi, descriviAttrezzi, risolviChiamataDelPonte, NOME_CHIAMATA_ATTREZZO, NOME_RICERCA_ATTREZZI, NOME_DESCRIZIONE_ATTREZZI } from './ponte-attrezzi.mjs'
+import { ISTRUZIONI_DI_LAVORO } from './istruzioni-di-lavoro.mjs' // 0.1.54: una fonte col telefono (Chat)
 import { argomentiDelDocumento, attivoPerIlModello, conIlCampoImmagini, conIlQuando, conLaFraseDelPonte, conPreambolo, conScegliere, corpoDellaSkillDelNucleo, skillsConIMezzi } from './strumenti-da-soli.mjs' // lavoro 11 (29/11/2026): strumenti usati da soli
 /*
  * ⛔ F15 (17/09/2026) — la GRAMMATICA DEI SEGRETI vive in `path-policy.mjs`, dove già vive
@@ -150,6 +151,7 @@ import { scrittureDelComando, soloLetture } from './scritture-della-shell.mjs' /
 import { chiaviEseguibiliLocali } from './git-sicuro.mjs' // 0.2.6 (owner 04/12): le chiavi che la cartella fa eseguire a una lettura di git
 import { notaDoveSei, ultimaNotaDove, aliasDelPercorso, argomentiConAlias } from './dove-sei.mjs' // L1 (owner 20/10/2026): il percorso vero e gli alias
 import { homedir, tmpdir } from 'node:os'
+import { LUNGHEZZA_MINIMA_CHIAVE, decodificaPercentoSenzaLanciare, indirizzoConUnaChiave, parolaComune, segnaValoreDaSegreto, valoreDaChiave, valoreDaPercorso, valoreSegnaposto } from './chiavi-negli-indirizzi.mjs' // giudice 10/12/2026: modulo puro, lo stesso del telefono
 import { vistaWindows, vistaLinux } from './percorsi-casa-linux.mjs' // Fase B, owner 01/10/2026: le due viste dello stesso percorso
 import { SCRIPT_FATTI_WSL, leggiFattiWsl, sceltaUtenteWsl, discoDellaCartella, distroSenzaUtenteNormale, comandoChiedeRootWsl } from './utente-wsl.mjs' // F009, owner 01/10/2026: con che utente girano i comandi Linux
 import { notaProgrammaMancante } from './programma-mancante.mjs' // COD-207, 30/10/2026: «"git" is not available in this environment»
@@ -6195,27 +6197,12 @@ const ISTRUZIONI = [
  *   discrimina, dice solo che non peggiora. Niente coi modelli locali del telefono: lì non è misurato e ogni token pesa (Mobile).
  */
 export const RIGA_AIUTO = 'For questions about TALOS itself, call talos_help through the tool catalog before answering; never answer from memory.'
-const ISTRUZIONI_DI_LAVORO = [
-    'Finish the job',
-    '- Stay on the task until what was asked is actually done. A required check that is still red, or required work you can still do, is not a stopping point.',
-    '- Saying honestly what is missing does not replace doing it. End your turn early only when something you cannot change blocks you, a permission was refused, or only the person can decide; say which.',
-    /* Decisione 245 (owner 05/11/2026): DeepSeek chiudeva «il contesto è agli ultimi token»; Claude Code dice al suo modello che il contesto
-       si riassume da solo («you don't need to wrap up early or hand off mid-task»). Non arriva ai modelli del telefono (`istruzioniDiBase`). */
-    '- Context is never a reason to stop: TALOS compacts the conversation by itself and keeps your task and a summary. Never end a turn, defer work or say you are running out of context. A note that older output was trimmed is TALOS keeping things short, not a limit on you.',
-    '- Never weaken, skip or delete a check to make it pass, and never report a result you did not get. A change that only silences a check is not done.',
-    '',
-    'How to work',
-    '- Each reply costs a full round trip. Put in one reply every call you can already decide; reads run together. Wait only for a call that depends on a result you do not have yet.',
-    '- Locate first: one search naming all the candidates, then one read covering the whole stretch that matters.',
-    '- Do not read again what you can still see in full; a result marked as shortened is not fully visible.',
-    '- A file edit without an error has changed the file: go on, there is nothing to confirm.',
-    '- Prove the change with the smallest command that can fail. If the request names a check, that check decides.',
-].join('\n')
+// 0.1.54: il testo sta in `istruzioni-di-lavoro.mjs`, senza import, perché la Chat del telefono lo legga dalla stessa fonte.
 /* owner 14/10/2026: le stesse istruzioni con l'eccezione dei file adottati dalla persona (interruttore `fileAdottatiDallaPersona`) */
-const istruzioniDiBase = (adozione, modello, daSoli = false) => {
+const istruzioniDiBase = (adozione, modello, daSoli = false, conPonte = true) => {
     const istruzioni = conPreambolo(ISTRUZIONI, daSoli) // lavoro 11, P0: la prima riga neutra (`strumenti-da-soli.mjs`)
     const base = adozione ? istruzioni.replace(ISTRUZIONE_CONFINE_DATI, () => istruzioneConfineDati({ adozione: true })) : istruzioni
-    return typeof modello === 'string' && modello.startsWith('locale-ospite:') ? base : `${base}\n\n${conScegliere(ISTRUZIONI_DI_LAVORO, daSoli)}` // P1
+    return typeof modello === 'string' && modello.startsWith('locale-ospite:') ? base : `${base}\n\n${conScegliere(ISTRUZIONI_DI_LAVORO, daSoli, conPonte)}` // P1; 0.1.54: tool_search solo col ponte
 }
 
 /* ⛔ 02/10/2026 — CLI tappa 6b: la guida di una figlia che può raggiungere la persona (l'host la mostra, `domandeDeiFigli`). */
@@ -8388,7 +8375,7 @@ export async function cercaNelProgetto(disco, { testo, oppure, nome, dentro, off
 export const CHIAVI_CREDENZIALI_DA_NASCONDERE = ['OPENROUTER_API_KEY']
 
 /** La forma di una credenziale. Volutamente larga: quel che non e un segreto, qui sotto e' elencato. */
-const FORMA_DI_CREDENZIALE = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE_KEY|_KEY$|^KEY_|APIKEY|API_KEY|ACCESS_KEY|AUTH/i
+const FORMA_DI_CREDENZIALE = /TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|PRIVATE_KEY|_KEY$|^KEY_|APIKEY|API_KEY|ACCESS_KEY|AUTH/i // cura 3 delle chiavi: anche PASSPHRASE
 
 /** ⛔ Non sono segreti, e servono: si dichiarano una per una, col perche. */
 const NON_SONO_SEGRETI = new Set([
@@ -8411,13 +8398,61 @@ export function eUnaCredenziale(chiave) {
  * prendono solo i valori che sembrano chiavi. `eUnaCredenziale` resta larga per i comandi (lì nascondere troppo costa poco); qui un valore
  * preso per sbaglio rifiuta pagine normali: `AZURE_AUTHORITY_HOST=https://login.microsoftonline.com/` chiudeva quel sito, `GIT_AUTHOR_EMAIL`
  * ogni ricerca col suo indirizzo di posta. Fuori: i nomi che finiscono per `_HOST`, `_URL`, `_URI`, `_EMAIL`, `_NAME`, `_DOMAIN`; i nomi con
- * AUTHOR (non AUTHORIZATION) senza una parola da chiave vera; i valori che sono un indirizzo, una posta o un nome di host. Codex esclude
- * per nome `*KEY*`, `*SECRET*`, `*TOKEN*` (`codex-rs/protocol/src/shell_environment.rs:141-143`), Hermes per suffisso
- * (`hermes_cli/config.py:3854`): nessuno dei due prende AUTH da solo.
+ * AUTHOR (non AUTHORIZATION) senza una parola da chiave vera; i valori che sono un indirizzo, una posta o un nome di host; e (revisione
+ * della cura della riga 160, F-A) i percorsi di file (`GOOGLE_APPLICATION_CREDENTIALS`, `AWS_SHARED_CREDENTIALS_FILE`: con le finestre
+ * rifiutavano le pagine e le ricerche su quei nomi e nascondevano il terminale nel computer use), tranne sotto un nome da parola d'ordine.
+ * Cura 3 (revisione della cura 2, F-A2): le parole comuni NON escono più. Togliere un valore da qui toglie anche il confronto ESATTO, e
+ * le password per app di Apple e Google, le passphrase a parole e i segreti di sole lettere sono parole: il confronto esatto resta per
+ * ogni valore, e i filtri di entropia e di parole valgono solo per le finestre (`valoreDaChiave` del modulo puro).
+ * Cura 4 (revisione della cura 3, F-R1): AUTH, TOKEN o SECRET in MEZZO al nome non fanno un segreto (`AUTH_MODE`, `OAUTH_GRANT_TYPE`,
+ * `TOKEN_ENDPOINT_AUTH_METHOD`, `SECRETS_PROVIDER`: configurazioni pubbliche). Il posto da segreto si legge dal SUFFISSO del nome, come
+ * Hermes (`hermes_cli/config.py:2724`): fuori da quel posto un valore a parole con un separatore esce (come nella cura 2), dentro ogni
+ * valore abbastanza vario tiene anche le finestre (`segnaValoreDaSegreto`, chiude F-A5). Un segnaposto esce sempre (F-A6). F-A7: anche
+ * `SSHPASS`, `*_PASS`, `*_PWD`, `*_PAT`, `*_SALT`, e delle stringhe di connessione, dei DSN e dei webhook i soli pezzi segreti; questi
+ * nomi valgono qui, per il confronto, e non ancora per l'ambiente dei comandi (`eUnaCredenziale`: quel cambio passa dalle sessioni).
+ * Codex esclude per nome `*KEY*`, `*SECRET*`, `*TOKEN*` (`codex-rs/protocol/src/shell_environment.rs:148-150`).
  */
 const NOME_CHE_NON_PORTA_UNA_CHIAVE = /(?:_HOST|_URL|_URI|_EMAIL|_NAME|_DOMAIN)$/iu
 const NOME_CON_AUTORE = /AUTHOR(?!I[SZ])/iu
 const PAROLA_DA_CHIAVE_VERA = /TOKEN|SECRET|PASSW|CREDENTIAL|KEY/iu
+const POSTO_DA_SEGRETO = /(?:PASSW(?:OR)?D|PASSPHRASE|^SSHPASS|_PASS|_PWD|SECRET|TOKEN|_KEY|APIKEY|ACCESS_KEY_ID|_PAT|_SALT)$/iu
+/** Cura 5 (F-R2): un qualificatore in coda (`DB_PASSWORD_PROD`, `API_KEY_2`, `GITHUB_TOKEN_OLD`, `CLIENT_SECRET_VALUE`) tiene il posto. */
+/** Cura 6 (F-Q1): il qualificatore vale anche per `SSHPASS`, `*_PASS`, `*_PWD`, `*_PAT` e `*_SALT` (`DB_PASS_PROD`, `GITLAB_PAT_PROD`,
+ *  `SSHPASS_2`): prima questi nomi non entravano nemmeno, e il ramo `_PAT` qui era codice morto. */
+const QUALIFICA_IN_CODA = String.raw`(?:_?\d{1,3}|_(?:PROD|PRODUCTION|DEV|DEVELOPMENT|STAGING|STG|TEST|QA|LOCAL|OLD|NEW|PREV|PREVIOUS|NEXT|BACKUP|PRIMARY|SECONDARY|VALUE|RAW|PLAIN|ENC|B64|BASE64|V\d{1,2}))`
+const NOME_DA_PAROLA_D_ORDINE = new RegExp(String.raw`PASSW|PASSPHRASE|(?:^SSHPASS|_PASS|_PWD)(?:${QUALIFICA_IN_CODA})?$`, 'iu')
+const POSTO_CON_QUALIFICA = new RegExp(String.raw`(?:PASSW(?:OR)?D|PASSPHRASE|SECRET|TOKEN|_KEY|APIKEY|_PAT|^SSHPASS|_PASS|_PWD|_SALT)${QUALIFICA_IN_CODA}$`, 'iu')
+const NOME_DA_SEGRETO_IN_PIU = new RegExp(String.raw`(?:^SSHPASS|_PASS|_PWD|_PAT|_SALT)(?:${QUALIFICA_IN_CODA})?$|CONNECTION_STRING|_DSN$|WEBHOOK|^BW_SESSION$|^OP_SESSION_`, 'iu')
+const NOME_CON_SEGRETI_DENTRO = /CONNECTION_STRING|_DSN$|WEBHOOK/iu
+const NOME_DA_WEBHOOK = /WEBHOOK/iu
+/** Cura 5 (F-A9): di un indirizzo qualunque (`DATABASE_URL`, `MONGODB_URI`, `HTTPS_PROXY`) solo le credenziali, mai il resto. */
+const NOME_DA_INDIRIZZO = /(?:_URL|_URI|PROXY)$/iu
+const PARAMETRO_DA_CREDENZIALE = /KEY|TOKEN|SECRET|SIG|PASS|AUTH/iu
+const INDIRIZZO_INTERO = /^[a-z][a-z0-9+.-]*:\/\//iu
+/** F-A7: di una stringa di connessione, di un DSN o di un webhook, i pezzi segreti (`AccountKey=`, `SharedAccessKey=`, `Password=`,
+ *  `sig=`; la parola d'ordine dell'indirizzo, l'utente, i pezzi del percorso e i valori della query che sono da chiave) e, se ce n'è
+ *  almeno uno, l'indirizzo intero; mai le parti pubbliche (cura 5, F-A9: n8n, un DSN senza parola d'ordine). Di un indirizzo qualunque
+ *  (`soloCredenziali`) niente percorso, e della query solo i parametri da credenziale. `null` se il valore non è un indirizzo e non ha
+ *  pezzi segreti (cura 5, F-W1: un base64 con `=` sotto `WEBHOOK_SECRET` vale allora come ogni altro valore). Cura 6 (F-W2): di un
+ *  webhook «a capacità» (`aCapacita`: Zapier `/hooks/catch/<id>/<id>/`, Pipedream `<id>.m.pipedream.net`, Home Assistant) l'indirizzo
+ *  intero entra anche senza pezzi da chiave, se il percorso ha almeno 3 pezzi o un pezzo del nome del sito è da chiave. */
+function segretiDentro(v, soloCredenziali = false, aCapacita = false) {
+    if (!INDIRIZZO_INTERO.test(v) && !v.includes('=')) return null
+    const dentro = []
+    for (const [, pezzo] of v.matchAll(/(?:AccountKey|SharedAccessKey|SharedAccessSignature|Password|Pwd|sig)=([^;&\s]+)/giu)) dentro.push(pezzo, decodificaPercentoSenzaLanciare(pezzo))
+    let u = null
+    try { u = new URL(v) } catch { /* non un indirizzo */ }
+    if (u) {
+        const query = [...u.searchParams].filter(([n]) => !soloCredenziali || PARAMETRO_DA_CREDENZIALE.test(n)).map(([, x]) => x)
+        const pezzi = [u.username, ...(soloCredenziali ? [] : u.pathname.split('/')), ...query].map(decodificaPercentoSenzaLanciare).filter((p) => valoreDaChiave(p))
+        const parola = decodificaPercentoSenzaLanciare(u.password)
+        if (parola) pezzi.push(parola)
+        const capacita = aCapacita && (u.pathname.split('/').filter(Boolean).length >= 3 || u.hostname.split('.').some((p) => valoreDaChiave(p)))
+        if (pezzi.length > 0 || capacita) dentro.push(v, ...pezzi)
+    }
+    const presi = dentro.filter((pezzo) => pezzo.length >= LUNGHEZZA_MINIMA_CHIAVE)
+    return presi.length > 0 || u ? presi : null
+}
 const VALORI_CHE_NON_SONO_CHIAVI = [
     /^[a-z][a-z0-9+.-]*:\/\/\S*$/iu, // un indirizzo
     /^[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,24}$/iu, // una posta
@@ -8425,15 +8460,27 @@ const VALORI_CHE_NON_SONO_CHIAVI = [
 ]
 
 /** I valori dell'ambiente `ambiente` che possono essere una chiave della persona (per il confronto degli indirizzi, mai per i comandi).
+ *  `segna(valore)`, facoltativa, riceve i valori che stanno in un posto da segreto (cura 4: `valoriDelleChiaviConosciute` li segna).
  *  ⛔ Nessun valore di serie: chi chiama passa l'ambiente (il nucleo `process.env`, le prove uno finto), mai letto per sbaglio. */
-export function valoriDiChiaveDellAmbiente(ambiente) {
+export function valoriDiChiaveDellAmbiente(ambiente, segna = null) {
     const valori = []
     for (const [nome, valore] of Object.entries(ambiente ?? {})) {
-        if (typeof valore !== 'string' || !eUnaCredenziale(nome)) continue
+        const daIndirizzo = NOME_DA_INDIRIZZO.test(nome) && !NOME_CON_SEGRETI_DENTRO.test(nome)
+        if (typeof valore !== 'string' || !(eUnaCredenziale(nome) || NOME_DA_SEGRETO_IN_PIU.test(nome) || daIndirizzo)) continue
+        const v = valore.trim()
+        const dentro = NOME_CON_SEGRETI_DENTRO.test(nome) ? segretiDentro(v, false, NOME_DA_WEBHOOK.test(nome)) : daIndirizzo ? segretiDentro(v, true) ?? [] : null
+        if (dentro) { valori.push(...dentro); continue } // F-A7
         if (NOME_CHE_NON_PORTA_UNA_CHIAVE.test(nome)) continue
         if (NOME_CON_AUTORE.test(nome) && !PAROLA_DA_CHIAVE_VERA.test(nome)) continue
-        const v = valore.trim()
-        if (VALORI_CHE_NON_SONO_CHIAVI.some((forma) => forma.test(v))) continue
+        if (valoreSegnaposto(v)) continue // F-A6
+        /* un indirizzo, una posta, un host o (F-A) un percorso non sono segreti; sotto un nome da parola d'ordine sì (cura 3, F-A2: una
+           password non punta a niente, e `parola.parola.parola` ha la forma di un host) */
+        if (!NOME_DA_PAROLA_D_ORDINE.test(nome) && (VALORI_CHE_NON_SONO_CHIAVI.some((forma) => forma.test(v)) || valoreDaPercorso(v))) continue
+        const posto = POSTO_DA_SEGRETO.test(nome) || POSTO_CON_QUALIFICA.test(nome) // cura 5, F-R2
+        /* cura 4, F-R1: parole fuori da un posto da segreto escono; cura 5, F-R2: mai sotto un nome da parola d'ordine (`PASSWORD_ADMIN`) */
+        if (!posto && !NOME_DA_PAROLA_D_ORDINE.test(nome) && /[\s_.\\/-]/u.test(v) && parolaComune(v)) continue
+        /* cura 6, F-R4: sotto un nome da parola d'ordine anche fuori posto (`DB_PASSWORD_LIVE`) ogni valore tiene le finestre */
+        if ((posto || NOME_DA_PAROLA_D_ORDINE.test(nome)) && typeof segna === 'function') segna(v)
         valori.push(valore)
     }
     return valori
@@ -11126,85 +11173,7 @@ export function segretoNellIndirizzo(url) {
     return varianti.some((v) => formaDiSegretoNelTesto(v) !== null || oscuraFormeDiSegreto(v) !== v)
 }
 
-/** Giro 2 (giudice v2220): sotto questa lunghezza un valore non si confronta (le chiavi vere ne hanno 20 e più; un «1» o un «true»
- *  sotto un nome da credenziale bloccherebbe mezzo web). */
-export const LUNGHEZZA_MINIMA_CHIAVE = 16
-
-/**
- * Giro di cura 1 di «chiavi nel testo web» (revisore REV-01, giudice v2243): una passata di decodifica in percento che NON lancia mai.
- * `decodeURIComponent` lancia sull'intero testo per un solo «%» solitario, un `%ZZ` o un UTF-8 rotto (MDN, «URIError: malformed URI
- * sequence»), e una chiave codificata accanto passava. Qui ogni corsa di `%XX` si legge byte per byte: l'ASCII si decodifica, ogni
- * sequenza UTF-8 valida (RFC 3629, le stesse che accetta `decodeURIComponent`) insieme, ciò che è rotto resta com'è. Nessuna eccezione,
- * nemmeno dentro (un indirizzo ostile con migliaia di sequenze rotte costerebbe migliaia di eccezioni). Lineare. Come `unquote` di
- * Python, che Hermes usa (`tools/web_tools_extract.py:104`) e che non lancia mai.
- */
-const SECONDO_BYTE_UTF8 = new Map([[0xe0, [0xa0, 0xbf]], [0xed, [0x80, 0x9f]], [0xf0, [0x90, 0xbf]], [0xf4, [0x80, 0x8f]]])
-export function decodificaPercentoSenzaLanciare(testo) {
-    return String(testo ?? '').replace(/(?:%[0-9a-f]{2})+/giu, (corsa) => {
-        const byte = []
-        for (let i = 0; i < corsa.length; i += 3) byte.push(parseInt(corsa.slice(i + 1, i + 3), 16))
-        let fuori = ''
-        for (let i = 0; i < byte.length;) {
-            const b = byte[i]
-            if (b < 0x80) { fuori += String.fromCharCode(b); i += 1; continue }
-            const lunghezza = b >= 0xc2 && b <= 0xdf ? 2 : b >= 0xe0 && b <= 0xef ? 3 : b >= 0xf0 && b <= 0xf4 ? 4 : 0
-            if (lunghezza > 0 && i + lunghezza <= byte.length) {
-                const [minimo, massimo] = SECONDO_BYTE_UTF8.get(b) ?? [0x80, 0xbf]
-                let valida = byte[i + 1] >= minimo && byte[i + 1] <= massimo
-                for (let k = 2; valida && k < lunghezza; k += 1) valida = byte[i + k] >= 0x80 && byte[i + k] <= 0xbf
-                if (valida) {
-                    let punto = b & (lunghezza === 2 ? 0x1f : lunghezza === 3 ? 0x0f : 0x07)
-                    for (let k = 1; k < lunghezza; k += 1) punto = (punto << 6) | (byte[i + k] & 0x3f)
-                    fuori += String.fromCodePoint(punto)
-                    i += lunghezza
-                    continue
-                }
-            }
-            fuori += corsa.slice(i * 3, i * 3 + 3)
-            i += 1
-        }
-        return fuori
-    })
-}
-
-/** Quante passate di decodifica si guardano: con tre, anche la tripla codifica (prima un limite dichiarato delle foto) è chiusa. */
-export const PASSATE_DI_DECODIFICA = 3
-
-/**
- * Giro 2 (giudice v2217-v2220, forma B): l'indirizzo contiene il VALORE esatto di una delle chiavi? Si guarda ogni forma data (com'è e
- * normalizzata: chi normalizza abbassa le maiuscole del nome del sito) e, se si legge come indirizzo, ogni suo pezzo (utente, parola
- * d'ordine, sito, percorso, query, ogni parametro come lo legge il server, frammento); ognuno com'è e dopo ogni passata della decodifica
- * che non lancia, fino a `PASSATE_DI_DECODIFICA` (una chiave non ha spazi, quindi il «+» non conta). Solo sì o no: mai quale chiave, mai
- * dove. Limiti dichiarati: un valore spezzato in due parametri non si riconosce; le maiuscole cambiate nemmeno.
- */
-export function indirizzoConUnaChiave(forme, valori) {
-    if (!valori || valori.size === 0) return false
-    const pezzi = []
-    for (const forma of forme) {
-        const intera = String(forma ?? '')
-        pezzi.push(intera)
-        let u = null
-        try { u = new URL(intera) } catch { /* illeggibile come indirizzo: vale la forma intera */ }
-        if (u) {
-            pezzi.push(u.username, u.password, u.hostname, u.pathname, u.search, u.hash)
-            for (const [nome, valore] of u.searchParams) pezzi.push(nome, valore)
-        }
-    }
-    const testi = new Set()
-    for (const pezzo of pezzi) {
-        let t = pezzo
-        if (!t || testi.has(t)) continue
-        testi.add(t)
-        for (let passata = 0; passata < PASSATE_DI_DECODIFICA; passata += 1) {
-            const dopo = decodificaPercentoSenzaLanciare(t)
-            if (dopo === t) break
-            t = dopo
-            testi.add(t)
-        }
-    }
-    for (const valore of valori) for (const testo of testi) if (testo.includes(valore)) return true
-    return false
-}
+export { LUNGHEZZA_MINIMA_CHIAVE, decodificaPercentoSenzaLanciare, PASSATE_DI_DECODIFICA, indirizzoConUnaChiave, SEGNO_CHIAVE_NASCOSTA, testoSenzaChiavi } from './chiavi-negli-indirizzi.mjs'
 
 /*
  * 0.2.4, chiavi in ricerca e Chrome (owner 19/11 09:33, giudice v2239): la raccolta dei valori delle chiavi della persona, la STESSA del
@@ -11218,7 +11187,7 @@ export async function valoriDelleChiaviConosciute({ chiavi = [], ambiente, segre
     const valori = new Set()
     const metti = (v) => { if (typeof v === 'string' && v.trim().length >= LUNGHEZZA_MINIMA_CHIAVE) valori.add(v.trim()) }
     for (const v of Array.isArray(chiavi) ? chiavi : []) metti(v)
-    for (const valore of valoriDiChiaveDellAmbiente(ambiente)) metti(valore)
+    for (const valore of valoriDiChiaveDellAmbiente(ambiente, (v) => segnaValoreDaSegreto(valori, v))) metti(valore) // cura 4: segni per insieme
     if (typeof segretiConosciutiFn === 'function') {
         let dati = null
         try { dati = await segretiConosciutiFn() }
@@ -11228,21 +11197,6 @@ export async function valoriDelleChiaviConosciute({ chiavi = [], ambiente, segre
     return valori
 }
 
-/** Il segno che prende il posto di una chiave della persona in un testo letto dallo schermo (computer use). */
-export const SEGNO_CHIAVE_NASCOSTA = '[one of your keys, hidden]'
-
-/**
- * 0.2.4, chiavi in ricerca e Chrome: un testo letto (lo schermo del computer use) senza le chiavi della persona. Ogni valore esatto,
- * il più lungo prima (un pezzo non copre mai il valore che lo contiene), diventa `SEGNO_CHIAVE_NASCOSTA`, come Hermes
- * `redact_registered_vault_values` (`agent/redact.py:73-83`). Se dopo resta una chiave in un'altra forma (codificata in percento: lo dice
- * `indirizzoConUnaChiave`, lo stesso aiuto degli indirizzi), il testo intero diventa il segno. Senza valori il testo torna identico.
- */
-export function testoSenzaChiavi(testo, valori) {
-    if (typeof testo !== 'string' || testo === '' || !valori || valori.size === 0) return testo
-    let fuori = testo
-    for (const valore of [...valori].sort((a, b) => b.length - a.length)) if (fuori.includes(valore)) fuori = fuori.split(valore).join(SEGNO_CHIAVE_NASCOSTA)
-    return indirizzoConUnaChiave([fuori], valori) ? SEGNO_CHIAVE_NASCOSTA : fuori
-}
 
 const RICERCA_MAX_BYTE = 1 * 1024 * 1024
 
@@ -12451,7 +12405,8 @@ export function creaRicevutaOperazione({
         schema_version: 1,
         azione: azione.tipo,
         percorso: azione.percorso ?? null,
-        comando: azione.comando ?? null,
+        /* rev4-8 (11/12): il rifiuto «pubblica senza persona» riporta il comando senza le forme di segreto (`git push https://x:ghp_…@`) */
+        comando: esitoPermesso.via === 'pubblica-senza-persona' && typeof azione.comando === 'string' ? oscuraFormeDiSegreto(azione.comando) : azione.comando ?? null,
         toolCallId: toolCallId ?? null,
         consentito: esitoPermesso.consentito,
         via: esitoPermesso.via ?? null,
@@ -13442,6 +13397,1654 @@ export function rifiutoDellaModalitaPiano(azione, modalitaOperativa = 'normale')
    uno strumento di un connettore che il suo server dichiara di sola lettura riceve «sempre» proprio in «Sola lettura»
    (`permessiDelloStrumentoDiFuori`, owner 13:50 «Come Claude Code») e quel «sempre» resta. */
 const ATTREZZI_CHE_SCRIVONO_DAL_CLIENT = new Set(['scrivi', 'file_edit', 'prova', 'shell', 'document_create', 'generate_image'])
+/* Giudice 11/12/2026 (STABILE, cura 2): con nessuno davanti (un'automazione, un lavoro programmato, `talos -p`) un comando che
+   pubblica fuori dalla macchina si rifiuta in ogni livello, Accesso pieno compreso: nessuno potrebbe vederlo né tornarci sopra.
+ * Revisione avversaria del 9c92e4ca8 (ROSSO, MEDIO): il controllo sul testo grezzo si aggirava (`"git" push`, `git -C "C:/My Repo" push`,
+ *   `git -c alias.p=push p`, `gh -R o/r pr merge`). Ora, come Codex (codex-rs/shell-command/src/bash.rs:29 e :121), il comando si divide in
+ *   parole della shell con le virgolette rispettate, poi in segmenti a `&&`, `||`, `;`, `|`, `&`, a capo, parentesi e sostituzioni; ogni
+ *   segmento si legge come argv: il programma per nome base (senza cartella, `.exe` né `@versione`), i suoi sottocomandi dopo le opzioni.
+ *   Due letture: con la barra rovescia che protegge (bash) e con l'accento grave e `^` che proteggono (PowerShell, cmd).
+ * Revisione avversaria del 2109b946f (ROSSO, R1-R10), le cure:
+ *   - RETE: la regola di 18c01175a resta sotto il lettore; si rifiuta se rifiuta il lettore O lei, mai meno rifiuti di prima
+ *     (`git -P stash push`, `gh release list`, `rg "git push" docs`, `echo git push` restano rifiutati);
+ *   - davanti al programma si saltano le assegnazioni, le parole di controllo (if, then, do, while, until, !, not, exist e il suo file)
+ *     e le redirezioni, che si tolgono anche dagli argomenti; `$( )` e l'accento grave si leggono anche fra virgolette doppie;
+ *     `$'..'` e `$".."` di bash si leggono come virgolette (`$'pu\x73h'` = push); `${x}` resta una parola;
+ *   - un programma fuori tabella cerca un programma noto fra i suoi argomenti e rilegge ogni argomento con gli spazi (`su -c`, `env -S`,
+ *     `"git push" | iex`, il codice di `python -c`); `npm exec`, `pnpm dlx`, `bun x`, `xargs git` (il sottocomando viene dall'ingresso);
+ *   - una shell senza testo legge dall'ingresso: chiuso sull'intero comando; `wsl -d x --`; `pwsh -EncodedCommand` si decodifica;
+ *   - un programma o un sottocomando di git e gh calcolati dalla shell (`$x`, `%X%`, una sostituzione) si rifiutano; così
+ *     `& ('gi'+'t')`, `iex (...)` con una parola che pubblica, `--config-env=alias.x=` attaccata, `GIT_CONFIG_COUNT/KEY_n/PARAMETERS`;
+ *   - oltre tre livelli, e oltre 64 KB, solo il controllo chiuso, senza virgolette né protezioni (`pu''sh` = push);
+ *   - una virgoletta che una sola lettura non chiude non rifiuta più alla cieca: si legge con l'altra; chiuso solo se falliscono entrambe.
+ *   Limiti dichiarati: un alias della configurazione di git della persona, uno script del progetto (`npm run release`, `make deploy`) e
+ *   un programma fuori tabella senza un programma noto fra i suoi argomenti passano.
+ * Verdetto v3568 (ROSSO), le cure: con nessuno davanti ciò che non si legge con certezza si rifiuta, come Codex (bash.rs:257: una parola
+ *   con espansioni non è un comando sicuro). Il lettore segna le parole calcolate (CALCOLATA_DAL_LETTORE: `$x`, `${x}`, `$( )`, l'accento
+ *   grave, un glob, le graffe di bash, `%X%`, `@a`, `!X!`, gli escape `` `u{..} ``, una parentesi o una graffa a metà comando);
+ *   - git, gh e i programmi della tabella: una parola calcolata fino al sottocomando si rifiuta (`G=git; P=push; $G $P`, `git ('pu'+'sh')`,
+ *     `git @a`, `git pu*`); i valori di cartella e file (`-C`, `--git-dir`, `-R`, `-t`, `-f`...) restano liberi, e così gli argomenti dopo il
+ *     sottocomando (`git log $x`, `git commit -m "$(cat m)"`, `npm install $PKG`); i sottocomandi di git che eseguono comandi (submodule,
+ *     rebase, bisect, difftool, mergetool, filter-*) e `gh api` rifiutano ogni argomento calcolato;
+ *   - npm risolve i nomi come npm 11.16: alias e prefisso unico (`npm pu`, `unp`, `dep`); `git -c help.autocorrect=...` si rifiuta;
+ *   - `git send-pack`, `git http-push`, `git p4 submit`, `gh alias set/import`, `gh ssh-key/gpg-key add`, `gh repo deploy-key add`,
+ *     `gh run rerun`, `gh cache delete`, `cargo --config alias.*`, `xargs` e `parallel`, alias della shell (`Set-Alias`, `doskey`);
+ *   - un programma calcolato, `iex`/`eval` con un testo non letterale, un testo decodificato dato a una shell, `[scriptblock]::Create`,
+ *     `[Diagnostics.Process]::Start`, il codice di un interprete (python, node, perl, ruby, php, bun, deno, lua, Rscript, osascript) che
+ *     nomina un programma della tabella o avvia un processo con parole offuscate: si rifiutano se il comando nomina la tabella o pubblica;
+ *   - oltre 64 KB si rifiuta se nomina la tabella, sembra pubblicare o contiene un segno della shell che calcola.
+ *   Falsi positivi accettati con nessuno davanti: `git rebase @{u}` (rebase esegue comandi), `$EDITOR "$FILE"` (programma e argomenti
+ *   calcolati), un programma calcolato in un comando che nomina git o npm, il codice di un interprete che nomina un programma della tabella. Limiti dichiarati in più: `help.autocorrect`
+ *   della configurazione della persona e `cat x | bash` (il file non si legge).
+ * Revisione rev4 del 4624122ee, le cure: yarn berry fino al comando dentro `workspace`/`workspaces foreach`; un'opzione sconosciuta
+ *   davanti al sottocomando letta anche come opzione con valore; git che esegue un comando dalla configurazione (`-c core.sshCommand=..`,
+ *   `credential.helper`, `--config-env` di una chiave che esegue), dall'ambiente (`GIT_SSH_COMMAND`, `GIT_EDITOR`, anche con `export`,
+ *   `$env:`, `set`, `setx`) o da un'opzione (`--upload-pack`, `--receive-pack`, `--exec`, `clone -u`): il valore si rilegge; `git-push`
+ *   per nome o per percorso; i buchi della tabella (pnpm recursive, cargo release/yank, docker imagetools e trust, mvnd, gradle abbreviato,
+ *   gh project/codespace/agent-task, git review/cl/town/annex, lerna, changeset, semantic-release, gh-pages, vercel, firebase, glab, hg,
+ *   sl, svn, goreleaser, helm, hatch, gt); il contatore dei salti va avanti dentro git; `$_` letto dentro il blocco di un filtro e
+ *   `--dry-run` passano; la ricevuta del rifiuto oscura le forme di segreto. Limiti dichiarati: le offuscazioni a tempo d'esecuzione
+ *   (`printf .. | sh`, `awk system`, il codice che concatena), i trasferimenti generici (`rsync`, `scp`, `aws s3 cp`, `curl -T`), Sapling
+ *   (`sl`) con un sottocomando calcolato (`sl $HOME` è Set-Location), l'eco della chiamata nel testo del modello (fuori da questo cancello).
+ * Review rev5 (11/12), the fixes: PowerShell typographic quotes read as plain quotes; the `ext::` transport (an `ext::` argument,
+ *   `protocol[.ext].allow`, `GIT_ALLOW_PROTOCOL` with ext); the git keys that run a command (trailer.*.cmd, gpg.ssh.defaultKeyCommand,
+ *   interactive.diffFilter, browser/man.*.cmd, web.browser, hook.*.command, ...) and the closed ones (include.path, includeIf,
+ *   core.hooksPath, help.autocorrect, url.*.insteadOf to an `ext::` URL) on `-c`, `--config-env`, `GIT_CONFIG_KEY_n` and
+ *   `git config [--global|set]`; `--dry-run`: the last occurrence wins (`--no-dry-run`, `--dry-run=false|0|no` publish again);
+ *   docker buildx `type=registry` and `push=true|1` outputs; the receipt redacts the tools' credentials (forme-di-segreto.mjs, rev5-7);
+ *   a linear net for `git ... push` (rev5-8); `npm pkg set scripts.x=..`, `npm set-script`; `gh pr revert` and the table rows hub,
+ *   tea, release-it, nx release, sbt, mix hex.*, pod trunk/repo push, cabal upload --publish, wrangler, gradle upload*, mvn
+ *   wagon:upload, ko, oras, crane; `git push --dry-run|-n` alone passes (no dangerous `-c`). Declared limits: typographic dashes in
+ *   PowerShell; a short cluster (`-nf`) and a `--dry` abbreviation count as not dry; the receipt does not redact an attached short
+ *   value (`-pSECRET`) nor the streaming tail; `cabal upload` without `--publish` (a candidate) passes; hub, tea, mix, pod, ko, nx are
+ *   not in the closed list of names (NOMINA_LA_TABELLA: too common as words).
+ * Review rev6 (11/12), the fixes: U+0085 (NEL), a word separator in PowerShell, becomes a space before any reading (Hermes
+ *   approval/detection/windows_hardline.py:43 splits on it too; ansi_c.py:63 and approval/smart.py:37 read `#` as a comment only at
+ *   the start of a word, as here in bash); the comments of the shell are read in two more readings when the text has a `#`: a
+ *   PowerShell `<#..#>` block is a separator and an unclosed `<#` (a parse error) refuses if a word publishes, a `#` at the start of a
+ *   word ends the line (so a quote inside a comment no longer hides the next line); `env|sudo VAR=..` in front of a known program is
+ *   checked like an assignment in front of it; GIT_CONFIG_GLOBAL/SYSTEM, GIT_CONFIG and GIT_EXEC_PATH set to anything but empty or
+ *   the null device, and `git --exec-path=..`; `npm pkg set` with `scripts[..]` or a `--json` value, and `bun pm pkg set`; gradle
+ *   abbreviations matched word by word without a built RegExp (no false refusal of `clean-all`); the receipt redacts more credentials
+ *   (forme-di-segreto.mjs, rev6). Declared limits: the GIT_CONFIG_* names refuse with git in the command, even written so the raw
+ *   text does not show it (`g\it`, `"gi"t`: rev22 b, a non-empty PARAMETERS, COUNT or KEY_n moves the reading); the `#` comment is
+ *   read wide (also mid-word in the PowerShell reading; the comment readings are added, so they can only add refusals); NEL becomes a space for the bash reading
+ *   too (conservative); a kebab gradle task is read as camel case; the net still refuses quoted text such as `echo '# git push'`.
+ * Review rev7 (11/12), the fixes: an unreadable comment reading refuses also when the command decodes or names the table, if the
+ *   same shell reads it without comments (A1); an exotic space (NBSP, BOM, \v, \f, U+2028/2029, ideographic) splits words but marks
+ *   the words beside it as computed, in the reader and in the git push net, so it never glues nor hides `--dry-run` (A2; Hermes
+ *   approval/detection/shell_tokens.py:45 and windows_hardline.py:40-43 split on any Unicode space); `uv|poetry|pdm|hatch run` and
+ *   `uv tool run` read the program they launch, `env -S..`/`--split-string=..` attached read their payload (M2; Hermes
+ *   approval/detection/env_split.py:70-100, wrappers.py:22-26); the `npm pkg set` key is read without spaces (B1); HOME,
+ *   XDG_CONFIG_HOME, USERPROFILE, HOMEDRIVE, HOMEPATH, GH_CONFIG_DIR, APPDATA set when git or gh is in the command, GIT_DIR,
+ *   GIT_COMMON_DIR and `--git-dir` not ending in `.git`, `Set-Item env:..`/`New-Item env:..` read like an assignment
+ *   (`[Environment]::SetEnvironmentVariable(..)` was already refused: a .NET call is a computed program), GIT_CONFIG_* with a leading space (B2; Hermes approval/detection/git_options.py:11-36); a quote in a
+ *   comment (`git status # what's up`) no longer refuses when every shell (bash, PowerShell with `#` at a word start, cmd) reads the
+ *   line (B3); the receipt redacts `curl -su`, gradle `-P x`/`--project-prop x` and `vercel -t` (M1, forme-di-segreto.mjs). Declared
+ *   limits: `git -C dir` is treated like `cd` (not refused); an exotic space beside an argument makes it computed, so `git status`
+ *   with an NBSP before `-s` may refuse; HOME and its kin refuse whenever git or gh appears anywhere in the command;
+ *   an echo that names `git push` with an exotic space before `--dry-run` is refused by the net, like `echo git push`. */
+const PAROLE_CHE_PUBBLICANO = /push|merge|publish|release/iu
+/* rev5-8: the net for `git [-opt [value]]... push` as a linear pass over the words (the regex it replaces backtracked: 3 s on 64 KB).
+   A push followed by `--dry-run`/`-n` (the last marker wins, up to a shell sign or `--`) is left to the reader (rev5-11) */
+const GIT_NELLA_RETE = /(?:^|\W)git(?:\.exe)?$/iu
+const FINE_DELLA_PROVA = /[;&|<>()`{}"']/u
+/* rev7-A2: a space that is not a plain space, tab or line break (NBSP, BOM, \v, \f, U+2028/2029, U+3000...): a shell may glue it into
+   the word (bash, cmd) or split on it (PowerShell). Both readings are uncertain, so a word next to one is never a `--dry-run` marker */
+const SPAZIO_ESOTICO = /[^\S \t\n\r]/u
+const RETE_DI_GIT_PUSH = Object.freeze({
+    test(testo) {
+        const p = [], incerta = []
+        for (const parola of testo.split(/[ \t\n\r]+/u)) {
+            const pezzi = SPAZIO_ESOTICO.test(parola) ? parola.split(/\s+/u) : [parola]
+            for (const pezzo of pezzi) if (pezzo !== '') { p.push(pezzo); incerta.push(pezzi.length > 1 || pezzo !== parola) }
+        }
+        const n = p.length
+        const conValore = (j) => j > 0 && GIT_PUSH_CON_VALORE.test(p[j - 1])
+        const secco = new Array(n + 2).fill('nessuno') // the last dry-run marker from here to the next shell sign
+        for (let j = n - 1; j >= 0; j -= 1) {
+            if (p[j] === '--' || FINE_DELLA_PROVA.test(p[j])) continue
+            if (secco[j + 1] !== 'nessuno' || conValore(j)) secco[j] = secco[j + 1]
+            else if ((p[j] === '--dry-run' || p[j] === '-n') && !incerta[j]) secco[j] = 'secco'
+            else if (p[j] === '--dry-run' || p[j] === '-n') secco[j] = 'bagnato'
+            else if (/^--(?:no-)?dr/iu.test(p[j])) secco[j] = 'bagnato'
+            else secco[j] = 'nessuno'
+        }
+        const arriva = new Array(n + 2).fill(false) // from here, options (each with at most one value) then a push that is not dry
+        for (let j = n - 1; j >= 0; j -= 1) {
+            const push = /^push\b/iu.test(p[j]) && !(secco[j + 1] === 'secco' && !FINE_DELLA_PROVA.test(p[j]))
+            const opz = p[j].length >= 2 && p[j].startsWith('-')
+            arriva[j] = push || (opz && (arriva[j + 1] || (j + 1 < n && !p[j + 1].startsWith('-') && arriva[j + 2])))
+        }
+        for (let i = 0; i + 1 < n; i += 1) if (arriva[i + 1] && GIT_NELLA_RETE.test(p[i])) return true
+        return false
+    },
+})
+const RETE_DELLE_FORME_DIRETTE = Object.freeze([
+    RETE_DI_GIT_PUSH,
+    /\bgh(?:\.exe)?\s+pr\s+merge\b/iu,
+    /\bgh(?:\.exe)?\s+release\b/iu,
+])
+const TETTO_DEL_LETTORE = 64 * 1024
+const parolaCheSembraPubblicare = (testo) => PAROLE_CHE_PUBBLICANO.test(testo.replace(/["'`\\^$+]/gu, ''))
+const SEPARATORI_DI_SEGMENTO = new Set([';', '|', '&', '\n', '\r', '(', ')', '{', '}'])
+const REDIREZIONE = '\u0000' // segna una redirezione fra le parole: si toglie col suo bersaglio
+/* Una parola che la shell calcola (una variabile, una sostituzione, un glob, un'espressione di PowerShell, un escape `` `u{..} ``): il
+   lettore la segna con questo carattere, che nessun comando vero contiene. Con nessuno davanti, non letterale = non leggibile con certezza. */
+const CALCOLATA_DAL_LETTORE = '\u0001'
+const nonLetterale = (parola) => parola.includes(CALCOLATA_DAL_LETTORE)
+const ESCAPE_DI_POWERSHELL = /[0abefnrtuv]/u
+const DOPO_IL_DOLLARO = /[\w{@*#?!$-]/u
+const PROTEZIONI_ANSI = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' }
+/* `$'..'` di bash dall'indice dopo l'apice: il testo decodificato e l'indice dell'apice che chiude; `null` se non chiude */
+function virgolettaAnsiC(testo, inizio) {
+    let fuori = ''
+    for (let i = inizio; i < testo.length; i += 1) {
+        const c = testo[i]
+        if (c === "'") return { testo: fuori, fine: i }
+        if (c !== '\\' || i + 1 >= testo.length) { fuori += c; continue }
+        const pezzo = testo.slice(i + 1, i + 10)
+        let m
+        if ((m = /^x([0-9a-f]{1,2})/iu.exec(pezzo)) || (m = /^u([0-9a-f]{1,4})/iu.exec(pezzo)) || (m = /^U([0-9a-f]{1,8})/u.exec(pezzo))) {
+            const punto = parseInt(m[1], 16)
+            fuori += punto <= 0x10ffff ? String.fromCodePoint(punto) : ''
+            i += m[0].length
+        } else if ((m = /^[0-7]{1,3}/u.exec(pezzo))) { fuori += String.fromCharCode(parseInt(m[0], 8) & 0xff); i += m[0].length }
+        else if (pezzo[0] === 'c' && pezzo.length > 1) { fuori += String.fromCharCode(pezzo.charCodeAt(1) & 0x1f); i += 2 }
+        else { fuori += PROTEZIONI_ANSI[pezzo[0]] ?? `\\${pezzo[0]}`; i += 1 }
+    }
+    return null
+}
+/* `barraProtegge`: bash (la barra rovescia protegge, l'accento grave apre una sostituzione); altrimenti PowerShell e cmd (la barra è
+   una cartella di Windows, l'accento grave e `^` proteggono). Una sostituzione (`$( )`, l'accento grave) è un segmento suo e lascia
+   `$` (o l'accento) nella parola che la contiene, anche fra virgolette doppie. `null` se una virgoletta o una sostituzione non chiude. */
+/* rev15 1-2: bash runs the whole lines before a line it cannot parse (an open backtick or quote), see pubblicaNelTestoUnaVolta.
+   rev16 5: their segments, kept by the reading that returned `null` (no second reading of the text); `null` if it read the text */
+let righeIntere = null
+/* rev16 1: the texts bash runs or expands that the segments do not show: the here-document bodies and a `${..}` holding `$(` or a
+   backtick (`${x:-$(..)}`), read after the reading (see pubblicaNelTestoUnaVolta) */
+let testiNascosti = []
+/* rev20 (rev19 ALTO 1-2): a `<<` this reading left closed for `$[`, `a[` or a backtick only (bash opens some of them: a backtick
+   whose body runs past the line, a `$[` this reader saw after a `\$`); pubblicaNelTestoUnaVolta then reads the text once more with
+   every such here-document open, and a reading only adds refusals */
+let corpiSaltati = false
+/* rev16 1: where a bash `${..}` opened before `inizio` closes (-1: never). Inside it a `}` is hidden by `\`, quotes (the single ones
+   also when the `${..}` is in double quotes), a backtick, `$(..)` and an inner `${..}`, not by a `{` (bash 5.2 and 5.3: `${x:-"}"}`
+   gives `}`, `"${x:-'}'}"` gives `'}'`, `${x:-a{}b}` gives `a{b}`; bash manual, Parameter Expansion). Codex reads no word with an
+   expansion at all (codex-rs/shell-command/src/bash.rs:29-50, a parse error or any node but a plain word gives `None`) */
+function fineDellaGraffaDiBash(testo, inizio) {
+    const pila = ['}']
+    for (let i = inizio; i < testo.length; i += 1) {
+        const c = testo[i], cima = pila.at(-1), apre = c === '$' && (testo[i + 1] === '{' || testo[i + 1] === '(')
+        if (c === '\\') { i += 1; continue }
+        if (c === '`') {
+            i += 1
+            while (i < testo.length && testo[i] !== '`') i += testo[i] === '\\' ? 2 : 1
+            if (i >= testo.length) return -1
+            continue
+        }
+        if (apre) { pila.push(testo[i + 1] === '{' ? '}' : ')'); i += 1; continue }
+        if (cima === '"') { if (c === '"') pila.pop(); continue }
+        if (c === "'") { i = testo.indexOf("'", i + 1); if (i === -1) return -1; continue }
+        if (c === '"') pila.push('"')
+        else if (c === '(' && cima === ')') pila.push(')')
+        else if (c === cima) { pila.pop(); if (pila.length === 0) return i }
+    }
+    return -1
+}
+/* rev16 1: the here-document bodies of a bash line, from `inizio` (right after its line break): each runs to a line equal to its word
+   (`<<-`: the tabs in front dropped; a `\r` at the end ignored, as the word stops before it) or to the end of the text (bash manual,
+   Here Documents; Codex reads them as nodes of their own, codex-rs/shell-command/src/shell_snapshot_literals.rs:143-160). The bodies
+   go to `testiNascosti`; returns where the next line starts. rev20: a body only the wide reading opened (`largo`, a `<<` inside a
+   backtick or `$[`) that runs to the end of the text is not kept: bash either stops on the open backtick or `$[` (a syntax error,
+   nothing of that line runs) or closes it, and then reads its text, which this reader reads again as a hidden text with the `<<`
+   open; keeping it would read the whole rest of the text again at every depth */
+function corpiDelleRighe(testo, inizio, attese) {
+    let p = inizio
+    for (const { parola, tabulazioni, largo } of attese) {
+        const da = p
+        for (;;) {
+            if (p >= testo.length) { if (!largo) testiNascosti.push(testo.slice(da)); break }
+            let fine = testo.indexOf('\n', p)
+            if (fine === -1) fine = testo.length
+            let riga = testo.slice(p, fine).replace(/\r$/u, '')
+            if (tabulazioni) riga = riga.replace(/^\t+/u, '')
+            const fineDelCorpo = p
+            p = fine + 1
+            if (riga === parola) { testiNascosti.push(testo.slice(da, fineDelCorpo)); break }
+        }
+    }
+    return Math.min(p, testo.length)
+}
+/* the word of `<<X`, `<<'X'`, `<<"X"`, `<<\X` with its quotes taken away; rev18: also `<<$'X'` (bash decodes it: `$'\x58'` is X)
+   and `<<$"X"` */
+const PAROLA_DEL_CORPO = /^[ \t]*((?:\$'(?:\\[\s\S]|[^'\\])*'|\$?"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\\[\s\S]|[^\s;&|<>()'"\\])+)/u
+const senzaVirgolette = (parola) => parola.replace(/\$'((?:\\[\s\S]|[^'\\])*)'|\$?"((?:\\[\s\S]|[^"\\])*)"|'([^']*)'|\\([\s\S])/gu,
+    (_, ansiC, doppie, singole, protetto) => ansiC !== undefined ? virgolettaAnsiC(`${ansiC}'`, 0)?.testo ?? ansiC
+        : doppie !== undefined ? doppie.replace(/\\([$`"\\\n])/gu, '$1') : singole ?? protetto)
+function segmentiDellaShell(testo, barraProtegge, commenti = false, ovunque = false) {
+    righeIntere = null; testiNascosti = []; corpiSaltati = false
+    /* rev5-1: PowerShell reads the typographic quotes (“ ” „ and ‘ ’ ‚ ‛) as plain quotes */
+    if (!barraProtegge) testo = testo.replace(/[“”„]/gu, '"').replace(/[‘’‚‛]/gu, "'")
+    const segmenti = []
+    const pila = []
+    let parole = [], parola = '', inParola = false, virgoletta = null, chiusura = null, parentesi = 0, calcolata = false, percento = false
+    let intere = 0, attese = [], aritmetica = 0 // rev16: the segments of the whole lines, the here-documents of the line, `((` open
+    /* rev18 A: `$[..]`, an array index at the command's start (`a[1<<2]=x`) and a backtick are no place for a here-document in bash:
+       their `<<` opens none (`declare -a b[1<<2]=x`, `[[ a <<X ]]`, `let x=1 <<X` do open one). Read wide: fewer bodies, more lines read */
+    let quadre = 0, accenti = 0
+    let dollaroLibero = -2 // rev20: where the last `$` read unprotected and out of quotes stands (`\$[`, `'$'[`, `$'$'[` are text)
+    const nulla = () => { righeIntere = segmenti.slice(0, intere); return null }
+    /* rev16 1: bash's `${..}` to its own `}` (PowerShell's `${name}` to the first one); with `$(` or a backtick inside, read again */
+    const graffa = (i) => {
+        const fine = barraProtegge ? fineDellaGraffaDiBash(testo, i + 2) : testo.indexOf('}', i + 2)
+        if (fine !== -1 && barraProtegge && /\$\(|`/u.test(testo.slice(i + 2, fine))) testiNascosti.push(testo.slice(i + 2, fine))
+        return fine
+    }
+    const chiudiParola = () => {
+        if (inParola) {
+            /* PowerShell e cmd: `%X%` (salvo i formati di git), `@a` (lo splatting), `!X!` (l'espansione ritardata di `cmd /v:on`) */
+            if (!barraProtegge && ((percento && /%[A-Za-z_]\w*%/u.test(parola) && !/^--(?:format|pretty|date)=/u.test(parola))
+                || /^@[A-Za-z_]\w*$/u.test(parola) || /![A-Za-z_]\w*!/u.test(parola))) calcolata = true
+            parole.push(calcolata ? parola + CALCOLATA_DAL_LETTORE : parola)
+        }
+        parola = ''; inParola = false; calcolata = false; percento = false
+    }
+    const chiudiSegmento = () => { chiudiParola(); if (parole.length > 0) segmenti.push(parole); parole = [] }
+    const apriSostituzione = (segno, fine) => {
+        parola += segno; inParola = true; calcolata = true
+        if (fine === '`') accenti += 1
+        pila.push({ parole, parola, inParola, virgoletta, chiusura, parentesi, calcolata, percento })
+        parole = []; parola = ''; inParola = false; virgoletta = null; chiusura = fine; parentesi = 0; calcolata = false; percento = false
+    }
+    /* rev21 ALTO 2: inside backticks bash drops the backslash before `$`, a backtick and `\` before it runs the text (bash manual,
+       Command Substitution): `` `echo \`npm publish\`` `` runs `npm publish`. The body up to the first unescaped backtick, so
+       unescaped, is read again (an unclosed one runs nothing). The scan stops at the first unescaped backtick, where the reader closes
+       this one or opens the next, so the stretches never overlap and the cost stays linear */
+    const corpoDellAccento = (i) => {
+        let j = i + 1
+        while (j < testo.length && testo[j] !== '`') j += testo[j] === '\\' ? 2 : 1
+        const corpo = testo.slice(i + 1, j)
+        if (j < testo.length && /\\[`$]/u.test(corpo)) testiNascosti.push(corpo.replace(/\\([`$\\])/gu, '$1'))
+    }
+    const chiudiSostituzione = () => { if (chiusura === '`') accenti -= 1; chiudiSegmento(); ({ parole, parola, inParola, virgoletta, chiusura, parentesi, calcolata, percento } = pila.pop()) }
+    const protezione = barraProtegge ? '\\' : '`'
+    for (let i = 0; i < testo.length; i += 1) {
+        const c = testo[i], dopo = testo[i + 1]
+        if (virgoletta === "'") { if (c === "'") virgoletta = null; else parola += c; continue }
+        if (virgoletta === '"') {
+            if (c === '"') virgoletta = null
+            else if (c === protezione && i + 1 < testo.length) { if (!barraProtegge && ESCAPE_DI_POWERSHELL.test(dopo)) calcolata = true; parola += dopo; i += 1 }
+            else if (c === '$' && dopo === '(') { apriSostituzione('$', ')'); i += 1 }
+            else if (barraProtegge && c === '`') { corpoDellAccento(i); apriSostituzione('`', '`') }
+            else if (barraProtegge && c === '$' && dopo === '{') {
+                const fine = graffa(i)
+                if (fine === -1) return nulla()
+                parola += testo.slice(i, fine + 1); calcolata = true; i = fine
+            }
+            else { if (c === '$' && DOPO_IL_DOLLARO.test(dopo ?? '')) calcolata = true; if (c === '%') percento = true; parola += c }
+            continue
+        }
+        if (c === '"' || c === "'") { virgoletta = c; inParola = true; continue }
+        if (barraProtegge && c === '$' && dopo === "'") {
+            const letta = virgolettaAnsiC(testo, i + 2)
+            if (letta === null) return nulla()
+            parola += letta.testo; inParola = true; i = letta.fine
+            continue
+        }
+        if (barraProtegge && c === '$' && dopo === '"') { virgoletta = '"'; inParola = true; i += 1; continue }
+        if ((c === protezione || (!barraProtegge && c === '^')) && i + 1 < testo.length) {
+            i += 1
+            if (c === '`' && ESCAPE_DI_POWERSHELL.test(dopo)) calcolata = true // `` `u{70} ``, `` `0 ``: PowerShell lo trasforma
+            if (dopo !== '\n' && dopo !== '\r') { parola += dopo; inParola = true }
+            continue
+        }
+        if (c === '$' && dopo === '{') {
+            const fine = graffa(i)
+            if (fine === -1) return nulla()
+            parola += testo.slice(i, fine + 1); inParola = true; calcolata = true; i = fine
+            continue
+        }
+        if (c === '$' && dopo === '(') { apriSostituzione('$', ')'); i += 1; continue }
+        if (barraProtegge && c === '`') { if (chiusura === '`') chiudiSostituzione(); else { corpoDellAccento(i); apriSostituzione('`', '`') } continue }
+        if (chiusura === ')' && c === ')') { if (parentesi === 0) { chiudiSostituzione(); continue } parentesi -= 1 }
+        else if (chiusura === ')' && c === '(') parentesi += 1
+        if (commenti && !barraProtegge && c === '<' && dopo === '#') {
+            /* rev6-A2: a PowerShell block comment `<# .. #>` separates words like a space (`git <#x#> push` is `git push`); one that
+               never closes is a parse error: not readable with certainty, like an open quote */
+            const fine = testo.indexOf('#>', i + 2)
+            if (fine === -1) return nulla()
+            chiudiParola(); i = fine + 1
+            continue
+        }
+        if (commenti && c === '#' && (barraProtegge || commenti === 'inizio' ? !inParola : true)) { // 'inizio': PowerShell, `#` at a word start
+            /* rev6: a line comment (bash: `#` at the start of a word; PowerShell read wide: `#` anywhere) hides the rest of the line, a
+               quote included: `echo x # '\nnpm publish\n#'` runs `npm publish`. It ends at the line break, which stays a separator */
+            chiudiParola()
+            while (i + 1 < testo.length && testo[i + 1] !== '\n' && testo[i + 1] !== '\r') i += 1
+            continue
+        }
+        if (barraProtegge && c === '(' && dopo === '(') aritmetica += 1 // rev16 1: `((1<<2))` shifts, it opens no here-document
+        else if (barraProtegge && c === ')' && dopo === ')' && aritmetica > 0) aritmetica -= 1
+        if (c === '>' || c === '<' || (c === '&' && dopo === '>')) {
+            if (inParola && /^\d+$/u.test(parola)) { parola = ''; inParola = false } // il numero del flusso (`2>`)
+            chiudiParola()
+            let j = i + 1
+            while (j < testo.length && (testo[j] === '<' || testo[j] === '>')) j += 1
+            if (j < testo.length && (testo[j] === '&' || testo[j] === '|' || (testo[j] === '-' && testo.startsWith('<<', i)))) j += 1
+            const operatore = testo.slice(i, j)
+            if (operatore !== '<<<') parole.push(REDIREZIONE + operatore) // `<<<`: il testo che segue resta un argomento (`bash <<< "..."`)
+            if (barraProtegge && (operatore === '<<' || operatore === '<<-') && aritmetica === 0 && !(chiusura === ')' && parentesi > 0)) {
+                const corpo = PAROLA_DEL_CORPO.exec(testo.slice(j, j + 256))
+                if (corpo !== null && (ovunque || (quadre === 0 && accenti === 0))) {
+                    attese.push({ parola: senzaVirgolette(corpo[1]), tabulazioni: operatore === '<<-', largo: quadre > 0 || accenti > 0 })
+                } else if (corpo !== null) corpiSaltati = true
+            }
+            i = j - 1
+            continue
+        }
+        if (barraProtegge && c === '{') {
+            /* l'espansione delle graffe di bash (`pu{sh,}`, `{git,push}`, `{1..3}`): una parola sola, calcolata */
+            const graffa = /^\{[^\s{}'"]*(?:,|\.\.)[^\s{}'"]*\}/u.exec(testo.slice(i, i + 256))
+            if (graffa !== null) { parola += graffa[0]; inParola = true; calcolata = true; i += graffa[0].length - 1; continue }
+        }
+        if (SEPARATORI_DI_SEGMENTO.has(c)) {
+            /* `git ('pu'+'sh')`, `git @(..)`, `git pu{sh,}`, `xargs -I{} git {}`: una parentesi o una graffa a metà comando è un
+               argomento calcolato (PowerShell, l'espansione delle graffe di bash): resta nel segmento come parola non letterale */
+            if ((c === '(' || c === '{') && (inParola || parole.length > 0)) {
+                if (inParola && parole.length > 0) calcolata = true // la parola attaccata (`@(`) fa parte dell'espressione; `print(1)` resta un nome
+                chiudiParola(); parole.push(CALCOLATA_DAL_LETTORE + c)
+            }
+            chiudiSegmento()
+            if (c === '\n' && attese.length > 0) { i = corpiDelleRighe(testo, i + 1, attese) - 1; attese = [] }
+            if (c === '\n' && pila.length === 0) intere = segmenti.length
+            continue
+        }
+        if (/\s/u.test(c)) {
+            /* rev7-A2: an exotic space (see SPAZIO_ESOTICO) separates here, but the words on both sides are read as computed (the
+               program word excepted: bash and cmd would look for a program named `ls<NBSP>-la`, which runs nothing) */
+            if (SPAZIO_ESOTICO.test(c)) { if (inParola && parole.length > 0) calcolata = true; chiudiParola(); calcolata = true; continue }
+            chiudiParola(); continue
+        }
+        if (barraProtegge && c === '[' && (quadre > 0 || dollaroLibero === i - 1 || (/^[A-Za-z_]\w*$/u.test(parola)
+            && (parole.length === 0 || ASSEGNAZIONE_DAVANTI.test(parole[parole.length - 1]))))) quadre += 1 // rev18 A: `$[`, `a[` (see above)
+        else if (barraProtegge && c === ']' && quadre > 0) quadre -= 1
+        if (c === '*' || c === '?' || c === '[' || (c === '$' && DOPO_IL_DOLLARO.test(dopo ?? ''))) calcolata = true // un glob, una variabile
+        if (c === '%') percento = true
+        if (c === '$') dollaroLibero = i
+        parola += c; inParola = true
+    }
+    if (virgoletta !== null || pila.length > 0) return nulla()
+    chiudiSegmento()
+    return segmenti
+}
+const nomeDelProgramma = (parola) => parola.slice(Math.max(parola.lastIndexOf('/'), parola.lastIndexOf('\\')) + 1).toLowerCase()
+    .replace(/\.(?:exe|cmd|bat|com|ps1)$/u, '').replace(/(.)@(?:latest|next|canary|beta|alpha|[\dv^~<>=*x][^@]*)$/u, '$1')
+const ASSEGNAZIONE_DAVANTI = /^[A-Za-z_][A-Za-z0-9_]*\+?=/u // rev10-C: also `NAME+=value`
+const CALCOLATA = /[$%`]/u
+const PAROLE_DI_CONTROLLO = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', 'not'])
+const CONTROLLI_CON_UN_ARGOMENTO = new Set(['exist', 'defined', 'errorlevel']) // cmd: `if exist .git git push`
+/* programmi che solo mostrano o cercano un testo: i loro argomenti non si rileggono (`echo "npm publish"`, `grep -r publish .`) */
+const SOLO_TESTO = new Set(['echo', 'printf', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'findstr', 'select-string', 'sls', 'write-host', 'write-output',
+    'cat', 'type', 'head', 'tail', 'less', 'more', 'wc', 'sort', 'test', '[', '[['])
+/* programmi che ne lanciano un altro: si legge il primo programma noto che viene dopo, e ogni argomento con gli spazi */
+const INVOLUCRI = new Set(['sudo', 'doas', 'env', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'ionice', 'stdbuf', 'timeout', 'xargs', 'parallel', 'npx', 'pnpx', 'bunx', 'call', 'start', 'start-process', 'saps', '.'])
+/* shell che eseguono un testo: si rilegge il testo (ogni argomento, e gli argomenti dal primo che non è un'opzione), fino a 3 livelli */
+const SHELL_CHE_ESEGUONO = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'powershell', 'cmd', 'wsl', 'eval', 'iex', 'invoke-expression'])
+const PYTHON = new Set(['python', 'python3', 'py'])
+const opzione = (parola) => parola.startsWith('-')
+/* le parole che non sono opzioni, saltando il valore delle opzioni in `conValore` scritte senza `=` */
+function posizionali(argomenti, conValore = new Set()) {
+    const fuori = []
+    for (let k = 0; k < argomenti.length; k += 1) {
+        const a = argomenti[k]
+        if (conValore.has(a)) k += 1
+        else if (!opzione(a) && !a.startsWith('+')) fuori.push(a.toLowerCase())
+    }
+    return fuori
+}
+/* un testo da rileggere un livello sotto; oltre il terzo, il controllo chiuso */
+const testoPubblica = (testo, profondita) => (profondita >= 3 ? parolaCheSembraPubblicare(testo) : pubblicaNelTesto(testo, profondita + 1))
+const argomentiConSpaziPubblicano = (argomenti, profondita) => argomenti.some((a) => /\s/u.test(a) && testoPubblica(a, profondita))
+/* rev4-4: anche un sottocomando di git chiamato per nome o per percorso (`git-push`, `/usr/lib/git-core/git-push`, `git-push.exe`) */
+const GIT_PER_NOME = /^git-([a-z][\w-]*)$/u
+/* rev10-F: also `env`, wherever a wrapper or a launcher puts it (`sudo env -S'..'`, `uv run env -S'..'`, `xargs env -S'..'`): its
+   `-S`/`--split-string` text is read in the env branch of `argvPubblica` (Hermes `approval/detection/wrappers.py:271-292` finds env at any
+   command word and `env_split.py:67-100` reads its payload; Codex `is_dangerous_command.rs:162-184` reads env's command one level down) */
+const indiceDelProgrammaNoto = (argomenti) => argomenti.findIndex((a) => { const n = nomeDelProgramma(a); return PROGRAMMI_NOTI.has(n) || n === 'env' || GIT_PER_NOME.test(n) })
+const GIT_OPZIONI_CON_VALORE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env', '--attr-source'])
+/* le opzioni (davanti al sottocomando) che scelgono solo una cartella o un deposito: un valore calcolato lì non cambia il comando */
+const VALORI_CALCOLATI_INNOCUI = new Set(['-C', '--git-dir', '--work-tree', '--prefix', '--cwd', '--userconfig', '--cache', '--manifest-path', '-R', '--repo', '--hostname', '-f', '--file', '-t', '--tag', '--build-arg', '--env-file'])
+/* una parola calcolata fra il programma e il sottocomando (compreso): `git $x`, `git -c $x pusj`, `npm $(..)`, `npm --loglevel $L publish`.
+   Un valore calcolato di un'opzione che sceglie solo la cartella (`git -C "$REPO" status`) resta innocuo. Dopo un sottocomando letterale
+   (`git log $x`, `git commit -m "$(cat m)"`) decide il sottocomando. */
+function calcolataFinoAlSottocomando(argomenti, conValore, quanti = 1) {
+    let visti = 0
+    for (let k = 0; k < argomenti.length && visti < quanti; k += 1) {
+        const a = argomenti[k]
+        if (conValore.has(a)) { if (nonLetterale(argomenti[k + 1] ?? '') && !VALORI_CALCOLATI_INNOCUI.has(a)) return true; k += 1; continue }
+        if (nonLetterale(a)) return !(opzione(a) && a.includes('=') && VALORI_CALCOLATI_INNOCUI.has(a.slice(0, a.indexOf('='))))
+        if (!opzione(a) && !a.startsWith('+')) visti += 1
+    }
+    return false
+}
+/* i sottocomandi di git che lanciano un altro comando: si rileggono i loro argomenti */
+const GIT_CHE_ESEGUONO = new Set(['submodule', 'rebase', 'bisect', 'filter-branch', 'filter-repo', 'difftool', 'mergetool'])
+const GIT_CHE_PUBBLICANO = new Set(['push', 'send-email', 'send-pack', 'http-push', 'imap-send', 'release'])
+/* rev4-3: le chiavi della configurazione il cui valore git esegue come comando (Codex `core-plugins/src/marketplace_upgrade/git.rs:154-157`
+   spegne `core.alternateRefsCommand`, `git-utils/src/fsmonitor.rs:15-27` `core.fsmonitor`): col valore visibile (`-c`) si rilegge, dall'ambiente
+   (`--config-env`) non si vede ed è chiuso */
+/* rev5-3: tested on the key alone; also trailer.*.cmd, gpg.ssh.defaultKeyCommand, interactive.diffFilter, browser/man/web, tool paths,
+   submodule.*.update (`!cmd`), remote.*.vcs, instaweb, guitool, imap.tunnel, hook.*.command, tar.*.command */
+const GIT_CHIAVI_CHE_ESEGUONO = /^(?:core\.(?:fsmonitor|sshcommand|pager|editor|askpass|alternaterefscommand|gitproxy)|sequence\.editor|diff\.external|(?:diff|difftool|mergetool|merge|filter)\.[^=]*\.(?:textconv|command|cmd|driver|clean|smudge|process|path)|credential\.(?:[^=]*\.)?helper|pager\.[^=]+|gpg\.(?:[^=]*\.)?program|gpg\.ssh\.defaultkeycommand|remote\.[^=]*\.(?:receivepack|uploadpack|proxy|vcs)|uploadpack\.packobjectshook|sendemail\.[^=]*|ssh\.variant|trailer\.[^=]*\.(?:cmd|command)|interactive\.difffilter|(?:browser|man)\.[^=]*\.(?:cmd|path)|web\.browser|man\.viewer|submodule\.[^=]*\.update|instaweb\.(?:browser|httpd)|guitool\.[^=]*\.cmd|imap\.tunnel|hook\.[^=]*\.command|tar\.[^=]*\.command)$/iu
+/* rev5-2/3: keys closed whatever the value says: they load another configuration, run the repository's hooks, open the transports
+   (`protocol.ext.allow` lets `ext::` run a command) or turn a typo into a command (`help.autocorrect`) */
+const GIT_CHIAVI_CHIUSE = /^(?:include\.path|includeif\..+\.path|core\.hookspath|init\.templatedir|protocol\.(?:[^.=]+\.)?allow|help\.autocorrect)$/iu
+/* le opzioni (dopo il sottocomando) che danno a git il comando da lanciare sull'altra macchina, che si lancia con la shell di qui */
+const GIT_OPZIONI_CHE_ESEGUONO = /^--(?:upload-pack|receive-pack|exec)(?:=|$)/iu
+const valoreCheEsegue = (valore, profondita) => nonLetterale(valore) || testoPubblica(valore.replace(/^!/u, ''), profondita)
+/* rev5-2/3: a configuration key with its value (`undefined` = the value is not visible: `--config-env`, `GIT_CONFIG_KEY_n`) */
+function chiaveGitCheEsegue(chiave, valore, profondita) {
+    if (/ext::/iu.test(chiave) || (valore !== undefined && /ext::/iu.test(valore))) return true // `url."ext::sh -c x".insteadOf`
+    if (nonLetterale(chiave)) return true
+    if (GIT_CHIAVI_CHIUSE.test(chiave)) {
+        if (valore === undefined || nonLetterale(valore)) return true
+        const v = valore.trim().toLowerCase()
+        if (/^(?:core\.hookspath|init\.templatedir)$/iu.test(chiave)) return !/^(?:\/dev\/null|nul)?$/u.test(v)
+        if (/^protocol\./iu.test(chiave)) return /^protocol\.(?:ext\.)?allow$/iu.test(chiave) && v !== 'never'
+        return true
+    }
+    /* rev13 8: `core.sshCommand` runs its first word: only ssh itself passes (then the rest is read as before), like `core.hooksPath` */
+    if (/^core\.sshcommand$/iu.test(chiave) && valore !== undefined && !nonLetterale(valore) && sshCheEsegue(valore)) return true
+    return GIT_CHIAVI_CHE_ESEGUONO.test(chiave) && (valore === undefined || valoreCheEsegue(valore, profondita))
+}
+/* rev14 5: ssh, plink or TortoisePlink, bare or in a system folder (Git for Windows, OpenSSH, PuTTY), `\\` doubled, or dropped
+   by the bash reading of `"C:\Windows\.."` (it reads every `\` in double quotes as a protection) */
+const SSH_DI_SISTEMA = /^(?:(?:\/usr\/bin\/|\/bin\/|c:[\\/]*(?:windows[\\/]*system32[\\/]*openssh|program files[\\/]*(?:git[\\/]*usr[\\/]*bin|openssh)|program files(?: \(x86\))?[\\/]*putty)[\\/]*)?(?:ssh|plink|tortoiseplink)(?:\.exe)?)$/iu
+/* rev14 6: the ssh options that run a local command (`-o ProxyCommand=`, `LocalCommand`, `KnownHostsCommand`, a config file with
+   `-F` or `Include`/`Match exec`, plink `-proxycmd`/`-load`); one command only (`ssh; x`, `ssh|x` run x). ssh_config(5) */
+/* rev15 4: ssh skips one `=` and the spaces before the keyword (`-o=ProxyCommand=x`, `-o "=ProxyCommand x"`; readconf.c strdelim) */
+/* rev16 4: `PKCS11Provider` and `SecurityKeyProvider` load a library into ssh (ssh_config(5)), like `-I` (ssh(1)) */
+const SSH_OPZIONI_CHE_ESEGUONO = /^[\s=]*(?:proxycommand|localcommand|knownhostscommand|include|match|pkcs11provider|securitykeyprovider)(?:[\s=]|$)/iu
+function sshCheEsegue(valore) {
+    if (SSH_DI_SISTEMA.test(valore.trim().replace(/^(["'])(.*)\1$/u, '$2'))) return false
+    const segmenti = segmentiDellaShell(valore, true)
+    if (segmenti === null || segmenti.length !== 1 || !SSH_DI_SISTEMA.test(segmenti[0][0] ?? '')) return true
+    const argomenti = segmenti[0].slice(1)
+    for (let k = 0; k < argomenti.length; k += 1) {
+        const a = argomenti[k], o = /^-[46AaCfGgKkMNnqsTtVvXxYy]*o(.*)$/u.exec(a), f = /^-[46AaCfGgKkMNnqsTtVvXxYy]*F(.*)$/u.exec(a)
+        if (/^-(?:proxycmd|load)$/iu.test(a) || /^-[46AaCfGgKkMNnqsTtVvXxYy]*I/u.test(a)) return true // rev16 4: `-I pkcs11.so`
+        if (f !== null) { // rev15 5: no config file at all (`-F /dev/null`) runs nothing; any other file may
+            /* rev16 3: only `/dev/null` itself, empty on every system that runs ssh; `nul`, `NUL:`, `./nul`, `/dev/./null` are
+               names an msys or Cygwin ssh may resolve to a file of the folder */
+            if ((f[1] === '' ? argomenti[k + 1] ?? '' : f[1]) !== '/dev/null') return true
+            if (f[1] === '') k += 1
+            continue
+        }
+        if (o !== null && SSH_OPZIONI_CHE_ESEGUONO.test(o[1] === '' ? argomenti[k + 1] ?? '' : o[1])) return true
+    }
+    return false
+}
+/* rev5-4: `git config [--global|--file f] [set] <key> <value>` writes the same keys as `-c`; the reads (`--get`, `--list`, `get`,
+   `--unset`, a key with no value) pass, `rename-section` is closed (it can rename a section into one that runs) */
+const GIT_CONFIG_LETTURA = /^(?:--get(?:-all|-regexp|-urlmatch|-color|-colorbool)?|-l|--list|--unset(?:-all)?|--remove-section|-e|--edit)$/iu
+const GIT_CONFIG_SOTTO_LETTURA = new Set(['get', 'list', 'unset', 'remove-section', 'edit', 'get-color', 'get-colorbool'])
+const GIT_CONFIG_CON_VALORE = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value'])
+function gitConfigPubblica(resto, profondita) {
+    if (resto.some((a) => GIT_CONFIG_LETTURA.test(a))) return false
+    if (resto.includes('--rename-section')) return true
+    const fuori = []
+    for (let k = 0; k < resto.length; k += 1) {
+        const a = resto[k]
+        if (GIT_CONFIG_CON_VALORE.has(a)) k += 1
+        else if (a === '--') { fuori.push(...resto.slice(k + 1)); break }
+        else if (!opzione(a)) {
+            fuori.push(a)
+            /* rev14 6: git config stops reading options at the key (PARSE_OPT_STOP_AT_NON_OPTION): `alias.p "-c core.hooksPath=x"` */
+            if (fuori.length > 1 || a.toLowerCase() !== 'set') { fuori.push(...resto.slice(k + 1)); break }
+        }
+    }
+    const primo = (fuori[0] ?? '').toLowerCase()
+    if (GIT_CONFIG_SOTTO_LETTURA.has(primo)) return false
+    if (primo === 'rename-section') return true
+    const [chiave, valore] = primo === 'set' ? fuori.slice(1) : fuori
+    if (chiave === undefined) return false
+    if (nonLetterale(chiave)) return true
+    return valore !== undefined && chiaveOAliasCheEsegue(chiave, valore, profondita) // rev13 8: `git config alias.p send-pack` like `-c`
+}
+/* rev5-11: `git push --dry-run` (or `-n`) alone contacts the remote but sends nothing: the last of `--dry-run`/`-n`/`--no-dry-run`
+   wins, up to `--`; a computed argument keeps it closed. The options that run a command are still read after this */
+const GIT_PUSH_CON_VALORE = /^(?:-o|--push-option|--repo|--receive-pack|--exec)$/iu
+function pushASecco(resto) {
+    if (resto.some(nonLetterale)) return false
+    let secco = false
+    for (let k = 0; k < resto.length; k += 1) {
+        const a = resto[k]
+        if (a === '--') break
+        if (GIT_PUSH_CON_VALORE.test(a)) k += 1
+        else if (a === '--dry-run' || a === '-n') secco = true
+        else if (/^--(?:no-)?dr/iu.test(a)) secco = false
+    }
+    return secco
+}
+/* rev11 ALTO 2: the `key=value` of `git clone -c` (no `=`: true); an alias saved in the new repository is read as `git -c alias.` */
+function configurazioneDiCloneCheEsegue(valore, profondita) {
+    const uguale = valore.indexOf('=')
+    return uguale === -1 ? chiaveOAliasCheEsegue(valore, 'true', profondita) : chiaveOAliasCheEsegue(valore.slice(0, uguale), valore.slice(uguale + 1), profondita)
+}
+function chiaveOAliasCheEsegue(chiave, visibile, profondita) {
+    if (CALCOLATA.test(chiave) || chiaveGitCheEsegue(chiave, visibile, profondita)) return true // `-c "$K"=x`: a key not shown
+    if (!/^alias\./iu.test(chiave)) return false
+    if (visibile.startsWith('!')) return valoreCheEsegue(visibile, profondita)
+    if (nonLetterale(visibile) || profondita >= 3) return true
+    /* rev12 MEDIO 2: the alias is a git command line (`send-pack`, `svn dcommit`, `p4 submit`), read like `git -c alias.` */
+    const parole = segmentiDellaShell(visibile, true)
+    return parole === null || parole.length !== 1 ? parolaCheSembraPubblicare(visibile) : gitPubblica(parole[0], profondita + 1)
+}
+/* `salti` e `chiuso` arrivano da `argvPubblica`: dentro `git submodule foreach` il contatore va avanti (rev4-6, come Codex
+   `shell-command/src/command_safety/is_dangerous_command.rs:35,52-87`, che porta la profondità attraverso gli involucri) */
+function gitPubblica(argomenti, profondita, chiuso = null, salti = 0) {
+    const alias = new Map()
+    let k = 0
+    if (calcolataFinoAlSottocomando(argomenti, GIT_OPZIONI_CON_VALORE)) return true
+    if (argomenti.some((a) => /^ext::/iu.test(a))) return true // rev5-2: the `ext::` transport runs a command
+    while (k < argomenti.length && opzione(argomenti[k])) {
+        const o = argomenti[k]
+        if (/^--exec-path=/iu.test(o)) return true // rev6-B2: git runs its subcommands from that folder (bare `--exec-path` only prints it)
+        const cartella = /^--git-dir=([\s\S]*)$/iu.exec(o)?.[1] ?? (o === '--git-dir' ? argomenti[k + 1] : undefined)
+        if (cartella !== undefined && !cartellaDiGitSicura(cartella)) return true // rev7-B2: `--git-dir` like `GIT_DIR`
+        const attaccata = /^--config-env=([\s\S]*)$/iu.exec(o)
+        const valore = o === '-c' || o === '--config-env' ? (argomenti[k + 1] ?? '') : attaccata?.[1] ?? null
+        if (valore !== null) {
+            /* `-c key=value` (no `=`: true); `--config-env=key=VAR`: the value comes from the environment and is not visible */
+            const uguale = valore.indexOf('=')
+            const chiave = uguale === -1 ? valore : valore.slice(0, uguale)
+            const visibile = o === '-c' ? (uguale === -1 ? 'true' : valore.slice(uguale + 1)) : undefined
+            if (chiaveGitCheEsegue(chiave, visibile, profondita)) return true
+        }
+        if (o === '-c' || o === '--config-env') {
+            const m = /^alias\.([^=]+)=([\s\S]*)$/iu.exec(valore)
+            if (m) alias.set(m[1].toLowerCase(), o === '-c' ? m[2] : null)
+        } else {
+            const m = /^alias\.([^=]+)=/iu.exec(attaccata?.[1] ?? '') // la forma attaccata: il valore viene dall'ambiente, non si vede
+            if (m) alias.set(m[1].toLowerCase(), null)
+        }
+        k += GIT_OPZIONI_CON_VALORE.has(o) ? 2 : 1
+    }
+    const parola = argomenti[k] ?? ''
+    if (CALCOLATA.test(parola) || nonLetterale(parola)) return true // un sottocomando calcolato dalla shell (`$x`, `%X%`, una sostituzione, `xargs git`): chiuso
+    const sotto = parola.toLowerCase()
+    const resto = argomenti.slice(k + 1)
+    if (alias.has(sotto)) {
+        const valore = alias.get(sotto)
+        if (valore === null || profondita >= 3) return true // il valore non si vede (`--config-env`) o troppi livelli: chiuso
+        if (valore.startsWith('!')) return pubblicaNelTesto(`${valore.slice(1)} ${resto.join(' ')}`, profondita + 1)
+        const parole = segmentiDellaShell(valore, true)
+        return parole === null || parole.length !== 1 ? parolaCheSembraPubblicare(valore) : gitPubblica([...parole[0], ...resto], profondita + 1)
+    }
+    if (sotto === 'config') { // un alias che il comando dopo userà; rev5-4: a key that runs a command, as with `-c`
+        return (resto.some((a) => /^alias\./iu.test(a)) && (resto.some(parolaCheSembraPubblicare) || resto.some(nonLetterale))) || gitConfigPubblica(resto, profondita)
+    }
+    const dopo = posizionali(resto)
+    if (GIT_CHE_PUBBLICANO.has(sotto) && !(sotto === 'push' && pushASecco(resto))) return true
+    if (GIT_CHE_ESEGUONO.has(sotto)) { // `git submodule foreach git push`, `git rebase --exec "git push"`, `git bisect run git push`
+        if (resto.some(nonLetterale)) return true
+        const j = indiceDelProgrammaNoto(resto)
+        return (j !== -1 && argvPubblica(resto.slice(j), profondita, chiuso ?? chiusoDiUnTesto(resto.join(' ')), salti + 1)) || argomentiConSpaziPubblicano(resto, profondita)
+    }
+    /* `git fetch --upload-pack='..'`, `git clone -u '..'`, `git archive --exec='..'`: il valore è un comando */
+    for (let m = 0; m < resto.length; m += 1) {
+        const a = resto[m]
+        /* rev10-E: `git clone|init --template=<dir>` copies that folder's hooks into the new repository, and clone runs them (post-checkout);
+           no competitor reads it (Hermes `approval/detection/git_options.py:11-36` reads git's options only up to the subcommand) */
+        if ((sotto === 'clone' || sotto === 'init') && /^--t[a-z]*(?:=|$)/u.test(a) && '--template'.startsWith(a.split('=', 1)[0])) {
+            const dir = a.includes('=') ? a.slice(a.indexOf('=') + 1) : resto[m + 1] ?? ''
+            if (!/^(?:\/dev\/null|nul)?[ \t]*$/iu.test(dir)) return true
+        }
+        /* rev11 ALTO 2: `git clone -c key=value` (also `-ckey=value`, in a group `-qc`, `--config`, `--co..`) writes the key into the new
+           repository's configuration before the checkout, read as `git -c`; clone is the only subcommand with this option (git 2.55) */
+        if (sotto === 'clone') {
+            const lunga = /^--co[a-z]*(?:=|$)/u.test(a) && '--config'.startsWith(a.split('=', 1)[0]), corta = /^-[vqnls46]*c([\s\S]*)$/u.exec(a)
+            if ((lunga || corta !== null) && configurazioneDiCloneCheEsegue(lunga ? (a.includes('=') ? a.slice(a.indexOf('=') + 1) : resto[m + 1] ?? '')
+                : corta[1] !== '' ? corta[1] : resto[m + 1] ?? '', profondita)) return true
+        }
+        /* rev12 ALTO 1: clone's only `--u..` option is `--upload-pack`; git takes a shortened `--upload-p`, and a mistyped one is read the same way */
+        if (!GIT_OPZIONI_CHE_ESEGUONO.test(a) && !(a === '-u' && (sotto === 'clone' || sotto === 'ls-remote'))
+            && !(sotto === 'clone' && /^--u[a-z-]*(?:=|$)/u.test(a))) continue
+        const uguale = a.indexOf('=')
+        if (valoreCheEsegue(uguale !== -1 ? a.slice(uguale + 1) : resto[m + 1] ?? '', profondita)) return true
+    }
+    if (sotto === 'p4') return dopo.includes('submit')
+    if (sotto === 'subtree' || sotto === 'lfs') return dopo.includes('push')
+    if (sotto === 'svn') return dopo.includes('dcommit')
+    /* rev4-5: le estensioni che pubblicano (git-review di Gerrit, depot_tools `git cl`, git-town, git-annex) */
+    if (sotto === 'review') return !resto.some((a) => /^(?:-l|--list|-d|--download|-s|--setup|--version|-h|--help)(?:=|$)/u.test(a))
+    if (sotto === 'cl') return ['upload', 'land', 'dcommit'].includes(dopo[0])
+    if (sotto === 'town') return ['ship', 'propose', 'sync', 'new-pull-request'].includes(dopo[0])
+    if (sotto === 'annex') return ['sync', 'push', 'export'].includes(dopo[0]) || (['copy', 'move'].includes(dopo[0]) && resto.some((a) => /^--to(?:=|$)/u.test(a)))
+    return false
+}
+const GH_OPZIONI_CON_VALORE = new Set(['-R', '--repo', '-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '--input', '-q', '--jq', '-t', '--template', '--hostname'])
+const GH_LETTURE_DI_RELEASE = new Set(['list', 'ls', 'view', 'download', 'verify', 'verify-asset'])
+const GH_CHE_SCRIVE = new Map(Object.entries({
+    pr: ['create', 'new', 'merge', 'comment', 'review', 'close', 'reopen', 'edit', 'ready', 'update-branch', 'revert'],
+    issue: ['create', 'new', 'comment', 'close', 'reopen', 'edit', 'delete', 'transfer', 'lock', 'unlock', 'pin', 'unpin', 'develop'],
+    /* rev4-5: i progetti, i compiti dell'agente, i codespace (`ssh` e `cp` agiscono sulla macchina remota) */
+    project: ['create', 'edit', 'delete', 'close', 'copy', 'item-add', 'item-create', 'item-edit', 'item-delete', 'item-archive', 'field-create',
+        'field-delete', 'link', 'unlink', 'mark-template'],
+    'agent-task': ['create'], codespace: ['ssh', 'cp', 'create', 'delete', 'edit', 'rebuild', 'stop'],
+    repo: ['create', 'new', 'fork', 'sync', 'edit', 'delete', 'rename', 'archive', 'unarchive'],
+    workflow: ['run', 'enable', 'disable'], gist: ['create', 'new', 'edit', 'delete'], secret: ['set', 'delete', 'remove'],
+    variable: ['set', 'delete', 'remove'], label: ['create', 'edit', 'delete', 'clone'],
+    /* giudice v3568-9: le chiavi, le corse rilanciate, le cache, gli alias (un alias di gh è un comando che il prossimo userà) */
+    run: ['rerun', 'cancel', 'delete'], cache: ['delete'], alias: ['set', 'import', 'delete'], 'ssh-key': ['add', 'delete'],
+    'gpg-key': ['add', 'delete'], extension: ['install', 'upgrade', 'exec', 'remove'], ext: ['install', 'upgrade', 'exec', 'remove'],
+}).map(([comando, sotto]) => [comando, new Set(sotto)]))
+const GH_DI_TERZO_LIVELLO = new Set(['deploy-key', 'autolink']) // `gh repo deploy-key add`
+function ghPubblica(argomenti, profondita = 0) {
+    const [comando = '', sotto = '', terzo = ''] = posizionali(argomenti, GH_OPZIONI_CON_VALORE)
+    /* rev12 ALTO 1: after `--`, `gh repo clone` (and `gh repo fork --clone`) hands the words to `git clone` */
+    /* rev13 1: also `gh gist clone <gist> [dir] -- <git clone flags>` */
+    const fine = (comando === 'repo' && (sotto === 'clone' || sotto === 'fork')) || (comando === 'gist' && sotto === 'clone') ? argomenti.indexOf('--') : -1
+    if (fine !== -1 && gitPubblica(['clone', ...argomenti.slice(fine + 1)], profondita)) return true
+    if (calcolataFinoAlSottocomando(argomenti, GH_OPZIONI_CON_VALORE, comando === 'api' ? Infinity : 2)) return true
+    if (CALCOLATA.test(comando) || (comando !== 'api' && CALCOLATA.test(sotto))) return true
+    if (comando === 'release') return sotto !== '' && !GH_LETTURE_DI_RELEASE.has(sotto)
+    if (comando === 'repo' && GH_DI_TERZO_LIVELLO.has(sotto)) return ['add', 'delete', 'create'].includes(terzo) || nonLetterale(terzo)
+    if (GH_CHE_SCRIVE.has(comando)) return GH_CHE_SCRIVE.get(comando).has(sotto)
+    if (comando !== 'api') return false
+    if (argomenti.some(nonLetterale)) return true // `gh api graphql -f query="$(cat m.graphql)"`: la richiesta non si vede
+    let metodo = null, campi = false
+    for (let k = 0; k < argomenti.length; k += 1) {
+        const a = argomenti[k]
+        if (a === '-X' || a === '--method') metodo = (argomenti[k + 1] ?? '').toUpperCase()
+        else if (/^(?:-X|--method=)./u.test(a)) metodo = a.replace(/^(?:-X|--method=)/u, '').toUpperCase()
+        else if (/^(?:-f|-F|--field|--raw-field|--input)(?:=|$)/u.test(a) || /^-[fF]./u.test(a)) campi = true
+    }
+    if (metodo !== null) return metodo !== 'GET' && metodo !== 'HEAD'
+    /* graphql: una lettura, salvo una mutazione visibile o una richiesta che non si vede (da un file: `query=@m.graphql`, `--input`) */
+    return campi && (sotto !== 'graphql' || argomenti.some((a) => /\bmutation\b|=@/iu.test(a) || /^--input(?:=|$)/u.test(a)))
+}
+const NPM_OPZIONI_CON_VALORE = new Set(['--prefix', '-C', '--workspace', '-w', '--registry', '--otp', '--tag', '--access', '--userconfig', '--cache', '--filter', '--cwd'])
+const MVN_OPZIONI_CON_VALORE = new Set(['-f', '--file', '-s', '--settings', '-gs', '--global-settings', '-pl', '--projects', '-rf', '--resume-from', '-P', '--activate-profiles', '-T', '--threads', '-l', '--log-file'])
+const GRADLE_OPZIONI_CON_VALORE = new Set(['-p', '--project-dir', '-b', '--build-file', '-c', '--settings-file', '-g', '--gradle-user-home', '-x', '--exclude-task', '-I', '--init-script'])
+const DOCKER_OPZIONI_CON_VALORE = new Set(['-H', '--host', '--context', '-c', '--config', '-l', '--log-level', '-t', '--tag', '-f', '--file', '-o', '--output', '--platform', '--builder', '--build-arg', '--target', '-p', '--project-name', '--env-file', '--profile'])
+/* programma → i sottocomandi che pubblicano (il primo posizionale; `a b` = i primi due); mvn e gradle a parte */
+const PUBBLICANO_PER_PROGRAMMA = new Map(Object.entries({
+    npm: ['publish', 'unpublish', 'deprecate', 'undeprecate', 'dist-tag add', 'dist-tag rm', 'owner add', 'owner rm', 'access grant', 'access revoke', 'access set'], pnpm: ['publish'], bun: ['publish'], yarn: ['publish', 'npm publish'],
+    cargo: ['publish'], twine: ['upload'], gem: ['push'], docker: ['push', 'image push', 'manifest push', 'compose push'], podman: ['push', 'image push', 'manifest push', 'compose push'],
+    'docker-compose': ['push'], 'podman-compose': ['push'], buildah: ['push', 'manifest push'], 'docker-buildx': ['imagetools create'], poetry: ['publish'], uv: ['publish'], dotnet: ['nuget push'], nuget: ['push'], vsce: ['publish'],
+    ovsx: ['publish'], flutter: ['pub publish'], dart: ['pub publish'], deno: ['publish'], jsr: ['publish'], mvn: [], mvnw: [], gradle: [], gradlew: [],
+}))
+/* rev4-5 (11/12): i buchi della tabella. Le forme che tolgono o firmano (yank, unpublish, delete, trust sign), i giri su tutto il
+   monorepo (`pnpm recursive publish`, `cargo workspaces publish`), e i programmi di rilascio fuori tabella; mvnd e i rilasci per immagini */
+for (const [programma, piu] of Object.entries({
+    pnpm: ['recursive publish', 'm publish', 'multi publish'], cargo: ['release', 'yank', 'workspaces publish', 'workspaces version', 'ws publish', 'ws version'],
+    gem: ['yank'], dotnet: ['nuget delete'], nuget: ['delete'], vsce: ['unpublish'], ovsx: ['unpublish'], docker: ['trust sign', 'trust revoke'],
+})) PUBBLICANO_PER_PROGRAMMA.get(programma).push(...piu)
+for (const [programma, forme] of Object.entries({
+    mvnd: [], lerna: ['publish', 'version'], changeset: ['publish'], 'semantic-release': [], 'gh-pages': [], vercel: [], netlify: ['deploy'], firebase: [],
+    glab: ['mr merge', 'mr create', 'mr new', 'mr note', 'mr approve', 'release create', 'release upload', 'release delete', 'repo create', 'repo fork', 'repo delete', 'ci run'],
+    hg: ['push', 'phabsend', 'email'], sl: ['push', 'pr submit', 'ghstack'], svn: ['commit', 'ci', 'import'], goreleaser: [], helm: ['push', 'cm-push'],
+    hatch: ['publish'], gt: ['submit', 'ss', 'merge'], pdm: ['publish'], flit: ['publish'], maturin: ['publish', 'upload'],
+    /* rev5-10: hub (after its git reading), tea (Gitea), release-it, nx, sbt, mix (Hex), pod (CocoaPods), cabal, wrangler, ko, oras, crane */
+    hub: ['pull-request', 'fork', 'create', 'delete', 'issue create', 'gist create', 'release create', 'release edit', 'release delete'],
+    tea: ['pr create', 'pr merge', 'pull create', 'pull merge', 'pulls create', 'pulls merge', 'release create', 'release delete', 'releases create',
+        'releases delete', 'repo create', 'repos create'],
+    'release-it': [], nx: [], sbt: [], mix: ['hex.publish', 'hex.retire', 'hex.owner'], cabal: [], ko: [],
+    pod: ['trunk push', 'trunk delete', 'trunk deprecate', 'trunk add-owner', 'trunk remove-owner', 'repo push'],
+    wrangler: ['deploy', 'publish', 'rollback', 'delete', 'versions deploy', 'versions upload', 'pages deploy', 'pages publish', 'triggers deploy',
+        'deployments rollback', 'secret put', 'secret delete', 'secret bulk'],
+    oras: ['push', 'attach', 'tag', 'cp', 'copy', 'manifest push', 'manifest delete', 'blob push', 'blob delete'],
+    crane: ['push', 'append', 'copy', 'cp', 'tag', 'delete', 'mutate', 'rebase', 'flatten', 'index append'],
+})) PUBBLICANO_PER_PROGRAMMA.set(programma, forme)
+/* rev18 MEDIO: the forms of the table without their program, for a program the shell computes (`& (-join ('tw','ine')) upload`); not
+   the words that many programs use for other things (`create`, `delete`, `commit`, `tag`, `copy`, `version`, ..) */
+const FORME_DELLA_TABELLA = new Set([...PUBBLICANO_PER_PROGRAMMA.values()].flat().filter((forma) => forma.includes(' ')
+    || !['create', 'delete', 'commit', 'ci', 'import', 'tag', 'cp', 'copy', 'append', 'mutate', 'rebase', 'flatten', 'attach', 'email',
+        'version', 'fork'].includes(forma)))
+const formaDellaTabella = (argomenti) => {
+    const [primo, secondo] = argomenti.filter((parola) => !parola.startsWith('-') && !parola.startsWith(REDIREZIONE)).map((parola) => parola.toLowerCase())
+    return primo !== undefined && (FORME_DELLA_TABELLA.has(primo) || FORME_DELLA_TABELLA.has(`${primo} ${secondo}`))
+}
+const ESEGUONO_UN_PACCHETTO = new Set(['exec', 'x', 'dlx']) // `npm exec`, `bun x`, `pnpm dlx`
+/* npm 11 (lib/utils/cmd-list.js e lib/npm.js `deref`): un alias esatto, un comando esatto, altrimenti il prefisso che ne indica uno solo
+   (`npm pu` = publish, `npm unp` = unpublish, `npm dep` = deprecate; `npm p` e `npm dist` sono ambigui e npm li rifiuta) */
+const NPM_COMANDI = ['access', 'adduser', 'approve-scripts', 'audit', 'bugs', 'cache', 'ci', 'completion', 'config', 'dedupe', 'deny-scripts',
+    'deprecate', 'diff', 'dist-tag', 'docs', 'doctor', 'edit', 'exec', 'explain', 'explore', 'find-dupes', 'fund', 'get', 'help', 'help-search',
+    'init', 'install', 'install-ci-test', 'install-test', 'link', 'll', 'login', 'logout', 'ls', 'org', 'outdated', 'owner', 'pack', 'ping', 'pkg',
+    'prefix', 'profile', 'prune', 'publish', 'query', 'rebuild', 'repo', 'restart', 'root', 'run', 'sbom', 'search', 'set', 'shrinkwrap', 'stage',
+    'star', 'stars', 'start', 'stop', 'team', 'test', 'token', 'trust', 'undeprecate', 'uninstall', 'unpublish', 'unstar', 'update', 'version', 'view', 'whoami']
+const NPM_ALIAS = new Map(Object.entries({ author: 'owner', home: 'docs', issues: 'bugs', info: 'view', show: 'view', find: 'search', add: 'install',
+    unlink: 'uninstall', remove: 'uninstall', rm: 'uninstall', r: 'uninstall', un: 'uninstall', rb: 'rebuild', list: 'ls', ln: 'link', create: 'init',
+    i: 'install', it: 'install-test', cit: 'install-ci-test', u: 'update', up: 'update', c: 'config', s: 'search', se: 'search', tst: 'test', t: 'test',
+    ddp: 'dedupe', v: 'view', 'run-script': 'run', 'clean-install': 'ci', 'clean-install-test': 'install-ci-test', x: 'exec', why: 'explain', la: 'll',
+    verison: 'version', ic: 'ci', innit: 'init', in: 'install', ins: 'install', inst: 'install', insta: 'install', instal: 'install', isnt: 'install',
+    isnta: 'install', isntal: 'install', isntall: 'install', 'install-clean': 'ci', 'isntall-clean': 'ci', hlep: 'help', 'dist-tags': 'dist-tag',
+    upgrade: 'update', udpate: 'update', rum: 'run', sit: 'install-ci-test', urn: 'run', ogr: 'org', 'add-user': 'adduser' }))
+const NPM_NOMI = [...NPM_COMANDI, ...NPM_ALIAS.keys()]
+function comandoDiNpm(parola) {
+    if (parola === undefined) return parola
+    if (NPM_ALIAS.has(parola)) return NPM_ALIAS.get(parola)
+    if (NPM_COMANDI.includes(parola)) return parola
+    const candidati = NPM_NOMI.filter((nome) => nome.startsWith(parola))
+    return candidati.length === 1 ? NPM_ALIAS.get(candidati[0]) ?? candidati[0] : parola
+}
+/* interpreti col codice in linea: l'opzione (o la parola) che lo porta */
+const CODICE_IN_LINEA = new Map(Object.entries({
+    python: ['-c'], python3: ['-c'], py: ['-c'], node: ['-e', '--eval', '-p', '--print'], nodejs: ['-e', '--eval', '-p', '--print'],
+    perl: ['-e', '-E'], ruby: ['-e'], php: ['-r'], bun: ['-e', '--eval', '-p', '--print'], deno: ['eval'], lua: ['-e'], rscript: ['-e'], osascript: ['-e'],
+}))
+const PROGRAMMI_NOTI = new Set(['git', 'gh', ...PUBBLICANO_PER_PROGRAMMA.keys(), ...SHELL_CHE_ESEGUONO, ...PYTHON, ...CODICE_IN_LINEA.keys()])
+/* il codice di un interprete che lancia un processo con un nome della tabella, o con un testo che pubblica o che si decodifica */
+const PROCESSO_NEL_CODICE = /subprocess|os\.system|popen|spawn|exec(?:Sync|File|FileSync|vp?|lp?)?\s*\(|child_process|system\s*\(|shell_exec|passthru|proc_open|pcntl_exec|Deno\.Command|Bun\.spawn|ProcessBuilder|Runtime\.getRuntime|Process\s*\.\s*Start|\bqx\b|%x|`/iu
+const OFFUSCAMENTO_NEL_CODICE = /chr\s*\(|fromCharCode|decode|b64|base64|join|reverse|\[::-1\]|\\x[0-9a-f]|\\u|pack\s*\(|eval|exec\s*\(|atob|Buffer\.from/iu
+const codiceSospetto = (codice) => nominaLaTabella(codice)
+    || (PROCESSO_NEL_CODICE.test(codice) && (parolaCheSembraPubblicare(codice) || OFFUSCAMENTO_NEL_CODICE.test(codice)))
+const WSL_OPZIONI_CON_VALORE = new Set(['-d', '--distribution', '-u', '--user', '--cd', '--distribution-id'])
+function shellPubblica(programma, argomenti, profondita, chiuso) {
+    let testi = argomenti
+    if (programma === 'wsl') {
+        testi = []
+        for (let k = 0; k < argomenti.length; k += 1) {
+            const a = argomenti[k]
+            if (WSL_OPZIONI_CON_VALORE.has(a.toLowerCase())) k += 1
+            else if (a !== '--' && a !== '-e' && a !== '--exec') testi.push(a)
+        }
+    }
+    if (programma === 'pwsh' || programma === 'powershell') { // `-EncodedCommand` (e `-enc`, `-ec`, `-e`): base64 di UTF-16LE
+        const k = argomenti.findIndex((a) => { const o = a.replace(/^[-/]+/u, '').toLowerCase(); return /^[-/]/u.test(a) && o !== '' && (o === 'ec' || 'encodedcommand'.startsWith(o)) })
+        if (k !== -1 && k + 1 < argomenti.length) testi = [...argomenti.slice(0, k), Buffer.from(argomenti[k + 1], 'base64').toString('utf16le'), ...argomenti.slice(k + 2)]
+    }
+    /* `iex $x`, `eval "$CMD"`, `Invoke-Expression (...)`: il testo eseguito non si vede, chiuso */
+    if ((programma === 'eval' || programma === 'iex' || programma === 'invoke-expression') && testi.some(nonLetterale)) return true
+    if (profondita >= 3) return testi.some(parolaCheSembraPubblicare)
+    const primo = testi.findIndex((a) => !opzione(a) && !(programma === 'cmd' && a.startsWith('/')))
+    /* nessun testo: la shell legge dall'ingresso (`echo "git push" | sh`), chiuso sull'intero comando; e con nessuno davanti anche un
+       ingresso calcolato (una variabile, una sostituzione) o decodificato (`base64 -d | sh`, `rev | bash`), o un comando che nomina la
+       tabella. `cat setup.sh | bash` resta: lo script del progetto è un limite dichiarato */
+    if (primo === -1) return chiuso() || /[$`]/u.test(chiuso.testo ?? '') || comandoSospetto()
+    return testi.some((a) => pubblicaNelTesto(a, profondita + 1)) || pubblicaNelTesto(testi.slice(primo).join(' '), profondita + 1)
+}
+const START_PROCESS_OPZIONI_CON_VALORE = new Set(['-workingdirectory', '-wd', '-windowstyle', '-verb', '-redirectstandardinput', '-redirectstandardoutput', '-redirectstandarderror', '-credential', '-environment'])
+/* `Start-Process git -ArgumentList "push origin"` (o `'push','origin'`, o `@('push')`): il programma con gli argomenti, riletti.
+   rev16 2: also the arguments written before it (`Start-Process -ArgumentList 'push' git`: a named `-ArgumentList` may come first) */
+function startProcessPubblica(argomenti, profondita, chiuso) {
+    const j = indiceDelProgrammaNoto(argomenti)
+    if (j === -1) return programmaCalcolatoDiStartProcess(argomenti, profondita, chiuso) ?? argomentiConSpaziPubblicano(argomenti, profondita)
+    if (argomenti.some((a) => a.endsWith('@'))) return chiuso() // `@(...)`: la lista è finita in un altro segmento
+    const parti = [nomeDelProgramma(argomenti[j])]
+    for (let k = 0; k < argomenti.length; k += 1) {
+        if (START_PROCESS_OPZIONI_CON_VALORE.has(argomenti[k].toLowerCase())) k += 1
+        else if (k !== j && !opzione(argomenti[k])) parti.push(argomenti[k].replace(/[@(),]/gu, ' '))
+    }
+    return testoPubblica(parti.join(' '), profondita)
+}
+/* rev16 2: a program PowerShell computes for Start-Process (`saps $p -ArgumentList 'pr','create'`, `Start-Process ('g'+'h') ..` that
+   conIProgrammiCalcolati reads as `saps $__calc ..`): its arguments decide, as for `& $p pr create` (Start-Process: `-FilePath`, alias
+   `-PSPath`/`-Path` anywhere, or the first word that is not an option nor the value of one, `-ArgumentList`/`-Args` included:
+   `saps -ArgumentList 'pr','create' $p`). `undefined` when the program is written */
+function programmaCalcolatoDiStartProcess(argomenti, profondita, chiuso) {
+    let j = argomenti.findIndex((a) => /^-(?:f\w*|pspath|path)$/iu.test(a))
+    if (j !== -1) j += 1
+    for (let k = 0; k < argomenti.length && j === -1; k += 1) {
+        const a = argomenti[k].toLowerCase()
+        if (START_PROCESS_OPZIONI_CON_VALORE.has(a) || /^-a\w*$/u.test(a)) k += 1
+        else if (!opzione(a)) j = k
+    }
+    if (!nonLetterale(argomenti[j] ?? '')) return undefined
+    const parti = []
+    for (let k = 0; k < argomenti.length; k += 1) {
+        if (START_PROCESS_OPZIONI_CON_VALORE.has(argomenti[k].toLowerCase()) || /^-(?:f\w*|pspath|path)$/iu.test(argomenti[k])) k += 1
+        else if (k !== j && !opzione(argomenti[k])) parti.push(...argomenti[k].replace(/[@(),]/gu, ' ').split(/\s+/u).filter((p) => p !== ''))
+    }
+    return argvPubblica([argomenti[j], ...parti], profondita, chiuso)
+}
+/* `chiuso`: il controllo chiuso sull'intero testo di questo livello, calcolato una volta. `salti`: quante volte, allo stesso livello,
+   si è passati al programma che un altro lancia (`npm exec npm exec …`, `python -m …`, `$a = $a = …`): oltre 8, il controllo chiuso
+   sulle parole che restano (senza, una catena da 64 KB esauriva la pila) */
+const TETTO_DEI_SALTI = 8
+const LANCIATORI_DI_PYTHON = new Set(['uv', 'poetry', 'pdm', 'hatch'])
+/* rev4-3: le variabili d'ambiente il cui valore git (o un programma che git lancia) esegue come comando */
+const VARIABILI_CHE_ESEGUONO = /^(?:GIT_(?:SSH|SSH_COMMAND|EDITOR|SEQUENCE_EDITOR|PAGER|ASKPASS|EXTERNAL_DIFF|PROXY_COMMAND)|EDITOR|VISUAL|PAGER|SSH_ASKPASS)$/iu
+const DICHIARAZIONI = new Set(['export', 'declare', 'typeset', 'local', 'readonly', 'set', 'setx'])
+/* `NOME=valore` (con `seguito`, le parole dopo: `set NOME=npm publish` di cmd non ha virgolette) */
+function assegnazioneCheEsegue(parola, profondita, seguito = []) {
+    const uguale = parola.indexOf('=')
+    /* rev10-C: `NAME+=value` appends to a value the command does not show: the result counts as computed (an empty `+=` changes nothing) */
+    const aggiunge = parola[uguale - 1] === '+', valore = [parola.slice(uguale + 1), ...seguito].join(' ')
+    return variabileCheEsegue(parola.slice(0, aggiunge ? uguale - 1 : uguale), aggiunge && valore.trim() !== '' ? `${CALCOLATA_DAL_LETTORE}${valore}` : valore, profondita)
+}
+/* rev5-2: `GIT_ALLOW_PROTOCOL` that lets `ext` in (or is not visible), a configuration key from the environment that runs a command */
+function variabileCheEsegue(nome, valore, profondita) {
+    if (/^GIT_ALLOW_PROTOCOL$/iu.test(nome)) return nonLetterale(valore) || /ext/iu.test(valore)
+    if (/^GIT_CONFIG_KEY_\d+$/iu.test(nome)) {
+        if (chiaveGitCheEsegue(valore.trim(), undefined, profondita)) return true
+        if (valore.trim() !== '' && comandoIntero !== null) cartellaSpostata = true // rev22 b: `alias.st` + `g\it st`
+        return false
+    }
+    if (/^GIT_CONFIG_(?:COUNT|PARAMETERS)$/iu.test(nome)) { if (valore.trim() !== '' && comandoIntero !== null) cartellaSpostata = true; return false }
+    /* rev6-B2: a configuration file (any key in it, an alias or a hook included) or a folder of git programs chosen from the
+       environment; only the empty file (`/dev/null`, `NUL`) or an empty value passes */
+    /* rev7-B2: no leading trim (`' /dev/null'` is a file named so); a trailing space is what cmd's `set X=nul && ..` leaves */
+    /* rev10-E: also `GIT_TEMPLATE_DIR`, the folder whose hooks `git init`/`git clone` copy into the new repository */
+    if (/^GIT_(?:CONFIG(?:_GLOBAL|_SYSTEM)?|EXEC_PATH|TEMPLATE_DIR)$/iu.test(nome)) return !/^(?:\/dev\/null|nul)?[ \t]*$/iu.test(valore)
+    /* rev7-B2: the folders where git and gh find their user configuration (an alias, a hook folder, `core.sshCommand`, a gh alias):
+       moved somewhere else, with git or gh in the command (Hermes `approval/detection/git_options.py:11-36` reads the folder options) */
+    /* rev8-M2/M5: the folder is only noted here; whether git or gh runs is decided once at the end of the whole command, on the
+       program names as the shell reads them (`g\it`, `'g'it`, `git-status`, inside `sh -c`/`env -S`) and on the raw text as
+       before. Before, each assignment scanned the whole command again (64 KB of `HOME=x ` took 0.5 s) */
+    if (CARTELLE_DELLA_CONFIGURAZIONE.test(nome)) {
+        if (valore.trim() !== '' && !/^(?:\/dev\/null|nul)$/iu.test(valore.trim()) && comandoIntero !== null) cartellaSpostata = true
+        return false
+    }
+    if (/^GIT_(?:DIR|COMMON_DIR)$/iu.test(nome)) return !cartellaDiGitSicura(valore) // the repository's own config and hooks
+    /* rev14 6: `GIT_SSH`/`GIT_SSH_COMMAND` are read like `core.sshCommand` (git-config(1), git(1) ENVIRONMENT) */
+    if (/^GIT_SSH(?:_COMMAND)?$/iu.test(nome)) return valore.trim() !== '' && chiaveGitCheEsegue('core.sshCommand', valore, profondita)
+    return VARIABILI_CHE_ESEGUONO.test(nome) && valoreCheEsegue(valore, profondita)
+}
+const CARTELLE_DELLA_CONFIGURAZIONE = /^(?:HOME|XDG_CONFIG_HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|GH_CONFIG_DIR|APPDATA)$/iu
+const GIT_O_GH_NEL_COMANDO = /(?<![\w.-])(?:git|gh|hub)(?:\.exe)?(?![\w-])/iu
+/* rev7-B2: a git folder chosen by `GIT_DIR`/`--git-dir` passes only when it is a written `.git` folder (its config is the one the path
+   policy guards); anything else may carry a config with an alias or a hook folder */
+const cartellaDiGitSicura = (valore) => valore.trim() === '' || (!nonLetterale(valore) && !CALCOLATA.test(valore) && /(?:^|[\\/])\.git[\\/]*$/iu.test(valore.trim()))
+/* rev7-B2: PowerShell `Set-Item env:NAME value`, `New-Item -Path env:NAME -Value value` (and their aliases) set a variable like `$env:` */
+/* rev8-M3: also `Set-Content env:NAME value` (alias `sc`), and the drive written `Env:/NAME` or `Env:\NAME` (Codex
+   `windows_dangerous_commands.rs:57-64` lists set-item/new-item, not set-content) */
+const IMPOSTANO_UNA_VARIABILE = new Set(['set-item', 'si', 'new-item', 'ni', 'set-content', 'sc'])
+/* rev10-A: the Environment provider also as `Environment::NAME` and `Microsoft.PowerShell.Core\Environment::NAME` (the bash reading eats
+   the `\`), the bare drive with `-Name NAME`; a name that is not visible counts as a moved folder. As Codex, the prudent line on the
+   PowerShell verbs that write items (`windows_dangerous_commands.rs:50-75` lists set-item/si/new-item/ni at 56-63) */
+const RADICE_DELL_AMBIENTE = /^(?:(?:microsoft\.powershell\.core\\?)?environment::|env:)[\\/]?/iu
+const NOME_DI_VARIABILE = /^[A-Za-z_]\w*$/u
+/* rev12 MEDIO 3-4: a path the shell computes, for New-Item/ni, Set-Item/si, Set-Content/sc (no `env:` written). Refused (as a moved
+   folder): none at all (it comes from the pipeline), an expression (`('env:'+'HOME')`, `$(Get-P)`, `@(..)`), written text with `env:`,
+   a last part that names a variable git reads (`"$d\HOME"`, `-Name HOME`), a variable this command sets to anything but a quoted
+   literal without `env:`. A path that is only a variable never set here (`Set-Content $file 'hello'`) passes for Set-Content, which
+   writes files, and is refused for the item verbs (`New-Item -Path $p -Value x`). The bash reading eats `\` inside double quotes
+   (`"$root\a.txt"` becomes `$roota.txt`): a variable not written so in the text is left to the PowerShell reading */
+const SCRIVONO_UN_FILE = new Set(['set-content', 'sc'])
+/* rev14 4: PowerShell takes a parameter by any unambiguous prefix (about_Parameters): on New-Item, Set-Item and Set-Content \`-Ve\` is
+   Verbose, \`-Co\` Confirm (Credential is \`-Cr\`), \`-d\` Debug, \`-u\` UseTransaction (\`-usetx\`), \`-wi\` WhatIf; \`-v\` stays Value */
+const INTERRUTTORI_DEGLI_ITEM = /^-(?:f(?:o(?:r(?:ce?)?)?)?|wh\w*|wi|co\w*|cf|non\w*|pas\w*|as\w*|ve\w*|vb|d\w*|u\w*)$/iu
+const RIFERIMENTO_DI_POWERSHELL = /\$\{([^}]*)\}|\$((?:[A-Za-z_]\w*:)?[A-Za-z_]\w*)/gu
+const PERCORSO_ORDINARIO = /^(?:\$\{[^}]*\}|\$(?:[A-Za-z_]\w*:)?[A-Za-z_]\w*|[^$(@`[{+])*$/u
+/* rev13 4-7: `$p`, `${p}`, `$script:p`, `${global:p}` (one variable); a compound operator (`+=`, `%=`, `??=`) computes the value */
+const ASSEGNAZIONE_DI_POWERSHELL = /\$(?:\{([^}]*)\}|((?:[A-Za-z_]\w*:)?[A-Za-z_]\w*))\s*((?:[+\-*/%]|\?\?)?)=(?!=)\s*('[^']*'|"[^"`]*")?/gu
+/* rev13 4: after the quoted value only spaces or tabs, then the end of the statement; any operator (`+`, `-replace`, `|`, `.`) computes it */
+const FINE_DELL_ASSEGNAZIONE = /[ \t]*(?:[;\r\n)}#]|$)/uy
+const nomeDiPowerShell = (nome) => nome.toLowerCase().replace(/^(?:global|local|script|private|variable):/u, '')
+/* rev13: the last part a quoted value leaves at the end of a path, and whether a variable comes before it (`"$env:TEMP\build"`); null
+   (computed) for `env:` in the written text, a `$(..)` or nothing written after the last variable (`"$a$b"`, `"$e\x\.."`) */
+function fogliaDelValore(valore) {
+    const dentro = valore.slice(1, -1), doppia = valore.startsWith('"')
+    const scritto = doppia ? dentro.replace(RIFERIMENTO_DI_POWERSHELL, '/') : dentro
+    if (/env:|environment::/iu.test(scritto) || (doppia && scritto.includes('$'))) return null
+    const foglia = /[^\\/:]*$/u.exec(scritto)[0], prima = scritto !== dentro
+    return prima && /^\.*$/u.test(foglia) ? null : [foglia, prima]
+}
+let variabiliDiPowerShell = null
+/* rev14 1: bash's own name (before a scope, `global:cfg` is `$global`) written nowhere in the command but as `$name`/`${name}`: no
+   `p=`, `export p`, `read p`, `for p in`, `printf -v p`, so bash expands it from the environment the command cannot set. The bare
+   words are gathered once per command: 64 KB of `$vN = 'x'` stays linear */
+function nomeMaiScrittoDaBash(nome) {
+    variabiliDiPowerShell.nudi ??= new Set(Array.from(comandoIntero.matchAll(/(?<![\w$]|\$\{)[A-Za-z_]\w*/gu), (m) => m[0].toLowerCase()))
+    return !variabiliDiPowerShell.nudi.has(nome.split(':')[0].toLowerCase())
+}
+function variabileDiPowerShell(nome) { // 'storpiata' (only in the bash reading), 'libera' (never set here), 'sicura', 'calcolata'
+    if (variabiliDiPowerShell?.testo !== comandoIntero) {
+        const scritte = new Set(), valori = new Map()
+        for (const m of comandoIntero.matchAll(/\$\{?((?:[A-Za-z_]\w*:)?[A-Za-z_]\w*)/gu)) scritte.add(nomeDiPowerShell(m[1]))
+        for (const m of comandoIntero.matchAll(ASSEGNAZIONE_DI_POWERSHELL)) {
+            const chiave = nomeDiPowerShell(m[1] ?? m[2]), foglie = valori.has(chiave) ? valori.get(chiave) : []
+            FINE_DELL_ASSEGNAZIONE.lastIndex = m.index + m[0].length
+            const foglia = m[3] === '' && m[4] !== undefined && FINE_DELL_ASSEGNAZIONE.test(comandoIntero) ? fogliaDelValore(m[4]) : null
+            if (foglie !== null && foglia !== null) foglie.push(foglia)
+            valori.set(chiave, foglia === null ? null : foglie)
+        }
+        /* rev16 6: the variable of `foreach ($p in ..)` takes each value of the expression (about_Foreach): computed, as `$p = ..` */
+        for (const m of comandoIntero.matchAll(/\bforeach\s*\(\s*\$\{?((?:[A-Za-z_]\w*:)?[A-Za-z_]\w*)\}?\s+in\b/giu)) valori.set(nomeDiPowerShell(m[1]), null)
+        variabiliDiPowerShell = { testo: comandoIntero, scritte, valori, esiti: new Map() }
+    }
+    const piccolo = nomeDiPowerShell(nome)
+    if (/:/u.test(piccolo) && !/^(?:env|using):/u.test(piccolo)) return 'calcolata' // rev13 5: `$p:HOME` (`"$p`:HOME"`) is a drive path
+    if (!variabiliDiPowerShell.scritte.has(piccolo)) return 'storpiata'
+    if (/^(?:_|psitem|args|input|this|matches)$/u.test(piccolo)) return 'calcolata'
+    return !variabiliDiPowerShell.valori.has(piccolo) ? 'libera' : variabiliDiPowerShell.valori.get(piccolo) !== null ? 'sicura' : 'calcolata'
+}
+/* rev13: the written last parts of a variable set here, read like a written last part (`"$x\HOME"`); a plain one (`$b = 'HOME'`) only
+   when the path has something before the variable. Once per variable: 64 KB of `$p = 'aN'` and `Set-Content "x\$p"` stay linear */
+function fogliaDellaVariabileCheEsegue(nome, dopo, profondita) {
+    const chiave = `${dopo ? 1 : 0}${nomeDiPowerShell(nome)}`
+    let esito = variabiliDiPowerShell.esiti.get(chiave)
+    if (esito === undefined) {
+        const prima = cartellaSpostata
+        cartellaSpostata = false
+        const torna = variabiliDiPowerShell.valori.get(nomeDiPowerShell(nome)).some(([f, p]) => (p || dopo) && NOME_DI_VARIABILE.test(f) && variabileCheEsegue(f, CALCOLATA_DAL_LETTORE, profondita))
+        esito = { torna, sposta: cartellaSpostata }
+        cartellaSpostata = prima
+        variabiliDiPowerShell.esiti.set(chiave, esito)
+    }
+    if (esito.sposta) cartellaSpostata = true
+    return esito.torna
+}
+function percorsoCalcolatoCheEsegue(programma, argomenti, profondita) {
+    const p = argomenti.findIndex((a) => /^-(?:p(?:a(?:th?)?)?|l(?:i\w*)?|lp|pspath)$/iu.test(a))
+    let percorso = p !== -1 ? argomenti[p + 1] : undefined
+    for (let j = 0; p === -1 && j < argomenti.length; j += 1) { // the first word that is not a parameter nor a parameter's value
+        if (!opzione(argomenti[j])) { percorso = argomenti[j]; break }
+        if (!INTERRUTTORI_DEGLI_ITEM.test(argomenti[j])) j += 1
+    }
+    const n = argomenti.findIndex((a) => /^-n(?:a(?:m(?:e)?)?)?$/iu.test(a))
+    if (percorso !== undefined && !nonLetterale(percorso)) {
+        /* rev14 3: after a cd to a folder the shell computes (`Set-Location ('en'+'v:')`) a plain name may be an environment variable */
+        if (!cartellaIncerta) return false
+        const nome = n !== -1 ? argomenti[n + 1] ?? '' : percorso
+        if (nonLetterale(nome)) { cartellaSpostata = true; return false }
+        return NOME_DI_VARIABILE.test(nome) && variabileCheEsegue(nome, CALCOLATA_DAL_LETTORE, profondita)
+    }
+    if (percorso === undefined && n === -1) { cartellaSpostata = true; return false }
+    let foglia = n !== -1 ? argomenti[n + 1] ?? '' : null
+    if (foglia === null) {
+        const testo = percorso.replaceAll(CALCOLATA_DAL_LETTORE, '')
+        const scritto = testo.replace(RIFERIMENTO_DI_POWERSHELL, '/')
+        if (!PERCORSO_ORDINARIO.test(testo) || /env:|environment::/iu.test(scritto)) { cartellaSpostata = true; return false }
+        foglia = /[^\\/:]*$/u.exec(scritto)[0]
+        if (foglia === '') {
+            for (const m of testo.matchAll(RIFERIMENTO_DI_POWERSHELL)) {
+                const stato = variabileDiPowerShell(m[1] ?? m[2])
+                if (stato === 'calcolata' || (stato === 'libera' && !SCRIVONO_UN_FILE.has(programma))) { cartellaSpostata = true; return false }
+                if (stato === 'sicura' && fogliaDellaVariabileCheEsegue(m[1] ?? m[2], m.index > 0, profondita)) return true
+            }
+            return false
+        }
+    }
+    if (nonLetterale(foglia)) { cartellaSpostata = true; return false }
+    return NOME_DI_VARIABILE.test(foglia) && variabileCheEsegue(foglia, CALCOLATA_DAL_LETTORE, profondita)
+}
+function variabileDaSetItem(programma, argomenti, profondita) {
+    /* rev11-A: `-Path:env:HOME -Value:x`, PowerShell's parameter with its value after a colon */
+    /* rev13 3: a switch keeps its value (`-Force:$true`, `-Confirm:$false`): the value is not the path */
+    argomenti = argomenti.flatMap((a) => { const m = /^(-[A-Za-z]+):([\s\S]+)$/u.exec(a); return m === null ? [a] : INTERRUTTORI_DEGLI_ITEM.test(m[1]) ? [m[1]] : [m[1], m[2]] })
+    const v = argomenti.findIndex((a) => /^-v(?:a(?:l(?:u(?:e)?)?)?)?$/iu.test(a))
+    const k = argomenti.findIndex((a) => RADICE_DELL_AMBIENTE.test(a))
+    if (k === -1) return comandoIntero !== null && percorsoCalcolatoCheEsegue(programma, argomenti, profondita)
+    const n = argomenti.findIndex((a) => /^-n(?:a(?:m(?:e)?)?)?$/iu.test(a))
+    const nome = argomenti[k].replace(RADICE_DELL_AMBIENTE, '') || (n !== -1 ? argomenti[n + 1] ?? '' : '')
+    if (!NOME_DI_VARIABILE.test(nome)) { if (comandoIntero !== null) cartellaSpostata = true; return false }
+    /* rev11-A: the value anywhere outside the path and the name (`Set-Item C:\x -Path env:HOME`); none written: it comes from the pipeline */
+    const valore = v !== -1 ? argomenti[v + 1] : argomenti.find((a, j) => !opzione(a) && j !== k && (n === -1 || j !== n + 1))
+    return variabileCheEsegue(nome, valore ?? CALCOLATA_DAL_LETTORE, profondita)
+}
+/* rev11-A: `New-PSDrive E2 Environment ..` (alias `ndr`): a second drive on the environment, written through without `env:` */
+const NUOVO_DRIVE = new Set(['new-psdrive', 'ndr', 'mount']) // rev13 8: `mount` is PowerShell's other alias
+/* rev12 BASSO 9: the provider (`-PSProvider`, `-PSP`, `-PSProvider:X`) not written, or Environment. rev13 2: the positional words fill
+   Name, PSProvider, Root in this order, skipping those given by name (`-Name E2 Environment`). Unix `mount` with no provider passes */
+function driveSullAmbiente(programma, argomenti) {
+    const posizionali = [], nominati = new Map()
+    for (let k = 0; k < argomenti.length; k += 1) {
+        const m = /^(-[A-Za-z]+)(?::([\s\S]+))?$/u.exec(argomenti[k])
+        if (m === null) { posizionali.push(argomenti[k]); continue }
+        /* rev14 4: on New-PSDrive any \`-v\` is Verbose, \`-co\` Confirm, \`-u\` UseTransaction, \`-wi\` WhatIf (no value) */
+        const valore = m[2] ?? (/^-(?:pe|wh|wi|co|cf|v|u|deb|db)/iu.test(m[1]) ? undefined : argomenti[++k])
+        const nome = /^-ps/iu.test(m[1]) ? 'ps' : /^-n/iu.test(m[1]) ? 'n' : /^-r/iu.test(m[1]) ? 'r' : null
+        if (nome !== null) nominati.set(nome, valore)
+    }
+    const fornitore = nominati.has('ps') ? nominati.get('ps') : posizionali[['n', 'ps', 'r'].filter((n) => !nominati.has(n)).indexOf('ps')]
+    if (fornitore === undefined) return programma !== 'mount'
+    return nonLetterale(fornitore) || /environment$/iu.test(fornitore)
+}
+/* rev11 ALTO 1: the names whose attached value (`$env:X=..`) is written whole between quotes everywhere in the command; the lexer drops
+   the quotes, so the raw text is read once per command */
+let valoriTraVirgolette = null
+const ASSEGNAZIONE_ATTACCATA = /\$\{?(?:env:[\\/]?|(?:microsoft\.powershell\.core\\?)?environment::)([A-Za-z_]\w*)\}?\+?=('[^']*'|"[^"]*")?/giu
+function valoreTraVirgolette(nome) {
+    if (comandoIntero === null) return false
+    if (valoriTraVirgolette?.testo !== comandoIntero) {
+        const sciolti = new Set(), chiusi = new Set()
+        for (const m of comandoIntero.matchAll(ASSEGNAZIONE_ATTACCATA)) {
+            const fine = m[2] !== undefined && !/[^\s;|&)}]/u.test(comandoIntero[m.index + m[0].length] ?? '')
+            ;(fine ? chiusi : sciolti).add(m[1].toLowerCase())
+        }
+        valoriTraVirgolette = { testo: comandoIntero, sciolti, chiusi }
+    }
+    return valoriTraVirgolette.chiusi.has(nome.toLowerCase()) && !valoriTraVirgolette.sciolti.has(nome.toLowerCase())
+}
+/* rev10-A: `Rename-Item env:X HOME`, `Copy-Item env:X env:HOME`, `Move-Item ..`: a variable gets a value the command does not show */
+const SPOSTANO_UNA_VARIABILE = new Set(['rename-item', 'ren', 'rni', 'copy-item', 'copy', 'cpi', 'cp', 'move-item', 'move', 'mi', 'mv'])
+const variabileDaRenameItem = (argomenti, profondita) => argomenti.some((a) => RADICE_DELL_AMBIENTE.test(a))
+    && argomenti.filter((a) => !opzione(a)).slice(1).some((a) => variabileCheEsegue(a.replace(RADICE_DELL_AMBIENTE, ''), CALCOLATA_DAL_LETTORE, profondita))
+/* rev10-A: `Set-Location env:` and then `Set-Item HOME ..`: any name may be written there, noted as a moved folder */
+const CAMBIANO_CARTELLA = new Set(['set-location', 'sl', 'cd', 'chdir', 'push-location', 'pushd'])
+/* rev10-D: `read [-p prompt] NAME`, `read -a NAME`: the options that take a value, the last letter of a group */
+const READ_CON_VALORE = /^-\w*[dinNptu]$/u
+function argvPubblica(argv, profondita, chiuso, salti = 0) {
+    if (salti > TETTO_DEI_SALTI) return argv.some(parolaCheSembraPubblicare)
+    let i = 0
+    while (i < argv.length) {
+        const parola = argv[i], piccola = parola.toLowerCase()
+        /* rev4-3: `GIT_SSH_COMMAND='..' git fetch`, `GIT_EDITOR='..' git commit`: il valore è un comando che git lancia (Codex
+           `shell-command/src/command_safety/is_dangerous_command.rs:163-185` legge le assegnazioni davanti) */
+        if (ASSEGNAZIONE_DAVANTI.test(parola) && assegnazioneCheEsegue(parola, profondita)) return true
+        if (ASSEGNAZIONE_DAVANTI.test(parola) || PAROLE_DI_CONTROLLO.has(piccola)) i += 1
+        else if (CONTROLLI_CON_UN_ARGOMENTO.has(piccola) || parola.startsWith(REDIREZIONE)) i += 2
+        else break
+    }
+    if (i >= argv.length) return false
+    const parolaDelProgramma = argv[i]
+    const programma = nomeDelProgramma(parolaDelProgramma)
+    if (programma === 'git' || programma === 'gh' || programma === 'hub' || GIT_PER_NOME.test(programma)) gitOGhVisto = true // rev8-M2
+    const argomenti = []
+    for (let k = i + 1; k < argv.length; k += 1) { if (argv[k].startsWith(REDIREZIONE)) k += 1; else argomenti.push(argv[k]) }
+    /* rev4-7: `%` e `?` di PowerShell (ForEach-Object e Where-Object): il blocco che segue si legge nel suo segmento */
+    const filtroDellaPipeline = /^[%?]\u0001?$/u.test(parolaDelProgramma)
+    if (!filtroDellaPipeline && (CALCOLATA.test(parolaDelProgramma) || nonLetterale(parolaDelProgramma))) { // un programma calcolato dalla shell (`$G push`, `%G% push`, `$(..) push`)
+        /* rev5-2: `$env:GIT_ALLOW_PROTOCOL = 'ext'`, `$env:GIT_SSH_COMMAND = '..'`: the value is read as the variable's */
+        /* rev10-A: also `${env:NAME} = ..`, `$env:NAME += ..` and the value attached (`$env:NAME='..'`); `+=` appends to a value not shown */
+        /* rev11-A: and the provider path inside the braces (`${Environment::NAME}`, `${env:/NAME}`) */
+        const ambiente = /^\$(\{?)(?:env:[\\/]?|(?:microsoft\.powershell\.core\\?)?environment::)([A-Za-z_]\w*)(\}?)(?:(\+?=)([\s\S]*?))?\u0001?$/iu.exec(parolaDelProgramma)
+        const operatore = ambiente?.[4] ?? argomenti[0]
+        if (ambiente !== null && (ambiente[1] === '') === (ambiente[3] === '') && (operatore === '=' || operatore === '+=')) {
+            let valore = ambiente[4] !== undefined ? ambiente[5] : argomenti.slice(1).join(' ')
+            if (ambiente[4] !== undefined && CALCOLATA.test(valore)) valore = `${CALCOLATA_DAL_LETTORE}${valore}`
+            if (operatore === '+=' && valore.trim() !== '') valore = `${CALCOLATA_DAL_LETTORE}${valore}`
+            if (variabileCheEsegue(ambiente[2], valore, profondita)) return true
+            /* rev11 ALTO 1: an attached value without quotes is a command whose output PowerShell assigns (`$env:X=npm publish` runs
+               it); only a value written whole between quotes with nothing after it (`$env:NODE_ENV='test'`) is a plain value */
+            if (ambiente[4] !== undefined && !nonLetterale(valore)) {
+                if (argomenti.length === 0 && valoreTraVirgolette(ambiente[2])) return false
+                const comando = ambiente[5] === '' ? argomenti : [ambiente[5], ...argomenti]
+                return comando.length > 0 && argvPubblica(comando, profondita, chiuso, salti + 1)
+            }
+        }
+        /* rev13: `$dir = "$env:TEMP\build"` (a quoted value with only variables in it and nothing after) is a value, not a command */
+        const assegnata = /^\$\{?((?:[A-Za-z_]\w*:)?[A-Za-z_]\w*)\}?$/u.exec(parolaDelProgramma.replaceAll(CALCOLATA_DAL_LETTORE, ''))
+        /* rev14 1: only in PowerShell's reading; in bash's `$p = 'npm publish'` runs `$p` (`p='bash -c $1'`) with `=` and the value as its
+           words (bash manual, Shell Expansions: a word with `$` is expanded, then split, and the first word is the command) */
+        if (assegnata !== null && argomenti[0] === '=' && argomenti.length === 2 && comandoIntero !== null && variabileDiPowerShell(assegnata[1]) === 'sicura') {
+            if (!letturaDiBash) return false
+            /* bash runs `=` (or a value from outside) and the value is only its word. A written value is read as the parent read it (a
+               command, `'gh pr create'`); a computed one is suspicious only if it names the table, publishes or decodes by itself (the
+               parent asked that of the whole command, so `"$PWD\dist"` before `git status` refused) */
+            if (nomeMaiScrittoDaBash(assegnata[1])) {
+                return nonLetterale(argomenti[1]) ? testoSospetto(argomenti[1].replaceAll(CALCOLATA_DAL_LETTORE, '')) : argvPubblica(argomenti.slice(1), profondita, chiuso, salti + 1)
+            }
+        }
+        if (/^[+\-*/]?=$/u.test(argomenti[0] ?? '')) {
+            /* rev15 6: in bash's reading `$p` may be a shell that runs the value as a text (`p='bash -c eval${IFS}$1'`) */
+            const valore = argomenti.slice(1)
+            if (letturaDiBash && valore.length > 0 && !valore.some(nonLetterale) && testoPubblica(valore.join(' '), profondita)) return true
+            return argvPubblica(valore, profondita, chiuso, salti + 1) // `$x = git push` di PowerShell
+        }
+        if (parolaDelProgramma.startsWith(CALCOLATA_DAL_LETTORE)) return false // `if (..)`, `foreach (..)`: un'espressione, letta nel suo segmento
+        /* rev10-B: a program the shell computes (`g$@it`, `"$(echo g)it"`, `?it`, `$G`): next to a moved configuration folder it may be git */
+        if (!/^\$\{?[\w:]+\}?[+\-*/]?=/u.test(parolaDelProgramma) && comandoIntero !== null) programmaCalcolatoVisto = true // not `$x='..'`
+        /* giudice v3568-1: anche gli argomenti calcolati (`$G $P`, `$(echo git) $(echo push)`), o un comando che nomina la tabella o
+           decodifica un testo (`G=git; $G status`, `CMD=$(.. | base64 -d); $CMD`). `$PYTHON script.py`, `$EDITOR notes.txt` passano */
+        /* rev15 6: and the words of a write of gh after it (`${x}h pr create`, `g$@h workflow run`: no publish word in them) */
+        return argomenti.some(nonLetterale) || [parolaDelProgramma, ...argomenti].some(parolaCheSembraPubblicare) || comandoSospetto()
+            || ghPubblica(argomenti, profondita) || formaDellaTabella(argomenti) // rev18 MEDIO: `& $t upload`, `& $p mr create`
+    }
+    /* rev11-D: `for HOME in ..; do`, `select HOME in ..`: the loop gives the name a value; rev11-BASSO: `builtin`/`command` before printf/read */
+    /* rev12 MEDIO 6: also without `in` (`for HOME; do`, `for HOME do`: the list is `$@`), and after bash's `time [-p] [--]` */
+    if ((programma === 'for' || programma === 'select') && NOME_DI_VARIABILE.test(argomenti[0] ?? '') && variabileCheEsegue(argomenti[0], CALCOLATA_DAL_LETTORE, profondita)) return true
+    if (programma === 'time') {
+        let j = 0
+        while (j < argomenti.length && /^-(?:p|-)$/u.test(argomenti[j])) j += 1
+        if (argomenti[j] === 'for' || argomenti[j] === 'select') return argvPubblica(argomenti.slice(j), profondita, chiuso, salti + 1)
+    }
+    if ((programma === 'builtin' || programma === 'command') && /^(?:printf|read)$/u.test(argomenti[0] ?? '')) return argvPubblica(argomenti, profondita, chiuso, salti + 1)
+    if (programma === 'read') { // rev10-D: `read HOME`, `read -p "dir: " GIT_DIR`: the value comes from the input
+        for (let k = 0; k < argomenti.length; k += 1) {
+            if (READ_CON_VALORE.test(argomenti[k])) k += 1
+            else if (!opzione(argomenti[k]) && variabileCheEsegue(argomenti[k], CALCOLATA_DAL_LETTORE, profondita)) return true
+        }
+    }
+    const meno = programma === 'printf' ? argomenti.findIndex((a) => a.startsWith('-v')) : -1 // rev10-D: `printf -v NAME ..`
+    if (meno !== -1 && variabileCheEsegue(argomenti[meno] === '-v' ? argomenti[meno + 1] ?? '' : argomenti[meno].slice(2), CALCOLATA_DAL_LETTORE, profondita)) return true
+    if (SOLO_TESTO.has(programma)) return false
+    if (IMPOSTANO_UNA_VARIABILE.has(programma) && variabileDaSetItem(programma, argomenti, profondita)) return true
+    if (NUOVO_DRIVE.has(programma) && comandoIntero !== null && driveSullAmbiente(programma, argomenti)) cartellaSpostata = true
+    if (SPOSTANO_UNA_VARIABILE.has(programma) && variabileDaRenameItem(argomenti, profondita)) return true
+    if (CAMBIANO_CARTELLA.has(programma) && comandoIntero !== null && argomenti.some((a) => RADICE_DELL_AMBIENTE.test(a))) cartellaSpostata = true
+    if (CAMBIANO_CARTELLA.has(programma) && comandoIntero !== null && argomenti.some(nonLetterale)) cartellaIncerta = true // rev14 3
+    if (DICHIARAZIONI.has(programma)) { // `export GIT_SSH_COMMAND='..'`, `set GIT_SSH_COMMAND=..&& git fetch`, `setx GIT_EDITOR ".."`
+        /* rev12 MEDIO 5: `-p` only prints (`declare -p "$name"`); `NAME=(..)` is an array, its value read as computed (the lexer leaves
+           `NAME=¤` and the open bracket `¤(`, the words inside go to the next segment) */
+        const stampa = programma !== 'export' && argomenti.some((a) => /^-[A-Za-z]*p[A-Za-z]*$/u.test(a))
+        for (let k = 0; k < argomenti.length; k += 1) {
+            const a = argomenti[k]
+            if (a === `${CALCOLATA_DAL_LETTORE}(` && ASSEGNAZIONE_DAVANTI.test(argomenti[k - 1] ?? '') && argomenti[k - 1].endsWith(`=${CALCOLATA_DAL_LETTORE}`)) continue
+            /* rev11-D: `declare -n r=HOME` (a name that writes another one) and a name the shell computes (`export $(cat f)`, `export "$v"`,
+               `export ${n}=/x`): any variable may get a value, noted as a moved folder */
+            if (comandoIntero !== null && programma !== 'set' && programma !== 'setx'
+                && ((programma !== 'export' && /^-[A-Za-z]*n[A-Za-z]*$/u.test(a)) || (!stampa && nonLetterale(a) && !ASSEGNAZIONE_DAVANTI.test(a)))) cartellaSpostata = true
+            /* rev10-D: cmd's `set /p NAME=<file` reads the value from the input */
+            const chiede = programma === 'set' && argomenti.some((x) => x.toLowerCase() === '/p')
+            if (ASSEGNAZIONE_DAVANTI.test(a) && assegnazioneCheEsegue(chiede ? a.replace('=', `=${CALCOLATA_DAL_LETTORE}`) : a, profondita, programma === 'set' ? argomenti.slice(k + 1) : [])) return true
+            if (programma === 'setx' && !a.includes('=') && variabileCheEsegue(a, argomenti[k + 1] ?? '', profondita)) return true
+        }
+    }
+    /* `alias g=git`, `Set-Alias g git`, `New-Alias -Name p -Value git`, `doskey`: un nome nuovo per un programma noto, che il comando dopo usa */
+    if (ALIAS_DELLA_SHELL.has(programma)) return argomenti.some(nonLetterale) || argomenti.some((a) => a.split(/[=\s]+/u).some((p) => PROGRAMMI_NOTI.has(nomeDelProgramma(p))))
+    if (programma === 'start-process' || programma === 'saps') return startProcessPubblica(argomenti, profondita, chiuso)
+    /* rev14 2: PowerShell's dot-sourcing runs a program the shell computes like `& $p` (about_Operators: `.` and `&`) */
+    if (programma === '.' && nonLetterale(argomenti[0] ?? '')) return argvPubblica(argomenti, profondita, chiuso, salti + 1)
+    if (INVOLUCRI.has(programma)) {
+        const j = indiceDelProgrammaNoto(argomenti)
+        /* rev6-B2: `env GIT_CONFIG_GLOBAL=x git ..`, `sudo GIT_SSH_COMMAND=.. git ..`: the assignments before the program are read too */
+        if (argomenti.slice(0, j === -1 ? undefined : j).some((a) => ASSEGNAZIONE_DAVANTI.test(a) && assegnazioneCheEsegue(a, profondita))) return true
+        /* rev7-M2: `env -S"npm publish"`, `env -iS'..'`, `env --split-string=..`: env splits the text into a command line itself (Hermes
+           `approval/detection/env_split.py:70-100`); `\_` is a space there */
+        /* rev8-H1: env takes a long option by any unambiguous prefix (getopt_long): `--sp=..`, `--s ..`, `--split-s=..` are
+           `--split-string` (Hermes `env_split.py:77` compares the whole word; its `wrappers.py:94-102` reads prefixes for sudo only) */
+        if (programma === 'env') {
+            for (let k = 0; k < (j === -1 ? argomenti.length : j); k += 1) { // rev10-F: the words after the program are its own
+                const a = argomenti[k], corta = /^-[i0v]*S([\s\S]*)$/u.exec(a)
+                const uguale = a.indexOf('='), lunga = uguale === -1 ? a : a.slice(0, uguale)
+                const divide = lunga.length >= 3 && lunga.startsWith('--') && '--split-string'.startsWith(lunga)
+                const testo = corta !== null ? (corta[1] !== '' ? corta[1] : argomenti[k + 1])
+                    : divide ? (uguale !== -1 ? a.slice(uguale + 1) : argomenti[k + 1]) : undefined
+                if (testo !== undefined && (nonLetterale(testo) || testoPubblica(testo.replace(/\\[_tnfrv]/gu, ' '), profondita))) return true
+            }
+        }
+        if (j !== -1) {
+            /* xargs e parallel: gli argomenti che mancano vengono dall'ingresso (`echo push | xargs -n1 git`, `parallel git ::: push`) */
+            const fine = programma === 'parallel' ? argomenti.findIndex((a, k) => k > j && /^:::[:+]?$/u.test(a)) : -1
+            const lanciato = programma === 'xargs' || programma === 'parallel'
+                ? [...argomenti.slice(j, fine === -1 ? undefined : fine), `$xargs${CALCOLATA_DAL_LETTORE}`] : argomenti.slice(j)
+            if (argvPubblica(lanciato, profondita, chiuso, salti + 1)) return true
+        }
+        return argomentiConSpaziPubblicano(argomenti, profondita)
+    }
+    if (SHELL_CHE_ESEGUONO.has(programma)) return shellPubblica(programma, argomenti, profondita, chiuso)
+    if (CODICE_IN_LINEA.has(programma)) {
+        const m = argomenti.indexOf('-m')
+        if (PYTHON.has(programma) && m !== -1 && m + 1 < argomenti.length) return argvPubblica(argomenti.slice(m + 1), profondita, chiuso, salti + 1)
+        /* giudice v3568-9: il codice di un interprete che lancia un programma della tabella (`subprocess.run([..])`, `execFileSync`,
+           `system(..)`), o che compone o decodifica il comando; senza codice né file, il codice viene dall'ingresso (`python - <<EOF`) */
+        const codice = codiceInLinea(programma, argomenti)
+        if (codice !== null) return codiceSospetto(codice) || testoPubblica(codice, profondita)
+        if (!argomenti.some((a) => !opzione(a)) && comandoSospetto()) return true
+        if (PYTHON.has(programma)) return false
+    }
+    if (programma === 'git') return gitPubblica(argomenti, profondita, chiuso, salti)
+    const gitPerNome = GIT_PER_NOME.exec(programma) // rev4-4: `git-push`, `.../git-core/git-push.exe`
+    if (gitPerNome !== null) return gitPubblica([gitPerNome[1], ...argomenti], profondita, chiuso, salti)
+    if (programma === 'gh') return ghPubblica(argomenti, profondita)
+    if (MAVEN.has(programma)) {
+        /* `deploy`, `deploy:deploy-file`, `site-deploy`, `site:deploy`, `jib:build` (e le coordinate intere), un `:push` (fabric8) */
+        return posizionali(argomenti, MVN_OPZIONI_CON_VALORE).some((p) => nonLetterale(p) || p.includes('deploy') || p === 'release:prepare' || p === 'release:perform'
+            || (p.includes('jib') && p.endsWith(':build')) || p.endsWith(':push') || (p.includes('wagon') && /:upload(?:-single)?$/u.test(p)))
+    }
+    if (programma === 'hub' && gitPubblica(argomenti, profondita, chiuso, salti)) return true // rev5-10: hub is git with GitHub verbs
+    if ((programma === 'npm' || programma === 'pnpm') && npmScriptCheEsegue(argomenti, profondita)) return true
+    if (programma === 'bun' && (argomenti[0] ?? '').toLowerCase() === 'pm' && npmScriptCheEsegue(argomenti.slice(1), profondita)) return true // rev6-B1
+    if (programma === 'gradle' || programma === 'gradlew') return gradlePubblica(argomenti)
+    if (!PUBBLICANO_PER_PROGRAMMA.has(programma)) { // fuori tabella: un programma noto fra gli argomenti, e gli argomenti con gli spazi
+        const j = indiceDelProgrammaNoto(argomenti)
+        return (j !== -1 && argvPubblica(argomenti.slice(j), profondita, chiuso, salti + 1)) || argomentiConSpaziPubblicano([parolaDelProgramma, ...argomenti], profondita)
+    }
+    const docker = DOCKER.has(programma)
+    const conValore = docker ? DOCKER_OPZIONI_CON_VALORE : NPM_OPZIONI_CON_VALORE
+    const forme = PUBBLICANO_PER_PROGRAMMA.get(programma)
+    /* rev4-2: un'opzione sconosciuta davanti al sottocomando può prendersi un valore (`npm --loglevel silly publish`, `cargo -Z x publish`,
+       `docker --tlscacert ca.pem push`): si leggono i posizionali due volte, con le sole opzioni note e con ogni opzione che prende la parola dopo */
+    const letture = [posizionali(argomenti, conValore), posizionaliAvidi(argomenti, conValore)]
+    if (letture[0].join(' ') === letture[1].join(' ')) letture.pop()
+    /* `build`, `buildx`, `compose build`; rev5-6: `--output=type=registry`, `-o type=image,push=1`, `bake --set '*.push=true'` */
+    if (docker && argomenti.some((x) => /^--push(?:=(?:true|1|t))?$/iu.test(x) || /(?:^|[,=.])(?:push=(?:true|1|t)|type=registry)(?=$|,)/iu.test(x))) return true
+    if (programma === 'cargo' && cargoConfigurazioneCheCambiaIComandi(argomenti)) return true
+    for (const [primo, b, c] of letture) {
+        const a = programma === 'npm' ? comandoDiNpm(primo) : primo // `npm pu`, `npm unp`, `npm dep`
+        /* giudice v3568-2/8: un sottocomando calcolato (`npm ('publish')`, `cargo $('publish')`, `npm pub*`); il secondo solo se c'è una forma a due parole */
+        /* `sl` è anche Set-Location di PowerShell (`sl $HOME`): per lui contano solo le forme scritte (Sapling calcolato: limite dichiarato) */
+        if (programma !== 'sl' && calcolataFinoAlSottocomando(argomenti, conValore, forme.some((f) => f.startsWith(`${a} `)) ? 2 : 1)) return true
+        const hatchEnvRun = programma === 'hatch' && a === 'env' && b === 'run'
+        if (LANCIATORI_DI_PYTHON.has(programma) && (a === 'run' || hatchEnvRun || (programma === 'uv' && a === 'tool' && b === 'run'))) {
+            /* rev7-M2: `uv run`, `uv tool run`, `poetry run`, `pdm run`, `hatch [-e x] run [env:]cmd`: the program after `run` is read like
+               the one after `npm exec` (Hermes `approval/detection/wrappers.py:22-26`) */
+            let dentro = argomenti.slice(argomenti.findIndex((x, k) => x.toLowerCase() === 'run' && (!hatchEnvRun || argomenti[k - 1]?.toLowerCase() === 'env')) + 1)
+            if (hatchEnvRun) { // rev8-M4: `hatch env run [-e X] [-i K=V] [--] cmd`: its options (with their values) and `--` come before the command
+                let k = 0
+                while (k < dentro.length && opzione(dentro[k])) {
+                    if (dentro[k] === '--') { k += 1; break }
+                    k += /^(?:-[eix]|--(?:env|include|exclude|filter))$/u.test(dentro[k]) ? 2 : 1
+                }
+                dentro = dentro.slice(k)
+            }
+            const primoDentro = dentro.findIndex((x) => !opzione(x))
+            if (programma === 'hatch' && primoDentro !== -1) dentro[primoDentro] = dentro[primoDentro].replace(/^[\w.-]+:(?=.)/u, '')
+            const j = indiceDelProgrammaNoto(dentro)
+            if ((j !== -1 && argvPubblica(dentro.slice(j), profondita, chiuso, salti + 1)) || argomentiConSpaziPubblicano(dentro, profondita)) return true
+            continue
+        }
+        if (['npm', 'pnpm', 'yarn', 'bun'].includes(programma) && ESEGUONO_UN_PACCHETTO.has(a)) {
+            if (argomenti.some(nonLetterale)) return true // `npm exec -c "$X"`
+            const j = indiceDelProgrammaNoto(argomenti)
+            if ((j !== -1 && argvPubblica(argomenti.slice(j), profondita, chiuso, salti + 1)) || argomentiConSpaziPubblicano(argomenti, profondita)) return true
+            continue
+        }
+        if (programma === 'yarn') { // rev4-1: `yarn workspace <nome> ..`, `yarn workspaces foreach [opzioni] ..`: il comando dentro
+            const dentro = yarnDentro(argomenti)
+            if (dentro !== null) {
+                const j = indiceDelProgrammaNoto(dentro)
+                if (argvPubblica(['yarn', ...dentro], profondita, chiuso, salti + 1) || (j !== -1 && argvPubblica(dentro.slice(j), profondita, chiuso, salti + 1))
+                    || argomentiConSpaziPubblicano(dentro, profondita)) return true
+                continue
+            }
+        }
+        if (programma === 'yarn' && a === 'npm' && b === 'tag' && ['add', 'remove'].includes(c)) return true
+        if (programma === 'semantic-release' || programma === 'gh-pages') return !provaASecco(argomenti)
+        if (FORMA_CHE_PUBBLICA.has(programma) && FORMA_CHE_PUBBLICA.get(programma)(a, b, c, argomenti)) return true
+        if ((forme.includes(a) || (b !== undefined && forme.includes(`${a} ${b}`))) && !(PROVA_A_SECCO.has(programma) && provaASecco(argomenti))) return true
+    }
+    return false
+}
+/* rev4-5: gradle accetta i nomi dei compiti abbreviati a gobba di cammello (`pub`, `pTML` = publishToMavenLocal): un compito che pubblica,
+   per nome intero o abbreviato; `jib` (non `jibDockerBuild`), `bootBuildImage --publishImage` */
+const GRADLE_CHE_PUBBLICANO = ['publish', 'publishToMavenLocal', 'publishToMavenCentral', 'publishPlugins', 'publishToSonatype', 'artifactoryPublish', 'jib', 'uploadArchives']
+const PAROLE_DEI_COMPITI_GRADLE = GRADLE_CHE_PUBBLICANO.map((n) => n.split(/(?=[A-Z])/u))
+/* rev5-9: `npm pkg set "scripts.x=npm publish"`, `npm set-script x ".."`: a script that the next `npm run` runs */
+function npmScriptCheEsegue(argomenti, profondita) {
+    const p = []
+    for (let k = 0; k < argomenti.length; k += 1) { if (NPM_OPZIONI_CON_VALORE.has(argomenti[k])) k += 1; else if (!opzione(argomenti[k])) p.push(argomenti[k]) }
+    const primo = (p[0] ?? '').toLowerCase()
+    if (primo === 'set-script') return p[2] !== undefined && valoreCheEsegue(p[2], profondita)
+    if (primo !== 'pkg' || (p[1] ?? '').toLowerCase() !== 'set') return false
+    /* rev6-B1: the key in any npm form (`scripts.x`, `scripts[x]`, `scripts["x"]`, `scripts` with `--json`); a JSON value is read in
+       each of its strings too (only an object or a list: a JSON string is read whole already, and a failed parse per value is slow) */
+    return p.slice(2).some((a) => {
+        const uguale = a.indexOf('=')
+        /* rev7-B1: npm drops the spaces in the key (`" scripts .x=.."` sets `scripts.x`) */
+        if (uguale === -1 || !/^\.?scripts(?=$|[.[])/iu.test(a.slice(0, uguale).replace(/\s+/gu, ''))) return false
+        const valore = a.slice(uguale + 1)
+        return [valore, ...(/^\s*[{[]/u.test(valore) ? stringheDelJson(valore) : [])].some((v) => valoreCheEsegue(v, profondita))
+    })
+}
+function stringheDelJson(testo) {
+    const fuori = []
+    const visita = (v) => { if (typeof v === 'string') fuori.push(v); else if (v !== null && typeof v === 'object') Object.values(v).forEach(visita) }
+    try { visita(JSON.parse(testo)) } catch { /* not JSON: the raw value alone */ }
+    return fuori
+}
+function gradlePubblica(argomenti) {
+    if (argomenti.some(nonLetterale)) return true
+    if (argomenti.some((a) => a === '--publishImage' || a.startsWith('--publishImage='))) return true
+    for (let k = 0; k < argomenti.length; k += 1) {
+        const a = argomenti[k]
+        if (GRADLE_OPZIONI_CON_VALORE.has(a)) { k += 1; continue }
+        if (opzione(a) || a === '') continue
+        const compito = a.slice(a.lastIndexOf(':') + 1)
+        const minuscolo = compito.toLowerCase()
+        if (minuscolo.includes('publish') || minuscolo.startsWith('upload') || minuscolo === 'jib') return true
+        /* rev6-B3: no RegExp built from the task any more (`\-` and `\ ` threw with the `u` flag, and the catch refused `clean-all`):
+           each camel piece is the start of the word at the same place, with as many words. A kebab pattern is read as camel case too
+           (Gradle matches `foBa` to `foo-bar`; `p-t-m-l` is taken as `pTML`, to be safe) */
+        const pezzi = compito.replace(/-([a-z0-9])/giu, (_, x) => x.toUpperCase()).split(/(?=[A-Z])/u).filter(Boolean)
+        if (PAROLE_DEI_COMPITI_GRADLE.some((parole) => parole.length === pezzi.length && parole.every((w, j) => w.startsWith(pezzi[j])))) return true
+    }
+    return false
+}
+const DOCKER = new Set(['docker', 'podman', 'docker-compose', 'podman-compose', 'buildah', 'docker-buildx'])
+const MAVEN = new Set(['mvn', 'mvnw', 'mvnd'])
+/* come `posizionali`, ma ogni opzione senza `=` che non è nota prende la parola dopo (che non sia un'opzione) */
+function posizionaliAvidi(argomenti, conValore) {
+    const fuori = []
+    for (let k = 0; k < argomenti.length; k += 1) {
+        const a = argomenti[k]
+        if (conValore.has(a) || (opzione(a) && !a.includes('=') && a !== '--' && !opzione(argomenti[k + 1] ?? '-'))) k += 1
+        else if (!opzione(a) && !a.startsWith('+')) fuori.push(a.toLowerCase())
+    }
+    return fuori
+}
+/* `--dry-run` (rev4-7): la prova a secco non pubblica, salvo `--dry-run=false` o `--dry-run false` */
+/* rev5-5: the last occurrence wins, up to `--`: `--dry-run --no-dry-run`, `--dry-run --dry-run=false` (or `=0`, `=no`) publish again */
+const PROVA_A_SECCO = new Set(['npm', 'pnpm', 'yarn', 'bun', 'cargo', 'deno', 'jsr', 'lerna', 'poetry', 'uv', 'mix', 'wrangler'])
+function provaASecco(argomenti) {
+    let secco = false
+    for (let k = 0; k < argomenti.length; k += 1) {
+        const a = argomenti[k]
+        if (a === '--') break
+        const m = /^--(no-)?dry-run(?:=([\s\S]*))?$/iu.exec(a)
+        if (m === null) continue
+        if (m[1] !== undefined) secco = false
+        else if (m[2] !== undefined) secco = /^(?:true|1|yes)$/iu.test(m[2])
+        else if (/^(?:false|0|no)$/iu.test(argomenti[k + 1] ?? '')) { secco = false; k += 1 }
+        else { secco = true; if (/^(?:true|1|yes)$/iu.test(argomenti[k + 1] ?? '')) k += 1 }
+    }
+    return secco
+}
+const YARN_FOREACH_CON_VALORE = new Set(['--include', '--exclude', '--from', '-j', '--jobs'])
+/* yarn berry: `workspace <nome> <comando..>`, `workspaces foreach [opzioni] <comando..>` → `<comando..>`; `run <x>` dentro foreach è `<x>` */
+function yarnDentro(argomenti) {
+    let k = 0
+    while (k < argomenti.length && opzione(argomenti[k])) k += NPM_OPZIONI_CON_VALORE.has(argomenti[k]) ? 2 : 1
+    const primo = (argomenti[k] ?? '').toLowerCase()
+    if (primo === 'workspace') return argomenti.slice(k + 2)
+    if (primo !== 'workspaces' || (argomenti[k + 1] ?? '').toLowerCase() !== 'foreach') return null
+    k += 2
+    while (k < argomenti.length && opzione(argomenti[k])) k += YARN_FOREACH_CON_VALORE.has(argomenti[k]) ? 2 : 1
+    const dentro = argomenti.slice(k)
+    return (dentro[0] ?? '').toLowerCase() === 'run' ? dentro.slice(1) : dentro
+}
+const conUnaDi = (argomenti, opzioni) => argomenti.some((x) => opzioni.some((o) => x === o || x.startsWith(`${o}=`)))
+const VERCEL_SENZA_RILASCIO = new Set(['dev', 'build', 'env', 'pull', 'link', 'login', 'logout', 'whoami', 'ls', 'list', 'inspect', 'logs', 'help', 'init', 'switch',
+    'teams', 'project', 'projects', 'domains', 'dns', 'certs', 'git', 'telemetry', 'bisect', 'integration', 'open', 'cache'])
+/* rev4-5: le regole che le forme fisse non dicono (a = primo posizionale, b il secondo, c il terzo) */
+const FORMA_CHE_PUBBLICA = new Map(Object.entries({
+    cargo: (a, b, c, args) => a === 'owner' && conUnaDi(args, ['--add', '-a', '--remove', '-r']),
+    gem: (a, b, c, args) => a === 'owner' && conUnaDi(args, ['--add', '-a', '--remove', '-r']),
+    docker: (a, b, c) => ((a === 'buildx' || a === 'builder') && b === 'imagetools' && c === 'create') || (a === 'trust' && (b === 'sign' || b === 'revoke' || (b === 'signer' && c === 'add'))),
+    podman: (a, b, c) => (a === 'buildx' && b === 'imagetools' && c === 'create') || (a === 'artifact' && b === 'push'),
+    /* `--prod` da solo non rilascia: `vercel --prod` e `vercel deploy --prod` cadono qui sotto, `vercel build --prod` costruisce in locale */
+    vercel: (a, b, c, args) => (a === undefined ? !conUnaDi(args, ['--version', '-v', '--help', '-h']) : !VERCEL_SENZA_RILASCIO.has(a)),
+    firebase: (a) => a !== undefined && (a.includes('deploy') || a === 'appdistribution:distribute'),
+    goreleaser: (a, b, c, args) => (a === undefined || a === 'release') && !conUnaDi(args, ['--snapshot']),
+    svn: (a, b, c, args) => ['copy', 'cp', 'mkdir', 'delete', 'del', 'remove', 'rm', 'move', 'mv', 'rename', 'ren', 'lock'].includes(a) && args.some((x) => /:\/\/|^\^\//u.test(x)),
+    /* rev5-10 */
+    'release-it': (a, b, c, args) => !provaASecco(args) && !conUnaDi(args, ['-d', '-h', '--help', '-v', '--version', '--release-version', '--changelog']),
+    nx: (a, b, c, args) => a === 'release' && (b === undefined || b === 'publish' || b === 'changelog') && !provaASecco(args) && !conUnaDi(args, ['-d']),
+    sbt: (a, b, c, args) => args.some((x) => nonLetterale(x) || /publish(?!local|m2)|release/iu.test(x)),
+    cabal: (a, b, c, args) => a === 'upload' && args.includes('--publish'),
+    ko: (a, b, c, args) => ['build', 'resolve', 'apply', 'create', 'publish', 'run'].includes(a)
+        && !args.some((x) => /^--push=(?:false|0)$/iu.test(x) || x === '-L' || /^--local(?:=(?:true|1))?$/iu.test(x)),
+}))
+/* `cargo --config alias.p=publish p`, `cargo --config extra.toml p` (un file può definire alias): la configurazione non si vede */
+function cargoConfigurazioneCheCambiaIComandi(argomenti) {
+    for (let k = 0; k < argomenti.length; k += 1) {
+        const a = argomenti[k]
+        const valore = a === '--config' ? argomenti[k + 1] ?? '' : a.startsWith('--config=') ? a.slice('--config='.length) : null
+        if (valore !== null && (/alias/iu.test(valore) || !valore.includes('=') || nonLetterale(valore))) return true
+    }
+    return false
+}
+/* il codice in linea di un interprete: dopo la sua opzione (anche attaccata, `-c<codice>`, o in un gruppo, `perl -ne`), o dopo `deno eval` */
+function codiceInLinea(programma, argomenti) {
+    const opzioni = CODICE_IN_LINEA.get(programma)
+    for (let k = 0; k < argomenti.length; k += 1) {
+        const a = argomenti[k]
+        if (!opzione(a)) return opzioni.includes(a.toLowerCase()) ? argomenti.slice(k + 1).join(' ') : null // il primo file o `eval`
+        for (const o of opzioni) {
+            if (!o.startsWith('-')) continue
+            if (a === o) return argomenti[k + 1] ?? ''
+            if (o.startsWith('--') && a.startsWith(`${o}=`)) return a.slice(o.length + 1)
+            if (!o.startsWith('--') && !a.startsWith('--')) {
+                if (new RegExp(`^-[A-Za-z]*${o[1]}$`, 'u').test(a)) return argomenti[k + 1] ?? ''
+                if (a.startsWith(o) && a.length > 2 && a.length > o.length) return a.slice(o.length)
+            }
+        }
+    }
+    return null
+}
+const ALIAS_DELLA_SHELL = new Set(['alias', 'set-alias', 'new-alias', 'sal', 'nal', 'doskey'])
+/* i programmi della tabella nominati nel testo (anche fra virgolette, in un codice); costruito dalla tabella stessa */
+const NOMI_COMUNI_DELLA_TABELLA = ['sl', 'gt', 'tea', 'mix', 'pod', 'hub', 'ko', 'nx'] // also plain words: not named in a text
+const NOMINA_LA_TABELLA = new RegExp(`(?<![\\w.-])(?:${['git', 'gh', ...[...PUBBLICANO_PER_PROGRAMMA.keys()].filter((n) => !NOMI_COMUNI_DELLA_TABELLA.includes(n))].map((n) => n.replace(/\./gu, '\\.')).join('|')})(?:\\.exe|\\.cmd)?(?![\\w-])`, 'iu')
+const nominaLaTabella = (testo) => NOMINA_LA_TABELLA.test(testo)
+const DECODIFICA = /\b(?:base64|base32|xxd|od|rev|tr|openssl|certutil|iconv|gunzip|gzip|zcat|bzcat|xzcat|uudecode|frombase64string|tac)\b|\\x[0-9a-f]|\\[0-7]{3}|\\u[0-9a-f]{4}/iu
+/* il comando intero (livello 0) di questa lettura, e il suo sospetto calcolato una volta: nomina la tabella, ha una parola che pubblica
+   o decodifica un testo */
+let comandoIntero = null, sospettoDelComando
+/* rev8-M2/M5: a git/gh configuration folder moved in this command (HOME, XDG_CONFIG_HOME, ..), and git/gh run in it, noted once each */
+let cartellaSpostata = false, gitOGhVisto = false, programmaCalcolatoVisto = false // rev10-B: a program the shell computes
+/* rev14 3: a cd to a folder the shell computes (it may be `env:`); rev14 1: the reading in progress is bash's (`$p = '..'` runs `$p`) */
+let cartellaIncerta = false, letturaDiBash = true
+const testoSospetto = (testo) => nominaLaTabella(testo) || parolaCheSembraPubblicare(testo) || DECODIFICA.test(testo)
+const comandoSospetto = () => (sospettoDelComando ??= comandoIntero !== null
+    && (nominaLaTabella(comandoIntero) || parolaCheSembraPubblicare(comandoIntero) || DECODIFICA.test(comandoIntero)))
+const CONFIGURAZIONE_DI_GIT_DALL_AMBIENTE = /\bGIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+)\s*=/iu
+const FORMA_CALCOLATA_DI_POWERSHELL = /(?:^|[\s;|{(])(?:(?:&\s*|\.\s*)[($]|(?:iex|invoke-expression)(?![\w-]))/iu // `& ('gi'+'t') push`, `iex ('git pu'+'sh')`
+/* rev15 3: `& (gcm gh) pr create`, `.(Get-Command -Name 'gh') ..`, `& ('g'+'h') ..`: the program written in the parentheses; the text
+   is read again with the name in their place (`pr create` has no publish word for the closed check above) */
+/* rev16 2: not with a member or an index after it (`(gcm gh).Source`): conIProgrammiCalcolati reads that */
+const PROGRAMMA_TRA_PARENTESI = /(?<=^|[\s;|{(])[&.]\s*\(\s*(?:(?:gcm|get-command)\s+(?:-name\s+)?(?:'([\w.-]+)'|"([\w.-]+)"|([\w.-]+))|((?:'[^']*'|"[^"$`]*")(?:\s*\+\s*(?:'[^']*'|"[^"$`]*"))+))\s*\)(?![.([:])/giu
+/* rev16 2: where a PowerShell expression opened at `inizio` (`(`, `[`, `{`) closes, after it (-1: never). Quotes (`'..'`, `".."`
+   with the backtick and `$(..)`) hide a bracket */
+function fineDellEspressione(testo, inizio) {
+    const pila = []
+    for (let i = inizio; i < testo.length; i += 1) {
+        const c = testo[i], cima = pila.at(-1)
+        if (c === '`') { i += 1; continue }
+        if (cima === '"') {
+            if (c === '"') pila.pop()
+            else if (c === '$' && testo[i + 1] === '(') { pila.push(')'); i += 1 }
+            continue
+        }
+        if (c === "'") { i = testo.indexOf("'", i + 1); if (i === -1) return -1; continue }
+        if (c === '"') pila.push('"')
+        else if (c === '(' || c === '[' || c === '{') pila.push(c === '(' ? ')' : c === '[' ? ']' : '}')
+        else if (c === ')' || c === ']' || c === '}') {
+            if (c !== cima) return -1
+            pila.pop()
+            if (pila.length === 0) return i + 1
+        }
+    }
+    return -1
+}
+/* rev16 2: every `& (..)` and `. (..)` (also `@(..)`, and what follows them without a space: `.Source`, `(..)`, `[..]`) is a program
+   PowerShell computes: `& (gcm -Name:gh)`, `& (-join ('g','h'))`, `& ('{0}{1}' -f 'g','h')`, `& (gcm gh).Source`. The text is read
+   again with a computed word `$__calc` in its place, so the arguments decide (`$__calc pr create` is refused in argvPubblica, `& (gcm
+   node) --version` passes). An expression that does not close stops the rewrite (PowerShell does not run a text it cannot parse).
+   rev16 5: only where the arguments could decide (a write of gh, a word to compute or quoted, or a text that names the table): the
+   text read again is as long as the command, and `.(a)0` written 9000 times took 72 ms. Also the program of Start-Process in
+   parentheses (`saps ('g'+'h') -ArgumentList 'pr','create'`): read as `saps $__calc ..` by startProcessPubblica. Also after switches and
+   options with their value (`saps -ArgumentList 'pr create' -FilePath ('g'+'h')`, `saps -Wait ('g'+'h') ..`); never a value
+   (`-ArgumentList ('/c gh pr create')` stays the arguments of the program). A value with parentheses inside before it is a limit */
+const PROGRAMMA_CALCOLATO_DI_POWERSHELL = /(?<=^|[\s;|{(])[&.]\s*@?(?=\()|(?=\()(?<!\s-(?:a\w*|workingdirectory|wd|windowstyle|verb|redirectstandard(?:input|output|error)|credential|environment)\s+)(?<=(?:^|[\s;|{(])(?:start-process|saps)(?:\s+-(?:a\w*|workingdirectory|wd|windowstyle|verb|redirectstandard(?:input|output|error)|credential|environment)\s+(?:'[^'\r\n]*'|"[^"\r\n]*"|@?\([^()\r\n]*\)|[^\s;|(){}'"]+)|\s+-\w+)*\s+)/giu
+function conIProgrammiCalcolati(testo, profondita) {
+    testo = testo.replace(/[“”„]/gu, '"').replace(/[‘’‚‛]/gu, "'")
+    const sospetto = testoSospetto(testo)
+    let fuori = '', da = 0, trovato
+    PROGRAMMA_CALCOLATO_DI_POWERSHELL.lastIndex = 0
+    while ((trovato = PROGRAMMA_CALCOLATO_DI_POWERSHELL.exec(testo)) !== null) {
+        let fine = fineDellEspressione(testo, trovato.index + trovato[0].length)
+        for (let membro; fine !== -1;) {
+            if ((membro = /^(?:\.|::)[A-Za-z_]\w*/u.exec(testo.slice(fine, fine + 256))) !== null) fine += membro[0].length
+            else if (testo[fine] === '(' || testo[fine] === '[') fine = fineDellEspressione(testo, fine)
+            else break
+        }
+        if (fine === -1) break
+        PROGRAMMA_CALCOLATO_DI_POWERSHELL.lastIndex = fine
+        const argomenti = /^[^\r\n;|)}]*/u.exec(testo.slice(fine, fine + 4096))[0]
+        if (trovato[0] !== '' && !sospetto && argomenti.length < 4096 && !/[$`@{(['"\\]/u.test(argomenti) // Start-Process: the arguments may come before
+            && !ghPubblica(argomenti.split(/\s+/u).filter((parola) => parola !== ''), profondita)
+            && !formaDellaTabella(argomenti.split(/\s+/u).filter((parola) => parola !== ''))) continue // rev18 MEDIO
+        fuori += `${testo.slice(da, trovato.index)} $__calc `
+        da = fine
+    }
+    return fuori + testo.slice(da)
+}
+/* rev16 1: a text to read again: one with an expansion, or one that names the table, publishes or decodes once its quotes and `\`
+   are dropped (`g\h`, `g''h`); rev18 B: and its `\<line break>` joins (`g\<line break>h pr create` is `gh pr create` in bash), and
+   a body may also name the programs with a common name (`bash <<X` with `h\ub pull-request`, `t\ea pr create`) */
+const NOMINA_I_NOMI_COMUNI = new RegExp(`(?<![\\w.-])(?:${NOMI_COMUNI_DELLA_TABELLA.join('|')})(?![\\w-])`, 'iu')
+const testoDaRileggere = (testo) => {
+    if (/[$`]/u.test(testo)) return true
+    const spoglio = testo.replace(/\\\r?\n/gu, '').replace(/[\\'"]/gu, '')
+    return testoSospetto(spoglio) || NOMINA_I_NOMI_COMUNI.test(spoglio)
+}
+/* rev20 (rev19 MEDIO): a hidden text read again that no shell reads to its end (a quote left open: `fix(pod): don't restart the pod`)
+   refuses for a program of the table only where a command starts: a line start, after ; & | ( { ! a backtick or `$(`, past
+   assignments, control words, launchers, shells and their options or numbers (`sudo -E gh`, `A=1 nice -n 5 gh`, `bash -c gh`). Prose
+   that names one (`the hub wasn't reachable`, `cargo isn't used`) starts no command; a publish word or a decoder still refuses, and the
+   lines before the open quote are still read as bash reads them (rev15). Codex reads such a text as no command at all (a parse error
+   gives `None`, codex-rs/shell-command/src/bash.rs:29-50) */
+/* rev21 ALTO 1: which reading of a hidden text is in progress: false (none), 'corpo' (the text as a command, `sh <<X`) or 'espanso'
+   (the text bash expands, `echo "<body>"`: an unquoted here-document body runs its `$(..)` and backticks before the `$(` that never
+   closes, `cat <<X\n$(>/dev/null gh pr create) $(\nX` runs gh). Only 'corpo' is read in command position (prose); 'espanso' keeps
+   the whole command's check of c6ec7533 (rev18) and adds its own, stricter one (see comandoNelTestoNascosto) */
+let inUnTestoNascosto = false
+const PROGRAMMI_DELLA_TABELLA = new Set(['git', 'gh', ...PUBBLICANO_PER_PROGRAMMA.keys()])
+const DAVANTI_AL_COMANDO = new Set([...PAROLE_DI_CONTROLLO, 'time', 'source', ...INVOLUCRI, ...SHELL_CHE_ESEGUONO])
+/* rev21 ALTO 1, the expanded text only: a redirection (`>/dev/null`, `2>&1`, `> f`: its word after it), a function (`f() {`,
+   `function f`), a `case .. in` and its patterns (`a)`) come before a command; a word bash computes there (`$G`, `${G}`) refuses */
+const REDIREZIONE_SOLA = /^\d*(?:&>>?|[<>]&|>>?|<<?<?|>\||<>)$/u
+const DAVANTI_NELL_ESPANSO = /^(?:\d*(?:&>|[<>])|[^\s()]*\)$|[\w.:-]+\(\)\{?$)/u
+function comandoNelTestoNascosto(testo, espanso = false) {
+    if (DECODIFICA.test(testo)) return true
+    const spoglio = testo.replace(/\\\r?\n/gu, '').replace(/[\\'"]/gu, '')
+    if (espanso && NOMINA_I_NOMI_COMUNI.test(spoglio)) return true // `gt submit` anywhere: no position to dodge (a common name is rare)
+    for (const pezzo of spoglio.split(/[;&|`\n\r]|\$\(/u)) {
+        let salta = ''
+        for (let parola of pezzo.split(/[ \t]+/u)) {
+            parola = parola.replace(/^[({!]+/u, '')
+            if (parola === '') continue
+            if (salta !== '') { if (salta === 'una' || parola === 'in') salta = ''; continue }
+            if (PROGRAMMI_DELLA_TABELLA.has(nomeDelProgramma(parola).replace(/\.(?:exe|cmd|bat|ps1)$|(?<=.)@.*$/iu, ''))) return true
+            if (espanso) {
+                if (/^\$[\w{@*#?!$-]/u.test(parola)) return true
+                if (REDIREZIONE_SOLA.test(parola) || parola === 'function') { salta = 'una'; continue }
+                if (parola === 'case') { salta = 'in'; continue }
+                if (DAVANTI_NELL_ESPANSO.test(parola)) continue
+            }
+            if (!DAVANTI_AL_COMANDO.has(parola.toLowerCase()) && !/^(?:-[\w-]|\d+[smhd]?$|[A-Za-z_]\w*\+?=)/u.test(parola)) break
+        }
+    }
+    return false
+}
+/* the suspicion that refuses a text no shell reads: the whole command's, or in a hidden text read again its own (see above); the
+   expanded text keeps the whole command's too */
+const illeggibileSospetto = (testo) => (inUnTestoNascosto === 'corpo' ? comandoNelTestoNascosto(testo)
+    : comandoSospetto() || (inUnTestoNascosto === 'espanso' && comandoNelTestoNascosto(testo, true)))
+/* lo stesso testo allo stesso livello si legge una volta per comando (le due letture e l'argomento uguale al testo unito lo
+   ripresentano: senza, tre `bash -c` annidati da 40 KB costavano quasi un secondo) */
+let lettiInQuestoComando = null
+function pubblicaNelTesto(comando, profondita) {
+    comando = comando.replace(/\u0085/gu, ' ') // rev6-A1: NEL separates words in PowerShell (also in a decoded or nested text)
+    const chiave = `${profondita}${inUnTestoNascosto === 'corpo' ? 'n' : inUnTestoNascosto === 'espanso' ? 'e' : ''}:${comando}`
+    const giaLetto = lettiInQuestoComando?.get(chiave)
+    if (giaLetto !== undefined) return giaLetto
+    const esito = pubblicaNelTestoUnaVolta(comando, profondita)
+    lettiInQuestoComando?.set(chiave, esito)
+    return esito
+}
+/* il controllo chiuso su un testo, calcolato una volta, che porta con sé il testo del suo livello */
+function chiusoDiUnTesto(testo) {
+    let giaVisto
+    return Object.assign(() => (giaVisto ??= parolaCheSembraPubblicare(testo)), { testo })
+}
+/* PowerShell che costruisce e lancia codice o processi da sé: `[scriptblock]::Create(..)`, `[Diagnostics.Process]::Start(..)` */
+const CODICE_COSTRUITO_DA_POWERSHELL = /\[\s*(?:system\.)?(?:management\.automation\.)?scriptblock\s*\]\s*::\s*create|\[\s*(?:system\.)?diagnostics\.process(?:startinfo)?\s*\]|\bprocessstartinfo\b/iu
+function pubblicaNelTestoUnaVolta(comando, profondita) {
+    const chiuso = chiusoDiUnTesto(comando)
+    const letture = [segmentiDellaShell(comando, true)]
+    const righeDiBash = [righeIntere], nascosti = [...testiNascosti]
+    let saltati = corpiSaltati
+    letture.push(segmentiDellaShell(comando, false))
+    const illeggibili = letture[0] === null && letture[1] === null
+    /* rev6: two more readings that know the comments (a reading only adds refusals, never removes one); a block comment that does not
+       close counts as unreadable. rev7-A1: an unreadable comment reading refuses on the same test as an unreadable command (a
+       decoder or a program of the table, not only a publish word) when the same shell reads the command without comments, so
+       the comment is what hides the line: `echo x # '\n<decode> | sh\n'` */
+    const conCommenti = comando.includes('#') ? [segmentiDellaShell(comando, true, true)] : []
+    if (conCommenti.length > 0) {
+        righeDiBash.push(righeIntere); nascosti.push(...testiNascosti); saltati ||= corpiSaltati
+        conCommenti.push(segmentiDellaShell(comando, false, true))
+    }
+    /* rev20 (rev19 ALTO 1-2): a `<<` left closed for `$[`, `a[` or a backtick only is read once more as an open here-document (bash
+       opens it where this reader pairs the bracket otherwise: `echo \$[`, `echo "\`cat <<X`); its body is a hidden text too */
+    const larghe = []
+    if (saltati) for (const commenti of conCommenti.length > 0 ? [false, true] : [false]) {
+        const larga = segmentiDellaShell(comando, true, commenti, true) ?? righeIntere
+        nascosti.push(...testiNascosti)
+        if (larga.length > 0) larghe.push(larga)
+    }
+    if (conCommenti.some((lettura, i) => lettura === null && (chiuso() || (letture[i] !== null && illeggibileSospetto(comando))))) return true
+    if (illeggibili) {
+        /* nessuna lettura senza commenti chiude: chiuso. rev7-B3: unless the open quote sits in a comment (`git status # what's up`)
+           and every shell reads the line: bash and PowerShell with their comments (above, PowerShell also with `#` only at a word
+           start) and cmd, where `#` is no comment and `'` and the backtick are plain letters */
+        const nelCommento = conCommenti.length === 0 ? [null]
+            : [segmentiDellaShell(comando, false, 'inizio'), segmentiDellaShell(comando.replace(/['`]/gu, '_'), false)]
+        if (nelCommento.includes(null) && (chiuso() || illeggibileSospetto(comando))) return true
+        letture.push(...nelCommento)
+    }
+    letture.push(...conCommenti)
+    /* rev14 1: which readings are bash's (the first and, with comments, the first of the two), for `$p = '..'` in argvPubblica */
+    const diBash = letture.map((_, k) => k === 0 || (conCommenti.length > 0 && k === letture.length - 2))
+    /* rev15 1-2: bash parses and runs one whole line at a time, so the lines before one it cannot read (`echo \``, `echo "x\"`) run:
+       `g\it push` or `$p = 'npm publish'` (rev14 1) on the first line is read as bash reads it alone. The same line stays unreadable
+       and runs nothing (bash manual, Shell Operation: reads and executes a command at a time; checked with bash 5.2) */
+    for (const [k, bash] of [letture[0], conCommenti[0]].entries()) {
+        if (bash === null && righeDiBash[k].length > 0) { letture.push(righeDiBash[k]); diBash.push(true) }
+        /* rev16 1: a bash reading that does not close on a text with `\`, `'` or `"` (a quote this reader pairs otherwise than bash) is
+           read once more without them, when the text so read names the table: `g\h` or `g''h` on a line after it is `gh`. Not when
+           bash reads the comments and closes (`echo x # c'; ..`): there the open quote sits in a comment */
+        if (bash === null && !(k === 0 && conCommenti[0]) && /[\\'"]/u.test(comando) && testoSospetto(comando.replace(/[\\'"]/gu, ''))) {
+            const spogliata = segmentiDellaShell(comando.replace(/[\\'"]/gu, ''), true, k === 1) ?? righeIntere
+            if (spogliata.length > 0) { letture.push(spogliata); diBash.push(true) }
+        }
+    }
+    for (const larga of larghe) { letture.push(larga); diBash.push(true) }
+    if (CODICE_COSTRUITO_DA_POWERSHELL.test(comando)) return true
+    if (FORMA_CALCOLATA_DI_POWERSHELL.test(comando) && chiuso()) return true
+    const riscritto = comando.replace(PROGRAMMA_TRA_PARENTESI, (_, a, b, c, d) => ` ${a ?? b ?? c ?? d.replace(/['"+\s]/gu, '')} `)
+    if (riscritto !== comando && testoPubblica(riscritto, profondita)) return true
+    const calcolato = /[&.]\s*@?\(|\b(?:start-process|saps)\s/iu.test(riscritto) ? conIProgrammiCalcolati(riscritto, profondita) : riscritto
+    if (calcolato !== riscritto && testoPubblica(calcolato, profondita)) return true
+    /* rev16 1: the here-document bodies and the `${..}` with a substitution, read as commands (`sh <<X`, `bash <<'X'` run them) and as
+       the text of double quotes (an unquoted word expands `$(..)` and the backtick in the body) */
+    const fuori = inUnTestoNascosto
+    const letto = (testo, modo) => { inUnTestoNascosto = modo; return testoPubblica(testo, profondita) }
+    try {
+        if (nascosti.some((testo) => testo.trim() !== '' && testoDaRileggere(testo) && (letto(testo, 'corpo')
+            || letto(`echo "${testo.replace(/\\(?=")/gu, '\\\\').replace(/"/gu, '\\"')}"`, 'espanso')))) return true
+    } finally { inUnTestoNascosto = fuori }
+    if (CONFIGURAZIONE_DI_GIT_DALL_AMBIENTE.test(comando) && /\bgit\b/iu.test(comando)) return true
+    const prima = letturaDiBash
+    try {
+        return letture.some((segmenti, j) => {
+            letturaDiBash = diBash[j]
+            /* rev16 5: a segment after the same segment as one to three segments before, with the same four marks, was judged already
+               (and allowed: the marks only turn on, so equal marks mean that call left them as they were); `.(` written 32766 times
+               took 60 ms, `.(a)x` 11000 times 55 ms. The segment before counts only for a first word with `$` (variabileDelCiclo and
+               oggettoDellaPipeline read it only then): `.(a)0`, `.(a)1`, .. 9000 times took 34 ms */
+            const segni = []
+            return segmenti !== null && segmenti.some((argv, k) => {
+                segni[k] = +cartellaSpostata | +gitOGhVisto << 1 | +programmaCalcolatoVisto << 2 | +cartellaIncerta << 3
+                for (let p = 1; p <= 3 && k - p >= 1; p += 1) {
+                    if (segni[k - p] === segni[k] && stessiArgv(segmenti[k - p], argv)
+                        && (!argv[0]?.startsWith('$') || stessiArgv(segmenti[k - p - 1], segmenti[k - 1]))) return false
+                }
+                return !oggettoDellaPipeline(argv, segmenti[k - 1]) && argvPubblica(variabileDelCiclo(argv, segmenti[k - 1]), profondita, chiuso)
+            })
+        })
+    } finally { letturaDiBash = prima }
+}
+/* rev4-7: `.. | ForEach-Object { $_ }`, `% { $_.Trim() }`, `Where-Object { $_ -match "x" }`: l'oggetto della pipeline letto (non lanciato)
+   dentro il blocco di un filtro; `; $_` da solo, `{ $_ push }` e `& $_` (FORMA_CALCOLATA_DI_POWERSHELL) restano al lettore */
+const stessiArgv = (a, b) => a.length === b.length && a.every((parola, n) => parola === b[n])
+/* rev16 6: `foreach ($f in <expression>)`: `$f in` names the loop variable, the expression after `in` is what runs
+   (about_Foreach); `foreach ($f in $files)` runs nothing, `foreach ($f in gh pr create)` runs gh */
+const variabileDelCiclo = (argv, prima) => (Array.isArray(prima) && prima.length === 2 && prima[0].toLowerCase() === 'foreach'
+    && prima[1] === `${CALCOLATA_DAL_LETTORE}(` && /^\$\w+\u0001?$/u.test(argv[0] ?? '') && argv[1]?.toLowerCase() === 'in' ? argv.slice(2) : argv)
+const FILTRI_DELLA_PIPELINE = new Set(['foreach-object', '%', 'where-object', '?', 'foreach', 'where'])
+function oggettoDellaPipeline(argv, prima) {
+    if (!/^\$(?:_|psitem)(?:\.[\w.]*)?\u0001?$/iu.test(argv[0] ?? '') || /invoke|start|exec|create/iu.test(argv[0])) return false // `{..} | % { $_.Invoke() }` lancia
+    if (argv.length > 1 && argv[1] !== `${CALCOLATA_DAL_LETTORE}(` && !/^-[a-z]+$/iu.test(argv[1])) return false // un metodo o un operatore
+    return Array.isArray(prima) && prima.at(-1) === `${CALCOLATA_DAL_LETTORE}{` && FILTRI_DELLA_PIPELINE.has((prima[0] ?? '').toLowerCase())
+}
+export function motivoDellaPubblicazioneSenzaPersona(comando) {
+    if (typeof comando !== 'string') return null
+    let pubblica
+    /* oltre 64 KB non si divide in parole: basta una parola che pubblica, un programma della tabella nominato, o un segno che la shell
+       calcola o protegge (giudice v3568-7: prima passavano le forme che solo il lettore vede, `git $'\x70ush'` dopo 70 KB di commento) */
+    if (comando.length > TETTO_DEL_LETTORE) pubblica = parolaCheSembraPubblicare(comando) || nominaLaTabella(comando) || /[$`%!@({*?[\\^]/u.test(comando)
+    else {
+        lettiInQuestoComando = new Map()
+        comandoIntero = comando; sospettoDelComando = undefined; cartellaSpostata = false; gitOGhVisto = false; programmaCalcolatoVisto = false
+        cartellaIncerta = false
+        try {
+            pubblica = pubblicaNelTesto(comando, 0) || RETE_DELLE_FORME_DIRETTE.some((forma) => forma.test(comando))
+                || (cartellaSpostata && (gitOGhVisto || programmaCalcolatoVisto || GIT_O_GH_NEL_COMANDO.test(comando) || FORMA_CALCOLATA_DI_POWERSHELL.test(comando)))
+        }
+        catch { pubblica = parolaCheSembraPubblicare(comando) || nominaLaTabella(comando) } // un errore del lettore non apre: il controllo chiuso
+        finally { lettiInQuestoComando = null; valoriTraVirgolette = null; variabiliDiPowerShell = null; comandoIntero = null; sospettoDelComando = undefined; cartellaSpostata = false; gitOGhVisto = false; programmaCalcolatoVisto = false; cartellaIncerta = false }
+    }
+    if (!pubblica) return null
+    return 'this command publishes outside this computer (a git push, a pull request created or merged, a release, a package publish, a workflow run or a change through the GitHub API), and nobody is here to see it: in a run with no person in front (an automation or a scheduled task) it is refused in every permission mode, Full access included. Leave the publishing step to the person and say what is ready.'
+}
 /* Rete sicura 0.2.6 (owner via giudice v3174): col «sempre» la shell passa da sola solo se la «Sola lettura» la legge come lettura */
 const shellCheScriveChiede = (azione, livello, cartella) => azione?.tipo === 'shell' && (livello === 'su-richiesta' || livello === 'scrittura-progetto') && !comandoCheSoloLegge(azione.comando, cartella)
 function comandoCheSoloLegge(comando, cartella) {
@@ -16004,6 +17607,8 @@ export async function talosLavora({
             const bloccato = await motivoBloccato(azione.tipo === 'shell' ? 'shell' : azione.tipo, bersaglioBloccabile)
             if (bloccato) return { consentito: false, via: 'cartella-bloccata', motivo: bloccato }
         }
+        const pubblicaSenzaPersona = azione?.tipo === 'shell' && nessunoDavanti === true ? motivoDellaPubblicazioneSenzaPersona(azione.comando) : null
+        if (pubblicaSenzaPersona) return { consentito: false, via: 'pubblica-senza-persona', motivo: pubblicaSenzaPersona }
         const traccia = { consentitoDa: null }
         const { origineRete = null, ...opzioniDelCancello } = opzioni ?? {}
         /*
@@ -16811,7 +18416,7 @@ export async function talosLavora({
         const testoCatalogo = catalogoBlocchi && agentRole !== 'child' && !eModelloLocale(modello)
             ? promptDelCatalogo({ tipi: catalogoBlocchi.tipi, clic: catalogoBlocchi.clic }) : ''
         const rigaCatalogo = testoCatalogo ? `\n\n${testoCatalogo}` : ''
-        const istruzioniDelGiro = istruzioniDiBase(fileAdottatiDallaPersona, modello, attivoPerIlModello(strumentiDaSoli, modello))
+        const istruzioniDelGiro = istruzioniDiBase(fileAdottatiDallaPersona, modello, attivoPerIlModello(strumentiDaSoli, modello), Boolean(attrezziDifferiti))
         messaggi = [{ role: 'system', content: `${guidaAsk ? `${istruzioniDelGiro}\n\n${guidaAsk}` : istruzioniDelGiro}${rigaCatalogo}${rigaLingua}` }]
         /*
          * ⭐⭐⭐ P-13 (10/09) — QUALI FILE ESISTONO, e perché sta ESATTAMENTE qui.
@@ -21781,7 +23386,7 @@ export async function talosLavora({
                  * stessa scelta gia' presa per delega_sottotask/MCP).
                  */
                 else if (attrezzoSkillOpenAI && nome === 'carica_skill') {
-                    const corpoDelNucleo = corpoDellaSkillDelNucleo(argomenti.nome, skillsDisponibili, daSoliDelGiro) // P4
+                    const corpoDelNucleo = corpoDellaSkillDelNucleo(argomenti.nome, skillsDisponibili, daSoliDelGiro, Boolean(attrezziDifferiti)) // P4
                     if (corpoDelNucleo !== null) esito = corpoDelNucleo
                     else if (!caricaSkillFn) {
                         esito = 'skill loading is not configured on this harness: no skill channel was set.'

@@ -289,6 +289,8 @@ export const ELENCO_DELLO_STATO = Object.freeze([
   riga(`${K}talosHarness.mjs`, 'distroWslCache', D, 'elenco 22/11 DUREVOLE APPOSTA: la distro WSL della macchina'),
   riga(`${K}talosHarness.mjs`, 'fattiWslCache', D, 'elenco 22/11 DUREVOLE APPOSTA: fatti WSL della macchina'),
   riga(`${K}talosHarness.mjs`, 'cartelleLibCalcolate', D, 'cartelle delle librerie del programma, calcolate una volta'),
+  riga(`${K}talosHarness.mjs`, 'valoriTraVirgolette', D, 'appoggio di una lettura, acceso e spento dentro la stessa chiamata (rev11)'),
+  riga(`${K}talosHarness.mjs`, 'variabiliDiPowerShell', D, 'appoggio di una lettura, acceso e spento dentro la stessa chiamata (rev12)'),
   // —— motore del contesto ——
   riga('context-engine/src/node/sqlite-worker.mjs', 'vector', D, LAVORATORE),
   riga('context-engine/src/node/sqlite-worker.mjs', 'transactionDepth', D, LAVORATORE),

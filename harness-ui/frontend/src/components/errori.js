@@ -972,6 +972,9 @@ const RIFIUTI = [
   /* uscita 0.2.2 (owner sì, giudice v1961): il no che la PERSONA ha già dato in questo giro (nucleo, via `no-della-persona-nel-giro`) non è un
      rifiuto dello strumento; in testa, perché il resto della frase del nucleo non tocchi le prove sotto */
   { prova: /^the person already said no to this same call in this turn\b/i, detto: 'errori.turno.no.giaDettoNo' },
+  /* uscita 0.2.7 (parità col telefono, 2d26f3aed): con nessuno davanti il nucleo rifiuta un comando che pubblica fuori dal computer
+     (`motivoDellaPubblicazioneSenzaPersona`, via `pubblica-senza-persona`); ancorata e in testa come la voce sopra */
+  { prova: /^this command publishes outside this computer\b/i, detto: 'errori.turno.rifiuto.pubblicaSenzaPersona' },
   { prova: /empty html|html vuoto/i, detto: 'errori.turno.rifiuto.htmlVuoto' },
   { prova: /cartella is required|folder is required/i, detto: 'errori.turno.rifiuto.cartellaMancante' },
   { prova: /must be different from your own/i, detto: 'errori.turno.rifiuto.cartellaUguale' },
