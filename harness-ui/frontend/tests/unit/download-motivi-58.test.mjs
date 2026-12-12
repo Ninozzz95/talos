@@ -15,3 +15,12 @@ test('DM58-1 a download with no data and one ended early say what happened and t
     }
   }
 });
+
+test('DM58-2 a disk that cannot be written (HF_DISK_WRITE_FAILED) is a sentence in both languages, never the code', () => {
+  assert.equal(motivoUmano('HF_DISK_WRITE_FAILED'), TESTI.it['modelli.download.diskWrite']);
+  for (const lingua of ['it', 'en']) {
+    assert.equal(typeof TESTI[lingua]['modelli.download.diskWrite'], 'string', lingua);
+    assert.ok(TESTI[lingua]['modelli.download.diskWrite'].includes(TESTI[lingua]['modelli.download.resume']), `${lingua} names the Resume button`);
+    assert.doesNotMatch(TESTI[lingua]['modelli.download.diskWrite'], /HF_|DISK_|partial/u);
+  }
+});

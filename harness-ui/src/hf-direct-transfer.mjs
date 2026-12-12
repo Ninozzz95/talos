@@ -34,7 +34,7 @@ async function digest(path) { const hash = createHash('sha256'); let bytes = 0; 
  * already on disk, as Hermes' PM downloader resumes its partials (`tools/transcription_whisper_cpp.py:79-81`).
  */
 const RIPROVABILE = (error) => ['HF_DOWNLOAD_STALLED', 'HF_DOWNLOAD_INCOMPLETE'].includes(error?.code) || error?.name === 'TypeError';
-export function createHfDirectTransfer({ rootDir, modelStore, hubClient, fetchImpl = fetch, now = () => new Date(), maxConcurrent = 2, maxImportBytes = MAX_LOCAL_IMPORT_BYTES_DEFAULT, stallMs = 60_000, retries = 3, retryDelayMs = 2_000 } = {}) {
+export function createHfDirectTransfer({ rootDir, modelStore, hubClient, fetchImpl = fetch, now = () => new Date(), maxConcurrent = 2, maxImportBytes = MAX_LOCAL_IMPORT_BYTES_DEFAULT, stallMs = 60_000, retries = 3, retryDelayMs = 2_000, createWriteStreamImpl = createWriteStream } = {}) {
   if (typeof rootDir !== 'string' || !isAbsolute(rootDir) || !modelStore || typeof modelStore.inspect !== 'function' || typeof modelStore.register !== 'function' || typeof modelStore.setState !== 'function' || !hubClient || typeof hubClient.resolveDownload !== 'function') fail('direct transfer dependencies are invalid', 'HF_TRANSFER_MISCONFIGURED');
   const records = new Map(); const queue = []; let active = 0;
   if (!Number.isSafeInteger(maxImportBytes) || maxImportBytes <= 0) fail('local import limit is invalid', 'HF_TRANSFER_MISCONFIGURED');
@@ -62,12 +62,16 @@ export function createHfDirectTransfer({ rootDir, modelStore, hubClient, fetchIm
       const response = await fetchImpl(signed.url, { headers, signal });
       if (!response.ok || !response.body) fail(`Hugging Face download HTTP ${response.status}`, 'HF_DOWNLOAD_FAILED');
       if (offset > 0 && response.status !== 206) { await rm(`${target}.partial`, { force: true }); offset = 0; }
-      output = createWriteStream(`${target}.partial`, { flags: offset > 0 ? 'a' : 'w' });
+      /* row 58, giudice 11/12/2026: a disk error (EISDIR, EACCES, ENOSPC...) on the `.partial` is a failed download with its reason, never an
+         uncaught 'error' event that takes the server down, nor a wait for a 'drain' that never comes. It is not retried. */
+      let erroreDelDisco = null; let alDisco = null;
+      output = createWriteStreamImpl(`${target}.partial`, { flags: offset > 0 ? 'a' : 'w' });
+      output.on('error', (e) => { if (erroreDelDisco) return; erroreDelDisco = new HfDirectTransferError(`cannot write ${file.path} on this disk: ${e?.code ?? e?.message}`, 'HF_DISK_WRITE_FAILED'); alDisco?.(erroreDelDisco); attempt.abort(erroreDelDisco); });
       let received = offset; const reader = response.body.getReader ? response.body.getReader() : null;
       // a body longer than the file is another file: it stops at the first extra byte, before writing it (review 01/12, G2)
-      const piece = async (bytes) => { watch(); if (received + bytes.length > file.bytes) fail(`download is longer than ${file.bytes} bytes`, 'CHECKSUM_MISMATCH'); if (!output.write(bytes)) await new Promise((resolveWrite) => output.once('drain', resolveWrite)); received += bytes.length; record.bytes = record.baseBytes + received; record.progress = Math.min(99, Math.round((record.bytes / request.bytes) * 100)); };
+      const piece = async (bytes) => { watch(); if (received + bytes.length > file.bytes) fail(`download is longer than ${file.bytes} bytes`, 'CHECKSUM_MISMATCH'); if (!output.write(bytes)) { await new Promise((resolveWrite, rejectWrite) => { alDisco = rejectWrite; output.once('drain', resolveWrite); }); alDisco = null; } received += bytes.length; record.bytes = record.baseBytes + received; record.progress = Math.min(99, Math.round((record.bytes / request.bytes) * 100)); };
       if (reader) { while (true) { const { value, done } = await reader.read(); if (done) break; if (value?.byteLength) await piece(Buffer.from(value)); } } else { for await (const chunk of response.body) await piece(Buffer.from(chunk)); }
-      await new Promise((resolveClose, rejectClose) => { output.once('close', resolveClose); output.once('error', rejectClose); output.end(); });
+      await new Promise((resolveClose, rejectClose) => { if (erroreDelDisco) { rejectClose(erroreDelDisco); return; } alDisco = rejectClose; output.once('close', resolveClose); output.end(); });
       if (received !== file.bytes) fail(`download ended at ${received} of ${file.bytes} bytes`, 'HF_DOWNLOAD_INCOMPLETE');
     } catch (error) {
       attempt.abort(error);

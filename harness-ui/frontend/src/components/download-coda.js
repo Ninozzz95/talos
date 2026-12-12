@@ -126,6 +126,7 @@ const MOTIVI = Object.freeze({
   get NETWORK() { return t('modelli.download.connectionLost'); },
   get HASH_MISMATCH() { return t('modelli.download.hashMismatch'); },
   get DISK_FULL() { return t('modelli.download.diskFull'); },
+  get DISK_WRITE() { return t('modelli.download.diskWrite'); },
   get HTTP_ERROR() { return t('modelli.download.httpError'); },
   get CANCELLED() { return t('modelli.download.cancelled'); },
 });

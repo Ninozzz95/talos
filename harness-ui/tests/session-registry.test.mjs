@@ -2957,6 +2957,13 @@ test('373 G5 — rumore 375: ls .*.json, ls -la .*.json e gli altri glob generic
 /* FERMO 15:54 dell uscita 0.2.6 (PR 118): sul runner Windows di GitHub la media sui 4 KB e 5.82-9.29 ms in tutte le corse (qui sotto 5).
    Sul runner (CI) il tetto si moltiplica per 4 e la misura si stampa, come le altre prove di tempo (`permessi-glob-lineare.test.mjs:31`);
    in locale i tetti restano 5 e 50 ms. */
+/* FERMO dell uscita 0.2.7 (PR 122, 12/12): sul runner la MEDIA dei 4 KB di backtick e arrivata a 21.02 ms (tetto 20): in una media di
+   20 giri basta un solo giro rallentato dal carico della macchina (raccolta dei rifiuti, altri processi) per passare il tetto. Ora si
+   giudica il MINIMO dei 20 giri (il giro piu veloce, come consiglia la documentazione di timeit di Python: il carico aggiunge tempo, non
+   ne toglie); mediana e media si stampano accanto. La forma quadratica costa a OGNI giro (283 ms a 12 KB nel giro 4), quindi anche il giro
+   piu veloce la vede: un mutante quadratico resta rosso (minimo 32.74 ms, tetto 20), uno con 4 giri lenti su 20 resta verde (sotto carico
+   la sua mediana era salita a 33 ms). Tetti invariati. La sessione si chiude in un
+   finally: se la prova cade a meta non lascia la sua cartella nella TEMP (DESK-TEMP-1 la conterebbe come residuo). */
 const MOLTIPLICATORE_CI_373 = process.env.CI && process.env.CI !== 'false' ? 4 : 1;
 test('373 G5 — tempo del cancello intero: 4 KB di \\ e di backtick sotto 5 ms, 12 KB sotto 50 ms, e il nome in coda chiede', { timeout: 60_000 }, async (t) => {
   const finta = sessioneControllabile();
@@ -2974,27 +2981,32 @@ test('373 G5 — tempo del cancello intero: 4 KB di \\ e di backtick sotto 5 ms,
     } else {
       assert.deepEqual(primo, { consentito: true }, `${comando.slice(0, 40)}…: nessuna carta`);
     }
-    let totale = 0;
+    const giri = [];
     for (let k = 0; k < 20; k += 1) {
       const t0 = performance.now();
       await corsa();
-      totale += performance.now() - t0;
+      giri.push(performance.now() - t0);
     }
-    return totale / 20;
+    giri.sort((a, b) => a - b);
+    return { mediana: (giri[9] + giri[10]) / 2, media: giri.reduce((x, y) => x + y, 0) / giri.length, minimo: giri[0] };
   };
   const lungo = (pezzo, n) => `echo ${pezzo.repeat(Math.ceil(n / pezzo.length))}`.slice(0, n);
+  try {
   for (const pezzo of ['\\', '`', '\\`', '\\"', '[[:', '{a,b}']) {
     for (const [n, tetto] of [[4096, 5], [12_288, 50]]) {
       for (const nomina of [false, true]) {
         const comando = nomina ? `${lungo(pezzo, n - 30)} > .computer-use-luoghi.json` : lungo(pezzo, n);
-        const ms = await media(comando, nomina);
+        const { mediana, media: ms, minimo } = await media(comando, nomina);
         const tettoQui = tetto * MOLTIPLICATORE_CI_373;
-        if (MOLTIPLICATORE_CI_373 > 1) t.diagnostic(`${n} B di ${pezzo}${nomina ? ' col nome' : ''}: ${ms.toFixed(2)} ms di media (tetto ${tetto} in locale, ${tettoQui} sul runner)`);
-        assert.ok(ms < tettoQui, `${n} B di ${pezzo}${nomina ? ' col nome' : ''}: ${ms.toFixed(2)} ms di media, il tetto è ${tettoQui}`);
+        const misura = `${mediana.toFixed(2)} ms di mediana (media ${ms.toFixed(2)}, minimo ${minimo.toFixed(2)})`;
+        if (MOLTIPLICATORE_CI_373 > 1) t.diagnostic(`${n} B di ${pezzo}${nomina ? ' col nome' : ''}: ${misura} (tetto ${tetto} in locale, ${tettoQui} sul runner)`);
+        assert.ok(minimo < tettoQui, `${n} B di ${pezzo}${nomina ? ' col nome' : ''}: ${misura}, il tetto è ${tettoQui}`);
       }
     }
   }
-  finta.concludi({ type: 'RunFinished', threadId: 't1', runId: 'r1' });
+  } finally {
+    finta.concludi({ type: 'RunFinished', threadId: 't1', runId: 'r1' });
+  }
 });
 
 /*

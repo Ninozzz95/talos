@@ -577,7 +577,7 @@ const DIPENDENZE_CI_ATTESO = Object.freeze({
   ]).flat().join('\n') + '\n',
 });
 const ORDINE_DEI_PASSI_RELEASE = Object.freeze([
-  'actions/checkout', 'commit_tag', 'actions/setup-node', 'ambiente', 'cache Electron, builder e staging', 'dipendenze dai lock con addon nativi',
+  'actions/checkout', 'commit_tag', 'actions/setup-node', 'pronto', 'ambiente', 'cache Electron, builder e staging', 'dipendenze dai lock con addon nativi',
   'compila il helper upload con Go verificato', 'costruisci il frontend e consegnalo', 'binding_iroh', 'aiutante_pc', 'lanciatore', 'server, il sensore vero da solo', 'cancelli', 'dist', 'smoke',
   'asset', 'provenienza GitHub di EXE e ZIP', 'upload', 'release', ...PASSI_DI_CHIUSURA_RELEASE,
 ]);
@@ -609,4 +609,15 @@ test('R04-CI-COME-RELEASE-021 — ci.yml: checkout, setup-node, dipendenze, shel
     const nomi = [...Object.keys(intero.env ?? {}), ...Object.keys(lavoro.env ?? {}), ...prima.flatMap(p => [...Object.keys(p.env ?? {}), ...scritteInGithubEnv(p)])];
     assert.deepEqual(nomi.filter(n => /^(?:CI|GITHUB_ACTIONS)$/iu.test(n)), [], `${file}: CI o GITHUB_ACTIONS riscritte prima delle prove (spengono CHAT-FILES-GO-IN-CI)`);
   }
+});
+
+/* 0.2.7 (revisione avversaria, 11/12/2026): le testate dei CHANGELOG dicevano «TBD» e il README nominava ancora 0.2.6/0.7.2, e
+   nessun cancello lo vedeva. Il passo `pronto` ferma il tag in un secondo, prima della build e dei cancelli. */
+test('R04-PRONTO — il tag del PC si ferma prima della build se il CHANGELOG non ha la data o il README nomina una versione vecchia', () => {
+  const pronto = passo('pronto');
+  assert.match(pronto.run, /^node cli\/scripts\/release-plan\.mjs ready "\$env:GITHUB_REF_NAME" harness-ui\/desktop\/CHANGELOG\.md\r?\n/u);
+  assert.match(pronto.run, /if \(\$LASTEXITCODE -ne 0\) \{ throw/u);
+  const setup = passi.find(p => p.uses?.startsWith('actions/setup-node@'));
+  assert.ok(passi.indexOf(setup) < passi.indexOf(pronto));
+  for (const dopo of ['ambiente', 'cancelli', 'dist']) assert.ok(passi.indexOf(pronto) < passi.indexOf(passo(dopo)), dopo);
 });

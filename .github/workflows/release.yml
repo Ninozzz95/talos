@@ -592,6 +592,14 @@ jobs:
             harness-ui/desktop/package-lock.json
             context-engine/package-lock.json
 
+      # 0.2.7 (revisione avversaria, 11/12/2026): la testata del CHANGELOG con la data, mai «TBD», e il README sulla versione di
+      # questo tag; se no ci si ferma qui, in un secondo, prima della build. Stessa regola della CLI (cli/scripts/release-plan.mjs).
+      - id: pronto
+        name: data nel CHANGELOG e README su questa versione, prima della build
+        run: |
+          node cli/scripts/release-plan.mjs ready "$env:GITHUB_REF_NAME" harness-ui/desktop/CHANGELOG.md
+          if ($LASTEXITCODE -ne 0) { throw "$env:GITHUB_REF_NAME non è pronto: data nel CHANGELOG o README (righe sopra)." }
+
       - id: ambiente
         name: versione, immagine e percorsi delle cache
         run: |

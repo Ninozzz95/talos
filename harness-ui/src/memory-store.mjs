@@ -50,6 +50,7 @@ import { promises as fsp } from 'node:fs';
 import { join } from 'node:path';
 import { idArchivioValido } from './id-archivio.mjs';
 import { cercaPerParole } from './ricerca-per-parole.mjs';
+import { oscuraFormeDiSegretoNellaProsa } from './forme-di-segreto.mjs';
 
 const TITOLO_MASSIMO = 80;
 const CONTENUTO_MASSIMO = 600;
@@ -81,14 +82,16 @@ function validaTitolo(title) {
   if (typeof title !== 'string' || title.trim().length === 0 || title.length > TITOLO_MASSIMO) {
     throw new MemoryStoreError(`title must have 1-${TITOLO_MASSIMO} characters`, 'MEMORY_INVALID');
   }
-  return title.trim();
+  // ⛔ 11/12: una chiave detta in chat non finisce in chiaro in una memoria; qui vale per ogni porta (create e update). La prosa resta:
+  //   dopo un nome di segreto si oscura solo un valore che ne ha la forma (`oscuraFormeDiSegretoNellaProsa`).
+  return oscuraFormeDiSegretoNellaProsa(title.trim());
 }
 
 function validaContenuto(content) {
   if (typeof content !== 'string' || content.trim().length === 0 || content.length > CONTENUTO_MASSIMO) {
     throw new MemoryStoreError(`content must have 1-${CONTENUTO_MASSIMO} characters`, 'MEMORY_INVALID');
   }
-  return content.trim();
+  return oscuraFormeDiSegretoNellaProsa(content.trim());
 }
 
 function validaGenere(kind) {
@@ -191,7 +194,10 @@ export async function creaMemoria({ cartella, title, content, kind = 'preference
   const daChi = validaOrigine(origine);
   const readdirFn = deps.readdirFn ?? fsp.readdir;
   const readFileFn = deps.readFileFn ?? fsp.readFile;
-  const gemello = await trovaMemoriaPerTitolo({ cartella, title: titolo }, { readdirFn, readFileFn });
+  /* Revisione avversaria dell'eb43a9623: un titolo con una parte oscurata non si deduplica, se no due memorie che differiscono solo
+     nella chiave diventano una (la seconda si perderebbe). */
+  const oscurato = titolo !== title.trim();
+  const gemello = oscurato ? null : await trovaMemoriaPerTitolo({ cartella, title: titolo }, { readdirFn, readFileFn });
   if (gemello) return { voce: gemello, duplicato: true };
   const mkdirFn = deps.mkdirFn ?? fsp.mkdir;
   const writeFileFn = deps.writeFileFn ?? fsp.writeFile;

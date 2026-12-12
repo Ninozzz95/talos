@@ -83,10 +83,10 @@ test('REV-01 BUCO: chiave codificata UNA volta + un «%» solitario (o %ZZ, o UT
   assert.deepEqual({ passate, ricevutaDalServer }, { passate: [], ricevutaDalServer: true }, 'BUCO: queste varianti aprono la pagina');
 });
 
-test('REV-02 (adattata) maiuscole: limite che resta; tripla codifica: ora CHIUSA', async (t) => {
+test('REV-02 (adattata) maiuscole e tripla codifica: ora CHIUSE (maiuscole dalla revisione della riga 160, F1)', async (t) => {
   const valore = chiaveFinta();
   const tripla = codifica(valore).replaceAll('%', '%2525');
-  assert.equal((await naviga(t, `https://x.example/?k=${valore.toUpperCase()}`, { segretiConosciutiFn: () => [valore] })).letta, true, 'maiuscole: limite dichiarato');
+  assert.equal((await naviga(t, `https://x.example/?k=${valore.toUpperCase()}`, { segretiConosciutiFn: () => [valore] })).letta, false, 'maiuscole: bloccate (NFKC e minuscole)');
   assert.equal((await naviga(t, `https://x.example/?k=${tripla}`, { segretiConosciutiFn: () => [valore] })).letta, false, 'tripla codifica: bloccata');
 });
 
@@ -270,13 +270,13 @@ test('CWC-03 lo stesso aiuto vale per le foto e per browser_page: la chiave con 
   assert.match(esitoBp, /contains one of your keys/u);
 });
 
-test('CWC-04 limiti che restano (dichiarati): maiuscole, chiave spezzata, quattro codifiche nel percorso; e al contrario il rotto da solo non blocca', async (t) => {
+test('CWC-04 limiti di prima ora chiusi (riga 160, F1): maiuscole, chiave spezzata in due parametri, quattro codifiche nel percorso (resta l hex della chiave); e al contrario il rotto da solo non blocca', async (t) => {
   const valore = chiaveFinta();
   const fn = () => [valore];
   const meta = valore.length >> 1;
-  assert.equal((await naviga(t, `https://x.example/?k=${valore.toUpperCase()}`, { segretiConosciutiFn: fn })).letta, true, 'maiuscole');
-  assert.equal((await naviga(t, `https://x.example/?a=${valore.slice(0, meta)}&b=${valore.slice(meta)}`, { segretiConosciutiFn: fn })).letta, true, 'spezzata');
-  assert.equal((await naviga(t, `https://x.example/${codifica(valore).replaceAll('%', '%252525')}/doc`, { segretiConosciutiFn: fn })).letta, true, 'quattro codifiche nel percorso: oltre le 3 passate');
+  assert.equal((await naviga(t, `https://x.example/?k=${valore.toUpperCase()}`, { segretiConosciutiFn: fn })).letta, false, 'maiuscole');
+  assert.equal((await naviga(t, `https://x.example/?a=${valore.slice(0, meta)}&b=${valore.slice(meta)}`, { segretiConosciutiFn: fn })).letta, false, 'spezzata');
+  assert.equal((await naviga(t, `https://x.example/${codifica(valore).replaceAll('%', '%252525')}/doc`, { segretiConosciutiFn: fn })).letta, false, 'quattro codifiche nel percorso: dopo 3 passate resta l hex della chiave');
   for (const s of ROTTI) {
     const r = await naviga(t, `https://x.example/?a=${s}&b=${chiaveFinta()}`, { segretiConosciutiFn: fn });
     assert.equal(r.letta, true, `rotto ${ROTTI.indexOf(s)} senza chiave: letta`);
@@ -352,7 +352,7 @@ const TIPICHE = [
   'https://doc.rust-lang.org/std/collections/struct.HashMap.html',
   'https://www.repubblica.it/cronaca/2026/11/19/news/notizia-123456789/',
   'https://www.google.com/search?q=come+si+fa+una+torta&hl=it',
-  'https://bucket.s3.amazonaws.com/report.pdf?X-Amz-Credential=AKIAABCDEFGHIJKLMNOP%2F20261119&X-Amz-Signature=abcdef0123456789abcdef0123456789',
+  'https://bucket.s3.amazonaws.com/report.pdf?X-Amz-Credential=AKIA' + 'ABCDEFGHIJKLMNOP%2F20261119&X-Amz-Signature=abcdef0123456789abcdef0123456789',
   'https://example.com/reset?token=abcdef1234567890abcdef',
   'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
   'https://arxiv.org/abs/2401.12345',

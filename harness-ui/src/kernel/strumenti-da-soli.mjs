@@ -26,7 +26,7 @@ export const PREAMBOLO_NEUTRO = [
 
 export const conPreambolo = (istruzioni, attivo) => (attivo ? istruzioni.replace(PREAMBOLO_DI_PRIMA, PREAMBOLO_NEUTRO) : istruzioni)
 
-/* P1 — come scegliere gli strumenti, dopo «How to work». Solo PC e CLI: mai il telefono (`attivoPerIlModello`).
+/* P1 — come scegliere gli strumenti, dopo «How to work». PC e CLI (`attivoPerIlModello`); dalla 0.1.54 anche la Chat del telefono, senza ponte né foto del web (`mobile/src/lib/chat/istruzioniDelPc.ts`).
    Hermes `agent/prompt_builder.py:433-470` (`<mandatory_tool_use>`); il freno da When2Tool (arXiv 2605.09252, F33). */
 export const SCEGLIERE_GLI_ATTREZZI = [
     'Choosing tools',
@@ -36,7 +36,20 @@ export const SCEGLIERE_GLI_ATTREZZI = [
     '- When pictures help (the steps of a repair, a place, a product), find real ones (naviga with images) or draw them with generate_image, and put the result in one document the person can keep.',
     "- Do not use a tool for what you already know well, and never to do more than was asked: writing, sending, deleting and spending still follow the person's permissions.",
 ].join('\n')
-export const conScegliere = (lavoro, attivo) => (attivo ? `${lavoro}\n\n${SCEGLIERE_GLI_ATTREZZI}` : lavoro)
+/* 0.1.54 (owner 10/12/2026, «Tutto nella 0.1.54»): il testo nomina tool_search solo dove il ponte c è. Il telefono lo spegne
+   (`TalosR4Avvio.kt`, `TALOS_ATTREZZI_DIFFERITI=0`) e il Gemini diretto del PC non lo ha (`session-registry.mjs`, FORNITORE_SENZA_PONTE):
+   lì il modello cercava un attrezzo che non esiste. Col ponte acceso (il PC di serie) il blocco resta byte per byte quello di prima.
+   pi `coding-agent/src/core/system-prompt.ts:102-106`: la guida nomina solo gli attrezzi davvero scelti. */
+export const FRASE_DEL_PONTE_NEL_LAVORO = ', including the ones behind tool_search.'
+const SCEGLIERE_SENZA_PONTE = SCEGLIERE_GLI_ATTREZZI.replace(FRASE_DEL_PONTE_NEL_LAVORO, '.')
+/* 0.1.54, stesso principio: la Chat del telefono non allega le foto di una pagina (`naviga` senza `images`), quindi lì la riga
+   delle figure nomina solo generate_image. Il PC (`conImmaginiDelWeb` vero, il valore di serie) riceve i byte di prima. */
+export const FRASE_DELLE_FOTO_DEL_WEB = 'find real ones (naviga with images) or draw them'
+export const conScegliere = (lavoro, attivo, conPonte = true, conImmaginiDelWeb = true) => {
+    if (!attivo) return lavoro
+    const scegliere = conPonte ? SCEGLIERE_GLI_ATTREZZI : SCEGLIERE_SENZA_PONTE
+    return `${lavoro}\n\n${conImmaginiDelWeb ? scegliere : scegliere.replace(FRASE_DELLE_FOTO_DEL_WEB, 'draw them')}`
+}
 
 /* P2 — le descrizioni dicono QUANDO, non solo cosa (Anthropic «describe your tool to a new hire», F25; Codex `imagegen/SKILL.md:2-3`
    «Use when… Do not…», F9). Si cambia solo la frase indicata, a spazi normalizzati; nome, schema e ordine restano. generate_image e
@@ -119,6 +132,9 @@ export function argomentiDelDocumento(argomenti, attivo) {
     return resto
 }
 
-/* Il corpo, se la skill chiesta è quella del nucleo (acceso e nessuna del progetto con quel nome); altrimenti null. */
-export const corpoDellaSkillDelNucleo = (nome, skillsDelProgetto, attivo) => (attivo && nome === SKILL_DEI_MEZZI.name
-    && !delProgetto(skillsDelProgetto, nome) ? SKILL_DEI_MEZZI.corpo : null)
+/* Il corpo, se la skill chiesta è quella del nucleo (acceso e nessuna del progetto con quel nome); altrimenti null.
+   Senza ponte (0.1.54, come `conScegliere`) il passo 3 non manda a tool_describe e tool_call, che lì non esistono. */
+const PASSO_3_COL_PONTE = '3. For each ability pick one tool; the ones not listed at the top level are behind tool_search: call tool_describe for their parameters and tool_call to run them.'
+const CORPO_SENZA_PONTE = SKILL_DEI_MEZZI.corpo.replace(PASSO_3_COL_PONTE, '3. For each ability pick one tool.')
+export const corpoDellaSkillDelNucleo = (nome, skillsDelProgetto, attivo, conPonte = true) => (attivo && nome === SKILL_DEI_MEZZI.name
+    && !delProgetto(skillsDelProgetto, nome) ? (conPonte ? SKILL_DEI_MEZZI.corpo : CORPO_SENZA_PONTE) : null)

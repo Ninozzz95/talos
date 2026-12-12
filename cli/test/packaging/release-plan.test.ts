@@ -8,7 +8,7 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {isAbsolute,join,resolve} from 'node:path';
 import test from 'node:test';
-import {publishAll,publishPlan,releaseNotes} from '../../scripts/release-plan.mjs';
+import {publishAll,publishPlan,releaseNotes,releaseReadiness} from '../../scripts/release-plan.mjs';
 
 const CHANGELOG=['# TALOS CLI','','## Unreleased','- next thing','','## talos-cli-v0.5.1 — 2026-10-09','','### Fixed','- one fix','','## talos-cli-v0.5.0 — 2026-10-08','- older'].join('\n');
 
@@ -105,4 +105,57 @@ test('npm publish from a private repository: the same order without --provenance
       ['publish','talos-code-0.5.1.tgz','--tag','latest'],
     ]);
   }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+/* Adversarial review of 0.2.7/0.7.3 (11/12/2026), MEDIO 2: both CHANGELOG headings said «— TBD» and README-MONOREPO still named
+   0.2.6/0.7.2, and no gate saw it (the notes leave the heading out). `ready` stops the tag when either is left behind. */
+const README=['| | **TALOS Desktop** (PC) | **TALOS CLI** (terminal) | **TALOS Mobile** (phone) |','|---|---|---|---|',
+  '| Latest release | **0.2.7** (12 December 2026) | **0.7.3** (12 December 2026) | **0.1.53** (9 December 2026) |',
+  '| Where to get it | [Release `desktop-v0.2.7`](https://github.com/o/r/releases/tag/desktop-v0.2.7) | [release `talos-cli-v0.7.3`](https://github.com/o/r/releases/tag/talos-cli-v0.7.3) | x |',
+  'The CLI 0.7.3 runs on the core of the PC app 0.2.7.','- **PC 0.2.7.** Windows only.','- **CLI 0.7.3.** Windows 11 only.'].join('\n');
+const DATED='## talos-cli-v0.7.3 — 2026-12-12\n- fix\n\n## desktop-v0.2.7 — 2026-12-12\n- fix\n';
+const kinds=(tag:string,changelog:string,readme?:string)=>releaseReadiness({tag,changelog,readme}).map(problem=>problem.kind).sort();
+
+test('release readiness: a dated CHANGELOG heading and a README that names this version pass, for the CLI and the PC',()=>{
+  assert.deepEqual(kinds('talos-cli-v0.7.3',DATED,README),[]);
+  assert.deepEqual(kinds('desktop-v0.2.7',DATED,README),[]);
+  assert.deepEqual(kinds('talos-cli-v0.7.3',DATED),[],'no README given: only the CHANGELOG is checked');
+});
+
+test('release readiness: a CHANGELOG heading still «TBD», or with no date, or missing, stops the tag',()=>{
+  assert.deepEqual(kinds('talos-cli-v0.7.3',DATED.replace('v0.7.3 — 2026-12-12','v0.7.3 — TBD'),README),['changelog-date']);
+  assert.deepEqual(kinds('desktop-v0.2.7',DATED.replace('v0.2.7 — 2026-12-12','v0.2.7 — tbd'),README),['changelog-date']);
+  assert.deepEqual(kinds('talos-cli-v0.7.3',DATED.replace('v0.7.3 — 2026-12-12','v0.7.3'),README),['changelog-date'],'a heading with no date at all');
+  assert.deepEqual(kinds('talos-cli-v0.7.4',DATED,README.replaceAll('0.7.3','0.7.4')),['changelog-missing']);
+  const tbd=releaseReadiness({tag:'talos-cli-v0.7.3',changelog:DATED.replace('2026-12-12','TBD')})[0]!;
+  assert.match(tbd.message,/## talos-cli-v0\.7\.3 — TBD/u,'the message quotes the heading');
+});
+
+test('release readiness: a README that still names an older version of the product, or a TBD date, stops the tag',()=>{
+  const old=README.replaceAll('0.7.3','0.7.2');
+  assert.ok(kinds('talos-cli-v0.7.3',DATED,old).includes('readme-older'));
+  assert.ok(kinds('talos-cli-v0.7.3',DATED,old).includes('readme-latest'),'the Latest release cell names another version');
+  assert.ok(kinds('talos-cli-v0.7.3',DATED,old).includes('readme-missing'),'no link to this tag');
+  assert.deepEqual(kinds('talos-cli-v0.7.3',DATED,README.replace('- **CLI 0.7.3.**','- **CLI 0.7.2.**')),['readme-older'],'one older prose mention is enough');
+  assert.deepEqual(kinds('desktop-v0.2.7',DATED,README.replace('- **PC 0.2.7.**','- **PC 0.2.6.**')),['readme-older']);
+  assert.deepEqual(kinds('desktop-v0.2.7',DATED,README.replace('desktop-v0.2.7)','desktop-v0.2.6)')),['readme-older'],'an older link');
+  assert.deepEqual(kinds('talos-cli-v0.7.3',DATED,README.replace('**0.7.3** (12 December 2026)','**0.7.3** (TBD)')),['readme-date']);
+  assert.deepEqual(kinds('desktop-v0.2.7',DATED,README.replace('**0.7.3** (12 December 2026)','**0.7.3** (TBD)')),[],'the other product\'s cell is not this release\'s business');
+  assert.deepEqual(kinds('talos-cli-v0.7.3',DATED,README.replace('- **PC 0.2.7.**','- **PC 0.2.6.**')),[],'an older PC is not an older CLI');
+  assert.deepEqual(kinds('desktop-v0.2.7',DATED,`${README}\nCode in the phone app runs on the core of the\nPC app 0.2.6.`),[],'the core another product runs is not a claim about the PC');
+  assert.deepEqual(kinds('talos-cli-v0.7.3',DATED,README.replace(/\| Latest release[^\n]*\n/u,'')),['readme-latest'],'no Latest release row');
+  assert.deepEqual(kinds('talos-cli-v0.7.10',DATED.replace('0.7.3','0.7.10'),README.replaceAll('0.7.3','0.7.10').replace('- **CLI 0.7.10.**','- **CLI 0.7.9.**')),['readme-older'],'versions compare by number: 0.7.9 is older than 0.7.10');
+  assert.deepEqual(kinds('talos-cli-v0.8.0-beta.1',DATED.replace('0.7.3 — ','0.8.0-beta.1 — '),README),[],'a prerelease does not move the README');
+  assert.throws(()=>releaseReadiness({tag:'mobile-v0.1.54',changelog:DATED,readme:README}),/unknown release tag/u);
+});
+
+test('the real README names the CLI version in package.json and no older one (the release-day date is checked by `ready` on the tag)',()=>{
+  const version=JSON.parse(readFileSync(new URL('../../package.json',import.meta.url),'utf8')).version as string;
+  const root=new URL('../../../',import.meta.url);
+  const monorepo=new URL('README-MONOREPO.md',root);
+  let readme:string;
+  try{readme=readFileSync(monorepo,'utf8');}catch{readme=readFileSync(new URL('README.md',root),'utf8');}
+  const problems=releaseReadiness({tag:`talos-cli-v${version}`,changelog:readFileSync(new URL('../../CHANGELOG.md',import.meta.url),'utf8'),readme})
+    .filter(problem=>problem.kind!=='changelog-date'&&problem.kind!=='readme-date');
+  assert.deepEqual(problems,[]);
 });

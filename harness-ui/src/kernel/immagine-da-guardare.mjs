@@ -39,9 +39,10 @@ export function leggiIntestazioneImmagine(byte) {
     if (b.length < 24 || String.fromCharCode(b[12], b[13], b[14], b[15]) !== 'IHDR') return null;
     return conDimensioni('image/png', u32be(b, 16), u32be(b, 20));
   }
-  // GIF: «GIF87a»/«GIF89a», poi larghezza e altezza little-endian (il primo fotogramma)
+  // GIF: «GIF87a»/«GIF89a», poi lo schermo logico e il primo fotogramma (`dimensioniGif`)
   if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38 && (b[4] === 0x37 || b[4] === 0x39) && b[5] === 0x61) {
-    return conDimensioni('image/gif', u16le(b, 6), u16le(b, 8));
+    const [larghezza, altezza] = dimensioniGif(b);
+    return conDimensioni('image/gif', larghezza, altezza);
   }
   // WebP: «RIFF» ···· «WEBP», poi VP8 (con perdita), VP8L (senza perdita) o VP8X (esteso)
   if (String.fromCharCode(b[0], b[1], b[2], b[3]) === 'RIFF' && String.fromCharCode(b[8], b[9], b[10], b[11]) === 'WEBP' && b.length >= 30) {
@@ -72,6 +73,32 @@ export function leggiIntestazioneImmagine(byte) {
     return null;
   }
   return null;
+}
+
+/**
+ * Revisione avversaria della riga 160 (F5): lo schermo logico di una GIF può dire 1×1 e il primo fotogramma 30000×30000 (29 byte), e i
+ * decoder (Chromium compreso) allargano l'immagine fino al fotogramma. Si scorrono i blocchi (tavola dei colori, estensioni) fino al
+ * primo descrittore d'immagine (0x2C) e vale il più grande tra lo schermo e il bordo del fotogramma (sinistra + larghezza, alto +
+ * altezza). Senza descrittore nei byte dati (solo l'intestazione) resta lo schermo, come prima.
+ */
+function dimensioniGif(b) {
+  let larghezza = u16le(b, 6);
+  let altezza = u16le(b, 8);
+  let i = 13 + (b[10] & 0x80 ? 3 * (1 << ((b[10] & 7) + 1)) : 0);
+  while (i < b.length) {
+    if (b[i] === 0x21 && i + 2 < b.length) {
+      i += 2; // introduttore ed etichetta, poi i sotto-blocchi fino a quello vuoto
+      while (i < b.length && b[i] !== 0) i += b[i] + 1;
+      i += 1;
+      continue;
+    }
+    if (b[i] === 0x2c && i + 9 < b.length) {
+      larghezza = Math.max(larghezza, u16le(b, i + 1) + u16le(b, i + 5));
+      altezza = Math.max(altezza, u16le(b, i + 3) + u16le(b, i + 7));
+    }
+    break;
+  }
+  return [larghezza, altezza];
 }
 
 function conDimensioni(mime, larghezza, altezza) {

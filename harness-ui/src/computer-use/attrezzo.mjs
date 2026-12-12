@@ -34,6 +34,7 @@ import { avvolgiDati } from '../kernel/confine-dati.mjs';
 import { dettaglioDellErroreDelModello } from '../kernel/consumo-di-servizio.mjs'; // quinto giro, voce g: perché la chiamata al modello è fallita
 // 0.2.4, chiavi in ricerca e Chrome: lo STESSO aiuto per valore di `naviga` e delle foto (mai un secondo confronto)
 import { indirizzoConUnaChiave, testoSenzaChiavi, LUNGHEZZA_MINIMA_CHIAVE, SEGNO_CHIAVE_NASCOSTA } from '../kernel/talosHarness.mjs';
+import { copiaDeiValori } from '../kernel/chiavi-negli-indirizzi.mjs'; // cura 4 delle chiavi: la copia tiene i segni dei valori da segreto
 
 export const NOME_COMPUTER_USE = 'computer_use';
 export const LATO_MASSIMO_SCHERMATA = 1280;
@@ -993,7 +994,7 @@ export function creaOspiteComputerUse({ aiutante, registroLuoghi = null, ridimen
       if (typeof valoriDelleChiaviFn !== 'function') return;
       let v = null;
       try { v = await valoriDelleChiaviFn(); } catch { return; }
-      if (v instanceof Set || Array.isArray(v)) chiaviNote = new Set([...v].filter((x) => typeof x === 'string' && x.length >= LUNGHEZZA_MINIMA_CHIAVE));
+      if (v instanceof Set || Array.isArray(v)) chiaviNote = copiaDeiValori(v, (x) => typeof x === 'string' && x.length >= LUNGHEZZA_MINIMA_CHIAVE);
     };
     await rileggiChiavi();
     const conUnaChiave = (testo) => {

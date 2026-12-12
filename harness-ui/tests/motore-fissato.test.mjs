@@ -68,3 +68,13 @@ test('MF-4 the pin is consistent: release.yml caches exactly the zips prepara-pa
   assert.equal(MOTORE_FISSATO.build, 12359);
   assert.equal(MOTORE_FISSATO.commit, 'b1b770d90d94cad9e9ea5b993bdbc383a522fb28');
 });
+
+/* Row 292 (11/12/2026): the PC README still named b10517 after the pin moved to v1.0.0 = b12359. What the public page says about the
+ * engine follows MOTORE_FISSATO, like release.yml and prepara-pacchetto in MF-4. */
+test('MF-5 the desktop README names the pinned engine, and no other llama.cpp build', () => {
+  const readme = readFileSync(new URL('../desktop/README.md', import.meta.url), 'utf8');
+  assert.ok(readme.includes(`llama.cpp v${MOTORE_FISSATO.versione} engine (build b${MOTORE_FISSATO.build}`), 'the engine line names the pin');
+  const build = [...readme.matchAll(/\bb(1\d{4})\b/gu)].map(m => Number(m[1]));
+  assert.ok(build.length > 0);
+  assert.deepEqual([...new Set(build)], [MOTORE_FISSATO.build], 'every llama.cpp build the README names is the pinned one');
+});

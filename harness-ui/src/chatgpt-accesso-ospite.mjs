@@ -63,6 +63,7 @@ export function creaAccessoChatgptOspite({ clock = () => Date.now() } = {}) {
         const chiudi = () => { inAttesa.delete(attesa); clearTimeout(scadenza); signal?.removeEventListener?.('abort', alStop); };
         const alStop = () => { chiudi(); rifiuta(signal.reason instanceof Error && signal.reason.name === 'AbortError' ? signal.reason : new DOMException('The wait for a new ChatGPT token was stopped.', 'AbortError')); };
         attesa.risolvi = (token) => { chiudi(); risolvi(token); };
+        attesa.rifiuta = (e) => { chiudi(); rifiuta(e); };
         const scadenza = setTimeout(() => { chiudi(); attuale = null; rifiuta(errore('The ChatGPT access token must be renewed by the app.', CODICE_DA_RINNOVARE)); }, entroMs);
         if (signal?.aborted) { alStop(); return; }
         signal?.addEventListener?.('abort', alStop, { once: true });
@@ -70,8 +71,14 @@ export function creaAccessoChatgptOspite({ clock = () => Date.now() } = {}) {
       });
     },
 
-    /** Scollegato nella chat, o rifiutato dal servizio: r4 non ha più nessun token. */
-    dimentica() { attuale = null; },
+    /**
+     * Scollegato nella chat, o rifiutato dal servizio: r4 non ha più nessun token. Chi aspettava un token nuovo lo sa subito, con il
+     * codice di sempre, invece che allo scadere dei 10 s (giudice 10/12/2026, difetto trovato dal telefono); timer e «Ferma» si tolgono.
+     */
+    dimentica() {
+      attuale = null;
+      for (const attesa of [...inAttesa]) attesa.rifiuta(errore('The ChatGPT access token must be renewed by the app.', CODICE_DA_RINNOVARE));
+    },
 
     stato() {
       const vale = Boolean(attuale) && clock() < attuale.scadeAlle;
