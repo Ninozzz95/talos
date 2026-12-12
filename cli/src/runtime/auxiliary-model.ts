@@ -1,7 +1,7 @@
 /*
  * 14/10/2026, owner («Il più economico dello stesso fornitore»): the side work of a conversation — the Context Engine's
  * summaries, the kernel's own compaction — runs on the provider's light model the kernel's registry declares
- * (`provider-registry.mjs` `modelloAusiliario`: Anthropic → Haiku, OpenAI → gpt-5-nano, Z.AI → glm-4.7-flash…), never on another
+ * (`provider-registry.mjs` `modelloAusiliario`: Anthropic → Haiku, OpenAI → gpt-6-luna, Z.AI → glm-4.7-flash…), never on another
  * provider. A provider that declares none (the ChatGPT plan, a local engine, an endpoint with no qualified model) keeps the
  * conversation's own model. Claude Code runs its side tasks on Haiku; OpenCode has `small_model`; Hermes an auxiliary router
  * (agent/auxiliary_client.py).

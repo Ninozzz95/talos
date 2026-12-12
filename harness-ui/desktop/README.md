@@ -2,9 +2,9 @@
 
 TALOS Desktop wraps the same web interface as the TALOS server in an Electron 44.3.0 shell, with
 Node.js included: nothing else to install. The package contains the local service, the built
-interface, the agent kernel, the context engine and the llama.cpp b10517 engine (CPU and Vulkan
-builds). GGUF models are **not** included: you download them from inside the app, with their
-checksum verified.
+interface, the agent kernel, the context engine and the llama.cpp v1.0.0 engine (build b12359, CPU
+and Vulkan builds). GGUF models are **not** included: you download them from inside the app, with
+their checksum verified.
 
 Version 0.1.x is early development (SemVer 0.y.z): anything may change between releases.
 
@@ -91,7 +91,7 @@ npm run dist
 
 `npm run prepara` builds `.staging/` from an explicit inclusion list (server, `src/`, `public/`,
 production dependencies via `npm ci --omit=dev`, the context engine, the kernel), verifies the
-native addons under Electron, downloads the official llama.cpp b10517 zips and checks their
+native addons under Electron, downloads the official llama.cpp b12359 zips (v1.0.0) and checks their
 pinned SHA-256, and writes `.staging/MANIFEST.json` (every file with size and hash). `npm run dist`
 then produces `dist/TALOS-Setup-<version>.exe` and `dist/TALOS-<version>-win.zip` with
 electron-builder 26.16.1. Official builder tools (NSIS, 7zip) are downloaded only when

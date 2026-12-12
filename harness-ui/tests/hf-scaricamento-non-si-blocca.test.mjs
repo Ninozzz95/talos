@@ -6,7 +6,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, stat } from 'node:fs/promises';
+import { Writable } from 'node:stream';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -147,5 +148,34 @@ test('HF58-10 a connection that drops at every attempt: once the attempts are ov
   assert.equal(transfer.status('org-model').reason, 'HF_DOWNLOAD_INCOMPLETE');
   assert.equal(richieste.length, 2);
   assert.ok((await stat(join(root, 'org-model', 'model.gguf.partial'))).size >= meta, 'the partial stays for Resume');
+  assert.equal(existsSync(join(root, 'org-model', 'model.gguf')), false);
+});
+
+/* Row 58, giudice 11/12/2026 (STABILE, cure 3): a disk error while the `.partial` is written (it cannot be opened, or the disk fills up
+   halfway) is a failed download with its reason, never an uncaught 'error' event that takes the whole server down. */
+test('HF58-11 the partial cannot be opened on disk: the download fails with HF_DISK_WRITE_FAILED and the process stays alive', async (t) => {
+  const { root, transfer } = await prepara(t, () => 'tutto', { retries: 0, retryDelayMs: 0 });
+  await mkdir(join(root, 'org-model', 'model.gguf.partial'), { recursive: true });
+  await transfer.start(manifest());
+  await t.waitFor(() => assert.equal(transfer.status('org-model').state, 'failed'), { timeout: 8000, interval: 20 });
+  assert.equal(transfer.status('org-model').reason, 'HF_DISK_WRITE_FAILED');
+  assert.equal(existsSync(join(root, 'org-model', 'model.gguf')), false, 'nothing is published as the model');
+});
+
+test('HF58-12 the disk fills up halfway (ENOSPC on a write): the download fails with HF_DISK_WRITE_FAILED, no retry, the process stays alive', async (t) => {
+  const scritture = [];
+  const createWriteStreamImpl = () => {
+    let n = 0;
+    return new Writable({ highWaterMark: 1, write(chunk, _enc, done) {
+      n += 1; scritture.push(chunk.length);
+      if (n === 2) { const e = new Error('ENOSPC: no space left on device, write'); e.code = 'ENOSPC'; done(e); return; }
+      setTimeout(done, 5);
+    } });
+  };
+  const { root, transfer, richieste } = await prepara(t, () => 'lento', { retries: 2, retryDelayMs: 0, createWriteStreamImpl });
+  await transfer.start(manifest());
+  await t.waitFor(() => assert.equal(transfer.status('org-model').state, 'failed'), { timeout: 8000, interval: 20 });
+  assert.equal(transfer.status('org-model').reason, 'HF_DISK_WRITE_FAILED');
+  assert.equal(richieste.length, 1, 'a full disk is not retried: the next attempt would fail the same way');
   assert.equal(existsSync(join(root, 'org-model', 'model.gguf')), false);
 });

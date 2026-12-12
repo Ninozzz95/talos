@@ -23,8 +23,8 @@
 /** Named explicitly by the kernel as well as matched by shape (`CHIAVI_CREDENZIALI_DA_NASCONDERE`). */
 export const CREDENTIAL_NAMES_ALWAYS_HIDDEN:readonly string[]=Object.freeze(['OPENROUTER_API_KEY']);
 
-/** The kernel's `FORMA_DI_CREDENZIALE`, byte for byte. Deliberately wide: what is not a secret is listed below. */
-export const CREDENTIAL_NAME_SHAPE=/TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE_KEY|_KEY$|^KEY_|APIKEY|API_KEY|ACCESS_KEY|AUTH/i;
+/** The kernel's `FORMA_DI_CREDENZIALE`, byte for byte (row 160: `PASSW` and `PASSPHRASE`). Deliberately wide: what is not a secret is listed below. */
+export const CREDENTIAL_NAME_SHAPE=/TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|PRIVATE_KEY|_KEY$|^KEY_|APIKEY|API_KEY|ACCESS_KEY|AUTH/i;
 
 /**
  * The kernel's `NON_SONO_SEGRETI`: names the shape matches by accident and that real commands need.

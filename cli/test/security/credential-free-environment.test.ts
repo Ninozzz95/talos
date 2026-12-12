@@ -25,7 +25,7 @@ const NAMES=[
   'OPENROUTER_API_KEY','ANTHROPIC_API_KEY','OPENAI_API_KEY','ZAI_ANTHROPIC_API_KEY','DEEPSEEK_API_KEY',
   'GITHUB_TOKEN','HF_TOKEN','TALOS_HARNESS_UI_TOKEN','TALOS_HARNESS_RECEIPT_PRIVATE_KEY_B64',
   'AWS_SECRET_ACCESS_KEY','AWS_ACCESS_KEY_ID','DB_PASSWORD','MY_PASSWD','NPM_AUTH','GOOGLE_APPLICATION_CREDENTIALS',
-  'APIKEY','KEY_VAULT','DONKEY_KEY','openai_api_key','Github_Token','ssh_auth_sock',
+  'GPG_PASSPHRASE','APIKEY','KEY_VAULT','DONKEY_KEY','openai_api_key','Github_Token','ssh_auth_sock',
   'PATH','Path','HOME','USERPROFILE','SystemRoot','ComSpec','PATHEXT','TEMP','APPDATA','LOCALAPPDATA',
   'SSH_AUTH_SOCK','GPG_AGENT_INFO','KEYBOARD_LAYOUT','AUTHORITY','TALOS_HARNESS_UI_PORT',
   'KEYWORDS','MONKEY','TURKEY','PRIVATE','TOKENIZERS_PARALLELISM','NODE_OPTIONS','',
@@ -41,7 +41,9 @@ test('the CLI denylist agrees with the kernel on every name of the table',()=>{
 
 test('the CLI copies the kernel shape, its declared exceptions and its named keys, read from the kernel source',async()=>{
   const source=await readFile(KERNEL_FILE,'utf8');
-  const shape=/^const FORMA_DI_CREDENZIALE = (\/.+\/[a-z]*)\s*$/mu.exec(source);
+  /* The literal is read up to its closing slash and flags; a trailing `//` comment beside it (the kernel's row-160 note)
+     is not part of the shape and is not compared. */
+  const shape=/^const FORMA_DI_CREDENZIALE = (\/(?:\\.|[^/\\\n])+\/[a-z]*)\s*(?:\/\/.*)?$/mu.exec(source);
   assert.ok(shape,'the kernel still declares FORMA_DI_CREDENZIALE as a regular expression literal');
   assert.equal(CREDENTIAL_NAME_SHAPE.toString(),shape[1]);
   const exceptions=/^const NON_SONO_SEGRETI = new Set\(\[([\s\S]*?)\]\)/mu.exec(source);

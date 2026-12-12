@@ -2267,6 +2267,10 @@ export async function avviaSessione({
     if (!immagine) {
       return { ok: false, esito: 'image generation is not configured on this harness: no model was set.' };
     }
+    /* ⛔ Reperto 10 Gemini (02/12, riga 290): la cartella delle creazioni bloccata si rifiuta PRIMA della generazione a pagamento; il
+     *   nome vero del file si ricontrolla dopo (sotto), quando si conosce. */
+    const bloccataPrima = await controlli?.bloccato?.(cartellaPerCreare);
+    if (bloccataPrima) return { ok: false, esito: `REFUSED. ${bloccataPrima} Nothing was created.` };
     let immagineGenerata;
     const prompt = String(argomenti?.prompt ?? '');
     try {

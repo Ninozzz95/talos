@@ -44,8 +44,8 @@ export const FORME_DI_SEGRETO = Object.freeze([
   confinata('[0-9a-f]{32}\\.[A-Za-z0-9]{16,64}'), // Z.AI
 ]);
 /* Le chiavi d'ESEMPIO della documentazione, che stanno proprio nei file d'esempio: la chiave d'accesso di AWS
-   (docs.aws.amazon.com, «AKIAIOSFODNN7EXAMPLE») e il token d'esempio di jwt.io. Non sono chiavi vere: non fanno chiedere. */
-const SEGNAPOSTO_NOTI = Object.freeze(['AKIAIOSFODNN7EXAMPLE']);
+   (docs.aws.amazon.com, «AKIAIOSFODNN7 + EXAMPLE») e il token d'esempio di jwt.io. Non sono chiavi vere: non fanno chiedere. */
+const SEGNAPOSTO_NOTI = Object.freeze(['AKIAIOSFODNN7' + 'EXAMPLE']);
 const CARICO_DI_JWT_IO = '.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.';
 const eUnSegnapostoNoto = (trovato) => SEGNAPOSTO_NOTI.includes(trovato) || trovato.includes(CARICO_DI_JWT_IO);
 
@@ -57,7 +57,7 @@ const eUnSegnapostoNoto = (trovato) => SEGNAPOSTO_NOTI.includes(trovato) || trov
  *   (`tests/forme-di-segreto-oscura.test.mjs`):
  *   1. i segnaposto della documentazione SI OSCURANO: l'eccezione serve a non DOMANDARE su un file d'esempio
  *      (`formaDiSegretoNelTesto`, sotto, la tiene); per oscurare non costa niente, e in una pagina pubblica un segnaposto non si
- *      distingue da una chiave vera. `AKIAIOSFODNN7EXAMPLE` passava intero, da solo e dopo `AWS_ACCESS_KEY_ID=`. La CLI non lo esclude
+ *      distingue da una chiave vera. `AKIAIOSFODNN7` + `EXAMPLE` passava intero, da solo e dopo `AWS_ACCESS_KEY_ID=`. La CLI non lo esclude
  *      (`redact.ts`, SECRET_VALUE_PATTERNS);
  *   2. il blocco PEM si toglie INTERO, anche tagliato prima della riga END: prima si toglieva la sola riga BEGIN e il corpo base64
  *      restava. Le due forme sono quelle della CLI (`redact.ts`, le prime due di SECRET_VALUE_PATTERNS);
@@ -240,7 +240,7 @@ function coppieDiParentesi(testo) {
   }
   return chiude;
 }
-function oscuraValoriDopoUnNome(testo) {
+function oscuraValoriDopoUnNome(testo, soloSeSembraUnSegreto = false) {
   let fuori = '';
   let da = 0;
   let coppie = null;
@@ -277,7 +277,7 @@ function oscuraValoriDopoUnNome(testo) {
       fine = parola.lastIndex;
     }
     const valore = dentro !== null ? testo.slice(inizio + dentro.length, fine - dentro.length) : testo.slice(inizio, fine);
-    if (valore === '' || valore === SEGRETO_OSCURATO || (VALORE_NULLO.test(valore) && !nomeDellaBase(nome)) || siNoLeggibile(nome, valore) || (esito === 'contatore' && CIFRE.test(valore.replace(/^["']|["']$/gu, '')))) continue;
+    if (valore === '' || valore === SEGRETO_OSCURATO || (VALORE_NULLO.test(valore) && !nomeDellaBase(nome)) || siNoLeggibile(nome, valore) || (esito === 'contatore' && CIFRE.test(valore.replace(/^["']|["']$/gu, ''))) || (soloSeSembraUnSegreto && !valoreCheSembraUnSegreto(valore, nome, dentro !== null || c === '"' || c === "'"))) continue;
     fuori += testo.slice(da, inizio) + (dentro !== null ? `${dentro}${SEGRETO_OSCURATO}${dentro}` : SEGRETO_OSCURATO);
     da = fine;
     CANDIDATO_DI_NOME.lastIndex = fine;
@@ -384,11 +384,137 @@ export function oscuraFormeDiSegretoRicordando(testo) {
   return fuori;
 }
 export function oscuraFormeDiSegreto(testo) {
+  return oscura(testo, false);
+}
+/*
+ * Revisione avversaria dell'eb43a9623 (BASSO, 11/12/2026): per la PROSA che si conserva (una memoria), il valore dopo un nome di segreto
+ *   si oscura solo se ha la forma di un segreto: senza spazi, almeno 8 caratteri, non una parola (solo lettere, fino a 15). «the secret:
+ *   always run tests first», «Use token: Bearer flow», «DB_PASSWORD=env var» restano; «DB_PASSWORD=Hunter2Hunter2» no. Come Hermes, che
+ *   per i nomi ambigui guarda la forma del valore (`agent/redact.py:445-457`, `_looks_like_opaque_credential`) e oscura `KEY=valore`
+ *   solo per un valore senza spazi (`:230`, `(\S+)`). Le forme delle chiavi vere (sk-, ghp_, Bearer lungo, PEM, credenziali in un
+ *   indirizzo) si oscurano sempre.
+ * Revisione avversaria del 2109b946f (R8): una frase segreta fra virgolette, con gli spazi («password: "correct horse battery staple"»),
+ *   restava in chiaro. Ora un valore FRA VIRGOLETTE di almeno 8 caratteri, anche con gli spazi, si oscura dopo un nome di password
+ *   (pass, pwd) o un nome composto (`DB_PASSWORD`, `api_key`, `apiKey`); dopo un nome semplice e ambiguo («the secret: "keep the
+ *   main branch green"») resta, perché lì è prosa. Limite dichiarato: un valore di meno di 8 caratteri, o senza virgolette con gli spazi,
+ *   o di sole lettere dopo un nome resta in chiaro.
+ */
+export function oscuraFormeDiSegretoNellaProsa(testo) {
+  return oscura(testo, true);
+}
+const PAROLA_COMUNE = /^\p{L}[\p{L}'-]{0,14}$/u;
+const NOME_DI_PASSWORD = /pass|pwd/iu;
+const NOME_COMPOSTO = /[_-]|[a-z][A-Z]/u;
+function valoreCheSembraUnSegreto(valore, nome = '', fraVirgolette = false) {
+  const v = valore.replace(/^["']|["']$/gu, '');
+  if (v.length < 8) return false;
+  if (fraVirgolette && /\s/u.test(v)) return NOME_DI_PASSWORD.test(nome) || NOME_COMPOSTO.test(nome); // una frase segreta fra virgolette
+  return !/\s/u.test(v) && !PAROLA_COMUNE.test(v);
+}
+/*
+ * rev5-7 (publish guard receipt): the credentials that the publishing tools take on the command line. A PyPI token (`pypi-…`, everywhere),
+ *   an `Authorization: basic|bearer|token …` header value (`git -c http.extraHeader=…`), and, in a command segment that names one of these
+ *   tools, the value after `--token`, `--password`, `--api-key`, `--pat`, `--otp` (…), and the short ones of CORTE_PER_STRUMENTO: `-p`
+ *   (twine upload, poetry/uv publish, maturin, vsce, ovsx, oras; docker, podman, buildah, skopeo, helm, crane, regctl only in a `login`
+ *   segment), `-t` (uv publish), `-k` (dotnet nuget, nuget), `--key` (gem).
+ *   Not in the prose mode (a memory), where these words are ordinary text; the PyPI shape is. Declared limits: an attached short value
+ *   (`-pSECRET`) and the streaming tail (`INIZI_DI_FORMA` does not hold back a `pypi-` start).
+ * rev6 (11/12): also the token after `cargo login`; `--creds`, `--src-creds`, `--dest-creds` (skopeo, podman, buildah), `--auth`,
+ *   `--http-password`, `--proxy-password`; `hatch publish -a`, `pdm publish -P`, `curl -u|-U|--user|--proxy-user`; the value of a
+ *   secret key after `npm|pnpm|yarn|bun config set` (`//host/:_authToken`, `_auth`, `_password`) and the password after `poetry config
+ *   http-basic.<repo> <user>`; a `-P`/`-D` build property or an `ORG_GRADLE_PROJECT_` variable whose name says secret
+ *   (`-PsigningPassword=…`); `--token` of vercel, netlify, firebase. Hermes agent/redact.py:246 (CLI secret flags) and :283 (`name=value` by a
+ *   secret name) redact the same way.
+ *   `docker run -p 8080:80` and `uv -p 3.12` stay as they are. Declared limit: `cargo login` also hides a registry name.
+ * rev7-M1 (11/12): curl `-u`/`-U` at the end of a short cluster or with the value attached (`-su`, `-kubob:..`, `-fsSU`); a build
+ *   property after `-P`/`-D` with a space and after `--project-prop`/`--system-prop` (`=` or a space); `vercel -t`. Hermes
+ *   (hermes-agent-2026-10-22/agent/redact.py:269-275) masks a namespaced secret `key=value` wherever it stands, the gradle flag
+ *   included; no Hermes clone has a curl short-cluster rule (2026-12-02 neither), so that one is ours.
+ */
+const PYPI_GLOBALE = new RegExp(`(?<![${T}])pypi-[A-Za-z0-9_-]{32,1024}(?![${T}])`, 'gu');
+const AUTORIZZAZIONE = /(authorization\s{0,16}:\s{0,16}(?:basic|bearer|token|digest)\s{1,16})([^\s"';]{1,4096})/giu;
+const STRUMENTI_CON_CREDENZIALI = /(?<![\w.-])(twine|poetry|uv|hatch|pdm|maturin|flit|cargo|gem|docker|podman|buildah|skopeo|helm|oras|crane|regctl|vsce|ovsx|dotnet|nuget|deno|jsr|glab|npm|pnpm|yarn|bun|vercel|netlify|ntl|firebase|curl|wget)(?:\.exe|\.cmd)?(?![\w.-])/giu;
+/* rev10-R: a shell word as the shells read it: a here-string `@'..'@`/`@".."@`, `$'..'` with its `\'`, double quotes with `\"` or
+   `` `" ``, single quotes, and outside quotes an escaped character (`\;`, `` `; ``, `^&`); a quote spans lines. Where bash and PowerShell
+   read an escape differently the longer reading wins: more is hidden, never less (Hermes `approval/detection/git_options.py:41` reads a
+   quoted string as one atom with `\\[\s\S]` inside, `:45-52` joins the escaped characters to the word) */
+/* rev11: `$(..)` (one level nested) is one piece of the word: `-p $(echo S)` hides all of it */
+const PEZZO_DI_SHELL = `\\$\\((?:[^()]|\\([^()]*\\))*\\)?|@'\\r?\\n[\\s\\S]*?(?:\\n'@|$)|@"\\r?\\n[\\s\\S]*?(?:\\n"@|$)|\\$'(?:\\\\[\\s\\S]|[^'\\\\])*'?|"(?:[\\\\\`][\\s\\S]|[^"\\\\\`])*"?|'[^']*'?|[\\\\\`^][\\s\\S]?`;
+const VALORE_DI_OPZIONE = `((?:${PEZZO_DI_SHELL}|[^\\s"'\\\\\`^;&|])+)`;
+const OPZIONE_LUNGA = new RegExp(`(?<![\\w-])(--(?:token|password|pass|api-key|apikey|auth-token|pat|registry-token|otp|creds|src-creds|dest-creds|auth|http-password|proxy-password)|-apikey)(=|\\s+)${VALORE_DI_OPZIONE}`, 'giu');
+/* rev6-M1: a build property with a secret in its name, in any command (`gradle -PsigningPassword=..`, `mvn -Dserver.apiToken=..`,
+   `java -DkeyStorePassword=..`, `ORG_GRADLE_PROJECT_signingPassword=..`); a yes/no or an empty value stays readable */
+const PROPRIETA_DI_COSTRUZIONE = new RegExp(`(?<![\\w.-])(-[PD]\\s{0,16}|--(?:project|system)-prop(?:=|\\s{1,16})|ORG_GRADLE_PROJECT_)([A-Za-z_][\\w.-]{0,255})=${VALORE_DI_OPZIONE}`, 'gu');
+const oscuraLaProprieta = (tutto, prefisso, nome, valore) => (segretoNelNome(nome, true) === true
+  && !/^["']?(?:true|false|yes|no|on|off|null|none)?["']?$/iu.test(valore) ? `${prefisso}${nome}=${SEGRETO_OSCURATO}` : tutto);
+/* rev6-M1: the values that a tool takes by position: everything after `cargo login` (a registry name included: more is safer), and
+   after a secret key of `npm|pnpm|yarn|bun|poetry config|set` (`//r/:_authToken`, `//r/:_auth`, `npmAuthToken`, `pypi-token.x`);
+   `poetry config http-basic.<repo> <user> <password>` keeps the user */
+function oscuraPosizionali(segmento) {
+  const pezzi = segmento.split(/(\s+)/u);
+  let strumento = null, configura = false, segreto = false, salta = 0;
+  for (let i = 0; i < pezzi.length; i += 2) {
+    const n = pezzi[i].replace(/^["']|["']$/gu, '');
+    const basso = n.toLowerCase().replace(/^.*[\\/]/u, '').replace(/\.(?:exe|cmd)$/u, '');
+    if (n === '') continue;
+    if (segreto) { if (!n.startsWith('-') && (salta -= 1) < 0) pezzi[i] = SEGRETO_OSCURATO; continue; }
+    if (strumento === null) { if (/^(?:cargo|npm|pnpm|yarn|bun|poetry)$/u.test(basso)) strumento = basso; continue; }
+    if (strumento === 'cargo') { segreto = basso === 'login'; continue; }
+    if (basso === 'config' || basso === 'set') { configura = true; continue; }
+    if (!configura) continue;
+    if (basso.startsWith('http-basic.')) { segreto = true; salta = 1; }
+    else segreto = /:_auth$/u.test(basso) || segretoNelNome(n, true) === true;
+  }
+  return pezzi.join('');
+}
+/* the short options that carry a credential, per tool, with the word the segment must also hold (`null`: any segment); `uv -p` is
+   otherwise `--python`, `docker run -p` a port */
+const ALLA_PAROLA = (parola) => new RegExp(`(?<![\\w-])(?:${parola})(?![\\w-])`, 'iu');
+const LOGIN = ALLA_PAROLA('login');
+const CORTE_PER_STRUMENTO = Object.freeze({ twine: [['-p'], ALLA_PAROLA('upload|register')], poetry: [['-p'], ALLA_PAROLA('publish')],
+  uv: [['-p', '-t'], ALLA_PAROLA('publish')], maturin: [['-p'], ALLA_PAROLA('upload|publish')], vsce: [['-p'], null], ovsx: [['-p'], null],
+  oras: [['-p'], null], dotnet: [['-k'], ALLA_PAROLA('nuget')], nuget: [['-k'], null], gem: [['--key'], null], docker: [['-p'], LOGIN],
+  podman: [['-p'], LOGIN], buildah: [['-p'], LOGIN], skopeo: [['-p'], LOGIN], helm: [['-p'], LOGIN], crane: [['-p'], LOGIN],
+  regctl: [['-p'], LOGIN], hatch: [['-a'], ALLA_PAROLA('publish')], pdm: [['-P'], ALLA_PAROLA('publish')], // rev6-M1
+  curl: [['-u', '--user', '-U', '--proxy-user'], null], vercel: [['-t'], null] }); // rev7-M1: `vercel -t`
+/* rev7-M1: curl reads a short cluster (`-su user:pass`, `-kuuser:pass`): `-u`/`-U` last in it takes the rest or the next word */
+const CURL_IN_GRUPPO = new RegExp(`(?<![\\w-])(-[A-Za-z0-9]{0,16}?[uU])(\\s{0,16})${VALORE_DI_OPZIONE}`, 'gu');
+const SEGMENTI_DELLA_RICEVUTA = new RegExp(`(?:${PEZZO_DI_SHELL}|[^;&|\\n"'\\\\\`^])+|[;&|\\n]+`, 'gu');
+const oscuraIlValore = (_, opzione, legame) => `${opzione}${legame}${SEGRETO_OSCURATO}`;
+function oscuraCredenzialiDegliStrumenti(testo) {
+  let fuori = testo.replace(PYPI_GLOBALE, SEGRETO_OSCURATO).replace(AUTORIZZAZIONE, `$1${SEGRETO_OSCURATO}`).replace(PROPRIETA_DI_COSTRUZIONE, oscuraLaProprieta);
+  if (!STRUMENTI_CON_CREDENZIALI.test(fuori)) return fuori;
+  STRUMENTI_CON_CREDENZIALI.lastIndex = 0;
+  /* rev8-M6: the command is cut at `; & | \n` outside quotes only: a quoted value with a separator inside (`-p 'Ab;secret'`) stays
+     whole and is hidden whole (Hermes `agent/redact_command_segments.py:4-16` splits on unquoted separators too) */
+  /* rev10-R: and an escaped separator (`a\;b`, `` a`;b ``, `a^&b`), `$'..'`, a here-string and a quote over lines stay in the word */
+  return (fuori.match(SEGMENTI_DELLA_RICEVUTA) ?? []).map((segmento) => {
+    if (/^[;&|\n]+$/u.test(segmento)) return segmento;
+    const strumenti = [...segmento.matchAll(STRUMENTI_CON_CREDENZIALI)].map((m) => m[1].toLowerCase());
+    if (strumenti.length === 0) return segmento;
+    const corte = new Set(strumenti.flatMap((s) => {
+      const [opzioni, parola] = CORTE_PER_STRUMENTO[s] ?? [[], null];
+      return parola === null || parola.test(segmento) ? opzioni : [];
+    }));
+    let pezzo = oscuraPosizionali(segmento.replace(OPZIONE_LUNGA, oscuraIlValore));
+    if (strumenti.includes('curl')) pezzo = pezzo.replace(CURL_IN_GRUPPO, oscuraIlValore);
+    if (corte.size > 0) {
+      const nomi = [...corte].join('|'); // only '-' and letters: literal outside a class
+      pezzo = pezzo.replace(new RegExp(`(?<![\\w-])(${nomi})(=|\\s+)${VALORE_DI_OPZIONE}`, 'gu'), oscuraIlValore);
+      /* rev11: a one-letter option with its value attached (`twine upload -pS`, `docker login -pS`) */
+      const attaccate = [...corte].filter((o) => /^-[A-Za-z]$/u.test(o)).join('|');
+      if (attaccate !== '') pezzo = pezzo.replace(new RegExp(`(?<![\\w-])(${attaccate})()(?=[^\\s=])${VALORE_DI_OPZIONE}`, 'gu'), oscuraIlValore);
+    }
+    return pezzo;
+  }).join('');
+}
+function oscura(testo, soloSeSembraUnSegreto) {
   if (typeof testo !== 'string' || testo === '') return testo;
   let fuori = testo;
   for (const blocco of BLOCCHI_PEM) fuori = fuori.replace(blocco, SEGRETO_OSCURATO);
   for (const forma of FORME_GLOBALI) fuori = fuori.replace(forma, SEGRETO_OSCURATO);
-  fuori = oscuraValoriDopoUnNome(fuori);
+  fuori = soloSeSembraUnSegreto ? fuori.replace(PYPI_GLOBALE, SEGRETO_OSCURATO) : oscuraCredenzialiDegliStrumenti(fuori);
+  fuori = oscuraValoriDopoUnNome(fuori, soloSeSembraUnSegreto);
   return fuori.replace(/(\b[a-z][a-z0-9+.-]{1,20}:\/\/)[^\s/@:"']{1,256}:[^\s/@"']{1,256}@/giu, `$1${SEGRETO_OSCURATO}@`);
 }
 

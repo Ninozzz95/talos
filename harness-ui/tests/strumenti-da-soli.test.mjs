@@ -53,10 +53,12 @@ async function giro(t, opzioni = {}, ...risposte) {
   return rete.corpi;
 }
 const sistemaDi = (corpo) => corpo.messages.find((m) => m.role === 'system').content;
+/* Il PC di serie: `server.mjs` accende il ponte (`TALOS_ATTREZZI_DIFFERITI !== '0'`) e gli strumenti usati da soli. */
+const PC = { attrezziDifferiti: true };
 
 test('SDS-P0-1: acceso, la prima riga è neutra e il resto del preambolo non cambia', async (t) => {
-  const [spento] = await giro(t, { strumentiDaSoli: false });
-  const [acceso] = await giro(t, { strumentiDaSoli: true });
+  const [spento] = await giro(t, { ...PC, strumentiDaSoli: false });
+  const [acceso] = await giro(t, { ...PC, strumentiDaSoli: true });
   assert.ok(sistemaDi(acceso).startsWith(PREAMBOLO_NEUTRO), 'il preambolo parte dalla riga neutra');
   assert.doesNotMatch(sistemaDi(acceso), /You are a coding agent/u);
   assert.equal(sistemaDi(acceso).replace(PREAMBOLO_NEUTRO, PREAMBOLO_DI_PRIMA).replace(`\n\n${SCEGLIERE}`, ''), sistemaDi(spento));
@@ -72,8 +74,8 @@ const SCEGLIERE = [
 ].join('\n');
 
 test('SDS-P1-1: acceso, il blocco «Choosing tools» segue «How to work»; spento non c è', async (t) => {
-  const [acceso] = await giro(t, { strumentiDaSoli: true });
-  const [spento] = await giro(t, { strumentiDaSoli: false });
+  const [acceso] = await giro(t, { ...PC, strumentiDaSoli: true });
+  const [spento] = await giro(t, { ...PC, strumentiDaSoli: false });
   const sistema = sistemaDi(acceso);
   assert.ok(sistema.includes(`\n\n${SCEGLIERE}`), 'il blocco intero, com è nella ricerca');
   assert.ok(sistema.indexOf('How to work') < sistema.indexOf('Choosing tools'), 'dopo le regole di lavoro');
@@ -206,9 +208,36 @@ test('SDS-P4-1: acceso, la riga «means-plan» è nel menù delle skill; spento 
 });
 
 test('SDS-P4-2: il corpo dei 7 passi arriva solo quando il modello carica la skill, anche senza canale delle skill', async (t) => {
-  const corpi = await giro(t, { strumentiDaSoli: true }, CHIAMA_MEZZI, FINITO);
+  const corpi = await giro(t, { ...PC, strumentiDaSoli: true }, CHIAMA_MEZZI, FINITO);
   assert.ok(!sistemaDi(corpi[0]).includes('Means plan'), 'il corpo non sta nel preambolo');
   assert.equal(corpi[1].messages.find((m) => m.role === 'tool').content, CORPO_MEZZI);
+});
+
+/*
+ * 0.1.54 (owner 10/12/2026, «Tutto nella 0.1.54»): il telefono spegne il ponte (`TalosR4Avvio.kt`, `TALOS_ATTREZZI_DIFFERITI=0`) e
+ *   il Gemini diretto del PC non lo ha mai (`session-registry.mjs`, FORNITORE_SENZA_PONTE): lì tool_search, tool_describe e tool_call
+ *   non esistono, e il testo non li nomina più. Col ponte acceso (il PC di serie) il testo resta byte per byte quello di prima.
+ */
+const SCEGLIERE_SENZA_PONTE = SCEGLIERE.replace(', including the ones behind tool_search.', '.');
+const PASSO_3_SENZA_PONTE = '3. For each ability pick one tool.';
+
+test('SDS-PONTE-1: senza ponte «Choosing tools» non nomina tool_search, che non c è; col ponte il blocco resta quello di prima', async (t) => {
+  const [senza] = await giro(t, { strumentiDaSoli: true, attrezziDifferiti: false });
+  const [col] = await giro(t, { ...PC, strumentiDaSoli: true });
+  assert.ok(!senza.tools.some((a) => a.function.name === 'tool_search'), 'senza ponte tool_search non si offre');
+  assert.doesNotMatch(sistemaDi(senza), /tool_search/u);
+  assert.ok(sistemaDi(senza).includes(`\n\n${SCEGLIERE_SENZA_PONTE}`), 'il resto del blocco non cambia');
+  assert.ok(sistemaDi(col).includes(`\n\n${SCEGLIERE}`), 'col ponte, byte per byte quello di prima');
+  assert.equal(sistemaDi(senza), sistemaDi(col).replace(SCEGLIERE, SCEGLIERE_SENZA_PONTE));
+});
+
+test('SDS-PONTE-2: senza ponte il passo 3 di means-plan non manda a tool_describe e tool_call; col ponte resta com era', async (t) => {
+  const senza = await giro(t, { strumentiDaSoli: true, attrezziDifferiti: false }, CHIAMA_MEZZI, FINITO);
+  const col = await giro(t, { ...PC, strumentiDaSoli: true }, CHIAMA_MEZZI, FINITO);
+  const corpoSenza = senza[1].messages.find((m) => m.role === 'tool').content;
+  assert.doesNotMatch(corpoSenza, /tool_search|tool_describe|tool_call/u);
+  assert.equal(corpoSenza, CORPO_MEZZI.replace(CORPO_MEZZI.split('\n')[3], PASSO_3_SENZA_PONTE));
+  assert.equal(col[1].messages.find((m) => m.role === 'tool').content, CORPO_MEZZI);
 });
 
 test('SDS-P4-3: con le skill del progetto, means-plan si aggiunge in fondo; una skill del progetto con lo stesso nome vince', async (t) => {

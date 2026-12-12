@@ -156,6 +156,23 @@ export const RECEIPT_VIA:Readonly<Record<string,string>>=Object.freeze({
   /* core of desktop 0.2.3 (talosHarness.mjs `noAlloStrumentoDelGiro`): the person said no to this outside tool, whatever its
      arguments, until their next message, so it was refused without a card */
   'no-allo-strumento-nel-giro':'person-declined-tool-this-turn',
+  /* desktop 0.2.7 (talosHarness.mjs `motivoDellaPubblicazioneSenzaPersona`): nobody in front, and the shell command publishes outside the
+     computer. The command is read as shell words (two readings: bash, and PowerShell/cmd), every segment and substitution as an argv:
+     git push / send-email / subtree push, gh pr|issue|release|repo|workflow|gist|secret|variable|label writes, gh api writes,
+     npm/pnpm/yarn/bun/cargo/twine/gem/poetry/uv/dotnet/nuget/vsce/ovsx/deno/jsr publish, docker/podman push, mvn deploy,
+     gradle publish*, through sudo/env/npx/xargs/parallel/Start-Process and nested shells (read up to 3 levels deep, then only the
+     closed word check, which never lets more through); the old direct-form regex stays as a net under the reader. Fail closed (v3568):
+     a computed word up to the subcommand (variable, substitution, glob, brace expansion, PowerShell expression or escape, %X%, @a, !X!),
+     npm abbreviations resolved like npm 11.16, `git -c help.autocorrect`, shell aliases, decoded text into a shell, interpreter code
+     that names a table program, and over 64 KB anything that names the table or computes words are refused. Declared limits: a git
+     alias or help.autocorrect from the person's config, a project script (`npm run release`, `make deploy`), `cat x | bash` and a
+     program outside the table with no known program among its arguments pass. Review rev4: yarn workspace/workspaces foreach,
+     unknown options taking a value, git running a command from config/env/options (core.sshCommand, credential.helper, GIT_SSH_COMMAND,
+     --upload-pack...), git-push by path, more registries and hosts (lerna, changeset, semantic-release, vercel, firebase, glab, hg, sl,
+     svn, goreleaser, helm, hatch, gt, gh project/codespace) are refused; `$_` in a pipeline filter and `--dry-run` pass; the receipt
+     redacts secret shapes. Also declared limits: run-time obfuscations (`printf | sh`, awk system, concatenating code) and generic
+     transfers (rsync, scp, aws s3 cp, curl -T). */
+  'pubblica-senza-persona':'publish-without-person',
 });
 /** The receipt's `postcondizione` (talosHarness.mjs `postcondizioneDiScrivi`: retta/smentita/ignota, and `nessuna` when not checked). */
 export const RECEIPT_POSTCONDITION:Readonly<Record<string,string>>=Object.freeze({retta:'held',smentita:'contradicted',ignota:'unknown',nessuna:'none'});

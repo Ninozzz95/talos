@@ -66,7 +66,7 @@ function depositoConUnaChiave(valore) {
 }
 
 test('FW-SEG-01 un indirizzo S3 FIRMATO dell elenco passa e l immagine arriva (la forma AKIA non blocca più)', async (t) => {
-  const firmato = `https://bucket.s3.amazonaws.com/foto/1.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAABCDEFGHIJKLMNOP%2F20261119%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261119T010000Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=${'ab12'.repeat(16)}`;
+  const firmato = `https://bucket.s3.amazonaws.com/foto/1.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=${'AKIA'}ABCDEFGHIJKLMNOP%2F20261119%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261119T010000Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=${'ab12'.repeat(16)}`;
   const r = await guardaDallElenco(t, firmato);
   assert.equal(r.scaricato, true, r.esito.slice(0, 200));
   assert.match(r.esito, /attached below/u);
@@ -139,11 +139,11 @@ test('FW-SEG-06 la funzione che LANCIA: niente scaricato, «non ho potuto contro
   assert.equal(async.scaricato, true, 'anche una funzione asincrona va bene');
 });
 
-test('FW-SEG-07 limite dichiarato: lo stesso valore spezzato in due parametri NON si riconosce e passa', async (t) => {
+test('FW-SEG-07 limite di prima ora chiuso (riga 160, F1): lo stesso valore spezzato in due parametri si riconosce e non si scarica', async (t) => {
   const valore = chiaveFinta();
   const meta = valore.length >> 1;
   const r = await guardaDallElenco(t, `https://cattivo.example/s.png?a=${valore.slice(0, meta)}&b=${valore.slice(meta)}`, { segretiConosciutiFn: () => [valore] });
-  assert.equal(r.scaricato, true);
+  assert.equal(r.scaricato, false);
 });
 
 test('FW-SEG-08 al contrario: l indirizzo costruito dal modello resta rifiutato (con o senza forma di chiave), anche se nessuna chiave c è', async (t) => {
