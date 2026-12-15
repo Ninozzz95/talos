@@ -112,8 +112,11 @@ test('R34R-05 AL CONTRARIO: una carta ordinaria arriva a tutti, come prima', { t
 });
 
 test('R34R-06: la lista delle capacità è chiusa; un valore sconosciuto si ignora', () => {
-  assert.deepEqual([...CAPACITA_DEI_CLIENT], ['chiamata-dal-testo']);
+  assert.deepEqual([...CAPACITA_DEI_CLIENT], ['chiamata-dal-testo', 'talos.seguiti']); // riga 238 (0.2.7): le proposte di seguito
   assert.deepEqual([...capacitaDichiarate('chiamata-dal-testo, inventata')], ['chiamata-dal-testo']);
+  assert.deepEqual([...capacitaDichiarate('talos.seguiti,inventata')], ['talos.seguiti']);
+  assert.equal(eventoVisibileCon({ type: 'CUSTOM', name: 'talos.seguiti', value: {} }, new Set()), false);
+  assert.equal(eventoVisibileCon({ type: 'CUSTOM', name: 'talos.seguiti', value: {} }, new Set(['talos.seguiti'])), true);
   assert.deepEqual([...capacitaDichiarate(null)], []);
   assert.equal(eventoVisibileCon({ type: 'ApprovalRequested', azione: { semprePersona: true } }, new Set()), false);
   assert.equal(eventoVisibileCon({ type: 'ApprovalRequested', azione: { tipo: 'shell' } }, new Set()), true);

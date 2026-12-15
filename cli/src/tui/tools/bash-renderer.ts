@@ -1,4 +1,4 @@
-import type {ToolKindRenderer} from './registry.ts';import {boundedLines,detailWidth,formatDuration,moreLines,outputTail,outputText,parseArgs,sanitizeDisplayText,withoutKernelExitLine} from './shared.ts';import {truncateDisplay} from '../text-width.ts';import {t} from '../../i18n/index.ts';
+import type {ToolKindRenderer} from './registry.ts';import {boundedLines,detailWidth,formatDuration,moreLines,outputTail,outputText,parseArgs,sanitizeDisplayText,withoutKernelExitLine} from './shared.ts';import {truncateDisplay} from '../text-width.ts';import {t} from '../../i18n/index.ts';import {withoutSavedOutputNotice} from '../../runtime/output-store.ts';
 /* R2 lane T: the kernel's `shell` sends `comando` and the model's own `descrizione` ("shown to the person watching",
    talosHarness.mjs:1702-1720), which leads the detail; `prova` sends no argument at all.
    R3 (Q-R3-10): the output is a TAIL — the last 5 lines (errors are at the end), 40 in the expanded view — with the lines
@@ -13,9 +13,12 @@ export const renderBash:ToolKindRenderer=(row,context)=>{
   const live=row.status==='queued'||row.status==='running'||row.status==='streaming';
   let liveTail=false;
   if(row.status!=='denied'){
-    const tail=outputTail(live?row.liveOutput:withoutKernelExitLine(outputText(row)),context.expanded?TAIL_EXPANDED:TAIL);
     /* UI Phase 0 D14: the count of the lines above the tail stands above it; a kept output (R5a S6) only bounds it. */
     const kept=Boolean((row as {savedOutput?:unknown}).savedOutput);
+    /* M8 (C6): a kernel-saved output says where it is in its own row (tool-row.ts withSavedOutput), so the notice the model
+       read is not drawn a second time as output */
+    const finished=withoutKernelExitLine(outputText(row));
+    const tail=outputTail(live?row.liveOutput:kept?withoutSavedOutputNotice(finished):finished,context.expanded?TAIL_EXPANDED:TAIL);
     if(tail.hidden>0)detail.push(moreLines(tail.hidden,tail.atLeast||kept));
     detail.push(...tail.lines.map(line=>truncateDisplay(sanitizeDisplayText(line),detailWidth(context.width))||' '));
     const summary:string[]=[];

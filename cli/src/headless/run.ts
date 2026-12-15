@@ -28,7 +28,7 @@ import {redactObject} from '../diagnostics/redact.ts';
 /* R3 Q-R3-8b: `signal` = the person pressed Ctrl+C (main.ts); `interruptGraceMs` = how long the kernel may take to end the run. */
 /* C-006: `toolOutputRoot` = `<dataRoot>/tool-output`; the run's session may read its own saved outputs there. */
 /* `attachIfTooLarge` (0.6.13, `--attach-if-too-large`): a request too large for the model goes as an attachment (kernel `allegaSeTroppoGrande`) */
-type CommonInput={attachIfTooLarge?:boolean;toolOutputRoot?:string;projectRoot:string;model:string;explicitModel?:string;permissionMode:PermissionMode;timeoutSeconds?:number;permissionRules?:RuleSetInput;autoClassifier?:AutoClassifier;from?:number;checkpointsRoot?:string;protocolVersion?:TalosProtocolVersion;signal?:AbortSignal;interruptGraceMs?:number;agentWakeGraceMs?:number;backgroundStopWaitMs?:number};
+type CommonInput={attachIfTooLarge?:boolean;toolOutputRoot?:string;/* M8 (C2): `<sessionsRoot>/uscite`, the kernel's saved outputs of this run's session */savedOutputRoot?:string;projectRoot:string;model:string;explicitModel?:string;permissionMode:PermissionMode;timeoutSeconds?:number;permissionRules?:RuleSetInput;autoClassifier?:AutoClassifier;from?:number;checkpointsRoot?:string;protocolVersion?:TalosProtocolVersion;signal?:AbortSignal;interruptGraceMs?:number;agentWakeGraceMs?:number;backgroundStopWaitMs?:number};
 const INTERRUPT_GRACE_MS=5_000;
 /*
  * R3 Q-R3-8b, gate E8. Ctrl+C on `talos -p` asks the runtime to stop the run and waits for its terminal event (at most
@@ -149,7 +149,7 @@ export async function turnChangedFiles(input:Pick<CommonInput,'checkpointsRoot'|
 }
 
 function collectV1(runtime:CliRuntime,id:string,input:CommonInput,onEvent?:EventSink,notices:readonly string[]=[],checkpoint:HeadlessTurnCheckpoint|null=null):Promise<{events:CliEvent[];result:RunResult}>{
-  const engine=createPermissionEngine({/* R2-F1 (cure 208 bis): trust taken away mid-run asks */askEverything:()=>runtime.folderTrust?.()===false,projectRoot:input.projectRoot,...(input.toolOutputRoot?{toolOutputRoot:input.toolOutputRoot}:{}),rules:input.permissionRules??{allow:[],ask:[],deny:[]},mode:input.permissionMode,...(input.autoClassifier?{classifier:input.autoClassifier}:{}),secretRecheck:sessionSecretRecheck(input.projectRoot)});
+  const engine=createPermissionEngine({/* R2-F1 (cure 208 bis): trust taken away mid-run asks */askEverything:()=>runtime.folderTrust?.()===false,projectRoot:input.projectRoot,...(input.toolOutputRoot?{toolOutputRoot:input.toolOutputRoot}:{}),...(input.savedOutputRoot?{savedOutputRoot:input.savedOutputRoot}:{}),rules:input.permissionRules??{allow:[],ask:[],deny:[]},mode:input.permissionMode,...(input.autoClassifier?{classifier:input.autoClassifier}:{}),secretRecheck:sessionSecretRecheck(input.projectRoot)});
   const bridge=createEventBridge(id,undefined,secretValuesFromEnvironment(process.env));const events:CliEvent[]=[];const accumulator=createRunResultAccumulator();const offset=notices.length;
   for(const [index,message] of notices.entries()){const event=noticeEvent(id,index+1,message);if(!onEvent)events.push(event);accumulator.add(event);onEvent?.(event);}
   return new Promise((resolve)=>{
@@ -188,7 +188,7 @@ function collectV1(runtime:CliRuntime,id:string,input:CommonInput,onEvent?:Event
 }
 
 function collectV2(runtime:CliRuntime,id:string,input:CommonInput,onEvent?:V2EventSink,notices:readonly string[]=[],checkpoint:HeadlessTurnCheckpoint|null=null):Promise<{events:TalosV2Event[];result:TalosV2RunResult}>{
-  const engine=createPermissionEngine({/* R2-F1 (cure 208 bis): trust taken away mid-run asks */askEverything:()=>runtime.folderTrust?.()===false,projectRoot:input.projectRoot,...(input.toolOutputRoot?{toolOutputRoot:input.toolOutputRoot}:{}),rules:input.permissionRules??{allow:[],ask:[],deny:[]},mode:input.permissionMode,...(input.autoClassifier?{classifier:input.autoClassifier}:{}),secretRecheck:sessionSecretRecheck(input.projectRoot)});
+  const engine=createPermissionEngine({/* R2-F1 (cure 208 bis): trust taken away mid-run asks */askEverything:()=>runtime.folderTrust?.()===false,projectRoot:input.projectRoot,...(input.toolOutputRoot?{toolOutputRoot:input.toolOutputRoot}:{}),...(input.savedOutputRoot?{savedOutputRoot:input.savedOutputRoot}:{}),rules:input.permissionRules??{allow:[],ask:[],deny:[]},mode:input.permissionMode,...(input.autoClassifier?{classifier:input.autoClassifier}:{}),secretRecheck:sessionSecretRecheck(input.projectRoot)});
   const secrets=secretValuesFromEnvironment(process.env);const bridge=createV2EventBridge(id,undefined,secrets);const events:TalosV2Event[]=[];const accumulator=createV2RunResultAccumulator();
   for(const [index,message] of notices.entries()){const event=createV2SyntheticEvent({sessionId:id,eventId:'talos:'+encodeURIComponent(id)+':provider-notice:'+(index+1),type:'warning',data:{code:'PROVIDER_KEY_ORIGIN',message}});if(!onEvent)events.push(event);accumulator.add(event);onEvent?.(event);}
   return new Promise((resolve)=>{

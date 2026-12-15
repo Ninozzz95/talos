@@ -55,10 +55,12 @@ test('TCF-02 verso contrario: senza la funzione, o con un valore non valido o un
     const { alKernel, politica } = await giroSpiato({ finestraTokenFn: () => 1_000_000, ...(tettoCompattazioneFn ? { tettoCompattazioneFn } : {}) });
     assert.ok(alKernel);
     assert.equal(Object.hasOwn(alKernel, 'tettoCompattazioneToken'), false, String(tettoCompattazioneFn));
-    /* owner 11/11 17:47: il tetto del motore (200.000) vale anche sopra 266.667 di finestra; dal passaggio dopo il revisore unico
-       (punto 4, giudice v1541) la politica lo dice `explicit-cap` + `engineCeiling`, perché il telefono di oggi scriva il vero. */
-    assert.equal(politica.triggerTokens, 200_000, String(tettoCompattazioneFn));
-    assert.equal(politica.source, 'explicit-cap');
-    assert.equal(politica.engineCeiling, true);
+    /* Riga 31 (owner 11/12/2026, progetto PROGETTO-31-FINESTRA-VERA, Q1): il tetto fisso del motore (200.000, owner 11/11 17:47) esce
+       dalla strada di serie: senza tetto scritto vale il 75% della finestra vera, e la politica dice il vero, `route-minimum` sulla
+       finestra del modello, senza piu `engineCeiling`. */
+    assert.equal(politica.triggerTokens, 750_000, String(tettoCompattazioneFn));
+    assert.equal(politica.source, 'route-minimum');
+    assert.equal(politica.windowSource, 'real-window');
+    assert.equal(Object.hasOwn(politica, 'engineCeiling'), false);
   }
 });

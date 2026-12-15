@@ -53,6 +53,7 @@ export const NOMI_DAL_DIZIONARIO = Object.freeze({
   "varie.commandsDefault.title": { en: "Where commands run · new conversations", it: "Dove girano i comandi · conversazioni nuove" },
   "modelli.publicCatalog.title": { en: "Public model list", it: "Catalogo pubblico dei modelli" },
   "blocchi.settings.title": { en: "Live blocks in replies", it: "Blocchi vivi nelle risposte" },
+  "seguiti.settings.title": { en: "Suggest next messages", it: "Proponi i prossimi messaggi" },
   "modello.permissions.useANormalUser": { en: "Use a normal user if the distro has one", it: "Usa un utente normale se la distro ne ha uno" },
   "computer.settings.title": { en: "Computer use", it: "Uso del computer" },
   "varie.codeMode.title": { en: "Combine steps into a small program", it: "Unisci i passi in un piccolo programma" },

@@ -284,3 +284,15 @@ test('MODEL-REASONING-CATALOG-04 contrario — capacità assenti restano null, m
   const { modelli } = await catalogo.ottieni();
   assert.equal(modelli[0].reasoning, null);
 });
+
+test('R31-GLM (giudice v3577, 11/12/2026): z-ai/glm-5.3 dal catalogo parte da «low»; senza «low» fra i livelli resta quello del catalogo', async () => {
+  const conLow = createModelCatalog({ fetchFn: fetchFinto({ data: [
+    { id: 'z-ai/glm-5.3', name: 'GLM 5.3', reasoning: { supported_efforts: ['high', 'low'], default_effort: 'high' } },
+    { id: 'z-ai/glm-5.2', name: 'GLM 5.2', reasoning: { supported_efforts: ['high', 'low'], default_effort: 'high' } },
+  ] }) });
+  const { modelli } = await conLow.ottieni();
+  assert.equal(modelli.find((m) => m.id === 'z-ai/glm-5.3').reasoning.defaultEffort, 'low');
+  assert.equal(modelli.find((m) => m.id === 'z-ai/glm-5.2').reasoning.defaultEffort, 'high');
+  const senzaLow = createModelCatalog({ fetchFn: fetchFinto({ data: [{ id: 'z-ai/glm-5.3', name: 'GLM 5.3', reasoning: { supported_efforts: ['high'], default_effort: 'high' } }] }) });
+  assert.equal((await senzaLow.ottieni()).modelli[0].reasoning.defaultEffort, 'high');
+});

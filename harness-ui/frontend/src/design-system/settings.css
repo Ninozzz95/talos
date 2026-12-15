@@ -254,6 +254,10 @@
    frase lunga e non va a capo a 49ch. Nel foglio e non in `style=`: la CSP `style-src 'self'` (http-app.mjs:1194) spegne gli attributi. */
 #schermoImpostazioni[data-settings-ui="v3"] [data-settings-card="memoria-modello"] .talos-setting > .settings-field-control { max-width: min(100%, 440px); width: 55%; }
 #schermoImpostazioni[data-settings-ui="v3"] [data-settings-card="memoria-modello"] [data-memoria-modello-in-uso] { max-width: none; }
+/* 11/12/2026, riga 31: la carta «Finestra di lavoro» ha lo stesso nome intero del modello e, nel secondo menu, il costo accanto a ogni
+   finestra («600k · ~$0.01 warm, ~$0.14 cold per message»): la stessa colonna larga della sorella, e le soglie su una riga sola. */
+#schermoImpostazioni[data-settings-ui="v3"] [data-settings-card="memoria-finestra-di-lavoro"] .talos-setting > .settings-field-control { max-width: min(100%, 440px); width: 55%; }
+#schermoImpostazioni[data-settings-ui="v3"] [data-settings-card="memoria-finestra-di-lavoro"] [data-finestra-lavoro-soglie] { max-width: none; }
 .settings-field-control { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 .settings-field-control > select { flex: 1; min-width: 0; width: 100%; }
 #schermoImpostazioni .settings-field-control .talos-setting__control { flex: 1; min-width: 0; grid-template-columns: minmax(60px, 1fr) auto; }

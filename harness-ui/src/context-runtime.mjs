@@ -8,7 +8,7 @@ import { createDesktopContextService } from './context-desktop-service.mjs';
 import { conAncoraDelFornitore } from './context-token-counters.mjs';
 import { separaFonteModello } from './model-destination.mjs';
 import { storiaPerIlMotore } from './session-registry.mjs'; // C1: le regole del giornale stanno nel registro
-import { RIGA_RECUPERO, indiceMeccanico, leggiTettoEsplicito, TETTO_TOKEN_DEFAULT, eNotaDiTalos, finestraMassimaDelTetto } from './kernel/compattazione-desktop.mjs';
+import { RIGA_RECUPERO, indiceMeccanico, leggiTettoEsplicito, eNotaDiTalos, calcolaSoglie, riservaDellaRichiesta } from './kernel/compattazione-desktop.mjs';
 /*
  * C1, review del bugfixer su 59cdfdcba (Y1): le BUSTE che TALOS scrive nella conversazione come messaggi `user` — il risultato di
  * un sotto-agente (`confine-dati.mjs::testoDelRisultatoFiglio`), l'esito di un Workflow (`testoDellEsitoWorkflow`), la domanda
@@ -59,14 +59,21 @@ export async function resolveDesktopContextProfile({ profiles, provider, model, 
  * con TALOS_COMPACTION_TOKEN_CAP, più 0,75 della finestra) e il motore, che compatta a 0,75 del suo limite, così scatta vicino
  * allo stesso punto anche su un modello da 1M. Finestra ignota ⇒ la stessa, prudenziale. Il motore locale vale solo se è
  * pronto con QUEL modello e dice la sua finestra vera.
+ * ⚠ Riga 31 (11/12/2026): il tetto fisso di 200.000 non vale piu sulla finestra nota (vedi sotto); resta solo per la finestra ignota.
  */
 /** La finestra prudente per un modello del motore dell'app di cui non si conosce l'apertura (come il motore locale del PC, L1-d). */
 export const FINESTRA_PRUDENTE_MOTORE_DELL_APP = 16_384;
 
-export async function resolveDesktopDefaultProfile({ provider, model, finestraFn, readLocalRuntime, env = process.env }) {
-  const tetto = leggiTettoEsplicito(env) ?? TETTO_TOKEN_DEFAULT;
-  const massima = finestraMassimaDelTetto(tetto); // 11/11/2026 (owner 17:47): lo stesso numero del compattatore di prima, scritto nel nucleo
+/*
+ * Riga 31 (owner 11/12/2026, Q1-Q2, punto 5): la finestra del motore e quella del registro, dalla STESSA funzione del nucleo
+ *   (`calcolaSoglie` → `finestraDiLavoroEffettiva`): la finestra vera del catalogo, la finestra di lavoro scelta dalla persona
+ *   (`finestraDiLavoroFn`) e un tetto scritto apposta, che puo solo abbassare. Il tetto fisso di 200.000 (266.667 di finestra) resta solo
+ *   per la finestra ignota. La riserva d'uscita copre la parte della finestra che il registro tiene per la risposta (`limiteUscitaFn`).
+ */
+export async function resolveDesktopDefaultProfile({ provider, model, finestraFn, finestraDiLavoroFn = null, limiteUscitaFn = null, readLocalRuntime, env = process.env }) {
+  const tetto = leggiTettoEsplicito(env);
   let finestra;
+  let uscita = null;
   if (provider === 'local') {
     const runtime = await readLocalRuntime?.();
     if (runtime?.state !== 'ready' || runtime.modelId !== model || !Number.isSafeInteger(runtime.windowTokens) || runtime.windowTokens <= 0) fail('CTX_RUNTIME_PROFILE_MISMATCH', 'The local model is not ready with this model and a known window.', nonPronto(runtime));
@@ -82,12 +89,18 @@ export async function resolveDesktopDefaultProfile({ provider, model, finestraFn
     try { dalCatalogo = finestraFn?.(id) ?? null; } catch { dalCatalogo = null; }
     /* e il motore dell'app senza una finestra nota non è un modello da cloud: la prudente del motore locale (L1-d, 16.384), mai 266.667 */
     if (!(Number.isSafeInteger(dalCatalogo) && dalCatalogo > 0) && provider === 'locale-ospite') dalCatalogo = FINESTRA_PRUDENTE_MOTORE_DELL_APP;
-    finestra = Number.isSafeInteger(dalCatalogo) && dalCatalogo > 0 ? Math.min(dalCatalogo, massima) : massima;
+    const leggi = (fn) => { try { const v = fn?.(id); return Number.isSafeInteger(v) && v > 0 ? v : null; } catch { return null; } };
+    uscita = leggi(limiteUscitaFn);
+    const soglie = calcolaSoglie({ tettoToken: tetto, finestraToken: Number.isSafeInteger(dalCatalogo) && dalCatalogo > 0 ? dalCatalogo : null,
+      finestraDiLavoro: leggi(finestraDiLavoroFn), uscitaToken: uscita });
+    finestra = soglie.finestraDiLavoroEffettiva;
   }
   /* 21/10/2026: un motore a posto unico (motore dell'app, motore del PC con `-np 1`) non riceve riassunti in sottofondo durante il giro */
   /* CONTRATTO-R30-R31 (owner 30/10/2026): 32.000 come Claude Code (era 16.384, che GLM col ragionamento alto si mangiava tutto); sotto una
-     finestra di 131.072 non cambia niente (un ottavo della finestra), e il nucleo non supera il limite d'uscita del modello */
-  return { provider, model, windowTokens: finestra, responseReserve: Math.min(32_000, Math.floor(finestra / 8)),
+     finestra di 131.072 non cambia niente (un ottavo della finestra), e il nucleo non supera il limite d'uscita del modello.
+     Cura r31 (revisione dell'11/12, difetti 1 e 4): la riserva e il `max_tokens` dei riassunti e di `usage authorize` del motore, e la
+     stessa che toglie il registro (`riservaDellaRichiesta`): mai piu fino a 128.000 per un limite d'uscita dichiarato grande. */
+  return { provider, model, windowTokens: finestra, responseReserve: riservaDellaRichiesta({ finestraToken: finestra, uscitaToken: uscita }),
     ...(provider === 'local' || provider === 'locale-ospite' ? { singleSlot: true } : {}) };
 }
 

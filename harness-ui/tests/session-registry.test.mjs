@@ -2950,29 +2950,30 @@ test('373 G5 — rumore 375: ls .*.json, ls -la .*.json e gli altri glob generic
   assert.deepEqual(await senzaLaCartaAttesa(G5_RUMORE_375, false), [], 'questi comandi chiedevano una carta inutile');
 });
 
-/* Condizione 2 del giudice, giro 5: il tempo del cancello INTERO (il pre_tool_call del registro vero), media di 20 corse dopo una di
-   riscaldamento. 4 KB sotto 5 ms e 12 KB sotto 50 ms per `\\`, backtick, `\\`` e `\\"` (nel giro 4 la forma quadratica costava 283 ms a
-   12 KB), e per `[[:` e le graffe. Ogni riga si misura due volte: senza nome (nessuna carta) e col nome in coda. Senza ascoltatori il
-   comando che nomina il file si rifiuta subito, senza carta, sullo stesso cammino: a cancello spento la prova è rossa. */
-/* FERMO 15:54 dell uscita 0.2.6 (PR 118): sul runner Windows di GitHub la media sui 4 KB e 5.82-9.29 ms in tutte le corse (qui sotto 5).
-   Sul runner (CI) il tetto si moltiplica per 4 e la misura si stampa, come le altre prove di tempo (`permessi-glob-lineare.test.mjs:31`);
-   in locale i tetti restano 5 e 50 ms. */
-/* FERMO dell uscita 0.2.7 (PR 122, 12/12): sul runner la MEDIA dei 4 KB di backtick e arrivata a 21.02 ms (tetto 20): in una media di
-   20 giri basta un solo giro rallentato dal carico della macchina (raccolta dei rifiuti, altri processi) per passare il tetto. Ora si
-   giudica il MINIMO dei 20 giri (il giro piu veloce, come consiglia la documentazione di timeit di Python: il carico aggiunge tempo, non
-   ne toglie); mediana e media si stampano accanto. La forma quadratica costa a OGNI giro (283 ms a 12 KB nel giro 4), quindi anche il giro
-   piu veloce la vede: un mutante quadratico resta rosso (minimo 32.74 ms, tetto 20), uno con 4 giri lenti su 20 resta verde (sotto carico
-   la sua mediana era salita a 33 ms). Tetti invariati. La sessione si chiude in un
-   finally: se la prova cade a meta non lascia la sua cartella nella TEMP (DESK-TEMP-1 la conterebbe come residuo). */
-const MOLTIPLICATORE_CI_373 = process.env.CI && process.env.CI !== 'false' ? 4 : 1;
-test('373 G5 — tempo del cancello intero: 4 KB di \\ e di backtick sotto 5 ms, 12 KB sotto 50 ms, e il nome in coda chiede', { timeout: 60_000 }, async (t) => {
+/* Condizione 2 del giudice, giro 5: il tempo del cancello INTERO (il pre_tool_call del registro vero) per `\\`, backtick, `\\`` e `\\"`
+   (nel giro 4 la forma quadratica costava 283 ms a 12 KB), e per `[[:` e le graffe. Ogni riga si misura due volte: senza nome (nessuna
+   carta) e col nome in coda. Senza ascoltatori il comando che nomina il file si rifiuta subito, senza carta, sullo stesso cammino: a
+   cancello spento la prova è rossa.
+   Giudice v3306 (07/12): il tetto assoluto di 5 ms a 4 KB è caduto 4 volte in 2 giorni sotto carico (uscita 0.2.6, Galaxy, suite 0.2.7:
+   5,34-9,29 ms di media) e si trascinava dietro DESK-TEMP-1. Ora la misura è RELATIVA e il carico della macchina si cancella:
+   - ogni tempo è il MINIMO di 20 corse dopo una di riscaldamento: il carico aggiunge tempo e non ne toglie, il minimo è il costo vero;
+   - linearità: il tempo a 12 KB diviso il tempo a 4 KB dello stesso pezzo resta sotto 6 (lineare = 3, quadratico = 9). Misurato sul PC
+     dell owner il 07/12, tre corse: 1,12-2,65 per `\\`, backtick, `\\``, `\\"` e `[[:`; 3,28-4,35 per le graffe, l unico pezzo che
+     cresce un po più che in linea (12 KB in 16,8 ms al massimo);
+   - un tetto di catastrofe resta assoluto, largo: 4 KB sotto 50 ms e 12 KB sotto 150 ms (la forma del giro 4 a 12 KB era 283 ms).
+   Il confronto con un comando di sole `a` della stessa lunghezza non è un invariante (le graffe costano fino a 27 volte, ed erano già
+   accettate): non si usa. Sul runner (CI) solo il tetto di catastrofe si moltiplica per 4, col modello comune `MOLTIPLICATORE_CI`
+   (`permessi-glob-lineare.test.mjs:31`); il rapporto no, perché il carico tocca tutte e due le misure. Le misure si stampano sempre. */
+const MOLTIPLICATORE_CI = process.env.CI && process.env.CI !== 'false' ? 4 : 1;
+const RAPPORTO_LINEARE_373 = 6;
+test('373 G5 — tempo del cancello intero: lineare da 4 a 12 KB (meno di 6 volte), mai una catastrofe (50 e 150 ms), e il nome in coda chiede', { timeout: 60_000 }, async (t) => {
   const finta = sessioneControllabile();
   const registro = createSessionRegistry({
     avviaSessioneFn: finta.avviaSessioneFn, preparaEsecuzioneFn: preparaEsecuzioneFinta, modello: 'm', chiave: 'k',
     caricaHooksFn: async () => ({ hooks: [] }),
   });
   registro.avvia('task-vero', { permessiScelto: 'Workspace write' });
-  const media = async (comando, nomina) => {
+  const minimo = async (comando, nomina) => {
     const corsa = () => finta.ultimoInput.hookFn({ tipo: 'pre_tool_call', azione: 'shell', argomenti: { comando }, giro: 0 });
     const primo = await corsa();
     if (nomina) {
@@ -2981,27 +2982,30 @@ test('373 G5 — tempo del cancello intero: 4 KB di \\ e di backtick sotto 5 ms,
     } else {
       assert.deepEqual(primo, { consentito: true }, `${comando.slice(0, 40)}…: nessuna carta`);
     }
-    const giri = [];
+    let meglio = Infinity;
     for (let k = 0; k < 20; k += 1) {
       const t0 = performance.now();
       await corsa();
-      giri.push(performance.now() - t0);
+      meglio = Math.min(meglio, performance.now() - t0);
     }
-    giri.sort((a, b) => a - b);
-    return { mediana: (giri[9] + giri[10]) / 2, media: giri.reduce((x, y) => x + y, 0) / giri.length, minimo: giri[0] };
+    return meglio;
   };
   const lungo = (pezzo, n) => `echo ${pezzo.repeat(Math.ceil(n / pezzo.length))}`.slice(0, n);
   try {
   for (const pezzo of ['\\', '`', '\\`', '\\"', '[[:', '{a,b}']) {
-    for (const [n, tetto] of [[4096, 5], [12_288, 50]]) {
-      for (const nomina of [false, true]) {
-        const comando = nomina ? `${lungo(pezzo, n - 30)} > .computer-use-luoghi.json` : lungo(pezzo, n);
-        const { mediana, media: ms, minimo } = await media(comando, nomina);
-        const tettoQui = tetto * MOLTIPLICATORE_CI_373;
-        const misura = `${mediana.toFixed(2)} ms di mediana (media ${ms.toFixed(2)}, minimo ${minimo.toFixed(2)})`;
-        if (MOLTIPLICATORE_CI_373 > 1) t.diagnostic(`${n} B di ${pezzo}${nomina ? ' col nome' : ''}: ${misura} (tetto ${tetto} in locale, ${tettoQui} sul runner)`);
-        assert.ok(minimo < tettoQui, `${n} B di ${pezzo}${nomina ? ' col nome' : ''}: ${misura}, il tetto è ${tettoQui}`);
+    for (const nomina of [false, true]) {
+      const ms = {};
+      const nome = `${pezzo}${nomina ? ' col nome' : ''}`;
+      for (const [n, catastrofe] of [[4096, 50], [12_288, 150]]) {
+        ms[n] = await minimo(nomina ? `${lungo(pezzo, n - 30)} > .computer-use-luoghi.json` : lungo(pezzo, n), nomina);
+        const tettoQui = catastrofe * MOLTIPLICATORE_CI;
+        t.diagnostic(`${n} B di ${nome}: ${ms[n].toFixed(3)} ms al minimo (catastrofe ${tettoQui} ms)`);
+        assert.ok(ms[n] < tettoQui, `${n} B di ${nome}: ${ms[n].toFixed(2)} ms, il tetto di catastrofe è ${tettoQui}`);
       }
+      /* sotto un ventesimo di millisecondo il cronometro è solo rumore: il denominatore non scende sotto 0,05 ms */
+      const crescita = ms[12_288] / Math.max(ms[4096], 0.05);
+      t.diagnostic(`${nome}: da 4 a 12 KB × ${crescita.toFixed(2)} (lineare 3, quadratico 9, tetto ${RAPPORTO_LINEARE_373})`);
+      assert.ok(crescita < RAPPORTO_LINEARE_373, `${nome}: da 4 a 12 KB il tempo cresce di ${crescita.toFixed(2)} volte, oltre ${RAPPORTO_LINEARE_373}: non è più lineare`);
     }
   }
   } finally {

@@ -9,6 +9,8 @@
 import { t } from '../lingua.js';
 import { el, tasto } from './comune.js';
 import { disegnaBlocco } from './guscio.js';
+import { rimettiModifica } from './modifica.js';
+import { versioneCorrente } from '../../../../src/blocchi/versioni.mjs';
 
 const FOCALIZZABILI = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]';
 
@@ -23,18 +25,40 @@ export function creaVisteDelBlocco({ document: doc, colonna, apriColonna, chiudi
   let schermo = null;
 
   /* le opzioni sono quelle del blocco in chat, stato compreso: cambia solo che le azioni non riaprono la vista in cui si è già */
-  const corpo = ({ risultato, opzioni }) => disegnaBlocco(risultato, { ...opzioni, azioni: {}, senzaTitolo: true });
+  function corpo({ risultato, opzioni, nodo }, pannello, testa) {
+    const storico = nodo.__storico;
+    const corrente = versioneCorrente(storico);
+    const vista = disegnaBlocco(corrente ? { ...risultato, blocco: corrente.blocco } : risultato,
+      { ...opzioni, storico, azioni: {}, senzaTitolo: true });
+    vista.__viste = nodo.__viste ??= new Set([nodo]);
+    vista.__viste.add(vista);
+    vista.__originale = nodo;
+    vista.__aggiornaTitolo = titolo => {
+      testa.querySelector('h2').textContent = titolo;
+      if (pannello.getAttribute('role') === 'dialog') pannello.setAttribute('aria-label', titolo || t('blocchi.actions.fullScreen'));
+    };
+    vista.__aggiornaTitolo(vista.getAttribute('aria-label') || '');
+    vista.__esitoModifica = nodo.__esitoModifica;
+    if (vista.__esitoModifica) rimettiModifica(vista);
+    return vista;
+  }
+
+  function rimuovi(pannello) {
+    const vista = pannello.querySelector('.gu');
+    vista?.__viste?.delete(vista);
+    pannello.remove();
+  }
 
   function chiudiLato() {
     lato?.frase?.remove();
-    lato?.nodo.remove();
+    if (lato) rimuovi(lato.nodo);
     lato = null;
   }
   function esci() {
     if (!schermo) return;
     const { nodo, ritorno } = schermo;
     schermo = null;
-    nodo.remove();
+    rimuovi(nodo);
     if (ritorno?.isConnected) ritorno.focus();
   }
 
@@ -53,7 +77,7 @@ export function creaVisteDelBlocco({ document: doc, colonna, apriColonna, chiudi
     chiudi.addEventListener('click', () => { const nostra = lato?.colonnaNostra; chiudiLato(); if (nostra) chiudiColonna(); });
     testa.append(el(doc, 'h2', '', blocco.titolo || ''), aSchermo, chiudi);
     const dentro = el(doc, 'div', 'gu-lato__corpo');
-    dentro.append(corpo(contesto));
+    dentro.append(corpo(contesto, nodo, testa));
     nodo.append(testa, dentro);
     let frase = null;
     const sotto = contesto.nodo?.querySelector?.('.gu__sotto');
@@ -67,7 +91,7 @@ export function creaVisteDelBlocco({ document: doc, colonna, apriColonna, chiudi
 
   function apriSchermo(blocco, contesto) {
     const ritorno = schermo ? schermo.ritorno : doc.activeElement;
-    if (schermo) { schermo.nodo.remove(); schermo = null; }
+    if (schermo) { rimuovi(schermo.nodo); schermo = null; }
     const nodo = el(doc, 'div', 'gu-schermo');
     nodo.tabIndex = -1;
     nodo.dataset.schermoAperto = blocco.id;
@@ -81,7 +105,7 @@ export function creaVisteDelBlocco({ document: doc, colonna, apriColonna, chiudi
     uscita.addEventListener('click', esci);
     testa.append(el(doc, 'h2', '', blocco.titolo || ''), aLato, uscita);
     const dentro = el(doc, 'div', 'gu-schermo__corpo');
-    dentro.append(corpo(contesto));
+    dentro.append(corpo(contesto, nodo, testa));
     nodo.append(testa, dentro);
     nodo.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); esci(); return; }

@@ -424,10 +424,9 @@ test('CTX-REG-POLICY — la sessione espone la stessa soglia verificata usata da
     modello: 'z-ai/glm-5.3-flash', chiave: 'k', finestraTokenFn: () => 1_000_000 });
   const { sessionId } = registro.avvia('task-vero');
   assert.equal(finta.ultimoInput.finestraToken, 1_000_000);
-  assert.deepEqual(registro.politicaCompattazione(sessionId), {
-    windowTokens: 1_000_000, triggerTokens: 200_000, warningTokens: 160_000, // owner 11/11 17:47: il tetto del motore anche qui
-    emergencyTokens: 240_000, source: 'explicit-cap', engineCeiling: true, modelId: 'z-ai/glm-5.3-flash', inProgress: false,
-  });
+  /* ⚠ riga 31 (owner 11/12/2026, Q1-Q2): niente piu tetto del motore sulla strada di serie (era 200.000, owner 11/11 17:47) */
+  assert.deepEqual(registro.politicaCompattazione(sessionId), { windowTokens: 1_000_000, triggerTokens: 750_000, warningTokens: 600_000, emergencyTokens: 900_000, source: 'route-minimum',
+    windowSource: 'real-window', baseTokens: 1_000_000, outputReserveTokens: 0, edgeTokens: 375_000, modelId: 'z-ai/glm-5.3-flash', inProgress: false });
   finta.concludi({ type: 'RunFinished' }, { ok: true, esito: { comeFinita: 'concluso', messaggiFinali: [] } });
 });
 

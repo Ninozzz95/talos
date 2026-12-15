@@ -21,6 +21,9 @@ export const TETTI_BOLLA = Object.freeze({ testo: 20_000, allegati: 20, nome: 30
 
 /* FE-003: i blocchi che danno un gesto. Lista chiusa, come `puoAgire` nel client. */
 const TIPI_DI_BLOCCO_CON_GESTO = new Set(['scelte', 'modulo']);
+/* Riga 247 (secondo giro): «Modifica…» di un blocco. La bolla tiene il blocco solo per la nota «dal blocco «titolo»» dopo una ricarica;
+   ⛔ non è un gesto (decisione 277): nessun evento d'azione (`session-registry.mjs`, `annunciaAzioneDelBlocco`), nessun blocco spento. */
+export const TIPO_MODIFICA_DEL_BLOCCO = 'modifica';
 
 const ID_ALLEGATO = /^[0-9a-f]{24}$/u;
 
@@ -50,7 +53,7 @@ function allegatoDellaBolla(a) {
  * vengono dal modello: sono solo testo con un tetto. ⛔ Il campo non dà nessun permesso e non arriva al modello, come tutta la bolla.
  */
 function bloccoDellaBolla(b) {
-    if (!b || typeof b !== 'object' || Array.isArray(b) || !TIPI_DI_BLOCCO_CON_GESTO.has(b.tipo)) return null;
+    if (!b || typeof b !== 'object' || Array.isArray(b) || !(TIPI_DI_BLOCCO_CON_GESTO.has(b.tipo) || b.tipo === TIPO_MODIFICA_DEL_BLOCCO)) return null;
     const { idBlocco, chiave } = b;
     if (typeof idBlocco !== 'string' || idBlocco.length === 0 || idBlocco.length > TETTI_BOLLA.nome) return null;
     if (typeof chiave !== 'string' || chiave.length > TETTI_BOLLA.chiave || !chiave.includes(':') || !chiave.endsWith(`#${idBlocco}`)) return null;

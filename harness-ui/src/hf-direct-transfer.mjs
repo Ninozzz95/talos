@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
-import { mkdir, stat, rm } from 'node:fs/promises';
+import { mkdir, readFile, stat, rm, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { eProiettore } from './proiettore-visione.mjs';
 
@@ -14,7 +14,7 @@ export class HfDirectTransferError extends Error {
 function fail(message, code = 'HF_TRANSFER_INVALID') { throw new HfDirectTransferError(message, code); }
 const LOCAL_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/iu;
 const LOCAL_NAME = /^.{1,160}$/su;
-const MAX_LOCAL_IMPORT_BYTES_DEFAULT = 64 * 1024 ** 3;
+export const MAX_LOCAL_IMPORT_BYTES_DEFAULT = 64 * 1024 ** 3; // F8 round 3: http-app reads its number from here
 function inside(root, value) { const absolute = resolve(root, value); const rel = relative(resolve(root), absolute); if (rel === '..' || rel.startsWith(`..${'\\'}`) || isAbsolute(rel)) fail('model path escapes root', 'HF_PATH_REJECTED'); return absolute; }
 function validateManifest(value) {
   if (!value || typeof value !== 'object' || typeof value.id !== 'string' || typeof value.repo !== 'string' || typeof value.revision !== 'string' || !/^[a-f0-9]{40,64}$/iu.test(value.revision) || !Array.isArray(value.files) || value.files.length === 0 || !Number.isSafeInteger(value.bytes) || value.bytes <= 0 || typeof value.path !== 'string' || isAbsolute(value.path)) fail('download manifest is invalid');
@@ -27,6 +27,15 @@ function validateManifest(value) {
 }
 
 async function digest(path) { const hash = createHash('sha256'); let bytes = 0; const stream = (await import('node:fs')).createReadStream(path); for await (const chunk of stream) { hash.update(chunk); bytes += chunk.length; } return { bytes, sha256: hash.digest('hex') }; }
+
+async function giaFinito(target, file) {
+  let info; try { info = await stat(target); } catch { return false; }
+  if (!info.isFile() || info.size !== file.bytes) return false;
+  try { return (await digest(target)).sha256 === file.sha256; } catch { return false; }
+}
+async function stessaIdentita(path, attesa) {
+  try { const letta = JSON.parse(await readFile(path, 'utf8')); return letta?.revision === attesa.revision && letta?.bytes === attesa.bytes && letta?.sha256 === attesa.sha256; } catch { return false; }
+}
 
 /*
  * Row 58 (owner 11/11/2026): no byte for `stallMs` stops the attempt (HF_DOWNLOAD_STALLED); a body shorter than the file keeps its
@@ -50,7 +59,16 @@ export function createHfDirectTransfer({ rootDir, modelStore, hubClient, fetchIm
     const { request } = record;
     if (record.abort.signal.aborted) throw new HfDirectTransferError('download cancelled', 'CANCELLED_BY_OWNER');
     const target = inside(rootDir, join(request.path, file.path)); await mkdir(resolve(target, '..'), { recursive: true });
+    /* row 58, 12/12/2026: a file already finished (its size and its sha256) is not downloaded again when Resume restarts the model, as
+       Hermes rehashes a pinned destination before skipping it (pm/downloader.py:283, used at :372 and :432) and Ollama skips a finished
+       part (server/download.go:281). */
+    if (await giaFinito(target, file)) { record.baseBytes += file.bytes; record.bytes = record.baseBytes; return; }
+    const identita = `${target}.partial.json`;
+    const attesa = { revision: request.revision, bytes: file.bytes, sha256: file.sha256 };
     let offset = 0; try { offset = (await stat(`${target}.partial`)).size; } catch {}
+    /* row 58: a `.partial` is resumed with Range only when the identity beside it (revision, size, sha256) is the one expected; another
+       file, another revision or no identity at all starts from 0, as Hermes compares total, etag and sha256 (pm/downloader.py:513). */
+    if (offset > 0 && offset < file.bytes && !(await stessaIdentita(identita, attesa))) { await rm(`${target}.partial`, { force: true }); await rm(identita, { force: true }); offset = 0; }
     const signed = await hubClient.resolveDownload(request.repo, request.revision, file.path);
     const parsed = new URL(signed.url); if (parsed.protocol !== 'https:' || !HOST_OK(parsed.hostname)) fail('download host is not official', 'HF_REDIRECT_HOST_REJECTED');
     const headers = offset > 0 && offset < file.bytes ? { Range: `bytes=${offset}-` } : {};
@@ -62,6 +80,10 @@ export function createHfDirectTransfer({ rootDir, modelStore, hubClient, fetchIm
       const response = await fetchImpl(signed.url, { headers, signal });
       if (!response.ok || !response.body) fail(`Hugging Face download HTTP ${response.status}`, 'HF_DOWNLOAD_FAILED');
       if (offset > 0 && response.status !== 206) { await rm(`${target}.partial`, { force: true }); offset = 0; }
+      /* row 58: a 206 is appended only when its Content-Range starts at the saved half and ends at the file size, as Hermes' _validate_range
+         (pm/downloader.py:127); otherwise the piece and its identity go and the retry starts from 0. */
+      if (offset > 0 && response.headers?.get?.('content-range') !== `bytes ${offset}-${file.bytes - 1}/${file.bytes}`) { await rm(`${target}.partial`, { force: true }); await rm(identita, { force: true }); fail(`Hugging Face answered another range for ${file.path}`, 'HF_DOWNLOAD_INCOMPLETE'); }
+      if (offset === 0) await writeFile(identita, JSON.stringify(attesa)).catch((e) => fail(`cannot write ${file.path} on this disk: ${e?.code ?? e?.message}`, 'HF_DISK_WRITE_FAILED'));
       /* row 58, giudice 11/12/2026: a disk error (EISDIR, EACCES, ENOSPC...) on the `.partial` is a failed download with its reason, never an
          uncaught 'error' event that takes the server down, nor a wait for a 'drain' that never comes. It is not retried. */
       let erroreDelDisco = null; let alDisco = null;
@@ -79,7 +101,7 @@ export function createHfDirectTransfer({ rootDir, modelStore, hubClient, fetchIm
       if (error?.code === 'CHECKSUM_MISMATCH') await rm(`${target}.partial`, { force: true }); // nothing of another file is worth resuming
       throw error; // Node's fetch rejects with the abort reason, so a stall arrives here as HF_DOWNLOAD_STALLED
     } finally { clearTimeout(timer); }
-    await (await import('node:fs/promises')).rename(`${target}.partial`, target); record.baseBytes += file.bytes;
+    await (await import('node:fs/promises')).rename(`${target}.partial`, target); await rm(identita, { force: true }); record.baseBytes += file.bytes;
   }
   async function download(record) {
     const { request } = record;
@@ -121,9 +143,10 @@ export function createHfDirectTransfer({ rootDir, modelStore, hubClient, fetchIm
     return start(record.request);
   }
   async function cancel(id) {
-    const record = records.get(id); if (!record || ['ready', 'failed', 'cancelled'].includes(record.state)) return false;
+    // row 58: a FAILED download can be removed too (its pieces, their identity, the manifest); before it answered false and stayed forever
+    const record = records.get(id); if (!record || ['ready', 'cancelled'].includes(record.state)) return false;
     record.state = 'cancelled'; record.reason = 'CANCELLED_BY_OWNER'; record.abort.abort();
-    await Promise.all(record.request.files.map((file) => rm(`${inside(rootDir, join(record.request.path, file.path))}.partial`, { force: true })));
+    await Promise.all(record.request.files.flatMap((file) => { const target = inside(rootDir, join(record.request.path, file.path)); return [rm(`${target}.partial`, { force: true }), rm(`${target}.partial.json`, { force: true })]; }));
     await modelStore.remove(record.id).catch(() => {});
     return true;
   }

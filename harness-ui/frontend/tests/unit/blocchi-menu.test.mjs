@@ -196,10 +196,15 @@ test('UIG-8.3 il blocco ha UN tasto «⋯» in testata; il menu si apre nel corp
   assert.equal(menu.hidden, false);
   assert.equal(piu[0].getAttribute('aria-expanded'), 'true');
   const voci = menu.querySelectorAll('[role="menuitem"]');
-  /* G-B2 (FE-081): «Barre ↔ Tabella» and «Mostra il testo» join this same menu (a table that can become bars, at v1) */
-  assert.deepEqual(voci.map((v) => v.textContent), [t('blocchi.actions.side'), t('blocchi.actions.fullScreen'), t('blocchi.actions.library'), t('blocchi.versions.switchView'), t('blocchi.versions.showText'), t('chat.common.copy'), t('blocchi.actions.exportCsv')]);
-  assert.deepEqual(voci.map((v) => v.querySelector('use')?.getAttribute('href')), ['#i-panel-right', '#i-maximize', '#i-library', '#i-lib-file-spreadsheet', '#i-code', '#i-copy', '#i-lib-file-spreadsheet'], 'le icone del bozzetto, dallo sprite');
-  assert.equal(menu.querySelectorAll('[role="separator"]').length, 1);
+  /* G-B2 (FE-081): «Barre ↔ Tabella» and «Mostra il testo» join this same menu (a table that can become bars, at v1).
+     G-ROSSI (06/11): the order of the owner's mockup, scene 8 (BOZZETTO-UI-GENERATIVA-DEFINITIVO-2026-11-05.html:779):
+     [Apri a lato, Tutto schermo, Salva in Libreria, Copia] | [Esporta …, Condividi] | [Modifica, Versioni, Mostra il testo].
+     «Barre ↔ Tabella» and «Torna alla v1» are not in the mockup: they go in the third group, before «Versioni» (Frontend's inference) */
+  const SEP = '—';
+  const sequenza = menu.children.filter((c) => ['menuitem', 'separator'].includes(c.getAttribute('role'))).map((c) => (c.getAttribute('role') === 'separator' ? SEP : c.textContent));
+  assert.deepEqual(sequenza, [t('blocchi.actions.side'), t('blocchi.actions.fullScreen'), t('blocchi.actions.library'), t('chat.common.copy'), SEP, t('blocchi.actions.exportCsv'), SEP, t('blocchi.versions.switchView'), t('blocchi.versions.showText')], 'three groups, as in the mockup');
+  assert.deepEqual(voci.map((v) => v.querySelector('use')?.getAttribute('href')), ['#i-panel-right', '#i-maximize', '#i-library', '#i-copy', '#i-lib-file-spreadsheet', '#i-lib-file-spreadsheet', '#i-code'], 'le icone del bozzetto, dallo sprite');
+  assert.equal(menu.querySelectorAll('[role="separator"]').length, 2);
   assert.equal(n.querySelectorAll('.gu__sotto button').length, 0, 'nessun tasto d\'azione sotto');
   assert.ok(n.querySelector('.gu__sotto .gu__fonte'), 'la provenienza resta');
   for (const k of ['lato', 'schermo', 'libreria', 'copia', 'esporta']) assert.ok(menu.querySelector(`button[data-${k}]`), k);
@@ -777,4 +782,23 @@ test('UIG-B2 f3/f9 «Torna alla v1» is absent when the screen already shows v1\
   const n = disegnaBlocco(leggi(corpo('01-tabella')), { document: doc, storico: creaStorico(blocco, 'b1', {}), testo: RECINTO_B1 });
   doc.body.append(n);
   assert.equal(n.querySelector('.gu__versione'), null, 'a history at v1 has no «v1» label');
+});
+
+test('G-ROSSI UIG-8.3b the order of the mockup (scene 8): open/save/copy | export/share | versions; one separator per group, on the first entry present', () => {
+  const blocco = leggi(corpo('01-tabella')).blocco;
+  const due = aggiungiVersione(creaStorico(blocco, 'b1', {}), { ...blocco, titolo: 'Altro titolo' }, { origine: 'modello', lingua: 'it' });
+  const corrente = versioneCorrente(due).blocco;
+  const ospite = { lato() {}, schermo() {}, libreria() {}, navigatore: { canShare: () => true, share: async () => {} }, ora: ORA };
+  const locali = { mostraVersioni() {}, mostraTesto() {} };
+  const forma = (azioni) => azioni.map((a) => (a.separa ? `|${a.id}` : a.id)).join(' ');
+  /* everything present: «Modifica» does not exist in the code, «Barre ↔ Tabella» and «Torna alla v1» open the third group */
+  assert.equal(forma(azioniDelBlocco(corrente, { ...ospite, ...versioniDi(due).aggancio, ...locali })),
+    'lato schermo libreria copia |esporta condividi |vista torna versioni testo');
+  /* no switch (no `cambia`): «Versioni» opens the third group */
+  assert.equal(forma(azioniDelBlocco(corrente, { ...ospite, versioni: { storico: () => due }, ...locali })),
+    'lato schermo libreria copia |esporta condividi |versioni testo');
+  /* the shell of a block with no host: only the local «Mostra il testo» in the third group */
+  assert.equal(forma(azioniDelBlocco(blocco, { mostraTesto() {}, navigatore: null })), 'copia |esporta |testo');
+  /* AL CONTRARIO: no third group, no second separator */
+  assert.equal(forma(azioniDelBlocco(blocco, { navigatore: null })), 'copia |esporta');
 });

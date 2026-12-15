@@ -365,8 +365,11 @@ for (const [nome, comando, uguale] of [['W-stella', `rm -rf ${DOC}/W*`, `rm -rf 
 }
 
 test('CONDIVISA-MAIUSCOLE-GUARDIE — fuori dalla memoria condivisa (`/data`, il nome del volume) e su Linux le maiuscole dei glob contano ancora', () => {
-  for (const c of ['rm -rf /data/user/0/ai.talos.dev/FIL*', 'rm -rf /data/user/0/ai.talos.dev/[F]iles', `rm -rf /storage/EMULATED/0/Documents/w`, 'rm -rf /storage/EMUL*/0/Documents/w', `rm -rf ${DOC}/w/PROGETTX*`]) {
+  for (const c of ['rm -rf /data/user/0/ai.talos.dev/FIL*', 'rm -rf /data/user/0/ai.talos.dev/[F]iles', `rm -rf /storage/EMULATED/0/Documents/w`, `rm -rf ${DOC}/w/PROGETTX*`]) {
     assert.equal(P.letturaNuova(c, mondo('A')), null, `A «${c}»`);
   }
+  // Riga 265: il jolly IN MEZZO vale come il suo primo antenato (`/storage`, primo livello). Le maiuscole contano ancora:
+  // `EMUL*` non diventa la memoria condivisa («telefono»), resta la carta larga di `/storage/*/…`.
+  assert.equal(P.letturaNuova('rm -rf /storage/EMUL*/0/Documents/w', mondo('A'))?.perche, 'primo-livello', 'A «/storage/EMUL*/0/Documents/w»');
   for (const c of ['rm -rf /home/tizio/w/PROG*', 'rm -rf /home/tizio/[W]']) assert.equal(P.letturaNuova(c, mondo('L')), null, `L «${c}»`);
 });

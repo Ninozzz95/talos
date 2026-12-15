@@ -10,11 +10,18 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
+      # The one Node version of CI (.github/.node-version), the same file every setup-node step reads.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/.node-version
+          sparse-checkout-cone-mode: false
       - name: Pin the portable runtime from the official release
         run: |
           python - <<'PY'
           import urllib.request, hashlib, zipfile, io, pathlib, json, re
-          version = '24.18.0'
+          version = pathlib.Path('.github/.node-version').read_text(encoding='utf-8').strip()
+          assert re.fullmatch('[0-9]+[.][0-9]+[.][0-9]+', version), version
           name = 'node-v' + version + '-win-x64.zip'
           base = 'https://nodejs.org/dist/v' + version + '/'
           sums = urllib.request.urlopen(base + 'SHASUMS256.txt', timeout=60).read().decode('ascii')

@@ -23,14 +23,15 @@ const manifest = () => ({ id: 'org-model', repo: 'org/model', revision: 'a'.repe
 
 /** `comportamento(n, inizio)` for the n-th request: 'blocca' (half, then silence), 'corta' (half, then a clean end), 'muto' (not even
  * the headers), 'rotto' (half, then the connection drops), 'lento' (the whole file in 8 pieces, one every 100 ms), 'lungo' (the file
- * plus 10 bytes it does not have), 'tutto' (the rest). */
-async function prepara(t, comportamento, opzioni, ritardoHubMs = 0) {
+ * plus 10 bytes it does not have), 'storto' (a 206 whose Content-Range starts at 0, not where it was asked), 'tutto' (the rest). */
+async function prepara(t, comportamento, opzioni, ritardoHubMs = 0, porta = 0) {
   const richieste = [];
   const server = createServer((req, res) => {
     const inizio = Number(/bytes=(\d+)-/u.exec(req.headers.range ?? '')?.[1] ?? 0);
     richieste.push(req.headers.range ?? null);
     const modo = comportamento(richieste.length, inizio);
-    if (modo === 'tutto') { res.writeHead(inizio ? 206 : 200, { 'content-length': dati.length - inizio }); res.end(dati.subarray(inizio)); return; }
+    if (modo === 'tutto') { res.writeHead(inizio ? 206 : 200, { 'content-length': dati.length - inizio, ...(inizio ? { 'content-range': `bytes ${inizio}-${dati.length - 1}/${dati.length}` } : {}) }); res.end(dati.subarray(inizio)); return; }
+    if (modo === 'storto') { res.writeHead(206, { 'content-length': dati.length, 'content-range': `bytes 0-${dati.length - 1}/${dati.length}` }); res.end(dati); return; }
     if (modo === 'blocca') { res.writeHead(200, { 'content-length': dati.length }); res.write(dati.subarray(0, meta)); return; }
     if (modo === 'muto') return;
     if (modo === 'lungo') { const lungo = Buffer.concat([dati, Buffer.alloc(10, 1)]); res.writeHead(200, { 'content-length': lungo.length }); res.end(lungo); return; }
@@ -43,7 +44,7 @@ async function prepara(t, comportamento, opzioni, ritardoHubMs = 0) {
     }
     res.writeHead(200); res.write(dati.subarray(0, meta)); res.end();
   });
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  await new Promise(r => server.listen(porta, '127.0.0.1', r));
   const { port } = server.address();
   const root = await mkdtemp(join(tmpdir(), 'talos-hf-58-'));
   const store = createLocalModelStore({ rootDir: root });
@@ -178,4 +179,15 @@ test('HF58-12 the disk fills up halfway (ENOSPC on a write): the download fails 
   assert.equal(transfer.status('org-model').reason, 'HF_DISK_WRITE_FAILED');
   assert.equal(richieste.length, 1, 'a full disk is not retried: the next attempt would fail the same way');
   assert.equal(existsSync(join(root, 'org-model', 'model.gguf')), false);
+});
+
+/* Row 58 (judgement of 11/12/2026, point 3): a 206 must say it starts where it was asked. Hermes checks it before writing a byte
+   (`pm/downloader.py:127`, Content-Range `bytes a-b/total`); a wrong one deletes the piece and the next attempt starts from 0. */
+test('R58-2b a 206 whose Content-Range does not start at the saved half is not appended: the piece goes, the next attempt starts from 0', async (t) => {
+  const { root, transfer, richieste } = await prepara(t, n => (n === 1 ? 'corta' : n === 2 ? 'storto' : 'tutto'), { stallMs: 5000, retries: 2, retryDelayMs: 0 });
+  await transfer.start(manifest());
+  await t.waitFor(() => assert.ok(['ready', 'failed'].includes(transfer.status('org-model').state)), { timeout: 8000, interval: 20 });
+  assert.equal(transfer.status('org-model').state, 'ready', `reason: ${transfer.status('org-model').reason}`);
+  assert.deepEqual(richieste, [null, `bytes=${meta}-`, null]);
+  assert.deepEqual(await readFile(join(root, 'org-model', 'model.gguf')), dati);
 });

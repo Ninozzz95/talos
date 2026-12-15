@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { argomentiDellaRiga, argomentiGrezziDellaRiga, leggiArgomentiDellaRiga } from '../../src/components/carta-dal-testo.js';
+import { valoreArgomento, valoreGrezzo } from '../../src/components/etichette-argomenti.js';
 import { oscuraFormeDiSegreto } from '../../../src/forme-di-segreto.mjs';
 
 /*
@@ -47,7 +48,7 @@ function banco() {
   for (const [i, fonte] of fonti.entries()) assert.ok(fonte, `app.js: function ${NOMI[i]} found`);
   const ambiente = {
     document: { createElement: elemento, createTextNode: (testo) => { const n = elemento('#text'); n.textContent = testo; return n; } }, argomentiAttrezzoInAttesa: new Set(), argomentiDellaRiga, argomentiGrezziDellaRiga, leggiArgomentiDellaRiga,
-    tr: (k) => k, etichettaArgomento: (k) => k, riassuntoAttrezzoInCorso: () => '', dettaglioRigaAttrezzo: () => '',
+    tr: (k) => k, etichettaArgomento: (k) => k, valoreArgomento, valoreGrezzo, riassuntoAttrezzoInCorso: () => '', dettaglioRigaAttrezzo: () => '',
   };
   const nomi = Object.keys(ambiente);
   return new Function(...nomi, `${fonti.join('\n')}\nreturn { ${NOMI.join(', ')} };`)(...nomi.map((k) => ambiente[k]));

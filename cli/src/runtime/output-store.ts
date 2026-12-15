@@ -49,6 +49,36 @@ export type ToolOutputStore={
 
 function validSessionId(sessionId:unknown):sessionId is string{return typeof sessionId==='string'&&SESSION_ID.test(sessionId)&&!sessionId.includes('..');}
 export function toolOutputRoot(dataRoot:string){return join(dataRoot,FOLDER);}
+/**
+ * M8 (PC 0.2.8, condition C1/C2): with a saved-outputs folder the kernel saves a long tool output ONCE, under
+ * `<sessionsRoot>/uscite/<sessionId>/` (harness-ui session-store.mjs `cartellaUsciteDi`), and this module no longer cuts it.
+ * The folder is readable by the session that owns it (permission-engine.ts `savedOutputRoot`).
+ */
+export const SAVED_OUTPUT_FOLDER='uscite';
+export function savedOutputRoot(sessionsRoot:string){return join(sessionsRoot,SAVED_OUTPUT_FOLDER);}
+/**
+ * M8 (C3): the kernel notice that says where a long output was saved (uscita-su-file.mjs `RE_USCITA_SALVATA`), written after the
+ * tool's own header lines and before the data boundary. A copy, pinned equal to the kernel's by m8-saved-output-cli.test.ts.
+ */
+export const RE_USCITA_SALVATA=/^\[TALOS (?:saved this output|could not save this output|did not save this output)[^\n]*\]\n/u;
+/** The text without the saved-output notice, found only among the header lines at the start (`[…]` or `exit N …`). */
+/** M8 (C6): the characters of a saved output the model was shown: the text inside the data boundary, or after the notice. */
+export function savedOutputShownChars(text:string):number{
+  const value=withoutSavedOutputNotice(String(text??''));
+  const open=/<<<TALOS_DATA id=[0-9a-f]{12}[^\n]*>>>\n/u.exec(value);if(!open)return value.length;
+  const rest=value.slice(open.index+open[0].length),close=rest.search(/\n<<<END_TALOS_DATA id=[0-9a-f]{12}>>>/u);
+  return close<0?rest.length:close;
+}
+export function withoutSavedOutputNotice(text:string):string{
+  const value=String(text??'');let at=0;
+  for(let line=0;line<8&&at<value.length;line++){
+    const rest=value.slice(at),notice=RE_USCITA_SALVATA.exec(rest);
+    if(notice)return value.slice(0,at)+rest.slice(notice[0].length);
+    if(!rest.startsWith('[')&&!/^exit -?\d+/u.test(rest))break;
+    const end=rest.indexOf('\n');if(end<0)break;at+=end+1;
+  }
+  return value;
+}
 
 export function createToolOutputStore({dataRoot,secretValues=[],now=()=>Date.now(),newId=()=>randomUUID()}:{dataRoot:string;secretValues?:readonly string[];now?:()=>number;newId?:()=>string}):ToolOutputStore{
   const redactor=createRedactor(secretValues);

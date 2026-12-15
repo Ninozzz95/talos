@@ -9,8 +9,11 @@ import { fileURLToPath } from 'node:url';
 import { normalizzaSottocartella, WorkspaceFileError } from './workspace-files.mjs';
 import { FRASI_DEI_MOTIVI_DEI_FILE } from './motivi-dei-file.mjs';
 import { ambienteSenzaVariabiliDelServer } from './ambiente-solo-server.mjs';
+import { TETTI_ALLEGATI_CONDIVISI } from './allegati-tetti.mjs';
+import { accodaSenzaAiutante } from './allegato-senza-aiutante.mjs';
 
-export const MAX_CHAT_FILE_BYTES = 100 * 1024 * 1024; // decision 298 (owner 06/11): chat attachments up to 100 MiB
+/* Riga 8 del registro (PC 0.2.7): 256 MiB dal posto unico, lo stesso numero di `maxBytes` nell aiutante Go (decisione 298 diceva 100 MiB) */
+export const MAX_CHAT_FILE_BYTES = TETTI_ALLEGATI_CONDIVISI.bytePerFile;
 /** Phone and PC transfers keep the 25 MiB contract the phone app was built for (decision 298). */
 export const MAX_DEVICE_FILE_BYTES = 25 * 1024 * 1024;
 const HELPER = fileURLToPath(new URL('../native/talos-chat-upload.exe', import.meta.url));
@@ -174,6 +177,7 @@ export async function saveChatFile({ rootDir, name, source, helperPath = HELPER 
     let sourceError = null;
     let transportError = null;
     let forwarded = 0;
+    const hash = createHash('sha256'); // condizione a del giudice (v3214): l impronta di ciò che è passato all aiutante
     try {
       for await (const value of source) {
         if (!Buffer.isBuffer(value) && !(value instanceof Uint8Array)) {
@@ -186,7 +190,7 @@ export async function saveChatFile({ rootDir, name, source, helperPath = HELPER 
         if (remaining <= 0) continue;
         const part = chunk.subarray(0, remaining);
         if (!part.length) continue;
-        try { await writeFrame(child.stdin, closed, part); forwarded += part.length; }
+        try { await writeFrame(child.stdin, closed, part); forwarded += part.length; hash.update(part); }
         catch (error) { transportError = error; }
       }
     } catch (error) { sourceError = error; }
@@ -213,7 +217,94 @@ export async function saveChatFile({ rootDir, name, source, helperPath = HELPER 
     /* ⛔ BUG-20 (05/10/2026): il percorso relativo `allegati/<nome>` non è risolvibile dal modello quando la
      * radice di lavoro della sessione non è la base del file (Full access → radice del disco) o la base è una
      * copia usa-e-getta. L'assoluto viaggia ACCANTO, senza sostituire la chiave di validazione. */
-    return { ...data, assoluto: join(rootDir, 'allegati', data.nome) };
+    return { ...data, assoluto: join(rootDir, 'allegati', data.nome), sha256: hash.digest('hex') };
+  } finally {
+    lines.close();
+    if (child.exitCode === null && !child.killed) child.kill();
+    await closed;
+  }
+}
+
+/*
+ * Riga 8 del registro (scelta A dell owner, 05/12/2026): un pezzo del caricamento a riprese in `<rootDir>/parziale`.
+ *   L aiutante NUOVO ha il modo «accoda» (stesso cancello della cartella fissata di BUG-20: `os.OpenRoot` sulla cartella dell allegato,
+ *   il parziale aperto lì dentro, lunghezza controllata sull offset). L aiutante VECCHIO già copiato non lo conosce: risponde
+ *   «Argomenti non validi» a `--modi`, e allora i pezzi li scrive il server con il cancello di `allegato-senza-aiutante.mjs`
+ *   (`accodaSenzaAiutante`: niente collegamenti, un solo nome, lunghezza uguale all offset). Un aiutante NON verificato non si esegue mai
+ *   (BUG-20) e il caricamento fallisce onestamente, come `saveChatFile`.
+ * Il binario nuovo lo compila la CI (`.github/workflows/ci.yml`, go 1.27.1); il lucchetto `.sha256` lo riscrive
+ *   `scripts/build-chat-upload-helper.mjs` accanto all exe.
+ */
+const modiConosciuti = new Map();
+export async function modiDellAiutante(helperPath = HELPER) {
+  const eseguibile = await helperVerificato(helperPath);
+  const chiave = `${eseguibile}|${impronta(eseguibile)}`;
+  if (modiConosciuti.has(chiave)) return modiConosciuti.get(chiave);
+  const modi = await new Promise((risolvi) => {
+    let uscita = '';
+    const child = spawn(eseguibile, ['--modi'], { env: {}, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    child.stdout.on('data', (pezzo) => { if (uscita.length < 4000) uscita += pezzo; });
+    child.once('error', () => risolvi([]));
+    child.once('close', () => {
+      try { const r = JSON.parse(uscita.trim().split(/\r?\n/u)[0]); risolvi(r?.ok === true && Array.isArray(r.modi) ? r.modi.filter((m) => typeof m === 'string') : []); }
+      catch { risolvi([]); }
+    });
+  });
+  modiConosciuti.set(chiave, modi);
+  return modi;
+}
+
+export async function accodaPezzo({ rootDir, offset, massimo, source, helperPath = HELPER }) {
+  if (process.platform !== 'win32' && helperPath === HELPER) return accodaSenzaAiutante({ rootDir, offset, massimo, source });
+  let modi;
+  try { modi = await modiDellAiutante(helperPath); }
+  catch (error) { for await (const _ of source) { /* drain */ } throw error; }
+  if (!modi.includes('accoda')) return accodaSenzaAiutante({ rootDir, offset, massimo, source });
+  const eseguibile = await helperVerificato(helperPath);
+  const child = spawn(eseguibile, ['accoda', rootDir, String(offset), String(massimo)], { env: {}, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  let launchError = null;
+  child.on('error', (error) => { launchError = error; });
+  child.stdin.on('error', () => {});
+  child.stderr.resume();
+  const closed = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
+  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  const received = lines[Symbol.asyncIterator]();
+  try {
+    const first = await received.next();
+    let ready;
+    try { ready = JSON.parse(first.value); } catch { /* not ready */ }
+    if (first.done || ready?.ready !== true) {
+      for await (const _ of source) { /* drain */ }
+      await closed;
+      throw ready?.ok === false ? helperError(ready) : new WorkspaceFileError('Upload helper not available', 'FILE_WRITE_FAILED');
+    }
+    let sourceError = null;
+    let transportError = null;
+    let forwarded = 0;
+    try {
+      for await (const value of source) {
+        if (sourceError || transportError) continue;
+        if (!(value instanceof Uint8Array)) { sourceError = new WorkspaceFileError('The file must contain bytes', 'QUERY_INVALID'); continue; }
+        const chunk = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+        const part = chunk.subarray(0, Math.max(0, massimo + 1 - forwarded));
+        if (!part.length) continue;
+        try { await writeFrame(child.stdin, closed, part); forwarded += part.length; } catch (error) { transportError = error; }
+      }
+    } catch (error) { sourceError = error; }
+    /* Uno stacco a metà pezzo: i byte arrivati restano (la ripresa riparte dall offset vero); la cornice finale li conferma */
+    try { await writeFrame(child.stdin, closed, Buffer.alloc(0)); } catch (error) { transportError ??= error; }
+    child.stdin.end();
+    const final = await received.next();
+    const exit = await closed;
+    if (sourceError) throw sourceError;
+    if (transportError || launchError || exit.code !== 0 || final.done) throw new WorkspaceFileError('Upload helper not available', 'FILE_WRITE_FAILED');
+    let receipt;
+    try { receipt = JSON.parse(final.value); } catch { /* fail closed */ }
+    if (receipt?.ok !== true) throw helperError(receipt);
+    const nuovo = receipt.data?.bytes;
+    if (!Number.isSafeInteger(nuovo) || nuovo < offset || nuovo > offset + massimo) throw new WorkspaceFileError('Invalid upload receipt', 'FILE_WRITE_FAILED');
+    if (source.aborted === true || source.complete === false) throw new WorkspaceFileError('The upload was interrupted', 'UPLOAD_ABORTED');
+    return nuovo;
   } finally {
     lines.close();
     if (child.exitCode === null && !child.killed) child.kill();

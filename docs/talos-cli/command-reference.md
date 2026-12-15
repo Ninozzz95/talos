@@ -14,6 +14,7 @@
 | `/setup` | Provider, key, model step by step |
 | `/model [provider:model]` | Choose a model and its reasoning effort |
 | `/effort [level]` | Choose reasoning effort |
+| `/finestra [tokens\|auto]` | Show or choose the working window of the model |
 | `/queue [show\|clear\|run]` | Show or manage queued follow-ups |
 | `/busy [queue\|steer\|interrupt]` | Choose what Enter does while TALOS works |
 | `/permissions [trust \| dry-run <shell command>]` | Permission mode and rules |

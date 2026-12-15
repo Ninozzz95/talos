@@ -11,7 +11,11 @@ const nucleo = readFileSync(new URL('../src/kernel/talosHarness.mjs', import.met
 const registro = readFileSync(new URL('../src/session-registry.mjs', import.meta.url), 'utf8');
 
 test('FILO-01: registro, agent-service e nucleo parlano dello stesso campo', () => {
-  assert.match(registro, /allegatiConversazioneFn: \(\) => allegatiDaEventi\(voce\.eventi\)/u);
+  /* riga 8 (PC 0.2.7): una figlia con `allegati` vede solo quelli scelti dalla madre (`allegatiDellaVoce`), le altre gli eventi della chat */
+  assert.match(registro, /allegatiConversazioneFn: \(\) => allegatiDellaVoce\(voce\)/u);
+  /* giro 3 (giudice v3321): la scelta in memoria, o dopo un riavvio quella salvata nell archivio (solo per una figlia delegata) */
+  assert.match(registro, /const sceltaDellaMadre = \(voce\) => \(Array\.isArray\(voce\?\.allegatiDelPadre\) \? voce\.allegatiDelPadre\s+: voce\?\.padreId \? archivioAllegati\?\.sceltaDellaMadre/u);
+  assert.match(registro, /const scelti = sceltaDellaMadre\(voce\);\s+if \(Array\.isArray\(scelti\)\)[\s\S]{0,300}return allegatiDaEventi\(voce\?\.eventi\)/u);
   assert.match(agenti, /allegatiConversazioneFn = null,/u);
   assert.match(agenti, /\.\.\.\(typeof allegatiConversazioneFn === 'function' \? \{ allegatiConversazioneFn \} : \{\}\),/u);
   assert.match(nucleo, /allegatiConversazioneFn = null,/u);

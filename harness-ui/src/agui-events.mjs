@@ -58,6 +58,17 @@ export function runError({ message, code, classe }) {
 }
 
 /**
+ * Proposte di seguito (riga 238, 0.2.7; `seguiti.mjs`): CUSTOM `talos.seguiti`, effimero (stato, non storia: si cancella al primo
+ * tasto), dopo il `RunFinished` di successo del giro `runId`. La stessa forma per la finestra, la CLI e il telefono: `voci` (al più 3,
+ * già ripulite), `tab` (la voce 1, per il compositore vuoto), `pulsanti` (le voci ≤60 caratteri senza a capo), `forma` ('cache' o
+ * 'corta'), `misura` (token di ingresso, di uscita, letti dalla cache, costo dichiarato). Come open-webui `chat:message:follow_ups`
+ * (`utils/middleware.py:3561-3600`), con la misura in più.
+ */
+export function seguitiProposti({ threadId, runId, giro = null, voci, tab, pulsanti, forma, misura, at }) {
+    return { type: 'CUSTOM', name: 'talos.seguiti', value: { schema: 'talos.seguiti.v1', threadId, runId: runId ?? null, giro, voci, tab, pulsanti, forma, misura, at } }
+}
+
+/**
  * Lifecycle AVM-owned del reindirizzamento di un giro attivo. AG-UI non
  * definisce ancora un contratto equivalente per il reindirizzamento di
  * un turno attivo: questi eventi restano quindi estensioni dichiarate, come ApprovalRequested e
@@ -221,7 +232,18 @@ export function toolCallOutput({ toolCallId, delta }) {
  *   non poteva sapere CHE COSA e' stato eseguito ne' DOVE. Per `shell` `cwd` e' la cartella
  *   EFFETTIVA (quella che il comando ha visto davvero), non quella richiesta.
  */
-export function toolCallResult({ messageId, toolCallId, content, role = 'tool', durataMs, comando, cwd, stdout, stderr, exitCode, isError, receipt, outcome, interrotta, suspicious, inSfondo, fileSfondo, fileSfondoMostrato, sfondoDa, duplicate, unasked, refusal, images, schedaChatgpt, parentToolCallId }) {
+const MOTIVI_DELL_USCITA_NON_SALVATA = new Set(['troppo-grande', 'chat-piena', 'scrittura'])
+/** M8: solo la forma nota, mai altro testo del kernel nell'evento. */
+export function uscitaSalvataValida(u) {
+    if (!u || typeof u !== 'object') return null
+    const caratteri = Number.isSafeInteger(u.caratteri) && u.caratteri >= 0 ? u.caratteri : null
+    const righe = Number.isSafeInteger(u.righe) && u.righe >= 0 ? u.righe : null
+    if (caratteri === null || righe === null) return null
+    if (typeof u.motivo === 'string') return MOTIVI_DELL_USCITA_NON_SALVATA.has(u.motivo) ? { caratteri, righe, motivo: u.motivo } : null
+    if (typeof u.percorso !== 'string' || !u.percorso || u.percorso.length > 4096) return null
+    return { percorso: u.percorso, caratteri, righe }
+}
+export function toolCallResult({ messageId, toolCallId, content, role = 'tool', durataMs, comando, cwd, stdout, stderr, exitCode, isError, receipt, outcome, interrotta, suspicious, inSfondo, fileSfondo, fileSfondoMostrato, sfondoDa, duplicate, unasked, refusal, images, schedaChatgpt, parentToolCallId, uscitaSalvata }) {
     const evento = { type: 'ToolCallResult', messageId, toolCallId, content, role }
     if (typeof parentToolCallId === 'string' && parentToolCallId) evento.parentToolCallId = parentToolCallId // CodeMode: solo per le chiamate dentro uno script
     // Optional TALOS extension, using MCP's boolean semantics. Never infer it from content.
@@ -306,6 +328,11 @@ export function toolCallResult({ messageId, toolCallId, content, role = 'tool', 
         }))
         if (valide.length) evento.images = valide
     }
+    /* M8 (uscite lunghe su file, 13/12/2026): l'uscita intera salvata nella cartella della chat — percorso, caratteri e righe —
+       per la riga «Output intero salvato · Apri» e per il campo v2 `savedOutput` della CLI. Senza un'uscita salvata l'evento
+       resta identico a prima, byte per byte. Senza percorso (`motivo`: non salvata) passa solo il motivo. */
+    const salvata = uscitaSalvataValida(uscitaSalvata)
+    if (salvata) evento.uscitaSalvata = salvata
     return evento
 }
 
@@ -549,14 +576,14 @@ export function eventiPerRisposta(risposta, { messageId, parentMessageId, testoG
  * talosLavora mette in `messaggi.push({role:'tool', tool_call_id,
  * content})`, talosHarness.mjs riga ~836) a ToolCallResult.
  */
-export function eventoPerEsitoTool({ messageId, toolCallId, content, durataMs, comando, cwd, stdout, stderr, exitCode, isError, receipt, outcome, interrotta, suspicious, inSfondo, fileSfondo, fileSfondoMostrato, sfondoDa, duplicate, unasked, refusal, images, schedaChatgpt, parentToolCallId }) {
+export function eventoPerEsitoTool({ messageId, toolCallId, content, durataMs, comando, cwd, stdout, stderr, exitCode, isError, receipt, outcome, interrotta, suspicious, inSfondo, fileSfondo, fileSfondoMostrato, sfondoDa, duplicate, unasked, refusal, images, schedaChatgpt, parentToolCallId, uscitaSalvata }) {
     /* ⭐ OSS-1/OSS-2 — inoltro puro: la decisione su COSA entra nell'evento sta tutta in
        `toolCallResult` qui sopra, un posto solo. Chi non passa i tre campi ottiene l'oggetto
        identico di prima, byte per byte.
        ⛔ BLOCCO 7 (B4): stessa regola per i due flussi e per il codice d'uscita — l'inoltro non
          decide niente, e la guardia «solo se non vuoti» vive in `toolCallResult`.
        ⛔ BUG-14: e stessa regola per i tre campi dello sfondo (`inSfondo`/`fileSfondo`/`sfondoDa`). */
-    return toolCallResult({ messageId, toolCallId, content: String(content), durataMs, comando, cwd, stdout, stderr, exitCode, isError, receipt, outcome, interrotta, suspicious, inSfondo, fileSfondo, fileSfondoMostrato, sfondoDa, duplicate, unasked, refusal, images, schedaChatgpt, parentToolCallId })
+    return toolCallResult({ messageId, toolCallId, content: String(content), durataMs, comando, cwd, stdout, stderr, exitCode, isError, receipt, outcome, interrotta, suspicious, inSfondo, fileSfondo, fileSfondoMostrato, sfondoDa, duplicate, unasked, refusal, images, schedaChatgpt, parentToolCallId, uscitaSalvata })
 }
 
 /**

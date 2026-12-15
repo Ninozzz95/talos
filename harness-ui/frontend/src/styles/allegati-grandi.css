@@ -1,0 +1,24 @@
+/*
+ * Riga 8 del registro (PC 0.2.7, scelta A dell owner): il chip di un file che sale, nella riga degli allegati del compositore (grammatica della
+ * Chat: lo stesso chip di `.talos-allegati__voce`, con l anello al posto dell anteprima), e lo spazio degli allegati in Impostazioni › Dati.
+ * Solo i colori del tema (`--talos-*`): chiaro e scuro vengono da lì. L anello si muove col valore, senza animazione propria.
+ */
+.talos-allegati__voce--carica{gap:7px}
+.talos-anello{width:18px; height:18px; flex:none; transform:rotate(-90deg)}
+.talos-anello__fondo{fill:none; stroke:var(--talos-border); stroke-width:2.5}
+.talos-anello__arco{fill:none; stroke:var(--talos-accent, var(--talos-text)); stroke-width:2.5; stroke-linecap:round; transition:stroke-dashoffset .25s linear}
+.talos-allegati__voce--errore{border-color:var(--talos-danger, #c0392b)}
+.talos-allegati__voce--errore .talos-anello__arco{stroke:var(--talos-danger, #c0392b)}
+.talos-allegati__voce--errore .talos-allegati__costo{color:var(--talos-danger, #c0392b)}
+.talos-allegati__altro{border:0; background:transparent; color:var(--talos-muted); cursor:pointer; padding:0 4px; min-width:22px; border-radius:5px; font-size:14px; line-height:1}
+.talos-allegati__altro:hover, .talos-allegati__altro:focus-visible{background:var(--talos-card-subtle); color:var(--talos-text); outline:none}
+.talos-allegati__altro:focus-visible{box-shadow:0 0 0 2px var(--talos-focus, var(--talos-border-strong))}
+@media (prefers-reduced-motion: reduce){.talos-anello__arco{transition:none}}
+
+.talos-allegati-spazio__uso{margin:0 0 8px; font-weight:600}
+.talos-allegati-spazio__barra{height:6px; border-radius:3px; background:var(--talos-card-subtle); overflow:hidden; margin-bottom:8px}
+.talos-allegati-spazio__barra > span{display:block; height:100%; background:var(--talos-accent, var(--talos-text))}
+.talos-allegati-spazio__elenco{list-style:none; margin:10px 0; padding:0; display:flex; flex-direction:column; gap:6px}
+.talos-allegati-spazio__elenco > li{display:flex; align-items:center; gap:10px; padding:6px 0; border-bottom:1px solid var(--talos-border)}
+.talos-allegati-spazio__chat{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.talos-allegati-spazio__disco{margin:0 0 6px; color:var(--talos-muted)}
