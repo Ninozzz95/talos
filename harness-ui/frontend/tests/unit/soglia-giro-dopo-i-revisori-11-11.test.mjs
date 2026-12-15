@@ -33,12 +33,18 @@ test('SG2-FR-01 (punto 4): sopra il catalogo la scheda Contesto dice «scritta d
   assert.equal(percheDelLimite(limiteCheAgisce({ politica: { ...politica, windowWrittenAboveCatalog: undefined } })).chiave, 'processi.inspector.limitWhyWindow');
 });
 
-test('SG2-FR-02 (punto 12): col tetto del motore la riga non dice più «75% della finestra» su un modello da 1M', () => {
-  const unMilione = limiteCheAgisce({ politica: { triggerTokens: 200_000, warningTokens: 160_000, windowTokens: 1_000_000, source: 'route-minimum' } });
+test('SG2-FR-02 (punto 12, rifatta con la riga 31 l\'11/12/2026): il tetto del motore da 200k non c\'è più, un modello da 1M dice la sua finestra e lo spazio della risposta', () => {
+  /* riga 31: un modello da 1M compatta al 75% della finestra vera meno lo spazio della risposta (session-registry.mjs::sogliePerVoce) */
+  const unMilione = limiteCheAgisce({ politica: { triggerTokens: 738_000, warningTokens: 590_400, windowTokens: 1_000_000, source: 'route-minimum', windowSource: 'real-window' } });
   const p = percheDelLimite(unMilione);
-  assert.equal(p.chiave, 'processi.inspector.limitWhyCeiling');
-  assert.match(TESTI.en['processi.inspector.limitWhyCeiling'], /same ceiling as the context engine/u);
-  assert.match(TESTI.it['processi.inspector.limitWhyCeiling'], /stesso tetto del motore del contesto/u);
+  assert.equal(p.chiave, 'processi.inspector.limitWhyWindow');
+  // la vecchia frase non esiste più in nessuna lingua
+  assert.equal(TESTI.en['processi.inspector.limitWhyCeiling'], undefined);
+  assert.equal(TESTI.it['processi.inspector.limitWhyCeiling'], undefined);
+  assert.match(TESTI.en['processi.inspector.limitWhyWindow'], /room kept for the answer/u);
+  assert.match(TESTI.it['processi.inspector.limitWhyWindow'], /spazio per la risposta/u);
+  // anche una soglia a 200k su 1M (server vecchio) non torna mai a «stesso tetto del motore»
+  assert.equal(percheDelLimite(limiteCheAgisce({ politica: { triggerTokens: 200_000, windowTokens: 1_000_000, source: 'route-minimum' } })).chiave, 'processi.inspector.limitWhyWindow');
   const nota = limiteCheAgisce({ politica: { triggerTokens: 122_880, warningTokens: 98_304, windowTokens: 163_840, source: 'route-minimum' } });
   assert.equal(percheDelLimite(nota).chiave, 'processi.inspector.limitWhyWindow', 'sotto il tetto resta la riga di oggi');
 });

@@ -15,6 +15,7 @@ const FONT_NAMES = Object.freeze([
   'jetbrains-mono-latin-500-normal.woff2',
   'jetbrains-mono-latin-ext-400-normal.woff2',
   'jetbrains-mono-latin-ext-500-normal.woff2',
+  'source-serif-4-600-normal.woff2', // Galaxy V2, «Capitali incise» (lotto 5): OFL, src/assets/fonts
 ]);
 const PRISM_NAMES = Object.freeze(['LICENSE-prism', 'README.md', 'prism.js']);
 /*

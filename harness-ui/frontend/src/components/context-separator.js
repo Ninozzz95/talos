@@ -1,5 +1,6 @@
 import { t, tn, linguaCorrenteDiT } from './lingua.js';
-import { percheDellaCatena, percheRipiego, testoRigaCompattazione } from './compattazione-legacy.js';
+import { formattaTokenBreve, percheDellaCatena, percheRipiego, testoRigaCompattazione } from './compattazione-legacy.js';
+import { formatoDollari } from './finestra-di-lavoro.js';
 import { chiaveDelPerche, nomeCortoDelModello, oraDelLimite } from './motivi-compattazione.js';
 import { fraseDelLavoro } from './frase-lavoro-contesto.js';
 
@@ -497,6 +498,66 @@ export function aggiornaRigaAccessoChatgpt(container, valore, { sessionId, docum
   const gruppo = doc.createElement('div');
   gruppo.className = 'talos-window-note';
   gruppo.dataset.accessoChatgpt = chiave; gruppo.dataset.contextSession = sessionId;
+  const row = doc.createElement('div');
+  row.className = 'talos-context-separator talos-context-separator--window';
+  row.setAttribute('role', 'status');
+  const span = doc.createElement('span');
+  span.textContent = testo;
+  row.append(span);
+  gruppo.append(row);
+  if (typeof inserisci === 'function') inserisci(gruppo); else container.append(gruppo);
+  return gruppo;
+}
+
+/*
+ * Cura G1 A1 (decisione 2348): la riga dell'agente in cloud (`talos.agente-in-cloud`, durevole, versione 2). Il server manda DATI
+ *   (`fase`, `childId`, `agente`, `etichetta`; alla fine `esito`, `token`, `costoUsd`), le parole le mette qui la lingua dell'app.
+ *   Lo STESSO separatore del ripiego e dell'accesso a ChatGPT: una riga, nessun tasto. Chiave = sessione + figlia: la riga di fine
+ *   AGGIORNA quella di partenza nello stesso posto, e la rigiocata della storia (ricarica, cambio di sessione) non la raddoppia.
+ *   Il costo si scrive solo quando il server lo dà come numero: senza, solo i token; senza token, solo la frase. Mai uno «0 $» inventato.
+ *   Come pi (`pi-mono-2026-12-02/packages/coding-agent/examples/extensions/subagent/index.ts:64-69`, `formatUsageStats`: token in
+ *   ingresso e in uscita, il costo SOLO se c'è) sotto ogni sotto-agente finito; Hermes (`tools/delegate_task_tool.py:85`) dice al
+ *   modello quale fornitore e quale modello usa la figlia: qui lo si dice anche alla persona.
+ */
+export const EVENTO_AGENTE_IN_CLOUD = 'talos.agente-in-cloud';
+
+const numeroNonNegativo = (n) => Number.isFinite(n) && n >= 0;
+
+/** Le parole della riga, o `null` per una forma che questa versione non conosce (un lettore vecchio ignora ciò che non sa). PURA. */
+export function testoRigaAgenteInCloud(valore) {
+  if (!valore || valore.version !== 2 || typeof valore.childId !== 'string' || !valore.childId) return null;
+  if (valore.fase !== 'partito' && valore.fase !== 'concluso') return null;
+  const nome = (typeof valore.agente === 'string' && nomeCortoDelModello(valore.agente))
+    || (typeof valore.etichetta === 'string' && valore.etichetta.trim()) || t('chat.cloudAgent.unnamed');
+  if (valore.fase === 'partito') return t('chat.cloudAgent.started', { agente: nome });
+  let frase = t(valore.esito === 'concluso' ? 'chat.cloudAgent.finished' : 'chat.cloudAgent.stopped', { agente: nome });
+  const token = valore.token && typeof valore.token === 'object' ? valore.token : null;
+  if (token && numeroNonNegativo(token.ingresso) && numeroNonNegativo(token.uscita)) {
+    const totale = token.ingresso + token.uscita;
+    frase += tn('chat.cloudAgent.tokensOne', 'chat.cloudAgent.tokensMany', totale, { n: formattaTokenBreve(totale) ?? '0' });
+  }
+  if (numeroNonNegativo(valore.costoUsd)) frase += t('chat.cloudAgent.cost', { costo: formatoDollari(valore.costoUsd) });
+  return frase;
+}
+
+export function aggiornaRigaAgenteInCloud(container, valore, { sessionId, document: doc = container?.ownerDocument ?? globalThis.document, inserisci = null } = {}) {
+  if (!container || !sessionId) return null;
+  const testo = testoRigaAgenteInCloud(valore);
+  if (!testo) return null;
+  const chiave = `${sessionId}|${valore.childId}`;
+  for (const nodo of container.querySelectorAll('[data-agente-in-cloud]')) {
+    if (nodo.dataset.agenteInCloud !== chiave) continue;
+    /* la fine vince sulla partenza: una partenza rigiocata DOPO la fine non riporta la riga indietro */
+    if (valore.fase === 'concluso' || nodo.dataset.fase !== 'concluso') {
+      const span = nodo.querySelector('span');
+      if (span) span.textContent = testo;
+      nodo.dataset.fase = valore.fase;
+    }
+    return nodo;
+  }
+  const gruppo = doc.createElement('div');
+  gruppo.className = 'talos-window-note';
+  gruppo.dataset.agenteInCloud = chiave; gruppo.dataset.contextSession = sessionId; gruppo.dataset.fase = valore.fase;
   const row = doc.createElement('div');
   row.className = 'talos-context-separator talos-context-separator--window';
   row.setAttribute('role', 'status');

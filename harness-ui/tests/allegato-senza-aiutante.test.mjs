@@ -25,7 +25,9 @@ const voci = (cartella) => (existsSync(join(cartella, 'allegati')) ? readdirSync
 test('SALVA-01 il file finisce in allegati/<nome> coi byte giusti, e la ricevuta è quella di saveChatFile', async (t) => {
   const rootDir = radice(t);
   const ricevuta = await salvaAllegatoSenzaAiutante({ rootDir, name: 'fattura.pdf', source: Readable.from([Buffer.from('ab'), Buffer.from('cd')]) });
-  assert.deepEqual(ricevuta, { tipo: 'file', nome: 'fattura.pdf', percorso: 'allegati/fattura.pdf', bytes: 4 });
+  const { sha256, ...resto } = ricevuta; // riga 8 (PC 0.2.7), condizione a: la ricevuta porta l impronta dei byte scritti
+  assert.deepEqual(resto, { tipo: 'file', nome: 'fattura.pdf', percorso: 'allegati/fattura.pdf', bytes: 4 });
+  assert.match(sha256, /^[0-9a-f]{64}$/u);
   assert.equal(readFileSync(join(rootDir, 'allegati', 'fattura.pdf'), 'utf8'), 'abcd');
   assert.deepEqual(voci(rootDir), ['fattura.pdf']);
 });
@@ -58,7 +60,7 @@ test('SALVA-03 ter il tetto predefinito è quello di saveChatFile, mai una copia
   const sorgente = readFileSync(new URL('../src/allegato-senza-aiutante.mjs', import.meta.url), 'utf8');
   assert.match(sorgente, /MAX_CHAT_FILE_BYTES/u);
   assert.doesNotMatch(sorgente, /25 \* 1024/u);
-  assert.equal(MAX_CHAT_FILE_BYTES, 100 * 1024 * 1024);
+  assert.equal(MAX_CHAT_FILE_BYTES, 256 * 1024 * 1024); // riga 8 (PC 0.2.7): 256 MiB dal posto unico
   assert.equal(MAX_DEVICE_FILE_BYTES, 25 * 1024 * 1024); // decision 298: phone transfers keep 25 MiB
 });
 

@@ -30,21 +30,25 @@ test('CTX-PURE-CAP — il tetto viene dall ambiente, intero positivo, tutto il r
   for (const brutto of ['0', '-5', 'abc', '1.5', '', '   ', '1e3']) assert.equal(leggiTettoEsplicito({ [VARIABILE_TETTO_TOKEN]: brutto }), null, JSON.stringify(brutto));
 });
 
+/* Riga 31 (11/12/2026): `calcolaSoglie` dice anche la finestra di lavoro, la riserva d'uscita e la soglia al bordo (campi nuovi, provati
+   in `finestra-vera-31.test.mjs`); qui si guardano i sei campi di prima. */
+const seiCampi = ({ soglia, warningTokens, emergenza, fonte, tettoToken, finestraToken }) => ({ soglia, warningTokens, emergenza, fonte, tettoToken, finestraToken });
 test('CTX-PURE-THRESHOLDS — il minore fra tetto e 0,75 finestra; emergenza 0,90 finestra o tetto × 1,2', () => {
-  assert.deepEqual(calcolaSoglie({ tettoToken: 200_000, finestraToken: null }), { soglia: 200_000, warningTokens: 160_000, emergenza: 240_000, fonte: 'tetto', tettoToken: 200_000, finestraToken: null });
-  assert.deepEqual(calcolaSoglie({ tettoToken: 200_000, finestraToken: 1_000_000 }), { soglia: 200_000, warningTokens: 160_000, emergenza: 240_000, fonte: 'tetto', tettoToken: 200_000, finestraToken: 1_000_000 }); // owner 11/11 17:47: emergenza dal tetto del motore, non dalla finestra intera
+  assert.deepEqual(seiCampi(calcolaSoglie({ tettoToken: 200_000, finestraToken: null })), { soglia: 200_000, warningTokens: 160_000, emergenza: 240_000, fonte: 'tetto', tettoToken: 200_000, finestraToken: null });
+  assert.deepEqual(seiCampi(calcolaSoglie({ tettoToken: 200_000, finestraToken: 1_000_000 })), { soglia: 200_000, warningTokens: 160_000, emergenza: 240_000, fonte: 'tetto', tettoToken: 200_000, finestraToken: 1_000_000 }); // owner 11/11 17:47: emergenza dal tetto del motore, non dalla finestra intera
   assert.equal(calcolaSoglie({ tettoToken: 200_000, finestraToken: 1_000_000 }).emergenza, Math.floor(finestraMassimaDelTetto(200_000) * 0.9));
-  assert.deepEqual(calcolaSoglie({ tettoToken: 200_000, finestraToken: 128_000 }), { soglia: 96_000, warningTokens: 76_800, emergenza: 115_200, fonte: 'finestra', tettoToken: 200_000, finestraToken: 128_000 });
+  assert.deepEqual(seiCampi(calcolaSoglie({ tettoToken: 200_000, finestraToken: 128_000 })), { soglia: 96_000, warningTokens: 76_800, emergenza: 115_200, fonte: 'finestra', tettoToken: 200_000, finestraToken: 128_000 });
   assert.equal(calcolaSoglie({ tettoToken: -1, finestraToken: 0 }).soglia, TETTO_TOKEN_DEFAULT, 'valori invalidi → default');
 });
 
-/* Owner 11/11 17:47 (punto 12 del giro dopo i revisori): il compattatore di prima prende il tetto del motore (`finestraMassimaDelTetto`):
-   una finestra verificata da 1M compatta a 200.000 come il motore, non più a 750.000. Una finestra più stretta del tetto governa come prima. */
-test('CTX-WINDOW-VERIFIED-MATH — una finestra verificata più grande del tetto del motore compatta al tetto (1M ⇒ 200.000); una più stretta governa', () => {
+/* Owner 11/11 17:47 (punto 12 del giro dopo i revisori): il compattatore di prima prendeva il tetto del motore (`finestraMassimaDelTetto`).
+   ⚠ Riga 31 (owner 11/12/2026, Q1-Q2): il tetto fisso esce dalla strada di serie, una finestra verificata da 1M compatta a 750.000
+   (75% della finestra vera); il tetto scritto apposta la abbassa ancora. Una finestra più stretta governa come prima. */
+test('CTX-WINDOW-VERIFIED-MATH — riga 31: una finestra verificata da 1M compatta a 750.000 (la finestra vera); una più stretta governa', () => {
   const verificata = calcolaSoglie({ finestraToken: 1_000_000 });
-  assert.equal(verificata.soglia, 200_000);
-  assert.equal(verificata.emergenza, 240_000);
-  assert.equal(verificata.warningTokens, 160_000);
+  assert.equal(verificata.soglia, 750_000);
+  assert.equal(verificata.emergenza, 900_000);
+  assert.equal(verificata.warningTokens, 600_000);
   assert.equal(decidiCompattazione({ token: 163_901, soglia: verificata.soglia, emergenza: verificata.emergenza }).scatta, false);
   assert.equal(calcolaSoglie({ finestraToken: 262_144 }).soglia, 196_608, 'la route più stretta governa il trigger');
   assert.equal(calcolaSoglie({ tettoToken: 150_000, finestraToken: 1_000_000 }).soglia, 150_000, 'un limite esplicito più basso prevale');

@@ -280,6 +280,50 @@ export function localeAnnotabile(url) {
   try { const h = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, ''); return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h.endsWith('.localhost'); } catch { return false; }
 }
 export const PROXY_BROWSER = '/api/v1/browser/proxy?url=';
+
+/*
+ * ⛔ 0.2.7, cura di sicurezza (giudice 10/12 17:36) — IL SEGNO «L'HA SCRITTO LA PERSONA». Il server sonda di serie solo indirizzi
+ *   pubblici (`src/browser-frame.mjs`, la regola di `naviga`); la rete di casa e le porte non standard le apre `&locale=1`, e quel
+ *   segno lo porta SOLO una scheda viva nata da un indirizzo scritto a mano nella barra (`scrittaAMano`, da `apriPaginaVivaBrowser`).
+ *   Letture dell'agente, collegamenti della chat, riaperture automatiche nel pilotato: mai. Come Hermes, che rifiuta i privati di
+ *   serie e li apre solo per scelta esplicita (`tools/browser_url_policy.py:126`).
+ */
+const conSegno = (s) => s?.tipo === 'viva' && s.origine === 'tu' && s.scrittaAMano === true;
+/** La domanda al server per una scheda: col segno solo per una viva scritta a mano. */
+export function rottaSonda(s) {
+  const base = `/api/v1/browser/incorniciabile?url=${encodeURIComponent(s.url)}`;
+  return conSegno(s) ? `${base}&locale=1` : base;
+}
+/** Vero se l'esito di `naviga` NON è una pagina letta (rifiuto della regola, «no» della persona, guasto): la lettura vera comincia con «HTTP <stato> · ». */
+export function letturaRifiutata(testo) { return !/^HTTP \d{3} · /u.test(String(testo ?? '')); }
+const SUFFISSI_INTERNI = ['.localhost', '.local', '.internal', '.lan', '.home.arpa']; // gli stessi di `validaUrlNaviga` nel nucleo
+function ipv4Interno([a, b, c]) {
+  return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2))))
+    || (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) || (a === 203 && b === 0 && c === 113);
+}
+/** Vero se l'indirizzo è (o può essere) della rete di casa o del computer: letterali non pubblici, nomi interni, nomi senza punto. Il DNS lo guarda il server. */
+export function indirizzoInterno(url) {
+  let host;
+  try { host = new URL(String(url)).hostname.toLowerCase(); } catch { return true; }
+  if (host === 'localhost' || SUFFISSI_INTERNI.some((s) => host.endsWith(s))) return true;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/u.test(host)) return ipv4Interno(host.split('.').map(Number));
+  if (host.startsWith('[')) {
+    const primo = Number.parseInt(host.slice(1).split(':')[0] || '0', 16);
+    return !(primo >= 0x2000 && primo <= 0x3fff) || /^\[2001:db8:/u.test(host) || /^\[2002:/u.test(host);
+  }
+  return !host.includes('.');
+}
+/** Una pagina va DIRETTA nella cornice solo se è pubblica, o se la persona l'ha scritta a mano (prova (b) del giudice). */
+export function corniceAmmessa(s) { return Boolean(s?.url) && (conSegno(s) || !indirizzoInterno(s.url)); }
+/**
+ * Il browser pilotato (la sua pagina la legge `browser_page` senza carta) si apre solo se il server non dice «cornice» e, senza il segno,
+ * l'indirizzo non è interno né rifiutato dalla regola dei pubblici (giudice 10/12 18:36: un interno senza il segno MAI nel pilotato).
+ */
+export function pilotatoAmmesso(s, esito) {
+  if (!s?.url || esito?.via === 'cornice') return false;
+  return conSegno(s) || (esito?.genere !== 'indirizzo' && !indirizzoInterno(s.url));
+}
 /**
  * N1 della seconda revisione del gettone (S1, 03/11/2026): da dove la cornice carica una scheda. Ogni pagina di loopback passa dal proxy, anche una lettura di
  * `naviga` che nessuno ha detto «proxata»: in diretta sarebbe lo stesso sito della finestra, e il cookie partirebbe verso il server di un comando. Le altre
@@ -717,7 +761,7 @@ export function creaBrowser(schermo, { azioni = {}, modoIniziale = 'pagina' } = 
   el.annulla?.addEventListener('click', () => { const s = attiva(); if (!s) return; if (azioni.annullaApertura) azioni.annullaApertura(s); else azioni.chiudi?.(s.id); });
   if (el.url) {
     el.url.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); const u = urlApribile(el.url.value); if (u) { azioni.apri?.(u); el.url.blur(); } else { el.url.setAttribute('aria-invalid', 'true'); mostraAvviso(t("varie.browser.address.notAnAddress")); } }
+      if (e.key === 'Enter') { e.preventDefault(); const u = urlApribile(el.url.value); if (u) { azioni.apri?.(u, null, { scrittaAMano: true }); el.url.blur(); } else { el.url.setAttribute('aria-invalid', 'true'); mostraAvviso(t("varie.browser.address.notAnAddress")); } }
       if (e.key === 'Escape') { e.preventDefault(); el.url.value = attiva()?.url || ''; el.url.removeAttribute('aria-invalid'); el.url.blur(); }
     });
     el.url.addEventListener('focus', () => el.url.select());
@@ -933,7 +977,7 @@ export function creaBrowser(schermo, { azioni = {}, modoIniziale = 'pagina' } = 
      */
     const vuoleViva = s && s.tipo === 'viva' && statoDellaScheda(s) === 'loaded' && s.viaVista !== 'vivo';
     // la lettura si incornicia solo se il server ha detto che quel sito si lascia incorniciare (vedi `corniceDellaLettura`)
-    const vuoleLettura = s && s.tipo !== 'viva' && modoDi(s.id) === 'pagina' && Boolean(s.url) && /^https?:/i.test(s.url) && s.incorniciabile !== false && s.incorniciabile !== null;
+    const vuoleLettura = s && s.tipo !== 'viva' && !s.rifiutata && corniceAmmessa(s) && modoDi(s.id) === 'pagina' && Boolean(s.url) && /^https?:/i.test(s.url) && s.incorniciabile !== false && s.incorniciabile !== null;
     const vuole = Boolean(vuoleViva || vuoleLettura);
     const cornici = [...el.live.querySelectorAll('iframe')];
     // ⭐ una sola visibile, le altre NASCOSTE e vive: `hidden` non tocca il documento dentro
@@ -998,7 +1042,12 @@ export function creaBrowser(schermo, { azioni = {}, modoIniziale = 'pagina' } = 
    * @returns {string} l'avviso da mostrare, vuoto se non c'è niente da dire
    */
   function corniceDellaLettura(s) {
-    if (!s || s.tipo === 'viva' || !s.url || !/^https?:/i.test(s.url)) return '';
+    if (!s || s.tipo === 'viva' || s.rifiutata || !s.url || !/^https?:/i.test(s.url) || !corniceAmmessa(s)) {
+      /* ⛔ 0.2.7 (giudice 10/12): una lettura che `naviga` ha rifiutato, o interna senza il segno, non ha una pagina da mostrare né una
+         sonda da chiedere: si mostra il suo testo (l'esito di `naviga`), anche se la scheda era su «Pagina». */
+      if (s && s.tipo !== 'viva' && modoDi(s.id) === 'pagina') impostaModo(s.id, 'testo');
+      return '';
+    }
     if (s.incorniciabile === undefined) { azioni.chiediCornice?.(s); return ''; }
     if (s.incorniciabile === null) return ''; // la domanda è in volo: lo stato «apertura in corso» lo dice il pannello
     if (s.incorniciabile !== false) return '';
@@ -1188,7 +1237,7 @@ export function creaBrowser(schermo, { azioni = {}, modoIniziale = 'pagina' } = 
        c'è riuscito (lì `corniceDellaLettura` lo dice). */
     /* solo una lettura SANA che il sito non lascia incorniciare (o che non si carica): un sito irraggiungibile o bloccato ha il suo
        pannello di guasto, e aprirlo nel pilotato lo trasformerebbe in un «errore» senza nome */
-    const vuoleIlPilotato = s && s.tipo !== 'viva' && s.id && s.url && /^https?:/i.test(s.url) && stato.modiChiesti[s.id] !== 'testo'
+    const vuoleIlPilotato = s && s.tipo !== 'viva' && !s.rifiutata && s.id && s.url && /^https?:/i.test(s.url) && stato.modiChiesti[s.id] !== 'testo'
       && statoDellaScheda(s) === 'loaded' && (s.incorniciabile === false || stato.nonCaricate.has(s.id));
     if (vuoleIlPilotato && !stato.riaperte.has(s.id)) {
       stato.riaperte.add(s.id);

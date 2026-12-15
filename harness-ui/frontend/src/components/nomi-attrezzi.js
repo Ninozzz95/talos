@@ -84,6 +84,7 @@ export const NOMI_UMANI_ATTREZZI = Object.freeze({
   file_changes_undo: 'varie.tools.name.fileChangesUndo', // R5.11 (18/10/2026)
   report_problem: 'varie.tools.name.reportProblem', // 29/10/2026: «Segnala un problema»
   app_settings: 'varie.tools.name.appSettings', // Fase 8 (01/11/2026): «Impostazioni dalla chat»
+  allegati_spazio: 'varie.tools.name.attachmentSpace', // riga 8 (PC 0.2.7): lo spazio degli allegati, sola lettura
   remote_phones: 'varie.tools.name.remotePhones', // R5.12 (18/10/2026)
   remote_phone_pair: 'varie.tools.name.remotePhonePair',
   remote_phone_revoke: 'varie.tools.name.remotePhoneRevoke',
@@ -422,6 +423,7 @@ export const DESCRIZIONI_ATTREZZI = Object.freeze({
   file_changes_undo: 'varie.tools.description.fileChangesUndo', // R5.11 (18/10/2026)
   report_problem: 'varie.tools.description.reportProblem', // 29/10/2026: «Segnala un problema»
   app_settings: 'varie.tools.description.appSettings', // Fase 8 (01/11/2026): «Impostazioni dalla chat»
+  allegati_spazio: 'varie.tools.description.attachmentSpace', // riga 8 (PC 0.2.7)
   remote_phones: 'varie.tools.description.remotePhones', // R5.12 (18/10/2026)
   remote_phone_pair: 'varie.tools.description.remotePhonePair',
   remote_phone_revoke: 'varie.tools.description.remotePhoneRevoke',

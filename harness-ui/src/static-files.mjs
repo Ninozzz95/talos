@@ -8,7 +8,7 @@ import { PDFJS_CMAPS, PDFJS_DECODIFICATORI_JS, PDFJS_FONT_STANDARD } from './pdf
    (`apps/desktop/src/i18n/catalog.ts:1-24`). La regola del 14/08 resta: il tetto si alza, l'app non si azzoppa; la prova
    F5-BUILD-TETTO continua a chiedere al gestore vero gli asset grossi della build vera. */
 const MAX_STATIC_BYTES = 8_388_608;
-/** ⭐ Riconciliazione con la copia mobile (24/8) — vedi harness-ui-due-copie-divergenti.md: stessi 10 file .woff2, stesso font/weight/subset. */
+/** ⭐ Riconciliazione con la copia mobile (24/8) — vedi harness-ui-due-copie-divergenti.md: stessi 10 file .woff2, stesso font/weight/subset; più l'undicesimo, Source Serif 4 600 della Galaxy V2 (06/12/2026), che il telefono non usa. */
 const FONT_FILES = Object.freeze([
   'instrument-sans-latin-ext-400-normal.woff2',
   'instrument-sans-latin-400-normal.woff2',
@@ -20,6 +20,7 @@ const FONT_FILES = Object.freeze([
   'jetbrains-mono-latin-400-normal.woff2',
   'jetbrains-mono-latin-ext-500-normal.woff2',
   'jetbrains-mono-latin-500-normal.woff2',
+  'source-serif-4-600-normal.woff2',
 ]);
 const STATIC_ASSETS = Object.freeze({
   '/': { file: 'index.html', contentType: 'text/html; charset=utf-8' },

@@ -158,6 +158,7 @@ const funzioneDellaPagina = (sorgente, nome) => {
   return sorgente.slice(inizio, sorgente.indexOf('\n  }\n', inizio) + 4);
 };
 const carta = await import('../../src/components/carta-dal-testo.js');
+const etichette = await import('../../src/components/etichette-argomenti.js'); // riga 47: il valore di un argomento si legge da qui
 
 /** Un disegno degli argomenti di una riga nel replay, sul sorgente dato: quanti JSON.parse, che cosa arriva a schermo. */
 function disegnaNelReplay(sorgente, argomenti, cartaUsata = carta) {
@@ -167,6 +168,8 @@ function disegnaNelReplay(sorgente, argomenti, cartaUsata = carta) {
     document: { createElement: elemento, createTextNode: (testo) => ({ testo }) },
     textElement: (tag, cls, testo) => ({ tag, cls, testo }),
     etichettaArgomento: (k) => k,
+    valoreArgomento: etichette.valoreArgomento,
+    valoreGrezzo: etichette.valoreGrezzo,
     tr: (k) => k,
     localeUI: () => 'en',
     riassuntoAttrezzoInCorso: (_nome, a) => { visti.push(JSON.stringify(a)); return 'riassunto'; },

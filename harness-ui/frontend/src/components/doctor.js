@@ -1,5 +1,6 @@
 import { t as traduci, tn, linguaCorrenteDiT } from './lingua.js';
 import { testoDelCampo, nomeDelFornitore, esecuzioneDelFornitore } from './testo-server.js'; // K4a: i dettagli che il server manda come dati, nella lingua corrente
+import { galaxyV2Accesa } from '../features/galaxy/interruttore.ts'; // Galaxy V2: la voce delle Labs dice lo stato del server a chi la chiede
 /* Date nella lingua dell'interfaccia (italiano → it-IT, inglese → en-US), letta a ogni uso. */
 const localeUI=()=>(linguaCorrenteDiT()==='en'?'en-US':'it-IT');
 // 05/9 Fase 2: Doctor; il grado di certezza segue il dato, non la sua presenza.
@@ -34,6 +35,15 @@ function valida(r){
  if(r.labs&&!r.labs.accesi.every(v=>typeof v==='string'))errore();
  if(r.providers&&!r.providers.items.every(p=>oggetto(p)&&typeof p.id==='string'&&typeof p.label==='string'&&typeof p.keyConfigured==='boolean'))errore();
  const s=r.sessioniPersistenza;if(s){if(!s.corrotte.every(v=>typeof v==='string'))errore();if('scartate'in s&&(!Array.isArray(s.scartate)||!s.scartate.every(v=>oggetto(v)&&typeof v.sessionId==='string'&&typeof v.motivo==='string'&&(!('dettaglio'in v)||typeof v.dettaglio==='string'))))errore();if('ultimaLettura'in s&&(!oggetto(s.ultimaLettura)||!['ripristinate','totali'].every(k=>Number.isInteger(s.ultimaLettura[k])&&s.ultimaLettura[k]>=0)))errore();}
+}
+/*
+ * Galaxy V2, interruttore unico (giudice v3308): la voce delle Labs dice lo stato VERO, quello del server (`labs.galaxyV2`, doctor.mjs), e solo
+ * a chi ha chiesto la Galaxy (chiave delle Labs o `?galaxy-v2=1`): chi non la chiede vede la voce di oggi, parola per parola.
+ */
+function galaxyNelleLabs(labs) {
+ if (typeof labs.galaxyV2 !== 'boolean') return '';
+ let chiesta = false; try { chiesta = galaxyV2Accesa({ storage: globalThis.localStorage ?? null, search: '' }); } catch { chiesta = false; }
+ return chiesta ? traduci(labs.galaxyV2 ? 'varie.doctor.check.labs.galaxyOn' : 'galaxy.notInThisVersion') : '';
 }
 function dettaglioSessioni(s, scarti) {
  if (!s.dettaglioParams || !s.perMotivo) return testoDelCampo(s, 'dettaglio');
@@ -160,7 +170,10 @@ export function controlliDoctor(r){
       { dettaglio: [scarti.map((v) => v.sessionId + ' · ' + testoDelCampo(v, 'motivo') + (v.dettaglio ? ' · ' + testoDelCampo(v, 'dettaglio') : '')), nonElencate.map((id) => traduci('varie.doctor.check.sessions.corrupt', { id }))],
         azioni: gravita === 'success' ? [] : [{ tipo: 'copia', testo: traduci('varie.doctor.check.sessions.copy') }] }));
   } else ignoto('sessioni', traduci('varie.doctor.check.sessions.title'));
-  if (r.labs) c.push(voce('labs', traduci('varie.doctor.check.labs.title'), 'info', testoDelCampo(r.labs, 'dettaglio') || traduci('varie.doctor.check.labs.on', { list: r.labs.accesi.join(', ') || traduci('varie.doctor.check.labs.none') })));
+  if (r.labs) {
+    const oggi = testoDelCampo(r.labs, 'dettaglio') || traduci('varie.doctor.check.labs.on', { list: r.labs.accesi.join(', ') || traduci('varie.doctor.check.labs.none') });
+    c.push(voce('labs', traduci('varie.doctor.check.labs.title'), 'info', [oggi, galaxyNelleLabs(r.labs)].filter(Boolean).join(' ')));
+  }
   else ignoto('labs', traduci('varie.doctor.check.labs.title'));
   return c.sort((a,b)=>ORDINE[a.gravita]-ORDINE[b.gravita]);
 }

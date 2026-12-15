@@ -23,11 +23,26 @@
 import { existsSync, statSync } from 'node:fs';
 import { attivitaDellaVoce } from './attivita-figlia.mjs';
 import { parse as parsePath } from 'node:path';
-import { delegaLimitata, modalitaDelega } from './delegation-contract.mjs';
+import { creaContrattoDelega, delegaLimitata, leggiContrattoDelega, modalitaDelega } from './delegation-contract.mjs';
+import { AGENTE_TALOS, tipoAgente } from './catalogo-agenti.mjs';
+import { bloccoContrattoForma, messaggioCorrezioneForma, schemaDellaForma, validaForma } from './forma-risultato.mjs';
+import { cartellaNelRepo, sceltaIsolamento } from './worktree-figlia.mjs';
+import { oscuraPerIlFile } from './kernel/uscita-su-file.mjs';
+
+/* G1 A1: l'agente scelto, come arriva dal registro (`{id, tipo, etichetta}`) o come id nudo; `null` = nessun agente (v1). */
+function agenteDellaDelega(agente) {
+  const id = typeof agente === 'string' ? agente : agente?.id;
+  if (typeof id !== 'string' || id === '') return null;
+  const tipo = id === AGENTE_TALOS ? 'talos' : (['locale', 'cloud'].includes(agente?.tipo) ? agente.tipo : tipoAgente(id));
+  return tipo ? { id, tipo } : null;
+}
 
 export const LIMITE_FIGLI_CONCORRENTI = 10;
 
 /**
+ * G1 A2a (13/12/2026, owner): depth 3 for TALOS children (Claude Code `CHANGELOG.md:7293`). Beyond it the refusal keeps its code
+ * and the kernel tells the model to solve the task itself (Codex `codex-rs/core/src/tools/handlers/multi_agents/spawn.rs:78`).
+ *
  * Fonte: la stessa ricerca sopra. A differenza dell'approccio trovato
  * (che non ha un tetto duro oltre il default, solo un avviso in log),
  * questa prima fetta applica un tetto DURO — scelta più prudente
@@ -35,7 +50,7 @@ export const LIMITE_FIGLI_CONCORRENTI = 10;
  * principio "si aggiunge quando serve" già in uso per `GIRI_MASSIMI`
  * nel kernel).
  */
-export const LIMITE_PROFONDITA_DELEGA = 2;
+export const LIMITE_PROFONDITA_DELEGA = 3;
 
 const TOOL_ERRORE_ESPLICITO = /^(?:\s*(?:error\b|exit\s+[1-9]\d*\b)|.*\b(?:ENOENT|no such file or directory|could not|unable to|failed to|not accessible|no file matches|non riesco|problema di configurazione|this tool did not run|I cannot tell it from a loop)\b)/i;
 // Compatibility heuristic for old journals, never an authorization mechanism.
@@ -196,6 +211,23 @@ export function verdettoDelegaDaEventi(eventi, contesto = {}) {
  *   il segnaposto che il modello della madre riceve quando manca — e con un tetto, perché viaggia in ogni snapshot.
  */
 export const TETTO_RIASSUNTO_DELEGA = 2000;
+/* G1 A2a: the adaptive cap of what reaches the parent (Hermes `agent/subagents/results.py:166-172`: 24000, 0.5, 2000) */
+const TETTO_RIASSUNTO_STATICO = 24_000;
+const QUOTA_SPAZIO_DEL_PADRE = 0.5;
+const TETTO_RIASSUNTO_MINIMO = 2_000;
+
+/** A summary longer than `tetto`: head 3/4, tail 1/4, and the footer that says how to read it all; never longer than `tetto`. */
+export function riassuntoTagliato(testo, tetto, childId, valoriNoti = []) {
+  /* cura 028 (giudice v3797): known key values and secret shapes go BEFORE the cut, as above 64K (Hermes results.py:421-425); round 2:
+     head, tail and «is it cut» on the REDACTED text (Hermes results.py:212-216, :299). The footer keeps the length list_children gives. */
+  const oscurato = oscuraPerIlFile(testo, valoriNoti);
+  if (oscurato.length <= tetto) return oscurato;
+  const piede = `\n\n[Summary cut to fit your context: ${testo.length} characters in all. Read the whole text with list_children and childId "${childId}".]`;
+  const corpo = Math.max(0, tetto - piede.length - 5);
+  const testa = Math.floor(corpo * 0.75);
+  const coda = corpo - testa;
+  return `${oscurato.slice(0, testa)}\n...\n${coda > 0 ? oscurato.slice(-coda) : ''}${piede}`;
+}
 /*
  * ⛔ Review della sessione desktop (08/10/2026, GIALLO): quando un giro non finisce «concluso» il kernel ANTEPONE al testo
  *   della figlia una riga di STATO, in inglese (`talosHarness.mjs`, `ultimoTesto = \`${comeFinita.detto}\n${ultimoTesto}\``):
@@ -389,6 +421,23 @@ export function creaSubagentOrchestrator({
   /* C3 tappa 4: `(childId, consegna, { onConclusioneFn }) => avvio` — la ripresa di una figlia con un messaggio nuovo (il registro
      passa la sua `resume`). FACOLTATIVA: senza, «Riprendi» e «Riprova» dicono che qui non si può (la CLI non cambia). */
   riprendiFn = null,
+  /*
+   * G1 A2a: `(parentId) => characters still free in the parent's context`, FACOLTATIVA. With it, the summaries that reach the
+   * parent together (a group, or one child) take at most half of that space, split evenly, each at least 2000 characters and at
+   * most 24000 (Hermes `agent/subagents/results.py:166-169`, `:255-282`); the full text stays on the child for `list_children`.
+   * Without it (the CLI) nothing is cut, as before.
+   */
+  spazioRimastoAlPadreFn = null,
+  /* cura 028: `async () => known key values`, FACOLTATIVA, read again at each delivery that cuts a summary (the registry's collection). */
+  valoriNotiFn = null,
+  /*
+   * G1 A2b (13/12/2026): the manager of the children's worktrees (`creaWorktreeFiglie()`), FACOLTATIVO. With it an editing child
+   * next to an editing sibling in the same git repository works in its own worktree (`isolamento`), and at its end the worktree is
+   * removed when it holds no work or kept «to merge» (`onWorktreeDaUnireFn({ childId, parentId, ramo, percorso, commit, sporco })`).
+   * Without it (the CLI) nothing changes: no probe, no isolation keys.
+   */
+  worktreeFiglie = null,
+  onWorktreeDaUnireFn = null,
 }) {
   const interoPositivo = (valore, diSerie) => (Number.isSafeInteger(valore) && valore > 0 ? valore : diSerie);
   const limiteFigli = interoPositivo(limiti?.figliConcorrenti, LIMITE_FIGLI_CONCORRENTI);
@@ -406,6 +455,100 @@ export function creaSubagentOrchestrator({
       });
   }
 
+  /* G1 A2a: the sforzo of the delegation on top of the reasoning the child inherits. The registry keeps `{ effort }` objects; a
+     parent whose reasoning is a bare level gets the bare level back, as it came. */
+  function reasoningConSforzo(base, sforzo) {
+    if (!sforzo) return base;
+    if (typeof base === 'string') return sforzo;
+    return { ...(base && typeof base === 'object' ? base : {}), effort: sforzo };
+  }
+
+  /*
+   * ⭐ G1 A2a (13/12/2026) — THE GROUP: the children started by ONE call of the parent (`compiti`) reach it together, in one wake,
+   *   as Hermes returns the whole batch in one tool result (`tools/delegate_task_tool.py:139-182`, group `:171`). A member counts as
+   *   settled when it delivers, when it does not start (`segnaMembroMancato`) or when it is paused: a paused member is resumed by the
+   *   person later and then delivers on its own. A member that delivers after its group was flushed (a resume, a retry) goes alone.
+   *   Memory: one small entry per open group; a flushed group leaves only its key.
+   * ⭐ Round 2 (judge v3765): the KEY is `gruppoId`, which the kernel draws for each call (`randomUUID`), never the name the model
+   *   chose: two calls that reuse a name are two groups (Hermes gives each unit its own `_new_delegation_id()`,
+   *   `agent/subagents/background.py:753-754`, and partitions only inside ONE call, `agent/subagents/batch.py:430-444`). The name is
+   *   only the label (`nome`). Without a `gruppoId` a child is never grouped: it is delivered alone, so nothing can wait forever.
+   */
+  const gruppiAperti = new Map();
+  const gruppiConsegnati = new Set();
+  const chiaveGruppo = (sessionPadreId, id) => `${sessionPadreId}\u0000${id}`;
+
+  function membroDelGruppo({ gruppoId, gruppo, gruppoTotale, gruppoIndice } = {}) {
+    if (typeof gruppoId !== 'string' || gruppoId === '') return null;
+    if (!Number.isSafeInteger(gruppoTotale) || gruppoTotale < 1 || gruppoTotale > limiteFigli) return null;
+    if (!Number.isSafeInteger(gruppoIndice) || gruppoIndice < 0 || gruppoIndice >= gruppoTotale) return null;
+    return { id: gruppoId, nome: typeof gruppo === 'string' && gruppo !== '' ? gruppo : null, totale: gruppoTotale, indice: gruppoIndice };
+  }
+
+  function chiudiMembro(sessionPadreId, membro, consegna) {
+    const chiave = chiaveGruppo(sessionPadreId, membro.id);
+    if (gruppiConsegnati.has(chiave)) {
+      if (consegna) recapitaAlPadre([consegna], sessionPadreId);
+      return;
+    }
+    let aperto = gruppiAperti.get(chiave);
+    if (!aperto) {
+      aperto = { totale: membro.totale, membri: new Map() };
+      gruppiAperti.set(chiave, aperto);
+    }
+    /* a member already settled keeps its first fate, except a real delivery that replaces «paused» */
+    if (aperto.membri.has(membro.indice) && (aperto.membri.get(membro.indice) !== 'in-pausa' || !consegna)) return;
+    aperto.membri.set(membro.indice, consegna ?? 'mancato');
+    if (aperto.membri.size < aperto.totale) return;
+    gruppiAperti.delete(chiave);
+    gruppiConsegnati.add(chiave);
+    const consegne = [...aperto.membri.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, c]) => c)
+      .filter((c) => c && typeof c === 'object');
+    if (consegne.length) recapitaAlPadre(consegne, sessionPadreId);
+  }
+
+  /** `{ sessionPadreId, gruppoId, gruppo, gruppoTotale, gruppoIndice }`: a member that never started. Idempotent. */
+  function segnaMembroMancato({ sessionPadreId, ...richiesta } = {}) {
+    const membro = membroDelGruppo(richiesta);
+    if (membro && typeof sessionPadreId === 'string') chiudiMembro(sessionPadreId, membro, null);
+  }
+
+  /*
+   * ⭐ G1 A2a — THE ADAPTIVE CAP of what reaches the parent at once (Hermes `agent/subagents/results.py:166-169`, `:255-282`): half
+   *   of the parent's free space, split evenly, each summary at least 2000 and at most 24000 characters. A longer summary keeps its
+   *   head (3/4) and its tail (1/4) and says where the whole text is: `list_children` with the child's id (Hermes writes a file;
+   *   TALOS keeps it on the child). Without `spazioRimastoAlPadreFn` (the CLI) nothing changes.
+   */
+  function tettoPerRiassunto(sessionPadreId, quanti) {
+    if (typeof spazioRimastoAlPadreFn !== 'function') return null;
+    let spazio;
+    try { spazio = spazioRimastoAlPadreFn(sessionPadreId); } catch { return TETTO_RIASSUNTO_STATICO; }
+    if (typeof spazio !== 'number' || Number.isNaN(spazio)) return TETTO_RIASSUNTO_STATICO;
+    if (spazio <= 0) return TETTO_RIASSUNTO_MINIMO;
+    const quota = Math.floor((spazio * QUOTA_SPAZIO_DEL_PADRE) / Math.max(1, quanti));
+    return Math.min(TETTO_RIASSUNTO_STATICO, Math.max(TETTO_RIASSUNTO_MINIMO, quota));
+  }
+
+  function recapitaAlPadre(consegne, sessionPadreId) {
+    const tetto = tettoPerRiassunto(sessionPadreId, consegne.length);
+    const lunghi = consegne.filter((c) => tetto !== null && typeof c.payload.risultato?.riassunto === 'string' && c.payload.risultato.riassunto.length > tetto);
+    /* cura 028: one fresh read of the known values for the whole delivery; every member waits for it, so the group order holds */
+    const valori = lunghi.length && typeof valoriNotiFn === 'function' ? Promise.resolve().then(valoriNotiFn).catch(() => []) : Promise.resolve([]);
+    for (const consegna of consegne) {
+      notificaSenzaBloccare(async (payload) => {
+        const noti = await valori;
+        if (lunghi.includes(consegna)) {
+          const intero = oscuraPerIlFile(payload.risultato.riassunto, noti); // round 2: «cut» only if it did not fit once redacted
+          payload.risultato.riassunto = riassuntoTagliato(payload.risultato.riassunto, tetto, payload.childId, noti);
+          if (payload.risultato.riassunto !== intero) payload.risultato.riassuntoTagliato = true;
+        }
+        return typeof onFiglioConclusoFn === 'function' ? onFiglioConclusoFn(payload) : undefined;
+      }, consegna.payload, { onErrore: consegna.onErrore });
+    }
+  }
+
   function contaFigliAttivi(sessionPadreId) {
     let n = 0;
     for (const voce of sessioni.values()) {
@@ -415,6 +558,54 @@ export function creaSubagentOrchestrator({
       if (voce.padreId === sessionPadreId && voce.conclusa !== true && voce.interrotta !== true) n += 1;
     }
     return n;
+  }
+
+  /*
+   * G1 A2b — children being prepared (the git probe is asynchronous): they hold a place under the cap of concurrent children and,
+   *   when they edit, count as editing siblings, so two delegations started at the same moment never both pass the cap or both stay
+   *   in the parent folder. Keyed by the parent's session id (an id of the server, never a name chosen by the model).
+   */
+  const inPreparazione = new Map();
+  const preparazioni = (sessionPadreId) => inPreparazione.get(sessionPadreId) ?? { tutte: 0, inModifica: 0 };
+  function riserva(sessionPadreId, modalita, segno) {
+    const p = preparazioni(sessionPadreId);
+    const nuova = { tutte: p.tutte + segno, inModifica: p.inModifica + (modalita === 'modifica' ? segno : 0) };
+    if (nuova.tutte <= 0) inPreparazione.delete(sessionPadreId);
+    else inPreparazione.set(sessionPadreId, nuova);
+  }
+
+  /** Live editing siblings of a parent; with `radice`, only those working inside that repository (its folder or one of its worktrees). */
+  function sorelleInModifica(sessionPadreId, radice = null) {
+    let n = 0;
+    for (const voce of sessioni.values()) {
+      if (voce.padreId !== sessionPadreId || voce.conclusa === true || voce.interrotta === true) continue;
+      if (modalitaDelega(voce.task) !== 'modifica') continue;
+      if (radice !== null && !cartellaNelRepo(radice, voce.cartella)) continue;
+      n += 1;
+    }
+    return n;
+  }
+
+  /*
+   * G1 A2b — WHERE an editing child works. The probe runs only when its answer can change the choice (a read-only child, an explicit
+   *   `cartella` and a lone editing child never touch git). ⇒ `{ isolamento: {scelto, motivo}, worktree: null | {…} }`, never throws.
+   */
+  async function sceltaDellaCartella({ sessionPadreId, modalita, chiesto, gruppoInModifica, dove }) {
+    const inModificaAccanto = sorelleInModifica(sessionPadreId) + preparazioni(sessionPadreId).inModifica - (modalita === 'modifica' ? 1 : 0);
+    const serveLaSonda = modalita === 'modifica' && chiesto !== 'cartella'
+      && (chiesto === 'worktree' || Number(gruppoInModifica) >= 2 || inModificaAccanto >= 1);
+    if (!serveLaSonda) {
+      return { isolamento: sceltaIsolamento({ modalita, chiesto, sonda: { ok: true }, gruppoInModifica: 0, sorelleInModifica: 0 }), worktree: null };
+    }
+    const sonda = await worktreeFiglie.sonda(dove);
+    const accanto = sonda?.ok
+      ? sorelleInModifica(sessionPadreId, sonda.radice) + preparazioni(sessionPadreId).inModifica - 1
+      : 0;
+    const isolamento = sceltaIsolamento({ modalita, chiesto, sonda, gruppoInModifica, sorelleInModifica: accanto });
+    if (isolamento.scelto !== 'worktree') return { isolamento, worktree: null };
+    const creato = await worktreeFiglie.crea({ radice: sonda.radice, head: sonda.head, dove });
+    if (!creato?.ok) return { isolamento: { scelto: 'cartella', motivo: `the worktree could not be created: ${creato?.motivo ?? 'unknown reason'}` }, worktree: null };
+    return { isolamento, worktree: creato };
   }
 
   /** Proietta una sola figlia. Gli eventi live non devono ricalcolare tutte le sorelle. */
@@ -487,8 +678,22 @@ export function creaSubagentOrchestrator({
            *   tetto che dice quanti file ha tagliato). Niente di nuovo si raccoglie e niente si scrive sul disco.
            */
           modello: voce.modello ?? null,
+          /* G1 A1: l'agente scelto dal padre, solo quando il contratto (v2) lo nomina; le deleghe senza agente restano come prima */
+          ...(() => {
+            const contratto = leggiContrattoDelega(voce.task);
+            const agente = contratto && contratto !== 'invalida' ? agenteDellaDelega(contratto.agente) : null;
+            return agente ? { agente } : {};
+          })(),
           permessi: voce.permessi ?? null,
           attivita: attivitaDellaVoce(voce), // 02/10: a incremento, stesso risultato del ricalcolo (attivita-figlia.mjs)
+          /* G1 A2b: where the child works and why; its worktree while it lives and after (only where worktrees exist) */
+          ...(voce.isolamentoDelega ? { isolamento: { ...voce.isolamentoDelega } } : {}),
+          ...(voce.worktreeFiglia ? {
+            worktree: {
+              stato: voce.worktreeFiglia.stato, ramo: voce.worktreeFiglia.ramo, percorso: voce.worktreeFiglia.percorso,
+              commit: voce.worktreeFiglia.commit ?? null,
+            },
+          } : {}),
     };
   }
 
@@ -521,7 +726,25 @@ export function creaSubagentOrchestrator({
    */
   /* C2b «Coordinazione» (08/10/2026): `modelloChiesto` è un nome GIÀ ammesso dal registro (fra i disponibili, col consenso
      per il cloud): vince sul modello del padre. `avvio` ('da-solo' | 'consentito') va sulla figlia, per il tetto e per il segno. */
-  function delegaSottoTask({ sessionPadreId, task, cartella, modalita, modelloChiesto = null, avvio = null }) {
+  /* G1 A1 (13/12/2026): `agente` è quello già risolto dal registro sul catalogo vivo (`{id, tipo, etichetta}`); `gruppo`, `contesto`,
+     `formaRisultato` e `sforzo` vanno nel contratto v2 (Hermes `tools/delegate_task_tool.py:149`, `:154`, `:170`; Codex
+     `multi_agents_spec.rs:670`). Un campo che il contratto rifiuta ferma la delega PRIMA dell'avvio. */
+  /* G1 A2a (13/12/2026): `fork` + `storia` start the child from the parent's history (Codex `multi_agents_spec.rs:657`); a member of a
+     group (`gruppoTotale` children from ONE call of the parent, Hermes `tools/delegate_task_tool.py:139-182`) delivers its result
+     together with the others. A member that does not start releases its place in the group, so the others are never held back. */
+  function delegaSottoTask(richiesta) {
+    const membro = membroDelGruppo(richiesta);
+    return avviaDelega(richiesta, membro).then((esito) => {
+      /* round 2: the member itself is released (the old spread passed {id, totale, indice}, which `segnaMembroMancato` does not read) */
+      if (esito?.esito !== 'avviato' && membro && typeof richiesta.sessionPadreId === 'string') chiudiMembro(richiesta.sessionPadreId, membro, null);
+      return esito;
+    });
+  }
+
+  /* G1 A2b: `isolamento` ('cartella' | 'worktree', else automatic), `gruppoInModifica` (how many children of the same call edit),
+     `attrezzi` and `istruzioni` of an agent profile (the list narrows the contract; the instructions go into the child's task). */
+  function avviaDelega({ sessionPadreId, task, cartella, modalita, modelloChiesto = null, avvio = null, allegati = null,
+    agente = null, gruppo, contesto, formaRisultato, sforzo, fork, storia, isolamento, gruppoInModifica = 0, attrezzi, istruzioni }, membro) {
     return new Promise((resolve) => {
       const padre = sessioni.get(sessionPadreId);
       if (!padre) {
@@ -538,9 +761,29 @@ export function creaSubagentOrchestrator({
         resolve({ esito: 'rifiutato', codice: 'DELEGATION_PARENT_READ_ONLY', ritentabile: false, motivo: 'The parent session is limited to reading: it cannot delegate changes.' });
         return;
       }
+      if (isolamento !== undefined && isolamento !== null && isolamento !== 'cartella' && isolamento !== 'worktree') {
+        resolve({ esito: 'rifiutato', codice: 'DELEGATION_TASK_INVALID', ritentabile: false, motivo: 'The isolation must be "cartella" or "worktree".' });
+        return;
+      }
+      const agenteScelto = agenteDellaDelega(agente);
+      let contrattoDelega;
+      try {
+        contrattoDelega = creaContrattoDelega({ modalita, ...(agenteScelto ? { agente: agenteScelto.id } : {}), gruppo, contesto, formaRisultato, sforzo, fork, attrezzi });
+      } catch (rotto) {
+        resolve({ esito: 'rifiutato', codice: 'DELEGATION_CONTRACT_INVALID', ritentabile: false, motivo: rotto instanceof Error ? rotto.message : String(rotto) });
+        return;
+      }
+      /* Il contesto e la forma del risultato entrano nella consegna della figlia (non ha altro contesto); il nome corto resta il compito.
+         G1 A2a: a `forma_risultato` that is a JSON Schema becomes the output contract the server checks (Hermes `output_schema.py:45`). */
+      const schemaForma = schemaDellaForma(contrattoDelega.forma_risultato);
+      const consegna = String(task ?? '')
+        + (typeof istruzioni === 'string' && istruzioni.trim() !== '' ? `\n\nInstructions of your agent profile:\n${istruzioni.trim()}` : '')
+        + (contrattoDelega.contesto ? `\n\nContext from the parent:\n${contrattoDelega.contesto}` : '')
+        + (schemaForma ? `\n\n${bloccoContrattoForma(schemaForma)}`
+          : contrattoDelega.forma_risultato ? `\n\nShape of the result:\n${contrattoDelega.forma_risultato}` : '');
       const taskFiglio = {
-        consegna: task, consegnaCorta: compitoDaPromptDiDelega(task),
-        contrattoDelega: { schema: 'talos.delegation.v1', modalita },
+        consegna: contrattoDelega.schema === 'talos.delegation.v1' ? task : consegna, consegnaCorta: compitoDaPromptDiDelega(task),
+        contrattoDelega,
       };
       /*
        * ⛔⛔⛔⛔ BC-76, secondo giro — PRIMA di tutto il resto, perché è l'unico rifiuto che protegge
@@ -604,10 +847,29 @@ export function creaSubagentOrchestrator({
         resolve({ esito: 'rifiutato', codice: 'DELEGATION_DEPTH_LIMIT', ritentabile: false, motivo: `maximum delegation depth reached (limit ${limiteProfondita})` });
         return;
       }
-      if (contaFigliAttivi(sessionPadreId) >= limiteFigli) {
+      if (contaFigliAttivi(sessionPadreId) + preparazioni(sessionPadreId).tutte >= limiteFigli) {
         resolve({ esito: 'rifiutato', codice: 'DELEGATION_CHILDREN_LIMIT', ritentabile: true, motivo: `limit of ${limiteFigli} concurrent children reached` });
         return;
       }
+      if (!worktreeFiglie) {
+        parti(dove, null, null);
+        return;
+      }
+      riserva(sessionPadreId, modalita, +1);
+      sceltaDellaCartella({ sessionPadreId, modalita, chiesto: isolamento ?? null, gruppoInModifica, dove })
+        .catch(() => ({ isolamento: { scelto: 'cartella', motivo: 'the folder could not be probed' }, worktree: null }))
+        .then(({ isolamento: scelta, worktree }) => {
+          try {
+            parti(worktree ? worktree.cartella : dove, scelta, worktree);
+          } finally {
+            riserva(sessionPadreId, modalita, -1);
+          }
+        })
+        .catch((errore) => resolve({
+          esito: 'rifiutato', codice: 'DELEGATION_START_FAILED', ritentabile: true,
+          motivo: errore instanceof Error ? errore.message : String(errore),
+        }));
+      function parti(cartellaFiglia, isolamentoScelto, worktree) {
       let figlioId = null;
       let conclusioneRicevuta = null;
       let conclusioneGestita = false;
@@ -618,6 +880,7 @@ export function creaSubagentOrchestrator({
          del prefisso non si rompe) è un reinvio sicuro anche all'orchestratore. Una figlia in `modifica`
          non si rilancia mai: i suoi effetti passati rendono il reinvio non idempotente. */
       let rilanciDelega = 0;
+      let correzioniForma = 0;
       const completaConclusione = (risultatoSessione) => {
         if (conclusioneGestita) return;
         if (!figlioId) {
@@ -655,8 +918,23 @@ export function creaSubagentOrchestrator({
               : 'the start of the child session was refused';
           }
         }
+        /* G1 A2a: an answer that breaks the output contract gets exactly ONE correction turn in the same child (Hermes
+           `agent/subagents/child_run.py:568-608`); the counter grows before the start, as for BUG-16, because the second answer can
+           arrive synchronously inside `avviaFiglia`. If the correction does not start, the first answer is delivered as it is. */
+        if (schemaForma && risultatoSessione?.ok && correzioniForma < 1 && !rilancioFallito) {
+          const verifica = validaForma(schemaForma, risultatoSessione?.esito?.detto);
+          if (!verifica.valido) {
+            correzioniForma += 1;
+            const correzione = avviaFiglia({
+              sessionId: figlioId,
+              voceEsistente: sessioni.get(figlioId),
+              task: messaggioCorrezioneForma(verifica.errori, schemaForma),
+            });
+            if (correzione?.sessionId && !correzione?.erroreAvvio) return;
+          }
+        }
         conclusioneGestita = true;
-        consegnaEsitoFiglia({ sessionPadreId, figlioId, risultatoSessione, task: taskFiglio, modalita, rilanciDelega, rilancioFallito });
+        consegnaEsitoFiglia({ sessionPadreId, figlioId, risultatoSessione, task: taskFiglio, modalita, rilanciDelega, rilancioFallito, gruppo: membro });
       };
       /*
        * ⛔⛔⛔ 06/9, stessa misura: i figli partivano con `glm-4.7-flash` mentre la sessione madre
@@ -668,7 +946,9 @@ export function creaSubagentOrchestrator({
        */
       const avviaFiglia = (opzioniExtra = {}) => avviaESeguiFn({
         taskId: `delega:${sessionPadreId}`,
-        cartella: dove,
+        cartella: cartellaFiglia,
+        /* G1 A2b: the child's worktree is a copy of the parent's repository, trusted as the parent's folder is */
+        ...(worktree ? { fiduciaDellaMadre: true } : {}),
         /*
          * ⛔⛔⛔ 08/09/2026 — SENZA QUESTA RIGA LA FIGLIA LAVORA IN `C:\`, LA RADICE DEL DISCO.
          *
@@ -716,7 +996,7 @@ export function creaSubagentOrchestrator({
            Per una madre cloud è lo stesso valore di prima; per una madre locale è il nome con il
            prefisso della sua fonte, cioè l'unico che tiene la figlia sul motore di casa. */
         modelloRichiesta: modelloScelto.modello,
-        reasoningRichiesto: reasoningDiSerie ?? padre.reasoning ?? null,
+        reasoningRichiesto: reasoningConSforzo(reasoningDiSerie ?? padre.reasoning ?? null, contrattoDelega.sforzo),
         linguaInterfaccia: padre.linguaInterfaccia ?? null, // K3b: la figlia descrive i comandi nella lingua di chi guarda
         permessiRichiesti: modalita === 'lettura' ? 'Read only' : padre.permessi ?? null,
         permessiPerAttrezzoRichiesti: modalita === 'lettura'
@@ -741,8 +1021,30 @@ export function creaSubagentOrchestrator({
         },
         ...opzioniExtra,
       });
-      const risultatoAvvio = avviaFiglia();
+      /* G1 A2a `fork`: the child's first messages are the parent's history up to the delegation, then its task (Codex
+         `codex-rs/core/src/agent/history.rs:349`; Claude Code `CHANGELOG.md:3351`, the fork shares the parent's prompt cache).
+         Only the first start: a relaunch or a correction continues the child's own history. */
+      const storiaDelPadre = contrattoDelega.fork === true && Array.isArray(storia)
+        ? storia.filter((m) => m && typeof m === 'object' && typeof m.role === 'string')
+        : null;
+      const risultatoAvvio = avviaFiglia(storiaDelPadre ? { messaggiIniziali: [...storiaDelPadre, { role: 'user', content: taskFiglio.consegna }] } : {});
       figlioId = risultatoAvvio?.sessionId ?? null;
+      if (membro && figlioId && sessioni.get(figlioId)) sessioni.get(figlioId).gruppoDelega = { ...membro };
+      if (isolamentoScelto && figlioId && sessioni.get(figlioId) && !risultatoAvvio?.erroreAvvio) {
+        const voce = sessioni.get(figlioId);
+        voce.isolamentoDelega = { scelto: isolamentoScelto.scelto, motivo: isolamentoScelto.motivo };
+        if (worktree) {
+          voce.worktreeFiglia = {
+            stato: 'attivo', percorso: worktree.percorso, ramo: worktree.ramo, base: worktree.base, radice: worktree.radice,
+            cartellaOriginale: dove, commit: null, sporco: null,
+          };
+        }
+      } else if (worktree) {
+        /* the child did not start: its fresh worktree holds nothing, it goes (and is kept if git finds anything in it) */
+        worktreeFiglie.concludi(worktree).catch(() => {});
+      }
+      /* Riga 8 (PC 0.2.7), decisione 73: gli allegati scelti dalla madre, sulla voce della figlia PRIMA di ogni await (la vista si chiede al suo primo comando) */
+      if (Array.isArray(allegati) && figlioId && sessioni.get(figlioId)) sessioni.get(figlioId).allegatiDelPadre = allegati.map((a) => a.allegatoId);
       // ⛔ AL CONTRARIO: avviaESeguiFn può rifiutare PRIMA di avviare (es. chiave API non configurata) — mai una Promise appesa in eterno se onConclusioneFn non scatterà mai.
       if (risultatoAvvio?.erroreAvvio) {
         /* Revisione J (owner 17/10, «Non ritentabile se è chiave o configurazione»): dietro un avvio rifiutato c'è quasi sempre la
@@ -756,18 +1058,27 @@ export function creaSubagentOrchestrator({
         resolve({ esito: 'rifiutato', codice: 'DELEGATION_START_FAILED', ritentabile: true, motivo: 'the child session did not return a valid identifier' });
         return;
       }
-      notificaSenzaBloccare(onFiglioCreatoFn, { parentId: sessionPadreId, childId: figlioId });
+      /* G1 A1 (decisione owner 2348, mitigazione): una figlia su un agente in cloud porta la riga in chat al padre. Cura G1 A1 and
+         G1 A2a: only the data travel (the agent, its kind and, for a cloud agent, the label the person recognises); the interface
+         writes the line in the person's language. */
+      notificaSenzaBloccare(onFiglioCreatoFn, {
+        parentId: sessionPadreId, childId: figlioId,
+        ...(agenteScelto ? { agente: agenteScelto.id, tipoAgente: agenteScelto.tipo } : {}),
+        ...(agenteScelto?.tipo === 'cloud' ? { etichettaAgente: typeof agente?.etichetta === 'string' && agente.etichetta ? agente.etichetta : null } : {}),
+      });
       if (conclusioneRicevuta) completaConclusione(conclusioneRicevuta);
       /* C2b «Coordinazione» (contratto §7, audit): la ricevuta dice come è partito l'agente e, se la persona l'ha chiesto, su
          quale modello. Senza `avvio` (la CLI, o un registro senza Coordinazione) la frase resta quella di sempre. */
       const comePartito = avvio === 'da-solo' ? ' It started on its own (Coordination is on in this conversation).'
         : avvio === 'consentito' ? ' The person approved starting it.' : '';
       const suQualeModello = typeof modelloChiesto === 'string' && modelloChiesto !== '' ? ` It runs on ${modelloScelto.modello}, as the person asked.` : '';
+      const doveLavora = worktree ? ` It works in its own git worktree, on branch ${worktree.ramo}.` : '';
       resolve({
         esito: 'avviato',
         childId: figlioId,
-        riassunto: `Sub-agent ${figlioId} started in the background (${modalita === 'lettura' ? 'read-only' : 'with the parent\'s permissions'}).${comePartito}${suQualeModello} Work on what does not depend on it. Its result reaches you as a new message, delivered only after you END YOUR TURN: when nothing else is left, stop with a one-line status. Do not wait with sleep and do not keep checking list_children for it.`,
+        riassunto: `Sub-agent ${figlioId} started in the background (${modalita === 'lettura' ? 'read-only' : 'with the parent\'s permissions'}).${comePartito}${suQualeModello}${doveLavora} Work on what does not depend on it. Its result reaches you as a new message, delivered only after you END YOUR TURN: when nothing else is left, stop with a one-line status. Do not wait with sleep and do not keep checking list_children for it.`,
       });
+      }
     });
   }
 
@@ -778,7 +1089,42 @@ export function creaSubagentOrchestrator({
    *   ⛔ Una figlia IN PAUSA non consegna niente: non è un risultato, è un lavoro fermo che riprenderà. Resta `in-pausa` finché
    *   la persona (o il padre, `resume_child`) non la riprende.
    */
-  function consegnaEsitoFiglia({ sessionPadreId, figlioId, risultatoSessione, task, modalita, rilanciDelega = 0, rilancioFallito = null }) {
+  /*
+   * G1 A2b — the end of a child that worked in its own worktree, BEFORE its result reaches the parent: no work ⇒ removed and the child
+   *   points back to the parent's folder; work, or any doubt ⇒ kept «to merge», said in the result and in the event. A paused child
+   *   keeps its worktree as it is (it will continue there). Never throws: a failure keeps the worktree.
+   */
+  async function concludiWorktree(voceFiglia, sessionPadreId, figlioId) {
+    const wt = voceFiglia?.worktreeFiglia;
+    if (!worktreeFiglie || !wt || wt.stato !== 'attivo') return null;
+    let fine;
+    try { fine = await worktreeFiglie.concludi(wt); } catch { fine = { stato: 'da-unire', commit: null, sporco: null }; }
+    if (fine?.stato === 'rimosso') {
+      wt.stato = 'rimosso';
+      wt.commit = 0;
+      wt.sporco = false;
+      voceFiglia.cartella = wt.cartellaOriginale;
+      return null;
+    }
+    wt.stato = 'da-unire';
+    wt.commit = Number.isSafeInteger(fine?.commit) ? fine.commit : null;
+    wt.sporco = typeof fine?.sporco === 'boolean' ? fine.sporco : null;
+    const daUnire = { childId: figlioId, parentId: sessionPadreId, ramo: wt.ramo, percorso: wt.percorso, commit: wt.commit, sporco: wt.sporco };
+    notificaSenzaBloccare(onWorktreeDaUnireFn, daUnire);
+    return daUnire;
+  }
+
+  function consegnaEsitoFiglia(argomenti) {
+    const voceFiglia = sessioni.get(argomenti.figlioId);
+    if (argomenti.risultatoSessione?.esito?.comeFinita === 'in-pausa' || voceFiglia?.worktreeFiglia?.stato !== 'attivo' || !worktreeFiglie) {
+      consegnaEsitoFigliaOra(argomenti, null);
+      return;
+    }
+    concludiWorktree(voceFiglia, argomenti.sessionPadreId, argomenti.figlioId)
+      .then((daUnire) => consegnaEsitoFigliaOra(argomenti, daUnire));
+  }
+
+  function consegnaEsitoFigliaOra({ sessionPadreId, figlioId, risultatoSessione, task, modalita, rilanciDelega = 0, rilancioFallito = null, gruppo = null }, daUnire) {
     const voceFiglia = sessioni.get(figlioId);
     if (risultatoSessione?.esito?.comeFinita === 'in-pausa') {
       if (voceFiglia) {
@@ -787,6 +1133,7 @@ export function creaSubagentOrchestrator({
         voceFiglia.riassuntoDelega = riassuntoDelegaDaDetto(risultatoSessione?.esito?.detto, { comeFinita: 'in-pausa' });
         voceFiglia.evidenzaDelega = analizzaEvidenzaDelega(voceFiglia.eventi);
       }
+      if (gruppo) segnaMembroInPausa(sessionPadreId, gruppo);
       return;
     }
     const eventi = voceFiglia?.eventi;
@@ -808,7 +1155,24 @@ export function creaSubagentOrchestrator({
           ? 'the cap of one relaunch per child has already been used'
           : `the delegation is not a pure read (${modalita}): a relaunch could repeat effects already produced`;
     }
+    /* G1 A2a: the validated JSON next to the raw text, never instead of it (Hermes `child_run.py:568-608`) */
+    const schemaForma = risultatoSessione?.ok ? schemaDellaForma(leggiContrattoDelega(task)?.forma_risultato) : null;
+    if (schemaForma && typeof esito.riassunto === 'string') {
+      const verifica = validaForma(schemaForma, risultatoSessione?.esito?.detto);
+      esito.schemaValido = verifica.valido;
+      if (verifica.valido) esito.json = verifica.json;
+      else esito.erroriSchema = verifica.errori;
+    }
+    if (gruppo) esito.gruppo = { id: gruppo.id, nome: gruppo.nome ?? null, totale: gruppo.totale, indice: gruppo.indice };
+    if (daUnire) {
+      esito.worktree = { stato: 'da-unire', ramo: daUnire.ramo, percorso: daUnire.percorso, commit: daUnire.commit, sporco: daUnire.sporco };
+      const nota = ` The work is NOT merged: it stays on branch ${daUnire.ramo}, in the worktree ${daUnire.percorso}. Review it and merge it into the parent's branch, or tell the person.`;
+      if (typeof esito.riassunto === 'string' && esito.riassunto) esito.riassunto += nota;
+      else esito.motivo = `${typeof esito.motivo === 'string' ? esito.motivo : ''}${nota}`.trim();
+    }
     if (voceFiglia) {
+      /* G1 A2a: the whole text stays on the child for `list_children` with its id; what reaches the parent may be cut */
+      voceFiglia.riassuntoDelegaIntero = typeof esito.riassunto === 'string' ? esito.riassunto : null;
       voceFiglia.esitoDelega = esito.esito;
       voceFiglia.notaDelega = esito.nota ?? null; // C3 tappa 4: «nessuna modifica fatta», mai un fallimento
       voceFiglia.verdettoDelega = esito.verdetto ?? null;
@@ -817,18 +1181,25 @@ export function creaSubagentOrchestrator({
       voceFiglia.rilanciDelega = rilanciDelega;
       voceFiglia.evidenzaDelega = analizzaEvidenzaDelega(eventi);
     }
-    notificaSenzaBloccare(onFiglioConclusoFn, {
-      parentId: sessionPadreId,
-      childId: figlioId,
-      risultato: esito,
-      evidenza: voceFiglia?.evidenzaDelega ?? null,
-    }, {
+    const consegna = {
+      payload: { parentId: sessionPadreId, childId: figlioId, risultato: esito, evidenza: voceFiglia?.evidenzaDelega ?? null },
       onErrore: (errore) => {
         if (!voceFiglia) return;
         voceFiglia.erroreConsegnaDelega = errore instanceof Error ? errore.message : String(errore);
         voceFiglia.esitoDelega = 'fallito';
       },
-    });
+    };
+    if (gruppo) chiudiMembro(sessionPadreId, gruppo, consegna);
+    else recapitaAlPadre([consegna], sessionPadreId);
+  }
+
+  function segnaMembroInPausa(sessionPadreId, membro) {
+    const chiave = chiaveGruppo(sessionPadreId, membro.id);
+    if (gruppiConsegnati.has(chiave)) return;
+    const aperto = gruppiAperti.get(chiave);
+    if (aperto?.membri.has(membro.indice)) return;
+    chiudiMembro(sessionPadreId, membro, null);
+    gruppiAperti.get(chiave)?.membri.set(membro.indice, 'in-pausa');
   }
 
   /*
@@ -838,17 +1209,30 @@ export function creaSubagentOrchestrator({
    *   server) e il suo esito torna al padre da `consegnaEsitoFiglia`, come la prima volta.
    *   ⇒ { esito: 'ripresa', childId } | { esito: 'rifiutato', motivo }
    */
-  function riprendiFiglia({ childId, azione, motivo = null } = {}) {
+  function riprendiFiglia({ childId, azione, motivo = null, messaggio = null } = {}) {
     const voce = typeof childId === 'string' ? sessioni.get(childId) : null;
     if (!voce?.padreId) return { esito: 'rifiutato', motivo: 'not a sub-agent' };
     if (typeof riprendiFn !== 'function') return { esito: 'rifiutato', motivo: 'resuming a sub-agent is not available here' };
     if (voce.conclusa !== true) return { esito: 'rifiutato', motivo: 'the sub-agent is still running' };
+    /*
+     * G1 A2b — «continue»: a NEW message in the SAME finished child, its own conversation intact (Codex `multi_agents_spec.rs:199`
+     *   send_input to a finished agent; Claude Code `CHANGELOG.md:6511` SendMessage resumes a stopped agent). A paused child is
+     *   resumed with «resume». The caps hold here too: a continued child runs again, so it takes a place among the concurrent
+     *   children, and a child past the depth limit (lowered since) does not restart.
+     */
+    if (azione === 'continue') {
+      if (typeof messaggio !== 'string' || messaggio.trim() === '') return { esito: 'rifiutato', motivo: 'continue needs a message for the sub-agent' };
+      if (voce.esitoDelega === 'in-pausa') return { esito: 'rifiutato', motivo: 'the sub-agent is paused: use resume' };
+      if ((voce.profonditaDelega ?? 1) > limiteProfondita) return { esito: 'rifiutato', motivo: `maximum delegation depth reached (limit ${limiteProfondita})` };
+      if (contaFigliAttivi(voce.padreId) + preparazioni(voce.padreId).tutte >= limiteFigli) return { esito: 'rifiutato', motivo: `limit of ${limiteFigli} concurrent children reached` };
+      return avviaDiNuovo(voce, childId, azione, messaggio.trim(), null);
+    }
     /* decisione 198: si riprende anche una figlia il cui giro si è fermato prima della fine (`child_control` resume del padre, col
        `motivo` che il registro legge da `daRiprendere`), come il ▶ della persona dopo uno Stop o un errore */
     const ripresaDopoFermata = voce.esitoDelega === 'fallito' && (motivo === 'fermata' || motivo === 'errore' || motivo === 'giri-finiti');
     if (azione === 'resume' && voce.esitoDelega !== 'in-pausa' && !ripresaDopoFermata) return { esito: 'rifiutato', motivo: 'the sub-agent is not paused' };
     if (azione === 'retry' && voce.esitoDelega !== 'fallito') return { esito: 'rifiutato', motivo: 'the sub-agent did not fail' };
-    if (azione !== 'resume' && azione !== 'retry') return { esito: 'rifiutato', motivo: 'the action must be resume or retry' };
+    if (azione !== 'resume' && azione !== 'retry') return { esito: 'rifiutato', motivo: 'the action must be resume, retry or continue' };
     const consegna = azione === 'resume'
       ? (!ripresaDopoFermata
         ? 'You were paused by the person. Continue the task from where you stopped: the results of the tools you ran are in this conversation.'
@@ -856,12 +1240,39 @@ export function creaSubagentOrchestrator({
           ? 'You were stopped before you finished. Continue the task from where you stopped: the results of the tools you ran are in this conversation.'
           : 'Your previous turn ended before you finished. Continue the task from where you left off, without repeating what is already done: the results of the tools you ran are in this conversation.')
       : `Your previous attempt at this task did not finish: ${voce.motivoDelega ?? 'it failed'} Try again, and check first what is already done.`;
+    return avviaDiNuovo(voce, childId, azione, consegna, voce.gruppoDelega ?? null);
+  }
+
+  /*
+   * One more turn of a finished child. A worktree kept «to merge» becomes its folder again (the child goes on with its own work);
+   *   if the person removed it in the meantime, the child works in the parent folder it came from. Its result is delivered alone
+   *   for «continue» (`gruppo: null`): the group it once belonged to has already been delivered.
+   */
+  function avviaDiNuovo(voce, childId, azione, consegna, gruppo) {
+    const wt = voce.worktreeFiglia;
+    let wtPrima = null;
+    if (wt && wt.stato === 'da-unire') {
+      wtPrima = { stato: wt.stato, cartella: voce.cartella };
+      if (cartellaEsisteFn(wt.percorso)) {
+        wt.stato = 'attivo';
+        voce.cartella = wt.percorso;
+      } else {
+        wt.stato = 'rimosso';
+        voce.cartella = wt.cartellaOriginale;
+      }
+    }
     const sessionPadreId = voce.padreId;
     const task = voce.task;
     const avvio = riprendiFn(childId, consegna, {
-      onConclusioneFn: (risultatoSessione) => consegnaEsitoFiglia({ sessionPadreId, figlioId: childId, risultatoSessione, task, modalita: modalitaDelega(task) }),
+      onConclusioneFn: (risultatoSessione) => consegnaEsitoFiglia({ sessionPadreId, figlioId: childId, risultatoSessione, task, modalita: modalitaDelega(task), gruppo }),
     });
-    if (!avvio || avvio.erroreAvvio) return { esito: 'rifiutato', motivo: avvio?.erroreAvvio ?? 'the sub-agent did not restart' };
+    if (!avvio || avvio.erroreAvvio) {
+      if (wtPrima) {
+        wt.stato = wtPrima.stato;
+        voce.cartella = wtPrima.cartella;
+      }
+      return { esito: 'rifiutato', motivo: avvio?.erroreAvvio ?? 'the sub-agent did not restart' };
+    }
     voce.esitoDelega = null;
     voce.notaDelega = null;
     voce.motivoDelega = null;
@@ -869,5 +1280,5 @@ export function creaSubagentOrchestrator({
     return { esito: 'ripresa', childId };
   }
 
-  return Object.freeze({ delegaSottoTask, contaFigliAttivi, elencaFigli, snapshotFiglio, riprendiFiglia });
+  return Object.freeze({ delegaSottoTask, segnaMembroMancato, contaFigliAttivi, elencaFigli, snapshotFiglio, riprendiFiglia });
 }

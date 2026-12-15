@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {chmod,mkdir,open,rename,rm} from 'node:fs/promises';
+import {homedir} from 'node:os';
 import path from 'node:path';
 import {createRedactor,redactObject} from '../diagnostics/redact.ts';
 import type {SessionMetadata} from './metadata-store.ts';
@@ -26,16 +27,37 @@ const WINDOWS_DRIVE_ABSOLUTE=/(?:^|[^A-Za-z0-9])[A-Za-z]:[\\/]/u;
 const WINDOWS_UNC_ABSOLUTE=/(?:^|[^\\])\\\\[^\\\r\n]+\\[^\\\r\n]+/u;
 const FILE_URI_ABSOLUTE=/\bfile:\/\/\//iu;
 const POSIX_ABSOLUTE=/(?<![A-Za-z0-9:/])\/(?!\/)[^/\s]/u;
-function hasAbsolutePath(value:string){return WINDOWS_DRIVE_ABSOLUTE.test(value)||WINDOWS_UNC_ABSOLUTE.test(value)||FILE_URI_ABSOLUTE.test(value)||POSIX_ABSOLUTE.test(value);}
+/*
+ * M8 (PC 0.2.8, condition C7): a long tool output the kernel saved is named in the result by its full path,
+ * `<sessionsRoot>/uscite/<sessionId>/<name>.txt`, which holds the person's user folder. Before the path check below, that folder
+ * becomes `<saved-output>/` and the user folder `~`, so the shared file keeps the result and names no user. A `~` path is still a
+ * private path (the whole text is redacted, as before M8); only `<saved-output>/<name>` is not.
+ */
+export const SAVED_OUTPUT_MASK='<saved-output>/';
+const HOME_RELATIVE=/(?:^|[^A-Za-z0-9._-])~[\\/]/u;
+function escaped(value:string){return value.replace(/[.*+?^${}()|[\]\\]/gu,'\\$&');}
+function folderPattern(folder:string){return path.resolve(folder).replace(/[\\/]+$/u,'').split(/[\\/]+/u).map(escaped).join('[\\\\/]{1,2}');}
+export function privateFolderMask({savedOutputRoot,home=homedir()}:{savedOutputRoot?:string|null;home?:string|null}={}):(value:string)=>string{
+  const flags=process.platform==='win32'?'giu':'gu';
+  const saved=savedOutputRoot?new RegExp(`${folderPattern(savedOutputRoot)}[\\\\/]{1,2}[A-Za-z0-9][A-Za-z0-9._-]{0,127}[\\\\/]{1,2}`,flags):null;
+  const user=home&&path.resolve(home).split(/[\\/]+/u).filter(Boolean).length>1?new RegExp(`${folderPattern(home)}(?![A-Za-z0-9._-])`,flags):null;
+  return value=>{let out=value;if(saved)out=out.replace(saved,SAVED_OUTPUT_MASK);if(user)out=out.replace(user,'~');return out;};
+}
+function hasAbsolutePath(raw:string){const value=raw.split(SAVED_OUTPUT_MASK).join('');return WINDOWS_DRIVE_ABSOLUTE.test(value)||WINDOWS_UNC_ABSOLUTE.test(value)||FILE_URI_ABSOLUTE.test(value)||POSIX_ABSOLUTE.test(value)||HOME_RELATIVE.test(value);}
 function redactPathText(value:string){return hasAbsolutePath(value)?'[REDACTED_PATH]':value;}
 function redactPaths(value:unknown):unknown{
   if(Array.isArray(value))return value.map(redactPaths);
   if(value&&typeof value==='object'){const out:Record<string,unknown>={};for(const[k,v]of Object.entries(value as Record<string,unknown>))out[k]=redactPaths(v);return out;}
   return typeof value==='string'?redactPathText(value):value;
 }
-function safeEvents(payload:any,secrets:Iterable<string>):Array<Record<string,unknown>>{
+function masked(value:unknown,mask:(text:string)=>string):unknown{
+  if(Array.isArray(value))return value.map(item=>masked(item,mask));
+  if(value&&typeof value==='object'){const out:Record<string,unknown>={};for(const[k,v]of Object.entries(value as Record<string,unknown>))out[k]=masked(v,mask);return out;}
+  return typeof value==='string'?mask(value):value;
+}
+function safeEvents(payload:any,secrets:Iterable<string>,mask:(text:string)=>string=text=>text):Array<Record<string,unknown>>{
   const raw=payload?.eventi??payload?.events??[];if(!Array.isArray(raw))throw coded('SESSION_SHARE_INVALID','Session events are invalid.');
-  return raw.filter((event:any)=>event&&typeof event==='object'&&!Array.isArray(event)&&event.type!=='ApprovalRequested').map((event:any)=>redactPaths(redactObject(event,secrets)) as Record<string,unknown>);
+  return raw.filter((event:any)=>event&&typeof event==='object'&&!Array.isArray(event)&&event.type!=='ApprovalRequested').map((event:any)=>redactPaths(masked(redactObject(event,secrets),mask)) as Record<string,unknown>);
 }
 const SESSION_FIELDS=new Set(['id','name','project','model','parentId','depth','delegatedTask','forkedFrom','startedAt','updatedAt','endedAt','outcome','interrupted','usage','delegationOutcome','delegationEvidence','tags','pinned']);
 function containsAbsolutePath(value:unknown):boolean{
@@ -52,11 +74,12 @@ function validateShare(value:SafeSessionShare):SafeSessionShare{
   if(value.events.some((event:any)=>!event||typeof event!=='object'||Array.isArray(event)||event.type==='ApprovalRequested')||containsAbsolutePath(value))throw coded('SESSION_SHARE_INVALID');
   return value;
 }
-export function buildSafeSessionShare({summary,metadata,payload,secrets=[]}:{summary:any;metadata?:SessionMetadata|null;payload:any;secrets?:Iterable<string>}):SafeSessionShare{
+export function buildSafeSessionShare({summary,metadata,payload,secrets=[],savedOutputRoot=null,home}:{summary:any;metadata?:SessionMetadata|null;payload:any;secrets?:Iterable<string>;/** M8 (C7): `<sessionsRoot>/uscite` */savedOutputRoot?:string|null;home?:string|null}):SafeSessionShare{
   if(!summary||typeof summary!=='object')throw coded('SESSION_SHARE_INVALID');
   const id=textOrNull(summary.id??summary.sessionId);if(!id)throw coded('SESSION_SHARE_INVALID');
   const redactor=createRedactor(secrets);
-  const safeText=(value:unknown)=>{const text=textOrNull(value);return text===null?null:redactPathText(redactor.text(text));};
+  const mask=privateFolderMask({savedOutputRoot,...(home!==undefined?{home}:{})});
+  const safeText=(value:unknown)=>{const text=textOrNull(value);return text===null?null:redactPathText(mask(redactor.text(text)));};
   const share:SafeSessionShare={
     schema:SESSION_SHARE_SCHEMA,redacted:true,createdAt:new Date().toISOString(),
     session:{
@@ -66,7 +89,7 @@ export function buildSafeSessionShare({summary,metadata,payload,secrets=[]}:{sum
       usage:redactPaths(summary.usage??null),delegationOutcome:redactPaths(summary.delegationOutcome??null),delegationEvidence:redactPaths(summary.delegationEvidence??null),
       tags:(metadata?.tags??[]).map(tag=>redactPathText(redactor.text(tag))),pinned:metadata?.pinned===true,
     },
-    events:safeEvents(payload,secrets),
+    events:safeEvents(payload,secrets,mask),
   };
   return validateShare(share);
 }

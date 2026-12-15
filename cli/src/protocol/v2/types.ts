@@ -46,6 +46,9 @@ export type TalosV2ToolResult={
   outputSaved?:{path:string|null;keptChars:number;totalChars:number};
   /** R5a lane R (additive, Q-R5-11): the result the model read was cut at the kernel's tool-result limit. */
   readCut?:{shownLines:number;totalLines:number|null;limitChars:number;shownChars:number;totalChars:number};
+  /** M8 (PC 0.2.8, additive): the kernel saved the long output ONCE under `<sessionsRoot>/uscite/<sessionId>/` (`path`), or says why
+   *  it did not (`reason`, `path: null`); `chars`/`lines` are the whole output, `shownChars` what the model was shown. */
+  savedOutput?:{path:string|null;chars:number;lines:number;shownChars:number;reason?:'too-large'|'chat-full'|'write-failed'};
 };
 
 /** Q-R2-4 / gate E11: the envelope also carries the three parts of the error as fields — what happened, what to do,

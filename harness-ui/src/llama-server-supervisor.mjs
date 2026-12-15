@@ -224,6 +224,31 @@ export function supportaSpeculativaNgram(testoAiuto) {
 }
 
 /**
+ * F8 L1 (riga 107, Atomic punto 4, 06/12/2026): the model leaves the memory after 15 idle minutes on the default engine too. Hermes:
+ * `IDLE_UNLOAD_S = 15 * 60` (`hermes_cli/local_runtime/supervisor.py:156`). llama.cpp: `--sleep-idle-seconds` (`common/arg.cpp:3893`);
+ * /health and /props neither wake it nor reset its timer (`tools/server/README.md:2619-2623`). Passed only when this binary's --help
+ * lists it (an older one dies with «unknown argument»). Off until the live measure: `TALOS_MOTORE_SONNO=1` or `sonnoARiposoSecondi`.
+ */
+export const SONNO_A_RIPOSO_S = 15 * 60;
+export function supportaSonnoARiposo(testoAiuto) {
+  return typeof testoAiuto === 'string' && /--sleep-idle-seconds(?![\w-])/u.test(testoAiuto);
+}
+
+/**
+ * F8 L1 (riga 107, Atomic punto 3): how many layers llama.cpp put on the card, from its load line «offloaded N/M layers to GPU» (Atomic
+ * `src/local-llm/server/partial-offload.ts:24-34`, `parseGpuOffload`). A partial offload decodes at a fraction of the speed with no sign
+ * of why. Read line by line, so the 12-line ring of the engine's last lines never throws it away.
+ */
+const RIGA_STRATI = /offloaded (\d+)\/(\d+) layers to GPU/u;
+export function stratiSullaScheda(riga) {
+  if (typeof riga !== 'string') return null;
+  const m = RIGA_STRATI.exec(riga);
+  if (!m) return null;
+  const sulla = Number(m[1]); const totali = Number(m[2]);
+  return totali > 0 && sulla <= totali ? { sulla, totali } : null;
+}
+
+/**
  * A2-4 (owner 26/10/2026, «Sì, subito»; Ollama `llm/llama_server.go:391`): il motore non scarica mai niente da solo — «Offline mode:
  * forces use of cache, prevents network access» (llama.cpp `common/arg.cpp:3973-3978`).
  * ⛔ Revisione blocco 5 (A-5): dalla VARIABILE `LLAMA_ARG_OFFLINE` (`.set_env`, stessa riga), non dall'opzione. Un binario più vecchio
@@ -393,6 +418,9 @@ export function createLlamaServerSupervisor({
    * null = nessuna foto, l'avvio di sempre.
    */
   cartellaFoto = null,
+  /* F8 L1: the GPU-layers warning and the idle sleep, both off until the live measure (`stratiSullaScheda`, `SONNO_A_RIPOSO_S`) */
+  avvisoStrati = process.env.TALOS_MOTORE_STRATI === '1',
+  sonnoARiposoSecondi = process.env.TALOS_MOTORE_SONNO === '1' ? SONNO_A_RIPOSO_S : 0,
   /* il registro del server: `emitLog` non ha lettori lì (revisione 2, M9) */
   registro = (testo) => { try { process.stderr.write(testo); } catch { /* no log, the opening goes on */ } },
 } = {}) {
@@ -583,6 +611,10 @@ export function createLlamaServerSupervisor({
       /* 02/11/2026: il proiettore passato a questo processo, e perché un proiettore del modello NON è stato passato (mai di nascosto) */
       ...(current.proiettore ? { proiettore: current.proiettore } : {}),
       ...(current.operation?.vistaSenza ? { vistaSenza: current.operation.vistaSenza } : {}),
+      /* F8 L1, behind TALOS_MOTORE_STRATI (only then the load line is read): the layers on the card, and the warning when a model asked
+         whole did not fit */
+      ...(current.strati ? { stratiSullaScheda: { ...current.strati } } : {}),
+      ...(current.strati && current.stratiDaAvvisare ? { avvisoStrati: { ...current.strati } } : {}),
       observedAt: now().toISOString(),
     };
   }
@@ -592,6 +624,22 @@ export function createLlamaServerSupervisor({
     for (const listener of listeners) {
       try { listener({ stream, text }); } catch { /* observer failure must not affect the process */ }
     }
+  }
+
+  /*
+   * F8 L1 (round 2, review point 1): the load line is read as it arrives; the warning is for the road where TALOS does NOT pass `-ngl`
+   * and `--fit` decides (a MoE that does not fit whole at this window, `sceltePerIlModello`). With `-ngl` given llama.cpp always prints
+   * min(ngl, n+1)/(n+1) (`src/llama-model.cpp:2113-2125`) and the fitter steps aside («n_gpu_layers already set by user», `common/fit.cpp:
+   * 550-551`): there the line can never be partial. Under `--fit` the experts moved to the processor still count as layers on the card
+   * (`fit.cpp:634-652`, `n_part` inside `n_layer`), so fewer than all means whole layers on the processor: Atomic's case
+   * (`partial-offload.ts:1-9`, `decidePartialOffloadShrink` :60-70). The CPU road has no card at all.
+   */
+  function leggiStrati(entry, riga) {
+    const strati = stratiSullaScheda(riga);
+    if (!strati) return;
+    entry.strati = strati;
+    entry.stratiDaAvvisare = entry.decideFit === true && strati.sulla < strati.totali;
+    if (entry.stratiDaAvvisare) emitLog('stderr', `[talos] GPU layers: ${strati.sulla} of ${strati.totali} on the card, chosen by --fit: even with the experts on the processor the model does not fit whole, it answers slower than it could\n`);
   }
 
   function attachProcess(entry) {
@@ -671,6 +719,7 @@ export function createLlamaServerSupervisor({
         if (riga.trim() === '') continue;
         // 25/09/2026 sera: la memoria della scheda come la misura il motore all'avvio, per dirla se il modello non ci sta
         if (!entry.memoriaDispositivo) entry.memoriaDispositivo = memoriaDelDispositivo(riga);
+        if (avvisoStrati) leggiStrati(entry, riga);
         tempiDiRiga(riga);
         entry.ultimeRighe.push(riga.trim());
         if (entry.ultimeRighe.length > 12) entry.ultimeRighe.shift();
@@ -944,6 +993,16 @@ export function createLlamaServerSupervisor({
     if (proiettore) emitLog('stderr', `[talos] image projector: ${proiettore.path} (${memoriaDelProiettoreMiB(proiettore)} MiB ${Number.isFinite(proiettore.memoriaMiB) && proiettore.memoriaMiB > 0 ? 'measured by the engine' : 'estimated, 2x the file'})\n`);
     operation.finestraNostra = scelte.finestraScelta ? scelte.finestraScelta.finestra : null; // T4: solo una finestra scelta da noi si ritenta
     for (const riga of righeDelleScelte(scelte, binario)) emitLog('stderr', riga);
+    entry.decideFit = scelte.conOffload && !scelte.ngl99; // F8 L1 (round 2): no `-ngl`, `--fit` chooses the layers
+    /* F8 L1: the idle sleep, outside `argomentiDelModello` (the router's sections carry their own) and outside the card fingerprint */
+    let argomentiSonno = [];
+    if (Number.isSafeInteger(sonnoARiposoSecondi) && sonnoARiposoSecondi > 0) {
+      const offerto = supportaSonnoARiposo(await aiutoDelBinario(binario, operation));
+      checkStart(operation);
+      if (offerto) argomentiSonno = ['--sleep-idle-seconds', String(sonnoARiposoSecondi)];
+      emitLog('stderr', offerto ? `[talos] idle sleep: after ${sonnoARiposoSecondi} s without requests the engine frees the model (--sleep-idle-seconds)\n`
+        : '[talos] idle sleep: not offered by this binary\n');
+    }
     checkStart(operation); // Log subscribers may have requested stop synchronously.
     let fotoQui = null;
     if (typeof cartellaFoto === 'string' && cartellaFoto) {
@@ -974,6 +1033,10 @@ export function createLlamaServerSupervisor({
       '--host', LOOPBACK,
       '--port', String(selectedPort),
       ...argomentiScelti,
+      ...argomentiSonno,
+      /* F8 L1, round 2 (live, 06/12): b12359 prints «offloaded N/M layers to GPU» only at verbosity 4 — libllama's INFO maps to TRACE
+         (`common/log.cpp:551`), the default threshold is 3 (`common/common.h:563`). Only with the switch on, outside the fingerprint. */
+      ...(avvisoStrati ? ['-lv', '4'] : []),
       '--jinja',
       '--metrics',
       '--props',

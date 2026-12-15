@@ -22,3 +22,13 @@ export function prezzoPerMilione(capacita) {
   const uscita = prezzoValido(capacita?.prezzoCompletion);
   return ingresso === null || uscita === null ? null : { in: ingresso * 1e6, out: uscita * 1e6 };
 }
+
+/**
+ * Riga 31 (owner 11/12/2026, Q1): il prezzo della LETTURA DALLA CACHE per milione (`prezzoCacheRead` del catalogo, dollari per token),
+ *   o `null` se il catalogo non lo dice. La carta della finestra di lavoro lo usa per il costo di un messaggio a cache calda: senza il
+ *   prezzo vero il numero non si scrive (mai uno sconto indovinato). Arrotondato al milionesimo: 0.0000003 x 1e6 non da 0.29999...
+ */
+export function prezzoCacheLetturaPerMilione(capacita) {
+  const lettura = prezzoValido(capacita?.prezzoCacheRead);
+  return lettura === null ? null : Math.round(lettura * 1e12) / 1e6;
+}

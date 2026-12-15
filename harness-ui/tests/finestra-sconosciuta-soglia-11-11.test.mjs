@@ -195,11 +195,16 @@ test('FS-07 (c, rossa prima della cura): sul percorso del rifiuto il modello ric
 });
 
 test('FS-08 (d, nessuna regressione): con una finestra letta bene la scelta, la soglia e la politica restano quelle di oggi', async () => {
-  assert.deepEqual(calcolaSoglie({ finestraToken: FINESTRA_DEEPSEEK }), { soglia: 122_880, warningTokens: 98_304, emergenza: 147_456, fonte: 'finestra', tettoToken: null, finestraToken: FINESTRA_DEEPSEEK });
-  assert.deepEqual(calcolaSoglie({ finestraToken: null }), { soglia: 200_000, warningTokens: 160_000, emergenza: 240_000, fonte: 'fallback', tettoToken: 200_000, finestraToken: null }, 'il kernel nudo non cambia: il ripiego lo sceglie chi conosce i cataloghi');
+  /* riga 31 (11/12/2026): campi nuovi di `calcolaSoglie` (finestra di lavoro, riserva d'uscita, soglia al bordo); qui i sei di prima */
+  const seiCampi = ({ soglia, warningTokens, emergenza, fonte, tettoToken, finestraToken }) => ({ soglia, warningTokens, emergenza, fonte, tettoToken, finestraToken });
+  assert.deepEqual(seiCampi(calcolaSoglie({ finestraToken: FINESTRA_DEEPSEEK })), { soglia: 122_880, warningTokens: 98_304, emergenza: 147_456, fonte: 'finestra', tettoToken: null, finestraToken: FINESTRA_DEEPSEEK });
+  assert.deepEqual(seiCampi(calcolaSoglie({ finestraToken: null })), { soglia: 200_000, warningTokens: 160_000, emergenza: 240_000, fonte: 'fallback', tettoToken: 200_000, finestraToken: null }, 'il kernel nudo non cambia: il ripiego lo sceglie chi conosce i cataloghi');
   const { politica } = await politicaDi({ finestraTokenFn: () => 1_000_000 });
   /* giro dopo i revisori (punto 12, owner 17:47): il compattatore di prima prende il tetto del motore, 200.000 anche su un modello da 1M */ /* passaggio dopo il revisore unico (punto 4): detto `explicit-cap` + `engineCeiling`, perché il telefono di oggi scriva il vero */
-  assert.deepEqual({ ...politica, inProgress: false }, { windowTokens: 1_000_000, triggerTokens: 200_000, warningTokens: 160_000, emergencyTokens: 240_000, source: 'explicit-cap', engineCeiling: true, modelId: DEEPSEEK, inProgress: false });
+  /* ⚠ riga 31 (owner 11/12/2026, Q1-Q2): il tetto del motore esce dalla strada di serie: 1M compatta al 75% della finestra vera, detto
+     `route-minimum` (il vero «75% della finestra del modello» sul telefono di oggi), niente piu `engineCeiling` */
+  assert.deepEqual({ ...politica, inProgress: false }, { windowTokens: 1_000_000, triggerTokens: 750_000, warningTokens: 600_000, emergencyTokens: 900_000, source: 'route-minimum',
+    windowSource: 'real-window', baseTokens: 1_000_000, outputReserveTokens: 0, edgeTokens: 375_000, modelId: DEEPSEEK, inProgress: false });
   assert.equal(typeof modulo.creaSceltaDellaFinestra, 'function');
   const rotta = createCompactionWindowSource({ fetchFn: async () => ({ ok: true, json: async () => ({ data: { id: DEEPSEEK, endpoints: [{ model_id: DEEPSEEK, context_length: 131_072 }, { model_id: DEEPSEEK, context_length: FINESTRA_DEEPSEEK }] } }) }) });
   const cataloghi = modulo.creaFinestraDaiCataloghi({ openrouter: catalogoOpenRouter([{ id: DEEPSEEK, contextLength: FINESTRA_DEEPSEEK }]) });

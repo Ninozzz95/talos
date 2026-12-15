@@ -2122,6 +2122,11 @@ export function creaFetchMultiProvider(fetchDiRete = fetch, {
         const classificazione = contestoPieno ? { classe: 'contesto', transitorio: false }
           : fonte === 'openrouter' && response.status === 402
           ? classificaLimiteOpenRouter(testo)
+          /* CURA-028 (Prova 0, 14/12): lo stesso 402 in volo di OpenRouter attraverso un filo compatibile (il ponte è un `lmstudio`)
+             diventava «did not accept». Ha la sua frase e il suo codice, ma NON è transitorio qui: i metadati di OpenRouter non
+             aprono i ritentativi del trasporto altrove (RETRY09-OTHER-PROVIDER); l'unica ripresa la decide il kernel, più bassa. */
+          : response.status === 402 && classificaLimiteOpenRouter(testo).classe === 'budget-occupato'
+          ? { ...classificaLimiteOpenRouter(testo), transitorio: false }
           : (fonte === 'openrouter' && response.status === 404 && classificaTuttiEsclusiOpenRouter(testo)) || classificaRifiutoNoto(testo, response.status)
             || limiteNonContesto(classificaGuasto({ message: testo }, response.status), response.status);
         /* Owner 09/10/2026 («Riprova sull'altro e lo dice»): «credito finito» da Z.AI ⇒ una sonda sola senza l'indirizzo appena

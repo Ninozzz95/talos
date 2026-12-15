@@ -398,10 +398,13 @@ test('BLOCCHI-PC-17 «Copia» copia il ripiego testuale del nucleo; le altre azi
   const copiati = [];
   const clock = orologio();
   const n = disegnaBlocco(r, { document: doc, copia: (x) => copiati.push(x), timer: clock.timer });
-  doc.body.append(n); // R-10 (a876486c2, menu-del-blocco.js `esegui`): an entry of a shell off the page never acts
-  /* scena 8 (05/11): le azioni stanno nel menu «⋯» della testata, la conferma in riga sotto; G-B2 (ea57a53ce): «Mostra il testo» sempre */
+  /* G-ROSSI (06/11): in the page, or the R-10 guard of `esegui` (a876486c2) refuses every entry and «Copia» below would copy nothing */
+  doc.body.append(n);
+  /* scena 8 (05/11): le azioni stanno nel menu «⋯» della testata, la conferma in riga sotto */
   const voci = (x) => vociDelMenu(x);
-  assert.deepEqual(voci(n).map(testoDi), [t('blocchi.versions.showText'), t('chat.common.copy'), t('blocchi.actions.exportText')], 'senza aggancio: solo Mostra il testo, Copia ed Esporta');
+  /* G-B2 (ea57a53ce): the shell always gives the local «Mostra il testo» (0 network calls), so it is there even without a host hook;
+     G-ROSSI part C: in the third group of the mockup (scene 8), after the exports */
+  assert.deepEqual(voci(n).map(testoDi), [t('chat.common.copy'), t('blocchi.actions.exportText'), t('blocchi.versions.showText')], 'without a hook: Copy, Export and the local Show text');
   const copia = voceDelMenu(n, 'copia');
   clic(copia);
   await new Promise((r) => setImmediate(r));
@@ -413,7 +416,7 @@ test('BLOCCHI-PC-17 «Copia» copia il ripiego testuale del nucleo; le altre azi
   const fatti = [];
   const m = disegnaBlocco(r, { document: doc, azioni: { lato: (b) => fatti.push(['lato', b.id]), schermo: (b) => fatti.push(['schermo', b.id]), libreria: (b) => fatti.push(['libreria', b.id]) } });
   doc.body.append(m);
-  assert.deepEqual(voci(m).map(testoDi), [t('blocchi.actions.side'), t('blocchi.actions.fullScreen'), t('blocchi.actions.library'), t('blocchi.versions.showText'), t('chat.common.copy'), t('blocchi.actions.exportText')]);
+  assert.deepEqual(voci(m).map(testoDi), [t('blocchi.actions.side'), t('blocchi.actions.fullScreen'), t('blocchi.actions.library'), t('chat.common.copy'), t('blocchi.actions.exportText'), t('blocchi.versions.showText')]);
   voci(m).slice(0, 3).forEach(clic);
   assert.deepEqual(fatti, [['lato', 'server'], ['schermo', 'server'], ['libreria', 'server']]);
 });

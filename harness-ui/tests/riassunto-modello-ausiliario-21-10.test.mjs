@@ -33,9 +33,21 @@ test('AUX-01 sceltaDelRiassunto: nessun ausiliario, finestra minore, finestra ig
     assert.deepEqual([s.modello, s.finestraToken, s.ausiliario], [CONV, 200_000, false], String(modelloRiassunto));
     assert.deepEqual(s.budget, budgetRiassunto({ tokenDaRiassumere: 60_000, finestraToken: 200_000, soglia: 150_000 }));
   }
-  const minore = sceltaDelRiassunto({ ...base, modelloRiassunto: AUX, finestraRiassunto: 32_768 });
+  /* Riga 31, piano punto 7 (cura r31, difetto 6): la finestra minore regge solo se ci sta cio che c'e da riassumere; se non ci sta
+     e la chat ha una finestra piu grande, si riassume col modello della chat (ripiego 'ingresso'), non tagliando testa e coda. */
+  const minore = sceltaDelRiassunto({ ...base, tokenDaRiassumere: 20_000, modelloRiassunto: AUX, finestraRiassunto: 32_768 });
   assert.deepEqual([minore.modello, minore.finestraToken, minore.ausiliario], [AUX, 32_768, true]);
-  assert.deepEqual(minore.budget, budgetRiassunto({ tokenDaRiassumere: 60_000, finestraToken: 32_768, soglia: 150_000 }));
+  assert.deepEqual(minore.budget, budgetRiassunto({ tokenDaRiassumere: 20_000, finestraToken: 32_768, soglia: 150_000 }));
+  const nonCiSta = sceltaDelRiassunto({ ...base, modelloRiassunto: AUX, finestraRiassunto: 32_768 });
+  assert.deepEqual([nonCiSta.modello, nonCiSta.finestraToken, nonCiSta.ausiliario, nonCiSta.ripiego], [CONV, 200_000, false, 'ingresso']);
+  /* il conto e da riassumere + uscita del riassunto + margine (1.024), non il solo da riassumere: 31.744 token ci stanno da soli in
+     32.768, ma non con la risposta; e il primo valore che ci sta con tutte e tre resta all'ausiliario (mutante cd28) */
+  const quasi = sceltaDelRiassunto({ ...base, tokenDaRiassumere: 32_768 - 1_024, modelloRiassunto: AUX, finestraRiassunto: 32_768 });
+  assert.deepEqual([quasi.modello, quasi.ausiliario, quasi.ripiego], [CONV, false, 'ingresso'], 'ci sta da solo, non con la risposta');
+  let ciSta = 32_768;
+  while (ciSta + budgetRiassunto({ tokenDaRiassumere: ciSta, finestraToken: 32_768, soglia: 150_000 }).maxOutputTokens + 1_024 > 32_768) ciSta -= 1;
+  const alConfine = sceltaDelRiassunto({ ...base, tokenDaRiassumere: ciSta, modelloRiassunto: AUX, finestraRiassunto: 32_768 });
+  assert.deepEqual([alConfine.modello, alConfine.ausiliario], [AUX, true], `al confine (${ciSta}) regge`);
   const maggiore = sceltaDelRiassunto({ ...base, modelloRiassunto: AUX, finestraRiassunto: 1_000_000 });
   assert.equal(maggiore.finestraToken, 200_000, 'la più piccola delle due');
   const ignota = sceltaDelRiassunto({ ...base, modelloRiassunto: AUX, finestraRiassunto: null });
@@ -45,7 +57,8 @@ test('AUX-01 sceltaDelRiassunto: nessun ausiliario, finestra minore, finestra ig
   /* il confine: finestra − uscita − margine (1.024) contro l'ingresso minimo (1.024) */
   const uscita = budgetRiassunto({ tokenDaRiassumere: 60_000, finestraToken: 4_048, soglia: 150_000 }).maxOutputTokens;
   const giusta = uscita + 1_024 + INGRESSO_MINIMO_TOKEN_RIASSUNTO;
-  assert.equal(sceltaDelRiassunto({ ...base, modelloRiassunto: AUX, finestraRiassunto: giusta }).modello, AUX, 'al confine regge');
+  /* al confine la finestra regge (niente ripiego 'finestra'); 60.000 token pero non ci stanno ⇒ ripiego 'ingresso' (cura r31) */
+  assert.equal(sceltaDelRiassunto({ ...base, modelloRiassunto: AUX, finestraRiassunto: giusta }).ripiego, 'ingresso', 'al confine regge');
   const stretta = sceltaDelRiassunto({ ...base, modelloRiassunto: AUX, finestraRiassunto: giusta - 1 });
   assert.deepEqual([stretta.modello, stretta.finestraToken, stretta.ausiliario, stretta.ripiego], [CONV, 200_000, false, 'finestra']);
 });
@@ -116,15 +129,27 @@ test('AUX-02 fine giro: il riassunto va sull\'ausiliario, sulla sua finestra pi�
   const chiestoPer = [];
   const { registro, sessionId, r } = await fineGiro(t, {
     modelloRiassuntoFn: (m) => { chiestoPer.push(m); return AUX; },
-    finestraTokenFn: (m) => (m === AUX ? 8_192 : 200_000),
+    /* Riga 31, piano punto 7 (cura r31): la finestra dell'ausiliario e piu piccola di quella della chat MA contiene cio che c'e da
+       riassumere; con 8.192 (prima qui) il mezzo non ci sta e il riassunto va sulla chat (AUX-02b). */
+    finestraTokenFn: (m) => (m === AUX ? 100_000 : 200_000),
   });
   assert.ok(chiestoPer.includes(CONV));
   assert.equal(r.chiamate.length, 1);
   assert.equal(r.chiamate[0].modello, AUX);
-  const budget = budgetRiassunto({ tokenDaRiassumere: 31_000, finestraToken: 8_192, soglia: 1_500 });
-  assert.ok(r.chiamate[0].maxOutputTokens <= 8_192, `tetto ${r.chiamate[0].maxOutputTokens}`);
-  assert.ok(caratteriInviati(r.chiamate[0].messaggi) <= caratteriIngressoPerFinestra({ finestraToken: 8_192, maxOutputTokens: budget.maxOutputTokens }) + 2_000,
+  const budget = budgetRiassunto({ tokenDaRiassumere: 31_000, finestraToken: 100_000, soglia: 1_500 });
+  assert.ok(r.chiamate[0].maxOutputTokens <= 100_000, `tetto ${r.chiamate[0].maxOutputTokens}`);
+  assert.ok(caratteriInviati(r.chiamate[0].messaggi) <= caratteriIngressoPerFinestra({ finestraToken: 100_000, maxOutputTokens: budget.maxOutputTokens }) + 2_000,
     `ingresso misurato sulla finestra dell'ausiliario: ${caratteriInviati(r.chiamate[0].messaggi)}`);
+  assert.equal(registro.statoCompattazione(sessionId).record?.modello, CONV);
+});
+
+test('AUX-02b fine giro (riga 31, piano punto 7): un ausiliario da 8.192 che non contiene il mezzo cede al modello della chat, senza tagliarlo', async (t) => {
+  const { registro, sessionId, r } = await fineGiro(t, {
+    modelloRiassuntoFn: () => AUX,
+    finestraTokenFn: (m) => (m === AUX ? 8_192 : 200_000),
+  });
+  assert.equal(r.chiamate.length, 1);
+  assert.equal(r.chiamate[0].modello, CONV);
   assert.equal(registro.statoCompattazione(sessionId).record?.modello, CONV);
 });
 

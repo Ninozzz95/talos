@@ -97,6 +97,7 @@ export const tools={
   'tool.browser_page.label':'Browser page','tool.browser_page.verb':'Reading the Browser page',
   'tool.run_script.label':'Run a script of tool calls','tool.run_script.verb':'Running a script of tool calls',
   'tool.report_problem.label':'Report a problem','tool.report_problem.verb':'Drafting a problem report',
+  'tool.allegati_spazio.label':'Attachment space','tool.allegati_spazio.verb':'Reading the attachment space',
   'tool.pause_child.label':'Pause sub-agent','tool.pause_child.verb':'Pausing a sub-agent',
   'tool.resume_child.label':'Resume sub-agent','tool.resume_child.verb':'Resuming a sub-agent',
   'tool.stop_child.label':'Stop sub-agent','tool.stop_child.verb':'Stopping a sub-agent',
@@ -153,6 +154,8 @@ export const tools={
   'tool.arg.dentro':'inside','tool.arg.modalita':'mode','tool.arg.azione':'action','tool.arg.continua':'search to continue',
   /* C2b (desktop 08/10/2026): the optional model of a sub-agent. Hermes (delegate_tool.py), Codex (spawn.rs) and OpenCode (task.ts) all call it `model`. */
   'tool.arg.modello':'model',
+  /* kernel 048c3b738: delega_sottotask's optional `allegati`, the attached files a child may read; an Italian key, English on the screen */
+  'tool.arg.allegati':'attachments',
   /* r4: the Italian keys of the automation tools */
   'tool.arg.istruzioni':'instructions','tool.arg.pianificazione':'schedule','tool.arg.permessi':'permissions',
   'tool.arg.coordinazione':'coordination','tool.arg.ripeti':'repeat','tool.arg.prossimoGiroAlle':'next run at',

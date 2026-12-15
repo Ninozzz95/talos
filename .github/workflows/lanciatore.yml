@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 24
+          node-version-file: .github/.node-version
       - name: Rust (la toolchain di rust-toolchain.toml, la stessa del binding iroh)
         shell: bash
         run: rustup toolchain install 1.97.1 --profile minimal --target x86_64-pc-windows-msvc
