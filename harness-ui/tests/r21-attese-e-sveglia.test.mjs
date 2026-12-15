@@ -15,7 +15,7 @@ import test from 'node:test';
 
 import { talosLavora } from '../src/kernel/talosHarness.mjs';
 import { attesaDelComando, decidiAttesa, messaggioAttesaFermata, SOGLIA_ATTESA_S } from '../src/kernel/guardie-attese-e-lavoro.mjs';
-import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
+import { rimuoviCartellaDiProvaQuandoLibera } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 const secondi = (c) => attesaDelComando(c)?.secondi ?? null;
 
@@ -62,7 +62,7 @@ test('R21-D2-04 il messaggio dice la via giusta, e quale a seconda della sveglia
 /* ── il giro vero ──────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 function cartella(t) {
   const c = mkdtempSync(join(tmpdir(), 'talos-r21-'));
-  t.after(() => rimuoviCartellaDiProva(c));
+  t.after(() => rimuoviCartellaDiProvaQuandoLibera(c));
   return c;
 }
 const chiama = (id, nome, argomenti) => ({ id, type: 'function', function: { name: nome, arguments: JSON.stringify(argomenti) } });

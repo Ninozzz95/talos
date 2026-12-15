@@ -24,6 +24,7 @@ import { montaAggiornamenti } from './components/aggiornamenti.js';
 import { montaMotoreContesto } from './components/motore-contesto.js';
 import { montaCartaCompattazione } from './components/carta-compattazione.js';
 import { montaCartaMemoriaModello } from './components/carta-memoria-modello.js'; // owner 11/11/2026 (v1465, punto 5)
+import { montaCartaFinestraDiLavoro } from './components/carta-finestra-di-lavoro.js'; // riga 31 (owner 11/12/2026): la finestra di lavoro per modello
 import { montaCartaAssistente } from './components/carta-assistente.js';
 import { montaFinestraPiena } from './components/finestra-piena.js'; // L1 1.3 (26/10/2026)
 import { montaMemoriaConversazioni } from './components/memoria-conversazioni.js'; // 01/11/2026: «Memoria delle conversazioni»
@@ -33,6 +34,7 @@ import { montaComputerUseImpostazione } from './components/computer-use-impostaz
 import { montaCodeModeImpostazione } from './components/codemode-impostazione.js'; // CodeMode (decisione 265)
 import { montaCatalogoPubblicoImpostazione } from './components/catalogo-pubblico-impostazione.js'; // 0.2.2 (SignPath): «Catalogo pubblico dei modelli»
 import { montaBlocchiVivi } from './components/blocchi-vivi-impostazione.js';
+import { montaSeguitiImpostazione } from './components/seguiti-impostazione.js'; // riga 238 (0.2.7): «Proponi i prossimi messaggi»
 import { montaSitiFidati } from './components/siti-fidati.js';
 import { confermaModale } from './components/modale-td.js';
 
@@ -49,6 +51,7 @@ montaAggiornamenti({ conferma: confermaModale }); // «Riavvia ora» chiede se u
 montaMotoreContesto();
 montaCartaCompattazione(); // FE-053 (owner 01/11/2026): chi scrive le compattazioni e chi lo sostituisce, sotto «Motore del contesto»
 montaCartaMemoriaModello(); // owner 11/11/2026 (v1465, punto 5): la memoria di un modello che TALOS non sa leggere, sotto la compattazione
+montaCartaFinestraDiLavoro(); // riga 31 (owner 11/12/2026): la finestra di lavoro per modello col costo a messaggio, sotto la memoria del modello
 montaCartaAssistente(); // l'Assistente (decisione 1645 punto 2, 11/11/2026): con che modello pensa, sotto la compattazione
 montaFinestraPiena();
 montaMemoriaConversazioni(); // dopo la finestra piena: la carta va subito sotto la sua sorella
@@ -59,6 +62,7 @@ montaCodeModeImpostazione(); // CodeMode (decisione 265): «Unisci i passi in un
 montaCatalogoPubblicoImpostazione(); // 0.2.2 (SignPath): Sicurezza e privacy, dopo «Link dalla chat»
 /* decisione 140 (04/11/2026): «Blocchi vivi nelle risposte», in Impostazioni → Chat */
 montaBlocchiVivi();
+montaSeguitiImpostazione(); // riga 238 (0.2.7): «Proponi i prossimi messaggi», spenta di serie, subito dopo «Blocchi vivi»
 /* 11/10/2026 (owner: link cliccabili con conferma del sito): i siti che si aprono senza chiedere, in «Sicurezza e privacy». */
 montaSitiFidati();
 

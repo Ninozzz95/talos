@@ -173,6 +173,9 @@ export const RECEIPT_VIA:Readonly<Record<string,string>>=Object.freeze({
      redacts secret shapes. Also declared limits: run-time obfuscations (`printf | sh`, awk system, concatenating code) and generic
      transfers (rsync, scp, aws s3 cp, curl -T). */
   'pubblica-senza-persona':'publish-without-person',
+  /* desktop 0.2.8 (talosHarness.mjs `rifiutoDelConfine` and the shell's attachment view): a write, edit or command that would
+     change the shared attachments folder is refused before it runs; the attachments are read-only in every level. */
+  'allegati-sola-lettura':'read-only-attachments',
 });
 /** The receipt's `postcondizione` (talosHarness.mjs `postcondizioneDiScrivi`: retta/smentita/ignota, and `nessuna` when not checked). */
 export const RECEIPT_POSTCONDITION:Readonly<Record<string,string>>=Object.freeze({retta:'held',smentita:'contradicted',ignota:'unknown',nessuna:'none'});

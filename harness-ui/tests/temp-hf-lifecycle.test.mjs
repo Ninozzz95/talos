@@ -22,7 +22,9 @@ test('DESK-TEMP-HF-DIRECT-CLEANUP — test fixtures leave no private model roots
     env,
     maxBuffer: 2 * 1024 * 1024,
   });
-  assert.match(stdout + stderr, /\btests 6\b/, 'all six HF fixture cases must execute in the child');
+  // The HF file grows with every download fix: read the count, ask for at least the six fixture cases.
+  const contati = /\btests (\d+)\b/.exec(stdout + stderr);
+  assert.ok(contati && Number(contati[1]) >= 6, `at least six HF fixture cases must execute in the child, got ${contati?.[1]}`);
   const leftovers = (await readdir(sandbox)).filter((name) => name.startsWith('talos-hf-direct-'));
   assert.deepEqual(leftovers, [], `HF fixture roots survived child exit: ${leftovers.join(', ')}`);
 });

@@ -3,7 +3,7 @@ import {mkdir,open,readFile,rename,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import type {CliPaths} from '../paths.ts';
 import {projectId} from '../paths.ts';
-import {AGENTS_MAX_CONCURRENT_RANGE,AGENTS_MAX_DEPTH_RANGE,CONFIG_CREDENTIAL_STORES,CURRENT_UI_THEMES,DEFAULT_CONFIG,MODEL_WINDOW_MAX,MODEL_WINDOW_MIN,REASONING_EFFORTS,UI_BUSY_INPUTS,UI_EXIT_OUTPUTS,UI_NOTIFICATIONS,UI_QUESTION_TIMEOUTS,UI_REASONING_MODES,UI_START_VIEWS,UI_TOOL_ROWS,type ConfigEntryOrigin,type ConfigOrigin,type EffectiveConfig,type EffectiveOrigins,type IgnoredConfigValue,type ReasoningEffort,type TalosCliConfig} from './types.ts';
+import {AGENTS_MAX_CONCURRENT_RANGE,AGENTS_MAX_DEPTH_RANGE,CONFIG_CREDENTIAL_STORES,CURRENT_UI_THEMES,DEFAULT_CONFIG,MODEL_WINDOW_MAX,MODEL_WINDOW_MIN,REASONING_EFFORTS,WORKING_WINDOW_MAX,WORKING_WINDOW_MIN,UI_BUSY_INPUTS,UI_EXIT_OUTPUTS,UI_NOTIFICATIONS,UI_QUESTION_TIMEOUTS,UI_REASONING_MODES,UI_START_VIEWS,UI_TOOL_ROWS,type ConfigEntryOrigin,type ConfigOrigin,type EffectiveConfig,type EffectiveOrigins,type IgnoredConfigValue,type ReasoningEffort,type TalosCliConfig} from './types.ts';
 import {CURRENT_CONFIG_VERSION,migrateConfigValue} from './migrations.ts';
 import {validProviderRouting} from '../provider/openrouter-routing.ts';
 
@@ -29,12 +29,14 @@ function validModelTokens(value:unknown){return Number.isSafeInteger(value)&&Num
 function validateModels(models:unknown){
   if(!isObj(models))throw new Error('CONFIG_INVALID_MODELS');
   for(const [id,row] of Object.entries(models)){
-    if(!MODEL_KEY.test(id)||!isObj(row)||Object.keys(row).some(key=>key!=='contextWindow'&&key!=='maxOutputTokens'&&key!=='providerRouting'))throw new Error('CONFIG_INVALID_MODELS');
+    if(!MODEL_KEY.test(id)||!isObj(row)||Object.keys(row).some(key=>key!=='contextWindow'&&key!=='maxOutputTokens'&&key!=='providerRouting'&&key!=='workingWindow'))throw new Error('CONFIG_INVALID_MODELS');
     /* OpenRouter routing per model (owner 08/10/2026): the provider object OpenRouter takes, checked by provider/openrouter-routing.ts */
     if(row.providerRouting!==undefined&&!validProviderRouting(row.providerRouting))throw new Error('CONFIG_INVALID_MODEL_ROUTING');
     if(row.contextWindow!==undefined&&!validModelTokens(row.contextWindow))throw new Error('CONFIG_INVALID_MODEL_WINDOW');
     if(row.maxOutputTokens!==undefined&&(!Number.isSafeInteger(row.maxOutputTokens)||Number(row.maxOutputTokens)<1||Number(row.maxOutputTokens)>MODEL_WINDOW_MAX))throw new Error('CONFIG_INVALID_MODEL_WINDOW');
     if(row.contextWindow!==undefined&&row.maxOutputTokens!==undefined&&Number(row.maxOutputTokens)>=Number(row.contextWindow))throw new Error('CONFIG_INVALID_MODEL_WINDOW');
+    /* row 31: the working window, in the PC's range; one larger than the real window is harmless (the kernel takes the lower) */
+    if(row.workingWindow!==undefined&&!inRange(row.workingWindow,[WORKING_WINDOW_MIN,WORKING_WINDOW_MAX]))throw new Error('CONFIG_INVALID_MODEL_WORKING_WINDOW');
   }
 }
 const SECRET_KEY=/^(?:api[-_]?key|token|secret|password|authorization)$/iu;

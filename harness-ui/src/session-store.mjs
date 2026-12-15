@@ -60,9 +60,20 @@ export class SessionStoreError extends Error {
 
 const ESTENSIONE = '.jsonl';
 
+/* G1 A2 cura 4 (13/12/2026): l'id di una chat entra in un percorso solo come UN nome dentro la cartella. Di solito è un randomUUID(),
+   ma arriva anche da fuori (telefono, CLI, prove con nomi come «sessione-1» o «a:b»): niente formato imposto, solo i rifiuti che
+   farebbero uscire `join` o cancellare il posto sbagliato (`eliminaSessionePersistita` fa `rm` ricorsivo): vuoto, «.»/«..», separatori,
+   NUL, unità sola («C:»). Come Hermes `agent/hook_output_spill.py:60` e Codex `core-plugin-common/src/plugin_id.rs:56`. */
+function idNelPercorso(sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '' || sessionId === '.' || sessionId === '..'
+    || /[\\/\0]/u.test(sessionId) || /^[A-Za-z]:$/u.test(sessionId)) {
+    throw new SessionStoreError(`Invalid session id for a path: ${JSON.stringify(String(sessionId)).slice(0, 80)}.`, 'SESSION_STORE_BAD_ID');
+  }
+  return sessionId;
+}
+
 function percorsoDi(cartellaStore, sessionId) {
-  // ⛔ sessionId è sempre un randomUUID() generato da questo stesso processo (mai testo esterno) — nessuna sanificazione di percorso richiesta, a differenza di un nome file scelto dal modello (vedi library-store.mjs).
-  return join(cartellaStore, `${sessionId}${ESTENSIONE}`);
+  return join(cartellaStore, `${idNelPercorso(sessionId)}${ESTENSIONE}`); // l'id passa dalla guardia qui sopra
 }
 
 /*
@@ -370,13 +381,48 @@ function puoRiparare(cartellaStore, sessionId) {
  * accanto ai journal: `elencaSessioniPersistite` guarda solo i FILE `.jsonl`, e una cartella non diventa mai una sessione.
  */
 export function cartellaPagineWebDi(cartellaStore, sessionId) {
-  return join(cartellaStore, 'pagine-web', sessionId);
+  return join(cartellaStore, 'pagine-web', idNelPercorso(sessionId));
 }
 
 /* §4.2, regola K (owner 22/10/2026): le copie intere delle richieste vecchie accorciate per il modello, una cartella per sessione
    accanto alle pagine web, che `leggi` apre senza chiedere e che se ne va con la sessione. */
 export function cartellaIncollatiDi(cartellaStore, sessionId) {
-  return join(cartellaStore, 'incollati', sessionId);
+  return join(cartellaStore, 'incollati', idNelPercorso(sessionId));
+}
+
+/* M8 (owner 11/12/2026): le uscite lunghe degli attrezzi salvate intere (`kernel/uscita-su-file.mjs`), una cartella per chat accanto
+   alle pagine web: `leggi` le apre senza chiedere, se ne vanno con la chat e, se il processo è morto a metà, all'avvio
+   (`potaUsciteOrfane`). */
+export function cartellaUsciteDi(cartellaStore, sessionId) {
+  return join(cartellaStore, 'uscite', idNelPercorso(sessionId));
+}
+
+/*
+ * M8, orfane all'avvio (come `pruneToolOutput` della CLI): una cartella `uscite/<id>` senza `<id>.jsonl` accanto è di una chat che
+ *   non c'è più (eliminata mentre il processo moriva, o un `.jsonl` tolto a mano). Una cartella NOMINATA alla volta, mai uno schema;
+ *   ⛔ `lstat` prima di tutto: un collegamento o una giunzione dentro `uscite/` non è una cartella nostra e non si segue — si lascia
+ *   com'è (rimuoverla toccherebbe solo il collegamento, ma una voce che non abbiamo creato noi non si tocca). Torna i nomi tolti.
+ */
+export async function potaUsciteOrfane(cartellaStore, deps = {}) {
+  const rmFn = deps.rmFn ?? fsp.rm;
+  const accessFn = deps.accessFn ?? fsp.access;
+  const radice = join(cartellaStore, 'uscite');
+  let voci = [];
+  try { voci = await fsp.readdir(radice); } catch { return []; }
+  const tolte = [];
+  for (const nome of voci) {
+    if (!/^[a-zA-Z0-9_-]{1,256}$/.test(nome)) continue;
+    const cartella = join(radice, nome);
+    try {
+      const info = await fsp.lstat(cartella);
+      if (!info.isDirectory() || info.isSymbolicLink()) continue;
+      /* cura 1: orfana SOLO se il giornale manca davvero; un giornale occupato o senza permesso (EPERM, EBUSY) è di una chat viva */
+      try { await accessFn(percorsoDi(cartellaStore, nome)); continue; } catch (errore) { if (errore?.code !== 'ENOENT') continue; }
+      await rmFn(cartella, { recursive: true, force: true, maxRetries: 3 });
+      tolte.push(nome);
+    } catch { /* una che non si toglie resta per il prossimo avvio */ }
+  }
+  return tolte;
 }
 
 /**
@@ -1186,6 +1232,7 @@ export async function eliminaSessionePersistita({ cartellaStore, sessionId }, de
        */
       await rmFn(cartellaPagineWebDi(cartellaStore, sessionId), { recursive: true, force: true, maxRetries: 3 });
       await rmFn(cartellaIncollatiDi(cartellaStore, sessionId), { recursive: true, force: true, maxRetries: 3 });
+      await rmFn(cartellaUsciteDi(cartellaStore, sessionId), { recursive: true, force: true, maxRetries: 3 }); // M8: prima del giornale
       /* 14/11/2026 (sesto giro dell'affitto): il file di attesa è parte della chat e se ne va SOLO con lei, quando la persona la elimina */
       await rmFn(percorsoAttesa(cartellaStore, sessionId), { force: true, maxRetries: 3 });
       await unlinkFn(percorso);

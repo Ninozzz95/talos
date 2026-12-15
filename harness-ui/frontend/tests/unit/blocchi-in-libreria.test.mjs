@@ -67,20 +67,36 @@ test('BLOCCHI-LIB-PC-02 AL CONTRARIO: senza conversazione niente rete; un errore
   const senza = creaSalvaInLibreria({ post: async () => { chiamate += 1; }, sessione: () => '', avvisa: (...a) => avvisi.push(a), apri: () => {} });
   const testo = corpo('03-scelte');
   const nodo = disegnaBlocco(leggi(testo), { document: doc, testo, azioni: { libreria: senza } });
-  doc.body.append(nodo); // R-10 (a876486c2, menu-del-blocco.js `esegui`): an entry of a shell off the page never acts
+  /* G-ROSSI (06/11): the block is IN the page, so the click reaches `salvaInLibreria` and it is the missing conversation that refuses,
+     not the R-10 guard of `esegui` (a876486c2, menu-del-blocco.js: an entry of a shell off the page never acts, see the last step) */
+  doc.body.append(nodo);
   clic(voceDelMenu(nodo, 'libreria'));
   await aspetta();
-  assert.equal(chiamate, 0);
-  const guasto = creaSalvaInLibreria({ post: async () => { throw Object.assign(new Error('boom'), { code: 'LIBRARY_INVALID' }); }, sessione: () => 's', avvisa: (...a) => avvisi.push(a), apri: () => {} });
+  assert.equal(chiamate, 0, 'no conversation, no network');
+  assert.equal(avvisi.length, 0, 'and no toast: nothing was tried');
+  assert.equal(voceDelMenu(nodo, 'libreria').textContent, t('blocchi.actions.library'));
+  assert.equal(voceDelMenu(nodo, 'libreria').disabled, false);
+  let tentativi = 0;
+  const guasto = creaSalvaInLibreria({ post: async () => { tentativi += 1; throw Object.assign(new Error('boom'), { code: 'LIBRARY_INVALID' }); }, sessione: () => 's', avvisa: (...a) => avvisi.push(a), apri: () => {} });
   const n2 = disegnaBlocco(leggi(testo), { document: doc, testo, azioni: { libreria: guasto } });
   doc.body.append(n2);
   const tasto = () => voceDelMenu(n2, 'libreria');
   clic(tasto());
   await aspetta();
+  assert.equal(tentativi, 1, 'with a conversation the request leaves once');
   assert.equal(tasto().textContent, t('blocchi.actions.library'));
   assert.equal(tasto().disabled, false);
+  assert.equal(avvisi.length, 1);
   assert.equal(avvisi.at(-1)[0], t('blocchi.library.failed'));
   assert.equal(avvisi.at(-1)[2].tono, 'guasto');
+  /* AL CONTRARIO (R-10): the same block with a conversation but NOT in the page: its entry does not act, no request, no toast */
+  let staccate = 0;
+  const staccato = creaSalvaInLibreria({ post: async () => { staccate += 1; return { data: { id: 'x', versione: 1, totale: 1, nome: 'x.txt', nuova: true } }; }, sessione: () => 's', avvisa: (...a) => avvisi.push(a), apri: () => {} });
+  const n3 = disegnaBlocco(leggi(testo), { document: doc, testo, azioni: { libreria: staccato } });
+  clic(voceDelMenu(n3, 'libreria'));
+  await aspetta();
+  assert.equal(staccate, 0, 'a detached block never reaches the network');
+  assert.equal(avvisi.length, 1, 'and adds no toast');
 });
 
 test('BLOCCHI-LIB-PC-03 il blocco riaperto dalla Libreria è VIVO: disegnato, in sola lettura (nessun clic diventa un messaggio), senza «Salva in Libreria»', () => {

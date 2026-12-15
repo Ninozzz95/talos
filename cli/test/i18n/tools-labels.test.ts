@@ -47,7 +47,8 @@ test('R2 T + G02: the unified kernel exposes 71 tools with 98 argument keys (gat
   /* candidate bb3c61b4d (realigned 06/11/2026): computer_use (decision 129) and browser_page (decision 201) — 92 became 94 */
   /* «One line», step 3 (measured 11/11/2026 on the line): kernel 90050ecf1 (FE-081 scene 1+4) declares blocco_aggiorna — 94 became 95 */
   /* the core of desktop 0.2.6 (CodeMode, esegui-script.mjs): run_script — 95 became 96 */
-  assert.equal(Object.keys(KERNEL_TOOLS).length,96);
+  /* desktop 0.2.7 row 8 (kernel 048c3b738): allegati_spazio, the attachment space, read only — 96 became 97 (PR 124: the table lacked it) */
+  assert.equal(Object.keys(KERNEL_TOOLS).length,97);
   /* and their keys objective, criteria, reason (status was already there): 95 became 98 */
   /* and their keys from_turn, include, phone: 98 became 101 */
   /* and the new tools' keys: 101 became 106 */
@@ -61,7 +62,11 @@ test('R2 T + G02: the unified kernel exposes 71 tools with 98 argument keys (gat
   /* the kernel of desktop 0.2.4 (block 6, 4cc08aa10): naviga's key images (the page's photos) is new; view_image's new key url was
      already naviga's (measured 20/11/2026): 120 became 121 */
   /* the core of desktop 0.2.6: run_script's key code and computer_use's key apps (the programs of the plan, a79673f2f): 121 became 123 */
-  assert.equal(new Set(Object.values(KERNEL_TOOLS).flat()).size,123);
+  /* kernel 048c3b738: delega_sottotask's key allegati (allegati_spazio has none): 123 became 124 */
+  assert.equal(new Set(Object.values(KERNEL_TOOLS).flat()).size,124);
+  assert.deepEqual(KERNEL_TOOLS.allegati_spazio,[]);
+  assert.ok(KERNEL_TOOLS.delega_sottotask.includes('allegati'),'delega_sottotask declares the attachments a child may read');
+  assert.equal((display as any).argumentLabel('allegati'),'attachments');
   assert.deepEqual(KERNEL_TOOLS.naviga,['url','images']);
   assert.ok(KERNEL_TOOLS.view_image.includes('url'),'view_image declares the web address of the image');
   assert.equal((display as any).argumentLabel('images'),'page images');

@@ -61,7 +61,8 @@ test('CHAT-FILES-BYTES: copied binary bytes survive without UTF-8 decoding', asy
   const bytes = Buffer.from([0, 0xff, 0x80, 0x50, 0x4b, 0, 10]);
   const result = await upload(rootDir, 'dati.zip', bytes);
   assert.deepEqual(result, { tipo: 'file', nome: 'dati.zip', percorso: 'allegati/dati.zip', bytes: bytes.length,
-    assoluto: join(rootDir, 'allegati', 'dati.zip') });
+    assoluto: join(rootDir, 'allegati', 'dati.zip'),
+    sha256: createHash('sha256').update(bytes).digest('hex') }); // riga 8 (PC 0.2.7), condizione a: l impronta nasce col file
   assert.deepEqual(readFileSync(join(rootDir, result.percorso)), bytes);
 }));
 

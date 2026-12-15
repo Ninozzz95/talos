@@ -181,7 +181,7 @@ assert.ok(CONSERVA, 'the line that keeps the message delivery');
 const TESTO_BOLLA = /^ {4}(const testoBolla = daMostrare && .*;)$/mu.exec(APP)?.[1];
 const BLOCCO_DEL_MESSAGGIO = /^ {4}(const bloccoDelMessaggio = daMostrare\?\.blocco .*;)$/mu.exec(APP)?.[1];
 assert.ok(TESTO_BOLLA && BLOCCO_DEL_MESSAGGIO, 'the bubble text and the block of appendUserFollowUp');
-const SPEGNI = /^ {4}(if \(bloccoDelMessaggio\) aggancioBlocchi\(\)\.spegni\(.*\);)$/mu.exec(APP)?.[1] ?? '';
+const SPEGNI = /^ {4}(if \(bloccoDelMessaggio(?: && bloccoDelMessaggio\.tipo !== 'modifica')?\) aggancioBlocchi\(\)\.spegni\(.*\);)$/mu.exec(APP)?.[1] ?? ''; // row 247: «Modifica…» never locks
 let giri = 3;
 
 /* the person's bubble of a resent turn, as appendUserFollowUp draws it: the block of the bubble is switched off (SPEGNI) and the element

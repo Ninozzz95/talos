@@ -22,6 +22,12 @@ export class LocalRuntimeProbeError extends Error {
 const unknown = () => ({ state: 'unknown', value: null });
 const fact = (state, value) => ({ state, value });
 const positiveInteger = (value) => Number.isSafeInteger(value) && value > 0;
+/* row 58, 12/12/2026: the memory a model can use is the free RAM, but never more than the commit still available on Windows (RAM plus
+   paging file): otherwise the fit says «fits» and llama.cpp dies with «paging file is too small». No commit number, the free RAM alone. */
+function memoriaUsabile(memory) {
+  const libera = memory?.freeBytes; const impegno = memory?.commitAvailableBytes;
+  return Number.isSafeInteger(libera) && Number.isSafeInteger(impegno) ? Math.min(libera, impegno) : libera;
+}
 
 function observedString(value) {
   return typeof value === 'string' && value.trim() !== '' ? fact('observed', value) : unknown();
@@ -256,7 +262,7 @@ export function createLocalRuntimeProbe({
       return { modelId, profile, state: 'unknown', reason: 'measurement', inspection };
     }
     const storageAvailable = machine?.storage?.allocatableBytes;
-    const memoryAvailable = machine?.memory?.freeBytes;
+    const memoryAvailable = memoriaUsabile(machine?.memory);
     const base = {
       modelId,
       profile,
@@ -345,7 +351,7 @@ export function createLocalRuntimeProbe({
       return { bytes, basis: 'weights-only', state: 'unknown', reason: 'measurement', storage: { requiredBytes: bytes, availableBytes: null }, memory: { requiredBytes: bytes, availableBytes: null }, observedAt: now().toISOString() };
     }
     const storageAvailable = machine?.storage?.allocatableBytes;
-    const memoryAvailable = machine?.memory?.freeBytes;
+    const memoryAvailable = memoriaUsabile(machine?.memory);
     const base = {
       bytes,
       basis: 'weights-only',
@@ -357,7 +363,10 @@ export function createLocalRuntimeProbe({
     if (!Number.isSafeInteger(storageAvailable) || !Number.isSafeInteger(memoryAvailable)) return { ...base, state: 'unknown', reason: 'measurement' };
     // ⛔ Il disco per primo, e con parole sue: lo spazio si libera, la memoria no.
     if (bytes > storageAvailable) return { ...base, state: 'blocked', reason: 'storage' };
-    if (bytes > memoryAvailable) return { ...base, state: 'blocked', reason: 'memory' };
+    /* row 62, point 6: llama.cpp maps the weights from disk (mmap), so weights above the free RAM are «tight», not «blocked»; they do
+       not fit only above RAM plus paging file (the Windows commit, or the total RAM when the commit is not measured). */
+    const ramPiuScambio = Number.isSafeInteger(machine?.memory?.commitAvailableBytes) ? machine.memory.commitAvailableBytes : (Number.isSafeInteger(machine?.memory?.totalBytes) ? machine.memory.totalBytes : memoryAvailable);
+    if (bytes > ramPiuScambio) return { ...base, state: 'blocked', reason: 'memory' };
     // Stessa soglia dichiarata di `fit()` lato UI: sopra il 90% del libero è «al limite».
     if (bytes > memoryAvailable * 0.9) return { ...base, state: 'tight', reason: 'memory' };
     return { ...base, state: 'compatible', reason: 'fits' };

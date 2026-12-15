@@ -12,6 +12,7 @@ import { aggiornamentiSpentiDallAmbiente, creaAggiornatore } from './aggiornamen
 import { applicaPreferenzeIniziali } from './preferenze-iniziali.mjs'; // 0.2.2 (SignPath): le due scelte dell'installatore, una volta sola
 import { leggiFonteDiProva } from './fonte-aggiornamenti.mjs';
 import { azioneAggiornamenti, copioneStato, statoPerLaPagina } from './canale-aggiornamenti.mjs';
+import { copioneGpu, statoGpuPerLaPagina } from './canale-gpu.mjs'; // Galaxy V2 L8: GPU o software, per «Automatico» (Minimal sui PC deboli)
 import { creaCicloDiVita } from './lifecycle.mjs';
 import { leggiStatoFinestra, salvaStatoFinestra } from './window-state.mjs';
 import { coloriDellaBarra, puntoDelMenu } from './barra-finestra.mjs';
@@ -171,6 +172,14 @@ function avviaGuscio() {
       { attivo: Boolean(aggiornatore), motivoSpento: motivoAggiornamentiSpenti ?? 'non-avviato', gettone: gettoneAggiornamenti, nascosto: avvisoAggiornamentoNascosto });
     finestra.webContents.executeJavaScript(copioneStato(dati), true).catch(() => { /* pagina non ancora pronta: la rimanda did-finish-load */ });
   }
+  /* Galaxy V2, lotto 8: la pagina sa se Chromium compone con la GPU o in software (solo `gpu_compositing`, canale-gpu.mjs). Lo stato è
+     buono solo dopo `gpu-info-update` (documentazione di Electron, `app.getGPUFeatureStatus`): si manda al caricamento e a ogni aggiornamento. */
+  function inviaStatoGpu() {
+    if (!finestra || finestra.isDestroyed() || !base) return;
+    let stato = null; try { stato = app.getGPUFeatureStatus?.() ?? null; } catch { stato = null; }
+    finestra.webContents.executeJavaScript(copioneGpu(statoGpuPerLaPagina(stato)), true).catch(() => { /* pagina non ancora pronta: la rimanda did-finish-load */ });
+  }
+  app.on('gpu-info-update', () => inviaStatoGpu());
   async function avviaAggiornatore() {
     if (motivoAggiornamentiSpenti) { registro.scrivi('Aggiornamenti automatici spenti: ' + motivoAggiornamentiSpenti + '.'); return; }
     try {
@@ -442,7 +451,7 @@ function avviaGuscio() {
       };
       /* Ogni caricamento (anche un «Ricarica») ritrova lo stato degli aggiornamenti. */
       questa.webContents.on('did-finish-load', () => {
-        inviaStatoAggiornamenti();
+        inviaStatoAggiornamenti(); inviaStatoGpu();
         /* revisioni di sicurezza 1 (R1), 2 (N20) e 3 (reperto 5, M25): solo sul documento dell'app, solo nella cornice principale, senza gesto simulato (finestra-artefatto.mjs) */
         consegnaGettoneArtefatti(questa.webContents, base, gettoneArtefatti, riga => registro.scrivi(riga));
       });

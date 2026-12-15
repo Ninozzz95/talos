@@ -153,7 +153,11 @@ export type KernelExecutorOptions={mobile?:boolean;onPezzo?:(piece:{flusso:'fuor
      call's time (the model's `timeout`), the row's «to the background» control and its output file, `background:true` */
   timeoutMs?:number;segnaleSfondo?:AbortSignal|null;fileSfondo?:string|null;inSfondoSubito?:boolean;
   /* Git sicuro: names added to the child's environment, after the credentials are taken out; the kernel ignores it on WSL and on a device */
-  aggiunteAmbiente?:Record<string,string>|null};
+  aggiunteAmbiente?:Record<string,string>|null;
+  /* M8 (13/12/2026): set by the kernel when the chat has a folder for saved outputs (talosHarness.mjs, TETTO_USCITA_INTERA). The
+     kernel then cuts at ONE point and saves the whole output in uscite/<id>: this executor hands it the full text (up to
+     CAPTURE_MAX) and never writes tool-output/ itself. Absent, everything is exactly as before (M8-08). */
+  tettoUscita?:number};
 export type BackgroundExit={codice:number|null;segnale:null;errore?:true};
 export type KernelExecutorResult={codice:number|null;testo:string;enforcement:string;cartellaFinale?:string|null;fermatoDalTempo?:boolean;fermatoSuRichiesta?:boolean;
   /* the kernel's background answer (`creaGestoreSfondo`): the registry marks the row and, with `uscita`, wakes the chat (C06) */
@@ -218,6 +222,9 @@ function backgroundText(da:'avvio'|'tempo-scaduto'|'persona',file:string|null,wa
 async function appendToFile(file:string,text:string):Promise<boolean>{
   try{await mkdir(path.dirname(file),{recursive:true});await appendFile(file,text,'utf8');return true;}catch{return false;}
 }
+
+/** M8: the kernel asked for the whole output (it has the chat's folder for saved outputs). */
+function kernelCutsAtOnePoint(opts:KernelExecutorOptions):boolean{return typeof opts.tettoUscita==='number'&&opts.tettoUscita>0;}
 
 function isolationForKernelEnforcement(value:string):string{
   if(value==='wsl2')return EXECUTION_TEXT.isolation.wsl2;
@@ -285,15 +292,19 @@ export function createBrokeredKernelExecutor(options:BrokeredKernelExecutorOptio
      * kept here, in arrival order, so a cut output can still be saved whole; the caller's listener still gets every piece.
      */
     const keep=options.keepFullOutput;
+    const toKernel=kernelCutsAtOnePoint(opts);
     let captured='';let capturedAll=true;
     const listener=opts.onPezzo;
-    const withCapture:KernelExecutorOptions=keep?{...opts,onPezzo:(piece)=>{
+    const withCapture:KernelExecutorOptions=keep||toKernel?{...opts,onPezzo:(piece)=>{
       if(captured.length<CAPTURE_MAX)captured+=piece.testo;else capturedAll=false;
       listener?.(piece);
     }}:opts;
     const kernelResult=await helpers.eseguiComandoSandboxato(comando,cartella,withCapture);
     let result=kernelResult;
-    if(keep&&hasKernelCutMarker(String(kernelResult.testo??''))){
+    /* M8: the kernel kept up to its own cap; past it, the pieces seen here (up to CAPTURE_MAX) go back whole to the kernel's single point. */
+    if(toKernel){
+      if(capturedAll&&captured&&hasKernelCutMarker(String(kernelResult.testo??'')))result={...kernelResult,testo:captured};
+    }else if(keep&&hasKernelCutMarker(String(kernelResult.testo??''))){
       const full=capturedAll?captured:captured.slice(0,CAPTURE_MAX);
       let saved:SavedToolOutput|null=null;try{saved=full?await keep(full):null;}catch{saved=null;}
       result={...kernelResult,testo:replaceKernelCutMarker(String(kernelResult.testo),saved)};
@@ -305,7 +316,9 @@ export function createBrokeredKernelExecutor(options:BrokeredKernelExecutorOptio
   }
 
   /* R5a lane R, S6: the same head and tail as the kernel's cut, and with `keepFullOutput` the English marker naming the file. */
-  async function cutOutput(helpers:KernelTextHelpers,full:string):Promise<string>{
+  async function cutOutput(helpers:KernelTextHelpers,full:string,opts:KernelExecutorOptions):Promise<string>{
+    /* M8: the kernel cuts at ONE point and saves the whole text in the chat's folder; here only the full text, up to CAPTURE_MAX. */
+    if(kernelCutsAtOnePoint(opts))return full.length<=CAPTURE_MAX?full:helpers.uscitaUtile(full,CAPTURE_MAX,0.25);
     const keep=options.keepFullOutput;
     if(!keep)return helpers.uscitaUtile(full,4_000,0.25);
     if(full.length<=TOOL_OUTPUT_LIMIT)return full;
@@ -501,7 +514,7 @@ export function createBrokeredKernelExecutor(options:BrokeredKernelExecutorOptio
       codice:exitCode,
       /* ⛔ Il taglio e' quello del KERNEL, non una seconda regola: persona e modello devono leggere
          lo stesso testo sotto lo stesso nome. */
-      testo:await cutOutput(helpers,`${out}\n${err}`.trim()),
+      testo:await cutOutput(helpers,`${out}\n${err}`.trim(),opts),
       enforcement:annotate(EXECUTION_TEXT.isolation.sandbox(evidence.backend),EXECUTION_TEXT.reason.verified(evidence)),
       /* ⛔ Nessuna coda, nessuna cartella finale: il registro tiene quella di prima. */
       cartellaFinale:null,

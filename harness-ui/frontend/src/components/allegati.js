@@ -27,6 +27,7 @@
 import { t, linguaCorrenteDiT } from './lingua.js';
 import { presentazioneFileLibreria } from './libreria-scheda.js';
 import { dimensioneLeggibile } from './conversazione.js';
+import { TETTI_ALLEGATI_CONDIVISI } from '../../../src/allegati-tetti.mjs'; // riga 8 (PC 0.2.7): i tetti da un posto solo, uguali al server e all aiutante Go
 /* Owner 03/10/2026 «ogni parola in inglese e italiano»: anche il numero del costo segue la lingua (1.3k / 1,3k). */
 const localeUI = () => (linguaCorrenteDiT() === 'en' ? 'en-US' : 'it-IT');
 const via = (id, icona) => Object.freeze(Object.defineProperties({ id, icona }, {
@@ -46,7 +47,7 @@ export const VIE_ALLEGATO = Object.freeze([
  * unitaria li legge da un posto solo.
  */
 export const TETTI_ALLEGATI = Object.freeze({
-  quanti: 10,
+  quanti: TETTI_ALLEGATI_CONDIVISI.perMessaggio,
   caratteriPerAllegato: 200_000, // ~50k token: oltre, un file da solo mangia mezza finestra
 });
 
@@ -67,16 +68,17 @@ export function sceltiNelTetto(file, { dentro = 0, tetto = TETTI_ALLEGATI.quanti
   return { entrano, fuori };
 }
 
-const MB = 1024 * 1024;
+/**
+ * Riga 8 (PC 0.2.7, forma punto 1): un immagine va al modello visivo come immagine solo se è PNG, JPEG o WebP entro 5 MiB; oltre, o in un
+ * altro formato, non si scarta più: entra come FILE (la riga «file: $TALOS_ALLEGATI/nome» e gli attrezzi della shell).
+ */
+export function eImmagineVisiva(file) {
+  const tipo = String(file?.type || '');
+  return ['image/png', 'image/jpeg', 'image/webp'].includes(tipo) && Number(file?.size) <= TETTI_ALLEGATI_CONDIVISI.byteImmagineVisiva;
+}
 /** N8: perché `allegaFile` scarterebbe un file prima di caricarlo (le chiavi del titolo e del corpo dell'avviso), o `null`. Una regola sola, per il tetto e per l'avviso. */
 export function scartoDelFile(file) {
-  const tipo = String(file?.type || '');
-  if (/^image\//u.test(tipo)) {
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(tipo)) return ['app.attachments.imageFormat', 'app.attachments.imageFormatBody'];
-    if (file.size > 5 * MB) return ['app.attachments.imageTooLarge', 'app.attachments.imageTooLargeBody'];
-    return null;
-  }
-  return file?.size > 100 * MB ? ['app.attachments.fileTooLarge', 'app.attachments.fileTooLargeBody'] : null;
+  return Number(file?.size) > TETTI_ALLEGATI_CONDIVISI.bytePerFile ? ['app.attachments.fileTooLarge', 'app.attachments.fileTooLargeBody'] : null;
 }
 
 /** N8: i file che il selettore ha già accettato e che aspettano il loro turno di caricamento, per bozza. Un trascinamento nel frattempo li conta. */

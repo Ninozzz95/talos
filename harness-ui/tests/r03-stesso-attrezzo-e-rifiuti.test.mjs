@@ -67,7 +67,7 @@ test('R03-03: AL CONTRARIO — senza la guardia (il banco) niente nota; e la she
 
 test('R03-04: il rifiuto della delega — codice, e la frase sul ritentare nei due versi; un ospite senza codice resta com\'era', () => {
   assert.equal(rifiutoDellaDelega({ codice: 'DELEGATION_DEPTH_LIMIT', ritentabile: false, motivo: 'maximum delegation depth reached (limit 2)' }),
-    'REFUSED [DELEGATION_DEPTH_LIMIT]. maximum delegation depth reached (limit 2). Retrying the same call will be refused again: change the request, or tell the person what blocks it. No child was started.');
+    'REFUSED [DELEGATION_DEPTH_LIMIT]. maximum delegation depth reached (limit 2). Solve the task yourself: no deeper delegation is possible from here. No child was started.');
   assert.match(rifiutoDellaDelega({ codice: 'DELEGATION_CHILDREN_LIMIT', ritentabile: true, motivo: 'limit' }), /This can succeed later: retry only after the cause has changed\./u);
   assert.equal(rifiutoDellaDelega({ motivo: 'x.' }), 'REFUSED. x. No child was started.', 'come prima');
   assert.equal(rifiutoDellaDelega({ codice: 'a b<', motivo: 'x.' }), 'REFUSED. x. No child was started.', 'un codice malformato non entra');
@@ -80,7 +80,7 @@ test('R03-05: nel kernel — il rifiuto dell\'ospite arriva al modello col codic
     livelloAccesso: 'accesso-pieno', strumentiEstesi: ['delega_sottotask'], chiediApprovazioneFn: async () => true,
     onDelega: async () => ({ esito: 'rifiutato', codice: 'DELEGATION_DEPTH_LIMIT', ritentabile: false, motivo: 'maximum delegation depth reached (limit 2)' }),
   });
-  assert.match(esitoDi(richieste, 'd1'), /^REFUSED \[DELEGATION_DEPTH_LIMIT\]\. maximum delegation depth reached \(limit 2\)\. Retrying the same call will be refused again/u);
+  assert.match(esitoDi(richieste, 'd1'), /^REFUSED \[DELEGATION_DEPTH_LIMIT\]\. maximum delegation depth reached \(limit 2\)\. Solve the task yourself/u);
 });
 
 /* Richiesta della CLI (17/10): il rifiuto come DATI sull'evento, perché la CLI lo traduce per la persona e oggi lo riconosce con una
@@ -118,9 +118,9 @@ test('R03-07: il rifiuto viaggia come dati — `rifiuto` sull\'esito del kernel,
 test('R03-06: l\'orchestratore delle figlie mette codice e ritentabile; il testo resta quello di prima', async () => {
   const padre = (profonditaDelega) => ({ cartella: '/padre', profonditaDelega, conclusa: false, padreId: null, modello: null, reasoning: null, permessi: null, permessiPerAttrezzo: null });
   const mai = () => { throw new Error('non doveva partire'); };
-  const profondo = await creaSubagentOrchestrator({ sessioni: new Map([['padre-1', padre(2)]]), cartellaEsisteFn: () => true, avviaESeguiFn: mai })
+  const profondo = await creaSubagentOrchestrator({ sessioni: new Map([['padre-1', padre(3)]]), cartellaEsisteFn: () => true, avviaESeguiFn: mai })
     .delegaSottoTask({ sessionPadreId: 'padre-1', task: 'x', cartella: '/x' });
-  assert.deepEqual(profondo, { esito: 'rifiutato', codice: 'DELEGATION_DEPTH_LIMIT', ritentabile: false, motivo: 'maximum delegation depth reached (limit 2)' });
+  assert.deepEqual(profondo, { esito: 'rifiutato', codice: 'DELEGATION_DEPTH_LIMIT', ritentabile: false, motivo: 'maximum delegation depth reached (limit 3)' });
   const sessioni = new Map([['padre-1', padre(0)]]);
   for (let i = 0; i < 10; i += 1) sessioni.set(`f${i}`, { cartella: `/f${i}`, padreId: 'padre-1', conclusa: false });
   const troppi = await creaSubagentOrchestrator({ sessioni, cartellaEsisteFn: () => true, avviaESeguiFn: mai })

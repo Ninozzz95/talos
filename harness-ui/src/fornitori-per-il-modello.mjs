@@ -59,7 +59,15 @@ export function creaLocalModel(modelliLocali) {
     /* open: apre il modello, non cambia il modello della conversazione (quello è di `app_settings`, una via sola: Desktop e Mobile, fase 8) */
     if (aperto?.id === scelto.id) return fase === 'anteprima' ? { ok: true, carta: false } : { ok: true, testo: `Nothing to do: ${scelto.nome} is already open.` };
     if (scelto.entra === false) return rifiuto(`${scelto.nome} does not fit in the memory of this computer, so it is not opened.`);
+    /* 13/12/2026, the card of the two models (D2): one supervisor holds one model, so «open» closes the open one, as the kernel promises
+       (talosHarness.mjs, «the open one closes»); never one still answering elsewhere (refused like «free»). The router keeps both. */
+    const daChiudere = aperto && typeof modelliLocali.insieme === 'function' && modelliLocali.insieme() === true ? null : aperto;
+    if (daChiudere && modelliLocali.inUso(daChiudere.id).length) return { ok: false, messaggio: `${daChiudere.nome} is still answering in another conversation, so it is not closed.`, codice: 'LOCAL_MODEL_IN_USE', modello: daChiudere.nome };
     if (fase === 'anteprima') return { ok: true, carta: true, azione: { azione: 'open', modello: scelto.nome, peso: scelto.bytes ?? null, aperto: aperto?.nome ?? null, dove: 'pc' } };
+    if (daChiudere) {
+      const chiuso = await modelliLocali.chiudi();
+      if (!chiuso?.ok) return rifiuto(`${daChiudere.nome} was not closed, so ${scelto.nome} was not opened: ${chiuso?.motivo ?? 'the engine did not answer'}.`);
+    }
     const esito = await modelliLocali.apri(scelto.id);
     return esito?.ok ? { ok: true, testo: `Done. ${scelto.nome} is open.` } : rifiuto(`${scelto.nome} was not opened: ${esito?.motivo ?? 'the engine did not answer'}.`);
   };

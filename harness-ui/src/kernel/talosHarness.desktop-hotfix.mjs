@@ -927,8 +927,9 @@ function wrapContextHooks(original, {
     });
     usageAdd(extraUsage, esito.usage);
     /* anche il riassunto è una lettura misurata. Con un modello dei riassunti diverso la sua velocità non conta: la scelta del modello
-       dipende dalla sola finestra (`sceltaDelRiassunto`: ripiego ⟺ finestra < 4.048), quindi in un giro i riassunti vanno TUTTI
-       all'ausiliario e la stima, che vale solo per il modello della conversazione (sotto), non la legge mai. */
+       dipende dalla finestra (`sceltaDelRiassunto`: ripiego ⟺ finestra < 4.048) e, dalla cura r31, da un mezzo che nella finestra
+       dell'ausiliario non entra (ripiego `ingresso`, solo se la chat ha una finestra piu grande); le velocita arrivano solo dai motori
+       locali, dove una chat piu grande dell'ausiliario non e la strada di serie. */
     registraTempi(esito.timings);
     contatore?.chiudi(esito.usage);
     return compattazione.valutaRispostaDiRiassunto(esito);
@@ -2880,12 +2881,10 @@ export async function talosLavora(input = {}) {
   /* 21/10/2026, lane CLI (a): il tetto si passa anche come OPZIONE (la CLI ha `context.compactAtTokens`), come Hermes lo passa al
      costruttore da configurazione (`agent/context_compressor.py:2903` threshold_tokens_cap, letto in `agent_init.py:1463`). Vince
      sull'ambiente; solo un intero positivo è un tetto scritto apposta, il resto ricade sulla variabile. */
-  const tettoOpzione = Number.isSafeInteger(input.tettoCompattazioneToken) && input.tettoCompattazioneToken > 0 ? input.tettoCompattazioneToken : null;
-  const tettoDelGiro = tettoOpzione ?? compattazione.leggiTettoEsplicito(process.env);
-  const soglie = compattazione.calcolaSoglie({
-    tettoToken: tettoDelGiro,
-    finestraToken: input.finestraToken ?? null,
-  });
+  /* Riga 31 (owner 11/12/2026): la finestra di lavoro scelta (`finestraDiLavoroToken`, dal registro) e il limite d'uscita entrano nelle
+     soglie del giro dalla stessa funzione del registro (`soglieDelGiro` → `calcolaSoglie`); il tetto dell'opzione o dell'ambiente
+     puo solo abbassare. */
+  const { soglie, ricalcola: ricalcolaSoglieDelGiro } = compattazione.soglieDelGiro(input, process.env);
   /* L1 1.3, revisione blocco 4 (A-4): con la finestra viva del modello locale le soglie si RICALCOLANO quando la finestra cambia a metà
      giro (allargata sul rifiuto del motore, alla soglia, dal modello o dalla carta), con lo stesso tetto del giro. Solo un oggetto con
      le tre funzioni conta: altro ⇒ le soglie di inizio giro, come prima. */
@@ -2917,7 +2916,7 @@ export async function talosLavora(input = {}) {
     emitOnGiro: onGiro,
     reasoning: input.reasoning,
     soglie,
-    ...(finestraLocale ? { finestraLocale, ricalcolaSoglie: (finestraToken) => compattazione.calcolaSoglie({ tettoToken: tettoDelGiro, finestraToken }) } : {}),
+    ...(finestraLocale ? { finestraLocale, ricalcolaSoglie: ricalcolaSoglieDelGiro } : {}),
     limiteUscitaToken,
     recordIniziale: input.recordCompattazioneIniziale ?? null,
     records,

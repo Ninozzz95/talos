@@ -71,6 +71,7 @@ export const ATTREZZI_DIFFERIBILI = Object.freeze(new Set([
     'local_page', // owner 27/10/2026 (server locali), scritto il 29/10: nato dopo il 17/10, come gli altri (regola del 24/10)
     'browser_page', // decisione 201 (04/11/2026): nato dopo il 17/10, dietro il ponte come gli altri (regola del 24/10)
     'talos_help', // Centro assistenza (owner 01/11/2026): dietro il ponte, una riga nel catalogo (condizione di Performance)
+    'allegati_spazio', // riga 8 (PC 0.2.7): lo spazio degli allegati, dietro il ponte (una riga nel catalogo)
     'app_settings', // Fase 8 «Impostazioni dalla chat» (owner 01/11/2026): dietro il ponte, una riga < 200 caratteri (Performance 2)
 ]))
 

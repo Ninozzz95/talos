@@ -42,6 +42,7 @@ import {
   el, icona, bottone, statoUi, disegnaScheda, testa, sezione, riga, piega, vuoto, scheletro, kilo as kiloNelLocale, oraBreve, chiediConferma,
   eseguiNellaRiga, bloccoDiTesta, perSessione,
 } from './comune.js';
+import { rigaFinestraDiLavoro, apriFinestraDiLavoroDalContesto } from '../finestra-di-lavoro.js'; // riga 31: «Compatta a 525k di 700k · ~0,16 $»
 import { costoDelRiassunto, testoCosto, spesaDelMotore, testoSpesaDelMotore } from '../spesa-riassunti.js'; // spesa dei riassunti (owner 30/10 sera; S1-b 11/11)
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -238,6 +239,8 @@ function costruisci(d, ui, dati, azioni) {
   /* ⭐ 29/10 sera: anche il grafico è una sezione che si piega (e che si ripiega da sola se lo spazio non basta) */
   if (m.storia.length > 1 && m.limite) pezzi.push(sezione(d, { ui, chiave: 'tempo', titolo: t('pannello.contesto.nelTempo') }, [grafico(d, ui, m)]));
   else if (m.limite) pezzi.push(conParte(barraSola(d, m), 'tempo'));
+  const lavoro = notaFinestraDiLavoro(d, m, dati);
+  if (lavoro) pezzi.push(conParte(lavoro, 'tempo'));
 
   /* ── da guardare: la finestra quasi piena, con l'azione accanto (Zed «Start New Thread», Cline «Compatta») ── */
   if (m.pausa) {
@@ -322,6 +325,31 @@ function costruisci(d, ui, dati, azioni) {
 
   pezzi.push(...pieghePerDettagli(d, ui, dati));
   return pezziDopoIDettagli(d, ui, m, azioni, pezzi);
+}
+
+/**
+ * Riga 31 (progetto §3 punto 9): sotto la barra, dove compatta e quanto costa un messaggio, con «Cambia» che apre la stessa scelta
+ * della carta «Finestra di lavoro» nelle Impostazioni. Una nota, niente carte né avvisi (§7: il costo si scrive, non si chiede).
+ * `dati.finestraDiLavoro` = `{ modello, blocco }` (`legacy/app.js::numeriSogliaContesto`): il costo si dice solo se il blocco è dello
+ * stesso modello della politica, mai di un altro.
+ */
+function notaFinestraDiLavoro(d, m, dati) {
+  const modello = typeof dati.schedaContesto?.politica?.modelId === 'string' ? dati.schedaContesto.politica.modelId : '';
+  const fl = dati.finestraDiLavoro ?? null;
+  const blocco = fl && modello && fl.modello === modello ? fl.blocco ?? null : null;
+  const r = rigaFinestraDiLavoro({ limite: m.limite, blocco, modello });
+  if (!r) return null;
+  const nota = el(d, 'p', 'pn-nota', r.testo);
+  nota.dataset.contestoFinestraDiLavoro = '';
+  if (modello) {
+    const cambia = bottone(d, {
+      etichetta: t('varie.workingWindow.line.change'), chiave: 'cambia-finestra', variante: 'ghost',
+      fai: () => apriFinestraDiLavoroDalContesto(d, modello),
+    });
+    cambia.setAttribute('aria-label', t('varie.workingWindow.line.changeLabel'));
+    nota.append(d.createTextNode(' '), cambia);
+  }
+  return nota;
 }
 
 /* ── niente perso: le righe di oggi delle card «Finestra del contesto» e «Compattazioni», chiuse (inspector.js le prepara) ── */

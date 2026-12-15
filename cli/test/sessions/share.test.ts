@@ -3,7 +3,7 @@ import test from 'node:test';
 import {mkdtemp,readFile,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {buildSafeSessionShare,SESSION_SHARE_SCHEMA,writeSafeSessionShare} from '../../src/sessions/share.ts';
+import {buildSafeSessionShare,privateFolderMask,SESSION_SHARE_SCHEMA,writeSafeSessionShare} from '../../src/sessions/share.ts';
 
 test('M6-B safe share is a new redacted schema and never copies private workspace fields',async(t)=>{
   const dir=await mkdtemp(join(tmpdir(),'talos-session-share-'));t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -32,4 +32,50 @@ test('M6-B safe share writer rejects unredacted paths and pending approvals even
   const base:any={schema:SESSION_SHARE_SCHEMA,redacted:true,createdAt:'2026-09-20T10:00:00Z',session:{id:'s1',name:'safe',project:null,model:null,parentId:null,depth:0,delegatedTask:null,forkedFrom:null,startedAt:null,updatedAt:null,endedAt:null,outcome:'completed',interrupted:false,usage:null,delegationOutcome:null,delegationEvidence:null,tags:[],pinned:false},events:[]};
   await assert.rejects(()=>writeSafeSessionShare(join(dir,'path.json'),{...base,events:[{type:'TextMessageContent',delta:'read /private/work/file.txt'}]}),(error:any)=>error?.code==='SESSION_SHARE_INVALID');
   await assert.rejects(()=>writeSafeSessionShare(join(dir,'approval.json'),{...base,events:[{type:'ApprovalRequested',requestId:'r1'}]}),(error:any)=>error?.code==='SESSION_SHARE_INVALID');
+});
+
+/*
+ * M8-20 (PC 0.2.8, condition C7): the kernel names a saved long output by its full path under `<sessionsRoot>/uscite/<id>/`, which
+ * holds the user folder. The shared file keeps the result with `<saved-output>/` and names no user; any other private path is still
+ * redacted whole, a `~` path included.
+ */
+test('M8-20: a saved output is shared as <saved-output>/name, and no user folder reaches the file',async(t)=>{
+  const dir=await mkdtemp(join(tmpdir(),'talos-session-share-m8-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const home=process.platform==='win32'?'C:\\Users\\Mario Rossi':'/home/mario';
+  const sessionsRoot=join(home,process.platform==='win32'?'AppData\\Local\\TALOS-CLI\\sessions':'.local/state/talos-cli/sessions');
+  const savedOutputRoot=join(sessionsRoot,'uscite');
+  const file=join(savedOutputRoot,'s1','shell-0123456789ab.txt');
+  const notice=`[TALOS saved this output: 50,000 characters, 2,500 lines. Shown here: the first 40 and the last 60 lines. Full output: "${file}". Read the omitted middle with leggi, or search it with cerca; do not re-run the command to see it.]\n`;
+  const summary:any={id:'s1',name:'saved',project:'talos',model:'m',depth:0,outcome:'completed',interrupted:false,delegatedTask:`summarise ${file}`};
+  const payload={eventi:[
+    {type:'ToolCallResult',toolCallId:'t1',content:`exit 0 [sandbox: none]\n${notice}<<<TALOS_DATA id=0123456789ab from="shell">>>\nline\n<<<END_TALOS_DATA id=0123456789ab>>>`,uscitaSalvata:{percorso:file,caratteri:50000,righe:2500}},
+    {type:'TextMessageContent',delta:`see ${join(home,'Documents','private.txt')}`},
+    {type:'TextMessageContent',delta:`and ${file.toUpperCase()}`},
+  ]};
+  const share=buildSafeSessionShare({summary,payload,savedOutputRoot,home});
+  const text=JSON.stringify(share);
+  for(const forbidden of ['Mario Rossi','mario','Users',savedOutputRoot])assert.equal(text.toLowerCase().includes(forbidden.toLowerCase()),false,forbidden);
+  const [result,other,upper]=share.events as any[];
+  assert.match(result.content,/Full output: "<saved-output>\/shell-0123456789ab\.txt"/u,'the notice keeps the file\'s name');
+  assert.match(result.content,/^exit 0 \[sandbox: none\]\n\[TALOS saved this output/u);
+  assert.equal(result.uscitaSalvata.percorso,'<saved-output>/shell-0123456789ab.txt');
+  assert.equal(other.delta,'[REDACTED_PATH]','any other private path is redacted whole, as before');
+  assert.equal(upper.delta,process.platform==='win32'?'and <saved-output>/SHELL-0123456789AB.TXT':'[REDACTED_PATH]','Windows paths are compared without case');
+  assert.equal(share.session.delegatedTask,'summarise <saved-output>/shell-0123456789ab.txt','the summary text is masked BEFORE the path check, as the events');
+  const sep=process.platform==='win32'?'\\':'/';
+  assert.equal(privateFolderMask({home})(`open ${home}${sep}Documents${sep}x.txt`),`open ~${sep}Documents${sep}x.txt`,'the user folder becomes ~');
+  assert.equal(privateFolderMask({home})(`${home}-other${sep}x`),`${home}-other${sep}x`,'only the folder itself, never a longer name');
+  const out=join(dir,'share.json');await writeSafeSessionShare(out,share);
+  assert.equal((await readFile(out,'utf8')).includes('Rossi'),false);
+});
+
+test('M8-20: without the folder the share is as before, and <saved-output>/ never hides a path written after it',()=>{
+  const summary:any={id:'s1',depth:0,outcome:'completed',interrupted:false};
+  const home=process.platform==='win32'?'C:\\Users\\Mario':'/home/mario';
+  const file=join(home,'x','uscite','s1','a.txt');
+  const before=buildSafeSessionShare({summary,payload:{eventi:[{type:'TextMessageContent',delta:`see ${file}`}]},home:null});
+  assert.equal((before.events[0] as any).delta,'[REDACTED_PATH]');
+  for(const delta of ['<saved-output>//etc/passwd','<saved-output>/a.txt C:\\Windows\\x','~/notes.txt','see ~\\notes.txt'])
+    assert.equal((buildSafeSessionShare({summary,payload:{eventi:[{type:'TextMessageContent',delta}]}}).events[0] as any).delta,'[REDACTED_PATH]',delta);
+  assert.equal((buildSafeSessionShare({summary,payload:{eventi:[{type:'TextMessageContent',delta:'<saved-output>/a.txt'}]}}).events[0] as any).delta,'<saved-output>/a.txt');
 });

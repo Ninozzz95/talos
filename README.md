@@ -29,17 +29,15 @@
 | | **TALOS Desktop** (PC) | **TALOS CLI** (terminal) | **TALOS Mobile** (phone) |
 |---|---|---|---|
 | What it is | A Windows app for coding and everyday work: chat, terminal, review, browser, notes, library | A coding agent in your terminal: it reads, edits and runs code in your project | A personal agent for Android that reasons, remembers, researches and acts on the device; it also has a coding agent, Code |
-| Latest release | **0.2.7** (12 December 2026) | **0.7.3** (12 December 2026) | **0.1.53** (9 December 2026) |
-| Where to get it | [Release `desktop-v0.2.7`](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.7) | npm package [`talos-code`](https://www.npmjs.com/package/talos-code), command `talos` ([release `talos-cli-v0.7.3`](https://github.com/Ninozzz95/talos/releases/tag/talos-cli-v0.7.3)) | [Release `mobile-v0.1.53`](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.53) |
+| Latest release | **0.2.8** (15 December 2026) | **0.7.3** (12 December 2026) | **0.1.53** (9 December 2026) |
+| Where to get it | [Release `desktop-v0.2.8`](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.8) | npm package [`talos-code`](https://www.npmjs.com/package/talos-code), command `talos` ([release `talos-cli-v0.7.3`](https://github.com/Ninozzz95/talos/releases/tag/talos-cli-v0.7.3)) | [Release `mobile-v0.1.53`](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.53) |
 | Runs on | Windows 11 x64 (Windows 10 1809 or later declared, not yet tested); Node.js is included | Node.js 24 (24.18 or later in the 24 line); tested on Windows 11 x64 only | Android 8.0 or later, `arm64-v8a` |
 | Models | The provider you choose, or a local GGUF model | OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter and 17 more cloud providers; Ollama, LM Studio and llama.cpp locally, with no key | A GGUF model on the device, or the cloud model you choose |
 | What changed | [Desktop changelog](harness-ui/desktop/CHANGELOG.md) | [CLI changelog](cli/CHANGELOG.md) | [Mobile changelog](CHANGELOG.md) |
 
-**What they share.** The PC app, the CLI and Code on the phone are built on one core: the part that decides whether an
-action may run, shows you the permission card and tells the model what happened. The PC app and the CLI carry the same
-version of it: the CLI 0.7.3 runs on the core of the PC app 0.2.7. Code in the phone app 0.1.53 runs on the core of the
-PC app 0.2.6; in the phone app one file of it is ahead: the list of providers marks the ones the phone shows, and the PC
-app and the CLI read it as before. On the phone only Code uses this core; the Chat runs on its own engine, with its own checks.
+**Shared core.** The PC app, the CLI and Code on the phone share the code that checks actions and reports results.
+They ship different revisions. CLI 0.7.3 uses the core of the PC app 0.2.7. Code on phone 0.1.53 uses the core of the PC app 0.2.6
+with an updated provider list. Chat on the phone has its own engine and checks.
 
 **What changes.** The screen and the place it lives: a window on the PC, a terminal, a phone. The phone also acts on the
 device itself (torch, alarms, settings, other apps); the CLI works on the code of your project.
@@ -48,12 +46,13 @@ device itself (torch, alarms, settings, other apps); the CLI works on the code o
 
 **On the PC** you pick one of four levels for each session:
 
-- **Read only** — it reads the project and runs commands that change nothing. Every write is refused.
-- **Writes to the project** (recommended) — it writes on its own inside the session folder. It asks you before writing a
-  file outside it, and before a command that writes or deletes outside it (the system temp folder excepted). A command that writes
-  only inside the session folder runs without that question.
-- **Asks first** — it asks you before every action that leaves a trace: writes, commands, network.
-- **Full access** — files and network without the ordinary gates. Use it only when you already know what it is about to do.
+- **Read only** — TALOS blocks direct edits and commands it identifies as writes.
+- **Writes to the project** (recommended) — direct edits inside the session folder can proceed. TALOS asks before
+  direct writes outside it and when it detects commands that write or delete outside it, except in the system temp folder.
+- **Asks first** — TALOS requests approval for writes, commands and network actions.
+- **Full access** — ordinary file and network checks are off. Use this only for work you trust.
+
+These levels rely on command inspection. A program can make changes that its command line does not reveal.
 
 Some things ask whatever the level: for example deleting a whole drive, a top folder, your user folder or the project.
 TALOS reads the command, and scripts written inside it, and asks. A web address that contains one of your saved keys,
@@ -100,9 +99,10 @@ success depends on what actually happened.
 
 Each release lists what it still does not do in its notes. The main ones today:
 
-- **PC 0.2.7.** Windows only. The permission check reads what a command says; it is not a sandbox: a program that writes
-  files by itself is not seen. The installer is not code-signed, so Windows SmartScreen may warn you. Computer use is a
-  Preview, off by default: you turn it on in Settings → Tools. With two TALOS windows on the same chat, some secondary
+- **PC 0.2.8.** Windows only. Shell checks cannot predict every change a program makes. Expand long lines on approval
+  cards before approving. A password in double quotes next to a variable can be visible in full. The unsigned installer
+  may trigger a SmartScreen warning. Computer use is a preview, off by default. Esc may be unavailable during startup.
+  You can enable it in Settings → Tools. With two TALOS windows on the same chat, some secondary
   settings of that chat may not be saved (your messages and the answers are saved). TALOS now picks tools by itself, so
   it may create a document or a picture you did not ask for (the usual permissions still apply); start TALOS with
   `TALOS_STRUMENTI_DA_SOLI=0` to turn this off. A save into a folder blocked for a remote device is refused only after
@@ -120,7 +120,7 @@ Each release lists what it still does not do in its notes. The main ones today:
 ## Install
 
 **PC** — download `TALOS-Setup-<version>.exe` from the
-[latest desktop release](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.7) (all releases: tags `desktop-v*`
+[latest desktop release](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.8) (all releases: tags `desktop-v*`
 on [Releases](https://github.com/Ninozzz95/talos/releases)), or extract the complete `TALOS-<version>-win.zip` and open
 `TALOS.exe`. Compare the files with `SHA256SUMS.txt` attached to the release:
 

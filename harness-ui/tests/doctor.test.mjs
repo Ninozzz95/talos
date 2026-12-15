@@ -197,3 +197,10 @@ test('DOCTOR-RUNTIME-CHIAVI (15/10/2026, dalla Mobile) — il catalogo che il se
   assert.equal(statoDelServizioAgente({ configurato: true, snapshot: { status: 'available' }, taskCatalogError: catalogo }).dettaglioChiave, 'server.doctor.runtime.ready', 'ready wins');
   assert.equal(statoDelServizioAgente({ configurato: false }).dettaglioChiave, 'server.doctor.runtime.notReady');
 });
+
+test('GALAXY-SW-D01 la voce delle Labs porta l interruttore della Galaxy del server così com è; senza il dato, la voce di oggi', async () => {
+  const base = { chiaveConfigurata: true, labsAccesi: [], eseguiComandoSandboxatoFn: async () => ({ enforcement: 'desktop' }), spawnSyncFn: () => ({ status: 0 }) };
+  assert.equal((await diagnosi({ ...base, galaxyV2Acceso: false })).labs.galaxyV2, false);
+  assert.equal((await diagnosi({ ...base, galaxyV2Acceso: true })).labs.galaxyV2, true);
+  assert.equal('galaxyV2' in (await diagnosi(base)).labs, false);
+});

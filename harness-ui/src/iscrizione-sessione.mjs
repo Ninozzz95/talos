@@ -7,11 +7,13 @@
  *   1. la storia dal numero `daSequenza` in poi, COALESCENTE (11/09: 34.019 → 1.391 eventi su una sessione lunga), poi il presente
  *      com'è, evento per evento (`sse-replay-coalescente.mjs`);
  *   2. `talos.fine-rigiocata` (13/09 notte): il confine fra storia e presente, evento di solo trasporto senza `_sequenza`;
- *   3. lo stato EFFIMERO di adesso: la coda (`talos.coda`, 14/09) e l'obiettivo (`talos.obiettivo`, /goal G6 15/10), anche vuoti.
+ *   3. lo stato EFFIMERO di adesso: la coda (`talos.coda`, 14/09) e l'obiettivo (`talos.obiettivo`, /goal G6 15/10), anche vuoti;
+ *      le proposte di seguito dell'ultimo giro (`talos.seguiti`, riga 238), solo se valgono ancora.
  * Torna la funzione che disiscrive.
  */
 
 import { creaReplayCoalescente } from './sse-replay-coalescente.mjs';
+import { capacitaDichiarate, eventoVisibileCon } from './capacita-dei-client.mjs'; // riga 238: `talos.seguiti` solo a chi lo dichiara
 
 /*
  * S3 (Tester 06/11/2026, cura 08/11): PRIMA di servire una sessione a un'altra porta (la finestra via HTTP, il telefono via
@@ -51,6 +53,14 @@ export function iscriviConRigiocata({ sessionRegistry, sessionId, daSequenza = 0
     const stato = sessionRegistry.statoObiettivo(sessionId);
     const tetti = typeof sessionRegistry.tettiObiettivo === 'function' ? sessionRegistry.tettiObiettivo() : null;
     if (stato && !('erroreAvvio' in stato)) manda({ type: 'CUSTOM', name: 'talos.obiettivo', value: { obiettivo: stato.obiettivo ?? null, ...(tetti ? { tetti } : {}) } });
+  }
+  /* riga 238 (0.2.7): le proposte di seguito dell'ultimo giro, se valgono ancora — effimere, mai nella storia (session-registry, `statoSeguiti`) */
+  if (typeof sessionRegistry.statoSeguiti === 'function') {
+    /* un registro federato (il Proxy della CLI) può non averla davvero: un di più non rompe mai un'iscrizione */
+    let seguiti = null;
+    try { seguiti = sessionRegistry.statoSeguiti(sessionId); } catch { seguiti = null; }
+    /* secondo giro (R-REG-03): solo a chi dichiara `talos.seguiti`, come dal vivo (`eventoVisibileCon`) */
+    if (seguiti?.type === 'CUSTOM' && seguiti.name === 'talos.seguiti' && eventoVisibileCon(seguiti, capacitaDichiarate(capacita))) manda(seguiti);
   }
   return disiscrivi;
 }

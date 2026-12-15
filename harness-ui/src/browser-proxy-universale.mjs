@@ -37,9 +37,10 @@
  * `[::ffff:169.254.169.254]`, che alcune librerie Node lasciano passare
  * (appsecbrief.com «SSRF in 2026» e vulnsy.com «SSRF Cheat Sheet 2026», letti il
  * 07/09/2026). Il controllo si ripete a OGNI salto di reindirizzamento, perché il
- * primo indirizzo può essere pubblico e il secondo no. Resta scoperto il DNS
- * rebinding (un nome pubblico che risolve a 10.x): la cura vera è guardare
- * l'indirizzo del socket, ed è lavoro della corsia B.
+ * primo indirizzo può essere pubblico e il secondo no. Dal 10/12 anche un NOME
+ * si risolve e si controllano tutte le risposte (`motivoDelNome`); resta il
+ * rebinding fra quella risposta e la connessione: la cura vera è agganciare il
+ * socket all'indirizzo controllato, da fare prima di accendere il proxy.
  *
  * ⛔ La CSP si RISCRIVE, non si butta. Via `X-Frame-Options` (intero: dice solo
  * chi può incorniciare) e via la SOLA direttiva `frame-ancestors`; `script-src`,
@@ -61,6 +62,7 @@
  */
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
 
 import { urlAmmesso, MILLISECONDI_MASSIMI } from './browser-frame.mjs';
 
@@ -159,10 +161,23 @@ export function indirizzoLocale(host) {
   if (g) {
     if (g.every((n) => n === 0)) return 'Unspecified address (::)';
     if (g.slice(0, 7).every((n) => n === 0) && g[7] === 1) return 'Loopback address (::1)';
-    /* IPv4 travestito da IPv6: `::ffff:169.254.169.254` è lo stesso bersaglio, scritto come molti controlli non lo riconoscono */
-    if (g.slice(0, 5).every((n) => n === 0) && g[5] === 0xffff) return motivoIpv4([g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff]);
+    /*
+     * IPv4 travestito da IPv6: `::ffff:169.254.169.254` è lo stesso bersaglio, scritto come molti controlli non lo riconoscono.
+     * 10/12 (giudice 14:41, stessa regola del telefono 20a35ecc2 e del nucleo `indirizzoPubblico`): anche la forma compatibile
+     * `::a.b.c.d` (::/96, che `new URL` scrive `[::7f00:1]`) e il NAT64 `64:ff9b::a.b.c.d` portano un IPv4 da ricontrollare;
+     * il resto dell'IPv6 è pubblico SOLO dentro 2000::/3, meno i blocchi speciali (RFC 6890, registro IANA dei blocchi speciali).
+     */
+    const v4dentro = () => [g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff];
+    if (g.slice(0, 5).every((n) => n === 0) && g[5] === 0xffff) return motivoIpv4(v4dentro());
+    if (g.slice(0, 6).every((n) => n === 0)) return motivoIpv4(v4dentro()) ?? 'Deprecated IPv4-compatible IPv6 address (::/96)';
+    if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((n) => n === 0)) return motivoIpv4(v4dentro());
+    if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return 'Local-use NAT64 address (64:ff9b:1::/48)';
     if ((g[0] & 0xfe00) === 0xfc00) return 'IPv6 local network address (fc00::/7)';
     if ((g[0] & 0xffc0) === 0xfe80) return 'IPv6 link-local address (fe80::/10)';
+    if ((g[0] & 0xe000) !== 0x2000) return 'IPv6 address outside global unicast (2000::/3)';
+    if (g[0] === 0x2001 && (g[1] & 0xfe00) === 0) return 'IPv6 special-purpose address (2001::/23: Teredo, benchmarking, ORCHID)';
+    if ((g[0] === 0x2001 && g[1] === 0x0db8) || (g[0] === 0x3fff && (g[1] & 0xf000) === 0)) return 'IPv6 documentation address (2001:db8::/32, 3fff::/20)';
+    if (g[0] === 0x2002) return 'IPv6 6to4 address (2002::/16): it carries an IPv4 address';
   }
   return null;
 }
@@ -205,10 +220,17 @@ export function dietroLogin({ url = '', motivo = null } = {}) {
 
 /**
  * La scelta della corsia. Regola d'oro: la via più economica che funziona.
- * @param {{incorniciabile?:boolean, motivo?:string|null, url?:string, proxyDisponibile?:boolean, vivoDisponibile?:boolean}} dati
+ * ⛔ 0.2.7 (giudice 10/12 18:36): un indirizzo che la sonda ha rifiutato (`genere: 'indirizzo'`) non ha corsie: niente browser
+ *   pilotato, la cui pagina `browser_page` legge senza carta. Senza il segno `&locale=1` è la regola dei pubblici a rifiutare un interno;
+ *   col segno la sonda larga dà `indirizzo` solo per ciò che non è http(s) o porta credenziali, che non ha corsie comunque.
+ *   Come Hermes `tools/browser_url_policy.py:124-127`: anche il browser rifiuta i privati se non lo si sceglie.
+ * @param {{incorniciabile?:boolean, motivo?:string|null, url?:string, proxyDisponibile?:boolean, vivoDisponibile?:boolean, genere?:string|null}} dati
  * @returns {{via:'cornice'|'proxy'|'vivo', perche:string}}
  */
-export function decidiVia({ incorniciabile, motivo = null, url = '', proxyDisponibile = true, vivoDisponibile = false } = {}) {
+export function decidiVia({ incorniciabile, motivo = null, url = '', proxyDisponibile = true, vivoDisponibile = false, genere = null } = {}) {
+  if (genere === 'indirizzo') {
+    return { via: 'cornice', perche: `${motivo || 'Address refused'}: no lane opens a refused address; one on your network opens only if you type it in the Browser address bar` };
+  }
   if (incorniciabile === true) {
     return { via: 'cornice', perche: 'The page can be framed: it is the cheapest way — no proxy to go through, no browser to start' };
   }
@@ -387,7 +409,46 @@ export function urlProxato(origineProxy, url) {
  * Niente cookie e niente credenziali: `fetch` di Node non ha un barattolo, e lo
  * diciamo comunque con `credentials: 'omit'`.
  */
-export async function leggiPagina(indirizzo, { fetchFn = globalThis.fetch, millisecondi = MILLISECONDI_MASSIMI, saltiMassimi = SALTI_MASSIMI, ammesso = bersaglioAmmesso } = {}) {
+/**
+ * 10/12 (giudice 14:42): un NOME può portare a un indirizzo interno (`127.0.0.1.nip.io`, un record A verso 10.x).
+ * Si risolve e si controllano TUTTE le risposte; un indirizzo letterale l'ha già controllato `ammesso`.
+ * ⛔ Resta il rebinding fra questa risposta e quella che userà `fetch` (TTL 0): il proxy oggi è SPENTO
+ * (`http-app.mjs`, `proxyDisponibile: false`); prima di accenderlo la connessione va agganciata all'indirizzo
+ * controllato, come fa `ricercaPubblica` nel nucleo (`lookup` di node:http).
+ */
+async function motivoDelNome(url, risolviFn) {
+  const nome = url.hostname.replace(/^\[|\]$/g, '');
+  if (ottettiIpv4(nome) || gruppiIpv6(nome)) return null;
+  let risposte;
+  try { risposte = await risolviFn(nome); } catch { risposte = []; }
+  if (!Array.isArray(risposte) || risposte.length === 0) return { motivo: `${nome} does not resolve to any address`, locale: false };
+  for (const risposta of risposte) {
+    /* Chiuso su ciò che non si legge, come `indirizzoPubblico` nel nucleo: si toglie la zona (`fe80::1%12`),
+     * e una risposta che non è un IPv4 o un IPv6 scritto per esteso (stringa nuda, `0127.0.0.1`) non passa. */
+    const address = String(typeof risposta === 'string' ? risposta : risposta?.address ?? '').replace(/%.*$/, '');
+    if (!ottettiIpv4(address) && !gruppiIpv6(address)) return { motivo: `${nome} resolves to an unreadable address (${address || 'empty'})`, locale: true };
+    // la parte punteggiata, anche in coda a un IPv6 (::ffff:012.0.0.1): uno zero in testa a un ottetto si leggerebbe in ottale
+    const punteggiata = /(?:^|:)((?:\d{1,3}\.){3}\d{1,3})$/.exec(address)?.[1] ?? '';
+    if (/(?:^|\.)0\d/.test(punteggiata)) return { motivo: `${nome} resolves to an unreadable address (${address})`, locale: true };
+    const motivo = indirizzoLocale(address);
+    if (motivo) return { motivo: `${nome} resolves to ${address}: ${motivo}`, locale: true };
+  }
+  return null;
+}
+
+/* Il nome si risolve DENTRO il tetto di tempo del lettore: un DNS appeso non tiene ferma la pagina oltre i suoi secondi. */
+function entroIlTetto(promessa, segnale) {
+  if (segnale.aborted) return Promise.reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+  return new Promise((risolvi, rifiuta) => {
+    const ferma = () => rifiuta(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    segnale.addEventListener('abort', ferma, { once: true });
+    promessa.then(risolvi, rifiuta).finally(() => segnale.removeEventListener('abort', ferma));
+  });
+}
+
+const risolviTutti = (nome) => lookup(nome, { all: true, verbatim: true });
+
+export async function leggiPagina(indirizzo, { fetchFn = globalThis.fetch, millisecondi = MILLISECONDI_MASSIMI, saltiMassimi = SALTI_MASSIMI, ammesso = bersaglioAmmesso, risolviFn = risolviTutti } = {}) {
   let url;
   try { url = new URL(String(indirizzo)); } catch { return { ok: false, motivo: 'Invalid address' }; }
   const controller = new AbortController();
@@ -396,6 +457,9 @@ export async function leggiPagina(indirizzo, { fetchFn = globalThis.fetch, milli
     for (let salto = 0; salto <= saltiMassimi; salto += 1) {
       const via = ammesso(url);
       if (!via.ok) return { ok: false, motivo: via.motivo, locale: via.locale === true };
+      if (controller.signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' }); // a tetto scaduto il DNS non parte
+      const delNome = await entroIlTetto(motivoDelNome(url, risolviFn), controller.signal);
+      if (delNome) return { ok: false, motivo: delNome.motivo, locale: delNome.locale };
       const risposta = await fetchFn(url.href, { method: 'GET', redirect: 'manual', credentials: 'omit', signal: controller.signal, headers: { accept: 'text/html,*/*;q=0.5', 'user-agent': AGENTE } });
       const stato = Number(risposta.status || 0);
       if (stato >= 300 && stato < 400) {

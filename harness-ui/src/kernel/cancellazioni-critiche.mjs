@@ -1165,7 +1165,47 @@ function dove(a, c, ctx) {
   return a.nomi.length === C.nomi.length ? 'uguale' : 'sopra'
 }
 
+/*
+ * ⛔ Riga 265 (owner 17/11 10:14, reperto rev-9191): UN JOLLY IN MEZZO AL PERCORSO VALE COME IL SUO PRIMO ANTENATO CON JOLLY.
+ *   `rm -r "$GIT_WORK_TREE"/*\/a/b` con la variabile vuota è `rm -r /*\/a/b`: cancella `a/b` sotto OGNI cartella della radice. A parole
+ *   il bersaglio ha tre nomi e nessuno è un posto critico, e passava senza carta (anche nella 0.2.1). Il jolly in coda si toglieva già
+ *   (`/sdcard/*` è `/sdcard`, in `bersaglioAssoluto`); quello in mezzo spazza tutte le figlie del posto che lo precede, e quel posto si
+ *   giudica come se lo si cancellasse: `/*\/a/b` è la radice, `~/*\/cache` la casa, `../*\/node_modules` sopra il progetto.
+ *   - Si AGGIUNGE alla lettura di prima (che resta per prima, motivo compreso): mai una carta in meno. `/home/ti*\/lavori/progetto`
+ *     resta «progetto» come prima, e `/data/user/0/ai.talos.*\/files` resta la casa anche se `/data/user/0` da sola non lo fosse.
+ *   - Il rumore: un jolly nell'ultimo nome NON conta (`/tmp/talos-*`, `~/.cache*` scelgono qualche nome, non spazzano), e uno sotto il
+ *     progetto nemmeno (`rm -rf packages/*\/node_modules`, `*\/dist`: l'antenato è il progetto o una sua figlia, come `rm -rf build`).
+ *   - Jolly come li legge bash (`*`, `?`, `[…]`, anche `**`) e i glob estesi; su Windows anche `\`, perché `Remove-Item` legge i jolly
+ *     in ogni nome del percorso (`C:\x\*\y`).
+ *   Codex non approva mai una parola con `*?[` (`codex-rs/shell-command/src/bash.rs:272`) e non accetta la `&` singola (`:52`, `:71-73`);
+ *   Hermes chiede per ogni `rm` con un percorso dalla radice (`tools/approval_detection.py:229`) e ferma la radice col jolly in coda (`:112`).
+ */
+function antenatoDelJolly(assoluto, ctx) {
+  const r = ctx.p.resolve(assoluto)
+  const radice = ctx.p.parse(r).root
+  const nomi = r.slice(radice.length).split(ctx.windows ? /[\\/]+/u : /\/+/u).filter(Boolean)
+  const i = nomi.findIndex((n) => GLOB.test(n) || GLOB_ESTESO.test(n))
+  if (i === -1 || i === nomi.length - 1) return null
+  return ctx.p.join(radice, ...nomi.slice(0, i))
+}
+
 function perche(assoluto, ctx, veri) {
+  const motivo = percheDelPosto(assoluto, ctx, veri)
+  if (motivo !== null) return motivo
+  const antenato = antenatoDelJolly(assoluto, ctx)
+  if (antenato === null) return null
+  /* secondo giro (giudice v3748, revisore rumore): l'antenato che È il progetto non chiede, e lo si guarda PRIMA di «primo-livello» e
+     «casa». Con il progetto in `/app`, `/workspace`, `C:\progetto` o nella casa, `rm -rf *\/dist` chiedeva; sulla base passava. */
+  const a = pezzi(antenato, ctx)
+  /* terzo giro (giudice v3752): in Accesso pieno la cartella è la radice del disco e il progetto vero sta in `progettiCritici`; un
+     antenato SOPRA un critico è la cartella larga, non il progetto, e il ritorno anticipato non vale (il reperto `/*\/a/b` chiede). */
+  const sopraUnCritico = veri.progettiCritici.some((c) => dove(a, c, ctx) === 'sopra')
+  if (!sopraUnCritico) for (const progetto of [ctx.cartella, veri.cartella, ...veri.progettiCritici]) if (dove(a, progetto, ctx) === 'uguale') return null
+  const sopra = percheDelPosto(antenato, ctx, veri)
+  return sopra === 'progetto' ? null : sopra
+}
+
+function percheDelPosto(assoluto, ctx, veri) {
   const a = pezzi(assoluto, ctx)
   if (a.nomi.length === 0) return 'radice'
   if (a.nomi.length === 1) return 'primo-livello'
