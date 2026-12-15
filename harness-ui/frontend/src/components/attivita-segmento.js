@@ -397,8 +397,9 @@ function nascondiTrovabile(nodo, nascosto) {
   if (nascosto) { if (nodo.getAttribute('hidden') !== 'until-found') nodo.setAttribute('hidden', 'until-found'); } else if (nodo.hasAttribute('hidden')) nodo.removeAttribute('hidden');
 }
 
-/** Una regione `role="status"` sola per tutti i segmenti: si annunciano i PASSAGGI, mai i secondi (MDN, aria-live). */
-function annuncia(testo) {
+/** Una regione `role="status"` sola per tutti i segmenti: si annunciano i PASSAGGI, mai i secondi (MDN, aria-live). La usa anche la Galaxy
+ *  per l'esito di Avvia (cura 6, G5-3): sta sotto body, fuori da ogni vista, quindi resta visibile quando la chat prende il posto della Galaxy. */
+export function annuncia(testo) {
   let regione = document.getElementById('talosAnnunciAttivita');
   if (!regione) {
     regione = el('div', 'sr-only');

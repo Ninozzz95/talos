@@ -180,7 +180,7 @@ const CODE_WHERE:Readonly<Record<string,MessageId>>={
   SESSION_NOT_FOUND:'error.family.session.where',EXECUTION_BACKEND_UNAVAILABLE:'error.where.doctor',RUN_TIMEOUT:'error.generic.where',RUNTIME_NOT_AVAILABLE:'error.where.providerList',NOT_FOUND:'error.family.session.where',
   TALOS_RUNTIME_NOT_FOUND:'error.where.doctor',PERMISSION_RULE_INVALID:'error.family.permission.where',CLI_USAGE_ERROR:'error.family.usage.where',PROVIDER_FALLBACK_BUSY:'error.generic.where',
   /* R5a lane R: the R5 configuration keys. */
-  CONFIG_INVALID_MODELS:'error.code.config.where',CONFIG_INVALID_MODEL_WINDOW:'error.code.config.where',CONFIG_INVALID_MODEL_ROUTING:'error.code.config.where',CONFIG_INVALID_BUSY_INPUT:'error.code.config.where',CONFIG_INVALID_QUESTION_TIMEOUT:'error.code.config.where',
+  CONFIG_INVALID_MODELS:'error.code.config.where',CONFIG_INVALID_MODEL_WINDOW:'error.code.config.where',CONFIG_INVALID_MODEL_WORKING_WINDOW:'error.code.config.where',CONFIG_INVALID_MODEL_ROUTING:'error.code.config.where',CONFIG_INVALID_BUSY_INPUT:'error.code.config.where',CONFIG_INVALID_QUESTION_TIMEOUT:'error.code.config.where',
   CONFIG_INVALID_REASONING_DISPLAY:'error.code.config.where',
   /* R5b (R5a open 4): the Context Engine's failures point at /context. */
   CTX_CONTEXT_OVERFLOW:'error.where.context',CTX_TRUNCATED_SUMMARY:'error.where.context',CTX_SUMMARY_RESPONSE_INVALID:'error.where.context',CTX_SEGMENT_TOO_LARGE:'error.where.context',

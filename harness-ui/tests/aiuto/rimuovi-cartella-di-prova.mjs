@@ -94,3 +94,22 @@ export async function rimuoviCartellaDiProvaAttesa(cartella, { rimuovi = rm } = 
     avvisa(cartella, errore);
   }
 }
+
+/*
+ * 15/12/2026, PR 124 della 0.2.8: R21-D1-01/02 e C6BIS-GIRO-02/RIGA-01 rossi sul runner con EPERM dopo i 10 ritentativi (500 ms):
+ * la prova lascia vivo un processo che tiene la cartella (R21-D1: il comando in sottofondo `setTimeout(…, 400)` che la prova stessa
+ * lancia, e che sul runner lento parte e finisce dopo la fine della prova). In locale la prova passa. Per queste prove sole: si aspetta
+ * che il processo lasci la cartella, fino a `entroMs`, e poi l errore resta un errore.
+ */
+export async function rimuoviCartellaDiProvaQuandoLibera(cartella, { entroMs = 15_000, rimuovi = rm } = {}) {
+  const fine = Date.now() + entroMs;
+  for (;;) {
+    try {
+      await rimuovi(cartella, SENZA_RITENTATIVI);
+      return;
+    } catch (errore) {
+      if (!CODICI_DELLA_CORSA.has(errore?.code) || Date.now() >= fine) throw errore;
+      await new Promise((fatto) => setTimeout(fatto, 200));
+    }
+  }
+}

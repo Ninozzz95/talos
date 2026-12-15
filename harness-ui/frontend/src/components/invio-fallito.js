@@ -20,7 +20,15 @@ export function dividiBozza(daBozza, nelCampo, tetto) {
   return { entrano: nuovi.slice(0, liberi), restano: nuovi.slice(liberi) };
 }
 
-/** BD11: il perché di un caricamento rifiutato: la chiave del dizionario, una per ogni rifiuto che la persona può capire. */
-export function motivoDelCaricamento(stato) {
+/**
+ * BD11: il perché di un caricamento rifiutato: la chiave del dizionario, una per ogni rifiuto che la persona può capire.
+ * Riga 8, giro 2 (parita): un 507 ha due cause col loro consiglio (`motivo` del server): l archivio pieno ⇒ eliminare allegati dalle Impostazioni,
+ * il disco quasi pieno ⇒ liberare il disco (eliminare una chat non basterebbe).
+ */
+export function motivoDelCaricamento(stato, motivo = null) {
+  if (stato === 507 && motivo === 'attachments-disk-low') return 'app.attachments.diskLow';
   return ({ 413: 'app.attachments.fileTooLargeBody', 503: 'app.attachments.storeUnavailable', 507: 'app.attachments.storeFull' })[stato] ?? 'app.attachments.serverNoConfirm';
 }
+
+/** Riga 8, giro 2: dopo questi rifiuti lo stesso file non entra riprovando (troppo grande, spazio finito): il chip offre solo Annulla. */
+export const rifiutoDefinitivo = (stato) => stato === 413 || stato === 507;

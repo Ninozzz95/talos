@@ -126,19 +126,30 @@ test('ALLEGATI-SCELTI-FILI: il selettore chiede più file; selettore, incolla e 
  *   Ora un file che verrà scartato non occupa un posto (e arriva comunque ad `allegaFile`, che dice perché), e la coda del selettore è PRENOTATA.
  */
 test('ALLEGATI-N8-01 un file che verrà scartato non occupa un posto; la regola dello scarto è una sola', async () => {
-  const { sceltiNelTetto, scartoDelFile } = await import('../../src/components/allegati.js');
+  /*
+   * Riga 8 (PC 0.2.7, forma punto 1), giro 2: la GIF e l immagine oltre 5 MiB non si scartano più, entrano come FILE (la riga
+   * «file: $TALOS_ALLEGATI/nome»). Lo scarto resta uno solo: oltre il tetto per file (256 MiB). Le «tre GIF» della prova di prima
+   * diventano tre file troppo grandi; il resto della prova (posti, ordine) non cambia.
+   */
+  const { sceltiNelTetto, scartoDelFile, eImmagineVisiva } = await import('../../src/components/allegati.js');
+  const { TETTI_ALLEGATI_CONDIVISI } = await import('../../../src/allegati-tetti.mjs');
   const MB = 1024 * 1024;
+  const OLTRE = TETTI_ALLEGATI_CONDIVISI.bytePerFile + 1;
   const file = (nome, type, size = 10) => ({ name: nome, type, size });
-  assert.deepEqual(scartoDelFile(file('a.gif', 'image/gif')), ['app.attachments.imageFormat', 'app.attachments.imageFormatBody']);
-  assert.deepEqual(scartoDelFile(file('a.png', 'image/png', 5 * MB + 1)), ['app.attachments.imageTooLarge', 'app.attachments.imageTooLargeBody']);
-  assert.deepEqual(scartoDelFile(file('a.zip', 'application/zip', 100 * MB + 1)), ['app.attachments.fileTooLarge', 'app.attachments.fileTooLargeBody']);
-  for (const buono of [file('a.png', 'image/png', 5 * MB), file('a.jpg', 'image/jpeg'), file('a.webp', 'image/webp'), file('a.zip', 'application/zip', 100 * MB), file('a.txt', '')]) assert.equal(scartoDelFile(buono), null, buono.name);
-  const dodici = [...Array.from({ length: 9 }, (_, i) => file(`f${i}.txt`, 'text/plain')), file('g1.gif', 'image/gif'), file('g2.gif', 'image/gif'), file('f9.txt', 'text/plain'), file('f10.txt', 'text/plain'), file('g3.gif', 'image/gif')];
+  assert.deepEqual(scartoDelFile(file('a.zip', 'application/zip', OLTRE)), ['app.attachments.fileTooLarge', 'app.attachments.fileTooLargeBody']);
+  for (const buono of [file('a.gif', 'image/gif'), file('a.png', 'image/png', 5 * MB + 1), file('a.png', 'image/png', 5 * MB), file('a.jpg', 'image/jpeg'),
+    file('a.webp', 'image/webp'), file('a.zip', 'application/zip', 100 * MB + 1), file('a.zip', 'application/zip', TETTI_ALLEGATI_CONDIVISI.bytePerFile), file('a.txt', '')]) {
+    assert.equal(scartoDelFile(buono), null, `${buono.name} ${buono.size}`);
+  }
+  assert.equal(eImmagineVisiva(file('a.gif', 'image/gif')), false, 'la GIF entra come file, non come immagine per il modello visivo');
+  assert.equal(eImmagineVisiva(file('a.png', 'image/png', 5 * MB + 1)), false, 'oltre 5 MiB un PNG entra come file');
+  assert.equal(eImmagineVisiva(file('a.png', 'image/png', 5 * MB)), true);
+  const dodici = [...Array.from({ length: 9 }, (_, i) => file(`f${i}.txt`, 'text/plain')), file('g1.bin', 'application/octet-stream', OLTRE), file('g2.bin', 'application/octet-stream', OLTRE), file('f9.txt', 'text/plain'), file('f10.txt', 'text/plain'), file('g3.bin', 'application/octet-stream', OLTRE)];
   const { entrano, fuori } = sceltiNelTetto(dodici, { dentro: 0, valido: (f) => !scartoDelFile(f) });
   assert.equal(entrano.filter((f) => !scartoDelFile(f)).length, 10, 'dieci buoni entrano');
-  assert.equal(entrano.filter((f) => scartoDelFile(f)).length, 3, 'le tre GIF arrivano ad allegaFile, che dice perché, ma non occupano posti');
+  assert.equal(entrano.filter((f) => scartoDelFile(f)).length, 3, 'i tre troppo grandi arrivano ad allegaFile, che dice perché, ma non occupano posti');
   assert.equal(fuori, 1, 'resta fuori solo l undicesimo buono');
-  assert.deepEqual(entrano.map((f) => f.name), [...Array.from({ length: 9 }, (_, i) => `f${i}.txt`), 'g1.gif', 'g2.gif', 'f9.txt', 'g3.gif'], 'l ordine della scelta resta');
+  assert.deepEqual(entrano.map((f) => f.name), [...Array.from({ length: 9 }, (_, i) => `f${i}.txt`), 'g1.bin', 'g2.bin', 'f9.txt', 'g3.bin'], 'l ordine della scelta resta');
   /* senza `valido` tutto vale, come prima */
   assert.deepEqual(sceltiNelTetto(['a', 'b', 'c'], { dentro: 0, tetto: 2 }), { entrano: ['a', 'b'], fuori: 1 });
 });

@@ -1,0 +1,324 @@
+{
+ "fonte": "bozzetto-galaxy-v2-APPROVATO-UFFICIALE.html :2580-2611 + datiB5 :1303",
+ "sha256Bozzetto": "bb3decc36d9c6fff6fa8aaf629689582300ff4b19ed40f7fee3182b276de5ca5",
+ "ora": "2026-12-06T10:00:00Z",
+ "nome": "PIENI",
+ "progetti": [
+  {
+   "nome": "Atlante",
+   "sessioni": [
+    {
+     "id": "a1",
+     "en": "Session store migration",
+     "it": "Migrazione del negozio delle sessioni",
+     "stato": "serve",
+     "minFa": 6,
+     "motivo": {
+      "tipo": "permesso",
+      "attrezzo": "Bash",
+      "cosa": "npm run migrate -- --apply"
+     },
+     "token": 2100,
+     "figlie": []
+    },
+    {
+     "id": "a2",
+     "en": "Model picker rework",
+     "it": "Rifacimento del selettore dei modelli",
+     "stato": "agenti",
+     "minFa": 12,
+     "motivo": null,
+     "token": 240000,
+     "figlie": [
+      {
+       "id": "a2-0",
+       "it": "Tabella dei prezzi",
+       "stato": "lavoro",
+       "motivo": null
+      },
+      {
+       "id": "a2-1",
+       "it": "Prove del selettore",
+       "stato": "lavoro",
+       "motivo": null
+      },
+      {
+       "id": "a2-2",
+       "it": "Icone",
+       "stato": "finita",
+       "motivo": null
+      }
+     ]
+    },
+    {
+     "id": "a3",
+     "en": "Search in notes",
+     "it": "Ricerca nelle note",
+     "stato": "lavoro",
+     "minFa": 3,
+     "motivo": null,
+     "token": 780000,
+     "figlie": []
+    },
+    {
+     "id": "a4",
+     "en": "Old branches cleanup",
+     "it": "Pulizia dei rami vecchi",
+     "stato": "interrotta",
+     "minFa": 95,
+     "motivo": null,
+     "token": null,
+     "figlie": []
+    },
+    {
+     "id": "a5",
+     "en": "Shortcut list",
+     "it": "Elenco delle scorciatoie",
+     "stato": "finita",
+     "minFa": 180,
+     "motivo": null,
+     "token": 18535,
+     "figlie": []
+    },
+    {
+     "id": "a6",
+     "en": "New texts translation",
+     "it": "Traduzione dei testi nuovi",
+     "stato": "finita",
+     "minFa": 300,
+     "motivo": null,
+     "token": 12352,
+     "figlie": []
+    },
+    {
+     "id": "a7",
+     "en": "Manual first draft",
+     "it": "Prima bozza del manuale",
+     "stato": "finita",
+     "minFa": 900,
+     "motivo": null,
+     "token": 286906,
+     "figlie": []
+    },
+    {
+     "id": "a8",
+     "en": "Chapter index",
+     "it": "Indice dei capitoli",
+     "stato": "finita",
+     "minFa": 1500,
+     "motivo": null,
+     "token": 159465,
+     "figlie": []
+    },
+    {
+     "id": "a9",
+     "en": "Release notes 0.1",
+     "it": "Note di rilascio 0.1",
+     "stato": "finita",
+     "minFa": 2600,
+     "motivo": null,
+     "token": 14330,
+     "figlie": []
+    },
+    {
+     "id": "a10",
+     "en": "Icon audit",
+     "it": "Revisione delle icone",
+     "stato": "finita",
+     "minFa": 3900,
+     "motivo": null,
+     "token": 337220,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Bottega",
+   "sessioni": [
+    {
+     "id": "b1",
+     "en": "October invoices check",
+     "it": "Controllo delle fatture di ottobre",
+     "stato": "lavoro",
+     "minFa": 4,
+     "motivo": null,
+     "token": 52000,
+     "figlie": []
+    },
+    {
+     "id": "b2",
+     "en": "Supplier email",
+     "it": "Email ai fornitori",
+     "stato": "serve",
+     "minFa": 2,
+     "motivo": {
+      "tipo": "domanda",
+      "testo": "La mando a tutti e 14 i fornitori, o solo ai 3 in ritardo?"
+     },
+     "token": 1500,
+     "figlie": []
+    },
+    {
+     "id": "b3",
+     "en": "Stock count",
+     "it": "Conta del magazzino",
+     "stato": "errore",
+     "minFa": 9,
+     "motivo": null,
+     "token": 12000,
+     "figlie": []
+    },
+    {
+     "id": "b4",
+     "en": "Price list 2027",
+     "it": "Listino 2027",
+     "stato": "finita",
+     "minFa": 400,
+     "motivo": null,
+     "token": 6000,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Sito vetrina",
+   "sessioni": [
+    {
+     "id": "v1",
+     "en": "New shop photos",
+     "it": "Nuove foto della vetrina",
+     "stato": "agenti",
+     "minFa": 7,
+     "motivo": null,
+     "token": 130000,
+     "figlie": [
+      {
+       "id": "v1-0",
+       "it": "Ridimensiona le foto",
+       "stato": "serve",
+       "motivo": {
+        "tipo": "permesso",
+        "attrezzo": "Write",
+        "cosa": "public/img/*.webp"
+       }
+      },
+      {
+       "id": "v1-1",
+       "it": "Testi alternativi",
+       "stato": "lavoro",
+       "motivo": null
+      }
+     ]
+    },
+    {
+     "id": "v2",
+     "en": "Contact form",
+     "it": "Modulo dei contatti",
+     "stato": "pausa",
+     "minFa": 40,
+     "motivo": null,
+     "token": 813175,
+     "figlie": []
+    },
+    {
+     "id": "v3",
+     "en": "Cookie banner",
+     "it": "Banner dei cookie",
+     "stato": "finita",
+     "minFa": 700,
+     "motivo": null,
+     "token": 35069,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Ricette di casa",
+   "sessioni": [
+    {
+     "id": "r1",
+     "en": "Menu of the week",
+     "it": "Menu della settimana",
+     "stato": "muta",
+     "minFa": 2,
+     "motivo": null,
+     "token": 1800,
+     "figlie": []
+    },
+    {
+     "id": "r2",
+     "en": "Shopping list",
+     "it": "Lista della spesa",
+     "stato": "finita",
+     "minFa": 1200,
+     "motivo": null,
+     "token": 900,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Tesi",
+   "sessioni": [
+    {
+     "id": "t1",
+     "en": "Bibliography",
+     "it": "Bibliografia",
+     "stato": "fermata",
+     "minFa": 25,
+     "motivo": null,
+     "token": 14599,
+     "figlie": []
+    },
+    {
+     "id": "t2",
+     "en": "Chapter 3 review",
+     "it": "Revisione del capitolo 3",
+     "stato": "nuova",
+     "minFa": 1,
+     "motivo": null,
+     "token": 72638,
+     "figlie": []
+    },
+    {
+     "id": "t3",
+     "en": "Figures",
+     "it": "Figure",
+     "stato": "finita",
+     "minFa": 2000,
+     "motivo": null,
+     "token": 548087,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": null,
+   "sessioni": [
+    {
+     "id": "c1",
+     "en": "Rental contract question",
+     "it": "Domanda sul contratto d'affitto",
+     "stato": "serve",
+     "minFa": 14,
+     "motivo": {
+      "tipo": "scelta",
+      "testo": "In pausa dopo il riavvio: continuo con lo stesso piano?"
+     },
+     "token": 9000,
+     "figlie": []
+    },
+    {
+     "id": "c2",
+     "en": "Trip to Lisbon",
+     "it": "Viaggio a Lisbona",
+     "stato": "finita",
+     "minFa": 3000,
+     "motivo": null,
+     "token": 63398,
+     "figlie": []
+    }
+   ]
+  }
+ ]
+}

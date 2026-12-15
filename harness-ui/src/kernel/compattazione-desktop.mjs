@@ -224,17 +224,85 @@ export function finestraMassimaDelTetto(tetto = TETTO_TOKEN_DEFAULT) {
   return Math.ceil(t / FRAZIONE_FINESTRA);
 }
 
-export function calcolaSoglie({ tettoToken = null, finestraToken = null } = {}) {
-  const tettoEsplicito = Number.isSafeInteger(tettoToken) && tettoToken > 0 ? tettoToken : null;
+/*
+ * Riga 31 (owner 11/12/2026, `giudice/corsie/PROGETTO-31-FINESTRA-VERA-2026-12-11.md`, Q1-Q2): si compatta alla FINESTRA VERA del
+ *   modello. Il tetto fisso di 200.000 (il «tetto del motore» del punto 12 dell'11/11) esce dalla strada di serie: resta solo per la
+ *   finestra ignota. La finestra su cui si calcola e la piu piccola fra: la finestra vera, la «finestra di lavoro» scelta dalla persona
+ *   per quel modello, e un tetto scritto apposta (ambiente `TALOS_COMPACTION_TOKEN_CAP` o `compactAtTokens` della CLI), che puo solo
+ *   abbassare. Un numero solo per il registro, il kernel, il motore del contesto e la soglia al bordo.
+ * Hermes `agent/context_compressor.py:2634-2638` `_effective_input_window`: la finestra meno il tetto d'uscita del modello
+ *   (`max(1, context_length - max_tokens)`), e senza tetto d'uscita la finestra intera; `:2641-2660` `_compute_threshold_tokens`: la
+ *   soglia e una frazione di quella finestra, un tetto configurato puo solo abbassarla. Codex `protocol/src/openai_models.rs:575-584`:
+ *   la finestra di lavoro del modello e la sua finestra con una parte tenuta da parte.
+ */
+export const SOGLIA_AL_BORDO_MINIMA = 40_000;
+export const FRAZIONE_AL_BORDO = 0.5;
+
+const interoPositivo = (n) => (Number.isSafeInteger(n) && n > 0 ? n : null);
+
+/*
+ * Cura r31 (revisione avversaria dell'11/12/2026, difetti 1, 3 e 4): la riserva per la risposta e una sola, quella che la richiesta
+ *   chiede davvero come `max_tokens` (`talosHarness.mjs` `tettoDaInviare`, e il motore del contesto per riassunti e `usage authorize`):
+ *   un ottavo della finestra, mai oltre 32.000 (come Claude Code, CONTRATTO-R30-R31 del 30/10), mai oltre il limite d'uscita del modello.
+ *   Prima la soglia toglieva il limite d'uscita DICHIARATO (fino a meta finestra: 200k con 131k d'uscita compattava a 75.000) e il motore
+ *   lo mandava come `max_tokens` (fino a 128.000 a ogni richiesta).
+ * Hermes `agent/context_compressor.py:2645` («Base is (context_length - max_tokens) * threshold_percent»): si toglie il `max_tokens`
+ *   che si invia, non un limite teorico; pi `packages/coding-agent/src/core/compaction/compaction.ts:128` (`reserveTokens: 16384`) e
+ *   opencode `packages/core/src/session/compaction.ts:131` (riserva minima 16.000): una riserva fissa e piccola, non meta finestra.
+ */
+export const RISERVA_RICHIESTA_MASSIMA = 32_000;
+export function riservaDellaRichiesta({ finestraToken = null, uscitaToken = null } = {}) {
+  const finestra = Number.isFinite(finestraToken) && finestraToken > 0 ? Math.floor(finestraToken) : null;
+  if (finestra === null) return 0;
+  const base = Math.min(RISERVA_RICHIESTA_MASSIMA, Math.floor(finestra / 8));
+  const uscita = interoPositivo(uscitaToken);
+  return uscita === null ? base : Math.min(base, uscita);
+}
+
+/** La finestra su cui si calcolano le soglie, prima della riserva d'uscita: min(finestra vera, finestra di lavoro, tetto scritto). */
+export function finestraDiLavoroEffettiva({ finestraToken = null, finestraDiLavoro = null, tettoToken = null } = {}) {
+  const tettoEsplicito = interoPositivo(tettoToken);
   const finestra = Number.isFinite(finestraToken) && finestraToken > 0 ? finestraToken : null;
-  if (finestra === null) {
+  const lavoro = interoPositivo(finestraDiLavoro);
+  if (finestra === null && lavoro === null) return finestraMassimaDelTetto(tettoEsplicito ?? TETTO_TOKEN_DEFAULT);
+  const candidati = [finestra, lavoro, tettoEsplicito === null ? null : finestraMassimaDelTetto(tettoEsplicito)].filter((n) => n !== null);
+  return Math.min(...candidati);
+}
+
+export function calcolaSoglie({ tettoToken = null, finestraToken = null, finestraDiLavoro = null, uscitaToken = null } = {}) {
+  const tettoEsplicito = interoPositivo(tettoToken);
+  const finestra = Number.isFinite(finestraToken) && finestraToken > 0 ? finestraToken : null;
+  const lavoro = interoPositivo(finestraDiLavoro);
+  const alBordo = (soglia) => Math.max(SOGLIA_AL_BORDO_MINIMA, Math.floor(soglia * FRAZIONE_AL_BORDO));
+  if (finestra === null && lavoro === null) {
     const soglia = tettoEsplicito ?? TETTO_TOKEN_DEFAULT;
-    return { soglia, warningTokens: Math.floor(soglia * 0.8), emergenza: Math.ceil(soglia * MOLTIPLICATORE_EMERGENZA_SENZA_FINESTRA), fonte: tettoEsplicito === null ? 'fallback' : 'tetto', tettoToken: soglia, finestraToken: null };
+    const implicita = finestraMassimaDelTetto(soglia);
+    return { soglia, warningTokens: Math.floor(soglia * 0.8), emergenza: Math.ceil(soglia * MOLTIPLICATORE_EMERGENZA_SENZA_FINESTRA), fonte: tettoEsplicito === null ? 'fallback' : 'tetto', tettoToken: soglia, finestraToken: null,
+      finestraDiLavoro: null, finestraDiLavoroEffettiva: implicita, finestraPerLeSoglie: implicita, riservaUscita: 0, sogliaAlBordo: alBordo(soglia) };
   }
-  const perLeSoglie = Math.min(finestra, finestraMassimaDelTetto(tettoEsplicito ?? TETTO_TOKEN_DEFAULT)); // punto 12: il tetto del motore
+  const effettiva = finestraDiLavoroEffettiva({ finestraToken: finestra, finestraDiLavoro: lavoro, tettoToken: tettoEsplicito });
+  /* La riserva d'uscita (Hermes `_effective_input_window`) si toglie dalla finestra VERA: e quella della richiesta vera
+     (`riservaDellaRichiesta`, ≤ 32.000), la stessa del motore del contesto. Una finestra di lavoro scelta che ci sta gia dentro non si tocca. */
+  const uscita = interoPositivo(uscitaToken);
+  const riservaUscita = finestra !== null && uscita !== null ? riservaDellaRichiesta({ finestraToken: finestra, uscitaToken: uscita }) : 0;
+  const perLeSoglie = finestra !== null ? Math.min(effettiva, finestra - riservaUscita) : effettiva;
   const daFinestra = Math.floor(perLeSoglie * FRAZIONE_FINESTRA);
   const soglia = tettoEsplicito === null ? daFinestra : Math.min(tettoEsplicito, daFinestra);
-  return { soglia, warningTokens: Math.floor(soglia * 0.8), emergenza: Math.floor(perLeSoglie * FRAZIONE_EMERGENZA), fonte: tettoEsplicito !== null && soglia === tettoEsplicito ? 'tetto' : 'finestra', tettoToken: tettoEsplicito, finestraToken: finestra };
+  const fonte = tettoEsplicito !== null && soglia === tettoEsplicito ? 'tetto' : (lavoro !== null && perLeSoglie === lavoro ? 'lavoro' : 'finestra');
+  return { soglia, warningTokens: Math.floor(soglia * 0.8), emergenza: Math.floor(perLeSoglie * FRAZIONE_EMERGENZA), fonte, tettoToken: tettoEsplicito, finestraToken: finestra,
+    finestraDiLavoro: lavoro, finestraDiLavoroEffettiva: effettiva, finestraPerLeSoglie: perLeSoglie, riservaUscita, sogliaAlBordo: alBordo(soglia) };
+}
+
+/**
+ * Le soglie di un giro del kernel: il tetto dall'opzione (la CLI, `compactAtTokens`) o dall'ambiente, la finestra e la finestra di
+ * lavoro dal registro, il limite d'uscita del modello. `ricalcola` serve alla finestra locale che cambia a meta giro: stessa funzione.
+ */
+export function soglieDelGiro(input = {}, env = process.env) {
+  const tettoDelGiro = interoPositivo(input?.tettoCompattazioneToken) ?? leggiTettoEsplicito(env);
+  const finestraDiLavoro = interoPositivo(input?.finestraDiLavoroToken);
+  const uscitaToken = Number.isFinite(input?.limiteUscitaToken) && input.limiteUscitaToken > 0 ? Math.floor(input.limiteUscitaToken) : null;
+  const ricalcola = (finestraToken) => calcolaSoglie({ tettoToken: tettoDelGiro, finestraToken: finestraToken ?? null, finestraDiLavoro, uscitaToken });
+  return { tettoDelGiro, soglie: ricalcola(input?.finestraToken ?? null), ricalcola };
 }
 
 /**
@@ -1152,6 +1220,9 @@ export function budgetCoda(soglia) {
   return Number.isFinite(s) && s > 0 ? Math.max(1, Math.floor(s * FRAZIONE_CODA)) : 1;
 }
 
+/** M8: il percorso del file nell'avviso «[TALOS saved this output: … Full output: "<percorso>". …]» del nucleo (uscita-su-file.mjs). */
+const RE_FILE_DELL_USCITA_SALVATA = /^\[TALOS saved this output: [^\n]*? Full output: "([^"\n]+)"\./mu;
+
 /**
  * Inizio e fine di un testo lungo, col rimando in mezzo. Idempotente: un testo già accorciato è sotto la soglia
  * dei riducibili e torna com'è (misurato nella prova, non presunto).
@@ -1159,6 +1230,9 @@ export function budgetCoda(soglia) {
 export function accorciaTesto(testo, { inizio = CARATTERI_INIZIO_ESITO, fine = CARATTERI_FINE_ESITO } = {}) {
   if (typeof testo !== 'string' || testo.length < CARATTERI_MINIMI_RIDUCIBILI || testo.length <= inizio + fine) return testo;
   const tolti = testo.length - inizio - fine;
+  /* M8 (13/12/2026): l'esito di un'uscita salvata su file dice il FILE, non la cronologia: è lì che il testo intero si rilegge. */
+  const salvata = RE_FILE_DELL_USCITA_SALVATA.exec(testo)?.[1];
+  if (salvata) return `${testo.slice(0, inizio)}\n[… ${tolti.toLocaleString('en-US')} ${MARCATORE_ACCORCIATO} in the saved file "${salvata}" (context projection, not a byte range). Read it with leggi percorso="${salvata}" (offset/limit are lines; byteOffset continues inside an over-long line), or search it with cerca. Do not re-run a command to recover omitted bytes.]\n${testo.slice(-fine)}`;
   return `${testo.slice(0, inizio)}\n[… ${tolti.toLocaleString('en-US')} ${MARCATORE_ACCORCIATO} in session history (context projection, not a byte range). Use leggi (offset/limit are lines; byteOffset continues inside an over-long line), or process_output when outputId is available. Do not re-run a command to recover omitted bytes.]\n${testo.slice(-fine)}`;
 }
 
@@ -1786,6 +1860,8 @@ export const INGRESSO_MINIMO_TOKEN_RIASSUNTO = 1_024;
  *   la sua non è nota, vale quella della conversazione. Budget, ingresso e tetto si misurano su QUELLA finestra.
  * - Se in quella finestra non entra nemmeno la richiesta minima (budget d'uscita + margine + `INGRESSO_MINIMO_TOKEN_RIASSUNTO`), il
  *   riassunto va sul modello della conversazione: meglio pagare di più che mandare un ingresso tagliato male. `ripiego: 'finestra'`.
+ * - Riga 31 (11/12/2026): se la finestra dell'ausiliario è più piccola di quella della conversazione e non contiene ciò che c'è da
+ *   riassumere (più uscita e margine), il riassunto va sul modello della conversazione. `ripiego: 'ingresso'`.
  */
 export function sceltaDelRiassunto({ modelloConversazione, finestraConversazione = null, modelloRiassunto = null, finestraRiassunto = null, tokenDaRiassumere, soglia = null } = {}) {
   const positivo = (n) => Number.isFinite(n) && n > 0;
@@ -1800,6 +1876,15 @@ export function sceltaDelRiassunto({ modelloConversazione, finestraConversazione
   const budget = budgetRiassunto({ tokenDaRiassumere, finestraToken: finestra, soglia });
   if (finestra !== null && finestra - budget.maxOutputTokens - MARGINE_TOKEN_RIASSUNTO < INGRESSO_MINIMO_TOKEN_RIASSUNTO) {
     return diConversazione({ ripiego: 'finestra' });
+  }
+  /* Cura r31 (difetto 6; progetto riga 31, piano punto 7): se il modello del riassunto ha una finestra piu piccola di cio che deve
+     riassumere e la chat ne ha una piu grande, si riassume col modello della chat: l'ingresso tagliato testa e coda alla finestra
+     piccola (675.000 token in 128.000) perdeva il grosso della conversazione. A 200k non capitava, a 1M si.
+     Hermes `agent/context_compressor.py:2622-2624`: la finestra del riassuntore ausiliario limita cio che gli si da da riassumere
+     (`_aux_context_ceiling`), e `:3432-3440`: quando il modello del riassunto non va, «Falling back to main model … for compression». */
+  const daRiassumere = positivo(tokenDaRiassumere) ? tokenDaRiassumere : 0;
+  if (finestra !== null && fc !== null && fc > finestra && daRiassumere + budget.maxOutputTokens + MARGINE_TOKEN_RIASSUNTO > finestra) {
+    return diConversazione({ ripiego: 'ingresso' });
   }
   return { modello: modelloRiassunto, finestraToken: finestra, ausiliario: true, budget };
 }

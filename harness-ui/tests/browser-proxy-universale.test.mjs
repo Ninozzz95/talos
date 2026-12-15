@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 
 import {
   decidiVia,
@@ -110,7 +111,40 @@ test('SSRF-02 — l\'IPv4 travestito da IPv6 è lo stesso bersaglio: [::ffff:169
   assert.match(String(indirizzoLocale('[::ffff:7f00:1]')), /loopback/i);
   // AL CONTRARIO: un IPv6 pubblico che comincia per «f» non viene scambiato per rete locale
   assert.equal(indirizzoLocale('[2a00:1450:4001:80f::200e]'), null);
-  assert.equal(indirizzoLocale('[fe00::1]'), null);
+  // 10/12: fe00::1 sta fuori da 2000::/3 (non unicast globale): ora si rifiuta, come sul telefono, ma NON come rete locale fc00::/7
+  assert.doesNotMatch(String(indirizzoLocale('[fe00::1]')), /fc00::\/7/);
+});
+
+test('SSRF-04 — IPv4 dentro IPv6 in ogni forma (compatibile, NAT64, 6to4) e fuori da 2000::/3 si rifiuta, come sul telefono (20a35ecc2)', () => {
+  const rifiutati = {
+    'http://[::7f00:1]/': /loopback/i, // IPv4 compatibile ::/96 verso 127.0.0.1
+    'http://[::127.0.0.1]/': /loopback/i, // new URL lo scrive [::7f00:1]
+    'http://[::a9fe:a9fe]/latest/meta-data/': /link-local/i, // ::169.254.169.254
+    'http://[::8.8.8.8]/': /::\/96/, // compatibile ma pubblico: forma deprecata, si rifiuta lo stesso
+    'http://[64:ff9b::7f00:1]/': /loopback/i, // NAT64 verso 127.0.0.1
+    'http://[64:ff9b::c0a8:101]/': /192\.168/, // NAT64 verso 192.168.1.1
+    'http://[64:ff9b:1::a00:1]/': /64:ff9b:1::\/48/, // NAT64 per uso locale
+    'http://[2002:7f00:1::]/': /2002::\/16/, // 6to4 che porta 127.0.0.1
+    'http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/': /2001::\/23/, // Teredo
+    'http://[2001:100::1]/': /2001::\/23/, // ancora dentro /23 (ORCHID)
+    'http://[2001:db8::1]/': /documentation/i,
+    'http://[3fff:fff::1]/': /documentation/i, // ultimo pezzo di 3fff::/20
+    'http://[::1:7f00:1]/': /2000::\/3/, // NON e la forma compatibile (il sesto gruppo non e zero)
+    'http://[64:ff9b::1:808:808]/': /2000::\/3/, // NON e NAT64 /96 (il quinto gruppo non e zero): fuori da 2000::/3 (revisore, mutante M04)
+    'http://[3fff::1]/': /documentation/i,
+    'http://[100::1]/': /2000::\/3/, // scarto 100::/64, fuori dall unicast globale
+    'http://[ff02::1]/': /2000::\/3/, // multicast
+  };
+  for (const [indirizzo, motivo] of Object.entries(rifiutati)) {
+    const esito = bersaglioAmmesso(new URL(indirizzo));
+    assert.equal(esito.ok, false, `doveva rifiutare ${indirizzo}`);
+    assert.equal(esito.locale, true, `${indirizzo}: rifiuto di indirizzo, non di forma`);
+    assert.match(esito.motivo, motivo, `${indirizzo}: ${esito.motivo}`);
+  }
+  // AL CONTRARIO: NAT64 verso un IPv4 pubblico e l unicast globale vero passano
+  for (const indirizzo of ['http://[64:ff9b::808:808]/', 'https://[2606:4700:4700::1111]/', 'https://[2a00:1450:4001:80f::200e]/', 'https://[3ffe::1]/', 'https://[2001:200::1]/', 'https://[3fff:1000::1]/']) {
+    assert.deepEqual(bersaglioAmmesso(new URL(indirizzo)), { ok: true }, `doveva ammettere ${indirizzo}`);
+  }
 });
 
 test('SSRF-03 — le regole ereditate da browser-frame.mjs restano: niente schemi diversi da http/https, niente credenziali nell\'indirizzo', () => {
@@ -234,6 +268,9 @@ test('URL-01 — urlProxato costruisce il link e rifiuta i bersagli che il proxy
 
 /* ─────────────── chi va a prendere la pagina ─────────────── */
 
+// le prove non chiedono mai al DNS vero: un nome pubblico risolve all indirizzo pubblico di example.com
+const dnsPubblico = async () => [{ address: '93.184.216.34', family: 4 }];
+
 test('LEGGI-01 — i reindirizzamenti si seguono a mano e OGNI salto si ricontrolla: un 302 verso 169.254.169.254 non parte', async () => {
   const chiamate = [];
   const fetchFinto = async (url) => {
@@ -241,7 +278,7 @@ test('LEGGI-01 — i reindirizzamenti si seguono a mano e OGNI salto si ricontro
     if (url === 'https://sito.it/') return { status: 302, headers: new Headers({ location: 'http://169.254.169.254/latest/meta-data/' }), body: { cancel: async () => {} } };
     throw new Error('non doveva arrivare qui');
   };
-  const esito = await leggiPagina('https://sito.it/', { fetchFn: fetchFinto });
+  const esito = await leggiPagina('https://sito.it/', { fetchFn: fetchFinto, risolviFn: dnsPubblico });
   assert.equal(esito.ok, false);
   assert.match(esito.motivo, /link-local/i);
   assert.deepEqual(chiamate, ['https://sito.it/'], 'il secondo salto non doveva partire');
@@ -249,13 +286,101 @@ test('LEGGI-01 — i reindirizzamenti si seguono a mano e OGNI salto si ricontro
   const buono = async (url) => (url === 'https://sito.it/'
     ? { status: 301, headers: new Headers({ location: 'https://sito.it/nuova' }), body: { cancel: async () => {} } }
     : { status: 200, headers: new Headers({ 'content-type': 'text/html' }), text: async () => '<html><body>ok</body></html>' });
-  const arrivato = await leggiPagina('https://sito.it/', { fetchFn: buono });
+  const arrivato = await leggiPagina('https://sito.it/', { fetchFn: buono, risolviFn: dnsPubblico });
   assert.deepEqual([arrivato.ok, arrivato.url, arrivato.corpo], [true, 'https://sito.it/nuova', '<html><body>ok</body></html>']);
+});
+
+test('LEGGI-03 — un NOME che risolve a un indirizzo interno non parte: si controllano TUTTE le risposte del DNS, a ogni salto', async () => {
+  const chiamate = [];
+  const fetchFn = async (url) => { chiamate.push(url); return { status: 302, headers: new Headers({ location: 'http://rinvio.example/' }), body: null }; };
+  const risposte = { 'pubblico.example': ['93.184.216.34'], 'interno.example': ['93.184.216.34', '127.0.0.1'], 'rinvio.example': ['::7f00:1'] };
+  const risolviFn = async (nome) => (risposte[nome] ?? []).map((address) => ({ address, family: address.includes(':') ? 6 : 4 }));
+  const misto = await leggiPagina('http://interno.example/', { fetchFn, risolviFn });
+  assert.equal(misto.ok, false);
+  assert.equal(misto.locale, true);
+  assert.match(misto.motivo, /interno\.example.*127\.0\.0\.1.*loopback/is);
+  assert.equal(chiamate.length, 0, 'nessuna richiesta deve partire verso un nome che risolve a 127.0.0.1');
+  // il primo nome e pubblico, il rinvio porta a un nome che risolve all IPv4 compatibile di 127.0.0.1
+  const rinvio = await leggiPagina('http://pubblico.example/', { fetchFn, risolviFn });
+  assert.equal(rinvio.ok, false);
+  assert.match(rinvio.motivo, /rinvio\.example.*loopback/is);
+  assert.deepEqual(chiamate, ['http://pubblico.example/']);
+  // un nome che non risolve non parte
+  const vuoto = await leggiPagina('http://nessuno.example/', { fetchFn, risolviFn });
+  assert.equal(vuoto.ok, false);
+  assert.equal(chiamate.length, 1);
+  // AL CONTRARIO: un nome pubblico arriva a fetch, e un indirizzo letterale non chiede nulla al DNS
+  let chiesti = 0;
+  const contaRisolvi = async (nome) => { chiesti += 1; return risolviFn(nome); };
+  const okFetch = async () => ({ status: 200, headers: new Headers({ 'content-type': 'text/plain' }), body: null });
+  assert.equal((await leggiPagina('http://pubblico.example/', { fetchFn: okFetch, risolviFn: contaRisolvi })).ok, true);
+  assert.equal((await leggiPagina('http://93.184.216.34/', { fetchFn: okFetch, risolviFn: contaRisolvi })).ok, true);
+  assert.equal(chiesti, 1);
+});
+
+test('LEGGI-04 — il risolutore che LANCIA, le risposte illeggibili e il DNS appeso chiudono: nessuna richiesta parte', async () => {
+  let chiamate = 0;
+  const fetchFn = async () => { chiamate += 1; return { status: 200, headers: new Headers({ 'content-type': 'text/plain' }), body: null }; };
+  const lancia = await leggiPagina('http://guasto.example/', { fetchFn, risolviFn: async () => { throw Object.assign(new Error('x'), { code: 'ENOTFOUND' }); } });
+  assert.equal(lancia.ok, false);
+  assert.equal(lancia.locale, false, 'un nome che non si risolve non e un indirizzo locale');
+  assert.match(lancia.motivo, /does not resolve/);
+  for (const risposte of [['127.0.0.1'], [{ address: 'fe80::1%12', family: 6 }], [{ address: '0127.0.0.1', family: 4 }], [{ address: '::ffff:012.0.0.1', family: 6 }], [{ address: '93.184.216.034', family: 4 }], [{ address: '64:ff9b::012.0.0.1', family: 6 }], [{ family: 4 }], [{ address: 'xyz', family: 4 }]]) {
+    const esito = await leggiPagina('http://strano.example/', { fetchFn, risolviFn: async () => risposte });
+    assert.equal(esito.ok, false, `doveva chiudere su ${JSON.stringify(risposte)}`);
+    assert.equal(esito.locale, true);
+  }
+  assert.equal(chiamate, 0);
+  const prima = Date.now();
+  const appeso = await leggiPagina('http://lento.example/', { fetchFn, millisecondi: 200, risolviFn: () => new Promise(() => {}) });
+  assert.equal(appeso.ok, false);
+  assert.match(appeso.motivo, /No answer within/);
+  assert.ok(Date.now() - prima < 2000, `il tetto di 200 ms deve valere anche per il DNS (${Date.now() - prima} ms)`);
+  assert.equal(chiamate, 0);
+  // AL CONTRARIO: una risposta stringa pubblica, una con zona su un indirizzo pubblico e un IPv6 coi gruppi scritti con lo zero passano
+  assert.equal((await leggiPagina('http://ok.example/', { fetchFn, risolviFn: async () => ['93.184.216.34'] })).ok, true);
+  assert.equal(chiamate, 1);
+  assert.equal((await leggiPagina('http://ok.example/', { fetchFn, risolviFn: async () => [{ address: '2606:2800:0220:0001:0248:1893:25c8:1946%3', family: 6 }] })).ok, true);
+  assert.equal(chiamate, 2);
+  // a tetto gia scaduto il risolutore del salto dopo non parte nemmeno (revisore, nit 1): una fetch che ignora il segnale
+  // risponde con un rinvio DOPO il tetto, e il nome del rinvio non va chiesto al DNS
+  const chiesti = [];
+  const lentaColRinvio = async () => { await new Promise((r) => setTimeout(r, 150)); return { status: 302, headers: new Headers({ location: 'http://secondo.example/' }), body: null }; };
+  const scaduto = await leggiPagina('http://primo.example/', { fetchFn: lentaColRinvio, millisecondi: 40, risolviFn: async (nome) => { chiesti.push(nome); return ['93.184.216.34']; } });
+  assert.equal(scaduto.ok, false);
+  assert.match(scaduto.motivo, /No answer within/);
+  assert.deepEqual(chiesti, ['primo.example'], 'a tetto scaduto nessuna domanda al DNS per il salto dopo');
+});
+
+test('LEGGI-05 — il risolutore DI SERIE chiede TUTTE le risposte al DNS e la cura vale in produzione (DNS finto, mai quello vero)', async () => {
+  const dnsCjs = createRequire(import.meta.url)('node:dns');
+  const vecchio = dnsCjs.promises.lookup;
+  const chieste = [];
+  dnsCjs.promises.lookup = async (nome, opzioni) => {
+    chieste.push({ nome, opzioni });
+    if (!opzioni?.all) return { address: '93.184.216.34', family: 4 };
+    return nome === 'interno.example' ? [{ address: '93.184.216.34', family: 4 }, { address: '10.0.0.5', family: 4 }] : [{ address: '93.184.216.34', family: 4 }];
+  };
+  syncBuiltinESMExports();
+  try {
+    let partite = 0;
+    const fetchFn = async () => { partite += 1; return { status: 200, headers: new Headers({ 'content-type': 'text/plain' }), body: null }; };
+    const interno = await leggiPagina('http://interno.example/', { fetchFn });
+    assert.equal(interno.ok, false);
+    assert.match(interno.motivo, /10\.0\.0\.5/);
+    assert.equal((await leggiPagina('http://pubblico.example/', { fetchFn })).ok, true);
+    assert.equal(partite, 1);
+    assert.deepEqual(chieste.map((c) => [c.nome, c.opzioni?.all, c.opzioni?.verbatim]), [['interno.example', true, true], ['pubblico.example', true, true]]);
+  } finally {
+    dnsCjs.promises.lookup = vecchio;
+    syncBuiltinESMExports();
+  }
 });
 
 test('LEGGI-02 — niente credenziali e niente cookie nella richiesta; e un tipo che non è HTML torna senza corpo', async () => {
   let opzioni = null;
   const esito = await leggiPagina('https://sito.it/', {
+    risolviFn: dnsPubblico,
     fetchFn: async (_url, o) => { opzioni = o; return { status: 200, headers: new Headers({ 'content-type': 'text/html' }), text: async () => '<p>x</p>' }; },
   });
   assert.equal(esito.ok, true);
@@ -264,7 +389,7 @@ test('LEGGI-02 — niente credenziali e niente cookie nella richiesta; e un tipo
   assert.equal(opzioni.headers.cookie, undefined);
   assert.equal(opzioni.headers.authorization, undefined);
   // AL CONTRARIO (l'altro ramo): un CSS torna ok ma senza corpo, e il server lo rifiuterà con 415
-  const css = await leggiPagina('https://sito.it/a.css', { fetchFn: async () => ({ status: 200, headers: new Headers({ 'content-type': 'text/css' }), body: { cancel: async () => {} } }) });
+  const css = await leggiPagina('https://sito.it/a.css', { risolviFn: dnsPubblico, fetchFn: async () => ({ status: 200, headers: new Headers({ 'content-type': 'text/css' }), body: { cancel: async () => {} } }) });
   assert.deepEqual([css.ok, css.corpo, css.tipo], [true, '', 'text/css']);
 });
 

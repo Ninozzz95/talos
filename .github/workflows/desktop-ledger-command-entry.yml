@@ -22,7 +22,7 @@ jobs:
           persist-credentials: true
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: '24.18.0'
+          node-version-file: .github/.node-version
       - id: patch
         name: Apply fixed-path pre/post-verified microcopy and packaged-navigation changes
         env:

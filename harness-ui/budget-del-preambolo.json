@@ -4,18 +4,18 @@
     "desktop": {
       "byteSistema": 2929,
       "byteNotaDoveSei": 368,
-      "byteAttrezzi": 30313,
+      "byteAttrezzi": 30503,
       "nAttrezzi": 25,
-      "tokenStimati": 8505,
-      "nota": "19/11/2026: 0.2.4 blocco 6 (foto delle pagine web): il campo facoltativo images di naviga, attrezzi +143 byte, +35 token stimati. Prima: 12/11/2026: rimisurati sulla candidata edba3aee8 (recupero P5): sistema +329 byte, attrezzi +289 byte, +156 token stimati in 962 commit dal 3/11. Prima: 3/11/2026: valori di partenza misurati (#48). Registro + ponte acceso come server.mjs:868, negozi vuoti, senza le funzioni dell'ospite (process_output, local_page, view_image)."
+      "tokenStimati": 8553,
+      "nota": "08/12/2026: PC 0.2.7 riga 8 (allegati grandi, decisione 73): il campo facoltativo allegati di delega_sottotask, attrezzi +190 byte, +48 token stimati. Lo schema degli attrezzi resta fisso (giudice v3327, via a): la descrizione del campo accorciata da 172 a 120 byte, prima pesava +242 byte e +61 token. Prima: 19/11/2026: 0.2.4 blocco 6 (foto delle pagine web): il campo facoltativo images di naviga, attrezzi +143 byte, +35 token stimati. Prima: 12/11/2026: rimisurati sulla candidata edba3aee8 (recupero P5): sistema +329 byte, attrezzi +289 byte, +156 token stimati in 962 commit dal 3/11. Prima: 3/11/2026: valori di partenza misurati (#48). Registro + ponte acceso come server.mjs:868, negozi vuoti, senza le funzioni dell'ospite (process_output, local_page, view_image)."
     },
     "desktop-gemini": {
       "byteSistema": 2929,
       "byteNotaDoveSei": 368,
-      "byteAttrezzi": 53490,
+      "byteAttrezzi": 53680,
       "nAttrezzi": 51,
-      "tokenStimati": 14501,
-      "nota": "19/11/2026: 0.2.4 blocco 6 (foto delle pagine web): il campo facoltativo images di naviga, attrezzi +143 byte, +36 token stimati. Prima: 12/11/2026: rimisurati sulla candidata edba3aee8 (recupero P5): sistema +329 byte, attrezzi +333 byte, +166 token stimati. Prima: 3/11/2026: valori di partenza misurati (#48). Fornitore Gemini diretto: il registro spegne il ponte (decisione del 21/10), tutti gli attrezzi in chiaro."
+      "tokenStimati": 14549,
+      "nota": "08/12/2026: PC 0.2.7 riga 8 (allegati grandi, decisione 73): il campo facoltativo allegati di delega_sottotask, attrezzi +190 byte, +48 token stimati (schema fisso, descrizione accorciata: giudice v3327, via a). Prima: 19/11/2026: 0.2.4 blocco 6 (foto delle pagine web): il campo facoltativo images di naviga, attrezzi +143 byte, +36 token stimati. Prima: 12/11/2026: rimisurati sulla candidata edba3aee8 (recupero P5): sistema +329 byte, attrezzi +333 byte, +166 token stimati. Prima: 3/11/2026: valori di partenza misurati (#48). Fornitore Gemini diretto: il registro spegne il ponte (decisione del 21/10), tutti gli attrezzi in chiaro."
     },
     "cli": {
       "misurataDa": "suite della CLI (decisione della CLI, 30/10: solo la composizione vera della CLI costruisce la sua prima richiesta)",

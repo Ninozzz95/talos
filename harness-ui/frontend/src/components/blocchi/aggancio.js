@@ -502,7 +502,9 @@ export function creaAggancioBlocchi(o) {
       return undefined;
     }).catch(avvisoNonSalvata);
   };
-  const base = { document: o.document, scrivoIo: o.scrivoIo, copia: o.copia, bloccoCodice: o.bloccoCodice, azioni: o.azioni, timer: o.timer, quandoCambiaVersione };
+  /* row 247: «Modifica…» goes to the host as it is; the host's wait is bound to the chat open at the send (`creaModificaDellaChat`) */
+  const modifica = typeof o.modifica?.invia === 'function' ? o.modifica : undefined;
+  const base = { document: o.document, scrivoIo: o.scrivoIo, copia: o.copia, bloccoCodice: o.bloccoCodice, azioni: o.azioni, timer: o.timer, quandoCambiaVersione, modifica };
   const trovaVivo = (testo) => [...vivi].filter((v) => testo.startsWith(v.testo)).sort((a, b) => b.testo.length - a.testo.length)[0] ?? null;
 
   /** @param {boolean} [ridisegno] the `spegni` redraw of a block already on screen (G-BG3: see `tieni` at `riconsidera`) */

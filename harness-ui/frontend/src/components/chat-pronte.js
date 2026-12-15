@@ -39,6 +39,7 @@ export const CAMPI_DELLA_CHAT = Object.freeze([
   'treeUiRestored', 'ultimaRichiesta', 'ultimoBatchChiuso', 'usage', 'usageEsecuzioniPrecedenti', 'usageSessione', 'usciteAgente',
   // `azzeraSchedaContesto` (C1, sessione desktop): la scheda Contesto della chat
   'richiestaDelGiro', 'politicaContesto', 'compattazioniLegacy', 'recordCompattazioneLegacy', 'storiaContesto', // pannello v2, C-05: il contesto nel tempo
+  'finestraDiLavoro', // riga 31 (11/12/2026): la finestra di lavoro del modello di QUESTA chat, letta con la sua politica, torna con lei
   'cacheRicominciata', // cache, punto 2 (30/10): l'ultima ripartenza della cache di QUESTA chat, torna con lei
   'fornitoriEvitati', // decisione 193 (04/11): i fornitori che QUESTA chat evita, tornano con lei
   'pausaContesto', // decisione 315 (06/11): la pausa del motore dopo un riassunto automatico non riuscito è di QUESTA chat, torna con lei

@@ -44,24 +44,32 @@ export function azioniDelBlocco(blocco, aggancio = {}) {
   se('lato', t('blocchi.actions.side'), lato);
   se('schermo', t('blocchi.actions.fullScreen'), schermo);
   se('libreria', t('blocchi.actions.library'), libreria);
-  /* G-B2 (FE-081, scenes 1+4): the version entries live in this same menu, never a second one. All of them are local: 0 network calls */
+  /* G-B2 (FE-081, scenes 1+4): the version entries live in this same menu, never a second one. All of them are local: 0 network calls.
+     G-ROSSI (06/11): they are the THIRD group of the mockup (scene 8, `BOZZETTO-UI-GENERATIVA-DEFINITIVO-2026-11-05.html:779`):
+     [Apri a lato, Tutto schermo, Salva in Libreria, Copia] | [Esporta …, Condividi] | [Modifica, Versioni, Mostra il testo].
+     «Modifica…» comes first (row 247). «Barre ↔ Tabella» and «Torna alla v1» are not in the mockup: they open the group, before
+     «Versioni» (the Frontend's inference). The group goes after the exports, with a separator on its first entry present. */
   const versioni = aggancio.versioni;
   const storico = typeof versioni?.storico === 'function' ? versioni.storico() : null;
   const cambia = typeof versioni?.cambia === 'function' ? versioni.cambia : null;
   const voceCorrente = storico ? versioneCorrente(storico) : null;
+  const terzo = [];
+  /* riga 247 (decisione dell'owner 278, variante A del 14/12): «Modifica…» apre il gruppo delle versioni. Esiste solo se chi ospita sa
+     mandare la richiesta al modello (`aggancio.modifica`, regola UIG-8.1): il campo si apre sotto il blocco, come «Versioni» */
+  if (typeof aggancio.modifica === 'function') terzo.push({ id: 'modifica', testo: t('blocchi.edit.entry'), fai: () => { aggancio.modifica(); } });
   if (cambia && storico) {
     const altra = altraVista(blocco);
-    if (altra) voci.push({ id: 'vista', testo: t('blocchi.versions.switchView'), fai: () => { cambia(aggiungiVersione(storico, altra, { origine: 'vista', lingua: lingua() })); } });
+    if (altra) terzo.push({ id: 'vista', testo: t('blocchi.versions.switchView'), fai: () => { cambia(aggiungiVersione(storico, altra, { origine: 'vista', lingua: lingua() })); } });
     const prima = storico.voci.find((v) => v.versione === 1);
     if (storico.voci.length >= 2 && prima && voceCorrente && voceCorrente.sorgente !== prima.sorgente) {
-      voci.push({ id: 'torna', testo: t('blocchi.versions.backToFirst'), fai: () => { cambia(tornaAllaVersione(storico, 1, { lingua: lingua() })); } });
+      terzo.push({ id: 'torna', testo: t('blocchi.versions.backToFirst'), fai: () => { cambia(tornaAllaVersione(storico, 1, { lingua: lingua() })); } });
     }
   }
   if (storico && storico.voci.length >= 2 && typeof aggancio.mostraVersioni === 'function') {
-    voci.push({ id: 'versioni', testo: t('blocchi.versions.list'), fai: () => { aggancio.mostraVersioni(storico); } });
+    terzo.push({ id: 'versioni', testo: t('blocchi.versions.list'), fai: () => { aggancio.mostraVersioni(storico); } });
   }
   if (typeof aggancio.mostraTesto === 'function') {
-    voci.push({ id: 'testo', testo: t('blocchi.versions.showText'), fai: () => { aggancio.mostraTesto(voceCorrente?.sorgente ?? scriviSorgente(blocco)); } });
+    terzo.push({ id: 'testo', testo: t('blocchi.versions.showText'), fai: () => { aggancio.mostraTesto(voceCorrente?.sorgente ?? scriviSorgente(blocco)); } });
   }
   const scrivi = aggancio.copia || ((testo) => globalThis.navigator?.clipboard?.writeText?.(testo));
   voci.push({ id: 'copia', testo: t('chat.common.copy'), fai: async () => { await scrivi(ripiegoTestuale(blocco, { lingua: lingua() })); return t('chat.common.copied'); } });
@@ -92,6 +100,8 @@ export function azioniDelBlocco(blocco, aggancio = {}) {
       },
     });
   }
+  if (terzo.length) terzo[0].separa = true;
+  voci.push(...terzo);
   return voci;
 }
 
@@ -99,7 +109,7 @@ export function azioniDelBlocco(blocco, aggancio = {}) {
 const ICONA = Object.freeze({
   lato: 'i-panel-right', schermo: 'i-maximize', libreria: 'i-library', copia: 'i-copy',
   csv: 'i-lib-file-spreadsheet', svg: 'i-image', txt: 'i-lib-file-text',
-  vista: 'i-lib-file-spreadsheet', torna: 'i-undo', versioni: 'i-history', testo: 'i-code', condividi: 'i-share',
+  vista: 'i-lib-file-spreadsheet', torna: 'i-undo', versioni: 'i-history', testo: 'i-code', condividi: 'i-share', modifica: 'i-edit',
 });
 const ID_MENU = 'menuDelBlocco';
 /* un menu solo alla volta, per tutti i blocchi della pagina: quello aperto adesso */

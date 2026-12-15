@@ -117,7 +117,7 @@ export function creaFonteFiducia(fiduciaCartelle, registroFn) {
  * magazzino che quell'ospite non ha) non c'è: le sue voci non si offrono.
  */
 export function creaFontiDelServer({ impostazioniContesto = null, impostazioniComandi = null, finestraPienaFn = null, preferenzeWslStore = null,
-  searchSourceStore = null, registroFn = null, impostazioniChat = null, fiduciaCartelle = null, impostazioneComputerUse = null, catalogoPubblico = null, impostazioneCodeMode = null } = {}) {
+  searchSourceStore = null, registroFn = null, impostazioniChat = null, fiduciaCartelle = null, impostazioneComputerUse = null, catalogoPubblico = null, impostazioneCodeMode = null, impostazioneSeguiti = null } = {}) {
   const fonti = {};
   if (impostazioniContesto) {
     fonti.contesto = {
@@ -142,6 +142,10 @@ export function creaFontiDelServer({ impostazioniContesto = null, impostazioniCo
   /* CodeMode (decisione 265): «Unisci i passi in un piccolo programma» (`impostazione-codemode.mjs`), voce `tools.codeMode` */
   if (impostazioneCodeMode) {
     fonti.codeMode = { leggi: () => impostazioneCodeMode.leggi(), scrivi: (patch) => impostazioneCodeMode.scrivi(patch) };
+  }
+  /* riga 238 (0.2.7): «Proponi i prossimi messaggi» (`impostazione-seguiti.mjs`), spento di serie, voce `chat.followUps` */
+  if (impostazioneSeguiti) {
+    fonti.seguiti = { leggi: () => impostazioneSeguiti.leggi(), scrivi: (patch) => impostazioneSeguiti.scrivi(patch) };
   }
   /* 0.2.2 (SignPath): «Catalogo pubblico dei modelli» (`catalogo-pubblico.mjs`), voce `models.publicCatalog`. Spento dalla variabile, la fonte
      rifiuta di accenderlo (`PUBLIC_CATALOG_LOCKED`): niente si salva come acceso se non lo sarebbe */

@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { VARIABILE_TETTO_TOKEN } from '../src/kernel/compattazione-desktop.mjs';
-import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
+import { rimuoviCartellaDiProvaQuandoLibera } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 const { talosLavora } = await import('../src/kernel/talosHarness.desktop-hotfix.mjs');
 const { stimaTokenConversazione: stima } = await import('../src/kernel/talosHarness.mjs');
@@ -37,7 +37,7 @@ async function giro(t, { comeRisponde, riassuntiPrimaDellaChat = false, ...extra
   process.env[VARIABILE_TETTO_TOKEN] = '4000';
   t.after(() => { if (prima === undefined) delete process.env[VARIABILE_TETTO_TOKEN]; else process.env[VARIABILE_TETTO_TOKEN] = prima; });
   const cartella = mkdtempSync(join(tmpdir(), 'riserva-riassunto-'));
-  t.after(() => rimuoviCartellaDiProva(cartella));
+  t.after(() => rimuoviCartellaDiProvaQuandoLibera(cartella));
   for (let i = 1; i <= 12; i += 1) writeFileSync(join(cartella, `f${i}.txt`), `${'riga del file '.repeat(60)}\n`);
   const riassunti = [];
   const inVolo = new Set();

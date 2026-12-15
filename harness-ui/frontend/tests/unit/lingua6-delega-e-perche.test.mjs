@@ -30,8 +30,10 @@ test('L6-01 CONTRATTO: la frase dell’orchestratore, nelle due modalità, è ri
   const DELEGA_AVVIATA = riconoscitore();
   /* C2b (08/10/2026, desktop): la ricevuta può dire anche come è partito l'agente e su quale modello chiesto — frasi in più DOPO
      quella riconosciuta. Si provano tutte e due le forme: senza (la CLI, o Coordinazione assente) e con. */
-  const aggiunte = [{ comePartito: '', suQualeModello: '' },
-    { comePartito: ' It started on its own (Coordination is on in this conversation).', suQualeModello: ' It runs on z-ai/glm-5.3-flash, as the person asked.' }];
+  /* G1 A2b (14/12/2026, fusione nella 0.2.7): una terza frase facoltativa, `doveLavora` (la worktree git della figlia e il suo ramo),
+     segue il modello. Vuota senza worktree; con la worktree si prova nella seconda forma. */
+  const aggiunte = [{ comePartito: '', suQualeModello: '', doveLavora: '' },
+    { comePartito: ' It started on its own (Coordination is on in this conversation).', suQualeModello: ' It runs on z-ai/glm-5.3-flash, as the person asked.', doveLavora: ' It works in its own git worktree, on branch talos/figlia-60eb0e69.' }];
   for (const [modalita, atteso] of [['lettura', 'read-only'], ['modifica', 'with the parent\'s permissions']]) {
     for (const extra of aggiunte) {
       const frase = vm.runInNewContext(modello, { figlioId: '60eb0e69-1234-4abc-9def-0123456789ab', modalita, ...extra });

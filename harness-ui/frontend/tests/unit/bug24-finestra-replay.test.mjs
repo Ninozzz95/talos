@@ -174,6 +174,14 @@ function bancoFinestra({ generation = 7, inRigiocata = true, autoFollow = true, 
     ricordati: [],
     dimenticaSeparatoriRimontati: (nodi) => { contesto.dimenticati.push(nodi.length); },
     dimenticati: [],
+    /* 0.2.7 (ricerca nella chat): il salto con l'intorno ha le sue prove (`trova-nella-chat.spec.mjs`); qui si contano solo le chiamate
+       del cambio di chat (dimentica) e della rigiocata che riparte con un salto aperto (richiudi) */
+    registroTurniDopoSalto: () => contesto.dopoSalto,
+    dopoSalto: [],
+    dimenticaSaltoDellaRicerca: () => { contesto.saltiDimenticati += 1; },
+    saltiDimenticati: 0,
+    richiudiSaltoDellaRicerca: () => { contesto.saltiRichiusi += 1; contesto.dopoSalto.length = 0; },
+    saltiRichiusi: 0,
   };
   contesto.pesoTurnoReplay = funzione('pesoTurnoReplay', contesto);
   contesto.smontaTurnoPiuVecchioReplay = funzione('smontaTurnoPiuVecchioReplay', contesto);
@@ -576,6 +584,7 @@ function bancoCambioSessione(b) {
     figliErrore: null, figliAggiornati: null, contextCompactor: null, contextMonitor: null,
     contextChatSnapshot: null, richiestaCacheSessione: null,
     passiDelGiro: null, // FE-008 (04/11/2026): la lista dei Passi si toglie al cambio (prove in passi-del-giro e passi-chat-nuova)
+    modificaDellaChat: { lascia: niente }, // l'attesa della modifica ha le sue prove in blocchi-modifica-028
     aggancioDeiBlocchi: null, // cura BG3 round 4 (E1): the blocks' hook is reset at the change (tests in blocchi-regola-277-giro-4)
     visteDeiBlocchi: null, // cura BG3 round 5: the block's views close at the change (tests in blocchi-regola-277-giro-5)
     schedeAccesso: { dimentica: niente }, // D4 di R116: la ripresa armata si dimentica al cambio (prove in rinnovo-accesso-116)
@@ -1176,6 +1185,7 @@ function bancoBolleRigiocate({ restoring = false, differito = false } = {}) {
     // settimo giro dell'affitto (15/11/2026): la nota della riga in attesa, nello stesso gestore (prove in `affitto-note-giro-7.test.mjs`)
     EVENTO_RIGA_IN_ATTESA: 'talos.riga-in-attesa', aggiornaNotaRigaInAttesa: () => null,
     // FE-050 (01/11/2026): le righe del ripiego del motore locale e della scheda lenta, nello stesso gestore (prove nelle loro)
+    EVENTO_AGENTE_IN_CLOUD: 'talos.agente-in-cloud', aggiornaRigaAgenteInCloud: () => null, // cura G1 A1: prove in g1-a1-riga-agente-in-cloud
     EVENTO_RIPIEGO_LOCALE: 'talos.ripiego-locale', aggiornaRigaRipiegoLocale: () => null, EVENTO_SCHEDA_LENTA: 'talos.scheda-lenta', aggiornaRigaSchedaLenta: () => null,
     // 29/10/2026 (owner, CONTRATTO-CONTROLLO-SPENTO): la riga del controllo delle scritture spento, nello stesso gestore
     leggiControlloSpento: () => null, aggiornaRigaControlloSpento: () => null,
@@ -1937,4 +1947,21 @@ test('B24-47 ASSISTENTE-SOLO-DAL-VIVO: in rigiocata la domanda in corso e la car
   for (const name of nomi) h.b.handleRealEvent({ type: 'CUSTOM', name, value: {} }, 7);
   assert.deepEqual(h.b.chatALato.eventi, nomi);
   assert.equal(h.bubbles.length, 0, 'lo stato effimero non disegna niente nella chat');
+});
+
+test('TROVA-B24-01 RIGIOCATA CHE RIPARTE DOPO UN SALTO DELLA RICERCA: la chat torna contigua una volta; senza salto o dal vivo niente', () => {
+  /* cura 2 della ricerca nella chat (mutante D10 del revisore, rimasto vivo): una rigiocata che riparte con un salto aperto richiude il
+     salto prima di montare, così la finestra ritrova il suo contratto (smontati in testa, montati contigui) */
+  const c = bancoFinestra();
+  montaEvento(c);
+  assert.equal(c.saltiRichiusi, 0, 'nessun salto aperto: niente da richiudere');
+  c.dopoSalto.push('turno-a', 'turno-b');
+  montaEvento(c);
+  assert.equal(c.saltiRichiusi, 1, 'col salto aperto la rigiocata lo richiude');
+  montaEvento(c);
+  assert.equal(c.saltiRichiusi, 1, 'richiuso una volta sola');
+  c.dopoSalto.push('turno-c');
+  c.state.realSession.inRigiocata = false;
+  montaEvento(c);
+  assert.equal(c.saltiRichiusi, 1, 'dal vivo la coda cresce e il salto della persona resta');
 });

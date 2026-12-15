@@ -215,3 +215,23 @@ body.reduce-motion .gr__barra{transition:none}
 .gu__versione-tasto[aria-current]{color:var(--talos-accent-text);font-weight:600}
 .gu__sorgente{margin:var(--talos-space-sm) 0 0;padding:var(--talos-space-sm);max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:var(--talos-font-size-xs);background:var(--talos-panel);border:1px solid var(--talos-border-subtle);border-radius:var(--talos-radius-control)}
 @media (forced-colors:active){.gu__versione-tasto[aria-current]{color:Highlight}}
+
+/* row 247 (decision 278, variant A): «Modifica…», the field under the block, the wait and the outcome
+   (mockup bozzetto-247-modifica-blocco-2026-12-14.html: .sottopannello, .campo, .riga-tasti, .piccolo, .link, .attesa, .giro, .avviso, .errore) */
+.gu__modifica:not(.gu__modifica-attesa) { margin-top: 8px; background: var(--talos-panel); border: 1px solid var(--talos-border-subtle); border-radius: var(--talos-radius-control); padding: 10px; }
+.gu__modifica-etichetta { display: block; font-size: 12.5px; color: var(--talos-muted); margin: 0 0 6px; }
+.gu__modifica-campo { width: 100%; box-sizing: border-box; background: var(--talos-background); border: 1px solid var(--talos-border-strong); border-radius: var(--talos-radius-control); padding: 8px 10px; color: var(--talos-text); font: inherit; font-size: 13.5px; }
+.gu__modifica-campo:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: 1px; }
+.gu__modifica-errore + .gu__modifica-campo { margin-top: 6px; }
+.gu__modifica-tasti { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.gu__modifica-spazio { flex: 1; }
+.gu__modifica-nota, .gu__modifica-aiuto { font-size: 11.5px; color: var(--talos-muted); }
+.gu__modifica-aiuto { margin-top: 6px; }
+.gu__modifica-link { font: inherit; font-size: 12px; color: var(--talos-accent-text); text-decoration: underline; cursor: pointer; background: none; border: 0; padding: 0; }
+.gu__modifica-attesa { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; color: var(--talos-muted); }
+.gu__giro { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--talos-border-strong); border-top-color: var(--talos-accent); animation: gu-gira 1s linear infinite; }
+@keyframes gu-gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .gu__giro { animation: none; } }
+.gu__modifica-esito { font-size: 12px; color: var(--talos-success); margin-top: 8px; display: flex; gap: 8px; align-items: center; }
+.gu__modifica-avviso { font-size: 12.5px; color: var(--talos-warning); margin-top: 6px; }
+.gu__modifica-errore { font-size: 12.5px; color: var(--talos-danger); }

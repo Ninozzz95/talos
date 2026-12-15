@@ -34,7 +34,7 @@ test('R04-PRETAG-INSTALLER — la PR prova NSIS su Windows prima del tag senza p
   const setup = steps.find(p => p.uses?.startsWith('actions/setup-node@'));
   const checkout = steps.find(p => p.uses?.startsWith('actions/checkout@'));
   assert.equal(checkout.with['persist-credentials'], false);
-  assert.equal(String(setup.with['node-version']), '24');
+  assert.equal(setup.with['node-version-file'], '.github/.node-version'); // L 98 (0.2.4): un Node solo, dal file
   const named = name => { const p = steps.find(item => item.name === name); assert.ok(p, name); return p; };
   const go = named('Go 1.27.1 verificato');
   assert.match(go.run, /a3911b5e0e1b1053f25ed0675f4c1c6aad1e2bfcf253df2b9be4caabd2edd95d/);
@@ -96,7 +96,7 @@ test('R04-WINDOWS — Node 24, PowerShell, cache e cancelli prima dello staging'
      Il desktop resta solo su `desktop-v*` (la riga sopra). */
   assert.deepEqual(workflow.on.push.tags, ['v*', 'mobile-v*', 'desktop-v*']);
   const setup = passi.find(p => p.uses?.startsWith('actions/setup-node@'));
-  assert.equal(String(setup.with['node-version']), '24');
+  assert.equal(setup.with['node-version-file'], '.github/.node-version'); // L 98 (0.2.4): un Node solo, dal file
   assert.equal(setup.with.cache, 'npm');
   for (const lock of ['harness-ui/package-lock.json', 'harness-ui/frontend/package-lock.json', 'harness-ui/desktop/package-lock.json']) assert.ok(setup.with['cache-dependency-path'].split(/\s+/).includes(lock));
   assert.ok(passi.find(p => p.uses?.startsWith('actions/cache@')));
@@ -564,7 +564,7 @@ const SETUP_NODE_CI_ATTESO = Object.freeze({
   if: SE_DESKTOP,
   uses: 'actions/setup-node',
   with: {
-    'node-version': 24, cache: 'npm',
+    'node-version-file': '.github/.node-version', cache: 'npm',
     'cache-dependency-path': ['harness-ui/package-lock.json', 'harness-ui/frontend/package-lock.json', 'harness-ui/desktop/package-lock.json', 'context-engine/package-lock.json'].join('\n') + '\n',
   },
 });
@@ -600,7 +600,7 @@ test('R04-CI-COME-RELEASE-021 — ci.yml: checkout, setup-node, dipendenze, shel
   assert.deepEqual(perSha(job.steps[0], 'actions/checkout'), CHECKOUT_CI_ATTESO, 'ci.yml: checkout cambiato (if, path, ref…): se è voluto, si cambia anche qui');
   const setup = job.steps.filter(p => p.uses?.startsWith('actions/setup-node@'));
   assert.deepEqual(setup.map(p => perSha(p, 'actions/setup-node')), [SETUP_NODE_CI_ATTESO], 'ci.yml: setup-node cambiato: se è voluto, si cambia anche qui');
-  assert.equal(String(setup[0].with['node-version']), String(passi.find(p => p.uses?.startsWith('actions/setup-node@')).with['node-version']), 'ci.yml e release.yml sullo stesso Node');
+  assert.equal(setup[0].with['node-version-file'], passi.find(p => p.uses?.startsWith('actions/setup-node@')).with['node-version-file'], 'ci.yml e release.yml sullo stesso Node');
   assert.deepEqual(job.steps.filter(p => p.name === DIPENDENZE_CI_ATTESO.name), [DIPENDENZE_CI_ATTESO], 'ci.yml: passo delle dipendenze cambiato: se è voluto, si cambia anche qui');
   assert.deepEqual(passi.map(p => p.id ?? p.name ?? p.uses.split('@')[0]), ORDINE_DEI_PASSI_RELEASE, 'release.yml: passi aggiunti, tolti o spostati; se è voluto, si cambia anche qui');
   assert.ok(passi.indexOf(passo('commit_tag')) < passi.indexOf(passo('cancelli')), 'release.yml: le prove girano sul commit esatto del tag');
@@ -609,6 +609,66 @@ test('R04-CI-COME-RELEASE-021 — ci.yml: checkout, setup-node, dipendenze, shel
     const nomi = [...Object.keys(intero.env ?? {}), ...Object.keys(lavoro.env ?? {}), ...prima.flatMap(p => [...Object.keys(p.env ?? {}), ...scritteInGithubEnv(p)])];
     assert.deepEqual(nomi.filter(n => /^(?:CI|GITHUB_ACTIONS)$/iu.test(n)), [], `${file}: CI o GITHUB_ACTIONS riscritte prima delle prove (spengono CHAT-FILES-GO-IN-CI)`);
   }
+});
+
+/* L 98 (0.2.4, blocco 0): Node fissato in CI. Prima 10 passi setup-node su 18 dicevano 24.18.0 e 8 dicevano «24» (quello che ha il runner:
+   24.22.2 risolve `\\?\C:\…` dove 24.18 lancia EISDIR, giudice v2069). Una fonte sola, sotto .github perché l'esportazione pubblica copia
+   .github e non gli altri file nascosti della radice; e setup-node, senza il file, userebbe in silenzio il Node del runner. */
+/* Giudice v3739 (13/12/2026), cura A: i due workflow della CLI restano sul loro Node, per nome e col motivo. La CLI spedisce Node
+   24.18.0 e i suoi test di contratto girano su quello: passarli al file comune cambierebbe il Node che la CLI prova senza che la CLI
+   lo chieda. Ogni loro passo dice esattamente '24.18.0', come stringa (assert stretto: il «24» del YAML è un numero), mai il Node del runner. */
+const NODE_ESENTI = Object.freeze({
+  'cli.yml': Object.freeze({ versione: '24.18.0', passi: 2, perche: 'la CLI spedisce Node 24.18.0 con i suoi test di contratto' }),
+  'cli-release.yml': Object.freeze({ versione: '24.18.0', passi: 3, perche: 'la CLI spedisce Node 24.18.0 con i suoi test di contratto' }),
+});
+
+test('R04-NODE-UNO — ogni setup-node di ogni workflow legge .github/.node-version, che dice una versione esatta e non sotto il pavimento di engines', () => {
+  const cartella = new URL('../../../.github/workflows/', import.meta.url);
+  const versione = readFileSync(new URL('../../../.github/.node-version', import.meta.url), 'utf8').trim();
+  assert.match(versione, /^\d+\.\d+\.\d+$/u, 'una versione esatta, mai «24» né «lts»');
+  let passiNode = 0;
+  const passiEsenti = Object.fromEntries(Object.keys(NODE_ESENTI).map(nome => [nome, 0]));
+  // GitHub legge i workflow con tutte e due le estensioni: un `.yaml` col passo a mano passava (revisore del blocco 0, 19/11/2026)
+  for (const nome of readdirSync(cartella).filter(f => /\.ya?ml$/u.test(f))) {
+    const wf = load(readFileSync(new URL(nome, cartella), 'utf8'));
+    for (const [lavoro, j] of Object.entries(wf.jobs ?? {})) {
+      for (const p of j.steps ?? []) {
+        if (!p.uses?.startsWith('actions/setup-node@')) continue;
+        if (Object.hasOwn(NODE_ESENTI, nome)) {
+          passiEsenti[nome] += 1;
+          assert.strictEqual(p.with?.['node-version'], NODE_ESENTI[nome].versione, `${nome} ${lavoro}: esente (${NODE_ESENTI[nome].perche}), ma non sulla sua versione esatta`);
+          assert.strictEqual(p.with?.['node-version-file'], undefined, `${nome} ${lavoro}: esente, due fonti nello stesso passo`);
+          continue;
+        }
+        passiNode += 1;
+        assert.equal(p.with?.['node-version'], undefined, `${nome} ${lavoro}: node-version scritto a mano`);
+        assert.equal(p.with?.['node-version-file'], '.github/.node-version', `${nome} ${lavoro}: il Node non viene dalla fonte sola`);
+      }
+    }
+  }
+  assert.ok(passiNode >= 18, `setup-node trovati: ${passiNode}`);
+  // l'esenzione non copre il vuoto: ogni file esente esiste ancora con tutti i suoi passi setup-node
+  for (const [nome, quanti] of Object.entries(passiEsenti)) assert.strictEqual(quanti, NODE_ESENTI[nome].passi, `${nome}: passi setup-node esenti trovati ${quanti}`);
+  const pavimento = JSON.parse(readFileSync(new URL('../../../mobile/package.json', import.meta.url), 'utf8')).engines.node.match(/>=(\d+\.\d+\.\d+)/u)[1];
+  const n = (v) => v.split('.').map(Number);
+  const [a, b] = [n(versione), n(pavimento)];
+  assert.ok(a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] >= b[2])), `${versione} sotto il pavimento ${pavimento} di engines`);
+});
+
+/* Cura piccola del blocco 0 (giudice, 19/11/2026): desktop-source-bootstrap.yml scaricava il Node portatile con `version = '24.18.0'`
+   scritto nel Python: una seconda fonte. Non è un passo setup-node: è un download verificato con SHASUMS256 dal sito di Node. Ora fa il
+   checkout del solo file e legge la versione da lì. */
+test('R04-NODE-BOOTSTRAP — il Node portatile del bootstrap viene da .github/.node-version, mai da una versione scritta a mano', () => {
+  const wf = load(readFileSync(new URL('../../../.github/workflows/desktop-source-bootstrap.yml', import.meta.url), 'utf8'));
+  const passi = wf.jobs.runtime.steps;
+  const scarico = passi.findIndex(p => typeof p.run === 'string' && p.run.includes('nodejs.org/dist'));
+  assert.ok(scarico >= 0, 'il passo che scarica il Node portatile');
+  assert.doesNotMatch(passi[scarico].run, /version\s*=\s*['"]\d/u, 'versione scritta a mano nel Python');
+  assert.match(passi[scarico].run, /\.github\/\.node-version/u, 'la versione si legge dalla fonte sola');
+  const checkout = passi.findIndex(p => p.uses?.startsWith('actions/checkout@'));
+  assert.ok(checkout >= 0 && checkout < scarico, 'il checkout viene prima del passo che legge il file');
+  assert.equal(passi[checkout].with?.['persist-credentials'], false);
+  assert.match(String(passi[checkout].with?.['sparse-checkout'] ?? '.github/.node-version'), /\.github\/\.node-version/u);
 });
 
 /* 0.2.7 (revisione avversaria, 11/12/2026): le testate dei CHANGELOG dicevano «TBD» e il README nominava ancora 0.2.6/0.7.2, e

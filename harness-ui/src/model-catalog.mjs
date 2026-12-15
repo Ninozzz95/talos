@@ -22,6 +22,10 @@ const TTL_PREDEFINITO_MS = 10 * 60 * 1000; // 10 minuti — non richiamare OpenR
    PRIVACY.md, le novità e la riga delle Impostazioni dicono questi due numeri (prova C11). */
 export const RIPETIZIONE_DOPO_FALLIMENTO_MS = 30 * 1000;
 export const ATTESA_DOPO_FALLIMENTI_MS = 10 * 60 * 1000;
+/* Riga 31 (giudice v3577, 11/12/2026): il predefinito del ragionamento PROVATO dall ago nel pagliaio a 600k (glm-5.3 18 su 20 col
+   ragionamento basso; lo spento il fornitore lo rifiuta). Vale solo se il catalogo dichiara quel livello; la scelta dell utente vince
+   sempre (normalizzaReasoningPerModello). glm-5.3-flash resta sul predefinito del fornitore (19 su 20 anche col basso). */
+export const RAGIONAMENTO_PREDEFINITO_PROVATO = Object.freeze({ 'z-ai/glm-5.3': 'low' });
 
 export class ModelCatalogError extends Error {
   constructor(message, code = 'CATALOG_UNAVAILABLE') {
@@ -56,6 +60,8 @@ function normalizza(modelloGrezzo) {
     defaultEnabled: typeof reasoningGrezzo.default_enabled === 'boolean' ? reasoningGrezzo.default_enabled : null,
     mandatory: reasoningGrezzo.mandatory === true,
   } : null;
+  const predefinitoProvato = RAGIONAMENTO_PREDEFINITO_PROVATO[idSenzaAlias];
+  if (reasoning && predefinitoProvato && reasoning.supportedEfforts.includes(predefinitoProvato)) reasoning.defaultEffort = predefinitoProvato;
   return {
     id,
     provider,
@@ -64,6 +70,8 @@ function normalizza(modelloGrezzo) {
     contextLength: Number.isFinite(modelloGrezzo?.context_length) ? modelloGrezzo.context_length : null,
     prezzoPrompt: modelloGrezzo?.pricing?.prompt ?? null,
     prezzoCompletion: modelloGrezzo?.pricing?.completion ?? null,
+    /* riga 31 (11/12/2026): il prezzo della lettura dalla cache, solo se il catalogo lo dice (le voci senza restano byte per byte come prima) */
+    ...(modelloGrezzo?.pricing?.input_cache_read != null ? { prezzoCacheRead: modelloGrezzo.pricing.input_cache_read } : {}),
     inputModalities: listaStringhe(architecture.input_modalities),
     outputModalities: listaStringhe(architecture.output_modalities),
     supportedParameters: listaStringhe(modelloGrezzo?.supported_parameters),

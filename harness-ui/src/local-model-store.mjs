@@ -314,8 +314,9 @@ export function createLocalModelStore({ rootDir, fsImpl = {}, now = () => new Da
         if (!eCartella) for (const b of [bersaglio, ...(current.files || []).map((f) => resolve(cartella, f.path))]) if (dentro(b)) await fs.rm(b, { force: true });
         // la cartella del modello è sua per costruzione: via anche quella, mai la radice
         if (cartella !== radice && dentro(cartella)) await fs.rm(cartella, { recursive: true, force: true });
-      } catch {
-        // i pesi non si sono lasciati cancellare: i manifest vanno via lo stesso (comportamento di prima)
+      } catch (error) {
+        // row 62, point 12: the weights did not go (a file in use by an open model): the manifest stays and the caller hears why
+        return { tolto: false, motivo: typeof error?.code === 'string' ? error.code : 'rm-failed' };
       }
     }
     await fs.rm(manifestPath(id), { force: true });

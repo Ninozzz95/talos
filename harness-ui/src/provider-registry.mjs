@@ -524,7 +524,9 @@ export const REGISTRO_FORNITORI = congela({
       congela({ id: 'glm-5.3', nome: 'GLM-5.3', contextLength: 1_000_000, contestoDichiarato: '1M', maxOutputTokens: 131_072,
         fonte: 'https://docs.z.ai/guides/llm/glm-5.3', data: '2026-10-05',
         prezzi: congela({ ingresso: 1.40, cache: 0.26, uscita: 4.40 }),
-        ragionamento: congela({ livelli: congela(['low', 'high', 'max']), thinking: congela(['enabled']) }) }),
+        /* riga 31 (giudice v3577, 11/12/2026): ago nel pagliaio a 600k, glm-5.3 18 su 20 col ragionamento basso; lo spento il
+           fornitore lo rifiuta. Il predefinito di QUESTO modello è «low», gli altri GLM restano sul predefinito del fornitore. */
+        ragionamento: congela({ livelli: congela(['low', 'high', 'max']), thinking: congela(['enabled']), livelloPredefinito: 'low' }) }),
       congela({ id: 'glm-5.2', nome: 'GLM-5.2', contextLength: 1_000_000, contestoDichiarato: '1M', maxOutputTokens: 131_072,
         fonte: 'https://docs.z.ai/guides/llm/glm-5.2', data: '2026-09-12',
         prezzi: congela({ ingresso: 1.40, cache: 0.26, uscita: 4.40 }),
@@ -1829,6 +1831,7 @@ export function verificaRegistro(registro = REGISTRO_FORNITORI) {
         if (!Number.isSafeInteger(modello.contextLength) || modello.contextLength <= 0 || !Number.isSafeInteger(modello.maxOutputTokens) || modello.maxOutputTokens <= 0) throw new ProviderRegistryError(`${dove}: invalid model limits`);
         if (['ingresso', 'cache', 'uscita'].some(k => typeof modello.prezzi?.[k] !== 'number' || !Number.isFinite(modello.prezzi[k]) || modello.prezzi[k] < 0)) throw new ProviderRegistryError(`${dove}: invalid model prices`);
         if (!Array.isArray(modello.ragionamento?.livelli) || modello.ragionamento.livelli.some(l => !record.ragionamento?.livelli?.includes(l)) || !Array.isArray(modello.ragionamento.thinking) || modello.ragionamento.thinking.some(t => !['enabled', 'disabled'].includes(t))) throw new ProviderRegistryError(`${dove}: invalid reasoning options`);
+        if (modello.ragionamento.livelloPredefinito !== undefined && !modello.ragionamento.livelli.includes(modello.ragionamento.livelloPredefinito)) throw new ProviderRegistryError(`${dove}: the model default reasoning level is not one of its levels`);
       }
     }
     if (record.ragionamento?.formato !== undefined && !FORMATI_RAGIONAMENTO.includes(record.ragionamento.formato)) {

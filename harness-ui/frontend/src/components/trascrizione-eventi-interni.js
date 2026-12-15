@@ -1,4 +1,4 @@
-import { etichettaSeparatoreContesto, testiModelloInutilizzabile } from './context-separator.js';
+import { etichettaSeparatoreContesto, testiModelloInutilizzabile, EVENTO_AGENTE_IN_CLOUD, testoRigaAgenteInCloud } from './context-separator.js';
 import { fineMuta, interpretaEventoCompattazione, testoRigaCompattazione } from './compattazione-legacy.js';
 import { EVENTO_MODELLO_INUTILIZZABILE } from './motivi-compattazione.js';
 import { EVENTO_MCP_AVVIO, motivoMcp, nuoviServerNonPartiti } from './avviso-mcp.js';
@@ -97,6 +97,13 @@ export function trascriviEventoInterno(evento, contesto = creaContestoTrascrizio
   }
   /* Revisione del Blocco 22, F9: la riga che la chat disegna (FE-053), con le sue funzioni. In chat il perché sta nel `title`; in un documento da leggere dopo va scritto, e la
      riga finisce coi due punti apposta. Un evento senza modello resta col suo JSON, come ogni forma che non si riconosce. */
+  /* Cura G1 A1: l'agente in cloud, la stessa frase della chat. La partenza resta fuori: la riga di fine la sostituisce in chat, e nel
+     documento basta una riga per figlia; una forma che non si riconosce resta col suo JSON. */
+  if (evento.name === EVENTO_AGENTE_IN_CLOUD) {
+    const testo = testoRigaAgenteInCloud(evento.value);
+    if (!testo) return null;
+    return evento.value.fase === 'partito' ? { omesso: true } : { testo };
+  }
   if (evento.name === EVENTO_MODELLO_INUTILIZZABILE) {
     if (typeof evento.value?.modello !== 'string' || !evento.value.modello) return null;
     const { riga, perche } = testiModelloInutilizzabile(evento.value);

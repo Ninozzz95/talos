@@ -141,6 +141,8 @@ export async function diagnosi({
   ricercaWeb,
   // ⭐ 04/9, W0-04 — i lab accesi (config.labs): informativo, mai un problema.
   labsAccesi,
+  // Galaxy V2, interruttore unico (giudice v3308): l'interruttore del server (`GALAXY_V2_ACCESO`), che la voce delle Labs mostra com'è.
+  galaxyV2Acceso,
   // ⭐ 24/09/2026, corsia SCRATCH — lo stato della radice dei temporanei (`statoScratch()` di src/scratch.mjs).
   scratch,
   // ⭐ 24/09/2026 — come il negozio delle sessioni pubblica l'intestazione: `modalitaPubblicazioneIntestazione(cartellaStore)`
@@ -172,6 +174,7 @@ export async function diagnosi({
   if (Array.isArray(labsAccesi)) {
     risultato.labs = {
       accesi: [...labsAccesi],
+      ...(typeof galaxyV2Acceso === 'boolean' ? { galaxyV2: galaxyV2Acceso } : {}),
       ...(labsAccesi.length
         ? frase('dettaglio', `Labs on: ${labsAccesi.join(', ')} (NOT_LIVE_VALIDATED until tested).`, 'server.doctor.labs.on', { list: labsAccesi.join(', ') })
         : frase('dettaglio', 'Labs on: none.', 'server.doctor.labs.none')),
