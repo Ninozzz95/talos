@@ -10,7 +10,7 @@ import {loadEffectiveConfig} from '../config/load.ts';
 import {assessProjectTrust} from '../security/project-trust-gate.ts';
 import {createPermissionEngine} from '../security/permission-engine.ts';
 import {sessionSecretRecheck} from '../headless/run.ts';
-import {toolOutputRoot} from '../runtime/output-store.ts';
+import {savedOutputRoot,toolOutputRoot} from '../runtime/output-store.ts';
 import {importTalosModule} from '../runtime/repo.ts';
 import type {CliPaths} from '../paths.ts';
 import {t} from '../i18n/index.ts';
@@ -74,7 +74,7 @@ export async function createCliAutomationScheduler(input:{repoRoot:string;paths:
   const trust=folderTrustCache();
   const engineFor=input.engineFor??(async(folder:string)=>{
     const effective=await loadEffectiveConfig({paths:input.paths,projectRoot:folder});
-    return createPermissionEngine({projectRoot:folder,toolOutputRoot:toolOutputRoot(input.paths.dataRoot),rules:effective.value.permissions??{allow:[],ask:[],deny:[]},secretRecheck:sessionSecretRecheck(folder)}) as unknown as AutomationEngine;
+    return createPermissionEngine({projectRoot:folder,toolOutputRoot:toolOutputRoot(input.paths.dataRoot),savedOutputRoot:savedOutputRoot(input.paths.sessionsRoot),rules:effective.value.permissions??{allow:[],ask:[],deny:[]},secretRecheck:sessionSecretRecheck(folder)}) as unknown as AutomationEngine;
   });
   const permitted=registryForAutomations(input.registry,engineFor);
   /* the trust check goes in front of the CLI's registry: an untrusted folder never reaches the kernel; an entry of the old

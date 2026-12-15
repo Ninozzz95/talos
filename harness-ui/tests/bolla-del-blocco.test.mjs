@@ -107,3 +107,19 @@ test('BOLLA-BLOCCO-03 il campo non arriva mai al modello', async () => {
   assert.ok(corpo.includes('Continua'), 'la prova deve guardare il corpo vero');
   for (const dentro of [BLOCCO.chiave, BLOCCO.titolo, 'idBlocco']) assert.equal(corpo.includes(dentro), false, dentro);
 });
+
+/* riga 247, secondo giro: la bolla di «Modifica…» tiene il suo blocco (`tipo: 'modifica'`), così dopo una ricarica dice ancora «dal blocco
+   «titolo»». ⛔ Decisione 277: non è un gesto, quindi nessun evento d'azione e nessun blocco spento. */
+const MODIFICA = { idBlocco: 'b1', tipo: 'modifica', chiave: 'modifica:b1#b1', titolo: 'Costi di ottobre' };
+test('BOLLA-BLOCCO-04 la bolla di «Modifica…» resta nella storia col suo titolo, senza evento d\'azione', async (t) => {
+  assert.deepEqual(bollaValida({ testo: 'Modifica «Costi di ottobre»: x', blocco: MODIFICA }).blocco, MODIFICA);
+  const { registro, finisci } = scena(t);
+  const { sessionId } = registro.avvia('task');
+  await attesa(); finisci(0); await attesa();
+  const bolla = { testo: 'Modifica «Costi di ottobre»: x', allegati: [], blocco: MODIFICA };
+  assert.equal(registro.resume(sessionId, `${bolla.testo}\n\n(block b1: change it in place with blocco_aggiorna)`, [], { bolla }).erroreAvvio, undefined);
+  await attesa();
+  const avvii = registro.esporta(sessionId).eventi.filter((e) => e.type === 'RunStarted');
+  assert.deepEqual(avvii.at(-1).input?.bolla?.blocco, MODIFICA, 'la rigiocata ritrova il blocco della bolla');
+  assert.equal(azioni(registro, sessionId).length, 0, 'nessun evento d\'azione: il blocco non si spegne');
+});

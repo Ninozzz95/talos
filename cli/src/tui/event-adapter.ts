@@ -565,7 +565,10 @@ export function createTuiEventAdapter(secretValues:readonly string[]=[]){
       const facts=event.result?toolFacts(event.result,denial):null;
       if(facts)out.push({type:'tool.facts',toolCallId:event.toolCallId,facts});
       /* R5a lane R (Q-R5-10/11): the cut the model read, as facts the row states (the v2 result carries them). */
-      const saved=event.result?.outputSaved;
+      /* M8 (C6): the kernel's typed field first; the old marker only when there is none */
+      const kept=event.result?.savedOutput;
+      if(kept?.path)out.push({type:'tool.output.saved',toolCallId:event.toolCallId,path:kept.path,keptChars:kept.shownChars,totalChars:kept.chars});
+      const saved=kept?null:event.result?.outputSaved;
       if(saved?.path)out.push({type:'tool.output.saved',toolCallId:event.toolCallId,path:saved.path,keptChars:saved.keptChars,totalChars:saved.totalChars});
       const cut=event.result?.readCut;
       if(cut)out.push({type:'tool.read.cut',toolCallId:event.toolCallId,shownLines:cut.shownLines,totalLines:cut.totalLines,limitChars:cut.limitChars});

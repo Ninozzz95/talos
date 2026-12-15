@@ -137,10 +137,14 @@
 @import './pannello.css'; /* 29/10/2026: il pannello di destra v2 (Contesto · File · Git · Agenti · Processi), tutto dentro .talos-pannello */
 @import './selettore-modelli.css'; /* 29/10/2026: il selettore dei modelli rifatto dal bozzetto approvato (fonti in colonna, filtri, preferiti, prezzi) */
 @import './cielo.css'; /* 03/11/2026: il cielo beta di Nuova sessione (FE-040) */
+@import './galaxy.css'; /* 06/12/2026: la Galaxy V2 (lotto 6), solo con l'interruttore acceso; classi gx- */
 @import './a-lato.css'; /* 03/11/2026: la chat a lato nel pannello (FE-010) */
 @import './passi-del-giro.css'; /* 03/11/2026: i Passi sopra la riga viva (FE-008) */
 @import './lavagna.css'; /* 03/11/2026: la vista Lavagna della Bacheca (FE-009) */
 @import './barra-approvazioni.css'; /* 03/11/2026: la barra delle approvazioni (FE-011) */
 @import './blocchi.css'; /* 03/11/2026: i blocchi dell'interfaccia generativa nella chat (FE-003) */
+@import './seguiti.css'; /* riga 238 (0.2.7): i pulsanti dei prossimi messaggi sotto l'ultima risposta */
 @import './impostazioni-dalla-chat.css'; /* 02/11/2026: fase 8 «Impostazioni dalla chat» (bozzetto chiuso FE-055): carta, riga con Annulla, segno, /settings */
 @import './doctor.css'; /* 10/11/2026: 023 passo 2, il Doctor a «Elenco e pannello» (bozzetto approvato, registro 436) */
+@import './trova-nella-chat.css'; /* 05/12/2026: 0.2.7, la ricerca dentro la chat (decisione dell'owner del 12/11 09:49), spenta di serie */
+@import './allegati-grandi.css'; /* 05/12/2026: 0.2.7 riga 8, il chip del file che sale e lo spazio degli allegati in Impostazioni › Dati */

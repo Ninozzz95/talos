@@ -9,7 +9,7 @@ import {inertTerminalText,safeTalosFailure,type TalosFailure} from '../../errors
 import {describeError} from '../../i18n/error-view.ts';
 import {RECEIPT_ALLOWED_BY_KIND,RECEIPT_POSTCONDITION,RECEIPT_VIA} from '../../i18n/kernel-map.ts';
 import type {CliContextStatus,CliSessionSummary} from '../../runtime/types.ts';
-import {parseToolOutputMarker,parseToolResultCut} from '../../runtime/output-store.ts';
+import {parseToolOutputMarker,parseToolResultCut,savedOutputShownChars} from '../../runtime/output-store.ts';
 import {CLI_EVENT,MCP_START_FAILED,compactionFactOf} from '../../runtime/provider-attempts.ts';
 import {toolDisplay} from '../../tui/tool-display.ts';
 import {t,tn,type MessageId} from '../../i18n/index.ts';
@@ -186,7 +186,21 @@ const ENFORCEMENT_KEYS=new Set([
   'exitCode','requestedEnforcement','appliedEnforcement','sandboxEnforcement','backend','appContainer',
   'filesystem','network','processTree','processTreeEvidence','sandboxSpecVersion'
 ]);
-const TOOL_TOP_LEVEL_KEYS=new Set(['type','_sequenza','toolCallId','content','receipt','outcome','isError','duplicate','interrotta']);
+const TOOL_TOP_LEVEL_KEYS=new Set(['type','_sequenza','toolCallId','content','receipt','outcome','isError','duplicate','interrotta','uscitaSalvata']);
+/*
+ * M8 (PC 0.2.8, C6): the kernel saved a long output ONCE (uscita-su-file.mjs) and says so in a typed field, `uscitaSalvata`
+ * ({percorso,caratteri,righe} or {motivo,caratteri,righe}, agui-events.mjs). v2 names it in English, `savedOutput`; the row reads
+ * the field, never the notice text. Codex keeps a truncated output's facts as fields too (exec_cell/model.rs:23-24).
+ */
+const SAVED_OUTPUT_REASON={'troppo-grande':'too-large','chat-piena':'chat-full','scrittura':'write-failed'} as const;
+function savedOutputFrom(value:unknown,content:string):NonNullable<TalosV2ToolResult['savedOutput']>|null{
+  const saved=objectValue(value);if(!saved)return null;
+  const chars=numberValue(saved.caratteri),lines=numberValue(saved.righe);if(chars===null||lines===null)return null;
+  const shownChars=Math.min(chars,savedOutputShownChars(content));
+  const path=stringValue(saved.percorso);if(path)return{path,chars,lines,shownChars};
+  const reason=SAVED_OUTPUT_REASON[stringValue(saved.motivo) as keyof typeof SAVED_OUTPUT_REASON];
+  return reason?{path:null,chars,lines,shownChars,reason}:null;
+}
 
 function objectValue(value:unknown):Record<string,unknown>|null{
   return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
@@ -333,7 +347,7 @@ function toolResultFromNative(raw:Record<string,unknown>):TalosV2ToolResult|null
   };
   /* R5a lane R (Q-R5-10/11, additive): the two cut markers the model read, as facts. */
   const content=String(raw.content??'');
-  const saved=parseToolOutputMarker(content);const cut=parseToolResultCut(content);
+  const saved=parseToolOutputMarker(content);const cut=parseToolResultCut(content);const savedOutput=savedOutputFrom(raw.uscitaSalvata,content);
   return{
     toolCallId,
     status:toolStatus(raw,receiptStatus),
@@ -344,6 +358,7 @@ function toolResultFromNative(raw:Record<string,unknown>):TalosV2ToolResult|null
     /* owner 13/10/2026: a discarded identical copy is said as a fact (agent-service.mjs marks it `duplicate: true`) */
     ...(raw.duplicate===true&&raw.outcome==='cancelled'?{duplicate:true as const}:{}),
     ...(saved?{outputSaved:{path:saved.path,keptChars:saved.keptChars,totalChars:saved.totalChars}}:{}),
+    ...(savedOutput?{savedOutput}:{}),
     ...(cut?{readCut:{shownLines:cut.shownLines,totalLines:cut.totalLines,limitChars:cut.limitChars,shownChars:cut.shownChars,totalChars:cut.totalChars}}:{}),
   };
 }

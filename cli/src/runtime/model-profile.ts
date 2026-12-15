@@ -45,6 +45,8 @@ const state={
   rowsFor:(()=>({runtime:[],registry:[]})) as RowsFor,
   registry:{} as Record<string,any>,
   overrides:new Map<string,{windowTokens:number|null;outputTokens:number|null}>(),
+  /* row 31: `config.models.<id>.workingWindow`, apart from the profile: it never changes the window a request is sized on */
+  workingWindows:new Map<string,number>(),
   ollama:new Map<string,Layer>(),
   live:new Map<string,Layer&{price:ModelPrice|null}>(),
   modelsDev:new Map<string,Layer&{price:ModelPrice|null}>(),
@@ -61,24 +63,30 @@ function today(now=Date.now()){return new Date(now).toISOString().slice(0,10);}
  *  learnt again (models.dev from its disk cache). */
 export function configureModelProfiles({rowsFor,registry}:{rowsFor:RowsFor;registry:Record<string,any>}){
   state.rowsFor=rowsFor;state.registry=registry??{};
-  state.overrides.clear();state.ollama.clear();state.live.clear();state.modelsDev.clear();
+  state.overrides.clear();state.workingWindows.clear();state.ollama.clear();state.live.clear();state.modelsDev.clear();
 }
 /** Test and restart hygiene: every layer back to empty. */
 export function resetModelProfiles(){
   state.rowsFor=()=>({runtime:[],registry:[]});state.registry={};
-  state.overrides.clear();state.ollama.clear();state.live.clear();state.modelsDev.clear();
+  state.overrides.clear();state.workingWindows.clear();state.ollama.clear();state.live.clear();state.modelsDev.clear();
 }
 
 /** `config.models` (validated by config/load.ts): `{"provider:model":{contextWindow,maxOutputTokens?}}`. */
 export function setModelOverrides(models:unknown){
-  state.overrides.clear();
+  state.overrides.clear();state.workingWindows.clear();
   if(!models||typeof models!=='object'||Array.isArray(models))return;
   for(const [id,row] of Object.entries(models as Record<string,any>)){
-    const windowTokens=positiveInteger(row?.contextWindow),outputTokens=positiveInteger(row?.maxOutputTokens);
-    if(windowTokens===null&&outputTokens===null)continue;
+    const windowTokens=positiveInteger(row?.contextWindow),outputTokens=positiveInteger(row?.maxOutputTokens),workingWindow=positiveInteger(row?.workingWindow);
     const split=splitModelId(id);if(!split)continue;
+    if(workingWindow!==null)state.workingWindows.set(keyOf(split.provider,split.model),workingWindow);
+    if(windowTokens===null&&outputTokens===null)continue;
     state.overrides.set(keyOf(split.provider,split.model),{windowTokens,outputTokens});
   }
+}
+
+/** Row 31: the working window the configuration gives this model (`models.<id>.workingWindow`), or null. */
+export function configuredWorkingWindow({provider,model}:{provider:string;model:string}):number|null{
+  return state.workingWindows.get(keyOf(provider,model))??null;
 }
 
 /** The provider part of a TALOS model id: a known registry prefix, else OpenRouter (model-destination.mjs:65-75). */

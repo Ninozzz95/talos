@@ -284,13 +284,19 @@ function parametriPs(argomenti) {
 
 /* ── la lettura ─────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 
-/** Dove scrive un comando della shell, a parole. Mai un'eccezione: un errore è un bersaglio illeggibile, se il testo può scrivere. */
-export function scrittureDelComando(comando, { cartella, home = homedir(), piattaforma = process.platform, ambiente = process.env } = {}) {
+/**
+ * Dove scrive un comando della shell, a parole. Mai un'eccezione: un errore è un bersaglio illeggibile, se il testo può scrivere.
+ * Riga 8 (PC 0.2.7), giro 2 (giudice v3313): `osserva`, facoltativo, riceve OGNI comando semplice con la cartella dove gira (dopo `cd`,
+ * `pushd`, `Set-Location`; `null` se non si sa) e le sue parole, più `risolvi` che dà il percorso assoluto di una parola da lì. Lo usa la
+ * vista degli allegati (`vista-allegati-shell.mjs`) per misurare sul disco ogni posto che il comando raggiunge. Senza `osserva` niente cambia.
+ */
+export function scrittureDelComando(comando, { cartella, home = homedir(), piattaforma = process.platform, ambiente = process.env, osserva = null } = {}) {
   const esito = { bersagli: [], illeggibili: [], globali: [], chiaviDiGit: [], operandi: [] }
   const testo = String(comando ?? '')
   if (testo.trim() === '' || typeof cartella !== 'string' || cartella === '') return esito
   try {
     const ctx = contesto({ cartella, home: typeof home === 'string' ? home : '', piattaforma, ambiente, progettiCritici: [] })
+    ctx.osserva = typeof osserva === 'function' ? osserva : null
     ctx.conto = { letture: 0, lavoro: 0, espansi: 0, glob: 0 }
     ctx.perDisco = new Map()
     ctx.legate = legateNelTesto(testo)
@@ -347,13 +353,19 @@ function leggiTestoCon(testo, ctx, dove, profondita, esito, apici) {
   let precedente = null
   const comandi = comandiSemplici(senzaDuplicazioni(senzaCorpi), apici ?? !ctx.windows)
   const conIlSistema = ctx.windows && comandi.some((c) => DEL_SISTEMA_WINDOWS.has(nomeDelComando(c[0]?.testo ?? '')))
+  /* Riga 8, giro 3: in cmd `&` separa due comandi che girano UNO DOPO L ALTRO e le parentesi non aprono una sottoshell: un `cd` vale per
+     tutto ciò che segue (misurato il 07/12/2026: `cd .. & cd` stampa la madre). La regola di bash resta per bash e PowerShell. */
+  const comeCmd = ctx.windows && !((ctx.dentroPowerShell ?? 0) > 0) && apici !== 'posix'
   for (const comando of comandi) {
     ctx.comeIlSistema = false
     if ((ctx.comandiLetti += 1) > TETTO_COMANDI) { esito.illeggibili.push({ scritto: testo.slice(0, 120), come: 'troppo-complesso' }); return }
     /* la regola di bash: la cartella messa da parte prima di una sottoshell o di una lista in sottofondo torna dopo di lei */
-    for (; daRiprendere > 0 && daParte.length; daRiprendere -= 1) cartella = daParte.pop()
-    for (let k = 0; k < (comando.salvaPrima ?? 0); k += 1) daParte.push(cartella)
-    daRiprendere = comando.ripristinaDopo ?? 0
+    if (!comeCmd) {
+      for (; daRiprendere > 0 && daParte.length; daRiprendere -= 1) cartella = daParte.pop()
+      for (let k = 0; k < (comando.salvaPrima ?? 0); k += 1) daParte.push(cartella)
+      daRiprendere = comando.ripristinaDopo ?? 0
+    }
+    if (ctx.windows) dividiCdAttaccato(comando) // riga 8, giro 3 (giudice v3315 c): `cd..`, `chdir..`, `pushd..`, `cd\`, `cd=..` sono un cd
     for (const w of comando) for (const dentro of sostituzioniDi(w.testo)) leggiTesto(dentro, ctx, cartella, profondita + 1, esito)
     for (const w of comando) if (w.gruppo !== undefined) leggiTesto(w.gruppo, ctx, cartella, profondita + 1, esito)
     if (comando.some((w) => w.testo.includes('=')) || /^(?:for|do|read|set|export)$/iu.test(comando[0]?.testo ?? '')) ctx.versione += 1
@@ -369,6 +381,7 @@ function leggiTestoCon(testo, ctx, dove, profondita, esito, apici) {
     const sopra = precedente
     precedente = parole
     if (parole.length === 0) continue
+    if (ctx.osserva) ctx.osserva({ cartella: qui, parole, risolvi: (s) => bersaglioAssoluto(s, ctx, qui) }) // riga 8: ogni comando, da dove gira
     const nome = nomeDelComando(parole[0].testo)
     const argomenti = parole.slice(1).map((w) => w.testo)
     if (COMANDI_CHE_SPOSTANO.has(nome) || nome === 'popd' || nome === 'pop-location') {
@@ -383,6 +396,7 @@ function leggiTestoCon(testo, ctx, dove, profondita, esito, apici) {
       const cdInRete = ctx.windows && cartella && !portaInRete(cartella, WIN) && /^(?:[\\/]{2}|[$%])/u.test(senzaFornitore(String(verso ?? ''))) ? portaInRete(L.espanso(verso, ctx, prima) ?? '', WIN) : null
       if (cdInRete) cartella = cdInRete.breve
       ctx.comeIlSistema = false
+      if (ctx.osserva) { const dove = cartella; ctx.osserva({ cartella: dove, parole, risolvi: (s) => bersaglioAssoluto(s, ctx, prima) }) } // riga 8: dove porta il cd
       continue
     }
     if ((/^(?:source|\.)$/u.test(parole[0].testo) && !/^\(/u.test(parole[1]?.testo ?? '')) || /[\\/]activate(?:\.bat|\.ps1|\.fish|\.csh)?$/iu.test(parole[0].testo)) {
@@ -394,6 +408,20 @@ function leggiTestoCon(testo, ctx, dove, profondita, esito, apici) {
     operandiDelComando(nome, parole, ctx, qui, testo, esito, apici === 'cmd', comando)
     ctx.comeIlSistema = false
   }
+}
+
+/*
+ * Riga 8 (PC 0.2.7), giro 3 (giudice v3315, punto c; revisore di sicurezza del giro 2, punto 1): cmd chiude il nome di `cd`, `chdir` e `pushd`
+ * al primo `.`, `\`, `/`, `,`, `;`, `=` (misurato il 07/12/2026 su cmd.exe: `cd..`, `CD..`, `chdir..`, `pushd..`, `cd\`, `cd/d X`, `cd.\..`,
+ * `cd,..`, `cd=..` cambiano cartella; `popd..` no), e PowerShell ha le funzioni `cd..` e `cd\`. Prima `cd..` restava un programma ignoto e la
+ * cartella non cambiava: un comando dopo sembrava girare ancora nella vista. Ora la parola si divide in `cd` e il suo argomento.
+ */
+const CD_ATTACCATO = /^(cd|chdir|pushd)([.\\/,;=][\s\S]*)$/iu
+function dividiCdAttaccato(comando) {
+  const m = comando.length > 0 ? CD_ATTACCATO.exec(comando[0].testo) : null
+  if (!m) return
+  const verso = m[2].replace(/^[,;=]+/u, '')
+  comando.splice(0, 1, { ...comando[0], testo: m[1] }, ...(verso === '' ? [] : [{ ...comando[0], testo: verso }]))
 }
 
 /** `D=$(mktemp -d)`: la variabile vale una cartella nuova nella temporanea (senza `-p`/`--tmpdir`/un modello con la barra). */
@@ -504,7 +532,14 @@ function operandiDelComando(nome, parole, ctx, qui, testo, esito, cmd, comando) 
   const dove = { bersagli: esito.operandi, illeggibili: esito.operandi }
   ctx.visti = (ctx.vistiOperandi ??= new Set()) // un operando già letto non nasconde un bersaglio vero dopo (lo stesso testo)
   try {
-    if (qui === null || ctx.p.resolve(qui) !== ctx.p.resolve(ctx.cartella)) aggiungi(qui, { cartella: true, come: 'operando' }, ctx, qui, dove) // dopo un cd: dove gira
+    if (qui === null || ctx.p.resolve(qui) !== ctx.p.resolve(ctx.cartella)) { // dopo un cd: dove gira
+      const n = esito.operandi.length
+      aggiungi(qui, { cartella: true, come: 'operando' }, ctx, qui, dove)
+      /* riga 8, giro 3: la cartella dove il programma gira; `leggeSoltanto` se, tolte le redirezioni (bersagli misurati a parte), è una lettura */
+      const { parole: senzaRedirezioni } = staccaRedirezioni(comando)
+      const leggeSoltanto = unComandoCheLegge(Object.assign([...senzaRedirezioni], { sfondo: comando.sfondo }), ctx.windows)
+      for (let k = n; k < esito.operandi.length; k += 1) Object.assign(esito.operandi[k], { daDoveGira: true, ...(leggeSoltanto ? { leggeSoltanto: true } : {}) })
+    }
     parole.forEach(({ testo: p }, i) => {
       const lunga = /^(?:--[^\s=:]+|-[A-Za-z][\w-]*)[=:]([\s\S]+)$/u.exec(p)?.[1] ?? (ctx.windows ? /^\/[A-Za-z]+:([\s\S]+)$/u.exec(p)?.[1] : undefined)
       const corte = lunga === undefined && /^-[A-Za-z]/u.test(p) ? Array.from({ length: /^-[A-Za-z]+/u.exec(p)[0].length - 1 }, (_, k) => p.slice(k + 2)) : []
@@ -958,6 +993,9 @@ const GREP_NUM = new RegExp(`^-[${GREP.brevi}]*\\d+[${GREP.brevi}]*$`, 'u') // G
 const SENZA_GLOB = new Set(['sort', 'uniq', 'find', 'sed', 'rg', 'git']) // un glob può diventare un'opzione che scrive (`-o…`)
 const DOPO = { uniq: (o) => o.length <= 1, sed: (o) => /^(?:\d+|\$)(?:,(?:\d+|\$))?p$/u.test(o[0] ?? '') }
 const ESPANDE = /\$[\w{(]|`|%[^%\s]+%/u
+/* Via B della cura 0.2.7 (giudice v3217, terzo giro ROSSO): `git -C D`, `--git-dir`, `--work-tree` NON sono letture, come su 7165b06c4 (la
+   carta «fuori dal progetto», il rifiuto della Sola lettura): il nucleo non apre più il deposito che colpiscono (il controllo stesso, su un
+   clone parziale, faceva partire il suo uploadpack). */
 const barraAmmessa = (a, barre) => { const b = a.toLowerCase(); return barre.some((x) => (x.endsWith(':') ? b.startsWith(x) : b === x)) }
 function unComandoCheLegge(comando, windows) {
   if (comando.sfondo || comando.some((w) => w.gruppo !== undefined || w.sostituzione || ESPANDE.test(w.testo) || /[@!+*?]\(/u.test(w.testo))) return false
@@ -996,4 +1034,102 @@ export function soloLetture(comando, { piattaforma = process.platform } = {}) {
   try {
     return [true, false, ...(GUSCI_VERI[piattaforma] ?? ['posix'])].every((posix) => { const c = comandiSemplici(senzaDuplicazioni(testo), posix); return c.length > 0 && c.every((x) => unComandoCheLegge(x, piattaforma === 'win32')) })
   } catch { return false }
+}
+
+/*
+ * ⛔⛔ Cura 0.2.7 (giudice v3208, buco trovato dalla CLI): le letture di git che il nucleo guarda prima di lasciarle passare. Restituisce le
+ *   invocazioni di git di un testo che, tolte le opzioni globali e l'ambiente davanti a git, è fatto solo di letture (lo stesso elenco chiuso
+ *   di `soloLetture`, le stesse letture di ogni shell); `null` se non lo è (allora decidono i livelli, come prima). Per ognuna:
+ *   - `opzioni`: le `-c` della riga, da rigiocare in `git config` (la riga vince sul deposito); mai `-p`/`--paginate`;
+ *   - `ambiente`: `GIT_CONFIG_COUNT/KEY_n/VALUE_n` scritti davanti a git;
+ *   - `ignoto`: la configurazione non si sa dal testo (un valore con `$`, `%X%` o un backtick; `--exec-path=`; `--config-env`; un'altra
+ *     variabile davanti a git, tranne lingua, terminale e `PAGER=cat`; un `set`/`export GIT_*` prima): il nucleo chiede, mai il silenzio;
+ *   - `alias`: il sotto-comando non è un comando interno di git né una lettura (un alias della configurazione può eseguire qualunque cosa).
+ * ⛔⛔ VIA B (giudice v3217: il terzo giro è stato ROSSO, il controllo stesso apriva il deposito colpito e su un clone parziale ne faceva
+ *   partire l'uploadpack in tutti i 7 livelli). Le forme che portano git in un deposito DIVERSO dalla cartella della chat tornano fuori dalle
+ *   letture e si comportano esattamente come su 7165b06c4 (la carta «fuori dal progetto», il rifiuto della Sola lettura): `-C`,
+ *   `--git-dir`, `--work-tree`, `--bare`, `GIT_DIR=`/`GIT_WORK_TREE=` davanti a git, e un `cd`/`chdir`/`pushd`/`popd`/`Set-Location`/
+ *   `Push-Location`/`Pop-Location`/`cd..\x` nella riga ⇒ `null`. Il nucleo non apre mai un altro deposito; resta il cancello della cartella
+ *   della chat (ganci, firme, sottomoduli, clone parziale: `programmiDiUnaLettura`), che chiude difetti vecchi.
+ *   Come Codex, che ammette da solo solo sequenze di parole semplici (`codex-rs/shell-command/src/bash.rs:22-29`), Hermes, che legge le
+ *   opzioni globali col valore prima del sotto-comando (`approval/detection/self_repo_guard.py:53-55`), e Claude Code, per cui `-C`,
+ *   `--git-dir`, `GIT_DIR`/`GIT_WORK_TREE` portano git fuori dalla sua cartella (`CHANGELOG.md:7366`).
+ */
+const GIT_GLOBALI_SEMPLICI = new Set(['--no-pager', '-P', '-p', '--paginate', '--no-replace-objects', '--literal-pathspecs', '--glob-pathspecs', '--noglob-pathspecs', '--icase-pathspecs', '--no-optional-locks', '--no-advice'])
+const GIT_GLOBALI_CON_VALORE = new Set(['-c', '--namespace', '--exec-path', '--config-env'])
+/* via B: le globali che portano git in un altro deposito (o fanno della cartella un deposito nudo); con loro la riga non è una lettura */
+const GIT_GLOBALI_ALTROVE = new Set(['-C', '--git-dir', '--work-tree', '--bare'])
+const AMBIENTE_DEL_BERSAGLIO = /^(?:GIT_CONFIG_COUNT|GIT_CONFIG_(?:KEY|VALUE)_\d+)$/u
+const AMBIENTE_ALTROVE = /^(?:GIT_DIR|GIT_WORK_TREE)$/u
+const AMBIENTE_INNOCUO = /^(?:LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|NO_COLOR|GIT_OPTIONAL_LOCKS|GIT_TERMINAL_PROMPT)$/u
+/* `git --list-cmds=builtins` (Git 2.55): un alias con uno di questi nomi git lo ignora */
+const GIT_INTERNI = new Set(('add am annotate apply archive backfill bisect blame branch bugreport bundle cat-file check-attr check-ignore check-mailmap check-ref-format checkout checkout-index cherry cherry-pick clean clone column commit commit-graph commit-tree config count-objects credential describe diagnose diff diff-files diff-index diff-pairs diff-tree difftool fast-export fast-import fetch fetch-pack fmt-merge-msg for-each-ref for-each-repo format-patch fsck gc grep hash-object help history hook index-pack init init-db interpret-trailers last-modified log ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge merge-base merge-file merge-index merge-tree mktag mktree multi-pack-index mv name-rev notes pack-objects pack-refs patch-id prune prune-packed pull push range-diff read-tree rebase receive-pack reflog refs remote repack replace replay repo rerere reset restore rev-list rev-parse revert rm send-pack shortlog show show-branch show-index show-ref sparse-checkout stage stash status stripspace switch symbolic-ref tag unpack-file unpack-objects update-index update-ref update-server-info upload-archive upload-pack var verify-commit verify-pack verify-tag version whatchanged worktree write-tree').split(' '))
+/* Giro 2 (GIALLO del revisore, costo zero in carte): un git in sottofondo (`&`, che in cmd è «poi») e un git che scrive l'uscita in un file
+   (`> out.txt`) si guardano come gli altri: la risposta aggiunge al massimo la carta di un deposito con un programma. */
+function unGitInLettura(comando, windows) {
+  if (comando.some((w) => w.gruppo !== undefined || w.sostituzione || /[@!+*?]\(/u.test(w.testo))) return null
+  const { parole: resto } = staccaRedirezioni(comando)
+  const parole = []
+  for (let i = 0; i < resto.length; i += 1) {
+    if (/^\d*<$/u.test(resto[i].testo)) { i += 1; continue }
+    if (!/^\d*<[^<>(&]/u.test(resto[i].testo)) parole.push(resto[i])
+  }
+  let k = 0
+  while (k < parole.length && /^[A-Za-z_]\w*=/u.test(parole[k].testo)) k += 1
+  if (k === parole.length || parole[k].testo.toLowerCase().replace(/\.exe$/u, '') !== 'git') return k === 0 && unComandoCheLegge(comando, windows) ? true : null
+  const inv = { opzioni: [], ambiente: {}, ignoto: false }
+  for (const w of parole.slice(0, k)) {
+    const [nome, valore] = [w.testo.slice(0, w.testo.indexOf('=')), w.testo.slice(w.testo.indexOf('=') + 1)]
+    if (AMBIENTE_ALTROVE.test(nome)) return null // via B: `GIT_DIR=x git status` come su 7165b06c4
+    if (AMBIENTE_DEL_BERSAGLIO.test(nome) && !ESPANDE.test(valore)) inv.ambiente[nome] = valore
+    else if (!AMBIENTE_INNOCUO.test(nome) && !(/^(?:GIT_)?PAGER$/u.test(nome) && /^(?:cat)?$/u.test(valore))) inv.ignoto = true
+  }
+  let i = k + 1
+  for (; i < parole.length; i += 1) {
+    const a = parole[i].testo
+    if (GIT_GLOBALI_SEMPLICI.has(a)) continue
+    const unita = /^(--[a-z-]+)=([\s\S]*)$/u.exec(a)
+    const nome = unita ? unita[1] : a
+    if (GIT_GLOBALI_ALTROVE.has(nome)) return null // via B: `git -C D`, `--git-dir`, `--work-tree`, `--bare` come su 7165b06c4
+    if (nome === '--exec-path' && !unita) continue // senza valore stampa la cartella e basta
+    if (!GIT_GLOBALI_CON_VALORE.has(nome)) break
+    const valore = unita ? unita[2] : parole[++i]?.testo
+    if (valore === undefined) return null
+    if (nome === '--exec-path' || nome === '--config-env' || ESPANDE.test(valore)) inv.ignoto = true
+    else if (nome === '-c') inv.opzioni.push('-c', valore)
+  }
+  const sotto = parole[i]?.testo
+  if (sotto === undefined || sotto.startsWith('-')) return null
+  /* rumore (decisione 375): `storia` = la lettura guarda solo commit e riferimenti, mai i file dell'albero (i filtri clean/process non partono) */
+  if (unComandoCheLegge(Object.assign([{ testo: 'git' }, ...parole.slice(i)], { sfondo: false }), windows)) return /^(?:log|show|shortlog|rev-parse)$/u.test(sotto) ? { ...inv, storia: true } : inv
+  return /^[a-z0-9][\w.-]*$/iu.test(sotto) && !GIT_INTERNI.has(sotto.toLowerCase()) ? { ...inv, alias: sotto.toLowerCase() } : null
+}
+export function invocazioniDiGitInLettura(comando, { piattaforma = process.platform } = {}) {
+  const testo = String(comando ?? '')
+  if (!/\bgit\b/iu.test(testo) || /<<|[<>]\(|(?:^|[\s,])@/u.test(testo) || (piattaforma === 'win32' && ALIAS_DI_POWERSHELL.test(testo))) return null
+  const viste = new Map()
+  const windows = piattaforma === 'win32'
+  try {
+    for (const posix of [true, false, ...(GUSCI_VERI[piattaforma] ?? ['posix'])]) {
+      const comandi = comandiSemplici(senzaDuplicazioni(testo), posix)
+      if (comandi.length === 0) return null
+      let ambienteIgnoto = false
+      for (const c of comandi) {
+        if (cambiaCartella(c)) return null // via B: git dopo un cd colpisce un altro deposito, come su 7165b06c4 (`comandoCheSoloLegge`)
+        /* giro 2: `set GIT_DIR=…&& git status` (cmd), `export GIT_DIR=…; git status` (bash): configurazione ignota, la carta chiede */
+        const parole = staccaRedirezioni(c).parole.map((w) => w.testo)
+        if (/^(?:set|export)$/iu.test(parole[0] ?? '') && parole.length > 1 && parole.slice(1).every((p) => /^"?GIT_\w*=/iu.test(p))) { ambienteIgnoto = true; continue }
+        const letto = unGitInLettura(c, windows)
+        if (letto === null) return null
+        if (letto !== true) { const v = ambienteIgnoto ? { ...letto, ignoto: true } : letto; viste.set(JSON.stringify(v), v) }
+      }
+    }
+  } catch { return null }
+  return viste.size ? [...viste.values()] : null
+}
+/* Un comando che cambia cartella: `cd`/`chdir`/`pushd`/`popd`/`Set-Location`/`sl`/`Push-Location`/`Pop-Location`, e il `cd..\x` attaccato di cmd
+   (giro 2, GIALLO: `chdir` e `pushd` prima sfuggivano). Via B: la riga non è più una lettura per il cancello di git. */
+function cambiaCartella(comando) {
+  const nome = staccaRedirezioni(comando).parole[0]?.testo ?? ''
+  return /^(?:cd|chdir|pushd|popd|set-location|sl|push-location|pop-location)$/iu.test(nome) || /^(?:cd|chdir)[.\\/]/iu.test(nome)
 }

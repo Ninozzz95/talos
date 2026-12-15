@@ -1,0 +1,1978 @@
+{
+ "fonte": "bozzetto-galaxy-v2-APPROVATO-UFFICIALE.html :2617-2627 rng(26112026) + datiB5 :1303",
+ "sha256Bozzetto": "bb3decc36d9c6fff6fa8aaf629689582300ff4b19ed40f7fee3182b276de5ca5",
+ "ora": "2026-12-06T10:00:00Z",
+ "nome": "ENORMI",
+ "progetti": [
+  {
+   "nome": "Atlante",
+   "sessioni": [
+    {
+     "id": "e7",
+     "en": "Review of the API",
+     "it": "Revisione dell'API",
+     "stato": "lavoro",
+     "minFa": 14.192,
+     "motivo": null,
+     "token": 8814,
+     "figlie": []
+    },
+    {
+     "id": "e9",
+     "en": "Index of the menu",
+     "it": "Indice del menu",
+     "stato": "lavoro",
+     "minFa": 3.582,
+     "motivo": null,
+     "token": 209324,
+     "figlie": []
+    },
+    {
+     "id": "e12",
+     "en": "Prototype of the CI",
+     "it": "Prototipo della CI",
+     "stato": "lavoro",
+     "minFa": 6.809,
+     "motivo": null,
+     "token": 5356,
+     "figlie": []
+    },
+    {
+     "id": "e18",
+     "en": "Fix of the search",
+     "it": "Correzione della ricerca",
+     "stato": "lavoro",
+     "minFa": 26.222,
+     "motivo": null,
+     "token": 239182,
+     "figlie": []
+    },
+    {
+     "id": "e30",
+     "en": "Cleanup of the CI",
+     "it": "Pulizia della CI",
+     "stato": "nuova",
+     "minFa": 6.189,
+     "motivo": null,
+     "token": 15703,
+     "figlie": []
+    },
+    {
+     "id": "e31",
+     "en": "Review of the menu",
+     "it": "Revisione del menu",
+     "stato": "finita",
+     "minFa": 4082.639,
+     "motivo": null,
+     "token": 28063,
+     "figlie": []
+    },
+    {
+     "id": "e32",
+     "en": "Fix of the API",
+     "it": "Correzione dell'API",
+     "stato": "finita",
+     "minFa": 2211.83,
+     "motivo": null,
+     "token": 243075,
+     "figlie": []
+    },
+    {
+     "id": "e38",
+     "en": "Review of the budget",
+     "it": "Revisione del bilancio",
+     "stato": "finita",
+     "minFa": 2874.082,
+     "motivo": null,
+     "token": 833421,
+     "figlie": []
+    },
+    {
+     "id": "e55",
+     "en": "Draft of the menu",
+     "it": "Bozza del menu",
+     "stato": "finita",
+     "minFa": 4381.577,
+     "motivo": null,
+     "token": 11504,
+     "figlie": []
+    },
+    {
+     "id": "e63",
+     "en": "Migration of the menu",
+     "it": "Migrazione del menu",
+     "stato": "finita",
+     "minFa": 1060.835,
+     "motivo": null,
+     "token": 115748,
+     "figlie": []
+    },
+    {
+     "id": "e71",
+     "en": "Audit of the search",
+     "it": "Controllo della ricerca",
+     "stato": "finita",
+     "minFa": 3860.057,
+     "motivo": null,
+     "token": 432277,
+     "figlie": []
+    },
+    {
+     "id": "e99",
+     "en": "Cleanup for mobile",
+     "it": "Pulizia per il telefono",
+     "stato": "finita",
+     "minFa": 3261.842,
+     "motivo": null,
+     "token": 7796,
+     "figlie": []
+    },
+    {
+     "id": "e116",
+     "en": "Migration of the docs",
+     "it": "Migrazione dei documenti",
+     "stato": "finita",
+     "minFa": 4946.829,
+     "motivo": null,
+     "token": null,
+     "figlie": []
+    },
+    {
+     "id": "e121",
+     "en": "Audit of the CI",
+     "it": "Controllo della CI",
+     "stato": "finita",
+     "minFa": 8360.509,
+     "motivo": null,
+     "token": 302763,
+     "figlie": []
+    },
+    {
+     "id": "e132",
+     "en": "Index of the search",
+     "it": "Indice della ricerca",
+     "stato": "finita",
+     "minFa": 4904.348,
+     "motivo": null,
+     "token": 18028,
+     "figlie": []
+    },
+    {
+     "id": "e133",
+     "en": "Report of the docs",
+     "it": "Rapporto dei documenti",
+     "stato": "finita",
+     "minFa": 6361.898,
+     "motivo": null,
+     "token": 343387,
+     "figlie": []
+    },
+    {
+     "id": "e138",
+     "en": "Docs of the parser",
+     "it": "Documenti del parser",
+     "stato": "finita",
+     "minFa": 8058.524,
+     "motivo": null,
+     "token": 48454,
+     "figlie": []
+    },
+    {
+     "id": "e146",
+     "en": "Review for mobile",
+     "it": "Revisione per il telefono",
+     "stato": "finita",
+     "minFa": 1447.145,
+     "motivo": null,
+     "token": 127953,
+     "figlie": []
+    },
+    {
+     "id": "e149",
+     "en": "Report for mobile",
+     "it": "Rapporto per il telefono",
+     "stato": "finita",
+     "minFa": 2834.107,
+     "motivo": null,
+     "token": 118454,
+     "figlie": []
+    },
+    {
+     "id": "e156",
+     "en": "Prototype of the docs",
+     "it": "Prototipo dei documenti",
+     "stato": "finita",
+     "minFa": 1012.167,
+     "motivo": null,
+     "token": 55453,
+     "figlie": []
+    },
+    {
+     "id": "e162",
+     "en": "Audit of the budget",
+     "it": "Controllo del bilancio",
+     "stato": "finita",
+     "minFa": 57.653,
+     "motivo": null,
+     "token": 13841,
+     "figlie": []
+    },
+    {
+     "id": "e163",
+     "en": "Cleanup of the parser",
+     "it": "Pulizia del parser",
+     "stato": "finita",
+     "minFa": 8894.643,
+     "motivo": null,
+     "token": 104436,
+     "figlie": []
+    },
+    {
+     "id": "e164",
+     "en": "Review of the search",
+     "it": "Revisione della ricerca",
+     "stato": "finita",
+     "minFa": 3273.9,
+     "motivo": null,
+     "token": 13418,
+     "figlie": []
+    },
+    {
+     "id": "e168",
+     "en": "Review of the parser",
+     "it": "Revisione del parser",
+     "stato": "finita",
+     "minFa": 5558.685,
+     "motivo": null,
+     "token": 264894,
+     "figlie": []
+    },
+    {
+     "id": "e169",
+     "en": "Index of the CI",
+     "it": "Indice della CI",
+     "stato": "finita",
+     "minFa": 8618.084,
+     "motivo": null,
+     "token": 32809,
+     "figlie": []
+    },
+    {
+     "id": "e170",
+     "en": "Draft of the API",
+     "it": "Bozza dell'API",
+     "stato": "finita",
+     "minFa": 5579.853,
+     "motivo": null,
+     "token": 9282,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Bottega",
+   "sessioni": [
+    {
+     "id": "e5",
+     "en": "Draft of the CI",
+     "it": "Bozza della CI",
+     "stato": "errore",
+     "minFa": 14.561,
+     "motivo": null,
+     "token": 47272,
+     "figlie": []
+    },
+    {
+     "id": "e6",
+     "en": "Refactor for mobile",
+     "it": "Riordino per il telefono",
+     "stato": "lavoro",
+     "minFa": 20.407,
+     "motivo": null,
+     "token": 111159,
+     "figlie": []
+    },
+    {
+     "id": "e10",
+     "en": "Draft of the search",
+     "it": "Bozza della ricerca",
+     "stato": "lavoro",
+     "minFa": 4.475,
+     "motivo": null,
+     "token": 126021,
+     "figlie": []
+    },
+    {
+     "id": "e45",
+     "en": "Docs for mobile",
+     "it": "Documenti per il telefono",
+     "stato": "finita",
+     "minFa": 3469.438,
+     "motivo": null,
+     "token": null,
+     "figlie": []
+    },
+    {
+     "id": "e60",
+     "en": "Migration of the search",
+     "it": "Migrazione della ricerca",
+     "stato": "finita",
+     "minFa": 8196.843,
+     "motivo": null,
+     "token": 139580,
+     "figlie": []
+    },
+    {
+     "id": "e81",
+     "en": "Docs of the search",
+     "it": "Documenti della ricerca",
+     "stato": "finita",
+     "minFa": 4217.09,
+     "motivo": null,
+     "token": 98438,
+     "figlie": []
+    },
+    {
+     "id": "e83",
+     "en": "Cleanup of the CI",
+     "it": "Pulizia della CI",
+     "stato": "finita",
+     "minFa": 3993.634,
+     "motivo": null,
+     "token": 29603,
+     "figlie": []
+    },
+    {
+     "id": "e88",
+     "en": "Cleanup of the parser",
+     "it": "Pulizia del parser",
+     "stato": "finita",
+     "minFa": 59.028,
+     "motivo": null,
+     "token": 244311,
+     "figlie": []
+    },
+    {
+     "id": "e102",
+     "en": "Report of the budget",
+     "it": "Rapporto del bilancio",
+     "stato": "finita",
+     "minFa": 1314.076,
+     "motivo": null,
+     "token": 31496,
+     "figlie": []
+    },
+    {
+     "id": "e150",
+     "en": "Prototype of the docs",
+     "it": "Prototipo dei documenti",
+     "stato": "finita",
+     "minFa": 6084.927,
+     "motivo": null,
+     "token": 28282,
+     "figlie": []
+    },
+    {
+     "id": "e154",
+     "en": "Index of the docs",
+     "it": "Indice dei documenti",
+     "stato": "finita",
+     "minFa": 6059.721,
+     "motivo": null,
+     "token": 110286,
+     "figlie": []
+    },
+    {
+     "id": "e161",
+     "en": "Tests of the parser",
+     "it": "Prove del parser",
+     "stato": "finita",
+     "minFa": 6201.683,
+     "motivo": null,
+     "token": 38945,
+     "figlie": []
+    },
+    {
+     "id": "e171",
+     "en": "Review of the CI",
+     "it": "Revisione della CI",
+     "stato": "finita",
+     "minFa": 1261.568,
+     "motivo": null,
+     "token": 219513,
+     "figlie": []
+    },
+    {
+     "id": "e179",
+     "en": "Review of the menu",
+     "it": "Revisione del menu",
+     "stato": "finita",
+     "minFa": 2924.206,
+     "motivo": null,
+     "token": 120524,
+     "figlie": []
+    },
+    {
+     "id": "e184",
+     "en": "Tests of the search",
+     "it": "Prove della ricerca",
+     "stato": "finita",
+     "minFa": 4037.562,
+     "motivo": null,
+     "token": 6816,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Sito vetrina",
+   "sessioni": [
+    {
+     "id": "e2",
+     "en": "Review of the menu",
+     "it": "Revisione del menu",
+     "stato": "serve",
+     "minFa": 15.059,
+     "motivo": {
+      "tipo": "domanda",
+      "testo": "Quale cartella uso?"
+     },
+     "token": null,
+     "figlie": []
+    },
+    {
+     "id": "e28",
+     "en": "Migration for mobile",
+     "it": "Migrazione per il telefono",
+     "stato": "fermata",
+     "minFa": 22.072,
+     "motivo": null,
+     "token": 26909,
+     "figlie": []
+    },
+    {
+     "id": "e36",
+     "en": "Review of the budget",
+     "it": "Revisione del bilancio",
+     "stato": "finita",
+     "minFa": 5547.827,
+     "motivo": null,
+     "token": 15514,
+     "figlie": []
+    },
+    {
+     "id": "e43",
+     "en": "Fix of the menu",
+     "it": "Correzione del menu",
+     "stato": "finita",
+     "minFa": 5991.873,
+     "motivo": null,
+     "token": 289977,
+     "figlie": []
+    },
+    {
+     "id": "e80",
+     "en": "Docs of the API",
+     "it": "Documenti dell'API",
+     "stato": "finita",
+     "minFa": 1311.609,
+     "motivo": null,
+     "token": 554501,
+     "figlie": []
+    },
+    {
+     "id": "e107",
+     "en": "Fix of the docs",
+     "it": "Correzione dei documenti",
+     "stato": "finita",
+     "minFa": 6690.942,
+     "motivo": null,
+     "token": 21509,
+     "figlie": []
+    },
+    {
+     "id": "e110",
+     "en": "Draft for mobile",
+     "it": "Bozza per il telefono",
+     "stato": "finita",
+     "minFa": 2138.19,
+     "motivo": null,
+     "token": 98683,
+     "figlie": []
+    },
+    {
+     "id": "e120",
+     "en": "Migration of the CI",
+     "it": "Migrazione della CI",
+     "stato": "finita",
+     "minFa": 2164.727,
+     "motivo": null,
+     "token": 67618,
+     "figlie": []
+    },
+    {
+     "id": "e127",
+     "en": "Index for mobile",
+     "it": "Indice per il telefono",
+     "stato": "finita",
+     "minFa": 2177.962,
+     "motivo": null,
+     "token": 56549,
+     "figlie": []
+    },
+    {
+     "id": "e135",
+     "en": "Audit of the docs",
+     "it": "Controllo dei documenti",
+     "stato": "finita",
+     "minFa": 3518.298,
+     "motivo": null,
+     "token": 121805,
+     "figlie": []
+    },
+    {
+     "id": "e160",
+     "en": "Audit of the budget",
+     "it": "Controllo del bilancio",
+     "stato": "finita",
+     "minFa": 6614.47,
+     "motivo": null,
+     "token": 398028,
+     "figlie": []
+    },
+    {
+     "id": "e172",
+     "en": "Review for mobile",
+     "it": "Revisione per il telefono",
+     "stato": "finita",
+     "minFa": 693.036,
+     "motivo": null,
+     "token": 129046,
+     "figlie": []
+    },
+    {
+     "id": "e180",
+     "en": "Draft of the search",
+     "it": "Bozza della ricerca",
+     "stato": "finita",
+     "minFa": 7122.415,
+     "motivo": null,
+     "token": 49839,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Ricette di casa",
+   "sessioni": [
+    {
+     "id": "e21",
+     "en": "Migration of the budget",
+     "it": "Migrazione del bilancio",
+     "stato": "agenti",
+     "minFa": 13.098,
+     "motivo": null,
+     "token": 213537,
+     "figlie": [
+      {
+       "id": "e21-0",
+       "it": "Aiutante",
+       "stato": "lavoro",
+       "motivo": null
+      },
+      {
+       "id": "e21-1",
+       "it": "Verificatore",
+       "stato": "lavoro",
+       "motivo": null
+      }
+     ]
+    },
+    {
+     "id": "e29",
+     "en": "Report of the docs",
+     "it": "Rapporto dei documenti",
+     "stato": "nuova",
+     "minFa": 14.639,
+     "motivo": null,
+     "token": 68061,
+     "figlie": []
+    },
+    {
+     "id": "e34",
+     "en": "Review of the budget",
+     "it": "Revisione del bilancio",
+     "stato": "finita",
+     "minFa": 8189.539,
+     "motivo": null,
+     "token": 98065,
+     "figlie": []
+    },
+    {
+     "id": "e40",
+     "en": "Docs of the docs",
+     "it": "Documenti dei documenti",
+     "stato": "finita",
+     "minFa": 7849.402,
+     "motivo": null,
+     "token": null,
+     "figlie": []
+    },
+    {
+     "id": "e62",
+     "en": "Tests of the API",
+     "it": "Prove dell'API",
+     "stato": "finita",
+     "minFa": 5224.9,
+     "motivo": null,
+     "token": 476385,
+     "figlie": []
+    },
+    {
+     "id": "e69",
+     "en": "Index of the search",
+     "it": "Indice della ricerca",
+     "stato": "finita",
+     "minFa": 6159.609,
+     "motivo": null,
+     "token": 67027,
+     "figlie": []
+    },
+    {
+     "id": "e98",
+     "en": "Refactor of the CI",
+     "it": "Riordino della CI",
+     "stato": "finita",
+     "minFa": 469.793,
+     "motivo": null,
+     "token": 291560,
+     "figlie": []
+    },
+    {
+     "id": "e109",
+     "en": "Tests of the API",
+     "it": "Prove dell'API",
+     "stato": "finita",
+     "minFa": 5074.523,
+     "motivo": null,
+     "token": 4194,
+     "figlie": []
+    },
+    {
+     "id": "e113",
+     "en": "Docs of the menu",
+     "it": "Documenti del menu",
+     "stato": "finita",
+     "minFa": 1205.612,
+     "motivo": null,
+     "token": 24247,
+     "figlie": []
+    },
+    {
+     "id": "e143",
+     "en": "Refactor of the API",
+     "it": "Riordino dell'API",
+     "stato": "finita",
+     "minFa": 5191.544,
+     "motivo": null,
+     "token": null,
+     "figlie": []
+    },
+    {
+     "id": "e145",
+     "en": "Review of the parser",
+     "it": "Revisione del parser",
+     "stato": "finita",
+     "minFa": 2276.708,
+     "motivo": null,
+     "token": 3140,
+     "figlie": []
+    },
+    {
+     "id": "e175",
+     "en": "Index of the docs",
+     "it": "Indice dei documenti",
+     "stato": "finita",
+     "minFa": 8900.513,
+     "motivo": null,
+     "token": 15637,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Tesi",
+   "sessioni": [
+    {
+     "id": "e11",
+     "en": "Report of the docs",
+     "it": "Rapporto dei documenti",
+     "stato": "lavoro",
+     "minFa": 17.838,
+     "motivo": null,
+     "token": 13994,
+     "figlie": []
+    },
+    {
+     "id": "e22",
+     "en": "Review of the docs",
+     "it": "Revisione dei documenti",
+     "stato": "agenti",
+     "minFa": 11.065,
+     "motivo": null,
+     "token": 85599,
+     "figlie": [
+      {
+       "id": "e22-0",
+       "it": "Aiutante",
+       "stato": "lavoro",
+       "motivo": null
+      },
+      {
+       "id": "e22-1",
+       "it": "Verificatore",
+       "stato": "lavoro",
+       "motivo": null
+      }
+     ]
+    },
+    {
+     "id": "e26",
+     "en": "Index of the API",
+     "it": "Indice dell'API",
+     "stato": "interrotta",
+     "minFa": 5.638,
+     "motivo": null,
+     "token": null,
+     "figlie": []
+    },
+    {
+     "id": "e49",
+     "en": "Draft of the menu",
+     "it": "Bozza del menu",
+     "stato": "finita",
+     "minFa": 6972.574,
+     "motivo": null,
+     "token": 684539,
+     "figlie": []
+    },
+    {
+     "id": "e52",
+     "en": "Tests of the menu",
+     "it": "Prove del menu",
+     "stato": "finita",
+     "minFa": 2531.167,
+     "motivo": null,
+     "token": 69948,
+     "figlie": []
+    },
+    {
+     "id": "e53",
+     "en": "Prototype of the search",
+     "it": "Prototipo della ricerca",
+     "stato": "finita",
+     "minFa": 6380.897,
+     "motivo": null,
+     "token": 417590,
+     "figlie": []
+    },
+    {
+     "id": "e57",
+     "en": "Fix of the API",
+     "it": "Correzione dell'API",
+     "stato": "finita",
+     "minFa": 7752.658,
+     "motivo": null,
+     "token": 12703,
+     "figlie": []
+    },
+    {
+     "id": "e67",
+     "en": "Index of the API",
+     "it": "Indice dell'API",
+     "stato": "finita",
+     "minFa": 3365.663,
+     "motivo": null,
+     "token": 2927,
+     "figlie": []
+    },
+    {
+     "id": "e68",
+     "en": "Cleanup of the API",
+     "it": "Pulizia dell'API",
+     "stato": "finita",
+     "minFa": 8198.282,
+     "motivo": null,
+     "token": 232232,
+     "figlie": []
+    },
+    {
+     "id": "e70",
+     "en": "Fix of the budget",
+     "it": "Correzione del bilancio",
+     "stato": "finita",
+     "minFa": 2728.555,
+     "motivo": null,
+     "token": null,
+     "figlie": []
+    },
+    {
+     "id": "e84",
+     "en": "Cleanup of the API",
+     "it": "Pulizia dell'API",
+     "stato": "finita",
+     "minFa": 2434.597,
+     "motivo": null,
+     "token": 89960,
+     "figlie": []
+    },
+    {
+     "id": "e85",
+     "en": "Prototype for mobile",
+     "it": "Prototipo per il telefono",
+     "stato": "finita",
+     "minFa": 5450.848,
+     "motivo": null,
+     "token": 3974,
+     "figlie": []
+    },
+    {
+     "id": "e86",
+     "en": "Refactor of the CI",
+     "it": "Riordino della CI",
+     "stato": "finita",
+     "minFa": 1762.735,
+     "motivo": null,
+     "token": 2396,
+     "figlie": []
+    },
+    {
+     "id": "e89",
+     "en": "Report of the CI",
+     "it": "Rapporto della CI",
+     "stato": "finita",
+     "minFa": 4081.996,
+     "motivo": null,
+     "token": 154974,
+     "figlie": []
+    },
+    {
+     "id": "e90",
+     "en": "Index of the budget",
+     "it": "Indice del bilancio",
+     "stato": "finita",
+     "minFa": 710.122,
+     "motivo": null,
+     "token": 108267,
+     "figlie": []
+    },
+    {
+     "id": "e96",
+     "en": "Index of the API",
+     "it": "Indice dell'API",
+     "stato": "finita",
+     "minFa": 2698.767,
+     "motivo": null,
+     "token": 99270,
+     "figlie": []
+    },
+    {
+     "id": "e130",
+     "en": "Tests of the API",
+     "it": "Prove dell'API",
+     "stato": "finita",
+     "minFa": 3663.269,
+     "motivo": null,
+     "token": 58706,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Orto",
+   "sessioni": [
+    {
+     "id": "e4",
+     "en": "Draft of the menu",
+     "it": "Bozza del menu",
+     "stato": "errore",
+     "minFa": 14.176,
+     "motivo": null,
+     "token": 596174,
+     "figlie": []
+    },
+    {
+     "id": "e47",
+     "en": "Tests of the CI",
+     "it": "Prove della CI",
+     "stato": "finita",
+     "minFa": 7048.114,
+     "motivo": null,
+     "token": 45290,
+     "figlie": []
+    },
+    {
+     "id": "e65",
+     "en": "Audit of the docs",
+     "it": "Controllo dei documenti",
+     "stato": "finita",
+     "minFa": 3886.294,
+     "motivo": null,
+     "token": null,
+     "figlie": []
+    },
+    {
+     "id": "e73",
+     "en": "Migration of the docs",
+     "it": "Migrazione dei documenti",
+     "stato": "finita",
+     "minFa": 6669.744,
+     "motivo": null,
+     "token": 119599,
+     "figlie": []
+    },
+    {
+     "id": "e75",
+     "en": "Audit of the CI",
+     "it": "Controllo della CI",
+     "stato": "finita",
+     "minFa": 443.419,
+     "motivo": null,
+     "token": 60112,
+     "figlie": []
+    },
+    {
+     "id": "e76",
+     "en": "Docs of the menu",
+     "it": "Documenti del menu",
+     "stato": "finita",
+     "minFa": 4256.689,
+     "motivo": null,
+     "token": 376236,
+     "figlie": []
+    },
+    {
+     "id": "e101",
+     "en": "Draft of the menu",
+     "it": "Bozza del menu",
+     "stato": "finita",
+     "minFa": 2906.481,
+     "motivo": null,
+     "token": 771170,
+     "figlie": []
+    },
+    {
+     "id": "e128",
+     "en": "Audit for mobile",
+     "it": "Controllo per il telefono",
+     "stato": "finita",
+     "minFa": 8215.542,
+     "motivo": null,
+     "token": 32683,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Faro",
+   "sessioni": [
+    {
+     "id": "e8",
+     "en": "Review of the parser",
+     "it": "Revisione del parser",
+     "stato": "lavoro",
+     "minFa": 26.654,
+     "motivo": null,
+     "token": 33974,
+     "figlie": []
+    },
+    {
+     "id": "e13",
+     "en": "Draft of the API",
+     "it": "Bozza dell'API",
+     "stato": "lavoro",
+     "minFa": 4.287,
+     "motivo": null,
+     "token": 92374,
+     "figlie": []
+    },
+    {
+     "id": "e35",
+     "en": "Report of the search",
+     "it": "Rapporto della ricerca",
+     "stato": "finita",
+     "minFa": 1444.399,
+     "motivo": null,
+     "token": 259461,
+     "figlie": []
+    },
+    {
+     "id": "e56",
+     "en": "Audit of the parser",
+     "it": "Controllo del parser",
+     "stato": "finita",
+     "minFa": 7450.426,
+     "motivo": null,
+     "token": 141629,
+     "figlie": []
+    },
+    {
+     "id": "e93",
+     "en": "Docs for mobile",
+     "it": "Documenti per il telefono",
+     "stato": "finita",
+     "minFa": 5417.435,
+     "motivo": null,
+     "token": 102035,
+     "figlie": []
+    },
+    {
+     "id": "e115",
+     "en": "Migration for mobile",
+     "it": "Migrazione per il telefono",
+     "stato": "finita",
+     "minFa": 7083.315,
+     "motivo": null,
+     "token": 178810,
+     "figlie": []
+    },
+    {
+     "id": "e131",
+     "en": "Tests of the API",
+     "it": "Prove dell'API",
+     "stato": "finita",
+     "minFa": 918.066,
+     "motivo": null,
+     "token": 381811,
+     "figlie": []
+    },
+    {
+     "id": "e139",
+     "en": "Prototype of the budget",
+     "it": "Prototipo del bilancio",
+     "stato": "finita",
+     "minFa": 70.642,
+     "motivo": null,
+     "token": 8686,
+     "figlie": []
+    },
+    {
+     "id": "e159",
+     "en": "Prototype of the search",
+     "it": "Prototipo della ricerca",
+     "stato": "finita",
+     "minFa": 4349.418,
+     "motivo": null,
+     "token": 276385,
+     "figlie": []
+    },
+    {
+     "id": "e165",
+     "en": "Draft of the search",
+     "it": "Bozza della ricerca",
+     "stato": "finita",
+     "minFa": 7335.985,
+     "motivo": null,
+     "token": 333568,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Mappe",
+   "sessioni": [
+    {
+     "id": "e3",
+     "en": "Report of the parser",
+     "it": "Rapporto del parser",
+     "stato": "serve",
+     "minFa": 6.101,
+     "motivo": {
+      "tipo": "permesso",
+      "attrezzo": "Bash",
+      "cosa": "pnpm test --filter api"
+     },
+     "token": 618671,
+     "figlie": []
+    },
+    {
+     "id": "e14",
+     "en": "Fix of the budget",
+     "it": "Correzione del bilancio",
+     "stato": "lavoro",
+     "minFa": 2.718,
+     "motivo": null,
+     "token": 54260,
+     "figlie": []
+    },
+    {
+     "id": "e37",
+     "en": "Tests of the CI",
+     "it": "Prove della CI",
+     "stato": "finita",
+     "minFa": 8959.747,
+     "motivo": null,
+     "token": 139757,
+     "figlie": []
+    },
+    {
+     "id": "e41",
+     "en": "Prototype of the docs",
+     "it": "Prototipo dei documenti",
+     "stato": "finita",
+     "minFa": 465.874,
+     "motivo": null,
+     "token": 6390,
+     "figlie": []
+    },
+    {
+     "id": "e46",
+     "en": "Review of the budget",
+     "it": "Revisione del bilancio",
+     "stato": "finita",
+     "minFa": 4226.917,
+     "motivo": null,
+     "token": 29687,
+     "figlie": []
+    },
+    {
+     "id": "e50",
+     "en": "Refactor of the parser",
+     "it": "Riordino del parser",
+     "stato": "finita",
+     "minFa": 1600.458,
+     "motivo": null,
+     "token": 32103,
+     "figlie": []
+    },
+    {
+     "id": "e58",
+     "en": "Report of the API",
+     "it": "Rapporto dell'API",
+     "stato": "finita",
+     "minFa": 3067.597,
+     "motivo": null,
+     "token": 32890,
+     "figlie": []
+    },
+    {
+     "id": "e61",
+     "en": "Draft of the docs",
+     "it": "Bozza dei documenti",
+     "stato": "finita",
+     "minFa": 826.571,
+     "motivo": null,
+     "token": 20928,
+     "figlie": []
+    },
+    {
+     "id": "e74",
+     "en": "Cleanup of the parser",
+     "it": "Pulizia del parser",
+     "stato": "finita",
+     "minFa": 2896.183,
+     "motivo": null,
+     "token": 5597,
+     "figlie": []
+    },
+    {
+     "id": "e91",
+     "en": "Refactor of the parser",
+     "it": "Riordino del parser",
+     "stato": "finita",
+     "minFa": 3863.396,
+     "motivo": null,
+     "token": 39239,
+     "figlie": []
+    },
+    {
+     "id": "e126",
+     "en": "Cleanup of the docs",
+     "it": "Pulizia dei documenti",
+     "stato": "finita",
+     "minFa": 4768.745,
+     "motivo": null,
+     "token": 18547,
+     "figlie": []
+    },
+    {
+     "id": "e183",
+     "en": "Draft of the CI",
+     "it": "Bozza della CI",
+     "stato": "finita",
+     "minFa": 2367.185,
+     "motivo": null,
+     "token": 342573,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Archivio",
+   "sessioni": [
+    {
+     "id": "e23",
+     "en": "Draft of the search",
+     "it": "Bozza della ricerca",
+     "stato": "pausa",
+     "minFa": 28.479,
+     "motivo": null,
+     "token": 20168,
+     "figlie": []
+    },
+    {
+     "id": "e64",
+     "en": "Cleanup of the menu",
+     "it": "Pulizia del menu",
+     "stato": "finita",
+     "minFa": 2931.682,
+     "motivo": null,
+     "token": 10587,
+     "figlie": []
+    },
+    {
+     "id": "e92",
+     "en": "Tests of the CI",
+     "it": "Prove della CI",
+     "stato": "finita",
+     "minFa": 4086.815,
+     "motivo": null,
+     "token": 19721,
+     "figlie": []
+    },
+    {
+     "id": "e166",
+     "en": "Index of the API",
+     "it": "Indice dell'API",
+     "stato": "finita",
+     "minFa": 5742.004,
+     "motivo": null,
+     "token": 166419,
+     "figlie": []
+    },
+    {
+     "id": "e176",
+     "en": "Index of the parser",
+     "it": "Indice del parser",
+     "stato": "finita",
+     "minFa": 4854.027,
+     "motivo": null,
+     "token": 18102,
+     "figlie": []
+    },
+    {
+     "id": "e178",
+     "en": "Report of the menu",
+     "it": "Rapporto del menu",
+     "stato": "finita",
+     "minFa": 8711.67,
+     "motivo": null,
+     "token": 10810,
+     "figlie": []
+    },
+    {
+     "id": "e181",
+     "en": "Fix of the menu",
+     "it": "Correzione del menu",
+     "stato": "finita",
+     "minFa": 6112.154,
+     "motivo": null,
+     "token": 3832,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Cantiere",
+   "sessioni": [
+    {
+     "id": "e1",
+     "en": "Review of the API",
+     "it": "Revisione dell'API",
+     "stato": "serve",
+     "minFa": 19.551,
+     "motivo": {
+      "tipo": "permesso",
+      "attrezzo": "Bash",
+      "cosa": "pnpm test --filter api"
+     },
+     "token": 26294,
+     "figlie": []
+    },
+    {
+     "id": "e15",
+     "en": "Migration of the CI",
+     "it": "Migrazione della CI",
+     "stato": "lavoro",
+     "minFa": 9.124,
+     "motivo": null,
+     "token": 201267,
+     "figlie": []
+    },
+    {
+     "id": "e17",
+     "en": "Fix of the API",
+     "it": "Correzione dell'API",
+     "stato": "lavoro",
+     "minFa": 2.855,
+     "motivo": null,
+     "token": 145311,
+     "figlie": []
+    },
+    {
+     "id": "e19",
+     "en": "Report of the docs",
+     "it": "Rapporto dei documenti",
+     "stato": "lavoro",
+     "minFa": 5.257,
+     "motivo": null,
+     "token": 38089,
+     "figlie": []
+    },
+    {
+     "id": "e66",
+     "en": "Audit for mobile",
+     "it": "Controllo per il telefono",
+     "stato": "finita",
+     "minFa": 8667.814,
+     "motivo": null,
+     "token": 59148,
+     "figlie": []
+    },
+    {
+     "id": "e95",
+     "en": "Cleanup of the budget",
+     "it": "Pulizia del bilancio",
+     "stato": "finita",
+     "minFa": 7269.887,
+     "motivo": null,
+     "token": 42753,
+     "figlie": []
+    },
+    {
+     "id": "e97",
+     "en": "Fix of the CI",
+     "it": "Correzione della CI",
+     "stato": "finita",
+     "minFa": 8258.885,
+     "motivo": null,
+     "token": null,
+     "figlie": []
+    },
+    {
+     "id": "e103",
+     "en": "Docs for mobile",
+     "it": "Documenti per il telefono",
+     "stato": "finita",
+     "minFa": 4993.098,
+     "motivo": null,
+     "token": 188721,
+     "figlie": []
+    },
+    {
+     "id": "e104",
+     "en": "Migration of the docs",
+     "it": "Migrazione dei documenti",
+     "stato": "finita",
+     "minFa": 3260.222,
+     "motivo": null,
+     "token": 4530,
+     "figlie": []
+    },
+    {
+     "id": "e106",
+     "en": "Index of the API",
+     "it": "Indice dell'API",
+     "stato": "finita",
+     "minFa": 481.976,
+     "motivo": null,
+     "token": 306428,
+     "figlie": []
+    },
+    {
+     "id": "e129",
+     "en": "Migration of the menu",
+     "it": "Migrazione del menu",
+     "stato": "finita",
+     "minFa": 2531.331,
+     "motivo": null,
+     "token": 68929,
+     "figlie": []
+    },
+    {
+     "id": "e137",
+     "en": "Cleanup of the search",
+     "it": "Pulizia della ricerca",
+     "stato": "finita",
+     "minFa": 2312.879,
+     "motivo": null,
+     "token": 31446,
+     "figlie": []
+    },
+    {
+     "id": "e144",
+     "en": "Report of the menu",
+     "it": "Rapporto del menu",
+     "stato": "finita",
+     "minFa": 7155.648,
+     "motivo": null,
+     "token": 106205,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Officina",
+   "sessioni": [
+    {
+     "id": "e16",
+     "en": "Review of the menu",
+     "it": "Revisione del menu",
+     "stato": "lavoro",
+     "minFa": 19.003,
+     "motivo": null,
+     "token": 89871,
+     "figlie": []
+    },
+    {
+     "id": "e24",
+     "en": "Audit of the menu",
+     "it": "Controllo del menu",
+     "stato": "pausa",
+     "minFa": 6.197,
+     "motivo": null,
+     "token": 65584,
+     "figlie": []
+    },
+    {
+     "id": "e72",
+     "en": "Prototype of the CI",
+     "it": "Prototipo della CI",
+     "stato": "finita",
+     "minFa": 7196.86,
+     "motivo": null,
+     "token": 30016,
+     "figlie": []
+    },
+    {
+     "id": "e82",
+     "en": "Prototype of the docs",
+     "it": "Prototipo dei documenti",
+     "stato": "finita",
+     "minFa": 2181.163,
+     "motivo": null,
+     "token": 206777,
+     "figlie": []
+    },
+    {
+     "id": "e94",
+     "en": "Docs of the parser",
+     "it": "Documenti del parser",
+     "stato": "finita",
+     "minFa": 5719.61,
+     "motivo": null,
+     "token": 68749,
+     "figlie": []
+    },
+    {
+     "id": "e111",
+     "en": "Migration of the search",
+     "it": "Migrazione della ricerca",
+     "stato": "finita",
+     "minFa": 4646.043,
+     "motivo": null,
+     "token": 11302,
+     "figlie": []
+    },
+    {
+     "id": "e112",
+     "en": "Review of the CI",
+     "it": "Revisione della CI",
+     "stato": "finita",
+     "minFa": 4625.636,
+     "motivo": null,
+     "token": 9320,
+     "figlie": []
+    },
+    {
+     "id": "e117",
+     "en": "Draft of the parser",
+     "it": "Bozza del parser",
+     "stato": "finita",
+     "minFa": 8539.963,
+     "motivo": null,
+     "token": 29017,
+     "figlie": []
+    },
+    {
+     "id": "e118",
+     "en": "Prototype of the search",
+     "it": "Prototipo della ricerca",
+     "stato": "finita",
+     "minFa": 5167.905,
+     "motivo": null,
+     "token": 548509,
+     "figlie": []
+    },
+    {
+     "id": "e122",
+     "en": "Refactor of the CI",
+     "it": "Riordino della CI",
+     "stato": "finita",
+     "minFa": 2084.491,
+     "motivo": null,
+     "token": 190627,
+     "figlie": []
+    },
+    {
+     "id": "e134",
+     "en": "Review for mobile",
+     "it": "Revisione per il telefono",
+     "stato": "finita",
+     "minFa": 7479.987,
+     "motivo": null,
+     "token": 166645,
+     "figlie": []
+    },
+    {
+     "id": "e152",
+     "en": "Fix of the parser",
+     "it": "Correzione del parser",
+     "stato": "finita",
+     "minFa": 5074.669,
+     "motivo": null,
+     "token": 75841,
+     "figlie": []
+    },
+    {
+     "id": "e167",
+     "en": "Cleanup of the docs",
+     "it": "Pulizia dei documenti",
+     "stato": "finita",
+     "minFa": 7893.139,
+     "motivo": null,
+     "token": 829055,
+     "figlie": []
+    },
+    {
+     "id": "e173",
+     "en": "Cleanup for mobile",
+     "it": "Pulizia per il telefono",
+     "stato": "finita",
+     "minFa": 6038.859,
+     "motivo": null,
+     "token": 6139,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Bussola",
+   "sessioni": [
+    {
+     "id": "e20",
+     "en": "Draft of the parser",
+     "it": "Bozza del parser",
+     "stato": "agenti",
+     "minFa": 12.38,
+     "motivo": null,
+     "token": 20064,
+     "figlie": [
+      {
+       "id": "e20-0",
+       "it": "Aiutante",
+       "stato": "lavoro",
+       "motivo": null
+      },
+      {
+       "id": "e20-1",
+       "it": "Verificatore",
+       "stato": "lavoro",
+       "motivo": null
+      }
+     ]
+    },
+    {
+     "id": "e33",
+     "en": "Fix of the API",
+     "it": "Correzione dell'API",
+     "stato": "finita",
+     "minFa": 2795.658,
+     "motivo": null,
+     "token": 3737,
+     "figlie": []
+    },
+    {
+     "id": "e59",
+     "en": "Report of the API",
+     "it": "Rapporto dell'API",
+     "stato": "finita",
+     "minFa": 6792.001,
+     "motivo": null,
+     "token": 87745,
+     "figlie": []
+    },
+    {
+     "id": "e114",
+     "en": "Docs for mobile",
+     "it": "Documenti per il telefono",
+     "stato": "finita",
+     "minFa": 3122.528,
+     "motivo": null,
+     "token": 52487,
+     "figlie": []
+    },
+    {
+     "id": "e136",
+     "en": "Docs of the search",
+     "it": "Documenti della ricerca",
+     "stato": "finita",
+     "minFa": 3408.522,
+     "motivo": null,
+     "token": 107338,
+     "figlie": []
+    },
+    {
+     "id": "e158",
+     "en": "Fix of the menu",
+     "it": "Correzione del menu",
+     "stato": "finita",
+     "minFa": 6870.668,
+     "motivo": null,
+     "token": null,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Diario",
+   "sessioni": [
+    {
+     "id": "e25",
+     "en": "Tests of the parser",
+     "it": "Prove del parser",
+     "stato": "interrotta",
+     "minFa": 2.45,
+     "motivo": null,
+     "token": 14873,
+     "figlie": []
+    },
+    {
+     "id": "e27",
+     "en": "Index of the budget",
+     "it": "Indice del bilancio",
+     "stato": "fermata",
+     "minFa": 28.226,
+     "motivo": null,
+     "token": 58012,
+     "figlie": []
+    },
+    {
+     "id": "e48",
+     "en": "Review of the docs",
+     "it": "Revisione dei documenti",
+     "stato": "finita",
+     "minFa": 8342.676,
+     "motivo": null,
+     "token": 7259,
+     "figlie": []
+    },
+    {
+     "id": "e77",
+     "en": "Prototype for mobile",
+     "it": "Prototipo per il telefono",
+     "stato": "finita",
+     "minFa": 5541.586,
+     "motivo": null,
+     "token": 18078,
+     "figlie": []
+    },
+    {
+     "id": "e87",
+     "en": "Migration of the menu",
+     "it": "Migrazione del menu",
+     "stato": "finita",
+     "minFa": 1859.612,
+     "motivo": null,
+     "token": 405195,
+     "figlie": []
+    },
+    {
+     "id": "e100",
+     "en": "Index of the parser",
+     "it": "Indice del parser",
+     "stato": "finita",
+     "minFa": 3033.352,
+     "motivo": null,
+     "token": null,
+     "figlie": []
+    },
+    {
+     "id": "e108",
+     "en": "Migration of the parser",
+     "it": "Migrazione del parser",
+     "stato": "finita",
+     "minFa": 3775.59,
+     "motivo": null,
+     "token": 175792,
+     "figlie": []
+    },
+    {
+     "id": "e124",
+     "en": "Docs of the menu",
+     "it": "Documenti del menu",
+     "stato": "finita",
+     "minFa": 7985.273,
+     "motivo": null,
+     "token": 37404,
+     "figlie": []
+    },
+    {
+     "id": "e125",
+     "en": "Tests of the API",
+     "it": "Prove dell'API",
+     "stato": "finita",
+     "minFa": 7940.864,
+     "motivo": null,
+     "token": null,
+     "figlie": []
+    },
+    {
+     "id": "e140",
+     "en": "Tests of the API",
+     "it": "Prove dell'API",
+     "stato": "finita",
+     "minFa": 5362.748,
+     "motivo": null,
+     "token": 37244,
+     "figlie": []
+    },
+    {
+     "id": "e151",
+     "en": "Prototype of the CI",
+     "it": "Prototipo della CI",
+     "stato": "finita",
+     "minFa": 8724.815,
+     "motivo": null,
+     "token": 255470,
+     "figlie": []
+    },
+    {
+     "id": "e155",
+     "en": "Audit for mobile",
+     "it": "Controllo per il telefono",
+     "stato": "finita",
+     "minFa": 238.225,
+     "motivo": null,
+     "token": 22736,
+     "figlie": []
+    },
+    {
+     "id": "e182",
+     "en": "Tests of the API",
+     "it": "Prove dell'API",
+     "stato": "finita",
+     "minFa": 5558.69,
+     "motivo": null,
+     "token": 14868,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Scuola",
+   "sessioni": [
+    {
+     "id": "e42",
+     "en": "Draft of the search",
+     "it": "Bozza della ricerca",
+     "stato": "finita",
+     "minFa": 7154.776,
+     "motivo": null,
+     "token": 26421,
+     "figlie": []
+    },
+    {
+     "id": "e141",
+     "en": "Tests of the CI",
+     "it": "Prove della CI",
+     "stato": "finita",
+     "minFa": 1254.85,
+     "motivo": null,
+     "token": 76780,
+     "figlie": []
+    },
+    {
+     "id": "e153",
+     "en": "Index for mobile",
+     "it": "Indice per il telefono",
+     "stato": "finita",
+     "minFa": 7555.774,
+     "motivo": null,
+     "token": 11292,
+     "figlie": []
+    },
+    {
+     "id": "e174",
+     "en": "Docs for mobile",
+     "it": "Documenti per il telefono",
+     "stato": "finita",
+     "minFa": 4460.61,
+     "motivo": null,
+     "token": 121356,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": "Studio",
+   "sessioni": [
+    {
+     "id": "e51",
+     "en": "Audit of the CI",
+     "it": "Controllo della CI",
+     "stato": "finita",
+     "minFa": 461.843,
+     "motivo": null,
+     "token": 43797,
+     "figlie": []
+    },
+    {
+     "id": "e54",
+     "en": "Review of the menu",
+     "it": "Revisione del menu",
+     "stato": "finita",
+     "minFa": 1454.864,
+     "motivo": null,
+     "token": 228862,
+     "figlie": []
+    },
+    {
+     "id": "e78",
+     "en": "Review of the CI",
+     "it": "Revisione della CI",
+     "stato": "finita",
+     "minFa": 3311.813,
+     "motivo": null,
+     "token": 133286,
+     "figlie": []
+    },
+    {
+     "id": "e79",
+     "en": "Docs of the search",
+     "it": "Documenti della ricerca",
+     "stato": "finita",
+     "minFa": 4867.444,
+     "motivo": null,
+     "token": 136110,
+     "figlie": []
+    },
+    {
+     "id": "e105",
+     "en": "Review of the CI",
+     "it": "Revisione della CI",
+     "stato": "finita",
+     "minFa": 7239.703,
+     "motivo": null,
+     "token": 109865,
+     "figlie": []
+    },
+    {
+     "id": "e123",
+     "en": "Review of the parser",
+     "it": "Revisione del parser",
+     "stato": "finita",
+     "minFa": 3445.792,
+     "motivo": null,
+     "token": 315739,
+     "figlie": []
+    },
+    {
+     "id": "e147",
+     "en": "Tests of the search",
+     "it": "Prove della ricerca",
+     "stato": "finita",
+     "minFa": 3211.747,
+     "motivo": null,
+     "token": 620654,
+     "figlie": []
+    }
+   ]
+  },
+  {
+   "nome": null,
+   "sessioni": [
+    {
+     "id": "e39",
+     "en": "Prototype for mobile",
+     "it": "Prototipo per il telefono",
+     "stato": "finita",
+     "minFa": 7049.18,
+     "motivo": null,
+     "token": 64071,
+     "figlie": []
+    },
+    {
+     "id": "e44",
+     "en": "Prototype of the parser",
+     "it": "Prototipo del parser",
+     "stato": "finita",
+     "minFa": 6443.113,
+     "motivo": null,
+     "token": 445818,
+     "figlie": []
+    },
+    {
+     "id": "e119",
+     "en": "Prototype of the parser",
+     "it": "Prototipo del parser",
+     "stato": "finita",
+     "minFa": 221.57,
+     "motivo": null,
+     "token": 38613,
+     "figlie": []
+    },
+    {
+     "id": "e142",
+     "en": "Report of the API",
+     "it": "Rapporto dell'API",
+     "stato": "finita",
+     "minFa": 232.857,
+     "motivo": null,
+     "token": 438157,
+     "figlie": []
+    },
+    {
+     "id": "e148",
+     "en": "Cleanup of the API",
+     "it": "Pulizia dell'API",
+     "stato": "finita",
+     "minFa": 5609.184,
+     "motivo": null,
+     "token": 30525,
+     "figlie": []
+    },
+    {
+     "id": "e157",
+     "en": "Audit for mobile",
+     "it": "Controllo per il telefono",
+     "stato": "finita",
+     "minFa": 4562.595,
+     "motivo": null,
+     "token": 91456,
+     "figlie": []
+    },
+    {
+     "id": "e177",
+     "en": "Prototype of the parser",
+     "it": "Prototipo del parser",
+     "stato": "finita",
+     "minFa": 1395.35,
+     "motivo": null,
+     "token": 441490,
+     "figlie": []
+    }
+   ]
+  }
+ ]
+}

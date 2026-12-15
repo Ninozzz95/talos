@@ -45,19 +45,21 @@ async function politicaDi(opzioni, modello = 'anthropic/claude-sonnet-5') {
 
 /* ---------- punto 4: il telefono di oggi scrive il vero sopra il tetto del motore, senza toccare il telefono ---------- */
 
-test('SG3-01 (punto 4): sopra il tetto del motore (1M, 400k, 272k) la politica dice `explicit-cap` + `engineCeiling`; sotto resta `route-minimum`', async () => {
+/* ⚠ Riga 31 (owner 11/12/2026, Q2): in «Automatica» il tetto fisso esce dalla strada di serie: ogni finestra vera compatta al suo 75%,
+   la politica dice `route-minimum` + `windowSource: 'real-window'` e `engineCeiling` non c e piu. `explicit-cap` resta solo per una
+   scelta MANUALE (provata in `finestra-vera-31.test.mjs`, «da togliere col telefono nuovo»). */
+test('SG3-01 (punto 4, riga 31): in Automatica anche sopra 266.667 (1M, 400k, 272k) la politica dice `route-minimum` sulla finestra vera, senza `engineCeiling`', async () => {
   const prima = { ...process.env };
   delete process.env.TALOS_COMPACTION_TOKEN_CAP;
   try {
     assert.equal(compattazione.finestraMassimaDelTetto(), 266_667, 'il tetto del motore in finestra: 200.000 / 0,75');
     for (const finestra of [1_000_000, 400_000, 272_000]) {
       const p = await politicaDi({ finestraTokenFn: () => finestra, fonteFinestraFn: () => 'catalogo' });
-      /* il pannello del telefono di oggi (`pannelloR4.ts:101`, Talos-Mobile `beac3dc9f`) con `explicit-cap` scrive «Cap set for this
-         installation: TALOS compacts above 200k.»: vero. Con `route-minimum` scriveva «75% of the model window (1,000k)»: falso. */
-      assert.equal(p.source, 'explicit-cap', `${finestra}: ${JSON.stringify(p)}`);
-      assert.equal(p.engineCeiling, true);
-      assert.equal(p.triggerTokens, 200_000, 'le soglie non cambiano');
-      assert.equal(p.emergencyTokens, 240_000);
+      /* il pannello del telefono di oggi (`pannelloR4.ts:101`) con `route-minimum` scrive «75% of the model window»: ora e vero */
+      assert.equal(p.source, 'route-minimum', `${finestra}: ${JSON.stringify(p)}`);
+      assert.equal(p.windowSource, 'real-window');
+      assert.equal(Object.hasOwn(p, 'engineCeiling'), false, 'il segno del tetto del motore non esiste piu');
+      assert.equal(p.triggerTokens, Math.floor(finestra * 0.75), 'il 75% della finestra vera, non piu 200.000');
       assert.equal(p.windowTokens, finestra, 'la finestra del modello resta quella vera');
     }
     for (const finestra of [262_144, 163_840]) {

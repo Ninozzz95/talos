@@ -132,6 +132,24 @@ INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF
 CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE
 THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 
+## Source Serif 4 4.005 (Galaxy, Rich drawing)
+
+- Upstream: https://github.com/adobe-fonts/source-serif/releases/tag/4.005R
+  (latest release on 2026-12-06, published 2023-01-20)
+- Release archive: `source-serif-4.005_WOFF2.zip`, SHA-256
+  `af10e80dcd2296748b04cb9917db9f7ba0ae65101165fd2f0c16b9812d9abd28`
+- File: `harness-ui/frontend/src/assets/fonts/source-serif-4-600-normal.woff2`
+  (from `source-serif-4.005_WOFF2/TTF/SourceSerif4-Semibold.ttf.woff2`, unmodified)
+- Size: 80,732 bytes
+- SHA-256:
+  `457a13ac92e977d82e376038a2daac7fdb5433610910bf5787bdf6c1c3781865`
+- Copyright: Copyright 2014 - 2023 Adobe (http://www.adobe.com/), with Reserved
+  Font Name 'Source'. Source is a trademark of Adobe in the United States
+  and/or other countries.
+- License: SIL Open Font License Version 1.1 (the same text as above; upstream
+  `LICENSE.md` at tag 4.005R, SHA-256
+  `75784a295293a8992f5a8d99210566e0064a012e6dab6731305e3787f15896c7`)
+
 ## Docker Desktop 4.82.0
 
 - Upstream: https://docs.docker.com/desktop/release-notes/#4820

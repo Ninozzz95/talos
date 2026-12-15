@@ -23,6 +23,7 @@ import { t } from '../lingua.js';
 import { puoAgire, statoAzione } from './azione.js';
 import { el } from './comune.js';
 import { azioniDelBlocco, creaMenuDelBlocco } from './menu-del-blocco.js';
+import { apriModifica, rimettiModifica } from './modifica.js';
 import { scaricaFile } from '../codice-esporta.js';
 import { creaRigaInArrivo } from './in-arrivo.js';
 import { disegnaRotto } from './rotto.js';
@@ -143,10 +144,11 @@ function menuDel(doc, blocco, opzioni, contesto) {
  */
 function nomeDelBlocco(opzioni) {
   if (typeof opzioni.nome === 'string' && opzioni.nome) return opzioni.nome;
-  return nomeDalRecinto(String(opzioni.testo ?? '').split(String.fromCharCode(10), 1)[0]) ?? '';
+  const prima = String(opzioni.testo ?? '').split('\n', 1)[0];
+  return /^\s*(?:`{3,})?talos-blocco\s/u.test(prima) ? nomeDalRecinto(prima) ?? '' : '';
 }
 function storicoDel(section, blocco, opzioni) {
-  if (!section.__storico) section.__storico = opzioni.storico ?? creaStorico(blocco, nomeDelBlocco(opzioni) || String(blocco.id ?? ''), {});
+  if (!section.__storico) section.__storico = opzioni.storico ?? creaStorico(blocco, nomeDelBlocco(opzioni));
   return section.__storico;
 }
 function versioniDel(section, blocco, opzioni) {
@@ -154,17 +156,25 @@ function versioniDel(section, blocco, opzioni) {
   const doc = opzioni.document;
   const cambia = (nuovo) => {
     if (!nuovo || nuovo === section.__storico) return;
-    section.__storico = nuovo;
-    const corrente = versioneCorrente(nuovo);
-    riempi(section, { stato: 'completo', blocco: corrente.blocco }, opzioni);
-    opzioni.quandoCambiaVersione?.(nuovo, corrente);
+    section.__storicoDalServer(nuovo);
+    opzioni.quandoCambiaVersione?.(nuovo, versioneCorrente(nuovo));
   };
   const apriSotto = (classe, crea) => {
     const gia = section.querySelector(`.${classe}`);
     if (gia) { gia.remove(); return; }
     section.querySelector('.gu__corpo')?.append(crea());
   };
+  /* row 247: «Modifica…» for a host that can send it, never read-only. A named block is changed in place (`blocco_aggiorna` works BY
+     NAME); an unnamed one (round 2) takes the local path: its text goes to the model, the change comes as a new block (`modifica.js`) */
+  const nome = nomeDelBlocco(opzioni) || section.__storico?.nome || opzioni.storico?.nome || '';
+  const puoModificare = !opzioni.soloLettura && typeof opzioni.modifica?.invia === 'function';
+  const storico = section.__storico ?? opzioni.storico;
+  const contesto = { opzioni, nome: /^b[1-9]\d{0,8}$/u.test(nome) ? nome : '', cambia,
+    titolo: blocco.titolo || titoloDalloStorico(storico, blocco),
+    testo: versioneCorrente(storico)?.sorgente ?? String(opzioni.testo ?? '') };
+  if (puoModificare) section.__ctxModifica = contesto;
   return {
+    ...(puoModificare ? { modifica: () => apriModifica(section, contesto) } : {}),
     versioni: { storico: () => storicoDel(section, blocco, opzioni), cambia },
     mostraTesto: (testo) => apriSotto('gu__sorgente', () => {
       const pre = el(doc, 'pre', 'gu__sorgente', testo);
@@ -216,7 +226,7 @@ function riempi(section, risultato, opzioni, vivo = {}) {
   if (tipo) section.dataset.tipo = tipo; else delete section.dataset.tipo;
   if (blocco?.id) section.dataset.blocco = blocco.id;
   /* G-B2: the name TALOS gave the block (`nome=bN` in the fence, or from the host): G2 keys on it */
-  const nome = nomeDelBlocco(opzioni) || section.__storico?.nome || '';
+  const nome = nomeDelBlocco(opzioni) || section.__storico?.nome || opzioni.storico?.nome || '';
   if (nome) section.dataset.nome = nome; else delete section.dataset.nome;
   if (stato === 'in-arrivo') section.setAttribute('aria-busy', 'true'); else section.removeAttribute('aria-busy');
   /* decision 398 (owner 08/11): a version without a title of its own keeps the one of the last version that had one, instead of an
@@ -252,10 +262,14 @@ function riempi(section, risultato, opzioni, vivo = {}) {
     section.__menu = menu; // G-B2: a version change redraws the same shell; the listener stays one and opens the menu of now
     /* G-B3: a history that comes from the server (the name bound to its v1, a model v2, a reload) redraws the same shell in place; it is
        NOT a local change, so the host is not told again */
-    section.__storicoDalServer = (nuovo) => {
+    section.__storicoDalServer = (nuovo, propaga = true) => {
       if (!nuovo?.voci?.length) return;
       section.__storico = nuovo;
       riempi(section, { stato: 'completo', blocco: versioneCorrente(nuovo).blocco }, opzioni);
+      section.__aggiornaTitolo?.(section.getAttribute('aria-label') || '');
+      if (propaga) for (const vista of section.__viste ?? []) {
+        if (vista !== section) vista.__storicoDalServer(nuovo, false);
+      }
     };
     if (!section.__conMenu) section.__conMenu = true, section.addEventListener('contextmenu', (ev) => {
       const menu = section.__menu;
@@ -281,6 +295,7 @@ function riempi(section, risultato, opzioni, vivo = {}) {
   const figli = [corpo];
   if (sotto.children.length || sotto.childNodes?.length) figli.push(sotto);
   section.replaceChildren(...figli);
+  if (stato === 'completo' && section.__ctxModifica) rimettiModifica(section); // row 247: a new version redraws the shell, the field stays
   return section;
 }
 

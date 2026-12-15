@@ -296,7 +296,7 @@ export function montaContextCompactor(root, { client, sessionId, state = null, d
     else testa.textContent = t('chat.context.overview.headlineUnknown');
     testa.toggleAttribute('data-oltre', Boolean(p?.oltre));
     const perche = percheDelLimite(limite);
-    const frase = perche ? t(perche.chiave, { soglia: kilo(perche.soglia), finestra: perche.finestra === null ? '—' : kilo(perche.finestra) }) : '';
+    const frase = perche ? t(perche.chiave, { soglia: kilo(perche.soglia), finestra: perche.finestra === null ? '—' : kilo(perche.finestra), catalogo: Number.isSafeInteger(perche.catalogo) ? kilo(perche.catalogo) : '—', lavoro: Number.isSafeInteger(perche.lavoro) ? kilo(perche.lavoro) : '—' }) : '';
     const conMaiuscola = (x) => (x ? `${x.charAt(0).toLocaleUpperCase()}${x.slice(1)}${/[.!?]$/.test(x) ? '' : '.'}` : '');
     q('measurement').textContent = [frase, conMaiuscola(metodo)].filter(Boolean).join(' ') || t('chat.context.measure.unavailable');
     const barra = q('gauge');

@@ -71,6 +71,7 @@ export function createDeferredRuntimeContext<P=unknown>(pending:Promise<RuntimeC
     requestSent:id=>later(c=>c.runtime.requestSent?.(id)??null),
     machineCapacity:()=>later(c=>c.runtime.machineCapacity?.()??null),
     modelPreferences:action=>later(c=>c.runtime.modelPreferences?.(action)??null),
+    workingWindow:input=>later(c=>c.runtime.workingWindow?.(input)??null),
     contextStatus:id=>later(c=>{
       if(typeof c.runtime.contextStatus!=='function')throw new CliRuntimeError('CONTEXT_STATUS_UNAVAILABLE','Context status is not available in this runtime');
       return c.runtime.contextStatus(id);

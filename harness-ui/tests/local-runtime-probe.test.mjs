@@ -417,3 +417,57 @@ test('ESTIMATE-FIT-05 — AL CONTRARIO: byte assenti o assurdi vengono rifiutati
     await assert.rejects(() => probe.estimateFit({ bytes }), { code: 'FIT_INVALID' }, `accettati byte non validi: ${String(bytes)}`);
   }
 });
+
+/*
+ * Row 58 (judgement of 11/12/2026, point 5): on Windows a model that fits in the free RAM can still fail to load when the commit limit
+ * (RAM + paging file) is reached. Ollama schedules on it (`discover/cpu_windows.go:33`, FreeSwap = AvailPageFile; `server/sched.go:655`).
+ * The usable memory is the smaller of the two; a machine that does not measure the commit keeps the free RAM alone.
+ */
+test('R58-4 free RAM high but the commit limit almost reached: the estimate and the fit say «does not fit»', async () => {
+  const stretta = { memory: { totalBytes: 32_000, freeBytes: 16_000, commitAvailableBytes: 3_000 }, storage: { allocatableBytes: 20_000 } };
+  const { probe } = makeProbe({ machine: stretta });
+  const stima = await probe.estimateFit({ bytes: 5_000 });
+  assert.equal(stima.state, 'blocked');
+  assert.equal(stima.reason, 'memory');
+  assert.equal(stima.memory.availableBytes, 3_000);
+  const fit = await probe.fit(manifest.id);
+  assert.equal(fit.state, 'blocked');
+  assert.equal(fit.reason, 'memory');
+  assert.equal(fit.memory.availableBytes, 3_000);
+  const larga = makeProbe({ machine: { ...stretta, memory: { ...stretta.memory, commitAvailableBytes: 40_000 } } });
+  assert.equal((await larga.probe.estimateFit({ bytes: 5_000 })).memory.availableBytes, 16_000, 'a large commit never raises the free RAM');
+});
+
+/*
+ * Row 62, point 6 (13/12/2026): llama.cpp maps the weights from disk (mmap, `server.mjs` comment on the loader band), so weights larger
+ * than the free RAM do not by themselves mean «does not fit». The weights are checked against RAM plus paging file (the Windows commit,
+ * or the total RAM when the commit is not measured); above the free RAM the answer is «tight», never «blocked».
+ */
+const GB = 1_000_000_000;
+test('R62-6a weights of 10 GB with 8 GB free and a small context: tight, not blocked', async () => {
+  const macchina = { memory: { totalBytes: 16 * GB, freeBytes: 8 * GB, commitAvailableBytes: 20 * GB }, storage: { allocatableBytes: 100 * GB } };
+  const { probe } = makeProbe({ machine: macchina });
+  const stima = await probe.estimateFit({ bytes: 10 * GB, contextTokens: 4_096 });
+  assert.notEqual(stima.state, 'blocked');
+  assert.equal(stima.state, 'tight');
+  assert.equal(stima.reason, 'memory');
+  assert.equal(stima.memory.availableBytes, 8 * GB, 'the free RAM stays the number shown');
+});
+
+test('R62-6b without a commit measure the weights are checked against the total RAM', async () => {
+  const macchina = { memory: { totalBytes: 16 * GB, freeBytes: 8 * GB }, storage: { allocatableBytes: 100 * GB } };
+  const { probe } = makeProbe({ machine: macchina });
+  assert.equal((await probe.estimateFit({ bytes: 10 * GB })).state, 'tight');
+  const oltre = await probe.estimateFit({ bytes: 17 * GB });
+  assert.equal(oltre.state, 'blocked', 'weights above RAM and paging file still do not fit');
+  assert.equal(oltre.reason, 'memory');
+});
+
+test('R62-6c AL CONTRARIO: weights above RAM plus paging file are blocked even with a lot of free RAM', async () => {
+  const macchina = { memory: { totalBytes: 64 * GB, freeBytes: 40 * GB, commitAvailableBytes: 12 * GB }, storage: { allocatableBytes: 100 * GB } };
+  const { probe } = makeProbe({ machine: macchina });
+  const stima = await probe.estimateFit({ bytes: 13 * GB });
+  assert.equal(stima.state, 'blocked');
+  assert.equal(stima.reason, 'memory');
+  assert.equal((await probe.estimateFit({ bytes: 5 * GB })).state, 'compatible');
+});

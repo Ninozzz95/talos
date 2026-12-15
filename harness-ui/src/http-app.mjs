@@ -1,4 +1,5 @@
 import { filoRagionamentoDiretti, livelliRagionamentoDiretti } from './model-destination.mjs';
+import { GALAXY_V2_ACCESO, minutiDellaStoria } from './galaxy-campi-elenco.mjs'; // Galaxy V2 L2: «Guarda indietro» e il suo interruttore
 import { creaLettureAPezzi, fonteOscurataPerIlDispositivo } from './letture-a-pezzi.mjs'; // Context Manager dal dispositivo
 import { conIlProiettore, eProiettore } from './proiettore-visione.mjs'; // 01/11/2026: un proiettore non è mai un modello, e viaggia col suo
 import { filoRagionamentoCatalogo } from './runtime-owner-adapter.mjs'; // A9 seguito OpenRouter (09/10/2026): il filo delle voci del catalogo, dal clamp vero
@@ -32,8 +33,10 @@ import { leggiPaginaPerLaVista } from './agent-service.mjs';
 import { paginaBrowserValida } from './pagina-browser-ospite.mjs'; // decisione 201: la pagina del Browser che un messaggio riporta
 import { ritrattoCartella } from './workspace-info.mjs'; // 06/9 F9/F10/F19-F21: cosa c'e' dentro la cartella, PRIMA di darla a un agente // 06/9: gli occhi del modello sulla pagina dove navighi TU // 06/9: il proxy locale per annotare gli elementi
 import { modelloRichiestaValido, permessiPerAttrezzoRichiestaValido, permessiRichiestaValido, reasoningRichiestaValido } from './config.mjs';
-import { bollaValida, idAllegatiDellaBolla } from './bolla-della-persona.mjs';
-import { byteDichiarati, creaArchivioAllegati, eIdAllegato } from './allegati-dati.mjs'; // decisioni 43 e 47: gli allegati nei dati di TALOS
+import { bollaValida, idAllegatiDellaBolla, TIPO_MODIFICA_DEL_BLOCCO } from './bolla-della-persona.mjs';
+import { byteDichiarati, creaArchivioAllegati, eIdAllegato } from './allegati-dati.mjs';
+import { TETTI_ALLEGATI_CONDIVISI } from './allegati-tetti.mjs'; // decisioni 43 e 47: gli allegati nei dati di TALOS
+import { MAX_LOCAL_IMPORT_BYTES_DEFAULT } from './hf-direct-transfer.mjs'; // F8 round 3 (v3252): the cap sentence reads the real cap
 import { provaIlMotoreLocale } from './doctor-motore-locale.mjs'; // 023 cura piccola: «Prova il motore locale» del Doctor
 import { ORIGINE_REMOTA, bollaConOrigine, origineValida } from './origine-remota.mjs'; // 18/10/2026: «dal telefono X»; R5.8 la chiusura
 
@@ -345,6 +348,7 @@ const API_ERROR_CODES = new Set([
   'ATTACHMENTS_UNAVAILABLE',
   'ATTACHMENTS_FULL',
   'ATTACHMENT_NOT_AVAILABLE',
+  'UPLOAD_OFFSET_MISMATCH', 'TOO_MANY_ATTACHMENTS', // riga 8 (PC 0.2.7): caricamento a pezzi e 10 allegati per messaggio anche sul server
   'PAGE_ORIGIN_FORBIDDEN',
   'HOST_FORBIDDEN', 'ORIGIN_FORBIDDEN', // 0.1.25: la guardia dell'Host e delle scritture di tutto il server (guardia-origine.mjs)
   /* ⭐⭐⭐ 05/9, W1-01 — schede terminale per sessione (src/terminal-registry.mjs). Il tetto NON è burocrazia: su Windows ogni PTY porta con sé un processo conhost (node-pty#471). */
@@ -393,7 +397,7 @@ const API_ERROR_CODES = new Set([
      il runtime e' occupato; non essendo registrato qui veniva degradato a
      INTERNAL_ERROR (500), cioe' 'e' colpa nostra, riprova' su una
      situazione perfettamente normale e spiegabile. */
-  'RUNTIME_ALREADY_RUNNING', 'RUNTIME_START_CANCELLED',
+  'RUNTIME_ALREADY_RUNNING', 'RUNTIME_START_CANCELLED', 'MODEL_FILES_IN_USE', 'LOCAL_MODEL_CHOICE_REQUIRED', 'LOCAL_MODEL_IN_USE',
   'HF_DOWNLOAD_FAILED', 'HF_PATH_REJECTED', 'CHECKSUM_MISMATCH', 'MODEL_FILE_UNREADABLE', 'CANCELLED_BY_OWNER', 'PAUSED_BY_OWNER',
   'HF_IMAGE_URL_INVALID', 'HF_IMAGE_HOST_REJECTED', 'HF_IMAGE_REDIRECT_REJECTED', 'HF_IMAGE_PRIVATE_ADDRESS', 'HF_IMAGE_DNS_FAILED', 'HF_IMAGE_ABORTED', 'HF_IMAGE_UPSTREAM', 'HF_IMAGE_MIME_REJECTED', 'HF_IMAGE_TOO_LARGE', 'HF_IMAGE_CONFIG_INVALID',
   'LOCAL_IMPORT_INVALID', 'LOCAL_IMPORT_TOO_LARGE', 'LOCAL_IMPORT_SIZE_MISMATCH', 'LOCAL_IMPORT_EMPTY', 'LOCAL_IMPORT_NOT_GGUF',
@@ -513,6 +517,9 @@ const STATUS_BY_CODE = Object.freeze({
    */
   RUNTIME_ALREADY_RUNNING: 409,
   RUNTIME_START_CANCELLED: 409,
+  MODEL_FILES_IN_USE: 409, // row 62, point 12: the weights are held by an open model; close it and delete again
+  LOCAL_MODEL_CHOICE_REQUIRED: 409, // row 62, card of the two models: another model is open, the person chooses (close it or keep both)
+  LOCAL_MODEL_IN_USE: 409, // 13/12/2026, card of the two models (G2): «close» refused while the open model still answers elsewhere, as local_model «free»
   /** ⭐ 05/9, W1-01 — stessa famiglia: la richiesta è legittima, è lo STATO attuale (otto schede già aperte) a impedirla. Chiudine una e riprova. */
   TERMINAL_LIMIT_REACHED: 409,
   BROWSER_PROXY_SOLO_LOCALE: 403, // 06/9: il proxy con annotazione solo per un dev server locale
@@ -794,6 +801,8 @@ const STATUS_BY_CODE = Object.freeze({
   ATTACHMENTS_UNAVAILABLE: 503,
   ATTACHMENTS_FULL: 507,
   ATTACHMENT_NOT_AVAILABLE: 409,
+  UPLOAD_OFFSET_MISMATCH: 409,
+  TOO_MANY_ATTACHMENTS: 400,
   PAGE_ORIGIN_FORBIDDEN: 403,
   HOST_FORBIDDEN: 400, // come Hermes (`host_header_middleware`)
   ORIGIN_FORBIDDEN: 403,
@@ -925,6 +934,8 @@ export const MESSAGE_BY_CODE = Object.freeze({
   ATTACHMENTS_UNAVAILABLE: 'The TALOS data folder is not available, so the file was not saved',
   ATTACHMENTS_FULL: 'The space for attached files is full',
   ATTACHMENT_NOT_AVAILABLE: 'This attached file is no longer available',
+  UPLOAD_OFFSET_MISMATCH: 'This piece does not start where the file stopped: ask the offset and send from there',
+  TOO_MANY_ATTACHMENTS: 'Too many attached files in one message: at most 10',
   PAGE_ORIGIN_FORBIDDEN: 'Open the page from this session’s TALOS window',
   HOST_FORBIDDEN: 'TALOS answers only at its own local address (127.0.0.1 or localhost)',
   ORIGIN_FORBIDDEN: 'Changes can be made only from the TALOS window',
@@ -1214,10 +1225,10 @@ export const MESSAGE_BY_CODE = Object.freeze({
   HF_REPOSITORY_GATED: 'Hugging Face repository gated or unauthorized', HF_RATE_LIMITED: 'Hugging Face request limit reached', HF_REDIRECT_INVALID: 'Invalid Hugging Face redirect',
   HF_REDIRECT_HOST_REJECTED: 'Hugging Face download host not authorized', HF_RESOLVE_INVALID: 'Invalid Hugging Face download URL', HF_TRANSFER_INVALID: 'Invalid model transfer',
   HF_TRANSFER_COLLISION: 'This model is already present: download it again only after removing it',
-  RUNTIME_ALREADY_RUNNING: 'The local runtime already has a model loaded: release it before loading another', RUNTIME_START_CANCELLED: 'The opening of the model was stopped', HF_DOWNLOAD_FAILED: 'Hugging Face download failed', HF_PATH_REJECTED: 'Model path not authorized',
+  RUNTIME_ALREADY_RUNNING: 'The local runtime already has a model loaded: release it before loading another', RUNTIME_START_CANCELLED: 'The opening of the model was stopped', MODEL_FILES_IN_USE: 'The model files are in use: close the model and try again', LOCAL_MODEL_CHOICE_REQUIRED: 'Another local model is open: choose whether to close it or keep both', LOCAL_MODEL_IN_USE: 'The open local model is still answering in another conversation, so it is not closed', HF_DOWNLOAD_FAILED: 'Hugging Face download failed', HF_PATH_REJECTED: 'Model path not authorized',
   CHECKSUM_MISMATCH: 'Model checksum verification failed', MODEL_FILE_UNREADABLE: 'Model file not readable', CANCELLED_BY_OWNER: 'Download cancelled', PAUSED_BY_OWNER: 'Download paused',
   HF_IMAGE_URL_INVALID: 'Invalid image URL', HF_IMAGE_HOST_REJECTED: 'Image origin not authorized', HF_IMAGE_REDIRECT_REJECTED: 'Image redirect not authorized', HF_IMAGE_PRIVATE_ADDRESS: 'Image not reachable from a private address', HF_IMAGE_DNS_FAILED: 'Image origin unreachable', HF_IMAGE_ABORTED: 'Image request cancelled', HF_IMAGE_UPSTREAM: 'Image service unavailable', HF_IMAGE_MIME_REJECTED: 'Image format not supported', HF_IMAGE_TOO_LARGE: 'Image too large', HF_IMAGE_CONFIG_INVALID: 'Image proxy not configured',
-  LOCAL_IMPORT_INVALID: 'Check the chosen GGUF file and try again', LOCAL_IMPORT_TOO_LARGE: 'The chosen model exceeds the allowed space', LOCAL_IMPORT_SIZE_MISMATCH: 'The file size does not match the declared one', LOCAL_IMPORT_EMPTY: 'The chosen file is empty', LOCAL_IMPORT_NOT_GGUF: 'The chosen file is not a GGUF model',
+  LOCAL_IMPORT_INVALID: 'Check the chosen GGUF file and try again', LOCAL_IMPORT_TOO_LARGE: `The chosen model is larger than ${MAX_LOCAL_IMPORT_BYTES_DEFAULT / 1024 ** 3} GiB, the most TALOS imports from a file`, LOCAL_IMPORT_SIZE_MISMATCH: 'The file size does not match the declared one', LOCAL_IMPORT_EMPTY: 'The chosen file is empty', LOCAL_IMPORT_NOT_GGUF: 'The chosen file is not a GGUF model',
 });
 
 const SECURITY_HEADERS = Object.freeze({
@@ -2143,6 +2154,9 @@ const ROTTE_API = Object.freeze([
   { schema: /^\/api\/v1\/workflows\/([^/]+)\/versions\/([^/]+)\/nodes\/([^/]+)\/lineage$/, metodi: ['GET'] },
   { schema: '/api/v1/chat-images', metodi: ['POST'] },
   { schema: '/api/v1/chat-files', metodi: ['POST'] },
+  { schema: /^\/api\/v1\/chat-files\/([^/]+)$/, metodi: ['PUT', 'DELETE'] }, // riga 8: un pezzo, l annullo; HEAD dà l offset
+  { schema: '/api/v1/attachments/usage', metodi: ['GET'] }, // riga 8: Impostazioni › Dati
+  { schema: '/api/v1/attachments/cleanup', metodi: ['POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/allegati\/([^/]+)(?:\/anteprima)?$/, metodi: ['GET'] }, // decisioni 43 e 47: il chip si apre per riferimento, il PDF in linea
   { schema: /^\/api\/v1\/chat-images\/[a-f0-9]{64}$/, metodi: ['GET'] },
   { schema: ROTTA_MODELLI_FORNITORE, metodi: ['GET'] },
@@ -2205,12 +2219,14 @@ const ROTTE_API = Object.freeze([
   { schema: '/api/v1/chat-settings', metodi: ['GET', 'POST'] }, // decisione 140 (04/11/2026): «Blocchi vivi nelle risposte»
   { schema: '/api/v1/computer-use/settings', metodi: ['GET', 'POST'] },
   { schema: '/api/v1/code-mode-settings', metodi: ['GET', 'POST'] }, // CodeMode (decisione 265): «Unisci i passi in un piccolo programma»
+  { schema: '/api/v1/follow-up-settings', metodi: ['GET', 'POST'] }, // riga 238 (0.2.7): «Proponi i prossimi messaggi»
   { schema: '/api/v1/public-catalog/settings', metodi: ['GET', 'POST'] }, // 0.2.2 (SignPath): «Catalogo pubblico dei modelli» // decisione 310 (06/11/2026): «Uso del computer (Anteprima)», spento di serie
   { schema: '/api/v1/assistant-settings', metodi: ['GET', 'POST'] }, // l'Assistente (11/11/2026): con che modello pensa
   { schema: '/api/v1/keep-awake-settings', metodi: ['GET', 'POST'] }, // 01/11/2026: «Tieni sveglio il PC»
   { schema: '/api/v1/conversation-memory-settings', metodi: ['GET', 'POST'] }, // 01/11/2026: «Memoria delle conversazioni»
   { schema: '/api/v1/model-preferences', metodi: ['GET', 'POST'] }, // owner 29/10/2026: preferiti e recenti dei modelli, PC e dispositivo
   { schema: '/api/v1/sessions', metodi: ['GET', 'POST'] },
+  { schema: '/api/v1/galaxy/storia', metodi: ['GET'] }, // Galaxy V2 L2: la storia di un'ora, solo quando si apre «Guarda indietro»
   { schema: '/api/v1/automations', metodi: ['GET', 'POST'] },
   { schema: '/api/v1/workspace-launches', metodi: ['POST'] },
   { schema: '/api/v1/workspace-browser/folders', metodi: ['POST'] },
@@ -2285,6 +2301,7 @@ const ROTTE_API = Object.freeze([
   { schema: '/api/v1/lettore/ospite', metodi: ['GET'] }, // F5: la pagina ospite dei documenti Word e PowerPoint
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/library\/([^/]+)\/rivela$/, metodi: ['POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/library\/([^/]+)\/apri$/, metodi: ['POST'] }, // 10/09: l'azione Windows «Apri», gemella di «rivela»
+  { schema: /^\/api\/v1\/sessions\/([^/]+)\/saved-outputs\/([^/]+)\/apri$/, metodi: ['POST'] }, // M8: «Output intero salvato · Apri»
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/library\/([^/]+)$/, metodi: ['PATCH', 'DELETE'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/plugins$/, metodi: ['GET'] },
   /*
@@ -2488,6 +2505,8 @@ export function metodiAmmessiPerRotta(pathname) {
    *   Il CRUD della Libreria è il primo a usarli davvero.
    */
   if (metodi.has('PATCH')) ordinati.push('PATCH');
+  /* riga 8 (PC 0.2.7): il primo PUT, un pezzo del caricamento a riprese; la sua HEAD dà l offset */
+  if (metodi.has('PUT')) ordinati.push(...(metodi.has('GET') ? [] : ['HEAD']), 'PUT');
   if (metodi.has('DELETE')) ordinati.push('DELETE');
   return ordinati;
 }
@@ -2742,6 +2761,10 @@ function requireHuggingFaceDownloadBody(body) {
 
 /* Decisioni 43 e 47: gli allegati che un invio porta, dal campo strutturato della bolla. Un id falso o di un'altra chat ferma l'invio prima che parta. */
 async function allegatiLegabili(sessionRegistry, sessionId, bolla) {
+  /* Riga 8 (PC 0.2.7): 10 per messaggio anche qui, non solo nella schermata; lo stesso numero (`allegati-tetti.mjs`) */
+  if ((Array.isArray(bolla?.allegati) ? bolla.allegati.length : 0) > TETTI_ALLEGATI_CONDIVISI.perMessaggio) {
+    throw Object.assign(new Error(`Too many attached files in one message: at most ${TETTI_ALLEGATI_CONDIVISI.perMessaggio}`), { code: 'TOO_MANY_ATTACHMENTS', reason: 'too-many-attachments' });
+  }
   const ids = idAllegatiDellaBolla(bolla);
   if (ids.length === 0) return ids;
   const rifiutato = await sessionRegistry.controllaAllegati(sessionId, ids);
@@ -3374,7 +3397,7 @@ export function separaRipresaDopo(body) {
   return { corpo, ripresaDopo };
 }
 
-function requireResumeBody(body) {
+function requireResumeBody(body, bolla) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     const errore = new Error('Invalid body: expected {messaggio?}');
     errore.code = 'QUERY_INVALID';
@@ -3384,7 +3407,13 @@ function requireResumeBody(body) {
   if (chiavi.length === 0) return null;
   /* owner 28/10/2026: la lingua di QUESTO messaggio può accompagnarlo (mai da sola); la forma la controlla `requireLinguaDelleRisposte`.
      §4.2, regola N (owner 22/10, bozzetto 29/10): così anche `allegaSeTroppoGrande`, un booleano, solo col messaggio. */
-  const ammesse = chiavi.every((k) => k === 'messaggio' || k === 'linguaDelMessaggio' || k === 'allegaSeTroppoGrande' || k === 'paginaBrowser'); // decisione 201
+  const modifica = body.contestoModifica;
+  if ('contestoModifica' in body && (bolla?.blocco?.tipo !== TIPO_MODIFICA_DEL_BLOCCO || bolla.testo !== body.messaggio
+    || !['nuovo', 'blocco_aggiorna'].includes(modifica?.azione) || typeof modifica.testo !== 'string' || modifica.testo.length > 200_000
+    || (modifica.azione === 'blocco_aggiorna' && !/^b[1-9]\d{0,8}$/u.test(bolla.blocco.idBlocco)))) {
+    throw Object.assign(new Error('Invalid block edit context.'), { code: 'QUERY_INVALID' });
+  }
+  const ammesse = chiavi.every((k) => k === 'contestoModifica' || k === 'messaggio' || k === 'linguaDelMessaggio' || k === 'allegaSeTroppoGrande' || k === 'paginaBrowser'); // decisione 201
   if (ammesse && chiavi.includes('linguaDelMessaggio')) requireLinguaDelleRisposte(body);
   if (ammesse) requirePaginaBrowser(body); // decisione 201: solo la forma; il valore lo prende la rotta
   if (!ammesse || !chiavi.includes('messaggio') || typeof body.messaggio !== 'string' || body.messaggio.trim().length === 0
@@ -3658,6 +3687,7 @@ export function createHttpApp({
   impostazioniAssistente = null, // l'Assistente (11/11/2026): il suo modello, di serie quello della chat (`impostazioni-assistente.mjs`)
   impostazioneComputerUse = null, // decisione 310 (06/11/2026): «Uso del computer (Anteprima)», spento di serie (`computer-use/impostazione.mjs`)
   impostazioneCodeMode = null, // CodeMode (decisione 265): spenta di serie (`impostazione-codemode.mjs`)
+  impostazioneSeguiti = null, // riga 238 (0.2.7): le proposte di seguito, spente di serie (`impostazione-seguiti.mjs`)
   /* 0.2.2 (SignPath): «Catalogo pubblico dei modelli» (`catalogo-pubblico.mjs`): la sua riga, e la scelta di un modello di OpenRouter dalle
      rotte delle sessioni (una scelta della persona riapre la lista spenta) */
   catalogoPubblico = null,
@@ -3801,6 +3831,9 @@ export function createHttpApp({
   /* Decisione 310 (06/11/2026): la scelta della persona dal vivo (`computer-use/interruttore.mjs`). Presente e spenta: le rotte dei luoghi
      rispondono 404 come una rotta inventata, a ogni metodo. Assente: contano solo `luoghiFn` e la costante. */
   computerUseAccesoFn = null,
+  /* Galaxy V2 (giudice v3252): l'interruttore `galaxyV2` (`GALAXY_V2_ACCESO` in `galaxy-campi-elenco.mjs`), spento di serie. Solo il vero
+     `true` accende la rotta della storia; altrimenti 404 come una rotta inventata, prima di leggere la domanda. */
+  galaxyV2AccesoFn = () => GALAXY_V2_ACCESO,
   /* 05/11/2026, contratto del segno riga 35 (forma del Desktop 05/11 17:45): quale sessione sta usando il computer (`computer-use/sessione-attiva.mjs`), come
      funzione. Sul flusso del PC l'evento `talos.computer-use-sessione` e all'apertura sempre UNA riga, l'istantanea. Assente (spento): nulla. */
   sessioneAttivaFn = () => null,
@@ -6067,6 +6100,33 @@ export function createHttpApp({
       }
       return;
     }
+    /* M8 (owner 11/12/2026): «Output intero salvato · Apri» — gemella di «Apri» della Libreria, stessa ragione per la POST. */
+    const uscitaApriMatch = method === 'POST' && sessionRegistry
+      ? /^\/api\/v1\/sessions\/([^/]+)\/saved-outputs\/([^/]+)\/apri$/.exec(url.pathname)
+      : null;
+    if (uscitaApriMatch) {
+      let sessionId;
+      let nome;
+      try {
+        [sessionId, nome] = [decodeURIComponent(uscitaApriMatch[1]), decodeURIComponent(uscitaApriMatch[2])];
+      } catch {
+        sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method);
+        return;
+      }
+      try {
+        requireNoQuery(url);
+        const esito = await sessionRegistry.apriUscitaSalvata(sessionId, nome);
+        if ('erroreAvvio' in esito) {
+          throw erroreDelRegistro(esito);
+        }
+        if (req.aborted || res.destroyed) return;
+        sendJson(res, 200, successEnvelope({ aperto: true }, clock), method);
+      } catch (error) {
+        const normalized = normalizeError(error);
+        sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
+      }
+      return;
+    }
     const libreriaRivelaMatch = method === 'POST' && sessionRegistry
       ? /^\/api\/v1\/sessions\/([^/]+)\/library\/([^/]+)\/rivela$/.exec(url.pathname)
       : null;
@@ -6541,6 +6601,16 @@ export function createHttpApp({
         const rejectedOrigin = rifiutoOrigineApprovazione(req, { token });
         if (rejectedOrigin) throw Object.assign(new Error('File upload must originate from this TALOS window'),
           { code: 'CHAT_FILE_ORIGIN_FORBIDDEN' });
+        const archivio = archivioAllegati ?? creaArchivioAllegati({ cartella: null });
+        const dispositivo = typeof req[ORIGINE_REMOTA]?.dispositivoId === 'string' ? { dispositivo: req[ORIGINE_REMOTA].dispositivoId } : {};
+        /* Riga 8 (scelta A dell owner): `{ nome, bytes }` in JSON apre un caricamento a pezzi; nome, tetto e spazio si controllano qui, prima di un byte */
+        if (String(req.headers['content-type'] ?? '').split(';')[0].trim() === 'application/json') {
+          const corpo = await leggiCorpoJsonCon(req, 4_096);
+          const aperto = await archivio.apri({ nome: corpo?.nome, bytes: corpo?.bytes, ...dispositivo });
+          sendJson(res, 201, successEnvelope(aperto, clock), method, { Location: `/api/v1/chat-files/${aperto.caricamentoId}` });
+          void archivio.pulisci().catch(() => {});
+          return;
+        }
         if (req.headers['content-type'] !== 'application/octet-stream') {
           throw Object.assign(new Error('The file requires application/octet-stream'), { code: 'QUERY_INVALID' });
         }
@@ -6551,14 +6621,94 @@ export function createHttpApp({
         let name;
         try { name = decodeURIComponent(encodedName); }
         catch { throw Object.assign(new Error('File name not encoded correctly'), { code: 'QUERY_INVALID' }); }
-        const archivio = archivioAllegati ?? creaArchivioAllegati({ cartella: null });
-        const uploaded = await archivio.salva({ nome: name, source: req, previsti: byteDichiarati(req.headers['content-length']),
-          ...(typeof req[ORIGINE_REMOTA]?.dispositivoId === 'string' ? { dispositivo: req[ORIGINE_REMOTA].dispositivoId } : {}) });
+        const uploaded = await archivio.salva({ nome: name, source: req, previsti: byteDichiarati(req.headers['content-length']), ...dispositivo });
         if (req.aborted || res.destroyed) return;
         sendJson(res, 201, successEnvelope(uploaded, clock), method);
         void archivio.pulisci().catch(() => {}); // ciò che non è mai stato legato (ritocco del Mobile)
       } catch (error) {
         if (req.aborted || res.destroyed) return;
+        const normalized = normalizeError(error);
+        sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
+      }
+      return;
+    }
+
+    /*
+     * Riga 8 (scelta A dell owner, 05/12/2026): i pezzi del caricamento. PUT con `Content-Range: bytes a-b/totale` (un pezzo da 8 MiB al massimo,
+     * nell ordine), HEAD dice l offset vero in `Upload-Offset` dopo uno stacco (come tus, tus.io «HEAD Request»), DELETE annulla. Stessa
+     * guardia d origine del POST. Il telefono remoto passa da `file.upload.*` (`remoto/file-dispositivi.mjs`), non da qui.
+     */
+    const pezzoMatch = sessionRegistry && (method === 'PUT' || method === 'HEAD' || method === 'DELETE') && /^\/api\/v1\/chat-files\/([^/]+)$/.exec(url.pathname);
+    if (pezzoMatch) {
+      try {
+        requireNoQuery(url);
+        const archivio = archivioAllegati ?? creaArchivioAllegati({ cartella: null });
+        const id = pezzoMatch[1];
+        if (!eIdAllegato(id)) throw Object.assign(new Error('Unknown upload'), { code: 'NOT_FOUND' });
+        if (method === 'HEAD') {
+          const stato = await archivio.statoCaricamento(id);
+          res.writeHead(stato ? 200 : 404, { 'Cache-Control': 'no-store', ...(stato ? { 'Upload-Offset': String(stato.offset), 'Upload-Length': String(stato.bytes) } : {}) });
+          res.end();
+          return;
+        }
+        const rejectedOrigin = rifiutoOrigineApprovazione(req, { token });
+        if (rejectedOrigin) throw Object.assign(new Error('File upload must originate from this TALOS window'), { code: 'CHAT_FILE_ORIGIN_FORBIDDEN' });
+        if (method === 'DELETE') {
+          await archivio.annulla(id);
+          sendJson(res, 200, successEnvelope({ annullato: true }, clock), method);
+          return;
+        }
+        if (req.headers['content-type'] !== 'application/octet-stream') {
+          for await (const _ of req) { /* il corpo si legge comunque */ }
+          throw Object.assign(new Error('The piece requires application/octet-stream'), { code: 'QUERY_INVALID' });
+        }
+        const intervallo = /^bytes (\d{1,15})-(\d{1,15})\/(\d{1,15})$/u.exec(String(req.headers['content-range'] ?? ''));
+        if (!intervallo) {
+          for await (const _ of req) { /* il corpo si legge comunque */ }
+          throw Object.assign(new Error('Content-Range is missing or not valid (bytes a-b/total)'), { code: 'QUERY_INVALID', reason: 'content-range-invalid' });
+        }
+        const esito = await archivio.riceviPezzo(id, { inizio: Number(intervallo[1]), fine: Number(intervallo[2]), totale: Number(intervallo[3]), source: req });
+        if (req.aborted || res.destroyed) return;
+        if (esito.tipo === 'file') sendJson(res, 201, successEnvelope(esito, clock), method);
+        else sendJson(res, 200, successEnvelope(esito, clock), method, { 'Upload-Offset': String(esito.offset) });
+      } catch (error) {
+        if (req.aborted || res.destroyed) return;
+        const normalized = normalizeError(error);
+        const extra = Number.isSafeInteger(error?.offset) ? { 'Upload-Offset': String(error.offset) } : undefined;
+        sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method, extra);
+      }
+      return;
+    }
+
+    /* Riga 8: Impostazioni › Dati, «Allegati: usati X di Y» e chat per chat; le pulizie. Solo dalla finestra di TALOS. */
+    if (method === 'GET' && sessionRegistry && url.pathname === '/api/v1/attachments/usage') {
+      try {
+        requireNoQuery(url);
+        const archivio = archivioAllegati ?? creaArchivioAllegati({ cartella: null });
+        const uso = await archivio.usoDettagliato();
+        const perChat = await Promise.all(uso.perChat.slice(0, 200).map(async (c) => ({ ...c, titolo: (await sessionRegistry.titoloPerAllegati?.(c.sessionId)) ?? null })));
+        sendJson(res, 200, successEnvelope({ ...uso, perChat }, clock), method);
+      } catch (error) {
+        const normalized = normalizeError(error);
+        sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
+      }
+      return;
+    }
+    if (method === 'POST' && sessionRegistry && url.pathname === '/api/v1/attachments/cleanup') {
+      try {
+        requireNoQuery(url);
+        const rejectedOrigin = rifiutoOrigineApprovazione(req, { token });
+        if (rejectedOrigin) throw Object.assign(new Error('Cleaning attachments must originate from this TALOS window'), { code: 'CHAT_FILE_ORIGIN_FORBIDDEN' });
+        const corpo = await leggiCorpoJsonCon(req, 1_024);
+        const archivio = archivioAllegati ?? creaArchivioAllegati({ cartella: null });
+        const prima = (await archivio.usoDettagliato()).byte;
+        if (corpo?.cosa === 'chat-cancellate') await sessionRegistry.riconciliaAllegati?.({ subito: true });
+        else if (corpo?.cosa === 'chat' && typeof corpo.sessionId === 'string' && corpo.sessionId !== '') await archivio.sciogli(corpo.sessionId);
+        else throw Object.assign(new Error('Invalid body: expected {cosa: "chat-cancellate"} or {cosa: "chat", sessionId}'), { code: 'QUERY_INVALID' });
+        await archivio.pulisci();
+        const dopo = (await archivio.usoDettagliato()).byte;
+        sendJson(res, 200, successEnvelope({ liberati: Math.max(0, prima - dopo) }, clock), method);
+      } catch (error) {
         const normalized = normalizeError(error);
         sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
       }
@@ -6946,6 +7096,24 @@ export function createHttpApp({
       return;
     }
 
+    if (method === 'POST' && url.pathname === '/api/v1/follow-up-settings') {
+      /* Riga 238 (0.2.7) — Impostazioni → Chat, «Proponi i prossimi messaggi»: un campo solo, sì o no; spento di serie. Vale dal giro dopo.
+         Passa dalla guardia d'origine della finestra come CodeMode; il codice d'errore è quello delle altre impostazioni della Chat. */
+      try {
+        requireNoQuery(url);
+        if (req[ORIGINE_REMOTA] || rifiutoOrigineApprovazione(req, { token })) { sendJson(res, 403, errorEnvelope('REMOTE_ORIGIN_FORBIDDEN', clock), method); return; }
+        if (!impostazioneSeguiti) { const error = new Error('Chat settings not configured'); error.code = 'CHAT_SETTINGS_UNAVAILABLE'; throw error; }
+        const body = await leggiCorpoJson(req, 4 * 1024);
+        const keys = Object.keys(body || {});
+        if (keys.length !== 1 || typeof body.acceso !== 'boolean') { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
+        sendJson(res, 200, successEnvelope(await impostazioneSeguiti.scrivi({ acceso: body.acceso }), clock), method);
+      } catch (error) {
+        const normalized = normalizeError(error);
+        sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
+      }
+      return;
+    }
+
     if (method === 'POST' && url.pathname === '/api/v1/computer-use/settings') {
       /* Decisione 310 (06/11/2026) — Impostazioni → Strumenti, «Uso del computer (Anteprima)»: un campo solo, sì o no; spento di serie. Vale dalla
          richiesta e dal giro dopo, senza riavviare. Passa dalla guardia d'origine della finestra come le altre scritture. */
@@ -7082,9 +7250,10 @@ export function createHttpApp({
         if (!impostazioniContesto) { const error = new Error('Context settings not configured'); error.code = 'CONTEXT_SETTINGS_UNAVAILABLE'; throw error; }
         const body = await leggiCorpoJson(req, 4 * 1024);
         /* C6 (28/10/2026): oltre al motore, il modello del riassunto e la sua riserva — una o più scelte alla volta, mai un campo in più.
-           11/11/2026 (owner 13:50, v1465): e la memoria dei modelli scritta dalla persona (`impostazioni-contesto.mjs`, che la convalida) */
+           11/11/2026 (owner 13:50, v1465): e la memoria dei modelli scritta dalla persona (`impostazioni-contesto.mjs`, che la convalida)
+           Riga 31 (11/12/2026): e la finestra di lavoro di un modello, controllata contro la sua finestra vera */
         const keys = Object.keys(body || {});
-        if (!keys.length || keys.some((k) => !['motore', 'modelloDelRiassunto', 'riservaDelRiassunto', 'finestreDeiModelli'].includes(k))
+        if (!keys.length || keys.some((k) => !['motore', 'modelloDelRiassunto', 'riservaDelRiassunto', 'finestreDeiModelli', 'finestreDiLavoro'].includes(k))
           || (keys.includes('motore') && !['engine', 'legacy'].includes(body.motore))) { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
         let salvate;
         try { salvate = await impostazioniContesto.scrivi(body); }
@@ -7514,6 +7683,25 @@ export function createHttpApp({
         if (!localRuntimes || typeof body?.runtimeId !== 'string' || typeof body?.modelId !== 'string') { const error = new Error('Invalid runtime body'); error.code = 'QUERY_INVALID'; throw error; }
         const runtime = localRuntimes[body.runtimeId];
         if (!runtime || typeof runtime.load !== 'function') { const error = new Error('Local runtime not available'); error.code = 'RUNTIME_NOT_AVAILABLE'; throw error; }
+        /* row 62, the card of the two models (pi docs/llama-cpp.md:100): another model open → the person chooses, with the open model and
+           its memory said; «chiudi» closes it first, «tieni» only where the engine can hold two. Never a silent close. */
+        const aperto = typeof runtime.aperto === 'function' ? runtime.aperto() : null;
+        if (aperto?.id && aperto.id !== body.modelId) {
+          const tieniPossibile = typeof runtime.insiemePossibile === 'function' && runtime.insiemePossibile() === true;
+          /* 13/12/2026 (G2): «chiudi» never closes a model that is still answering in another conversation (local_model «free» refuses the same) */
+          const inUso = body.scelta === 'chiudi' && typeof runtime.inUso === 'function' ? runtime.inUso(aperto.id) : [];
+          if (Array.isArray(inUso) && inUso.length > 0) {
+            const error = new Error('The open local model is still answering in another conversation, so it is not closed'); error.code = 'LOCAL_MODEL_IN_USE';
+            error.params = { aperto: String(aperto.nome ?? aperto.id), apertoId: String(aperto.id), tieniPossibile: tieniPossibile ? 1 : 0 };
+            throw error;
+          }
+          if (body.scelta === 'chiudi' && typeof runtime.unload === 'function') await runtime.unload();
+          else if (!(body.scelta === 'tieni' && tieniPossibile)) {
+            const error = new Error('Another local model is open: choose whether to close it or keep both'); error.code = 'LOCAL_MODEL_CHOICE_REQUIRED';
+            error.params = { aperto: String(aperto.nome ?? aperto.id), apertoId: String(aperto.id), ...(Number.isSafeInteger(aperto.memoriaBytes) ? { memoriaBytes: aperto.memoriaBytes } : {}), tieniPossibile: tieniPossibile ? 1 : 0 };
+            throw error;
+          }
+        }
         const data = await (runtime.apri ?? runtime.load)(body.modelId, { contextLength: body.contextLength });
         sendJson(res, 200, successEnvelope(data, clock), method);
       } catch (error) {
@@ -7589,7 +7777,8 @@ export function createHttpApp({
           sendJson(res, 200, successEnvelope({ id, path: model.path }, clock), method);
         } else {
           if (typeof localModelStore.remove !== 'function') { const error = new Error('Model deletion not configured'); error.code = 'RUNTIME_NOT_AVAILABLE'; throw error; }
-          await localModelStore.remove(id);
+          const esito = await localModelStore.remove(id);
+          if (esito?.tolto === false) { const error = new Error('The model files are in use: close the model and try again'); error.code = 'MODEL_FILES_IN_USE'; throw error; }
           sendJson(res, 200, successEnvelope({ id, deleted: true }, clock), method);
         }
       } catch (error) {
@@ -8643,7 +8832,7 @@ export function createHttpApp({
         const { corpo: corpoConRipresa, bolla: bollaDelClient, origine } = separaBolla(await leggiCorpoJson(req), req);
         const { corpo: corpoRipresa, ripresaDopo } = separaRipresaDopo(corpoConRipresa); // decisione 116 C
         const { body, immagini } = await imageInput(corpoRipresa);
-        const nuovoMessaggioUtente = requireResumeBody(body);
+        const nuovoMessaggioUtente = requireResumeBody(body, bollaDelClient);
         /* owner 28/10: la lingua di questo messaggio la dice chi lo ha dettato; uno scritto la riconosce il server (`lingua-del-testo.mjs`) */
         const linguaDelMessaggio = !nuovoMessaggioUtente ? null
           : typeof body?.linguaDelMessaggio === 'string' ? body.linguaDelMessaggio : await linguaScrittaDellaRichiesta(req, nuovoMessaggioUtente, { acceso: riconosciLinguaScritta });
@@ -8654,7 +8843,7 @@ export function createHttpApp({
         const allegatiDellInvio = await allegatiLegabili(sessionRegistry, sessionId, bollaDelClient);
         /* owner 27/10/2026: chi manda il messaggio (un dispositivo, o il PC) — solo col messaggio della persona */
         const paginaBrowser = nuovoMessaggioUtente ? requirePaginaBrowser(body, req) : undefined; // decisione 201
-        const opzioniDelMessaggio = nuovoMessaggioUtente ? { ...(bolla ? { bolla } : {}), linguaDelMessaggio, ...(paginaBrowser !== undefined ? { paginaBrowser } : {}), ...(body?.allegaSeTroppoGrande === true ? { allegaSeTroppoGrande: true } : {}), dispositivoDelGiro: typeof req[ORIGINE_REMOTA]?.dispositivoId === 'string' ? req[ORIGINE_REMOTA].dispositivoId : null } : null;
+        const opzioniDelMessaggio = nuovoMessaggioUtente ? { ...(body.contestoModifica ? { contestoModifica: body.contestoModifica } : {}), ...(bolla ? { bolla } : {}), linguaDelMessaggio, ...(paginaBrowser !== undefined ? { paginaBrowser } : {}), ...(body?.allegaSeTroppoGrande === true ? { allegaSeTroppoGrande: true } : {}), dispositivoDelGiro: typeof req[ORIGINE_REMOTA]?.dispositivoId === 'string' ? req[ORIGINE_REMOTA].dispositivoId : null } : null;
         const esito = sessionRegistry.resume(sessionId, nuovoMessaggioUtente, immagini, ...(opzioniDelMessaggio || ripresaDopo ? [{ ...(opzioniDelMessaggio ?? {}), ...(ripresaDopo ? { ripresaDopo } : {}) }] : []));
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
@@ -8802,6 +8991,8 @@ export function createHttpApp({
         try { sessionId = decodeURIComponent(versioneBloccoMatch[1]); }
         catch { sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method); return; }
         const corpo = await leggiCorpoJson(req, 256 * 1024);
+        if (typeof corpo?.conversazione !== 'string') throw Object.assign(new Error('Missing conversation.'), { code: 'QUERY_INVALID' });
+        if (corpo.conversazione !== sessionId) { sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method); return; }
         const esito = await sessionRegistry.salvaVersioneDelBlocco(sessionId, corpo);
         if (req.aborted || res.destroyed) return;
         /* G-B4 (UIG-1.20): the number is the server's — a taken or skipped one answers 409 with the next (`error.params.prossima`), and
@@ -10054,7 +10245,9 @@ export function createHttpApp({
      * il contratto scritto sopra la prima rotta POST di questo file.
      */
     if (!['GET', 'HEAD'].includes(method)) {
-      const ammessi = url.pathname.startsWith('/api/') ? metodiAmmessiPerRotta(url.pathname) : ['GET', 'HEAD'];
+      /* Galaxy V2, giro 4 (v3256): a interruttore spento la storia esce dall'inventario, a ogni metodo (come i luoghi del computer use) */
+      const galaxySpenta = url.pathname === '/api/v1/galaxy/storia' && !(typeof galaxyV2AccesoFn === 'function' && galaxyV2AccesoFn() === true);
+      const ammessi = galaxySpenta ? null : url.pathname.startsWith('/api/') ? metodiAmmessiPerRotta(url.pathname) : ['GET', 'HEAD'];
       if (ammessi === null) {
         sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method);
         return;
@@ -10336,6 +10529,11 @@ export function createHttpApp({
         requireNoQuery(url);
         if (!impostazioneCodeMode) { const error = new Error('Code mode settings not configured'); error.code = 'CODE_MODE_SETTINGS_UNAVAILABLE'; throw error; }
         data = await impostazioneCodeMode.leggi();
+      } else if (url.pathname === '/api/v1/follow-up-settings') {
+        /* Riga 238 (0.2.7) — Impostazioni → Chat, «Proponi i prossimi messaggi». */
+        requireNoQuery(url);
+        if (!impostazioneSeguiti) { const error = new Error('Chat settings not configured'); error.code = 'CHAT_SETTINGS_UNAVAILABLE'; throw error; }
+        data = await impostazioneSeguiti.leggi();
       } else if (url.pathname === '/api/v1/computer-use/settings') {
         /* Decisione 310 (06/11/2026) — Impostazioni → Strumenti, «Uso del computer (Anteprima)». */
         requireNoQuery(url);
@@ -10370,7 +10568,8 @@ export function createHttpApp({
           const error = new Error('Invalid query'); error.code = 'QUERY_INVALID'; throw error;
         }
         if (typeof finestraDelModelloFn !== 'function') { const error = new Error('Context settings not configured'); error.code = 'CONTEXT_SETTINGS_UNAVAILABLE'; throw error; }
-        data = finestraDelModelloFn(modello.trim()) ?? { modello: modello.trim(), finestra: null, fonte: null, letta: null };
+        /* riga 31: la risposta puo essere asincrona (il blocco della finestra di lavoro legge prezzi e uscita dal catalogo) */
+        data = (await finestraDelModelloFn(modello.trim())) ?? { modello: modello.trim(), finestra: null, fonte: null, letta: null };
       } else if (url.pathname === '/api/v1/search-source') {
         requireNoQuery(url);
         if (!searchSourceStore) { const error = new Error('Search source not configured'); error.code = 'SEARCH_STORE_UNAVAILABLE'; throw error; }
@@ -10381,6 +10580,9 @@ export function createHttpApp({
           const errore = new Error('First-run state not configured'); errore.code = 'REPORT_UNAVAILABLE'; throw errore;
         }
         data = await setupStatoFn();
+      } else if (url.pathname === '/api/v1/doctor' && [...url.searchParams.keys()].length === 1 && url.searchParams.getAll('solo').join() === 'labs') {
+        // L10-B (giudice v3728): la lettura leggera dell'interruttore unico, chiesta da ogni finestra all'avvio; niente diagnosi.
+        data = { labs: { galaxyV2: typeof galaxyV2AccesoFn === 'function' && galaxyV2AccesoFn() === true } };
       } else if (url.pathname === '/api/v1/doctor') {
         requireNoQuery(url);
         if (!diagnosiFn) {
@@ -10439,6 +10641,10 @@ export function createHttpApp({
         requireNoQuery(url);
         /* ⛔ Elenco vuoto, non un errore, se sessionRegistry non è configurato — stesso principio già seguito per le altre rotte di sessione. */
         data = { items: sessionRegistry ? sessionRegistry.elenca() : [] };
+      } else if (url.pathname === '/api/v1/galaxy/storia') {
+        if (typeof galaxyV2AccesoFn !== 'function' || galaxyV2AccesoFn() !== true) throw Object.assign(new Error('Not found'), { code: 'NOT_FOUND' });
+        const minuti = minutiDellaStoria(url);
+        data = sessionRegistry?.storiaGalaxy ? sessionRegistry.storiaGalaxy(minuti) : { da: null, a: null, minuti, sessioni: [] };
       } else {
         const projectTreeMatch = sessionRegistry && /^\/api\/v1\/projects\/([^/]+)\/tree$/.exec(url.pathname);
         const eventsMatch = sessionRegistry && /^\/api\/v1\/sessions\/([^/]+)\/events$/.exec(url.pathname);
@@ -10578,7 +10784,9 @@ export function createHttpApp({
           const indirizzo = url.searchParams.get('url');
           if (typeof indirizzo !== 'string' || indirizzo.length === 0 || indirizzo.length > 2048) { const error = new Error('Address missing'); error.code = 'QUERY_INVALID'; throw error; }
           const origineNostra = `http://${req.headers.host || '127.0.0.1'}`;
-          const esitoCornice = await verificaIncorniciabile(indirizzo, { fetchFn, origineNostra });
+          // ⛔ 0.2.7 (giudice 10/12): rete di casa e porte non standard solo col segno esplicito `locale=1`, che il pannello manda per un
+          //   indirizzo scritto a mano nella barra; senza, la regola di `naviga` (`browser-frame.mjs`, `verificaIncorniciabile`).
+          const esitoCornice = await verificaIncorniciabile(indirizzo, { fetchFn, origineNostra, locale: url.searchParams.get('locale') === '1' });
           /*
            * ⭐ 07/9 — la risposta non dice solo SE la pagina si lascia incorniciare: dice anche PER
            * QUALE VIA va mostrata, e perché. La scelta la fa `decidiVia` (provata nel suo modulo, con
@@ -10594,6 +10802,8 @@ export function createHttpApp({
             url: esitoCornice.url,
             proxyDisponibile: false,
             vivoDisponibile: Boolean(browserVivo),
+            // ⛔ 0.2.7, giro 2: un indirizzo rifiutato dalla sonda non va MAI nel browser pilotato (giudice 10/12 18:36)
+            genere: esitoCornice.genere,
           });
           data = { ...esitoCornice, via: scelta.via, percheVia: scelta.perche };
         } else if (gitStatusMatch || gitBranchMatch || gitElenchiMatch) {

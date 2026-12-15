@@ -4,7 +4,8 @@ import {providerLabelText} from '../provider/provider-text.ts';
 import {importTalosModule} from './repo.ts';
 import {fullAccessForSession,permissionForModel,permissionForModelWithNobody,withStartingMode} from './model-permission.ts';
 import {ZAI_PROVIDER,zaiAddressChosen,zaiRequestAllowed} from '../provider/zai-addresses.ts';
-import {COMPACT_AT_RANGE,compactionRatios,DEFAULT_COMPACT_AT_TOKENS,inputLimitOf} from './compaction-cap.ts';
+import {capWithinWorkingWindow,COMPACT_AT_RANGE,compactionRatios,DEFAULT_COMPACT_AT_TOKENS,inputLimitOf} from './compaction-cap.ts';
+import {WORKING_WINDOW_MAX,WORKING_WINDOW_MIN} from '../config/types.ts';
 import {auxiliaryModelFor,auxiliaryModelId} from './auxiliary-model.ts';
 import {CHATGPT_PROVIDER,chatgptPlanHandle,keepLeftBehind,sayIfSlow,settleLeftBehind,TOKEN_WORK_NOTICE_MS,TOKEN_WORK_REPLACE_LIMIT_MS,writeExitNotice,type ChatgptPlanHandle} from '../provider/chatgpt-plan.ts';
 import {createUsableModels} from './usable-models.ts';
@@ -24,7 +25,7 @@ import {PROJECT_CONFIG_FILES} from '../security/project-config-positions.ts';
 import {networkOpenFor} from './session-modes.ts';
 import {createPlanWindow} from './plan-window.ts';
 import {tokenCountFetch} from './token-count-fetch.ts';
-import {CONTEXT_ENGINE_MIN_WINDOW,configureModelProfiles,contextEngineProfileFits,createModelsDevLoader,modelProfile,modelProfileEvidence,modelReserveEvidence,ollamaWindow,rememberOllamaWindow,rememberProviderModelRows,setModelOverrides,type ModelsDevLoader} from './model-profile.ts';
+import {CONTEXT_ENGINE_MIN_WINDOW,configureModelProfiles,configuredWorkingWindow,contextEngineProfileFits,createModelsDevLoader,modelProfile,modelProfileEvidence,modelReserveEvidence,ollamaWindow,rememberOllamaWindow,rememberProviderModelRows,setModelOverrides,type ModelsDevLoader} from './model-profile.ts';
 import {commitSessionListIndex,probeSessionListIndexByEntry} from '../sessions/list-index.ts';import {cliProviderRegistry} from '../provider/cli-providers.ts';import {AsyncLocalStorage} from 'node:async_hooks';import {randomUUID} from 'node:crypto';import {rm,rmdir} from 'node:fs/promises';import {dirname,join} from 'node:path';import {pathToFileURL} from 'node:url';import type {CliPaths} from '../paths.ts';import {createSessionFacade} from './session-facade.ts';import {createFolderTrustCache} from './folder-trust.ts';import {CliRuntimeError} from './types.ts';import {openCredentialStore} from '../provider/store.ts';import {missingKeyText,useProviderRegistry} from '../provider/missing-key.ts';import {loadEffectiveConfig} from '../config/load.ts';import {openRouterRoutingFor,setOpenRouterRouting} from '../provider/openrouter-routing.ts';import {kernelDelegationOptions} from './agents-options.ts';import {guardKernelCallbacks} from './guarded-callbacks.ts';import {configSet} from '../config/commands.ts';import {createTuiCatalogService,keyBench,unusableKeyRefusal} from '../tui/catalog-service.ts';import {createGuardedPluginTrustVerifier,pluginReviewFromSnapshot,scanPluginPackage} from '../security/plugin-guard.ts';import {createTrustAuthority} from '../security/trust-authority.ts';import {createBrokeredKernelExecutor,type KernelTextHelpers} from './brokered-executor.ts';import {ensureSandboxRealpathPreload} from '../security/sandbox-node-realpath.ts';import type {ExecutionBroker} from '../security/execution-broker.ts';import {createCheckpointStore,type CheckpointHandle} from '../workspace/checkpoint-store.ts';import {developmentLog,developmentLogError} from '../diagnostics/development-log.ts';import {attachKeyOrigin,createEnvironmentKeyConsent,describeKeyOrigin,providerOfModel,type EnvironmentKeyMode} from '../provider/environment-keys.ts';import {createProviderControlPlane} from '../provider/control-plane.ts';
 type RawKeyring={get(service:string,account:string):any;set(service:string,account:string,value:string):any;remove(service:string,account:string):any};
 type Modules={
@@ -40,7 +41,7 @@ export function callSummaryModel({ownerRuntime,request,summaryFetch,onSummaryReq
   try{onSummaryRequest?.();}catch{/* a counter never stops a summary */}
   return ownerRuntime.callContextModel(summaryFetch?{...request,fetchDiRete:summaryFetch}:request);
 }
-export function createCliContextBridge({repoRoot,paths,registry,providerRegistry,providerStore,ownerRuntime,chatImageStore,separaFonteModello,prepareProfile,onSummaryRequest,onPrepared,compactAtTokens,summaryFetch}:{/** review of 0.6.4: the network door for the summary requests */summaryFetch?:(input:any,init?:any)=>Promise<Response>;/** 14/10/2026: the summary's cap from the configuration (null = none) */compactAtTokens?:()=>Promise<number|null>;onSummaryRequest?:()=>void;/** the engine prepared a request: `{sessionId, level1:{cleared,shortened}|null}` (13/10/2026, /context) */onPrepared?:(input:any)=>void;repoRoot:string;paths:CliPaths;registry:any;providerRegistry:Record<string,any>;providerStore:any;ownerRuntime:any;chatImageStore:any;separaFonteModello?:((model:string)=>{fonte:string;modelloRemoto:string});prepareProfile?:(provider:string,model:string)=>Promise<void>}){
+export function createCliContextBridge({repoRoot,paths,registry,providerRegistry,providerStore,ownerRuntime,chatImageStore,separaFonteModello,prepareProfile,onSummaryRequest,onPrepared,compactAtTokens,summaryFetch,workingWindowFor}:{/** row 31: the conversation's working window (the PC's), narrower than the model's real one; null = the real one */workingWindowFor?:(provider:string,model:string)=>number|null;/** review of 0.6.4: the network door for the summary requests */summaryFetch?:(input:any,init?:any)=>Promise<Response>;/** 14/10/2026: the summary's cap from the configuration (null = none) */compactAtTokens?:()=>Promise<number|null>;onSummaryRequest?:()=>void;/** the engine prepared a request: `{sessionId, level1:{cleared,shortened}|null}` (13/10/2026, /context) */onPrepared?:(input:any)=>void;repoRoot:string;paths:CliPaths;registry:any;providerRegistry:Record<string,any>;providerStore:any;ownerRuntime:any;chatImageStore:any;separaFonteModello?:((model:string)=>{fonte:string;modelloRemoto:string});prepareProfile?:(provider:string,model:string)=>Promise<void>}){
  /*
   * ⭐ R5a lane R, S2 (owner decision Q-R5-3): the profile — window and reserve — comes from `modelProfile` (model-profile.ts),
   * which layers the person's override, a local Ollama's own window, the provider's rows, the registry's documented rows and
@@ -139,8 +140,15 @@ export function createCliContextBridge({repoRoot,paths,registry,providerRegistry
  })();
  /* 14/10/2026 (owner, «Tetto di serie, regolabile»): the trigger is the lower of half the input limit and `context.compactAtTokens`
     (200,000 by default, null for none), read at each turn as the model overrides are (runtime/compaction-cap.ts) */
+ /* row 31: the working window lowers the cap to half of ITS input limit; the person's cap only lowers it further (compaction-cap.ts) */
+ const workingCap=(cap:number|null,profile:any)=>{
+  let workingWindow:number|null=null;
+  try{workingWindow=profile?.provider&&profile?.model&&workingWindowFor?workingWindowFor(String(profile.provider),String(profile.model)):null;}catch{workingWindow=null;}
+  return capWithinWorkingWindow({profile,workingWindow,cap});
+ };
  const ensureSettings=async(service:any,sessionId:string,profile?:any)=>{
   let cap:number|null=DEFAULT_COMPACT_AT_TOKENS;try{if(compactAtTokens)cap=await compactAtTokens();}catch{cap=DEFAULT_COMPACT_AT_TOKENS;}
+  cap=workingCap(cap,profile);
   for(let attempt=0;attempt<2;attempt++){
    const snapshot=await service.request({sessionId,method:'GET',path:'/'});
    const currentTarget=typeof snapshot?.settings?.targetRatio==='number'?snapshot.settings.targetRatio:null;
@@ -186,7 +194,7 @@ export function createCliContextBridge({repoRoot,paths,registry,providerRegistry
    const currentTarget=typeof snapshot?.settings?.targetRatio==='number'?snapshot.settings.targetRatio:null;
    /* 14/10/2026: the same rule the turn's hooks give the engine (half the input limit, at most the configured cap); read only */
    let cap:number|null=DEFAULT_COMPACT_AT_TOKENS;try{if(compactAtTokens)cap=await compactAtTokens();}catch{cap=DEFAULT_COMPACT_AT_TOKENS;}
-   const {triggerRatio,targetRatio}=compactionRatios({inputLimit:inputLimitOf(profile),compactAtTokens:cap,currentTarget});
+   const {triggerRatio,targetRatio}=compactionRatios({inputLimit:inputLimitOf(profile),compactAtTokens:workingCap(cap,profile),currentTarget});
    const effective=snapshot??{revision:0,measurement:null,activeVersion:null};
    const compactionCooling=snapshot?raffreddamentoCompattazione(Array.isArray(snapshot.jobs)?snapshot.jobs:[],new Date().toISOString()):null;
    return{...effective,settings:{...(snapshot?.settings??{}),auto:true,triggerRatio,targetRatio},cliProfileEvidence:profile.profileEvidence??null,cliReserveEvidence:profile.reserveEvidence??null,compactionCooling};
@@ -538,6 +546,56 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   return compactAtTokensRead;
  };
  await compactAtTokensSetting();
+ /*
+  * Row 31 (owner, 11/12/2026): the WORKING window, the PC's own: the window the compaction counts on, under the model's real one.
+  * The PC's module decides it (harness-ui/src/impostazioni-contesto.mjs `finestraDiLavoroDelGiro`): the person's choice, written in
+  * the same file the PC writes (finestre-di-lavoro.json), else the reduced «Automatic» one (400,000 for deepseek-v4-pro until it is
+  * measured), else none. `models.<id>.workingWindow` in the configuration comes first. The real window (`finestraTokenFn`) stays the
+  * one a request is sized on; the kernel takes the lower of the two for its thresholds (compattazione-desktop.mjs `calcolaSoglie`).
+  * As Claude Code's auto-compact window under the declared one (CHANGELOG.md:134) and Codex's auto_compact_token_limit clamped to
+  * 90% of the window (codex-rs/protocol/src/openai_models.rs:575-584).
+  */
+ let workingWindows:any=null;let workingWindowModule:any=null;
+ try{
+  workingWindowModule=await importTalosModule(repoRoot,'impostazioni-contesto.mjs');
+  workingWindows=workingWindowModule.createImpostazioniContesto({file:join(paths.dataRoot,'context-settings.json'),avvisa:(message:string)=>developmentLog('context.working-window',{message},'warning','runtime-composition'),
+   /* the module hands the id without `openrouter:`, as it stores it */
+   finestraVeraFn:(id:string)=>finestraTokenFn(id.includes(':')?id:`openrouter:${id}`)});
+ }catch(error){developmentLogError('context.working-window.unavailable',error,{},'runtime-composition');workingWindows=null;}
+ const wholePositive=(value:unknown):number|null=>Number.isSafeInteger(value)&&Number(value)>0?Number(value):null;
+ const configuredWorkingWindowOf=(modelloPerRete:unknown):number|null=>{const route=networkModelRoute(modelloPerRete);return route?configuredWorkingWindow(route):null;};
+ const finestraDiLavoroFn=(modelloPerRete:unknown):number|null=>{
+  if(!networkModelRoute(modelloPerRete))return null;
+  const configured=configuredWorkingWindowOf(modelloPerRete);if(configured!==null)return configured;
+  let ofTheTurn:unknown=null;try{ofTheTurn=workingWindows?.finestraDiLavoroDelGiro(modelloPerRete)??null;}catch{ofTheTurn=null;}
+  return wholePositive(ofTheTurn);
+ };
+ /* /finestra: what the working window of a model is and where it comes from; `set` writes the person's choice (null = automatic) */
+ const workingWindowView=(model:string)=>{
+  const realWindow=finestraTokenFn(model),configured=configuredWorkingWindowOf(model);
+  let chosen:number|null=null,automatic:number|null=null;
+  try{chosen=wholePositive(workingWindows?.finestraDiLavoroPer(model));automatic=wholePositive(workingWindowModule?.finestraAutomaticaPer(model));}catch{chosen=null;automatic=null;}
+  const workingWindow=finestraDiLavoroFn(model);
+  const source=configured!==null?'config':chosen!==null?'chosen':workingWindow!==null?'automatic':'real';
+  return{model,workingWindow,source,realWindow,configured,chosen,automatic};
+ };
+ const refuseWorkingWindow=(message:string)=>Object.assign(new Error(message),{code:'WORKING_WINDOW_INVALID'});
+ const finestraDiLavoroCli=async({model,set}:{model:string;set?:unknown})=>{
+  if(typeof model!=='string'||!networkModelRoute(model))throw refuseWorkingWindow('The working window belongs to a model of a provider (provider:model).');
+  if(set!==undefined){
+   if(!workingWindows)throw refuseWorkingWindow('The working window cannot be written: the PC\'s context settings are unavailable.');
+   let value:number|null=null;
+   if(set!==null&&set!=='auto'){
+    const {controllaFinestraScritta}=await importTalosModule(repoRoot,'finestra-di-ripiego.mjs');
+    const checked=typeof set==='number'?controllaFinestraScritta(set):{ok:false};
+    if(!checked.ok||!Number.isSafeInteger(checked.valore))throw refuseWorkingWindow(`The working window is a whole number of tokens between ${WORKING_WINDOW_MIN.toLocaleString('en-US')} and ${WORKING_WINDOW_MAX.toLocaleString('en-US')}, or auto.`);
+    value=checked.valore;
+   }
+   try{await workingWindows.scrivi({finestreDiLavoro:{[model]:value}});}
+   catch(error:any){if(error?.code==='CTX_SETTINGS_INVALID')throw refuseWorkingWindow(String(error.message));throw error;}
+  }
+  return workingWindowView(model);
+ };
  const capFor=(cap:number|null,finestraToken:number|null)=>cap??(finestraToken!==null?COMPACT_AT_RANGE[1]:null);
  /* r4 ac98c6588: the registry's own threshold (the end-of-turn summary) with the same cap as the turn, so the two cannot differ */
  const tettoCompattazioneFn=(modelloPerRete:unknown):number|null=>capFor(compactAtTokensRead,finestraTokenFn(modelloPerRete));
@@ -547,7 +605,8 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   const finestraToken=contextProfileValue(kernelInput?.finestraToken)??finestraTokenFn(kernelInput?.modello);
   const limiteUscitaToken=contextProfileValue(kernelInput?.limiteUscitaToken)??limiteUscitaFn(kernelInput?.modello);
   const tettoCompattazioneToken=capFor(await compactAtTokensSetting(),finestraToken);
-  return{...(finestraToken!==null?{finestraToken}:{}),...(limiteUscitaToken!==null?{limiteUscitaToken}:{}),...(tettoCompattazioneToken!==null?{tettoCompattazioneToken}:{})};
+  const finestraDiLavoroToken=contextProfileValue(kernelInput?.finestraDiLavoroToken)??finestraDiLavoroFn(kernelInput?.modello);
+  return{...(finestraToken!==null?{finestraToken}:{}),...(finestraDiLavoroToken!==null?{finestraDiLavoroToken}:{}),...(limiteUscitaToken!==null?{limiteUscitaToken}:{}),...(tettoCompattazioneToken!==null?{tettoCompattazioneToken}:{})};
  };
  const talosLavoraConBroker=async(runtimeInput:any)=>{
   const {checkpointSessionId,checkpointOperation,...kernelInput}=runtimeInput??{};
@@ -924,7 +983,7 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   /* 0.6.13: the window and output limit of a session's model, for the registry's end-of-turn summary and the adapter's threshold
      (see `finestraTokenFn` above). The end-of-turn summary, off in 0.6.12 because the bare kernel never read it, is on again:
      the adapter starts the next turn from it (`recordCompattazioneIniziale`). */
-  finestraTokenFn,limiteUscitaFn,tettoCompattazioneFn,modelloRiassuntoFn,
+  finestraTokenFn,finestraDiLavoroFn,limiteUscitaFn,tettoCompattazioneFn,modelloRiassuntoFn,
   /* Review 1 of 0.6.13 (S2-1), owner 22/10/2026 («Spento solo in -p»): with nobody at the screen (`talos -p`, the one-shot commands)
      the end-of-turn summary is not started. It ran after the answer was printed and held the process: 21 s for a summary of 20 s,
      5.5 min and 15 requests for a provider answering 503, with nothing said. Codex (auto-compact before the next model call,
@@ -1038,7 +1097,7 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   const counted=level&&Number.isSafeInteger(level.cleared)&&Number.isSafeInteger(level.shortened)&&level.cleared>=0&&level.shortened>=0;
   lightenedBySession.set(sessionId,counted?{cleared:level.cleared,shortened:level.shortened}:{cleared:0,shortened:0});
  };
- contextBridge=createCliContextBridge({repoRoot,paths,registry,providerRegistry,providerStore,ownerRuntime,chatImageStore,prepareProfile,onPrepared:rememberPrepared,summaryFetch:(input:any,init?:any)=>zaiDoor(input,init),compactAtTokens:compactAtTokensSetting,onSummaryRequest:()=>{const sessionId=toolOutputScope.getStore()?.sessionId;if(sessionId)cliEvents.emit(sessionId,summaryRequestedEvent());},...(m.separaFonteModello?{separaFonteModello:m.separaFonteModello}:{})});
+ contextBridge=createCliContextBridge({repoRoot,paths,registry,providerRegistry,providerStore,ownerRuntime,chatImageStore,prepareProfile,onPrepared:rememberPrepared,summaryFetch:(input:any,init?:any)=>zaiDoor(input,init),compactAtTokens:compactAtTokensSetting,workingWindowFor:(provider:string,model:string)=>finestraDiLavoroFn(`${provider}:${model}`),onSummaryRequest:()=>{const sessionId=toolOutputScope.getStore()?.sessionId;if(sessionId)cliEvents.emit(sessionId,summaryRequestedEvent());},...(m.separaFonteModello?{separaFonteModello:m.separaFonteModello}:{})});
  /* C1 (see `compactionScope` above): the session's own row decides the model; one compaction at a time, in call order. */
  const compactionOf=(sessionId:string):{model:string|null;refusal:CliRuntimeError|null}=>{
   let rows:unknown=null;try{rows=registry.elenca?.();}catch{rows=null;}
@@ -1089,6 +1148,8 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   contestoAlleggerito:{value:(sessionId:string)=>{const kept=lightenedBySession.get(sessionId);return kept?{...kept}:null;},enumerable:true},
   /* C7a: favourites and recents, the module the PC and the device use (preferenze-modelli.mjs), in a file of this profile */
   /* C7b: memory and disk, the module the PC measures with: no process, no engine */
+  /* row 31: /finestra, the working window of a model (the PC's file and rule) */
+  finestraDiLavoroCli:{value:finestraDiLavoroCli,enumerable:true},
   capacitaMacchinaCli:{value:async()=>(await importTalosModule(repoRoot,'machine-capacity.mjs')).misuraCapacitaMacchina({storagePath:paths.dataRoot}),enumerable:true},
   preferenzeModelliCli:{value:async(action?:unknown)=>{modelPreferences??=(await importTalosModule(repoRoot,'preferenze-modelli.mjs')).createPreferenzeModelli({file:join(paths.dataRoot,'model-preferences.json'),avvisa:()=>{}});return action?modelPreferences.applica(action):modelPreferences.leggi();},enumerable:true},
   gestioneContesto:{value:(input:{sessionId:string;method:string;path?:string;body?:unknown})=>contextBridge?.manage(input)??null,enumerable:true},

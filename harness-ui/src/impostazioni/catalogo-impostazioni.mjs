@@ -75,6 +75,9 @@ export const CATALOGO_IMPOSTAZIONI = Object.freeze([
   /* Decisione 140 (04/11/2026): «Blocchi vivi nelle risposte», sul server (`impostazioni-chat.mjs`), per le conversazioni nuove. Nessun
      gruppo: la carta c'è per il modello (fuori dall'Accesso pieno), il telefono la cambia con app-settings.apply senza conferma sul PC. */
   server('chat.liveBlocks', 'chat', 'chat', 'blocchiVivi', { ...sino, testo: 'blocchi.settings.title' }),
+  /* Riga 238 (0.2.7): «Proponi i prossimi messaggi», sul server (`impostazione-seguiti.mjs`), spenta di serie. Gruppo COSTO (D4) come il modello
+     dei riassunti: accesa costa UNA chiamata in più a giro, col modello della chat, quindi il modello non la accende mai senza la carta. */
+  server('chat.followUps', 'chat', 'seguiti', 'acceso', { ...sino, gruppo: 'costo', testo: 'seguiti.settings.title' }),
   /* Aggiornamenti dell'app (D7: ammessi, carta SEMPRE). Vivono nel guscio: la finestra li applica col suo canale (`desktop/canale-aggiornamenti.mjs`) */
   finestra('updates.automatic', 'updates', 'aggiornamentiAutomatici', { ...sino, diSerie: true, gruppo: 'aggiornamenti', testo: 'varie.updates.card.autoLabel' }),
 

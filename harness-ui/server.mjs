@@ -49,6 +49,7 @@ import { verificaCasaLinux } from './src/casa-linux-binari.mjs'; // Fase B (owne
 import { ENDPOINT_SENTINELLA_DUCKDUCKGO, creaTrasportoSenzaChiave } from './src/duckduckgo-search.mjs';
 import { createModelCatalog } from './src/model-catalog.mjs';
 import { createCompactionWindowSource } from './src/compaction-window-source.mjs';
+import { creaFinestraMotoriEsterni } from './src/finestra-motori-esterni.mjs'; // F8 L2 (riga 42): the real window of LM Studio and Ollama
 import { creaFinestraDaiCataloghi, creaSceltaDellaFinestra, creaFinestraDellOspite } from './src/finestra-di-ripiego.mjs'; // owner 11/11 13:50 (v1465, punto 5)
 import { createModelsDevCatalog, createProviderModelCatalog } from './src/model-catalog-models-dev.mjs'; // P-E (12/09)
 import { creaRegistroTerminali, MINUTI_PRIMA_DI_CHIUDERE_PTY_ORFANA } from './src/pty-terminal.mjs';
@@ -59,7 +60,7 @@ import { creaGestoreTerminaleWs } from './src/terminal-ws.mjs';
 import { misuraCapacitaMacchina } from './src/machine-capacity.mjs';
 import { createLocalModelStore } from './src/local-model-store.mjs';
 import { createOpenAiCompatibleRuntime } from './src/openai-compatible-runtime.mjs';
-import { ID_MOTORI_LOCALI_OPENAI } from './src/provider-registry.mjs'; // 12/09, P-C: i motori locali li nomina il registro, non due letterali
+import { ID_MOTORI_LOCALI_OPENAI, REGISTRO_FORNITORI } from './src/provider-registry.mjs'; // 12/09, P-C: i motori locali li nomina il registro, non due letterali
 import { createHfHubClient } from './src/hf-hub-client.mjs';
 import { createHfDirectTransfer } from './src/hf-direct-transfer.mjs';
 import { fetchAllowedHfImage } from './src/hf-image-proxy.mjs';
@@ -86,7 +87,7 @@ import { spawn as spawnServerLocali } from 'node:child_process';
 /* ⛔ CLI-REQ-05: «di CHI è questo modello, e ha una chiave utilizzabile ADESSO» — la regola e le sue prove stanno lì. */
 import { creaProntoFn } from './src/sessione-pronta.mjs';
 import { createDesktopContextRuntime, resolveDesktopContextProfile, resolveDesktopDefaultProfile } from './src/context-runtime.mjs';
-import { createImpostazioniContesto, giroUsaIlMotore } from './src/impostazioni-contesto.mjs';
+import { createImpostazioniContesto, giroUsaIlMotore, descriviFinestraDiLavoro, finestraAutomaticaPer } from './src/impostazioni-contesto.mjs';
 import { creaFiduciaCartelle, opzioniFiduciaPerIlRegistro } from './src/fiducia-cartelle.mjs';
 import { createImpostazioniComandi } from './src/impostazioni-comandi.mjs'; // owner 27/10/2026: dove girano i comandi, di serie
 import { createImpostazioniChat } from './src/impostazioni-chat.mjs'; // decisione 140 (04/11/2026): «Blocchi vivi nelle risposte»
@@ -118,7 +119,7 @@ import { creaOspiteFornitori } from './src/fornitori-per-il-modello.mjs'; // 0.1
 import { creaServizioImpostazioni } from './src/impostazioni/servizio-impostazioni.mjs'; // Fase 8 (01/11/2026): impostazioni dalla chat
 import { creaCopiaFinestra } from './src/impostazioni/copia-finestra.mjs';
 import { creaFontiDelServer } from './src/impostazioni/fonti-impostazioni.mjs';
-import { prezzoPerMilione } from './src/impostazioni/prezzo-del-modello.mjs';
+import { prezzoPerMilione, prezzoCacheLetturaPerMilione } from './src/impostazioni/prezzo-del-modello.mjs';
 import { slugDelFornitore } from './src/openrouter-fornitori.mjs';
 import { creaCustodiaChatgpt } from './src/chatgpt-custodia.mjs'; // 11/10/2026: «Continue with ChatGPT»
 import { creaAccessoChatgpt } from './src/chatgpt-accesso.mjs';
@@ -130,6 +131,7 @@ import { porteDelComputerUse } from './src/computer-use/interruttore.mjs';
 import { creaCustodeFileComputerUse } from './src/computer-use/file-approvati.mjs'; // decisione 374 (07/11): la versione approvata dei due file
 import { creaImpostazioneComputerUse } from './src/computer-use/impostazione.mjs'; // decisione 310 (06/11): «Anteprima», spento di serie, acceso solo a mano
 import { creaImpostazioneCodeMode } from './src/impostazione-codemode.mjs'; // CodeMode (decisione 265): spenta di serie
+import { creaImpostazioneSeguiti } from './src/impostazione-seguiti.mjs'; // riga 238 (0.2.7): «Proponi i prossimi messaggi», spento di serie
 import { FILE_CATALOGO_PUBBLICO, creaImpostazioneCatalogoPubblico } from './src/catalogo-pubblico.mjs'; // 0.2.2 (SignPath): il catalogo pubblico si spegne
 import { chiudiTuttiGliAiutanti } from './src/computer-use/aiutante-mcp.mjs'; // 04/11/2026: l'aiutante nativo si spegne con l'app
 import { creaScrittoriNotifiche } from './src/notifiche-scrittori.mjs';
@@ -147,6 +149,7 @@ import { segnalazioneAccesaDallAmbiente } from './src/segnalazione-problema.mjs'
 import { allegatiDellOspite } from './src/allegati-dell-ospite.mjs'; // COD-248: ogni ospite salva a modo suo
 import { statoDalSupervisore } from './src/doctor-motore-locale.mjs'; // 023, giro dopo il revisore: lo stato del modello per il Doctor
 import { aiutoDelServer } from './src/aiuto/aiuto-del-server.mjs'; // Centro assistenza (owner 01/11/2026): la guida di TALOS per `talos_help`
+import { GALAXY_V2_ACCESO } from './src/galaxy-campi-elenco.mjs'; // Galaxy V2: l'interruttore unico, per la voce delle Labs del Doctor
 
 /** ⛔ Stessi tre nomi loopback validati in config.mjs (`LOOPBACK_HOSTS`, non esportato — costante minuscola e stabile, duplicarla qui è più semplice che aggiungere un export per tre stringhe). Un browser può presentarsi con uno qualunque dei tre alias anche se il server è bindato su un altro. */
 const ALIAS_LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
@@ -158,6 +161,9 @@ function percorsoDatiDesktop(relativo) {
   if (!isAbsolute(cartella)) throw new Error('TALOS_DESKTOP_DATA_DIR deve essere assoluto.');
   return join(cartella, relativo);
 }
+/* row 62, point 17 (13/12/2026): the models live in the data folder (`.local-models/`), so the free disk for them is measured there,
+   never on `public/` (another drive in the installed app). '.' and not '.local-models/': that folder may not exist yet. */
+const misuraDelPcDeiModelli = () => misuraCapacitaMacchina({ storagePath: percorsoDatiDesktop('.') });
 
 /**
  * Il proiettore scaricato col modello, nella forma che vuole il motore (`{ path, bytes? }`), o null. S9 della revisione cloud della PR 20 (04/11/2026): la stessa
@@ -272,6 +278,7 @@ async function startServer() {
   const impostazioneComputerUse = creaImpostazioneComputerUse({ file: percorsoDatiDesktop('.computer-use-impostazione.json'), custode: custodeFileComputerUse });
   /* CodeMode (decisione 265): «Unisci i passi in un piccolo programma», spenta di serie */
   const impostazioneCodeMode = creaImpostazioneCodeMode({ file: percorsoDatiDesktop('.codemode-impostazione.json') });
+  const impostazioneSeguiti = creaImpostazioneSeguiti({ file: percorsoDatiDesktop('.seguiti-impostazione.json') }); // riga 238 (0.2.7)
   const computerUse = porteDelComputerUse({ fileLuoghi: percorsoDatiDesktop('.computer-use-luoghi.json'), acceso: impostazioneComputerUse.acceso, custode: custodeFileComputerUse });
   const registroNotifiche = creaRegistroNotifiche({ file: percorsoDatiDesktop('.notifiche.jsonl'), pulisciTesto: creaPulitoreMarkdown() });
   /* L3-1 (13/10/2026): il portachiavi di sistema è di TUTTI i processi TALOS desktop dell'utente (l'app e un server a mano):
@@ -574,7 +581,8 @@ async function startServer() {
       const ora = supervisoreLocale?.status?.();
       if (ora?.state === 'ready' && ora.modelId === modelId && !cambioDiModello.portaChiusa() && !cambioDiModello.staDietro(sessione)) return ora;
       const runtime = localRuntimes['llama.cpp'];
-      if (!runtime) { const errore = new Error('Il motore locale non è configurato su questo server.'); errore.code = 'LOCAL_RUNTIME_NOT_CONFIGURED'; throw errore; }
+      /* F8 L3, round 2: shared core; row 62 (13/12): the English sentence by default, the Italian one only with TALOS_MOTORE_TESTI_F8=0 (the interface reads both) */
+      if (!runtime) { const errore = new Error(process.env.TALOS_MOTORE_TESTI_F8 !== '0' ? 'The local engine is not configured on this server.' : 'Il motore locale non è configurato su questo server.'); errore.code = 'LOCAL_RUNTIME_NOT_CONFIGURED'; throw errore; }
       /* 01/11/2026 (`apertura-condivisa.mjs`): lo Stop annulla un primo caricamento o un cambio di modello; chi aspetta la stessa apertura la divide */
       datiApertura(modelId, { motivo: ora?.modelId && ora.modelId !== modelId ? 'cambio' : 'apertura' });
       return aperturaCondivisa.apri(modelId, { signal, coda: true, prima: (segnale) => cambioDiModello.prepara(modelId, segnale, { sessione, alVia: () => nomeDelModello(modelId) }) });
@@ -729,7 +737,7 @@ async function startServer() {
           const totale = (memoriaMiB ?? []).reduce((somma, mib) => somma + mib, 0) * 2 ** 20;
           return totale > 0 ? Math.max(0, totale - Math.max(2 * 2 ** 30, Math.floor(totale * 0.09))) : null;
         }
-        const ram = Number((await misuraCapacitaMacchina({ storagePath: config.publicDir }).catch(() => null))?.memory?.totalBytes);
+        const ram = Number((await misuraDelPcDeiModelli().catch(() => null))?.memory?.totalBytes);
         return Number.isFinite(ram) && ram > 0 ? Math.floor(ram * 0.8) : null;
       },
       ...(Number.isSafeInteger(Number(process.env.TALOS_LOCAL_ROUTER_IDLE_SECONDS)) && Number(process.env.TALOS_LOCAL_ROUTER_IDLE_SECONDS) > 0
@@ -754,7 +762,7 @@ async function startServer() {
         return file ? { modelPath: join(percorsoDatiDesktop('.local-models/'), manifest.path, file.path), nome: manifest.repo ?? modelId } : null;
       },
       leggiIntestazione: (percorso) => readGgufHeader(percorso),
-      misuraMacchina: () => misuraCapacitaMacchina({ storagePath: config.publicDir }),
+      misuraMacchina: () => misuraDelPcDeiModelli(),
       gpuLayers,
       cartella: percorsoDatiDesktop('.local-models/'),
     });
@@ -841,6 +849,16 @@ async function startServer() {
       /* the Model Lab's load (`POST /api/v1/runtime/load`) enters the same opening: a chat that arrives meanwhile waits instead of being refused (revisione del 01/11, M3; condition of Performance) */
       apri: (modelId, { contextLength } = {}) => aperturaCondivisa.apri(modelId, Number.isInteger(contextLength) && contextLength > 0 ? { opzioni: { contextLength } } : {}),
       unload: () => llama.unload({ tutti: true }), // «Free the memory»: every model of the router (`POST /api/v1/runtime/unload`)
+      /* row 62, the card of the two models: the open model with its memory, and whether the engine can hold two (the router only), so the
+         load route asks «close the open one or keep both?» instead of RUNTIME_ALREADY_RUNNING (`http-app.mjs`, R62-2M) */
+      aperto: () => {
+        const s = supervisor.status();
+        if (!(s?.state === 'ready' || s?.state === 'loading') || !s.modelId) return null;
+        return { id: s.modelId, nome: datiDelleAperture.get(s.modelId)?.nome ?? s.modelId, memoriaBytes: Number.isSafeInteger(s.memoriaBytes) ? s.memoriaBytes : null };
+      },
+      insiemePossibile: () => localiInsieme(),
+      /* 13/12/2026, the card of the two models (G2): the turns still answering on a model, so «close and open» refuses instead of cutting them */
+      inUso: (id) => sessionRegistry.giriSulModelloLocale?.(id) ?? [],
       generateStream: (options) => llama.generateStream(options),
       cancel: (requestId) => llama.cancel(requestId),
       health: () => llama.health(),
@@ -853,7 +871,7 @@ async function startServer() {
       let contextLength = null;
       try {
         const header = await readGgufHeader(modelPath);
-        const macchina = await misuraCapacitaMacchina({ storagePath: config.publicDir });
+        const macchina = await misuraDelPcDeiModelli();
         const liberi = Number(macchina?.memory?.freeBytes);
         const perToken = Number(header?.kvCacheBytesPerToken);
         if (Number.isFinite(liberi) && Number.isFinite(perToken) && perToken > 0) {
@@ -919,7 +937,7 @@ async function startServer() {
        * giorno la cartella si sposta.
        */
       readHeader: (percorsoRelativo) => readGgufHeader(join(percorsoDatiDesktop('.local-models/'), percorsoRelativo)),
-      measureMachine: () => misuraCapacitaMacchina({ storagePath: config.publicDir }),
+      measureMachine: () => misuraDelPcDeiModelli(),
     });
   }
   /*
@@ -978,9 +996,17 @@ async function startServer() {
      dall'app: compattare per una finestra da catalogo la sforerebbe. L1-c (20/10/2026): un modello del motore del PC ha la finestra VERA
      con cui è partito (16.384 per LFM2.5 da 128K sulla RX 9070 XT); motore spento: la finestra vista l'ultima volta, o una prudente
      (vedi `finestraDelMotoreLocale`). */
+  /* F8 L2 (riga 42): LM Studio and Ollama say the window they run a model with, read at the address the chat uses
+     (`finestra-motori-esterni.mjs`). Off until the live proof: `TALOS_FINESTRA_MOTORI_ESTERNI=1`. */
+  const finestraMotoriEsterni = process.env.TALOS_FINESTRA_MOTORI_ESTERNI === '1' ? creaFinestraMotoriEsterni({
+    baseUrlFn: (id) => { try { return providerStore.getRuntime(id)?.endpoint || REGISTRO_FORNITORI[id]?.baseUrl || null; } catch { return REGISTRO_FORNITORI[id]?.baseUrl ?? null; } },
+    chiaveFn: (id) => providerStore?.getKey?.(id) ?? null, // round 2: LM Studio with «Require authentication» (a throw: read without a key)
+  }) : null;
   const finestraDiUnMotoreLocale = (modello) => {
     const ospite = finestraDelModelloOspite(accessoLocaleOspite, modello);
     if (ospite !== undefined) return ospite;
+    const esterna = finestraMotoriEsterni?.get(modello);
+    if (esterna !== undefined) return esterna;
     return finestraDelMotoreLocale(() => supervisoreLocale?.status?.() ?? null, modello, { notaFn: (id) => supervisoreLocale?.finestraNota?.(id) });
   };
   /* Giro dopo i revisori (punto 2, mutanti A1/A2 vivi): il cablaggio sta in `creaFinestraDellOspite` e lo prova anche il server vero
@@ -1023,7 +1049,14 @@ async function startServer() {
      sta sul server accanto al database del contesto, si legge alla NASCITA di ogni conversazione e si timbra su di lei. Senza
      cartella delle sessioni non c'è archivio del contesto: il motore resta spento (la prova `TALOS_CONTEXT_TRIAL` resta com'era). */
   const impostazioniContesto = config.cartellaStore
-    ? createImpostazioniContesto({ file: join(config.cartellaStore, 'context', 'impostazioni-contesto.json'), fonteOspite: accessoLocaleOspite.attivo })
+    ? createImpostazioniContesto({ file: join(config.cartellaStore, 'context', 'impostazioni-contesto.json'), fonteOspite: accessoLocaleOspite.attivo,
+      /* riga 31 (11/12/2026, Q2): una finestra di lavoro si sceglie solo dentro la finestra VERA (rotta, catalogo o la memoria scritta);
+         se e ancora la prudente si legge il catalogo una volta, poi una finestra ignota rifiuta la scelta */
+      finestraVeraFn: async (id) => {
+        let scelta = sceltaDellaFinestra(id);
+        if (scelta.fonte === 'prudente') { try { await finestreDaiCataloghi.rinfresca(id); } catch { /* resta prudente */ } scelta = sceltaDellaFinestra(id); }
+        return scelta.fonte === 'prudente' ? null : scelta.finestra;
+      } })
     : null;
   const motoreContestoAttivo = Boolean(config.contextTrial || impostazioniContesto);
   /* Decisioni 173, 189 e 196 (owner 04/11/2026): la fiducia delle cartelle, accanto alle sessioni. Mai sul telefono (contratto del 29/10,
@@ -1097,6 +1130,7 @@ async function startServer() {
       impostazioniContesto, impostazioniComandi, preferenzeWslStore, searchSourceStore, impostazioniChat, fiduciaCartelle,
       impostazioneComputerUse, // decisione 310: `tools.computerUse`, gruppo sicurezza ⇒ la carta c'è sempre
       impostazioneCodeMode, // CodeMode (decisione 265): `tools.codeMode`, dietro la carta fuori dall'Accesso pieno
+      impostazioneSeguiti, // riga 238 (0.2.7): `chat.followUps`, dietro la carta fuori dall'Accesso pieno
       catalogoPubblico, // 0.2.2: `models.publicCatalog`, gruppo sicurezza ⇒ il modello non lo riaccende da solo
       finestraPienaFn: () => finestraCheCresce ?? sceltaFinestraPienaSenzaMotore,
       registroFn: () => sessionRegistry,
@@ -1206,6 +1240,8 @@ async function startServer() {
     },
     /* 21/10/2026: il limite d'uscita del modello per il tetto del riassunto (solo le route OpenRouter lo dichiarano negli endpoint) */
     limiteUscitaFn: (modello) => compactionWindowSource.getUscita(typeof modello === 'string' && modello.startsWith('openrouter:') ? modello.slice('openrouter:'.length) : modello),
+    /* riga 31 (11/12/2026, Q1-Q2): la finestra di lavoro scelta dalla persona per un modello; `null` = Automatica, la finestra vera intera; v3578: o l Automatica ridotta del modello (`finestraAutomaticaPer`, ~400k per deepseek-v4-pro non misurato) */
+    finestraDiLavoroFn: (modello) => impostazioniContesto?.finestraDiLavoroDelGiro?.(modello) ?? null,
     /* owner 14/10/2026 (anche per il desktop, confermato in sessione): una domanda SCADUTA non ferma il giro; il modello riceve
        «nessuna risposta» e prosegue col suo giudizio, come Codex, Hermes e zcode (l'interruttore è della CLI, `110714a01`). */
     domandaScadutaFerma: false,
@@ -1227,6 +1263,8 @@ async function startServer() {
     modelloAssistenteFn: () => impostazioniAssistente.modelloPerUnaDomanda(), // l'Assistente (decisione 1645 punto 2): null = il modello della chat
     doveComandiPerNuoveFn: () => impostazioniComandi.dovePerUnaConversazioneNuova(), // owner 27/10: Impostazioni → Strumenti
     codeModeAccesoFn: () => impostazioneCodeMode.acceso(), // CodeMode (decisione 265): spenta di serie, letta a ogni giro
+    seguitiAccesiFn: () => impostazioneSeguiti.acceso(), // riga 238 (0.2.7): le proposte di seguito, spente di serie, lette a ogni fine giro
+    limitiDelPianoFn: () => usoChatgpt.limiti(), // riga 238: col piano ChatGPT a limite finito il giro va a crediti, niente seguiti
     /* decisione 140: letta UNA volta alla nascita (Performance); una conversazione nata dal telefono resta senza fino a UI-137 (Mobile) */
     blocchiViviPerNuoveFn: blocchiViviAllaNascita(() => impostazioniChat.blocchiViviPerUnaConversazioneNuova()),
     contextHooksFn: motoreContestoAttivo ? input => contextRuntime?.service.createKernelHooks(input) : undefined,
@@ -1271,6 +1309,11 @@ async function startServer() {
     /* ⛔ R-02 (12/10/2026, owner «un catalogo unico»): prima qui c'era il SOLO catalogo di OpenRouter, e una sessione sul piano
        ChatGPT (o su un fornitore diretto, o sul motore locale) non poteva nominare il proprio modello per una figlia. */
     modelliDisponibiliFn: () => modelliUtilizzabili.elenco(),
+    /* G1 A1-nucleo (13/12/2026, decisione owner 2348): il modello sceglie l'agente della delega fra TALOS, i locali e i cloud
+       accesi; l'interruttore dell'amministratore (TALOS_HARNESS_UI_CATALOGO_PUBBLICO=off o TALOS_OFFLINE) toglie ogni cloud */
+    /* G1 A2b (13/12/2026): the person's agent profiles live in `~/.talos/agents/*.md`, like Claude Code `~/.claude/agents` and pi
+       `~/.pi/agent/agents` (`packages/coding-agent/examples/extensions/subagent/agents.ts:10-18`); read at each delegation */
+    agentiDelega: { cloudSpento: config.catalogoPubblicoSpento === true, cartellaProfili: join(homedir(), '.talos', 'agents') },
     /*
      * ⛔ (16/09/2026, review — portato dal main pubblico il 18/09) — la riserva `config.chiaveApi` è la OPENROUTER_API_KEY
      *   dell'AMBIENTE: nello scope desktop NON deve raggiungere le sessioni nemmeno come riserva. Con lo scope desktop la UI
@@ -1468,7 +1511,10 @@ async function startServer() {
       readSession: sessionId => sessionRegistry.leggiSessioneContesto(sessionId),
       resolveModelProfile: selected => (config.contextTrial
         ? resolveDesktopContextProfile({ profiles: config.contextTrial.models, ...selected, readLocalRuntime })
-        : resolveDesktopDefaultProfile({ ...selected, finestraFn: finestraDallaRoute, readLocalRuntime })),
+        : resolveDesktopDefaultProfile({ ...selected, finestraFn: finestraDallaRoute, readLocalRuntime,
+          /* riga 31 (punto 5): la stessa finestra di lavoro e la stessa riserva d uscita del registro */
+          finestraDiLavoroFn: (id) => impostazioniContesto?.finestraDiLavoroDelGiro?.(id) ?? null,
+          limiteUscitaFn: (id) => compactionWindowSource.getUscita(typeof id === 'string' && id.startsWith('openrouter:') ? id.slice('openrouter:'.length) : id) })),
       tokenCounter,
       callModel: request => ownerRuntime.callContextModel(request),
       onEvent: input => sessionRegistry.pubblicaEventoContesto(input),
@@ -1542,6 +1588,7 @@ async function startServer() {
       return { id: s.modelId, nome: datiDelleAperture?.get?.(s.modelId)?.nome ?? s.modelId };
     },
     inUso: (id) => sessionRegistry.giriSulModelloLocale?.(id) ?? [],
+    insieme: () => localiInsieme() === true, // 13/12/2026 (D2): the router holds two; one supervisor holds one, so «open» closes the open one first
     apri: async (id) => { try { await localRuntimes['llama.cpp'].load(id, {}); return { ok: true }; } catch (e) { return { ok: false, motivo: e?.message ?? 'error' }; } },
     chiudi: async () => { try { await localRuntimes['llama.cpp'].unload?.(); return { ok: true }; } catch (e) { return { ok: false, motivo: e?.message ?? 'error' }; } },
     memoriaAperta: () => { const s = supervisoreLocale?.status?.(); return Number.isSafeInteger(s?.memoriaBytes) ? { bytes: s.memoriaBytes, stima: false } : null; },
@@ -1572,7 +1619,7 @@ async function startServer() {
     return diagnosi({
       chiaveConfigurata: providerStore.hasKey('openrouter'), cartelleProgetto: config.cartelleProgetto,
       ricercaWeb: searchSourceStore.listPublic(),
-      labsAccesi: config.labs,
+      labsAccesi: config.labs, galaxyV2Acceso: GALAXY_V2_ACCESO, // Galaxy V2: la voce delle Labs dice lo stato del server (giudice v3308)
       providerRows: providerStore.listPublic(), providerStoreAvailable: Boolean(providerKeyring),
       ownerRuntime: ownerRuntimeState,
       catalogoTask: taskCatalogProvider
@@ -1690,7 +1737,19 @@ async function startServer() {
     registraLimitiDelPianoFn: (voce) => usoChatgpt.registraLimiti(voce),
     contextService: contextRuntime?.service,
     impostazioniContesto, // C1: «Motore del contesto» in Impostazioni → Contesto
-    finestraDelModelloFn: finestraDellOspite.perLaCarta, // giro dopo i revisori (punto 11): quale memoria TALOS usa adesso per un modello
+    /* giro dopo i revisori (punto 11): quale memoria TALOS usa adesso per un modello. Riga 31 (Q1): e il blocco della finestra di lavoro,
+       con le scelte e il costo di un messaggio alla soglia (prezzo d ingresso e della cache dal catalogo; mai un numero inventato) */
+    finestraDelModelloFn: async (modello) => {
+      const carta = finestraDellOspite.perLaCarta(modello);
+      if (!carta) return carta;
+      let capacita = null;
+      if (carta.fonte !== 'motore-locale') { try { capacita = await readModelCapabilities(modello); } catch { capacita = null; } }
+      let uscita = null;
+      try { uscita = compactionWindowSource.getUscita(modello.startsWith('openrouter:') ? modello.slice('openrouter:'.length) : modello) ?? null; } catch { uscita = null; }
+      return { ...carta, finestraDiLavoro: descriviFinestraDiLavoro({ finestra: carta.finestra, fonte: carta.fonte,
+        scelta: impostazioniContesto?.finestraDiLavoroPer?.(modello) ?? null, prezzo: prezzoPerMilione(capacita),
+        prezzoCacheLettura: prezzoCacheLetturaPerMilione(capacita), uscita, automatica: finestraAutomaticaPer(modello) }) };
+    },
     fiduciaCartelle, // decisioni 173/189/196: GET e POST /api/v1/folder-trust (assente sul telefono)
     /* L1 1.3: la scelta «quando la finestra di un modello locale si riempie». Senza motore (nessun binario) resta la sola scelta: si legge
        e si salva lo stesso, e «Allarga» risponde LOCAL_RUNTIME_NOT_CONFIGURED (27/10, prima era un 500 a ogni apertura delle Impostazioni) */
@@ -1700,6 +1759,7 @@ async function startServer() {
     impostazioniAssistente, // l'Assistente: GET/POST /api/v1/assistant-settings
     impostazioneComputerUse, // decisione 310 (06/11): GET/POST /api/v1/computer-use/settings
     impostazioneCodeMode, // CodeMode (decisione 265): GET/POST /api/v1/code-mode-settings
+    impostazioneSeguiti, // riga 238 (0.2.7): GET/POST /api/v1/follow-up-settings
     catalogoPubblico, // 0.2.2: GET/POST /api/v1/public-catalog/settings, e la scelta di un modello di OpenRouter dalle rotte delle sessioni
     impostazioniPcSveglio, nellAppInstallata, // 01/11/2026: GET/POST /api/v1/keep-awake-settings
     impostazioniMemoriaConversazioni, // 01/11/2026: GET/POST /api/v1/conversation-memory-settings
@@ -1762,7 +1822,7 @@ async function startServer() {
     catalogoModelliFn: (opts) => modelCatalog.ottieni(opts),
     // P-K (12/09) — i cataloghi cloud dipendono dal collegamento dell'owner: Bedrock si legge dalla sonda, Azure/Vertex dichiarano che serve una configurazione.
     catalogoFornitoriFn: (id, opts) => ['azure', 'bedrock', 'vertex'].includes(id) ? providerProbe.elencaModelli(id) : providerModelCatalog.ottieni(id, opts),
-    capacitaMacchinaFn: () => misuraCapacitaMacchina({ storagePath: config.publicDir }),
+    capacitaMacchinaFn: () => misuraDelPcDeiModelli(),
     localRuntimes,
     motoreLocaleNonDisponibile, // cure B of 0.2.6: `GET /api/v1/runtime` and the Doctor's engine test say why there is no local engine
     runtimeBootstrapFn: async () => {

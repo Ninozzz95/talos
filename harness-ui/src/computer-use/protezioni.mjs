@@ -354,8 +354,22 @@ const ACCETTA_TUTTO = intero("accett[ao] tutt[io]|accett[ao] tutti i cookies?|ac
 export const BROWSER_CONOSCIUTI = new Set(['msedge', 'chrome', 'firefox', 'brave', 'opera', 'vivaldi']);
 const eBrowserConosciuto = (app) => BROWSER_CONOSCIUTI.has(String(app ?? '').trim().toLowerCase().replace(/\.exe$/u, ''));
 const NAVIGAZIONE_DEL_BROWSER = intero("ricarica|ricarica questa pagina|reload|reload this page|aggiorna|aggiorna la pagina|refresh|indietro|avanti|back|forward");
+/* 0.2.7, prova 0 nella Sandbox (10/12, giudice 15:02): su una «Nuova scheda» coperta dal dialogo nativo «Imposta Google Chrome» l'albero
+   non ha NESSUN elemento della pagina, l'ancora sopra mancava e il «Ricarica» della barra tornava un pagamento per ogni clic al buio.
+   Seconda ancora, solo per la ricarica: il tasto è un pulsante fuori dalla pagina (per l'albero, mai per le coordinate), nella STESSA
+   finestra e sulla STESSA riga della barra degli indirizzi (una barra dentro la pagina fa già valere l'ancora sopra). Toglie solo quel
+   tasto dagli elementi che pagano: un altro tasto che paga nella scena decide come prima. */
+const RICARICA_DEL_BROWSER = intero("ricarica|ricarica questa pagina|reload|reload this page|aggiorna|aggiorna la pagina|refresh");
+const sullaRiga = (a, b) => numeri(a) && numeri(b) && a.y < b.y + b.h && b.y < a.y + a.h;
+const ricaricaSullaBarra = (el, elementi) => el.ruolo === 'pulsante' && RICARICA_DEL_BROWSER.test(norma(el.nome ?? ''))
+  && elementi.some((b) => b?.ruolo === 'campo' && b.finestra === el.finestra
+    && CAMPO_INDIRIZZO.test(norma(b.nome ?? '')) && visibile(b) && sullaRiga(el.rettangolo, b.rettangolo)
+    // revisore (10/12): il Document della pagina è un 'campo' col titolo del sito («Accorcia URL gratis») e copre tutta la pagina; una
+    // barra degli indirizzi è alta quanto il tasto, mai il doppio (né zero: così nemmeno un tasto alto zero passa).
+    && b.rettangolo.h > 0 && b.rettangolo.h <= 2 * el.rettangolo.h);
 const navigazioneDelBrowser = (el, elementi, schermata) => eBrowserConosciuto(schermata?.app) && el?.nellaPagina !== true
-  && NAVIGAZIONE_DEL_BROWSER.test(norma(el?.nome ?? '')) && Array.isArray(elementi) && elementi.some((e) => e?.nellaPagina === true);
+  && NAVIGAZIONE_DEL_BROWSER.test(norma(el?.nome ?? '')) && Array.isArray(elementi)
+  && (elementi.some((e) => e?.nellaPagina === true) || ricaricaSullaBarra(el, elementi));
 const PERMESSO_NOME = intero("consenti|allow|permetti|autorizza|authorize|consenti accesso|consenti l'accesso|allow access|allow once|consenti una volta|only this time|solo questa volta|while using the app|mentre usi l'app|consenti mentre usi l'app|consenti durante l'uso dell'app|allow while using the app|allow while visiting the site|consenti mentre visiti il sito|allow all the time|consenti sempre|always allow|consenti questa volta|allow this time|allow on every visit|consenti ogni volta|consenti a ogni visita");
 // Marketing, newsletter, terzi, profilazione: la scelta riservata è NON spuntare (condizione del Mobile su T7, 02/11). Prima non era
 // una protezione affatto: una casella «Voglio la newsletter» passava in ogni permesso.

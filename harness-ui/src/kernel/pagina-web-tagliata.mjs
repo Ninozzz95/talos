@@ -46,11 +46,18 @@ export function nomeDellaPaginaSalvata(url) {
    mostra lo stesso, e l'intestazione lo dice). Si scrive in un file temporaneo nuovo (`wx`) e lo si rinomina sopra quello
    dell'indirizzo: `rename` sostituisce anche un collegamento senza seguirlo, e chi legge non vede mai metà file. */
 export async function salvaPaginaIntera(cartella, url, testo) {
-    const finale = join(cartella, nomeDellaPaginaSalvata(url))
+    return salvaTestoNelFile(cartella, nomeDellaPaginaSalvata(url), testo)
+}
+
+/* M8 (owner 11/12/2026): lo stesso salvataggio per le uscite lunghe degli attrezzi (`uscita-su-file.mjs`). Un file temporaneo nuovo
+   (`wx`), rinominato sopra il nome finale; se qualcosa va storto il temporaneo se ne va e torna `null` (mai un percorso promesso).
+   `scriviFn` esiste per la prova del disco pieno (M8-12). */
+export async function salvaTestoNelFile(cartella, nomeFile, testo, { scriviFn = writeFile } = {}) {
+    const finale = join(cartella, nomeFile)
     const temporaneo = join(cartella, `.${randomUUID()}.tmp`)
     try {
         await mkdir(cartella, { recursive: true })
-        await writeFile(temporaneo, testo, { encoding: 'utf8', flag: 'wx' })
+        await scriviFn(temporaneo, testo, { encoding: 'utf8', flag: 'wx' })
         await rename(temporaneo, finale)
         return finale
     } catch {

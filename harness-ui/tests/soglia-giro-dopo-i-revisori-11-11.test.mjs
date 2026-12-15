@@ -133,7 +133,14 @@ test('SG2-03 (punto 2, server vero con la rete chiusa): modello ignoto = finestr
   assert.equal(Object.hasOwn(dopo, 'windowUnknown'), false);
   const usa = await fetch(`${base}/context-settings/model-window?model=${encodeURIComponent('acme/modello-mai-visto')}`, { headers });
   assert.equal(usa.status, 200);
-  assert.deepEqual((await usa.json()).data, { modello: 'acme/modello-mai-visto', finestra: 65_536, fonte: 'persona', letta: { finestra: ripiego.FINESTRA_PRUDENTE, fonte: 'prudente' } });
+  /* riga 31 (11/12/2026): la rotta porta anche il blocco della carta della finestra di lavoro (`finestraDiLavoro`, provato in
+     `finestra-vera-31.test.mjs`); la memoria scritta vince anche li: le scelte sono «Automatica» e la finestra scritta, niente prezzi */
+  const { finestraDiLavoro: carta, ...memoria } = (await usa.json()).data;
+  assert.deepEqual(memoria, { modello: 'acme/modello-mai-visto', finestra: 65_536, fonte: 'persona', letta: { finestra: ripiego.FINESTRA_PRUDENTE, fonte: 'prudente' } });
+  assert.equal(carta.finestra, 65_536);
+  assert.equal(carta.scelta, 'auto');
+  assert.equal(carta.prezzi, 'ignoti');
+  assert.deepEqual(carta.scelte.map((s) => s.valore), ['auto', 65_536]);
   // punto 5: la memoria di un modello locale si rifiuta, con la frase
   const localeNo = await fetch(`${base}/context-settings`, { method: 'POST', headers, body: JSON.stringify({ finestreDeiModelli: { 'local:qwen3.5-9b': 65_536 } }) });
   assert.equal(localeNo.status, 400);
@@ -300,20 +307,22 @@ test('SG2-10 (punti 10 e 14, MEDIO 2 di C): un modello con l\'ingresso massimo p
   assert.ok(s.soglia < 272_000 && s.emergenza < 272_000, `si compatta prima del rifiuto: ${JSON.stringify(s)}`);
 });
 
-/* ---------- punto 12: il compattatore di prima prende il tetto del motore ---------- */
+/* ---------- punto 12: il compattatore di prima prendeva il tetto del motore ---------- */
+/* ⚠ Riga 31 (owner 11/12/2026, Q1-Q2): il tetto fisso esce dalla strada di serie. Sonnet 5 a 1M compatta a 750.000 (75% della finestra
+   vera) nel compattatore di prima, nel motore e nel registro: il numero sta ancora in un posto solo. */
 
-test('SG2-11 (punto 12, owner 17:47): Sonnet 5 a 1M col compattatore di prima compatta a 200.000, come il motore; il numero sta in un posto solo', async () => {
+test('SG2-11 (punto 12, riga 31): Sonnet 5 a 1M compatta a 750.000 nel compattatore di prima, nel motore e nel registro; il numero sta in un posto solo', async () => {
   assert.equal(typeof compattazione.finestraMassimaDelTetto, 'function', 'il tetto della finestra sta nel nucleo');
   const massima = compattazione.finestraMassimaDelTetto(compattazione.TETTO_TOKEN_DEFAULT);
   assert.equal(massima, 266_667);
   const s = calcolaSoglie({ finestraToken: 1_000_000 });
-  assert.equal(s.soglia, 200_000, 'oggi 750.000');
-  assert.equal(s.emergenza, Math.floor(massima * 0.9));
+  assert.equal(s.soglia, 750_000, 'riga 31: la finestra vera, non piu 200.000');
+  assert.equal(s.emergenza, 900_000);
   assert.equal(s.finestraToken, 1_000_000, 'la finestra del modello resta quella vera');
   const motore = await resolveDesktopDefaultProfile({ provider: 'anthropic', model: 'claude-sonnet-5', finestraFn: () => 1_000_000, env: {} });
-  assert.equal(motore.windowTokens, massima, 'il motore usa lo stesso numero');
+  assert.equal(motore.windowTokens, 1_000_000, 'il motore usa la stessa finestra');
   const { politica } = await giroDi({ finestraTokenFn: () => 1_000_000 }, { modello: 'anthropic/claude-sonnet-5' });
-  assert.equal(politica.triggerTokens, 200_000);
+  assert.equal(politica.triggerTokens, 750_000);
   assert.equal(politica.windowTokens, 1_000_000);
   // sotto il tetto niente cambia (163.840 ⇒ 122.880), e un tetto scritto dall'installazione resta il suo
   assert.equal(calcolaSoglie({ finestraToken: 163_840 }).soglia, 122_880);

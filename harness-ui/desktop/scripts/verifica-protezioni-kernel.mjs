@@ -31,7 +31,13 @@ export const PROTEZIONI_KERNEL = Object.freeze([
   {
     id: 'T-03',
     descrizione: 'uscita degli attrezzi senza motore del contesto: taglio dichiarato',
-    presente: (k) => !k.includes('String(esito).slice(0, 8_000)') && k.includes('uscitaUtile(String(esito), 8_000, 0.5)'),
+    /* 15/12/2026: da M8 (ea631473a) il tetto è `tettoDelContenuto`, più largo solo per l uscita candidata al file e MAI sotto
+       8_000 (talosHarness.mjs:24147). Il taglio resta dichiarato (uscitaUtile, metà in testa e metà in coda): passa il letterale
+       8_000 di prima, oppure il tetto nuovo purché definito col minimo di 8_000 su entrambi i rami. Mai lo slice nudo. */
+    presente: (k) => !k.includes('String(esito).slice(0, 8_000)')
+      && (k.includes('uscitaUtile(String(esito), 8_000, 0.5)')
+        || (k.includes('uscitaUtile(String(esito), tettoDelContenuto, 0.5)')
+          && /const tettoDelContenuto = [^\n?]+\? Math\.max\(8_000, [^\n:]+\) : 8_000\n/u.test(k))),
   },
   {
     /* ⛔ 05/10/2026 (owner): BUG-3/BUG-14 (3ec7cafea) hanno aggiunto a `prova` i campi additivi `timeout` e

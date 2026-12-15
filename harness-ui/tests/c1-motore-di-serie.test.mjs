@@ -65,7 +65,9 @@ test('C1-SERIE-04: the default profile follows the catalog window, never above c
   const p = (model, env = {}) => resolveDesktopDefaultProfile({ provider: 'openrouter', model, finestraFn, env });
   assert.deepEqual(await p('piccolo/32k'), { provider: 'openrouter', model: 'piccolo/32k', windowTokens: 32_768, responseReserve: 4_096 });
   assert.equal((await p('z-ai/glm-5.3-flash')).windowTokens, 200_000);
-  assert.equal((await p('grande/un-milione')).windowTokens, 266_667, 'a 1M model is presented at cap/0.75: the engine triggers near the legacy cap');
+  /* Riga 31 (owner 11/12/2026, Q1-Q2): il tetto fisso di 200.000 esce dalla strada di serie: un modello da 1M ha la sua finestra intera
+     (prima 266.667, tetto/0,75); il tetto scritto apposta la abbassa ancora (sotto). */
+  assert.equal((await p('grande/un-milione')).windowTokens, 1_000_000, 'riga 31: a 1M model keeps its real window; only an explicit cap lowers it');
   assert.equal((await p('sconosciuto/x')).windowTokens, 266_667, 'unknown window: the prudential one');
   assert.equal((await p('grande/un-milione', { TALOS_COMPACTION_TOKEN_CAP: '600000' })).windowTokens, 800_000, 'the explicit cap moves it');
   /* CONTRATTO-R30-R31 (owner 30/10/2026): la riserva per la risposta arriva a 32.000 (era 16.384) — un ottavo della finestra sotto */

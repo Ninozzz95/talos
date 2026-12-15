@@ -1,6 +1,7 @@
 {
  "nota": "LINGUA-UGUALI (24/10/2026, owner, punto 4 della revisione a blocco 5): le chiavi il cui testo è IDENTICO in italiano e in inglese per scelta — nomi propri, unità, sigle, termini tecnici usati così in italiano. Generato dallo stato del 24/10/2026 dopo «Seguito», «Revisione», «Bacheca»: da rivedere con l'owner (alcune voci possono essere traduzioni mancate). Una chiave nuova uguale nelle due lingue fa fallire LINGUA-UGUALI finché non si traduce o non si aggiunge qui; una voce che non è più uguale va tolta.",
  "motivi": {
+  "app.attachments.promptAttachmentLine": "Riga 8 (PC 0.2.7): la riga che arriva al MODELLO col messaggio, «file: $TALOS_ALLEGATI/nome (tipo, MB)», uguale nelle due lingue per scelta (il modello la legge come un percorso)",
   "remoto.sendFile.row.detail": "R5.13 (24/10/2026): «{file} → {device}» è solo il nome del file, una freccia e il nome del dispositivo, uguale nelle due lingue (bozzetto 3b)",
   "app.modelPicker.autoShort": "Pillola del ragionamento (24/10/2026, bozzetto approvato): «Auto» si dice così anche in italiano; il suggerimento dice «Automatico»/«Automatic». Unione delle fusioni del 25/10",
   "chat.context.separator.tokensOne": "L1 1.3 (26/10/2026): «{n} token» al singolare è uguale nelle due lingue, come chat.goal.head.tokensOne",
@@ -24,13 +25,22 @@
   "computer.protection.password": "FE-016: «Password» si dice così anche in italiano.",
   "sezioni.cielo.beta": "FE-040: il segno Beta si dice così anche in italiano (owner 31/10: «cielo disponibile come \"beta\"»)",
   "chat.chatgptAccess.seconds": "Decisione 116 C (04/11/2026): «{n} s», i secondi del rinnovo dell’accesso, uguali nelle due lingue come chat.context.live.durationSeconds.",
+  "chat.cloudAgent.cost": "Cura G1 A1 (13/12/2026): « · {costo}», il costo è già scritto nella lingua da formatoDollari; il pezzo attorno è solo il punto in mezzo, uguale nelle due lingue.",
+  "chat.cloudAgent.tokensOne": "Cura G1 A1 (13/12/2026): « · {n} token» al singolare è uguale nelle due lingue, come chat.context.separator.tokensOne.",
   "app.settings.localData.kilobytes": "Dati locali (revisione UX 7 del 04/11/2026): «{n} KB», il numero è già scritto nella lingua (virgola in italiano) e il simbolo dell’unità non si traduce; Intl.NumberFormat dice «kB» in italiano e in inglese.",
   "app.settings.localData.megabytes": "Dati locali (revisione UX 7 del 04/11/2026): «{n} MB», come app.settings.localData.kilobytes.",
   "chat.trust.no": "Fiducia nella cartella (decisioni 173, 189 e 196, 04/11/2026; revisione R-4 del 05/11): il tasto «No» della domanda «Ti fidi di questa cartella?» si scrive uguale in italiano e in inglese, come nella CLI (firstrun.trust.*); il suggerimento chat.trust.noHint lo spiega nella lingua.",
   "sezioni.aLato.filesOne": "Assistente (11/11/2026): «{n} file» è la stessa parola nelle due lingue al singolare, come agenti.delegations.filesOne",
-  "sezioni.aLato.card.no": "Assistente, carta di un indirizzo (11/11/2026): il tasto «No» si scrive uguale nelle due lingue, come chat.trust.no"
+  "sezioni.aLato.card.no": "Assistente, carta di un indirizzo (11/11/2026): il tasto «No» si scrive uguale nelle due lingue, come chat.trust.no",
+  "galaxy.nav": "Galaxy V2 (06/12/2026, giudice v3280): «Galaxy» è il nome della schermata, uguale nelle due lingue come nei bozzetti approvati (Impostazioni «Finestra · Galaxy»)",
+  "galaxy.title": "Galaxy V2 (06/12/2026): il titolo della schermata è il suo nome, «Galaxy», nelle due lingue (bozzetto ufficiale, TESTI :2493)",
+  "galaxy.settingsGalaxy": "Galaxy V2 (06/12/2026): la scelta di Impostazioni «Nuova sessione si apre in: Finestra · Galaxy» nomina la schermata col suo nome",
+  "galaxy.lookMinimal": "Galaxy V2 (06/12/2026): «Minimal» è il nome dell aspetto approvato (bozzetto MINIMAL-B13), uguale nelle due lingue",
+  "galaxy.winItem": "Galaxy V2 (06/12/2026, Cielo8 carta 8): la voce del menu di Windows ha oggi le parole italiane soltanto; la carta le mostra come sono",
+  "app.settings.attachments.chatSizeOne": "Riga 8 (PC 0.2.7), allegati grandi in Impostazioni: «1 file · {grandezza}» al singolare è uguale nelle due lingue, come app.files.countOne; il plurale chatSizeMany è tradotto («{file} file» / «{file} files»)"
  },
  "chiavi": [
+  "app.attachments.promptAttachmentLine",
   "agenti.delegations.filesOne",
   "sezioni.aLato.filesOne",
   "sezioni.aLato.card.no",
@@ -83,6 +93,8 @@
   "chat.attachments.kind.file",
   "chat.attachments.kind.pdf",
   "chat.chatgptAccess.seconds",
+  "chat.cloudAgent.cost",
+  "chat.cloudAgent.tokensOne",
   "chat.context.live.durationHours",
   "chat.context.live.durationMinutes",
   "chat.context.live.durationSeconds",
@@ -406,6 +418,12 @@
   "varie.reader.slide.placeholder.smartArt",
   "varie.tools.kind.test.shortOne",
   "varie.tools.kind.webSearch.filter",
-  "varie.tools.other.many"
+  "varie.tools.other.many",
+  "galaxy.lookMinimal",
+  "galaxy.nav",
+  "galaxy.settingsGalaxy",
+  "galaxy.title",
+  "galaxy.winItem",
+  "app.settings.attachments.chatSizeOne"
  ]
 }

@@ -828,6 +828,20 @@ function impostaCompresso(parti, compresso) {
 }
 
 /**
+ * La ricerca nella chat (0.2.7, cura 3, N-3): il punto trovato dentro un blocco COMPRESSO stava sotto `overflow:hidden`, contato
+ *   «1 di 1» e invisibile. Il blocco si riapre (come «Mostra tutte le N righe»), senza togliere il fuoco al campo della ricerca: il
+ *   Trova di Chromium apre allo stesso modo ciò che nasconde il risultato (`hidden=until-found`, `<details>`). Dice se ha aperto.
+ */
+export function espandiBloccoCompressoDi(nodo) {
+  const elemento = nodo?.nodeType === 1 ? nodo : nodo?.parentElement;
+  const blocco = elemento?.closest?.('.code-block.code-block--compresso') ?? null;
+  const parti = blocco ? PARTI_DEL_BLOCCO.get(blocco) : null;
+  if (!parti?.compresso) return false;
+  impostaCompresso(parti, false);
+  return true;
+}
+
+/**
  * Le voci del «⋯» di un blocco (le stesse del tasto destro sulla barra): `[{ chiave, testo, fai }]`; vuoto mentre il blocco arriva.
  * `scarica(file)` e `ora()` li passa chi prova; di serie lo scaricamento del browser e l'ora di adesso.
  */

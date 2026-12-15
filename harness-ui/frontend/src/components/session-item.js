@@ -288,7 +288,7 @@ export function identitaSessione({ nome = null, impostazioni = null, dallElenco 
  * ⛔ Non inventa e non perde niente: una figlia la cui madre non è nell'elenco (madre cancellata,
  *   elenco filtrato) resta al primo livello invece di sparire — perdere una sessione dalla barra è
  *   peggio che mostrarla senza il suo posto. La profondità è limitata a 1 livello di rientro perché
- *   `LIMITE_PROFONDITA_DELEGA` è 2: è la stessa domanda che Zed #57481 lascia aperta («how deeply
+ *   `LIMITE_PROFONDITA_DELEGA` era 2 (dal G1 A2a è 3: le nipoti restano sullo stesso rientro, la vista ad albero è del G1 A2b): è la stessa domanda che Zed #57481 lascia aperta («how deeply
  *   nested before flattening»), e da noi ha già una risposta.
  *
  * ⛔ 08/09, owner: «facciano capire con una linea tree che sono correlate a quella sessione padre».

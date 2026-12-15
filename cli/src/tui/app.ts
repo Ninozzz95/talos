@@ -167,6 +167,7 @@ import {moveSelection,type SelectionState} from './selection-list.ts';
 import {createTuiSessionController,TuiNotReadyError,type PendingTuiApproval,type PendingTuiElicitation,type PendingTuiPlan,type PendingTuiQuestion,type PendingAgentQuestion,type TuiQueuedAction,type TuiQueueEntry,type TuiSteerState,type TuiKernelQueue} from './session-controller.ts';
 import {queuedTranscriptItems} from './queued-items.ts';
 import {helpCommands,parseSlashCommand,SLASH_COMMANDS} from './slash-commands.ts';
+import {parseWorkingWindowArgument,workingWindowLines} from './working-window.ts';
 import {freshConversationView,initialTuiState,reasoningUsageLabel,reduceTuiEvent,type TuiState} from './state.ts';
 import {appendTranscriptAnswers,appendTranscriptMessage,appendTranscriptWarning,EARLIER_ROW_ID,revealEarlier,summarizeEarlier,transcriptItemRaw,transcriptItemText,type TranscriptItem} from './transcript-model.ts';
 import {earlierRowText} from './components/earlier-row.ts';
@@ -2926,6 +2927,20 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
         return;
       }
       if(parsed.name==='usage'){setSheet(usageSheet(await readUsageHistory(usageRecordFile(paths.dataRoot,projectRoot)),{mode:{color:capabilities.color&&terminalTrueColor(process.env),unicode:capabilities.unicode}}));return;}
+      /* Row 31 (owner 11/12/2026): /finestra shows the working window of the current model; /finestra <tokens> chooses one, /finestra auto goes back to automatic. The runtime checks the range with the PC's rules and says why it refuses. */
+      if(parsed.name==='finestra'){
+        const model=state.status.model;
+        if(!model){addLocal(t('screen.finestra.noModel'));return;}
+        const wanted=parseWorkingWindowArgument(parsed.args);
+        if(wanted.kind==='unreadable'){addLocal(t('screen.finestra.unreadable',{text:wanted.text}));return;}
+        try{
+          const view=await runtime.workingWindow?.(wanted.kind==='show'?{model}:{model,set:wanted.kind==='auto'?null:wanted.tokens});
+          if(!view){addLocal(t('screen.finestra.unavailable'));return;}
+          const head=wanted.kind==='set'?[t('screen.finestra.set',{model:view.model,tokens:wanted.tokens.toLocaleString('en-US')})]:wanted.kind==='auto'?[t('screen.finestra.auto',{model:view.model})]:[];
+          addLocal([...head,...workingWindowLines(view)].join('\n'));
+        }catch(error:any){addLocal(error?.code==='WORKING_WINDOW_INVALID'?String(error.message):screenErrorText(error,act('screen.action.command',{command:'finestra'})));}
+        return;
+      }
       /* R5a (owner 2026-09-24): /effort opens the current model's levels as a line of nodes; /effort <level> sets one. */
       if(parsed.name==='effort'){
         let row=await modelMetaWithLevels(state.status.model,currentModelMeta);if(row!==currentModelMeta)setCurrentModelMeta(row);

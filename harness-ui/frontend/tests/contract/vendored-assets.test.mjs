@@ -41,8 +41,9 @@ test('PHASE1-ASSET-ALLOWLIST-01 copia esattamente font, licenze upstream e march
     // JPEG2000/JBIG2 in versione JS e 7 licenze, dall'elenco unico `src/pdfjs-risorse.mjs`.
     // 244 dal 14/10/2026: −2, le licenze di dagre e graphlib (la libreria è uscita col diagramma classico delle deleghe,
     // decisione owner) ⇒ la base senza pdf.js scende da 55 a 53.
-    assert.equal(manifest.files.length, 53 + PDFJS_CMAPS.length + PDFJS_FONT_STANDARD.length + PDFJS_DECODIFICATORI_JS.length + PDFJS_LICENZE.length);
-    assert.equal(manifest.files.length, 244);
+    // 245 dal 06/12/2026: +1, Source Serif 4 600 della Galaxy V2 («Capitali incise», lotto 5; cablata col lotto 6) ⇒ la base sale a 54.
+    assert.equal(manifest.files.length, 54 + PDFJS_CMAPS.length + PDFJS_FONT_STANDARD.length + PDFJS_DECODIFICATORI_JS.length + PDFJS_LICENZE.length);
+    assert.equal(manifest.files.length, 245);
     const pdfjs = [
       ['vendor/pdfjs/pdf.min.mjs', 'build/pdf.min.mjs'],
       ['vendor/pdfjs/pdf.worker.min.mjs', 'build/pdf.worker.min.mjs'],

@@ -329,3 +329,105 @@ test('HTTP-COLLISIONE-409-02 — AL CONTRARIO: un guasto VERO del runtime resta 
   const risposta = await fetch(`${base}/api/v1/runtime/load`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runtimeId: 'llama.cpp', modelId: 'qwen3' }) });
   assert.equal(risposta.status, 500);
 });
+
+test('R62-12b the delete route answers MODEL_FILES_IN_USE (409) when the weights stayed on disk, never «deleted»', async (t) => {
+  const store = {
+    list: async () => [{ id: 'qwen3', name: 'Qwen', path: 'qwen3/model.gguf', state: 'ready' }],
+    remove: async () => ({ tolto: false, motivo: 'EBUSY' }),
+    inspect: async (id) => ({ id, path: 'qwen3/model.gguf', state: 'ready' }),
+  };
+  const base = await listen(t, null, { localModelStore: store });
+  const deletion = await fetch(`${base}/api/v1/local-models/qwen3/delete`, { method: 'POST', body: '{}' });
+  const body = await deletion.json();
+  assert.equal(deletion.status, 409);
+  assert.equal(body.ok, false);
+  assert.equal(body.error.code, 'MODEL_FILES_IN_USE');
+  assert.equal(body.data?.deleted, undefined);
+});
+
+/*
+ * Row 62, the card of the two models (scheda 4, «come pi»: pi docs/llama-cpp.md:100). Opening a second model while another is open
+ * asks «close the open one or keep both?», with the open model and its memory said; never a silent close, never
+ * `RUNTIME_ALREADY_RUNNING`. «Keep both» only where the engine can hold two (the router); the choice travels back as `scelta`.
+ */
+function runtimeConUnoAperto({ aperto = { id: 'gemma', nome: 'Gemma 4', memoriaBytes: 5_000_000_000 }, insieme = false, inUso = [] } = {}) {
+  const passi = [];
+  const runtime = {
+    inUso: () => inUso,
+    load: async (modelId) => { passi.push(`load:${modelId}`); return { state: 'ready', modelId }; },
+    apri: async (modelId) => { passi.push(`apri:${modelId}`); return { state: 'ready', modelId }; },
+    unload: async () => { passi.push('unload'); return { state: 'idle' }; },
+    aperto: () => aperto,
+    insiemePossibile: () => insieme,
+  };
+  return { runtime, passi };
+}
+const caricaModello = (base, corpo) => fetch(`${base}/api/v1/runtime/load`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runtimeId: 'llama.cpp', ...corpo }) });
+
+test('R62-2M-a a second model with one open answers the choice card (open model and memory said), not RUNTIME_ALREADY_RUNNING, and closes nothing', async (t) => {
+  const { runtime, passi } = runtimeConUnoAperto();
+  const base = await listen(t, null, { localRuntimes: { 'llama.cpp': runtime } });
+  const risposta = await caricaModello(base, { modelId: 'qwen3' });
+  const corpo = await risposta.json();
+  assert.equal(risposta.status, 409);
+  assert.equal(corpo.error.code, 'LOCAL_MODEL_CHOICE_REQUIRED');
+  assert.deepEqual(corpo.error.params, { aperto: 'Gemma 4', apertoId: 'gemma', memoriaBytes: 5_000_000_000, tieniPossibile: 0 });
+  assert.deepEqual(passi, [], 'nothing closed and nothing opened before the person chooses');
+  assert.match(AREE.errori.it['LOCAL_MODEL_CHOICE_REQUIRED.message'], /tutti e due/u);
+});
+
+test('R62-2M-b «close the open one»: unload first, then the new model opens', async (t) => {
+  const { runtime, passi } = runtimeConUnoAperto();
+  const base = await listen(t, null, { localRuntimes: { 'llama.cpp': runtime } });
+  const risposta = await caricaModello(base, { modelId: 'qwen3', scelta: 'chiudi' });
+  assert.equal(risposta.status, 200);
+  assert.deepEqual(passi, ['unload', 'apri:qwen3']);
+});
+
+test('R62-2M-c «keep both» opens without closing where the engine can hold two; where it cannot, the card comes back and nothing moves', async (t) => {
+  const conRouter = runtimeConUnoAperto({ insieme: true });
+  const base = await listen(t, null, { localRuntimes: { 'llama.cpp': conRouter.runtime } });
+  const tieni = await caricaModello(base, { modelId: 'qwen3', scelta: 'tieni' });
+  assert.equal(tieni.status, 200);
+  assert.deepEqual(conRouter.passi, ['apri:qwen3']);
+  const prima = await caricaModello(base, { modelId: 'qwen3' });
+  assert.equal((await prima.json()).error.params.tieniPossibile, 1);
+
+  const singolo = runtimeConUnoAperto({ insieme: false });
+  const base2 = await listen(t, null, { localRuntimes: { 'llama.cpp': singolo.runtime } });
+  const rifiuto = await caricaModello(base2, { modelId: 'qwen3', scelta: 'tieni' });
+  assert.equal(rifiuto.status, 409);
+  assert.equal((await rifiuto.json()).error.code, 'LOCAL_MODEL_CHOICE_REQUIRED');
+  assert.deepEqual(singolo.passi, []);
+});
+
+test('R62-2M-d AL CONTRARIO: no card when nothing is open or when the same model is asked again', async (t) => {
+  const vuoto = runtimeConUnoAperto({ aperto: null });
+  const base = await listen(t, null, { localRuntimes: { 'llama.cpp': vuoto.runtime } });
+  assert.equal((await caricaModello(base, { modelId: 'qwen3' })).status, 200);
+  assert.deepEqual(vuoto.passi, ['apri:qwen3']);
+
+  const stesso = runtimeConUnoAperto({ aperto: { id: 'qwen3', nome: 'Qwen 3', memoriaBytes: null } });
+  const base2 = await listen(t, null, { localRuntimes: { 'llama.cpp': stesso.runtime } });
+  assert.equal((await caricaModello(base2, { modelId: 'qwen3' })).status, 200);
+  assert.deepEqual(stesso.passi, ['apri:qwen3']);
+});
+
+/* 13/12/2026, the card of the two models (G2): «close and open» never closes a model that is still answering elsewhere, as `local_model`
+   «free» already refuses (`fornitori-per-il-modello.mjs`); the card says so and the open model stays. */
+test('CDM-c «chiudi» with the open model in use: 409 LOCAL_MODEL_IN_USE, nothing closed, nothing opened', async (t) => {
+  const { runtime, passi } = runtimeConUnoAperto({ insieme: true, inUso: ['sessione-1'] });
+  const base = await listen(t, null, { localRuntimes: { 'llama.cpp': runtime } });
+  const risposta = await caricaModello(base, { modelId: 'qwen3', scelta: 'chiudi' });
+  const corpo = await risposta.json();
+  assert.equal(risposta.status, 409);
+  assert.equal(corpo.error.code, 'LOCAL_MODEL_IN_USE');
+  assert.deepEqual(corpo.error.params, { aperto: 'Gemma 4', apertoId: 'gemma', tieniPossibile: 1 });
+  assert.deepEqual(passi, [], 'the open model stays and the new one is not opened');
+  assert.match(AREE.errori.it['LOCAL_MODEL_IN_USE.message'], /in uso|sta ancora rispondendo/u);
+  assert.match(AREE.errori.en['LOCAL_MODEL_IN_USE.message'], /still answering|in use/u);
+  const libero = runtimeConUnoAperto({ inUso: [] });
+  const base2 = await listen(t, null, { localRuntimes: { 'llama.cpp': libero.runtime } });
+  assert.equal((await caricaModello(base2, { modelId: 'qwen3', scelta: 'chiudi' })).status, 200);
+  assert.deepEqual(libero.passi, ['unload', 'apri:qwen3']);
+});

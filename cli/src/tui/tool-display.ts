@@ -133,6 +133,10 @@ const TABLE={
      row so a saved conversation of the PC never shows it raw. */
   blocco_aggiorna:row('TalosService','generic','blocco'),
   report_problem:row('TalosService','generic','title'),
+  /* desktop 0.2.7 row 8 (kernel 048c3b738, vista-allegati-shell.mjs:195): allegati_spazio reads how much space the attachments use, read only;
+     offered only when the host passes the attachment use (talosHarness.mjs:16702, the PC); the CLI passes none, so its model never gets it.
+     It keeps a row so a saved conversation of the PC never shows it raw (CI of PR 124 found it missing). */
+  allegati_spazio:row('TalosService','generic'),
   /* r4 2bd1b3e27 (G6, the goal's second door): the model reads and sets the conversation's goal. The kernel's registry gives every
      root conversation the goal's channel; the CLI keeps the three out of `strumentiEstesi` (talos-composition.ts NOT_IN_THE_CLI)
      until it has a goal surface. Each keeps a row so it never reaches a screen raw (a saved conversation of another host). */
