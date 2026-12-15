@@ -274,6 +274,9 @@ export async function avviaSessione({
   limiteUscitaToken = null,
   /* 21/10/2026 (CLI, `context.compactAtTokens`): il tetto di compattazione scelto dall'ospite, sullo stesso filo. Additivo. */
   tettoCompattazioneToken = null,
+  /* Riga 31 (owner 11/12/2026): la finestra di lavoro scelta dalla persona per il modello, sullo stesso filo. Additivo: assente ⇒ la
+     finestra vera. */
+  finestraDiLavoroToken = null,
   /* L1 1.3, revisione blocco 4 (A-3, A-4; owner A1-1 26/10/2026): la finestra del modello locale di questo PC, viva — `{ attuale,
      puoCrescere, cresci }` dal registro, solo per un modello `local:` del supervisore. Additivo: assente ⇒ il giro com'era. */
   finestraLocale = null,
@@ -384,6 +387,7 @@ export async function avviaSessione({
   cartellaSfondoFn = null,
   registriSfondoFn = null,
   allegatiConversazioneFn = null, // decisioni 43 e 47: gli allegati di questa conversazione (`allegatiDaEventi`), inoltrati al nucleo solo se ci sono
+  vistaAllegatiFn = null, spazioAllegatiFn = null, // riga 8 (PC 0.2.7): la vista $TALOS_ALLEGATI e lo spazio degli allegati, inoltrati solo se ci sono
   onEvento, segnaleStop, messaggiIniziali, reasoning, contextHooks, onStoriaIniziale, ricostruisciContestoIniziale = false, mobile = false, senzaIstruzioniDelProgetto = false,
   /* ⛔ IST-REV-00/00b (bugfixer, 15/10/2026 notte): il registro mette questi campi (session-registry.mjs, `conCompattazione`) e qui
      in mezzo l'elenco esplicito li perdeva — lo stesso «cavo che mancava» di BUG-5 per `finestraToken`. Dal vivo sul 4176:
@@ -547,6 +551,8 @@ export async function avviaSessione({
   onDelega,
   // C2b «Coordinazione» (08/10/2026): inoltrata SENZA logica come `onDelega`; assente ⇒ la delega va come prima
   coordinazioneFn,
+  // G1 A1-nucleo (13/12/2026): inoltrata SENZA logica come coordinazioneFn; assente => nessun campo agente nella delega
+  agentiDelegaFn,
   chiediDomandaFn,
   // CLI 6b (02/10/2026): inoltrato senza logica, come `chiediDomandaFn`.
   figliaChiedeAllaPersona,
@@ -560,6 +566,7 @@ export async function avviaSessione({
   // 24/09/2026, decisioni owner 36-39: il canale della scelta sul piano, inoltrato SENZA logica come `chiediDomandaFn`.
   presentaPianoFn,
   agentRole, askParentFn, answerChildQuestionFn, askChildFn, answerParentQuestionFn, onWorkflowPlanPropose, listChildrenFn, stopChildFn,
+  steerChildFn = null, continueChildFn = null, // G1 A2b: steer and continue of a direct child, desktop only (null ⇒ the kernel of before)
   pauseChildFn = null, resumeChildFn = null, retryChildFn = null, // C3 tappa 4 (retry: decisione 198): pausa e ripresa dei figli, inoltrate al motore
   // D1 «Come Claude» (24/09/2026): inoltrati SENZA logica, come gli altri: il modo del padre letto a ogni chiamata e le figlie vive all'avvio.
   modalitaOperativaCorrenteFn, figliViviAllAvvio,
@@ -575,6 +582,7 @@ export async function avviaSessione({
   codaMessaggiFn,
   cartellaPagineWeb, // politica di taglio di `naviga` (owner 01/10/2026): la cartella delle pagine della sessione, inoltrata com'è al kernel
   cartellaIncollati, // §4.2 regola K (owner 22/10/2026): la cartella delle copie intere delle richieste accorciate, inoltrata com'è
+  cartellaUscite, // M8 (owner 11/12/2026): la cartella delle uscite lunghe salvate intere, inoltrata com'è
   ricercheInCorso, // F001b (owner 01/10/2026): il registro delle ricerche che continuano della sessione, inoltrato com'è al kernel
   percorsiBloccatiFn, // owner 27/10/2026: le cartelle bloccate per il dispositivo del giro, inoltrate tal quali al kernel
   preferenzeWslFn, consensiSessione, // F009 (owner 01/10/2026): preferenza utente WSL e consenso root della sessione, inoltrati tal quali al kernel
@@ -1595,6 +1603,8 @@ export async function avviaSessione({
         ...(evento.rifiuto ? { refusal: { code: evento.rifiuto.codice, retryable: evento.rifiuto.ritentabile, reason: evento.rifiuto.motivo } } : {}),
         // Decisione 116 C (Desktop 15:31): la scheda «Accedi e riprendi» messa dall'ospite di chatgpt_account sign_in; solo `true`
         ...(evento.schedaChatgpt === true ? { schedaChatgpt: true } : {}),
+        // M8: l'uscita intera salvata su file (percorso, caratteri, righe); la forma la controlla `toolCallResult`
+        ...(evento.uscitaSalvata ? { uscitaSalvata: evento.uscitaSalvata } : {}),
         // view_image (27/10/2026): l'immagine guardata, coi nomi del contratto pubblicato (`images`); `toolCallResult` decide cosa entra
         ...(Array.isArray(evento.immagini) && evento.immagini.length
           ? { images: evento.immagini.map((i) => ({ id: i?.riferimento, mimeType: i?.mime, width: i?.larghezza, height: i?.altezza })) } : {}),
@@ -2832,6 +2842,7 @@ export async function avviaSessione({
       ...(limiteUscitaToken ? { limiteUscitaToken } : {}), // 21/10: il tetto d'uscita del riassunto (`tettoUscitaRiassunto`)
       ...(limiteUscitaToken ? { limiteUscitaDelModello: limiteUscitaToken } : {}), // CONTRATTO-R30-R31: e quello del giro
       ...(Number.isSafeInteger(tettoCompattazioneToken) && tettoCompattazioneToken > 0 ? { tettoCompattazioneToken } : {}), // 21/10: il tetto dell'ospite
+      ...(Number.isSafeInteger(finestraDiLavoroToken) && finestraDiLavoroToken > 0 ? { finestraDiLavoroToken } : {}), // riga 31: la finestra di lavoro
       ...(finestraLocale && typeof finestraLocale === 'object' ? { finestraLocale } : {}), // L1 1.3 (A-3, A-4): la finestra viva del modello locale
       ...(senzaPersona === true ? { senzaPersona: true } : {}), // revisione blocco 5 (A-4): all'adattatore, sul rifiuto si riassume
       ...(nessunoDavanti === true ? { nessunoDavanti: true } : {}), // OB-REV-03: al kernel, il filo che mancava
@@ -3006,8 +3017,9 @@ export async function avviaSessione({
       ...(senzaIstruzioniDelProgetto === true ? { senzaIstruzioniDelProgetto: true } : {}), // le sezioni: `runtime-owner-adapter.mjs`
       ...(Number.isSafeInteger(giriMassimi) && giriMassimi > 0 ? { _giriMassimiInterno: giriMassimi } : {}), // /goal G5
       agentRole, askParentFn, answerChildQuestionFn, askChildFn, answerParentQuestionFn, onWorkflowPlanPropose, listChildrenFn, stopChildFn, pauseChildFn, resumeChildFn, retryChildFn,
+      ...(typeof steerChildFn === 'function' ? { steerChildFn } : {}), ...(typeof continueChildFn === 'function' ? { continueChildFn } : {}),
       modalitaOperativaCorrenteFn, figliViviAllAvvio, permessiCorrentiFn,
-      hookFn: hookFnConPlugin, permessiPerAttrezzo, onDelega, coordinazioneFn, codaMessaggiFn,
+      hookFn: hookFnConPlugin, permessiPerAttrezzo, onDelega, coordinazioneFn, agentiDelegaFn, codaMessaggiFn,
       /* A13 (owner 10/10/2026, «Sì, come nella CLI»): i GIRI IN TONDO anche sul desktop — la stessa chiamata con lo stesso risultato
          dalla 2ª volta arriva al modello come una nota, alla 5ª si chiede alla persona (carta «giri-in-tondo», session-registry);
          senza nessuno che risponda il giro si ferma col suo motivo. Visto dal vivo: gpt-5-nano, 82 `leggi` identiche di fila. */
@@ -3039,10 +3051,13 @@ export async function avviaSessione({
       ...(typeof cartellaSfondoFn === 'function' ? { cartellaSfondo: () => Promise.resolve().then(() => cartellaSfondoFn()) } : {}),
       ...(typeof registriSfondoFn === 'function' ? { registriSfondoFn } : {}),
       ...(typeof allegatiConversazioneFn === 'function' ? { allegatiConversazioneFn } : {}),
+      ...(typeof vistaAllegatiFn === 'function' ? { vistaAllegatiFn } : {}),
+      ...(typeof spazioAllegatiFn === 'function' ? { spazioAllegatiFn } : {}),
       onForgeCrea, toolForge, eseguiToolForgeFn,
       registroLetture,
       cartellaPagineWeb,
       cartellaIncollati,
+      cartellaUscite,
       ricercheInCorso,
       preferenzeWslFn,
       consensiSessione,
@@ -3269,6 +3284,25 @@ export async function rispondiALato({ modello, chiave, messaggi, attrezzi, reaso
   /* L'Assistente (11/11/2026): le chiamate di attrezzo tornano a chi chiama, che le giudica coi due muri (`kernel/assistente-lato.mjs`) */
   const chiamate = Array.isArray(esito?.scelta?.tool_calls) ? esito.scelta.tool_calls : [];
   return { ...testoDellaRispostaALato(esito?.scelta), chiamate, usage: esito?.usage ?? null };
+}
+
+/**
+ * Proposte di seguito (riga 238, 0.2.7; `seguiti.mjs`): UNA chiamata a giro concluso, col modello della chat e lo STESSO trasporto di
+ * un giro (`chiamaConRitenta`). Come Claude Code (`CHANGELOG.md:6381`) rimanda gli attrezzi, il ragionamento e il marcatore del giro
+ * quando il registro li passa (forma «cache»); `marcatoreDiCache: null` = nessun marcatore (forma «corta»).
+ * ⛔ `talosSenzaCollegamento` come la chat a lato: sul piano una domanda a parte sostituirebbe lo stato del filo del giro. Un tentativo
+ *   solo: è un di più, un 429 non si ripaga.
+ */
+export async function chiediSeguitiAlModello({ modello, chiave, messaggi, attrezzi, marcatoreDiCache, reasoning, maxOutputTokens, fetchDiRete = fetch, segnaleStop }) {
+  const senzaCollegamento = (url, opzioni) => fetchDiRete(url, { ...opzioni, talosSenzaCollegamento: true });
+  const esito = await chiamaConRitenta({
+    modello, chiave, messaggi, attrezzi: Array.isArray(attrezzi) ? attrezzi : [], fetchDiRete: senzaCollegamento, tentativiMassimi: 1,
+    ...(marcatoreDiCache !== undefined ? { marcatoreDiCache } : {}),
+    ...(reasoning ? { reasoning } : {}),
+    ...(Number.isSafeInteger(maxOutputTokens) && maxOutputTokens > 0 ? { maxOutputTokens } : {}),
+    ...(segnaleStop ? { segnaleStop } : {}),
+  });
+  return { scelta: esito?.scelta ?? null, finishReason: esito?.finishReason ?? null, usage: esito?.usage ?? null };
 }
 
 /** Il permesso detto al modello dall'ospite: una riga sola, entro 200 caratteri; vuoto o non stringa ⇒ `null` (vale `permessi`). */

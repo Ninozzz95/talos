@@ -28,13 +28,13 @@ const mai = () => { throw new Error('avviaESeguiFn non doveva partire'); };
 
 test('⛔ SENZA limiti: i tetti e i testi di rifiuto sono quelli di oggi, byte per byte', async () => {
   assert.equal(LIMITE_FIGLI_CONCORRENTI, 10);
-  assert.equal(LIMITE_PROFONDITA_DELEGA, 2);
+  assert.equal(LIMITE_PROFONDITA_DELEGA, 3);
   const troppi = await creaSubagentOrchestrator({ sessioni: conFigli(10), cartellaEsisteFn: () => true, avviaESeguiFn: mai })
     .delegaSottoTask({ sessionPadreId: 'padre-1', task: 'x', cartella: '/x' });
   assert.deepEqual(troppi, { esito: 'rifiutato', codice: 'DELEGATION_CHILDREN_LIMIT', ritentabile: true, motivo: 'limit of 10 concurrent children reached' });
-  const profondo = await creaSubagentOrchestrator({ sessioni: new Map([['padre-1', vocePadre({ profonditaDelega: 2 })]]), cartellaEsisteFn: () => true, avviaESeguiFn: mai })
+  const profondo = await creaSubagentOrchestrator({ sessioni: new Map([['padre-1', vocePadre({ profonditaDelega: 3 })]]), cartellaEsisteFn: () => true, avviaESeguiFn: mai })
     .delegaSottoTask({ sessionPadreId: 'padre-1', task: 'x', cartella: '/x' });
-  assert.deepEqual(profondo, { esito: 'rifiutato', codice: 'DELEGATION_DEPTH_LIMIT', ritentabile: false, motivo: 'maximum delegation depth reached (limit 2)' });
+  assert.deepEqual(profondo, { esito: 'rifiutato', codice: 'DELEGATION_DEPTH_LIMIT', ritentabile: false, motivo: 'maximum delegation depth reached (limit 3)' });
 });
 
 test('⭐ CON limiti: il tetto delle figlie e quello della profondità sono quelli dati, nei testi e nei conti', async () => {

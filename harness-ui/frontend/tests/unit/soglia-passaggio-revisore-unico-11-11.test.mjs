@@ -30,14 +30,23 @@ test('SG3-FR-01 (punto 2): da un milione in su «1M», mai «1000k» né «1,000
   } finally { impostaLingua('it'); }
 });
 
-test('SG3-FR-02 (punto 4): col tetto del motore che il server dice `explicit-cap` + `engineCeiling`, il PC scrive ancora «lo stesso tetto del motore»', () => {
-  const politica = { triggerTokens: 200_000, warningTokens: 160_000, windowTokens: 1_000_000, source: 'explicit-cap', engineCeiling: true };
-  const p = percheDelLimite(limiteCheAgisce({ politica }));
-  assert.deepEqual(p, { chiave: 'processi.inspector.limitWhyCeiling', soglia: 200_000, finestra: 1_000_000 });
-  // al contrario: un tetto scritto apposta (senza engineCeiling) resta il suo perché
-  assert.equal(percheDelLimite(limiteCheAgisce({ politica: { ...politica, engineCeiling: undefined, triggerTokens: 150_000 } })).chiave, 'processi.inspector.limitWhyCap');
-  // la memoria scritta sopra il catalogo si dice anche quando agisce il tetto del motore
-  assert.equal(percheDelLimite(limiteCheAgisce({ politica: { ...politica, windowWrittenAboveCatalog: 163_840, windowWritten: true } })).chiave, 'processi.inspector.limitWhyWrittenAbove');
+test('SG3-FR-02 (punto 4, rifatta con la riga 31 l\'11/12/2026): la finestra di lavoro scelta (`explicit-cap` + `working-window`) dice il suo numero e quello vero', () => {
+  /* session-registry.mjs::sogliePerVoce: una scelta che decide la soglia si dice `explicit-cap` per il telefono di oggi, `working-window` per il PC */
+  const politica = { triggerTokens: 300_000, warningTokens: 240_000, windowTokens: 1_000_000, source: 'explicit-cap', windowSource: 'working-window', workingWindowTokens: 400_000, modelId: 'acme/grande' };
+  const limite = limiteCheAgisce({ politica });
+  assert.equal(limite.lavoro, 400_000);
+  assert.equal(limite.modello, 'acme/grande');
+  assert.deepEqual(percheDelLimite(limite), { chiave: 'processi.inspector.limitWhyWorking', soglia: 300_000, finestra: 1_000_000, lavoro: 400_000 });
+  assert.match(TESTI.en['processi.inspector.limitWhyWorking'], /^You chose a working window of \{lavoro\}/u);
+  assert.match(TESTI.it['processi.inspector.limitWhyWorking'], /^Hai scelto una finestra di lavoro di \{lavoro\}/u);
+  // al contrario: un tetto scritto apposta (senza la finestra di lavoro) resta il suo perché
+  assert.equal(percheDelLimite(limiteCheAgisce({ politica: { ...politica, windowSource: 'explicit-cap', workingWindowTokens: undefined, triggerTokens: 150_000 } })).chiave, 'processi.inspector.limitWhyCap');
+  // un numero che non è un intero sicuro non diventa una finestra di lavoro
+  assert.equal(percheDelLimite(limiteCheAgisce({ politica: { ...politica, workingWindowTokens: 'molto' } })).chiave, 'processi.inspector.limitWhyCap');
+  // `engineCeiling` di un server vecchio non riaccende la frase del tetto del motore
+  assert.equal(percheDelLimite(limiteCheAgisce({ politica: { triggerTokens: 200_000, windowTokens: 1_000_000, source: 'explicit-cap', engineCeiling: true } })).chiave, 'processi.inspector.limitWhyCap');
+  // un tetto scritto apposta vince anche sulla memoria scritta sopra il catalogo
+  assert.equal(percheDelLimite(limiteCheAgisce({ politica: { triggerTokens: 150_000, windowTokens: 1_000_000, source: 'explicit-cap', windowWrittenAboveCatalog: 163_840, windowWritten: true } })).chiave, 'processi.inspector.limitWhyCap');
 });
 
 test('SG3-FR-03 (punto 3, foto 7): una memoria scritta SOTTO il catalogo dice che l\'ha scritta la persona, EN e IT', () => {

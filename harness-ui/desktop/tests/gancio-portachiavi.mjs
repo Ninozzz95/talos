@@ -170,7 +170,8 @@ function installa() {
   const { Process } = process.binding('process_wrap');
   const processoVero = Process.prototype.spawn;
   Process.prototype.spawn = function processWrapColGancio(...argomenti) {
-    // node <= 24.18: one options object; node >= 24.22: (file, args, cwd, envPairs, stdio, flags, uid, gid)
+    // the form is read from the arguments, never from node's version: one options object on 24.18; positional (file, args, cwd,
+    // envPairs, stdio, flags, uid, gid) on 24.20 and 24.22 (measured 15/12/2026 with the portable 24.20.0 of .github/.node-version)
     if (argomenti[0] !== null && typeof argomenti[0] === 'object') argomenti[0].envPairs = conGancio(argomenti[0].envPairs);
     else argomenti[3] = conGancio(argomenti[3]);
     return processoVero.apply(this, argomenti);

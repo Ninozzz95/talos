@@ -167,6 +167,41 @@ function senzaRiferimentoOutput(output) {
   return output.replace(RIFERIMENTO_OUTPUT, () => '');
 }
 
+/*
+ * M8 (13/12/2026) — l'avviso dell'uscita lunga SALVATA su file. Il kernel lo mette dopo la testata dell'attrezzo e le righe
+ *   `[TALOS …]` di testa (`src/kernel/uscita-su-file.mjs`, `RE_USCITA_SALVATA`): parla al MODELLO, in inglese e con un percorso.
+ *   Alla persona la stessa cosa la dice la riga «Output intero salvato · Apri», che legge il campo TIPATO `uscitaSalvata`
+ *   dell'evento, mai il testo. Stesso precedente di `RIFERIMENTO_OUTPUT`: si toglie solo la forma esatta, solo vicino alla testa,
+ *   e solo quando l'evento porta il campo (lo decide il chiamante). La forma è una COPIA della regola del kernel: la prova
+ *   `m8-uscita-salvata.test.mjs` le tiene uguali.
+ */
+export const FORMA_AVVISO_USCITA_SALVATA = String.raw`^\[TALOS (?:saved this output|could not save this output|did not save this output)[^\n]*\]\n`;
+const AVVISO_USCITA_SALVATA = new RegExp(FORMA_AVVISO_USCITA_SALVATA, 'mu');
+const TESTA_MASSIMA_DELL_AVVISO = 4000;
+export function senzaAvvisoUscitaSalvata(testo) {
+  const s = String(testo ?? '');
+  const trovato = AVVISO_USCITA_SALVATA.exec(s);
+  if (!trovato || trovato.index > TESTA_MASSIMA_DELL_AVVISO) return s;
+  return s.slice(0, trovato.index) + s.slice(trovato.index + trovato[0].length);
+}
+
+/* Il nome del file come lo scrive il kernel (`nomeDellUscitaSalvata`): il server ne accetta solo uno di questa forma. */
+const NOME_USCITA_SALVATA = /^[a-z0-9][a-z0-9_-]{0,39}-[0-9a-f]{12}\.txt$/u;
+const MOTIVI_NON_SALVATA = new Set(['troppo-grande', 'chat-piena', 'scrittura']);
+/**
+ * Il campo tipato `uscitaSalvata` letto per la riga, o `null` se non ha la forma attesa.
+ * @returns {{salvata:true, nome:string, caratteri:number, righe:number} | {salvata:false, motivo:string, caratteri:number, righe:number} | null}
+ */
+export function uscitaSalvataDaMostrare(u) {
+  if (!u || typeof u !== 'object') return null;
+  const { caratteri, righe } = u;
+  if (!Number.isSafeInteger(caratteri) || caratteri < 0 || !Number.isSafeInteger(righe) || righe < 0) return null;
+  if (typeof u.motivo === 'string') return MOTIVI_NON_SALVATA.has(u.motivo) ? { salvata: false, motivo: u.motivo, caratteri, righe } : null;
+  if (typeof u.percorso !== 'string' || !u.percorso) return null;
+  const nome = u.percorso.split(/[\\/]/u).pop();
+  return NOME_USCITA_SALVATA.test(nome) ? { salvata: true, nome, caratteri, righe } : null;
+}
+
 /**
  * La riga d'esito da MOSTRARE sotto il blocco di un comando, o `null` quando non dice niente.
  *

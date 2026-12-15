@@ -72,7 +72,8 @@ for (const modo of ['light', 'dark']) {
     test('DAL-TESTO-CARTA-01 — la pagina dichiara la capacità; la carta dice cosa, il bersaglio, gli argomenti, il perché «sempre», e solo due scelte', async ({ page }) => {
       const traffico = await prepara(page, 'it');
       expect(traffico.eventi.length).toBeGreaterThan(0);
-      expect(new URL(traffico.eventi[0]).searchParams.get('capacita')).toBe('chiamata-dal-testo');
+      /* riga 238 (0.2.7): la pagina dichiara anche `talos.seguiti` (le proposte di seguito), nella stessa lista */
+      expect(new URL(traffico.eventi[0]).searchParams.get('capacita').split(',')).toEqual(['chiamata-dal-testo', 'talos.seguiti']);
       await manda(page, [{ type: 'ApprovalRequested', requestId: 'dt-req-1', azione: SCRIVI, _sequenza: 2 }]);
       await expect(carta(page)).toHaveCount(1);
       await expect(carta(page)).toContainText("Il modello ha scritto questa chiamata come testo invece di chiamare lo strumento");

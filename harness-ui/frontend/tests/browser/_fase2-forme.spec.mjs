@@ -70,6 +70,8 @@ const SEZIONI = [
       'settingsSvuotaLocali', 'settingsTrasferimento', 'settingsEsporta', 'settingsImporta',
       'settingsRipristina', 'settingsImportaFile', 'settingsTrasferimentoEsito',
       'settings-group-privacy-public-catalog', 'setting-publicCatalogToggle', 'setting-publicCatalogToggle--calm', 'settingsHelp-publicCatalogToggle',
+      // 11/12/2026 (giudice v3616): la carta «Spazio degli allegati» (riga 8, PC 0.2.7) porta la testata come le altre, col suo titolo
+      'settings-group-privacy-attachments',
     ],
   },
   {
@@ -138,7 +140,8 @@ test('FORME-01 · ogni carta delle tre sezioni ha la sua TESTATA, col titolo dal
   /* 23/09/2026, decisione owner: «Provider e accessi» è tolta del tutto dalle Impostazioni: la carta «Stato degli accessi» non esiste più. */
   const attese = {
     // decisione owner 164 (bozzetto 14 B): «Link dalla chat» in cima, la banda resta in fondo; 12/11: «Catalogo pubblico dei modelli» subito dopo (965f53023)
-    privacy: ['Link dalla chat', 'Catalogo pubblico dei modelli', 'Dati locali del browser', 'Trasferisci le preferenze'],
+    // 11/12/2026 (giudice v3616): «Spazio degli allegati» (riga 8, PC 0.2.7) è l'ultima carta, sempre prima della banda delle azioni
+    privacy: ['Link dalla chat', 'Catalogo pubblico dei modelli', 'Dati locali del browser', 'Trasferisci le preferenze', 'Spazio degli allegati'],
     /* «Dove girano i comandi» (owner 27/10) arriva dopo una lettura dal server: la prova leggeva le carte prima, e passava per tempismo
        (rossa nel blocco 12 quando la risposta è arrivata prima). Si aspetta la carta, poi si contano tutte. */
     tools: ['Policy della sessione', 'Dove girano i comandi · conversazioni nuove', 'Tieni sveglio il PC', 'Uso del computer', 'Unisci i passi in un piccolo programma', 'Origine della ricerca web'], // 01/11: «Tieni sveglio il PC» (77bf7608e); 03/12: CodeMode (f59140938)
@@ -161,11 +164,38 @@ test('FORME-01 · ogni carta delle tre sezioni ha la sua TESTATA, col titolo dal
       conteggio: Boolean(carta.querySelector(':scope > .settings-group__head > .settings-group__count')),
       // la testata è la PRIMA cosa della carta: è quello che il mockup disegna (`.section-heading`)
       prima: carta.firstElementChild?.classList.contains('settings-group__head'),
+      // 12/12/2026: il gruppo si legge col SUO titolo (role + aria-labelledby), come fa testataCarta per le carte del montaggio
+      gruppo: carta.getAttribute('role'),
+      // i ganci che il rimontaggio cerca (`:scope > [data-settings-group-head]`): senza, `testataCarta` ne metterebbe una seconda
+      ganci: Boolean(carta.querySelector(':scope > [data-settings-group-head] [data-settings-group-count]')),
+      etichettaDalTitolo: (carta.getAttribute('aria-labelledby') ?? '').split(/\s+/u).includes(carta.querySelector(':scope > .settings-group__head .settings-group__title')?.id || '-'),
+      /* 12/12/2026 (giro 2 dei rossi della 0.2.8): tre buchi che i mutanti della carta «Spazio degli allegati» passavano. La testata
+         c'è E si vede (una testata nascosta passava le righe sopra); il gancio del conteggio sta sul conteggio, uno solo (sul titolo
+         passava `ganci`); il conteggio vuoto è nascosto (`hidden`), come lo mette `testataCarta` di settings-view.ts. */
+      testataVisibile: (() => {
+        const testa = carta.querySelector(':scope > .settings-group__head');
+        const nome = testa?.querySelector('.settings-group__title');
+        return Boolean(testa && !testa.hidden && nome && nome.checkVisibility());
+      })(),
+      gancioDelConteggio: (() => {
+        const segnati = [...(carta.querySelector(':scope > [data-settings-group-head]')?.querySelectorAll('[data-settings-group-count]') ?? [])];
+        return segnati.length === 1 && segnati[0].classList.contains('settings-group__count');
+      })(),
+      conteggioVuotoNascosto: (() => {
+        const conta = carta.querySelector(':scope > .settings-group__head > .settings-group__count');
+        return !conta || conta.textContent.trim() !== '' || (conta.hidden === true && !conta.checkVisibility());
+      })(),
     })), sezione);
     expect(carte.map((c) => c.titolo), `le testate di ${sezione}`).toEqual(attese[sezione]);
     for (const carta of carte) {
       expect(carta.prima, `la testata di ${carta.chiave} non è la prima cosa della carta`).toBe(true);
       expect(carta.conteggio, `il conteggio manca nella testata di ${carta.chiave}`).toBe(true);
+      expect(carta.gruppo, `la carta ${carta.chiave} non è un gruppo`).toBe('group');
+      if (sezione === 'privacy') expect(carta.ganci, `la testata di ${carta.chiave} non ha i ganci data-settings-group-head/-count`).toBe(true);
+      expect(carta.etichettaDalTitolo, `la carta ${carta.chiave} non è etichettata dal suo titolo`).toBe(true);
+      expect(carta.testataVisibile, `la testata di ${carta.chiave} c'è ma non si vede`).toBe(true);
+      if (sezione === 'privacy') expect(carta.gancioDelConteggio, `nella testata di ${carta.chiave} il gancio data-settings-group-count non è sul conteggio (uno solo)`).toBe(true);
+      expect(carta.conteggioVuotoNascosto, `il conteggio vuoto di ${carta.chiave} non è nascosto`).toBe(true);
     }
   }
   expect(tentate).toEqual([]);
@@ -270,9 +300,10 @@ test('FORME-06 · il RIMONTAGGIO non duplica la testata', async ({ page }) => {
     };
   });
   const prima = await forma();
-  expect(prima.testate).toBe(4);
-  expect(prima.carte).toBe(4);
-  expect(prima.titoli).toEqual(['Link dalla chat', 'Catalogo pubblico dei modelli', 'Dati locali del browser', 'Trasferisci le preferenze']);
+  /* 11/12/2026 (giudice v3616): CINQUE carte, la quinta è «Spazio degli allegati» (riga 8, PC 0.2.7), con la sua testata. */
+  expect(prima.testate).toBe(5);
+  expect(prima.carte).toBe(5);
+  expect(prima.titoli).toEqual(['Link dalla chat', 'Catalogo pubblico dei modelli', 'Dati locali del browser', 'Trasferisci le preferenze', 'Spazio degli allegati']);
   expect(prima.id).toEqual([...idPrivacy].sort());
   await page.locator('#settingsRipristina').click();
   await page.getByRole('button', { name: 'Ripristina', exact: true }).click();
@@ -282,9 +313,9 @@ test('FORME-06 · il RIMONTAGGIO non duplica la testata', async ({ page }) => {
      chiave delle preferenze, quindi `uiLanguage` torna al predefinito dell'app — che è l'inglese.
      È il prodotto che lo fa, non la corsia: quello che si prova qui è che la testata NON si
      duplica e che gli id restano gli stessi. */
-  expect(dopo.testate, 'la testata si è duplicata al rimontaggio').toBe(4);
-  expect(dopo.carte).toBe(4);
-  expect(dopo.titoli.length).toBe(4);
+  expect(dopo.testate, 'la testata si è duplicata al rimontaggio').toBe(5);
+  expect(dopo.carte).toBe(5);
+  expect(dopo.titoli.length).toBe(5);
   expect(dopo.titoli.every((t) => t && t.length > 0)).toBe(true);
   expect(dopo.id).toEqual(prima.id);
   expect(tentate).toEqual([]);
@@ -301,12 +332,13 @@ test('FORME-05 · la copia che la testata ha spostato c\'è ancora, in italiano 
   const attesi = {
     /* 23/09/2026, decisione owner: «Provider e accessi» è tolta del tutto dalle Impostazioni: niente più «Stato degli accessi» / «Access state». */
     it: {
-      privacy: ['Link dalla chat', 'Catalogo pubblico dei modelli', 'Dati locali del browser', 'Trasferisci le preferenze'], // 12/11: la carta della rete (965f53023)
+      // 12/12/2026: «Spazio degli allegati» (riga 8, PC 0.2.7) porta ora il titolo delle testate, e la sua copia c'è nelle due lingue
+      privacy: ['Link dalla chat', 'Catalogo pubblico dei modelli', 'Dati locali del browser', 'Trasferisci le preferenze', 'Spazio degli allegati'], // 12/11: la carta della rete (965f53023)
       tools: ['Policy della sessione', 'Dove girano i comandi · conversazioni nuove', 'Tieni sveglio il PC', 'Uso del computer', 'Unisci i passi in un piccolo programma', 'Origine della ricerca web'], // 27/10: la carta di serie dei comandi; 01/11: il PC sveglio; 03/12: CodeMode
       costi: ['Consumo registrato'],
     },
     en: {
-      privacy: ['Links from chat', 'Public model list', 'Local browser data', 'Transfer preferences'],
+      privacy: ['Links from chat', 'Public model list', 'Local browser data', 'Transfer preferences', 'Attachment space'],
       tools: ['Session policy', 'Where commands run · new conversations', 'Keep the PC awake', 'Computer use', 'Combine steps into a small program', 'Web search source'],
       costi: ['Recorded usage'],
     },

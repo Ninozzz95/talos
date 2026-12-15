@@ -33,14 +33,14 @@ test('FRAME-VERIFICA: legge intestazioni e titolo con un fetch finto, e non scar
   // il titolo sta nel primo pezzo; il resto della pagina non arriva mai chiuso: se il lettore non annulla, il test resta appeso
   const corpo = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('<html><head><title>  Dev  server </title></head><body>' + 'x'.repeat(5_000))); }, cancel() { cancellato = true; } });
   const fetchFn = async () => ({ url: 'http://localhost:5173/', status: 200, headers: intestazioni({ 'content-type': 'text/html; charset=utf-8' }), body: corpo });
-  const esito = await verificaIncorniciabile('localhost:5173'.replace(/^/, 'http://'), { fetchFn, origineNostra: NOSTRA });
+  const esito = await verificaIncorniciabile('localhost:5173'.replace(/^/, 'http://'), { fetchFn, locale: true, origineNostra: NOSTRA });
   // ⭐ 16/09 — la risposta porta anche `genere` e `dettagli`: null/vuoto quando non c'è niente da nominare.
   assert.deepEqual(esito, { url: 'http://localhost:5173/', incorniciabile: true, motivo: null, stato: 200, titolo: 'Dev server', genere: null, dettagli: {} });
   assert.equal(cancellato, true);
-  const negato = await verificaIncorniciabile('https://example.org/x', { fetchFn: async () => ({ url: 'https://example.org/x', status: 200, headers: intestazioni({ 'x-frame-options': 'DENY' }), body: { cancel: async () => {} } }), origineNostra: NOSTRA });
+  const negato = await verificaIncorniciabile('https://example.org/x', { saltoPubblicoFn: async () => ({ url: 'https://example.org/x', status: 200, headers: intestazioni({ 'x-frame-options': 'DENY' }), body: { cancel: async () => {} } }), origineNostra: NOSTRA });
   assert.equal(negato.incorniciabile, false);
   assert.match(negato.motivo, /DENY/);
-  const morto = await verificaIncorniciabile('http://localhost:1/', { fetchFn: async () => { throw new TypeError('fetch failed'); }, origineNostra: NOSTRA });
+  const morto = await verificaIncorniciabile('http://localhost:1/', { locale: true, fetchFn: async () => { throw new TypeError('fetch failed'); }, origineNostra: NOSTRA });
   assert.deepEqual([morto.incorniciabile, morto.motivo], [false, 'Could not reach the site']);
   const nonUrl = await verificaIncorniciabile('non è un url', { fetchFn: async () => { throw new Error('mai chiamato'); }, origineNostra: NOSTRA });
   assert.equal(nonUrl.motivo, 'Invalid URL');
@@ -66,7 +66,7 @@ test('FRAME-VERIFICA: legge intestazioni e titolo con un fetch finto, e non scar
  */
 test('GUASTO-CLASSIFICATO: timeout, nome inesistente, porta chiusa e certificato sono QUATTRO fatti diversi', async () => {
   const conCausa = (code) => { const e = new TypeError('fetch failed'); e.cause = Object.assign(new Error(code), { code }); return e; };
-  const chiedi = (errore) => verificaIncorniciabile('https://esempio.test/x', { fetchFn: async () => { throw errore; }, origineNostra: NOSTRA, millisecondi: 6000 });
+  const chiedi = (errore) => verificaIncorniciabile('https://esempio.test/x', { saltoPubblicoFn: async () => { throw errore; }, origineNostra: NOSTRA, millisecondi: 6000 });
 
   const dns = await chiedi(conCausa('ENOTFOUND'));
   assert.equal(dns.genere, 'dns');

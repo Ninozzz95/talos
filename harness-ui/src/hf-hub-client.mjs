@@ -66,7 +66,8 @@ function officialDownloadUrl(value) {
   return parsed;
 }
 
-export function createHfHubClient({ fetchImpl = fetch, token, baseUrl = 'https://huggingface.co' } = {}) {
+/* F8 L3, round 2 (review point 3): shared core; the English 429 sentence by default (row 62, 13/12); the Italian one only with TALOS_MOTORE_TESTI_F8=0 or `testiF8: false` */
+export function createHfHubClient({ fetchImpl = fetch, token, baseUrl = 'https://huggingface.co', testiF8 } = {}) {
   if (typeof fetchImpl !== 'function') throw new HfHubError('fetch implementation is required', 'HF_HUB_MISCONFIGURED');
   const root = new URL(baseUrl);
   if (root.protocol !== 'https:') throw new HfHubError('Hub base URL must use HTTPS', 'HF_HUB_MISCONFIGURED');
@@ -75,7 +76,7 @@ export function createHfHubClient({ fetchImpl = fetch, token, baseUrl = 'https:/
     const response = await fetchImpl(new URL(path, root), { ...options, headers: { ...headers(), ...(options.headers || {}) } });
     if (response.ok || (options.redirect === 'manual' && response.status >= 300 && response.status < 400)) return response;
     if (response.status === 401 || response.status === 403) throw new HfHubError("Hugging Face repository is gated or unauthorized", 'HF_REPOSITORY_GATED');
-    if (response.status === 429) throw new HfHubError('Limite richieste Hugging Face raggiunto', 'HF_RATE_LIMITED');
+    if (response.status === 429) throw new HfHubError((testiF8 ?? process.env.TALOS_MOTORE_TESTI_F8 !== '0') ? 'Hugging Face rate limit reached' : 'Limite richieste Hugging Face raggiunto', 'HF_RATE_LIMITED'); // F8 L3 (riga 62, point 15), behind its switch
     throw new HfHubError(`Hugging Face HTTP ${response.status}`, 'HF_HUB_UPSTREAM');
   }
   async function searchModels({ query = '', limit = 20, cursor = null, sort = 'downloads', direction = '-1', author = null, filters = [] } = {}) {

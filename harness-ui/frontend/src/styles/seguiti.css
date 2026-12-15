@@ -1,0 +1,9 @@
+/*
+ * Riga 238 (0.2.7): i prossimi messaggi proposti, sotto l'ultima risposta. La grammatica è quella delle «scelte che diventano un tuo
+ * messaggio» dei blocchi (`blocchi.css`, `.gu-scelte`: una fila che va a capo, tasti secondari piccoli) e lo stacco della carta dei file
+ * toccati (`index.css`, `.talos-touched{margin-top:10px}`). Nessun colore scritto qui: solo i token del tema.
+ * Il testo è del modello e può essere lungo fino a 60 caratteri: il tasto non va oltre la colonna e non spezza la parola a metà.
+ */
+.talos-seguiti{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.talos-seguiti__voce{max-width:100%;color:var(--talos-text);text-align:left;white-space:normal;overflow-wrap:anywhere}
+.talos-seguiti__voce:focus-visible{outline:2px solid var(--talos-accent-border);outline-offset:2px}

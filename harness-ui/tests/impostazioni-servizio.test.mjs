@@ -22,7 +22,7 @@ const CHIAVI_DEL_CONTRATTO = [
   'appearance.theme', 'appearance.colorMode', 'appearance.density', 'appearance.interfaceSize', 'appearance.chatTextSize', 'appearance.newSessionView', 'appearance.messageStyle',
   'appearance.streamingAnimation', 'appearance.chatFullWidth', 'appearance.userBubbleFullWidth', 'appearance.immersiveHeader',
   'language.interface', 'language.replies', 'motion.animatedBackground', 'motion.interfaceMotion', 'motion.reduced',
-  'chat.questionTimeout', 'chat.stopWithAgents', 'chat.windowPresentation', 'chat.liveBlocks', 'updates.automatic',
+  'chat.questionTimeout', 'chat.stopWithAgents', 'chat.windowPresentation', 'chat.liveBlocks', 'chat.followUps' /* riga 238, 0.2.7: avviso al Mobile */, 'updates.automatic',
   'conversation.model', 'conversation.planModel', 'conversation.reasoningEffort', 'conversation.fastModeRequested', 'conversation.permissions',
   'conversation.coordination', 'conversation.folderTrust', 'conversation.commandShell', 'conversation.bangCommandsInChat', 'conversation.modelMemory',
   'context.engine', 'context.summaryModel', 'context.summaryFallback', 'models.localWindowFull', 'models.publicCatalog', 'tools.defaultCommandShell', 'tools.wslNormalUser', 'tools.computerUse', 'tools.codeMode', 'tools.webSearchSource',

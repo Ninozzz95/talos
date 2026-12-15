@@ -105,8 +105,16 @@ test.beforeEach(async ({ page }) => {
    658583e48), la riga della carta in Impostazioni → Strumenti. Scrive un'impostazione del SERVER (`/api/v1/code-mode-settings`; la seconda
    porta è `app_settings`, voce `tools.codeMode`), non `values[field.chiave]`: fuori dal contratto, come `computerUseToggle`. Sul telefono e
    nella CLI nessuna riga (misurato il 03/12: `mobile/src` e `cli/src` non nominano `code-mode-settings`). */
+/* 05/12/2026 (riga 238, 0.2.7): «Proponi i prossimi messaggi» (`followUpsToggle`) in Impostazioni → Chat, dopo «Blocchi vivi». Scrive
+   un'impostazione del SERVER (`/api/v1/follow-up-settings`; seconda porta `app_settings`, voce `chat.followUps`, gruppo costo), non
+   `values[field.chiave]`: fuori dal contratto, come `codeModeToggle`. Sul telefono nessuna riga (la voce arriva da `app-settings.apply`). */
+/* 11/12/2026 (rossi del browser della 0.2.8, giudice v3616): la carta «Finestra di lavoro» (riga 31, 1779fbb7c, `carta-finestra-di-lavoro.js`)
+   in Impostazioni → Memoria e contesto porta due righe, `finestraLavoroModello` (quale modello) e `finestraLavoroScelta` (quanta finestra).
+   Scrivono un'impostazione del SERVER (`POST /api/v1/context-settings`, campo `finestreDiLavoro`), non `values[field.chiave]`: fuori dal
+   contratto, come `motoreContesto`. Si montano dopo la lettura dal server: `aspettaFuoriContratto` le aspetta con le altre. La CLI scrive
+   lo stesso dato (`cli/src/runtime/talos-composition.ts:594`); il telefono non ha la riga (`mobile/src` non nomina `context-settings`). */
 const FUORI_CONTRATTO = ['workspaceRestore', 'motoreContesto', 'linkDove', 'modelloDelRiassunto', 'riservaDelRiassunto', 'liveBlocksToggle', 'computerUseToggle',
-  'publicCatalogToggle', 'memoriaModello', 'modelloDellAssistente', 'codeModeToggle'];
+  'publicCatalogToggle', 'memoriaModello', 'modelloDellAssistente', 'codeModeToggle', 'followUpsToggle', 'finestraLavoroModello', 'finestraLavoroScelta'];
 async function aspettaFuoriContratto(page) {
   await page.waitForFunction((ids) => ids.every((id) => document.querySelector(`#schermoImpostazioni [data-setting-row="${id}"]`)), FUORI_CONTRATTO, { timeout: 8000 }).catch(() => {});
 }

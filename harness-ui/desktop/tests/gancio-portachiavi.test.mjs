@@ -223,7 +223,7 @@ test('SHELL-KEYRING-MARK-EVERY-CHANNEL — every child of a hooked process carri
   const esito = nome => join(cartella, 'esito-' + nome + '.txt');
   const lavoro = nome => JSON.stringify("require('fs').writeFileSync(" + JSON.stringify(esito(nome)) + ", String(process.env.TALOS_PROVA_ISOLATA ?? 'NONE'));");
   writeFileSync(join(cartella, 'figlio.mjs'), [
-    "import { spawnSync } from 'node:child_process';",
+    "import { spawn, spawnSync } from 'node:child_process';",
     "import { Worker, SHARE_ENV } from 'node:worker_threads';",
     "import { once } from 'node:events';",
     'const nipote = ' + JSON.stringify(nipote) + ';',
@@ -231,8 +231,9 @@ test('SHELL-KEYRING-MARK-EVERY-CHANNEL — every child of a hooked process carri
     "process.binding('spawn_sync').spawn({ file: process.execPath, args: [process.execPath, nipote, " + JSON.stringify(esito('binding-spawn_sync')) + "], envPairs: ['SystemRoot=' + process.env.SystemRoot], windowsHide: true, stdio: tubi });",
     "const { Process } = process.binding('process_wrap');",
     'const p = new Process();',
-    '// the form of the binding: one object up to node 24.18, positional from 24.22 (lib/internal/child_process.js:438-447 of v24.22.2)',
-    "const [maggiore, minore] = process.versions.node.split('.').map(Number); const posizionale = maggiore > 24 || (maggiore === 24 && minore >= 22);",
+    '// the form of the binding is read from node itself, never guessed from its version: one object on 24.18, positional on 24.20 and',
+    '// 24.22 (lib/internal/child_process.js:438-447 of v24.22.2). A version guess sent an object to 24.20 and killed the child (CI of PR 127).',
+    "const posizionale = await (async () => { const vero = Process.prototype.spawn; let forma; Process.prototype.spawn = function (...a) { forma = !(a.length === 1 && a[0] !== null && typeof a[0] === 'object'); return vero.apply(this, a); }; try { const c = spawn(process.execPath, ['-e', '0'], { stdio: 'ignore', windowsHide: true }); await once(c, 'exit'); } finally { Process.prototype.spawn = vero; } if (forma === undefined) throw new Error('the process_wrap form was not seen'); return forma; })();",
     "await new Promise(fatto => { p.onexit = () => { p.close(); fatto(); }; const argomenti = [process.execPath, nipote, " + JSON.stringify(esito('binding-process_wrap')) + "], coppie = ['SystemRoot=' + process.env.SystemRoot], tubi = [{ type: 'ignore' }, { type: 'ignore' }, { type: 'ignore' }]; const errore = posizionale ? p.spawn(process.execPath, argomenti, undefined, coppie, tubi, 0) : p.spawn({ file: process.execPath, args: argomenti, envPairs: coppie, windowsHide: true, stdio: tubi }); if (errore) fatto(); });",
     "spawnSync(process.execPath, [nipote, " + JSON.stringify(esito('spawnSync-env-vuoto')) + "], { env: {}, windowsHide: true });",
     'for (const [nome, opzioni] of [["worker-env-vuoto", { env: {}, execArgv: [] }], ["worker-di-serie", {}], ["worker-share-env", { env: SHARE_ENV }]]) {',

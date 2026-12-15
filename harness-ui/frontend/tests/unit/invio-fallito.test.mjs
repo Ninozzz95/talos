@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { destinoInvioFallito, dividiBozza, motivoDelCaricamento } from '../../src/components/invio-fallito.js';
+import { destinoInvioFallito, dividiBozza, motivoDelCaricamento, rifiutoDefinitivo } from '../../src/components/invio-fallito.js';
 
 const FILE = { id: 'f1', tipo: 'file', nome: 'a.txt' };
 const FOTO = { id: 'i1', tipo: 'immagine', nome: 'a.png' };
@@ -31,7 +31,7 @@ test('R8-04: i due invii dal campo portano il ripristino, e tutti e due gli erro
   const app = readFileSync(new URL('../../src/legacy/app.js', import.meta.url), 'utf8');
   // unione del 03/11: gli invii portano anche il blocco del Frontend, e il ripristino resta
   assert.match(app, /accodaMessaggioReale\(value, immagini, bollaDaInviare\(mostra, value, allegati, blocco\), ripristinoInvio\)/u);
-  assert.match(app, /resumeSession\(value, immagini, \{ bolla: bollaDaInviare\(mostra, value, allegati, blocco\), ripristino: ripristinoInvio \}\)/u);
+  assert.match(app, /resumeSession\(value, immagini, \{ invioModifica, contestoModifica, bolla: bollaDaInviare\(mostra, value, allegati, blocco\), ripristino: ripristinoInvio \}\)/u);
   assert.equal(app.match(/rimettiInvioFallito\(sessionId, ripristino, immagini\)/gu).length, 3, 'ripresa, ripresa con la chat cambiata, accodamento');
   assert.match(app, /resumeSession\(testo, immagini, \{ \.\.\.\(bolla \? \{ bolla \} : \{\}\), ripristino \}\)/u, 'la coda che ripiega sulla ripresa non perde niente');
 });
@@ -57,5 +57,11 @@ test('BD11: ogni rifiuto del caricamento dice il suo perché', () => {
   assert.equal(motivoDelCaricamento(503), 'app.attachments.storeUnavailable');
   assert.equal(motivoDelCaricamento(507), 'app.attachments.storeFull');
   assert.equal(motivoDelCaricamento(500), 'app.attachments.serverNoConfirm');
-  assert.match(readFileSync(new URL('../../src/legacy/app.js', import.meta.url), 'utf8'), /throw new Error\(tr\(motivoDelCaricamento\(response\.status\)\)\);/u);
+  /* Riga 8, giro 2 (revisore della parita): il 507 col disco quasi pieno ha il suo consiglio; dopo 413 e 507 il chip non offre Riprova */
+  assert.equal(motivoDelCaricamento(507, 'attachments-disk-low'), 'app.attachments.diskLow');
+  assert.equal(motivoDelCaricamento(507, 'attachments-full'), 'app.attachments.storeFull');
+  assert.deepEqual([413, 507, 404, 409, 500, 503, undefined].map(rifiutoDefinitivo), [true, true, false, false, false, false, false]);
+  const app = readFileSync(new URL('../../src/legacy/app.js', import.meta.url), 'utf8');
+  assert.match(app, /throw Object\.assign\(new Error\(tr\(motivoDelCaricamento\(response\.status, corpo\?\.error\?\.reason\)\)\), \{ stato: response\.status, motivo: corpo\?\.error\?\.reason \?\? null \}\);/u);
+  assert.match(app, /upload\.stato\.definitivo = rifiutoDefinitivo\(error\?\.stato\);/u);
 });

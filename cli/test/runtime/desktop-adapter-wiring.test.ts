@@ -254,6 +254,75 @@ test('a cap changed in the configuration reaches the registry after the next tur
   assert.equal(seen.registry.tettoCompattazioneFn('openrouter:test/small'),40_000);
 });
 
+/* Row 31 (owner 11/12/2026, judge v3578): the PC works a 1M deepseek-v4-pro in a 400,000-token window until the model is measured,
+   as Claude Code keeps its working cap under the declared window (CHANGELOG.md:134). The CLI reads the SAME module the PC does
+   (impostazioni-contesto.mjs `finestraDiLavoroDelGiro`, never the bare `finestraDiLavoroPer`, which knows only the person's choice):
+   the registry gets `finestraDiLavoroFn`, a turn carries `finestraDiLavoroToken`, and the kernel's thresholds follow it. */
+const DEEPSEEK='openrouter:deepseek/deepseek-v4-pro';
+const BIG={...KNOWN,[DEEPSEEK]:{contextWindow:1_000_000,maxOutputTokens:8_000}};
+const kernelThreshold=async(sent:any)=>(await import(new URL('../../../harness-ui/src/kernel/compattazione-desktop.mjs',import.meta.url).href)).soglieDelGiro(sent,{}).soglie.soglia;
+
+test('row 31: deepseek-v4-pro with no choice works in 400,000 tokens, not its raw 1M; other models keep their real window',async()=>{
+  const {seen,turn}=await compose({models:BIG,context:{compactAtTokens:null}});
+  assert.equal(seen.registry.finestraTokenFn(DEEPSEEK),1_000_000,'the real window stays the real one');
+  assert.equal(seen.registry.finestraDiLavoroFn(DEEPSEEK),400_000);
+  const sent=await turn({modello:DEEPSEEK});
+  assert.equal(sent.finestraToken,1_000_000);
+  assert.equal(sent.finestraDiLavoroToken,400_000);
+  assert.equal(await kernelThreshold(sent),300_000,'0.75 of the working window, not of 1M');
+  assert.equal(seen.registry.finestraDiLavoroFn('openrouter:test/small'),null);
+  assert.equal('finestraDiLavoroToken' in (await turn({modello:'openrouter:test/small'})),false);
+  assert.equal(seen.registry.finestraDiLavoroFn('no-provider'),null);
+});
+
+test('row 31: models.<id>.workingWindow in the configuration wins over the automatic one',async()=>{
+  const {seen,turn}=await compose({models:{...BIG,[DEEPSEEK]:{contextWindow:1_000_000,maxOutputTokens:8_000,workingWindow:600_000}},context:{compactAtTokens:null}});
+  assert.equal(seen.registry.finestraDiLavoroFn(DEEPSEEK),600_000);
+  const sent=await turn({modello:DEEPSEEK});
+  assert.equal(sent.finestraDiLavoroToken,600_000);
+  assert.equal(await kernelThreshold(sent),450_000);
+});
+
+test('row 31: /finestra shows the working window, sets one in the PC\'s file and goes back to automatic',async()=>{
+  const {seen,turn,context}=await compose({models:BIG,context:{compactAtTokens:null}});
+  const ask=context.registry.finestraDiLavoroCli;
+  assert.equal(typeof ask,'function');
+  assert.deepEqual(await ask({model:DEEPSEEK}),{model:DEEPSEEK,workingWindow:400_000,source:'automatic',realWindow:1_000_000,configured:null,chosen:null,automatic:400_000});
+  const set=await ask({model:DEEPSEEK,set:200_000});
+  assert.equal(set.workingWindow,200_000);assert.equal(set.source,'chosen');
+  assert.equal(seen.registry.finestraDiLavoroFn(DEEPSEEK),200_000);
+  assert.equal((await turn({modello:DEEPSEEK})).finestraDiLavoroToken,200_000);
+  assert.ok(existsSync(join(seen.registry.cartellaStore,'..','finestre-di-lavoro.json')),'the PC\'s own file, in the CLI\'s data');
+  const back=await ask({model:DEEPSEEK,set:null});
+  assert.equal(back.workingWindow,400_000);assert.equal(back.source,'automatic');
+  assert.equal(seen.registry.finestraDiLavoroFn(DEEPSEEK),400_000);
+  assert.deepEqual(await ask({model:'openrouter:test/small'}),{model:'openrouter:test/small',workingWindow:null,source:'real',realWindow:50_000,configured:null,chosen:null,automatic:null});
+});
+
+test('row 31: /finestra refuses a value outside 4,096..10,000,000, off the PC\'s steps or above the real window, and writes nothing',async()=>{
+  const {seen,context}=await compose({models:BIG,context:{compactAtTokens:null}});
+  const ask=context.registry.finestraDiLavoroCli;
+  for(const bad of [2_000,4_095,10_000_001,20_000_000,1.5,-1,'400k']){
+    await assert.rejects(ask({model:DEEPSEEK,set:bad}),(error:any)=>error?.code==='WORKING_WINDOW_INVALID'&&/4,096/u.test(error.message)&&/10,000,000/u.test(error.message),String(bad));
+  }
+  await assert.rejects(ask({model:DEEPSEEK,set:123_456}),(error:any)=>error?.code==='WORKING_WINDOW_INVALID','off the 50,000 steps');
+  await assert.rejects(ask({model:'openrouter:test/small',set:200_000}),(error:any)=>error?.code==='WORKING_WINDOW_INVALID','above the real window');
+  assert.equal(seen.registry.finestraDiLavoroFn(DEEPSEEK),400_000,'nothing written');
+  assert.equal(existsSync(join(seen.registry.cartellaStore,'..','finestre-di-lavoro.json')),false);
+});
+
+test('row 31: context.compactAtTokens can only lower the working window\'s threshold, never raise it',async()=>{
+  const low=await compose({models:BIG,context:{compactAtTokens:30_000}});
+  const sentLow=await low.turn({modello:DEEPSEEK});
+  assert.equal(sentLow.finestraDiLavoroToken,400_000);
+  assert.equal(await kernelThreshold(sentLow),30_000);
+  const high=await compose({models:BIG,context:{compactAtTokens:900_000}});
+  const sentHigh=await high.turn({modello:DEEPSEEK});
+  assert.equal(sentHigh.finestraDiLavoroToken,400_000);
+  assert.equal(await kernelThreshold(sentHigh),300_000,'a cap of 900,000 does not lift the 400,000 window');
+  assert.equal(high.seen.registry.finestraDiLavoroFn(DEEPSEEK),400_000);
+});
+
 /* r4 2439d0dae (D5 a): the registry hands the kernel's `motivo` on; the composition keeps it, and the screen says «already compact» */
 test('/compact: the kernel\'s «nothing to compact» reaches the screen as such, not as a failure',async()=>{
   const context=await composeCompact({messaggi:[],compattato:false,usage:null,motivo:'niente-da-compattare'});

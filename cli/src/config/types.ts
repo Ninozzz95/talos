@@ -38,6 +38,10 @@ export function questionTimeoutMs(value:UiQuestionTimeout|undefined):number|null
 /** R5a lane R (Q-R5-3): the bounds of a person's model override; outside them the value is refused by name, never clamped. */
 export const MODEL_WINDOW_MIN=1_024;
 export const MODEL_WINDOW_MAX=10_000_000;
+/** Row 31 (11/12/2026): the bounds of a working window the person writes, the PC's own (harness-ui/src/finestra-di-ripiego.mjs
+ *  FINESTRA_SCRITTA_MINIMA..MASSIMA); outside them it is refused by name, never clamped. */
+export const WORKING_WINDOW_MIN=4_096;
+export const WORKING_WINDOW_MAX=10_000_000;
 export const REASONING_EFFORTS:readonly ReasoningEffort[]=Object.freeze(['low','medium','high','xhigh','max']);
 /* ASYNC step 7 (owner 01/10): the ranges of the delegated agents' limits; the defaults are the kernel's (10 and 2). */
 export const AGENTS_MAX_CONCURRENT_RANGE:readonly [number,number]=Object.freeze([1,32]) as readonly [number,number];
@@ -54,7 +58,7 @@ export type TalosCliConfig={
   /** R5 Q-R5-3: a person's override of a model's context window, keyed `provider:model`. R5a lane R adds the optional
    *  `maxOutputTokens` (the reserve the kernel sends as `max_tokens` once the Context Engine is on; Pi's per-model override
    *  `maxTokens`, pi-mono provider-composer.ts:184, 2026-09-24). */
-  models?:Record<string,{contextWindow?:number;maxOutputTokens?:number;providerRouting?:import('../provider/openrouter-routing.ts').ProviderRouting}>;
+  models?:Record<string,{contextWindow?:number;maxOutputTokens?:number;/** row 31: the working window the compaction counts on, under the real one (the PC's «working window»); absent = automatic */workingWindow?:number;providerRouting?:import('../provider/openrouter-routing.ts').ProviderRouting}>;
   extensions?:{enabled?:string[]};
   /** ASYNC step 7: delegated agents' limits and defaults (Codex `agents.*`); set by the person only, never a repository. */
   agents?:AgentsConfig;

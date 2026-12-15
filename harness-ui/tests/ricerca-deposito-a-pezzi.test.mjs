@@ -527,7 +527,18 @@ test('BC49: inventario e campi TALOS-BANCO invariati, eccetto le esenzioni dichi
     for (const vecchio of ['notes_list', 'notes_search', 'tasks_list', 'tasks_search', 'memory_list', 'memory_search', 'research_list', 'research_search', 'library_list', 'library_search', 'research_pause', 'research_resume', 'research_cancel']) {
       assert.equal(attrezzi.some((t) => (t.function ?? t).name === vecchio), false, `${vecchio}: accorpato dalla C5, non si offre più`);
     }
-    const copia = structuredClone(attrezzi).filter((t) => !['list_children', 'process_output', 'file_edit', 'ask_user_question', 'present_plan', 'workflow_plan_propose', ...Object.keys(runTools), ...Object.keys(dialogueTools), ...Object.keys(lettureSezioni), ...Object.keys(attrezziAutomazioni)].includes((t.function ?? t).name));
+    /* Riga 8 (PC 0.2.7, forma degli allegati grandi punto 3, regola delle due porte), esenzione dichiarata: `allegati_spazio`, la seconda
+     * porta di Impostazioni › Sicurezza e privacy › Spazio degli allegati, di sola lettura e senza campi. Si asserisce che cos è (solo fra
+     * gli estesi, nessun campo, «Read-only» in testa), poi si toglie dalla copia: l impronta storica protegge tutti gli altri attrezzi.
+     * ⛔ Un attrezzo in più nel preambolo degli attrezzi ESTESI (~60 token), da dire confrontando campagne del banco. */
+    const spazioAllegati = attrezzi.map((entry) => entry.function ?? entry).find((entry) => entry.name === 'allegati_spazio');
+    if (attrezzi === ATTREZZI_OPENAI) assert.equal(spazioAllegati, undefined, 'allegati_spazio non entra nel banco base');
+    else {
+      assert.ok(spazioAllegati, 'allegati_spazio deve essere un attrezzo esteso');
+      assert.match(spazioAllegati.description, /^Read-only: how much space the attached files of TALOS use/u);
+      assert.deepEqual((spazioAllegati.parameters ?? spazioAllegati.input_schema).properties, {});
+    }
+    const copia = structuredClone(attrezzi).filter((t) => !['allegati_spazio', 'list_children', 'process_output', 'file_edit', 'ask_user_question', 'present_plan', 'workflow_plan_propose', ...Object.keys(runTools), ...Object.keys(dialogueTools), ...Object.keys(lettureSezioni), ...Object.keys(attrezziAutomazioni)].includes((t.function ?? t).name));
     /* C5: al posto dei due attrezzi accorpati si rimette la definizione storica, e le scritture tornano a nominare il nome vecchio
      * — DOPO aver asserito che oggi nominano quello nuovo (sopra la spiegazione intera). */
     for (let i = 0; i < copia.length; i += 1) {
@@ -724,6 +735,15 @@ test('BC49: inventario e campi TALOS-BANCO invariati, eccetto le esenzioni dichi
          * persona l'ha chiesto. Si asserisce che cos'è, poi si toglie dalla copia: l'impronta estesa resta 105dd078…, prova misurata
          * che degli altri campi della delega non cambia niente. ⛔ È un campo in più nel preambolo degli attrezzi ESTESI: una
          * campagna del banco che usa la delega, prima e dopo, non ha lo stesso preambolo. */
+        /* Riga 8 (PC 0.2.7, decisione 73 dell owner, forma degli allegati grandi punto 5), esenzione dichiarata: `allegati`, facoltativo, i
+         * nomi degli allegati di questa chat che la figlia può leggere (al massimo 10). Senza il campo la delega resta byte per byte quella
+         * di prima (NUCLEO-VISTA-e1). Si asserisce la forma esatta, poi si toglie: l impronta storica protegge il resto della delega.
+         * ⛔ Un campo in più nel preambolo degli attrezzi ESTESI: una campagna del banco che usa la delega, prima e dopo, non ha lo stesso preambolo. */
+        assert.deepEqual(schema.properties.allegati, {
+          type: 'array', items: { type: 'string' }, maxItems: 10,
+          description: 'Optional. Attached files of this chat the child may read, named as in $TALOS_ALLEGATI; it sees no others.',
+        });
+        delete schema.properties.allegati;
         assert.deepEqual(Object.keys(schema.properties).sort(), ['cartella', 'modalita', 'modello', 'task']);
         assert.deepEqual(schema.required, ['task']);
         assert.equal(schema.properties.modello.type, 'string', 'delega_sottotask: modello è un nome');

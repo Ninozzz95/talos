@@ -83,7 +83,7 @@ import { fileURLToPath } from 'node:url'
 import { imageMessageContent } from '../chat-image-attachments.mjs'
 import { CAMPO_IMMAGINI, GUARDATE_MASSIME_PER_GIRO, PIXEL_MASSIMI_IMMAGINE, conImmaginiDegliAttrezzi, leggiIntestazioneImmagine, senzaCampoImmagini } from './immagine-da-guardare.mjs'
 import { TESTA_ELENCO_IMMAGINI, immaginiDellaPagina, indirizziDellElenco, testoDellElenco } from './immagini-della-pagina.mjs' // 0.2.4 blocco 6: le foto delle pagine web
-import { consenteAttrezzoDelega, delegaLimitata } from '../delegation-contract.mjs'
+import { consenteAttrezzoDelega, delegaLimitata, SFORZI_DELEGA, MASSIMI_TESTO_DELEGA } from '../delegation-contract.mjs'
 import { codificaCursore, confrontaChiavi, cursoreSegnaposto, decodificaCursore, notaCursoreSegnaposto, testoElenco } from '../elenco-paginato.mjs' // C5: le pagine di `elenca`
 import { riferimentoDiRicerca } from './ricerche-in-corso.mjs' // R-24: solo `r<numero>` è l'id di una ricerca
 import { azioniSulLavoro, cartellaDellAzione, chiaveDelPercorso, decidiAttesa, improntaDelFile, messaggioAttesaFermata, messaggioLavoroProtetto, notaDellaSveglia, notaFineSfondo, statoDelRepository, vociToccate } from './guardie-attese-e-lavoro.mjs' // R-21 D2, R-26 B
@@ -137,18 +137,24 @@ import { cancelloWorkerAmmesso, giudicaNelWorker, scaldaIlCancello, PERCORSO_DEL
 export { PERCORSO_DEL_CANCELLO_WORKER, statoCancelloWorker }
 import { pezzoConSeparatore } from './accoda-con-a-capo.mjs' // T-15 28/09: l'append non salda le righe (il modulo documenta fonti e perché)
 import { classificaPercorsoDiRete, destinazioneDiRete, motivoNamespacePercorso, reteEstranea } from './file-namespace-contract.mjs'
-import { TETTO_PAGINA_WEB, paginaTagliataPerIlModello, salvaPaginaIntera, eUnaPaginaSalvata } from './pagina-web-tagliata.mjs' // politica di taglio di `naviga`, owner 01/10/2026 «Come Hermes»
+import { TETTO_PAGINA_WEB, paginaTagliataPerIlModello, salvaPaginaIntera, eUnaPaginaSalvata } from './pagina-web-tagliata.mjs'
+import { ATTREZZI_MAI_SALVATI, TETTO_USCITA_INTERA, sogliaDellUscita, budgetDelTurno, dividiIntestazioni, salvaUscitaLunga, RE_CATTURA_TAGLIATA } from './uscita-su-file.mjs' // M8, owner 11/12/2026: uscite lunghe su file
+export { RE_USCITA_SALVATA, sogliaDellUscita, budgetDelTurno } from './uscita-su-file.mjs' // politica di taglio di `naviga`, owner 01/10/2026 «Come Hermes»
 import { collegamentoLinuxSulPercorso, spiegazioneCollegamentoLinux, erroriDiRipgrep, avvisoCollegamentiDiRipgrep } from './collegamento-linux.mjs' // 5a, owner 01/10/2026: collegamenti Linux su un disco di Windows, errore onesto
 import { worktreeDiWindowsLettoDaLinux, spiegazioneWorktreeWindows } from './worktree-windows.mjs' // F-016, owner 01-02/10/2026: worktree di Windows letto dal git di Linux
 import { formatoEstraibile, estraiTestoDocumento, ErroreEstrazione, MAX_BYTE_DOCUMENTO } from './estrai-documento.mjs' // F-001, owner 01-02/10/2026: leggi estrae il testo di docx/xlsx/pptx/pdf
-import { avvolgiDati, avvisoSospetto, scansionaIstruzioni, luogoDellaFonte, ISTRUZIONE_CONFINE_DATI, istruzioneConfineDati, SEGNO_ISTRUZIONE_CONFINE, ECCEZIONE_ADOZIONE, SEGNO_ECCEZIONE_ADOZIONE, fileNominatoDallaPersona, testoScrittoDallaPersona, sospettoNeiRisultatiFigli, creaFiltroConfiniNelTesto, togliRigheDiConfineNelTesto } from './confine-dati.mjs' // F-027 / H-02 + H-03, owner 02/10/2026; le righe copiate dal modello, 29/10/2026
+import { APERTURA_DATI, avvolgiDati, avvisoSospetto, scansionaIstruzioni, luogoDellaFonte, ISTRUZIONE_CONFINE_DATI, istruzioneConfineDati, SEGNO_ISTRUZIONE_CONFINE, ECCEZIONE_ADOZIONE, SEGNO_ECCEZIONE_ADOZIONE, fileNominatoDallaPersona, testoScrittoDallaPersona, sospettoNeiRisultatiFigli, creaFiltroConfiniNelTesto, togliRigheDiConfineNelTesto } from './confine-dati.mjs' // F-027 / H-02 + H-03, owner 02/10/2026; le righe copiate dal modello, 29/10/2026
 export { APERTURA_DATI, CHIUSURA_DATI, avvolgiDati, avvisoSospetto, neutralizzaDati, scansionaIstruzioni, togliConfiniDati, testoPerLoSchermo, luogoDellaFonte, ISTRUZIONE_CONFINE_DATI, ISTRUZIONE_CONFINE_DATI_CON_ADOZIONE, istruzioneConfineDati, SEGNO_ISTRUZIONE_CONFINE, ECCEZIONE_ADOZIONE, SEGNO_ECCEZIONE_ADOZIONE, TIPI_DI_LUOGO, INTESTAZIONE_RISULTATO_FIGLIO, testoDelRisultatoFiglio, sospettoNeiRisultatiFigli, INTESTAZIONE_ESITO_WORKFLOW, testoDellEsitoWorkflow } from './confine-dati.mjs'
 import { serveLoStatoDelBersaglio, motivoPerNonScrivereTesto } from './guardia-scrittura-binari.mjs' // F-001, owner 02/10/2026: «tutta la guardia di Hermes»
 import { bloccoDelPavimento, rifiutoDelPavimento } from './pavimento-comandi.mjs' // N-02, owner 02/10/2026: il pavimento di Hermes, parti 1+2+3
 import { notaPaginaDaAggiungere, indirizzoPulito, titoloPulito, RIGA_PAGINA_DA_ALTROVE, TESTA_PAGINA_BROWSER } from './pagina-del-browser.mjs' // decisione 201 (04/11/2026)
 import { cancellazioneCritica } from './cancellazioni-critiche.mjs' // decisione 155 (04/11/2026): la sola carta nuova dell'Accesso pieno
-import { scrittureDelComando, soloLetture } from './scritture-della-shell.mjs' // 0.2.4 B3: dove scrive un comando, per «Scrive nel progetto»; 0.2.6: «Sola lettura»
-import { chiaviEseguibiliLocali } from './git-sicuro.mjs' // 0.2.6 (owner 04/12): le chiavi che la cartella fa eseguire a una lettura di git
+import { invocazioniDiGitInLettura, scrittureDelComando, soloLetture } from './scritture-della-shell.mjs' // 0.2.4 B3: dove scrive un comando, per «Scrive nel progetto»; 0.2.6: «Sola lettura»
+import { comandoConLaVistaInWsl, esameDellaVista, nascondiLaVista, NOME_SPAZIO_ALLEGATI, DEFINIZIONE_SPAZIO_ALLEGATI, MOTIVO_ALTRA_VISTA, MOTIVO_VISTA_SOLA_LETTURA } from './vista-allegati-shell.mjs' // riga 8 (PC 0.2.7): $TALOS_ALLEGATI
+import { confineDellaVista, identitaDellAllegato, luogoNelConfine, stessoAllegato } from './confine-allegati.mjs' // riga 8, giro 2 (giudice v3313): il confine misurato sul disco; giro 3: l identità dell allegato
+import { impronta as improntaAllegato, nomiDellaVista } from '../vista-allegati.mjs' // riga 8: i nomi della vista, uguali per la shell e per `leggi`; giro 2: l impronta di `leggi`
+const ATTREZZI_DEL_CONFINE = new Set(['leggi', 'elenca', 'cerca', 'view_image', 'scrivi', 'file_edit'])
+import { programmiDiUnaLettura } from './git-sicuro.mjs' // 0.2.6 (owner 04/12): ciò che la configurazione fa eseguire a una lettura di git; 0.2.7: del deposito che il comando colpisce, ganci, firme e sottomoduli compresi
 import { notaDoveSei, ultimaNotaDove, aliasDelPercorso, argomentiConAlias } from './dove-sei.mjs' // L1 (owner 20/10/2026): il percorso vero e gli alias
 import { homedir, tmpdir } from 'node:os'
 import { LUNGHEZZA_MINIMA_CHIAVE, decodificaPercentoSenzaLanciare, indirizzoConUnaChiave, parolaComune, segnaValoreDaSegreto, valoreDaChiave, valoreDaPercorso, valoreSegnaposto } from './chiavi-negli-indirizzi.mjs' // giudice 10/12/2026: modulo puro, lo stesso del telefono
@@ -767,6 +773,186 @@ export function comeNoDellaPersona(testo) {
     const frase = FRASI_DEL_NO.find((f) => resto.startsWith(f))
     return frase ? `${TESTO_DEL_NO}${resto.slice(frase.length)}` : null
 }
+/*
+ * ⭐ G1 A1 (13/12/2026) — il parametro `agente` di `delega_sottotask`. L'elenco viene da chi ospita (`agentiDelegaFn`): solo nomi
+ *   non vuoti, senza doppioni, con un tetto; un elenco senza nomi validi vale «nessun catalogo» (lo schema resta quello di prima).
+ *   Un agente fuori elenco si rifiuta con l'elenco degli accesi (pi `examples/extensions/subagent/index.ts:385`; Codex
+ *   `agent/role.rs:56`, `:269`); l'enum è la lista ammessa (DeepSeek `packages/subagent/tool-subagent/README.md:53`; Codex
+ *   `tools/handlers/multi_agents_spec.rs:651`). Il kernel non importa il catalogo: il telefono ha la sua copia di questo file.
+ */
+const MASSIMO_AGENTI_DELLA_DELEGA = 64
+const nomeDellAgente = (voce) => (typeof voce === 'string' ? voce : voce && typeof voce === 'object' ? voce.id : null)
+export function agentiDellaDelega(elenco) {
+    if (!Array.isArray(elenco)) return null
+    const nomi = [...new Set(elenco.map(nomeDellAgente).filter((id) => typeof id === 'string' && id !== '' && id === id.trim() && id.length <= 200))]
+    return nomi.length > 0 ? nomi.slice(0, MASSIMO_AGENTI_DELLA_DELEGA) : null
+}
+/*
+ * ⭐ G1 A2b (13/12/2026) — the agent PROFILES (`agents/*.md`) reach the kernel as `{id, scopo}` next to the plain names: the id
+ *   joins the enum, the purpose one line of the `agente` description, so the model knows what each is for (pi
+ *   `examples/extensions/subagent/agents.ts:10-18`, name + description; Codex `agent/role.rs:1-4`). Only the first line, cut at
+ *   200 characters: a purpose is not an instruction. A list of plain names keeps the description of before byte for byte.
+ */
+export function scopiDegliAgentiDellaDelega(elenco, nomi) {
+    if (!Array.isArray(elenco) || !Array.isArray(nomi)) return []
+    const visti = new Set()
+    const righe = []
+    for (const voce of elenco) {
+        if (!voce || typeof voce !== 'object' || typeof voce.id !== 'string' || !nomi.includes(voce.id) || visti.has(voce.id)) continue
+        const scopo = typeof voce.scopo === 'string' ? voce.scopo.split(/\r?\n/u)[0].trim().slice(0, 200) : ''
+        if (!scopo) continue
+        visti.add(voce.id)
+        righe.push(`${voce.id}: ${scopo}`)
+    }
+    return righe
+}
+/** G1 A2b: where an editing child works (Hermes `agent/subagents/worktree.py:1-8`; Claude Code `CHANGELOG.md:10658`). */
+export const ISOLAMENTI_DELLA_DELEGA = Object.freeze(['cartella', 'worktree'])
+/*
+ * ⭐ G1 A2a (13/12/2026) — i campi nuovi di `delega_sottotask`, solo con l'elenco degli agenti (il desktop): la CLI e il telefono
+ *   vedono gli attrezzi di prima byte per byte. `compiti` + `gruppo`: più figlie da UNA chiamata, i risultati tornano insieme in UN
+ *   messaggio (Hermes `tools/delegate_task_tool.py:139-182`, il gruppo `:171`); `contesto` (`:149`); `forma_risultato`, uno schema
+ *   JSON con una correzione sola (`:153`); `sforzo` (Codex `core/src/tools/handlers/multi_agents_spec.rs:670`); `fork`, la figlia
+ *   parte dalla storia del padre (Codex `:657`, Claude Code CHANGELOG.md:3351). `list_children` con `childId` legge una figlia per
+ *   intero: il riassunto in chat può essere tagliato per stare nello spazio del padre (Hermes `agent/subagents/results.py:166-169`).
+ */
+export const MASSIMO_COMPITI_DELLA_DELEGA = 10
+function conAgentiNellaDelega(attrezzi, agenti, scopi = []) {
+    return attrezzi.map((a) => {
+        if (a.function?.name === 'list_children') {
+            const childId = { type: 'string', description: 'Optional. One direct child by its childId: its whole result, also when the summary you got was cut.' }
+            return { ...a, function: { ...a.function, parameters: { ...a.function.parameters, properties: { ...a.function.parameters.properties, childId } } } }
+        }
+        if (a.function?.name !== 'delega_sottotask') return a
+        const agente = { type: 'string', enum: [...agenti], description: 'Optional. Which agent runs the sub-task: talos is you (your own model); the others are the agents enabled in this app. Omit it unless the person asked for a specific agent. Never pass a command or arguments: the app decides how an agent runs.'
+            + (scopi.length > 0 ? ` Agent profiles of this person, by name and purpose (a profile can only narrow tools): ${scopi.join('; ')}` : '') }
+        const isolamento = { type: 'string', enum: [...ISOLAMENTI_DELLA_DELEGA], description: 'Optional. Where an editing child works: cartella = your folder; worktree = its own git worktree from your HEAD, kept for you to merge if it changes anything. Omit it: the app picks worktree when two or more children of one call edit the same git repository. A read-only child always works in your folder.' }
+        const contesto = { type: 'string', description: 'Optional. Background the child needs and task does not say: file paths, errors, constraints, what you already ruled out. The child sees nothing else of this conversation.' }
+        const sforzo = { type: 'string', enum: [...SFORZI_DELEGA], description: 'Optional. How hard the child thinks; lower is faster and cheaper. Omit it to use your own.' }
+        const nuovi = {
+            task: { ...a.function.parameters.properties.task, description: `${a.function.parameters.properties.task.description} Pass task for one child, or compiti for several.` },
+            agente, contesto,
+            forma_risultato: { type: 'object', description: 'Optional. A JSON Schema the child\'s final answer must match. The child is told up front; a wrong answer gets one correction, then you get its raw text with the errors. Require only the fields you will read.' },
+            sforzo,
+            fork: { type: 'boolean', description: 'Optional. true = the child starts with this conversation so far instead of an empty one. Costs more; use it only when the child needs what was said here.' },
+            compiti: {
+                type: 'array', minItems: 1, maxItems: MASSIMO_COMPITI_DELLA_DELEGA,
+                items: { type: 'object', properties: {
+                    task: { type: 'string', description: 'A complete, self-contained instruction for this child.' },
+                    contesto: { type: 'string', description: 'Optional. Background for this child only; without it the child gets the shared contesto.' },
+                    agente, modalita: a.function.parameters.properties.modalita, sforzo, isolamento,
+                }, required: ['task'] },
+                description: `Optional, instead of task. Several children at once, at most ${MASSIMO_COMPITI_DELLA_DELEGA}: they run in parallel and their results reach you together in ONE message once all of them end. One approval covers them all.`,
+            },
+            gruppo: { type: 'string', description: 'Optional. A name for the children of compiti; their results come back together under it.' },
+            isolamento,
+        }
+        return { ...a, function: { ...a.function, parameters: { ...a.function.parameters, properties: { ...a.function.parameters.properties, ...nuovi }, required: [] } } }
+    })
+}
+/*
+ * ⭐ G1 A2b (13/12/2026) — `child_control` gains `steer` and `continue`, only when the host passes their channels.
+ *   steer: a correction queued for a LIVE child, read at its next step; the child is not stopped (Hermes
+ *   `tools/delegate_task_tool.py:186-194`; Codex `send_input`, `core/src/tools/handlers/multi_agents_spec.rs:199`, shown as pending
+ *   input `tui/src/bottom_pane/pending_input_preview.rs:96`). continue: a FINISHED child resumes its OWN conversation with a new
+ *   message (Claude Code SendMessage, `CHANGELOG.md:6511`; pi `packages/agent/README.md:395-430`, steer/follow-up queues).
+ */
+function conCorrezioniDeiFigli(attrezzi, { steer, continua }) {
+    return attrezzi.map((a) => {
+        if (a.function?.name !== 'child_control') return a
+        const proprieta = a.function.parameters.properties
+        const nuove = [...(steer ? ['steer'] : []), ...(continua ? ['continue'] : [])]
+        const testo = [
+            ...(steer ? ['steer (with message): a working child gets your correction at its next step and keeps working; it is not stopped.'] : []),
+            ...(continua ? ['continue (with message): a finished child resumes its own conversation with your message, in its worktree if it still has one, and its result reaches you as usual; a child the person stopped stays stopped.'] : []),
+            'steer and continue take one childId, not "all".',
+        ].join(' ')
+        return { ...a, function: { ...a.function, description: `${a.function.description} ${testo}`, parameters: { ...a.function.parameters, properties: {
+            ...proprieta,
+            action: { ...proprieta.action, enum: [...proprieta.action.enum, ...nuove] },
+            message: { type: 'string', description: 'For steer and continue only: what the child should know or do next, in plain words.' },
+        } } } }
+    })
+}
+/** G1 A2a: i campi nuovi della delega, letti solo col catalogo. `{errore}` per una forma sbagliata (nessuna figlia parte), altrimenti i valori puliti. */
+export function campiNuoviDellaDelega(argomenti, agenti) {
+    const sbagliato = (motivo) => ({ errore: { codice: 'DELEGATION_INVALID', ritentabile: false, motivo } })
+    const testo = (v) => typeof v === 'string' && v.trim() !== ''
+    const assente = (v) => v === undefined || v === null
+    if (!assente(argomenti.contesto) && typeof argomenti.contesto !== 'string') return sbagliato('contesto must be text')
+    if (!assente(argomenti.sforzo) && !SFORZI_DELEGA.includes(argomenti.sforzo)) return sbagliato(`sforzo must be one of ${SFORZI_DELEGA.join(', ')}`)
+    if (!assente(argomenti.fork) && typeof argomenti.fork !== 'boolean') return sbagliato('fork must be true or false')
+    if (!assente(argomenti.gruppo) && !testo(argomenti.gruppo)) return sbagliato('gruppo must be a name')
+    if (!assente(argomenti.isolamento) && !ISOLAMENTI_DELLA_DELEGA.includes(argomenti.isolamento)) return sbagliato(`isolamento must be ${ISOLAMENTI_DELLA_DELEGA.join(' or ')}`)
+    const forma = argomenti.forma_risultato
+    if (!assente(forma) && !testo(forma) && !(typeof forma === 'object' && !Array.isArray(forma))) return sbagliato('forma_risultato must be a JSON Schema object')
+    /* round 2 (judge v3765): the contract's own limits, said here, so a too-long field is the model's to fix, not a child that fails */
+    const troppo = (campo, n) => `${campo} must be at most ${n} characters`
+    const formaTesto = assente(forma) ? undefined : typeof forma === 'string' ? forma : JSON.stringify(forma)
+    if (typeof argomenti.contesto === 'string' && argomenti.contesto.length > MASSIMI_TESTO_DELEGA.contesto) return sbagliato(troppo('contesto', MASSIMI_TESTO_DELEGA.contesto))
+    if (formaTesto !== undefined && formaTesto.length > MASSIMI_TESTO_DELEGA.forma_risultato) return sbagliato(troppo('forma_risultato', MASSIMI_TESTO_DELEGA.forma_risultato))
+    if (testo(argomenti.gruppo) && argomenti.gruppo.trim().length > MASSIMI_TESTO_DELEGA.gruppo) return sbagliato(troppo('gruppo', MASSIMI_TESTO_DELEGA.gruppo))
+    const campi = {
+        contesto: testo(argomenti.contesto) ? argomenti.contesto : undefined,
+        formaRisultato: formaTesto,
+        sforzo: assente(argomenti.sforzo) ? undefined : argomenti.sforzo,
+        fork: argomenti.fork === true,
+        gruppo: testo(argomenti.gruppo) ? argomenti.gruppo.trim() : undefined,
+        isolamento: assente(argomenti.isolamento) ? undefined : argomenti.isolamento,
+        compiti: null,
+    }
+    if (assente(argomenti.compiti)) return campi
+    if (testo(argomenti.task)) return sbagliato('pass task for one child or compiti for several, not both')
+    const elenco = argomenti.compiti
+    if (!Array.isArray(elenco) || elenco.length === 0 || elenco.length > MASSIMO_COMPITI_DELLA_DELEGA) {
+        return sbagliato(`compiti must list 1 to ${MASSIMO_COMPITI_DELLA_DELEGA} tasks`)
+    }
+    const compiti = []
+    for (const [i, voce] of elenco.entries()) {
+        if (!voce || typeof voce !== 'object' || Array.isArray(voce) || !testo(voce.task)) return sbagliato(`compiti[${i}] needs a task`)
+        if (!assente(voce.contesto) && typeof voce.contesto !== 'string') return sbagliato(`compiti[${i}].contesto must be text`)
+        if (typeof voce.contesto === 'string' && voce.contesto.length > MASSIMI_TESTO_DELEGA.contesto) return sbagliato(troppo(`compiti[${i}].contesto`, MASSIMI_TESTO_DELEGA.contesto))
+        if (!assente(voce.modalita) && !['lettura', 'modifica'].includes(voce.modalita)) return sbagliato(`compiti[${i}].modalita must be lettura or modifica`)
+        if (!assente(voce.sforzo) && !SFORZI_DELEGA.includes(voce.sforzo)) return sbagliato(`compiti[${i}].sforzo must be one of ${SFORZI_DELEGA.join(', ')}`)
+        if (!assente(voce.isolamento) && !ISOLAMENTI_DELLA_DELEGA.includes(voce.isolamento)) return sbagliato(`compiti[${i}].isolamento must be ${ISOLAMENTI_DELLA_DELEGA.join(' or ')}`)
+        const rifiuto = rifiutoDellAgente({ agente: voce.agente }, agenti)
+        if (rifiuto) return { errore: rifiuto.codice ? rifiuto : { codice: 'DELEGATION_INVALID', ritentabile: false, motivo: `compiti[${i}].agente is not valid` } }
+        compiti.push({
+            task: voce.task,
+            contesto: testo(voce.contesto) ? voce.contesto : campi.contesto,
+            modalita: voce.modalita ?? argomenti.modalita,
+            sforzo: voce.sforzo ?? campi.sforzo,
+            isolamento: assente(voce.isolamento) ? campi.isolamento : voce.isolamento,
+            agente: typeof voce.agente === 'string' ? voce.agente.trim() : (typeof argomenti.agente === 'string' && argomenti.agente.trim() ? argomenti.agente.trim() : null),
+        })
+    }
+    return { ...campi, compiti }
+}
+/** G1 A2a, `fork`: la storia del padre PRIMA del messaggio che contiene questa chiamata, senza i messaggi di sistema (la figlia ha il suo). */
+export function storiaPerLaFiglia(messaggi, idChiamata) {
+    if (!Array.isArray(messaggi)) return []
+    const dove = messaggi.findIndex((m) => m?.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.some((t) => t?.id === idChiamata))
+    return (dove >= 0 ? messaggi.slice(0, dove) : messaggi).filter((m) => m && typeof m === 'object' && typeof m.role === 'string' && m.role !== 'system')
+}
+/** `null` = va bene (o `agente` omesso); altrimenti il rifiuto con codice, o `{esito}` per una forma sbagliata. */
+export function rifiutoDellAgente(argomenti, agenti) {
+    const agente = argomenti?.agente
+    if (agente === undefined || agente === null) return null
+    const elenco = agenti.join(', ')
+    if (typeof agente !== 'string' || agente.trim() === '') {
+        return { codice: 'DELEGATION_AGENT_INVALID', ritentabile: false, motivo: `agente must be the name of an enabled agent, or omitted to use TALOS. Enabled agents: ${elenco}` }
+    }
+    const nome = agente.trim()
+    if (typeof argomenti.modello === 'string' && argomenti.modello.trim() !== '' && argomenti.modello.trim() !== nome) {
+        return { esito: 'INVALID. Pass agente or modello, not both. No child was started.' }
+    }
+    if (!agenti.includes(nome)) {
+        return { codice: 'DELEGATION_AGENT_OFF', ritentabile: false,
+            motivo: `the agent "${nome}" is not enabled in this app. Enabled agents: ${elenco}. Omit agente to use TALOS, or ask the person to enable that agent` }
+    }
+    return null
+}
+
 export function rifiutoDellaDelega({ codice, ritentabile, motivo } = {}) {
     const conCodice = typeof codice === 'string' && /^[A-Z][A-Z0-9_]*$/u.test(codice)
     const grezzo = typeof motivo === 'string' && motivo.trim() ? motivo.trim() : 'the delegation was refused.'
@@ -775,7 +961,10 @@ export function rifiutoDellaDelega({ codice, ritentabile, motivo } = {}) {
     const testa = conCodice ? `REFUSED [${codice}].` : 'REFUSED.'
     /* Revisione J (owner 17/10, «Solo richiama per chiedere»): il limite «da solo» con la persona davanti dice già «richiama per
        chiedere»; la coda «riprova quando la causa è cambiata» lo contraddiceva. Nei dati resta ritentabile. */
+    /* G1 A2a: al limite di profondità il modello fa da sé (Codex `core/src/tools/handlers/multi_agents/spawn.rs:78`, «Agent depth
+       limit reached. Solve the task yourself.»); il motivo resta quello di prima, parola per parola (la CLI lo traduce). */
     const coda = codice === 'DELEGATION_SOLO_LIMIT' ? ''
+        : codice === 'DELEGATION_DEPTH_LIMIT' ? ' Solve the task yourself: no deeper delegation is possible from here.'
         : ritentabile === false
         ? ' Retrying the same call will be refused again: change the request, or tell the person what blocks it.'
         : ritentabile === true ? ' This can succeed later: retry only after the cause has changed.' : ''
@@ -3008,6 +3197,13 @@ export function uscitaUtile(testo, tetto = 4_000, quotaInTesta = 0.25) {
 
 /* ⛔ B-02 (audit v2): chi legge una shell è un agente e non scorre — il marcatore nel mezzo non lo vede se non legge tutto.
    L'intestazione va IN TESTA, solo dove `uscitaUtile` ha tagliato davvero; `uscitaUtile` resta com'è (è condivisa). */
+/* M8, cura 1: il taglio dell'esecutore di prima (4.000, `uscitaUtile` 0,25 + intestazione), applicato al CORPO: la testa `exit N` resta. */
+export function conIlTaglioDiPrima(esito, testaDellAttrezzo = null, tetto = 4_000) {
+    const { testa, intestazioni, corpo } = dividiIntestazioni(esito, testaDellAttrezzo)
+    if (corpo.length <= tetto) return esito
+    return `${testa}${intestazioni}${conIntestazioneDiTaglio(corpo, uscitaUtile(corpo, tetto, 0.25), tetto)}`
+}
+
 export function conIntestazioneDiTaglio(originale, tagliato, tetto = 4_000) {
     const n = String(originale ?? '').length
     if (n <= tetto) return tagliato
@@ -3806,6 +4002,8 @@ const ATTREZZI_ESTESI = [
                 /* C2b (owner 08/10/2026): di serie il modello del padre; un altro SOLO se la persona l'ha chiesto. Chi ospita la delega
                    accetta solo i modelli che sa già usare, e dal locale al cloud solo col consenso (BC-76). */
                 modello: { type: 'string', description: 'Optional. A model for the child, only when the person explicitly asked for a specific model for this sub-task; otherwise omit it, and the child uses your model. A model this app cannot use is refused with the reason.' },
+                /* Riga 8 (decisione 73): facoltativo; senza, la delega è quella di prima byte per byte */
+                allegati: { type: 'array', items: { type: 'string' }, maxItems: 10, description: 'Optional. Attached files of this chat the child may read, named as in $TALOS_ALLEGATI; it sees no others.' },
             },
             required: ['task'],
         },
@@ -5082,6 +5280,8 @@ const ATTREZZI_ESTESI = [
      *   senza, l'attrezzo NON ESISTE. Dietro il ponte (Performance 01/11). Solo lettura: anche in Piano e in sola lettura.
      */
     { ...DEFINIZIONE_AIUTO },
+    /* Riga 8 (PC 0.2.7): lo spazio degli allegati, sola lettura, seconda porta di Impostazioni › Dati. Senza `spazioAllegatiFn` non esiste. */
+    { ...DEFINIZIONE_SPAZIO_ALLEGATI },
     /*
      * ⭐ Fase 8 «IMPOSTAZIONI DALLA CHAT» (owner 01/11/2026, D1-D8): un attrezzo solo, guidato dal catalogo dell'ospite
      *   (`onImpostazioniFn`, `impostazioni-app.mjs`): senza ospite NON ESISTE. Dietro il ponte; al root; nel Piano solo la lettura.
@@ -5477,6 +5677,7 @@ export const ATTREZZI_PIANO_FISSI = Object.freeze([
     'present_plan', // 24/09/2026, decisione owner 36
     'view_image', // owner 27/10/2026: guardare un'immagine è una lettura
     NOME_AIUTO, // Centro assistenza (01/11/2026): leggere la guida di TALOS è una lettura
+    NOME_SPAZIO_ALLEGATI, // riga 8 (PC 0.2.7): lo spazio degli allegati è una lettura
     NOME_IMPOSTAZIONI, // Fase 8 (01/11/2026): nel Piano si legge e basta — un `set` o `undo` lo rifiuta il ramo (`AZIONI_IMPOSTAZIONI_NEL_PIANO`)
     'local_page', // owner 27/10/2026 (server locali): guardare la pagina del proprio server di sviluppo è una lettura
     'browser_page', // decisione 201 (04/11/2026): leggere la pagina che la persona ha aperto è una lettura
@@ -9738,7 +9939,7 @@ export const DURATA_FATTI_WSL_MS = 5 * 60_000
  *   comporta byte per byte come prima. Il taglio, l'accorpamento e la decisione di che farne
  *   restano fuori di qui — questa funzione sa solo dire «e' arrivato questo, adesso».
  */
-export function eseguiComando(programma, argomenti, { timeoutMs = 8_000, cwd, onPezzo, onBytes, controlFooter = null, segnaleStop, segnaleSfondo = null, fileSfondo = null, inSfondoSubito = false } = {}) {
+export function eseguiComando(programma, argomenti, { timeoutMs = 8_000, cwd, onPezzo, onBytes, controlFooter = null, segnaleStop, segnaleSfondo = null, fileSfondo = null, inSfondoSubito = false, tettoUscita } = {}) {
     if (onBytes !== undefined && typeof onBytes !== 'function') throw new TypeError('onBytes must be a function')
     const metadata = onBytes && normalizzaMetadatiCattura({ schema: 'talos.process-output-metadata.v1', controlFooter })
     return new Promise((risolvi) => {
@@ -9767,7 +9968,7 @@ export function eseguiComando(programma, argomenti, { timeoutMs = 8_000, cwd, on
         /* ⛔ D-10B — `onPezzo` non deve poter buttare giu' un comando: un guasto di chi ascolta e'
            suo, e un `throw` qui ucciderebbe la lettura del flusso a meta'. */
         const avvisa = (flusso, d) => { try { onPezzo?.({ flusso, testo: String(d) }) } catch { /* chi ascolta si arrangia */ } }
-        const cattura = onBytes && captureProcessOutput(p, { onBytes, metadata, onText: (stream, testo) => avvisa(stream === 'stdout' ? 'fuori' : 'errori', testo) })
+        const cattura = onBytes && captureProcessOutput(p, { onBytes, metadata, ...(tettoUscita ? { maxCodeUnits: tettoUscita } : {}), onText: (stream, testo) => avvisa(stream === 'stdout' ? 'fuori' : 'errori', testo) })
         const finisciFuori = !cattura && ascoltaTestoUtf8(p.stdout, (testo) => { pezziFuori.push(testo); pezziInsieme.push(testo); avvisa('fuori', testo) })
         const finisciErrori = !cattura && ascoltaTestoUtf8(p.stderr, (testo) => { pezziErrori.push(testo); pezziInsieme.push(testo); avvisa('errori', testo) })
         let erroreProcesso = false
@@ -10503,7 +10704,7 @@ export function staccaCartellaFinale(testo, marcatore = MARCATORE_CARTELLA) {
  *   poterlo scegliere, ora che «dove gira un comando» e' una decisione della sessione e non piu'
  *   una conseguenza di quale programma hai scritto.
  */
-function eseguiSuWindows(comando, cartella, { onPezzo, onBytes, tracciaCartella = false, segnaleStop, timeoutMs = TIMEOUT_SHELL_PREDEFINITO_MS, segnaleSfondo = null, fileSfondo = null, inSfondoSubito = false, onAvvio = null, aggiunteAmbiente = null } = {}) {
+function eseguiSuWindows(comando, cartella, { onPezzo, onBytes, tracciaCartella = false, segnaleStop, timeoutMs = TIMEOUT_SHELL_PREDEFINITO_MS, segnaleSfondo = null, fileSfondo = null, inSfondoSubito = false, onAvvio = null, aggiunteAmbiente = null, tettoUscita } = {}) {
     if (onBytes !== undefined && typeof onBytes !== 'function') throw new TypeError('onBytes must be a function')
     return new Promise((risolviGrezzo) => {
         const risolvi = (esito) => risolviGrezzo(conLAlberoDelComando(esito, p, segnaleStop)) // decisione 374 R1: l'albero che vive ancora
@@ -10528,12 +10729,12 @@ function eseguiSuWindows(comando, cartella, { onPezzo, onBytes, tracciaCartella 
          *   tiene molto più del necessario (quaranta volte ciò che si mostra) perché il taglio
          *   finale possa ancora scegliere testa e coda, ma non più all'infinito.
          */
-        const TETTO_ACCUMULO = 160_000
+        const TETTO_ACCUMULO = tettoUscita ?? 160_000 // M8: con la cartella delle uscite si tiene tutto (fino a TETTO_USCITA_INTERA) per il file
         const aggiungi = (dove, d) => (dove.length > TETTO_ACCUMULO ? dove : dove + d)
         /* ⛔ D-10B, come sopra: chi ascolta non puo' buttare giu' la lettura del flusso. */
         /* ⛔ Il marcatore non si vede mai, nemmeno nei pezzi che escono mentre escono (D-10B). */
         const avvisa = (flusso, d) => { try { onPezzo?.({ flusso, testo: staccaCartellaFinale(String(d), marcatore).testo }) } catch { /* chi ascolta si arrangia */ } }
-        const cattura = onBytes && captureProcessOutput(p, { onBytes, metadata, onText: (stream, testo) => avvisa(stream === 'stdout' ? 'fuori' : 'errori', testo) })
+        const cattura = onBytes && captureProcessOutput(p, { onBytes, metadata, ...(tettoUscita ? { maxCodeUnits: tettoUscita } : {}), onText: (stream, testo) => avvisa(stream === 'stdout' ? 'fuori' : 'errori', testo) })
         const finisciFuori = !cattura && ascoltaTestoUtf8(p.stdout, (testo) => { fuori = aggiungi(fuori, testo); insieme = aggiungi(insieme, testo); avvisa('fuori', testo) })
         const finisciErrori = !cattura && ascoltaTestoUtf8(p.stderr, (testo) => { errori = aggiungi(errori, testo); insieme = aggiungi(insieme, testo); avvisa('errori', testo) })
         let erroreProcesso
@@ -10592,8 +10793,8 @@ function eseguiSuWindows(comando, cartella, { onPezzo, onBytes, tracciaCartella 
                 }
             }
             const ripulito = staccaCartellaFinale((insieme || `${fuori}\n${errori}`).trim(), marcatore)
-            const uscita = output ? formatCapturedOutput(ripulito.testo, output.metadata)
-                : conIntestazioneDiTaglio(ripulito.testo, uscitaUtile(ripulito.testo, 4_000, 0.25))
+            const uscita = output ? formatCapturedOutput(ripulito.testo, output.metadata, tettoUscita ?? 4_000)
+                : conIntestazioneDiTaglio(ripulito.testo, uscitaUtile(ripulito.testo, tettoUscita ?? 4_000, 0.25), tettoUscita ?? 4_000)
             const codiceFinale = fermatoSuRichiesta ? USCITA_FERMATO_SU_RICHIESTA : fermatoDalTempo ? 124 : codice
             /*
              * ⛔⛔⛔ CLI-REQ-01 (2º giro) — SU cmd LA CARTELLA VALE SOLO SE IL CODICE E' 0.
@@ -10657,7 +10858,7 @@ function eseguiSuWindows(comando, cartella, { onPezzo, onBytes, tracciaCartella 
     })
 }
 
-export async function eseguiComandoSandboxato(comando, cartella, { mobile = false, onPezzo, onBytes, tracciaCartella = false, dove = null, segnaleStop, wsl = null, automaticoInLinux = false, timeoutMs = TIMEOUT_SHELL_PREDEFINITO_MS, segnaleSfondo = null, fileSfondo = null, inSfondoSubito = false, onAvvio = null, aggiunteAmbiente = null } = {}) {
+export async function eseguiComandoSandboxato(comando, cartella, { mobile = false, onPezzo, onBytes, tracciaCartella = false, dove = null, segnaleStop, wsl = null, automaticoInLinux = false, timeoutMs = TIMEOUT_SHELL_PREDEFINITO_MS, segnaleSfondo = null, fileSfondo = null, inSfondoSubito = false, onAvvio = null, aggiunteAmbiente = null, tettoUscita } = {}) {
     if (onBytes !== undefined && typeof onBytes !== 'function') throw new TypeError('onBytes must be a function')
     /*
      * ⛔⛔ BC-56, 16/09/2026 — IL COMANDO VUOTO AVEVA TRE ESITI, TUTTI SBAGLIATI.
@@ -10717,12 +10918,12 @@ export async function eseguiComandoSandboxato(comando, cartella, { mobile = fals
         }
         const comandoConCd = `cd ${JSON.stringify(mirrorDevice)} && ${comando}`
         const { codice, fuori, errori, insieme, outputCapture } = await eseguiComando(
-            trovaAdbLocale(), ['-s', seriale, 'shell', comandoConCd], { timeoutMs: attesaMs, onPezzo, onBytes, segnaleStop, segnaleSfondo, fileSfondo, inSfondoSubito },
+            trovaAdbLocale(), ['-s', seriale, 'shell', comandoConCd], { timeoutMs: attesaMs, onPezzo, onBytes, segnaleStop, segnaleSfondo, fileSfondo, inSfondoSubito, tettoUscita },
         )
         return {
             codice,
-            testo: outputCapture ? formatCapturedOutput((insieme ?? `${fuori}\n${errori}`).trim(), outputCapture)
-                : uscitaUtile((insieme ?? `${fuori}\n${errori}`).trim(), 4_000, 0.25),
+            testo: outputCapture ? formatCapturedOutput((insieme ?? `${fuori}\n${errori}`).trim(), outputCapture, tettoUscita ?? 4_000)
+                : uscitaUtile((insieme ?? `${fuori}\n${errori}`).trim(), tettoUscita ?? 4_000, 0.25),
             ...(outputCapture ? { outputCapture } : {}),
             enforcement: 'adb-shell-on-device',
             /* ⛔ BLOCCO 7 (B4) — i due flussi separati anche dalla shell sul TELEFONO: la disciplina
@@ -10773,6 +10974,7 @@ export async function eseguiComandoSandboxato(comando, cartella, { mobile = fals
     if (destinazione.ambiente === 'wsl2') {
         const { distro, fatti, scelta, utenteArgv } = destinazione
         const percorsoWsl = convertiPercorsoWsl(cartella)
+        comando = comandoConLaVistaInWsl(comando, aggiunteAmbiente?.TALOS_ALLEGATI) // riga 8 (PC 0.2.7): la vista degli allegati anche in Linux
         /* ⛔ CLI-REQ-01 (2º giro): marcatore NUOVO per esecuzione anche qui — una sola fonte, `nuovoMarcatoreCartella`. */
         const marcatoreWsl = nuovoMarcatoreCartella()
         /* C1 (10/10/2026): il marcatore dei Processi, solo se qualcuno lo chiede (`onAvvio`) — senza, lo script è quello di prima. */
@@ -10784,7 +10986,7 @@ export async function eseguiComandoSandboxato(comando, cartella, { mobile = fals
         const wslRisultato = await eseguiComando(
             'wsl.exe', argomentiWslPerScript(distro, `${marcatoreProcessi ? `export TALOS_CMD_ID='${marcatoreProcessi}'\n` : ''}cd -- "$1" && {\nshift\n${comando}\n}${tracciaCartella ? codaCheStampaLaCartella(false, marcatoreWsl) : ''}`, [percorsoWsl], { utente: utenteArgv }),
             /* ⛔ Il marcatore non si vede nemmeno nei pezzi che escono mentre escono (D-10B). */
-            { timeoutMs: attesaMs, segnaleStop, onBytes, controlFooter: tracciaCartella ? { type: 'cwd-marker-v1', stream: 'stdout', marker: marcatoreWsl, prefixBytes: 1 } : null, onPezzo: onPezzo && ((pezzo) => onPezzo({ ...pezzo, testo: staccaCartellaFinale(pezzo.testo, marcatoreWsl).testo })), segnaleSfondo, fileSfondo, inSfondoSubito },
+            { timeoutMs: attesaMs, segnaleStop, onBytes, controlFooter: tracciaCartella ? { type: 'cwd-marker-v1', stream: 'stdout', marker: marcatoreWsl, prefixBytes: 1 } : null, onPezzo: onPezzo && ((pezzo) => onPezzo({ ...pezzo, testo: staccaCartellaFinale(pezzo.testo, marcatoreWsl).testo })), segnaleSfondo, fileSfondo, inSfondoSubito, tettoUscita },
         )
         /* ⛔ BUG-14: un comando sfondato (riga della persona, tempo, partenza in sfondo) NON prosegue nella composizione WSL:
            niente marcatore di cartella da cercare, niente 124 — l'esito è già il testo «IN BACKGROUND» composto dall'esecutore. */
@@ -10814,8 +11016,8 @@ export async function eseguiComandoSandboxato(comando, cartella, { mobile = fals
          */
         const ripulito = staccaCartellaFinale((insieme ?? `${fuori}\n${errori}`).trim(), marcatoreWsl)
         if (outputCapture && tracciaCartella) outputCapture.controlFooter = { type: 'cwd-marker-v1', stream: 'stdout', marker: marcatoreWsl }
-        const uscitaWsl = outputCapture ? formatCapturedOutput(ripulito.testo, outputCapture)
-            : conIntestazioneDiTaglio(ripulito.testo, uscitaUtile(ripulito.testo, 4_000, 0.25))
+        const uscitaWsl = outputCapture ? formatCapturedOutput(ripulito.testo, outputCapture, tettoUscita ?? 4_000)
+            : conIntestazioneDiTaglio(ripulito.testo, uscitaUtile(ripulito.testo, tettoUscita ?? 4_000, 0.25), tettoUscita ?? 4_000)
         /* ⛔ F-020: anche da qui un comando fermato dal tempo lo DICE — 124 e stessa frase del ramo Windows, mai `exit null`. */
         const codice = fermatoDalTempo ? 124 : codiceGrezzo
         /* ⛔ Un comando ucciso dallo stop deve DIRLO anche da qui, non solo dal ramo Windows: stessa marca, stesso lettore. */
@@ -10852,7 +11054,7 @@ export async function eseguiComandoSandboxato(comando, cartella, { mobile = fals
         }
     }
     /* `aggiunteAmbiente` vale solo qui: su WSL e sul dispositivo il kernel non può garantirla, e si ignora (forma della CLI, Blocco 20) */
-    return eseguiSuWindows(comando, cartella, { onPezzo, onBytes, tracciaCartella, segnaleStop, timeoutMs: attesaMs, segnaleSfondo, fileSfondo, inSfondoSubito, onAvvio, aggiunteAmbiente })
+    return eseguiSuWindows(comando, cartella, { onPezzo, onBytes, tracciaCartella, segnaleStop, timeoutMs: attesaMs, segnaleSfondo, fileSfondo, inSfondoSubito, onAvvio, aggiunteAmbiente, tettoUscita })
 }
 
 /**
@@ -12877,9 +13079,15 @@ async function temporaneeVere() {
  *   questa cartella per la sessione» la ricorda: la cartella stessa se il bersaglio è una cartella, altrimenti la madre, come `scrivi`), e
  *   ogni bersaglio che non si sa dire o un'installazione globale («non so dove», senza «per la sessione»). `null` se non serve una carta.
  */
-async function scritturaDellaShellFuori(comando, { cartella, posizioneFn, consensiSessione, traccia = null }) {
+async function scritturaDellaShellFuori(comando, { cartella, posizioneFn, consensiSessione, traccia = null, radiceSolaLettura = null }) {
     const letto = scrittureDelComando(comando, { cartella })
-    const operandi = letto.operandi ?? [] // 0.2.6, chiusura (giudice v3151): un operando fuori o non risolto chiede come un bersaglio
+    /* Riga 8, giro 3 (giudice v3315, strada B): la radice degli allegati di QUESTA chat è un area di sola lettura fuori dal progetto. Un
+       operando che sta lì dentro (sul percorso vero: giunzioni, prefisso dei percorsi lunghi, `localhost\C$`) è un file da leggere e non chiede; la cartella dove
+       un programma GIRA (`daDoveGira`, dopo un cd) chiede come ogni cartella di fuori: il programma può salire da sé in un altra chat. Non
+       chiede solo se il programma è una lettura dell elenco chiuso (`leggeSoltanto`: `type x > progetto\y`, le redirezioni si misurano a parte). */
+    const confineRadice = typeof radiceSolaLettura === 'string' && radiceSolaLettura !== '' ? confineDellaVista({ cartella: radiceSolaLettura, radiciProtette: [] }) : null
+    const nellaRadice = (o) => confineRadice !== null && o.percorso !== undefined && (o.daDoveGira !== true || o.leggeSoltanto === true) && luogoNelConfine(o.percorso, confineRadice) === 'nostra'
+    const operandi = (letto.operandi ?? []).filter((o) => !nellaRadice(o)) // 0.2.6, chiusura (giudice v3151): un operando fuori o non risolto chiede come un bersaglio
     const bersagli = [...letto.bersagli, ...operandi.filter((o) => o.percorso !== undefined)]
     const nonVerificati = [...letto.illeggibili, ...operandi.filter((o) => o.percorso === undefined)].map((x) => x.scritto).concat(letto.globali.map((x) => x.comando))
     if (bersagli.length === 0 && nonVerificati.length === 0) return null
@@ -13237,7 +13445,7 @@ export const PREFISSO_CHIAMATA_EMULATA = 'emulata-'
 export const LETTURE_EMULATE = Object.freeze(new Set(['leggi', 'elenca', 'cerca', 'view_image', 'library_find', 'library_read', NOME_RICERCA_ATTREZZI, NOME_DESCRIZIONE_ATTREZZI, 'time_now',
     /* revisione del Desktop D9 (04/11/2026, regola 17): le letture senza rete che il Piano tratta già come letture; fuori restano la
        rete (`naviga`, `web_search`, `local_page`), le scelte e tutto ciò che scrive */
-    'notes_find', 'notes_read', 'memory_find', 'tasks_find', 'research_find', 'research_read', 'conversation_search', NOME_AIUTO,
+    'notes_find', 'notes_read', 'memory_find', 'tasks_find', 'research_find', 'research_read', 'conversation_search', NOME_AIUTO, NOME_SPAZIO_ALLEGATI,
     'library_file_origin', 'goal_status', 'process_output', 'workflow_status', 'workflow_output']))
 /** Il campo che porta il percorso di una lettura emulata; le altre letture non toccano il disco del progetto. */
 const PERCORSO_DELLA_LETTURA_EMULATA = Object.freeze({ leggi: 'percorso', elenca: 'percorso', cerca: 'dentro', view_image: 'path' })
@@ -15054,6 +15262,72 @@ function comandoCheSoloLegge(comando, cartella) {
         return letto.bersagli.length === 0 && letto.illeggibili.length === 0 && letto.globali.length === 0
     } catch { return false }
 }
+/*
+ * ⛔⛔ Cura 0.2.7 (giudice v3208, buco trovato dalla CLI; regola dell'owner 04/12, v3185): una lettura di git che la configurazione fa eseguire
+ *   chiede in ogni livello, Accesso pieno compreso — e la configurazione è quella del deposito che il comando COLPISCE, non della cartella
+ *   della chat. Prima `git -C . status`, `git -C ../altro status`, `git --git-dir=x/.git --work-tree=x status`, `GIT_DIR=x git status`,
+ *   `git -c core.fsmonitor=P status`, `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor … git status` e un alias locale (`git st`)
+ *   passavano da soli in Accesso pieno e git faceva partire il programma (misurato: file segnale creato). Ora:
+ *   - il bersaglio lo risolve git stesso, rigiocando le opzioni globali e l'ambiente della riga (`invocazioniDiGitInLettura`,
+ *     `chiaviEseguibiliDelBersaglio`); contano le chiavi `local`, `worktree` e quelle della riga (`-c`, `GIT_CONFIG_*`);
+ *   - un bersaglio che il testo non dice (`-C $X`, `--exec-path=`, `--config-env`, un'altra variabile davanti a git) chiede, mai il silenzio;
+ *   - un sotto-comando che non è interno di git ed è un alias della configurazione del bersaglio chiede;
+ *   - git che non sa rispondere: come prima, chiede fuori dall'Accesso pieno (C208T-6, regola 17);
+ *   - git dopo un `cd` resta «non lettura» per i livelli (v3185, `comandoCheSoloLegge`), ma qui si guardano la partenza e le cartelle dei `cd`:
+ *     `cd ../altro && git status` passava da solo in Accesso pieno.
+ *   La riga che nomina da sé il programma (`git -c core.fsmonitor=P status`) ha ANCHE la carta della 46 sul PC (`comandoToccaIGanciDiGit`,
+ *   registro): il suo sì risponde a questa (`CHIAVI_DELLA_CARTA_ORDINARIA_DELLA_SHELL`), una carta sola; la CLI e il telefono, che quella non
+ *   l'hanno, vedono questa. Come Codex, che spegne il `core.fsmonitor` del deposito (`codex-rs/git-utils/src/fsmonitor.rs:3-4`), e Claude
+ *   Code, che ignora i driver e i textconv del deposito (`CHANGELOG.md:7218`) e segue `-C`, `--git-dir`, `GIT_DIR` (`CHANGELOG.md:7366`).
+ */
+/*
+ * ⛔⛔ Giro 2 (revisione avversaria ROSSA del 05/12, giudice v3215): col giro 1 `-C` e `--git-dir` facevano della riga una lettura, ma il
+ *   cancello guardava solo alcune chiavi: un gancio `post-index-change` (anche in una copia di lavoro collegata), `core.hooksPath`, un gancio
+ *   della configurazione (`hook.<nome>.event`), `diff.<driver>.command`, `gpg.program` con le firme mostrate e i sottomoduli passavano MUTI
+ *   in Scrive nel progetto, nei livelli col «sempre» e in Sola lettura+sempre, e il programma partiva (sonda del revisore: file segnale nato;
+ *   prima erano carte o rifiuti). Ora il bersaglio dice TUTTO ciò che una lettura gli fa eseguire (`programmiDiUnaLettura`, git-sicuro.mjs);
+ *   ogni motivo è una carta in ogni livello. Un alias (anche della persona) si guarda come ogni lettura (`git -C ../x st` con
+ *   `st = status` faceva partire il fsmonitor di x). Le righe che `soloLetture` legge come letture grazie a `-C`/`--git-dir`/`--work-tree`
+ *   le legge anche `invocazioniDiGitInLettura` (stesso elenco chiuso): la prova dei livelli (git-bersaglio-027-giro2) lo tiene d'occhio.
+ */
+/*
+ * ⛔⛔ Via B (giudice v3217: terzo giro ROSSO, il controllo di `git -C ../sparso status` faceva partire l'uploadpack di quel deposito in tutti i
+ *   7 livelli): `-C`, `--git-dir`, `--work-tree`, `GIT_DIR`/`GIT_WORK_TREE` e i `cd` tornano FUORI dalle letture, come su 7165b06c4 (carta
+ *   «fuori dal progetto», rifiuto della Sola lettura). Qui si guarda solo la cartella della chat, con le `-c` e le `GIT_CONFIG_*` della riga;
+ *   restano ganci, firme, sottomoduli e clone parziale della cartella (difetti vecchi chiusi), e le letture del controllo non scaricano mai.
+ *   Prova dei livelli: git-bersaglio-027-viab (tutte le forme dei tre giri e delle sonde dei revisori, 0 celle più mute di 7165b06c4).
+ */
+async function gitCheLaConfigurazioneEsegue(comando, cartella, accessoPieno) {
+    if (!/\bgit\b/iu.test(comando)) return false
+    const invocazioni = invocazioniDiGitInLettura(comando)
+    const comeLaBase = invocazioni !== null && comandoCheSoloLegge(comando, cartella) // la condizione del cancello di 7165b06c4
+    if (invocazioni === null) return false // non una lettura: decidono i livelli, come prima
+    for (const git of invocazioni) {
+        if (git.ignoto) return true
+        const motivi = await programmiDiUnaLettura(cartella, { opzioni: git.opzioni, ambiente: git.ambiente, alias: git.alias, firmeNellaRiga: /--show-signature|%G/u.test(comando), comeLaBase, soloStoria: git.storia === true }) // via B: dove 7165b06c4 chiedeva, si chiede ancora
+        if (motivi === null ? !accessoPieno : motivi.length > 0) return true
+    }
+    return false
+}
+/**
+ * Vuota i «sempre per questo comando esatto» di una sessione (`consensiSessione.comandiEsatti`: righe `<cartella>\n<comando>`, owner 04/12,
+ * v3185; li riempie il registro, `session-registry.mjs`, alla risposta «comando»). Da chiamare quando l'ospite aggiunge una regola «nega»
+ * che combacia con una di quelle righe o passa a un modo che non chiede più (giudice v3208, nota 2 della CLI): un sì ricordato non deve
+ * sopravvivere a una regola più stretta. Con `combacia(comando, cartella)` vanno via solo le righe per cui dice sì (se lancia, la riga va
+ * via: perdere un ricordo costa una carta, mai un permesso); senza, vanno via tutte. L'elenco si svuota sul posto (chi ne tiene il
+ * riferimento vede il cambio). Restituisce quante righe ha tolto.
+ */
+export function vuotaComandiEsatti(consensiSessione, combacia) {
+    const elenco = consensiSessione?.comandiEsatti
+    if (!Array.isArray(elenco) || elenco.length === 0) return 0
+    const tieni = typeof combacia !== 'function' ? [] : elenco.filter((riga) => {
+        const testo = String(riga), a = testo.indexOf('\n')
+        try { return combacia(a < 0 ? testo : testo.slice(a + 1), a < 0 ? '' : testo.slice(0, a)) !== true } catch { return false }
+    })
+    const tolte = elenco.length - tieni.length
+    elenco.splice(0, elenco.length, ...tieni)
+    return tolte
+}
 export function sempreSospesoDallaSolaLettura(azione, livelloAccesso, permessiPerAttrezzo, cartella) {
     if (permessiPerAttrezzo?.[azione?.tipo] !== 'sempre' || livelloLetto(livelloAccesso) !== 'lettura') return false
     if (!ATTREZZI_CHE_SCRIVONO_DAL_CLIENT.has(azione.tipo)) return false
@@ -15081,7 +15355,7 @@ export async function rifiutoPrimaDelDisco(azione, { livelloAccesso, modalitaOpe
     return rifiutoDelLivello(azione, { livelloAccesso, cartella, posizioneFn })
 }
 
-export async function verificaPermessoScrittura(azione, { livelloAccesso, modalitaOperativa = 'normale', chiediApprovazioneFn, permessiPerAttrezzo, cartella, catena = CATENA_VUOTA, segnaleStop, posizioneFn, consensiSessione, reteConsentita = false, sospetto = null, tracciaConsenso = null, accessoPienoDellOspite = null, progettiCritici = null } = {}) {
+export async function verificaPermessoScrittura(azione, { livelloAccesso, modalitaOperativa = 'normale', chiediApprovazioneFn, permessiPerAttrezzo, cartella, catena = CATENA_VUOTA, segnaleStop, posizioneFn, consensiSessione, reteConsentita = false, sospetto = null, tracciaConsenso = null, accessoPienoDellOspite = null, progettiCritici = null, radiceSolaLettura = null } = {}) {
     livelloAccesso = livelloLetto(livelloAccesso) // una grammatica sola anche per chi chiama il cancello da fuori
     /*
      * ⛔⛔ Forma A (revisione del blocco permessi 04/11/2026, reperti A1 e A2, OK di Desktop, Performance e Mobile) — la CLI manda
@@ -15282,7 +15556,7 @@ export async function verificaPermessoScrittura(azione, { livelloAccesso, modali
     const misuraFuori = (traccia) => (azione.tipo === 'scrivi' || azione.tipo === 'file_edit')
         ? scritturaFuoriDalProgetto(azione, { cartella, posizioneFn, consensiSessione, traccia })
         : azione.tipo === 'shell' && !critica
-            ? scritturaDellaShellFuori(azione.comando, { cartella, posizioneFn, consensiSessione, traccia })
+            ? scritturaDellaShellFuori(azione.comando, { cartella, posizioneFn, consensiSessione, traccia, radiceSolaLettura }) // riga 8, giro 3: la radice degli allegati della chat
             : null
     const fuori = reteConsentita || !confineFuori ? null : await misuraFuori(tracciaConsenso)
     const fuoriForzaConferma = Boolean(fuori)
@@ -15311,7 +15585,7 @@ export async function verificaPermessoScrittura(azione, { livelloAccesso, modali
     const reteForzaConferma = azione?.rete === true && !accessoPieno
     const shellScrive = !pienoDellOspite && !esatto && shellCheScriveChiede(azione, livelloAccesso, cartella) // rete sicura: ogni comando che scrive chiede
     const scriveColSempre = shellScrive && override === 'sempre'
-    const gitEsegue = azione.tipo === 'shell' && livelloAccesso !== undefined && /\bgit\b/iu.test(azione.comando ?? '') && comandoCheSoloLegge(azione.comando, cartella) && ((c) => c === null ? !accessoPieno : c.some((k) => /^(?:core\.(?:fsmonitor|pager)|diff\.external|diff\..+\.textconv|pager\..+|filter\..+\.(?:clean|process))$/u.test(k)))(await chiaviEseguibiliLocali(cartella)) // owner 04/12 (v3185): una lettura di git che la configurazione della cartella fa eseguire chiede in ogni livello (git che non sa rispondere: fuori dall'Accesso pieno)
+    const gitEsegue = azione.tipo === 'shell' && livelloAccesso !== undefined && await gitCheLaConfigurazioneEsegue(String(azione.comando ?? ''), cartella, accessoPieno) // owner 04/12 (v3185): una lettura di git che la configurazione fa eseguire chiede in ogni livello; 0.2.7: la configurazione del deposito colpito
     if (haOverride && override === 'sempre' && !trifectaChiude && !sempreDaConfermare && !segretoForzaConferma && !fuoriForzaConferma && !sospettoForzaConferma && !reteForzaConferma && !criticaForzaConferma && !cuForzaConferma && !scriveColSempre && !gitEsegue) {
         return { consentito: true, via: 'permesso-per-attrezzo-sempre' }
     }
@@ -15450,7 +15724,7 @@ export async function verificaPermessoScrittura(azione, { livelloAccesso, modali
             ? { percorso: critica.percorso, perche: critica.perche, ...fraseDiPermesso(`server.approval.criticalDelete.${CHIAVE_CRITICA[critica.perche] ?? 'substitution'}`, { percorso: critica.percorso }) }
             : null
         const azioneDaChiedere = (segretoForzaConferma || trifectaForzaConferma || fuoriForzaConferma || sospettoForzaConferma || criticaForzaConferma)
-            ? { ...azione, ...(trifectaForzaConferma ? { trifecta: true } : {}), ...(segretoForzaConferma ? { segreto: chiaveDelSegreto === null || (shellScrive && haOverride) ? { ...segreto, senzaSessione: true } : segreto } : {}), ...(fuoriForzaConferma ? { fuoriDalProgetto: shellScrive && haOverride ? { ...fuori, chiave: undefined } : fuori } : {}), ...(contenutoSospetto ? { contenutoSospetto } : {}), ...(cancellazioneCriticaDaDire ? { cancellazioneCritica: cancellazioneCriticaDaDire } : {}) } // riga 252: senza chiave niente «per la sessione» (decisione 220)
+            ? { ...azione, ...(trifectaForzaConferma ? { trifecta: true } : {}), ...(segretoForzaConferma ? { segreto: chiaveDelSegreto === null || (shellScrive && haOverride) ? { ...segreto, senzaSessione: true } : segreto } : {}), ...(fuoriForzaConferma ? { fuoriDalProgetto: shellScrive && haOverride ? { ...fuori, chiave: undefined } : fuori } : {}), ...(contenutoSospetto ? { contenutoSospetto } : {}), ...(cancellazioneCriticaDaDire ? { cancellazioneCritica: cancellazioneCriticaDaDire } : {}), ...(gitEsegue ? { gitEsegue: true } : {}) } // riga 252: senza chiave niente «per la sessione» (decisione 220)
             : sempreNonBasta ? { ...azione, sempreNonBasta: true, ...(gitEsegue ? { gitEsegue: true } : {}), ...(shellScrive && comandoEsatto !== null && !gitEsegue && !reteForzaConferma && !sempreDaConfermare && !(livelloAccesso === 'su-richiesta' && !reteConsentita && await misuraFuori(null)) ? { comandoEsatto } : {}) } : azione // giro 2: le carte forzate qui sopra tolgono già quel pulsante da sé
         const domanda = chiediApprovazioneFn(azioneDaChiedere)
         approvato = gara ? await Promise.race([domanda, gara]) : await domanda
@@ -15850,9 +16124,10 @@ export function formattaEsitoForge(risultato) {
     return `${risultato.error?.code ?? 'TALOS_FORGE_FAILED'}: ${risultato.error?.message ?? 'the tool failed.'}`
 }
 
-async function chiamaIlModelloConRitenta(modello, chiave, messaggi, fetchDiRete, onDelta, reasoning, attrezziOpenAI = ATTREZZI_OPENAI, segnaleStop, maxOutputTokens, onChiamataCompleta, onRitenta, attesaRitentaMassimaMs, marcatoreDiCache, fornitoriDaEvitare) {
+async function chiamaIlModelloConRitenta(modello, chiave, messaggi, fetchDiRete, onDelta, reasoning, attrezziOpenAI = ATTREZZI_OPENAI, segnaleStop, maxOutputTokens, onChiamataCompleta, onRitenta, attesaRitentaMassimaMs, marcatoreDiCache, fornitoriDaEvitare, tentativiMassimi) {
     return chiamaConRitenta({
         modello, chiave, messaggi, attrezzi: attrezziOpenAI, maxOutputTokens,
+        ...(tentativiMassimi ? { tentativiMassimi } : {}), // CURA-028 giro 2: la ripresa dopo il 402 in volo è UNA richiesta, senza scala
         ...(fetchDiRete ? { fetchDiRete } : {}),
         ...(onDelta ? { onDelta } : {}),
         ...(onRitenta ? { onRitenta } : {}),
@@ -16093,6 +16368,7 @@ export async function talosLavora({
     statoCachePrecedente = null,
     agentRole = 'root', askParentFn, answerChildQuestionFn, askChildFn, answerParentQuestionFn, onWorkflowPlanPropose,
     listChildrenFn, stopChildFn, // K3 (F-014, 03/10): elenco e stop dei figli diretti, dal registro
+    steerChildFn, continueChildFn, // G1 A2b: a correction to a live child, a finished child's conversation resumed (desktop only)
     pauseChildFn, resumeChildFn, retryChildFn, // C3 tappa 4 (retry: decisione 198): pausa e ripresa dei figli diretti, dal registro (facoltative: la CLI non le passa)
     /*
      * ⭐⭐⭐ P-13 (10/09) — il contesto STABILE del progetto: oggi l'elenco dei file.
@@ -16417,6 +16693,15 @@ export async function talosLavora({
      */
     allegatiConversazioneFn = null,
     /*
+     * Riga 8 del registro (PC 0.2.7), forma degli allegati grandi punto 4: `async () => { cartella, voci, cambiati, radiciProtette } | null`, la
+     * vista `$TALOS_ALLEGATI` di QUESTA conversazione (o della figlia, coi soli allegati scelti). Si chiede al primo comando di shell del
+     * giro, una volta per giro (ogni ricostruzione rifà le impronte: condizione a del giudice). Assente ⇒ niente variabile e niente cambia
+     * (CLI, banco, telefono): il nucleo resta byte per byte quello di prima.
+     */
+    vistaAllegatiFn = null,
+    /* Riga 8: `async () => uso` per `allegati_spazio` (sola lettura). Assente ⇒ l attrezzo non esiste. */
+    spazioAllegatiFn = null,
+    /*
      * ⭐⭐⭐⭐ FASE N, nono e ultimo sistema (30/8) — Tool Forge.
      * `onForgeCrea` è il `(spec) => {ok,esito}` di `tool_create`, stesso
      * contratto degli altri mutanti. `toolForge`/`eseguiToolForgeFn`
@@ -16448,6 +16733,15 @@ export async function talosLavora({
      *   kernel no (vedi `coordinazione.mjs`, nel server).
      */
     coordinazioneFn,
+    /*
+     * ⭐ G1 A1 (13/12/2026, decisione owner 2348) — FACOLTATIVA: `() => string[] | Promise<string[]>`, gli agenti ABILITATI a cui
+     *   la delega può passare il compito (TALOS, i modelli locali, i cloud abilitati; mai gli esterni ACP). Letta UNA volta a inizio
+     *   giro: l'enum del parametro `agente` resta quello fino al giro dopo, così il prefisso in cache non cambia (Hermes
+     *   `agent/delegation_backends.py:1-9`; `run_agent.py:1221`). Assente, o rotta, o vuota = nessun `agente`: lo schema e la delega
+     *   restano quelli di prima byte per byte (la CLI e il telefono non la passano). Il kernel controlla solo il nome contro l'enum;
+     *   chi ospita ricontrolla sul catalogo vivo e decide modello, comando e argomenti (Hermes `tools/delegate_task_tool.py:262`).
+     */
+    agentiDelegaFn,
     /*
      * ⭐⭐⭐ FASE D (28/8, piano elegant-spinning-dongarra.md — "Coda: un
      * messaggio su una sessione ANCORA IN CORSO") — `() => string | null
@@ -16690,6 +16984,12 @@ export async function talosLavora({
     /* §4.2, regola K (owner 22/10/2026): la cartella delle copie intere delle richieste vecchie accorciate per il modello. Si legge senza
        chiedere come le pagine salvate (`eUnaPaginaSalvata`: file vero, un nome solo, nessun collegamento sulla strada). Assente ⇒ niente. */
     cartellaIncollati = null,
+    /*
+     * M8 (owner 11/12/2026, «uscite lunghe su file»): la cartella `uscite/<id>` della chat. Con lei un esito lungo di un attrezzo si salva
+     *   INTERO (oscurato) in un file e al modello va un'anteprima a tre parti con l'avviso che dice dove leggerne il mezzo; `leggi` apre quei
+     *   file senza chiedere. ⛔ Assente (TALOS-BANCO, telefono fino al nuovo archivio) ⇒ ogni esito come prima, bit per bit (M8-08).
+     */
+    cartellaUscite = null,
     /*
      * ⭐ F001b (owner 01/10/2026, «Ricerca che continua») — il registro delle ricerche della SESSIONE (`ricerche-in-corso.mjs`):
      * una `cerca` che supera il tempo della risposta resta viva lì e si riprende con `continua`. Lo Stop di questo giro le
@@ -17174,7 +17474,97 @@ export async function talosLavora({
      * intera): un modello non legge gli allegati di un'altra chat. Ritocco di Performance: per ogni altra lettura costa una regex, niente
      * disco; il confronto è esatto e in memoria. Il riferimento vale solo intero, mai un prefisso.
      */
+    /*
+     * Riga 8 (PC 0.2.7): `$TALOS_ALLEGATI/<nome>` (la riga che il modello riceve col messaggio) vale per `leggi` come il riferimento corto, e
+     * per `scrivi`/`file_edit` è lo stesso rifiuto. I nomi sono quelli della vista (`nomiDellaVista`, doppioni compresi), in memoria.
+     */
+    const allegatoDallaVista = (grezzo) => {
+        const m = /^(?:\$\{?TALOS_ALLEGATI\}?|%TALOS_ALLEGATI%|\$env:TALOS_ALLEGATI)[\\/]+([^\\/]+)$/iu.exec(String(grezzo ?? '').trim())
+        if (!m || typeof allegatiConversazioneFn !== 'function') return null
+        try {
+            const elenco = [...(allegatiConversazioneFn() ?? [])].filter((a) => typeof a?.percorso === 'string' && a.percorso !== '')
+            const nomi = nomiDellaVista(elenco.map((a) => ({ nome: a.nome ?? String(a.riferimento ?? '').split('/').pop() })))
+            const i = nomi.findIndex((n) => n.toLowerCase() === m[1].toLowerCase())
+            return i >= 0 ? elenco[i].percorso : null
+        } catch { return null }
+    }
+    /* Riga 8: la vista di questo giro, costruita al primo comando di shell che la vuole (una volta per giro) */
+    let vistaDelGiroP = null
+    let avvisoAllegatiCambiatiDetto = false
+    const vistaDelGiro = () => (typeof vistaAllegatiFn === 'function'
+        ? (vistaDelGiroP ??= Promise.resolve().then(() => vistaAllegatiFn()).then((v) => (v && typeof v.cartella === 'string' && v.cartella !== '' ? v : null), () => null))
+        : Promise.resolve(null))
+    /*
+     * Riga 8, giro 2 (giudice v3313, scelta A): il confine degli allegati vale anche per gli attrezzi dei file (`leggi`, `elenca`, `cerca`,
+     * `view_image`, `scrivi`, `file_edit`), in ogni livello: la cartella comune fuori dalla nostra vista ⇒ rifiuto; scrivere nella nostra ⇒
+     * rifiuto. Basta il confine (cartella della vista e radici), senza costruirla: l ospite lo dà con `{ soloConfine: true }` (nessuna impronta).
+     */
+    let confineDelGiroP = null
+    const confineDelGiro = () => (typeof vistaAllegatiFn === 'function'
+        ? (confineDelGiroP ??= (vistaDelGiroP ?? Promise.resolve().then(() => vistaAllegatiFn({ soloConfine: true })))
+            .then((v) => (v && typeof v.cartella === 'string' && v.cartella !== '' ? v : null), () => null))
+        : Promise.resolve(null))
+    const rifiutoDelConfine = async (nome, argomenti) => {
+        if (typeof vistaAllegatiFn !== 'function' || !ATTREZZI_DEL_CONFINE.has(nome)) return null
+        const grezzo = nome === 'cerca' ? String(argomenti?.dentro ?? '').trim() : percorsoDiFile(argomenti)
+        if (typeof grezzo !== 'string' || grezzo === '' || allegatoDaRiferimento(grezzo) !== null) return null
+        const confine = confineDellaVista(await confineDelGiro())
+        if (!confine) return null
+        let luogo = null
+        try { luogo = luogoNelConfine(resolve(cartella, percorsoDelGiro(grezzo)), confine) } catch { return null }
+        if (luogo === 'altra') return MOTIVO_ALTRA_VISTA
+        if (luogo === 'nostra' && (nome === 'scrivi' || nome === 'file_edit')) return MOTIVO_VISTA_SOLA_LETTURA
+        return null
+    }
+    /* Riga 8, decisione 73: i nomi che il modello passa a `delega_sottotask` (al massimo 10), tradotti negli allegati veri; uno sconosciuto ferma la delega */
+    const allegatiDellaDelega = (lista) => {
+        if (!Array.isArray(lista) || lista.some((n) => typeof n !== 'string' || n.trim() === '')) return { errore: 'INVALID. allegati must be a list of attachment names (as in $TALOS_ALLEGATI), or omitted. No child was started.' }
+        if (lista.length > 10) return { errore: 'INVALID. allegati takes at most 10 names. No child was started.' }
+        const elenco = typeof allegatiConversazioneFn === 'function' ? [...(allegatiConversazioneFn() ?? [])].filter((a) => typeof a?.percorso === 'string' && a.percorso !== '') : []
+        const nomi = nomiDellaVista(elenco.map((a) => ({ nome: a.nome ?? String(a.riferimento ?? '').split('/').pop() })))
+        const scelti = []
+        for (const grezzo of lista) {
+            const nome = grezzo.trim().replace(/^(?:\$\{?TALOS_ALLEGATI\}?|%TALOS_ALLEGATI%|\$env:TALOS_ALLEGATI)[\\/]+/iu, '')
+            const i = nomi.findIndex((n) => n.toLowerCase() === nome.toLowerCase())
+            if (i < 0) return { errore: `INVALID. "${nome}" is not an attached file of this chat${nomi.length ? ` (attached: ${nomi.join(', ')})` : ' (this chat has no attached files)'}. No child was started.` }
+            if (!scelti.some((x) => x.allegatoId === elenco[i].allegatoId)) scelti.push({ allegatoId: elenco[i].allegatoId, nome: nomi[i] })
+        }
+        return { scelti }
+    }
+    /* Riga 8, giro 3 (giudice v3315, punto b): la voce della vista di QUESTA chat per un file d archivio (la cartella dal confine, senza
+       costruire la vista; il nome dalla stessa `nomiDellaVista`). `null` se la chat non ha vista o il file non è un suo allegato. */
+    const voceNellaVista = async (percorso) => {
+        if (typeof allegatiConversazioneFn !== 'function') return null
+        try {
+            const vista = await confineDelGiro()
+            if (!vista) return null
+            const elenco = [...(allegatiConversazioneFn() ?? [])].filter((a) => typeof a?.percorso === 'string' && a.percorso !== '')
+            const nomi = nomiDellaVista(elenco.map((a) => ({ nome: a.nome ?? String(a.riferimento ?? '').split('/').pop() })))
+            const i = elenco.findIndex((a) => a.percorso === percorso)
+            return i >= 0 ? join(vista.cartella, nomi[i]) : null
+        } catch { return null }
+    }
+    /* Giro 3 (giudice v3320, punto 2): le voci note dello stesso file nelle viste delle ALTRE chat della famiglia (fork, figlie delegate),
+       chieste all ospite con `vistaAllegatiFn({ collegamentiDi })` solo quando il file ha più di un nome. Un ospite che non sa: nessuna. */
+    const famigliaDi = (percorso) => async () => {
+        if (typeof vistaAllegatiFn !== 'function' || typeof allegatiConversazioneFn !== 'function') return []
+        const a = [...(allegatiConversazioneFn() ?? [])].find((x) => x?.percorso === percorso && typeof x.allegatoId === 'string')
+        if (!a) return []
+        const noti = await vistaAllegatiFn({ collegamentiDi: a.allegatoId })
+        return Array.isArray(noti) ? noti.filter((v) => typeof v === 'string' && v !== '') : []
+    }
+    /* Riga 8, giro 2: l impronta scritta al caricamento (`sha256`, dall ospite) contro quella del file ora. Senza impronta nota: vero (allegato vecchio). */
+    const improntaAncoraUguale = async (percorso) => {
+        let attesa = null
+        try {
+            for (const a of allegatiConversazioneFn?.() ?? []) if (a?.percorso === percorso && typeof a.sha256 === 'string' && /^[0-9a-f]{64}$/u.test(a.sha256)) attesa = a.sha256
+        } catch { return true }
+        if (attesa === null) return true
+        try { return (await improntaAllegato(percorso)) === attesa } catch { return false }
+    }
     const allegatoDaRiferimento = (grezzo) => {
+        const dallaVista = allegatoDallaVista(grezzo)
+        if (dallaVista) return dallaVista
         const riferimento = riferimentoNormale(grezzo)
         if (typeof allegatiConversazioneFn !== 'function' || !RIFERIMENTO_ALLEGATO.test(riferimento)) return null
         try {
@@ -17539,6 +17929,33 @@ export async function talosLavora({
         ['local_page', /^LOCAL PAGE :\d+[^\n]*\n/u], // owner 27/10/2026 (server locali): il testo e la console della pagina sono DATI
     ])
     const DI_COMANDI = new Set(['shell', 'prova', 'process_output'])
+    /*
+     * ⭐ M8 — IL PUNTO UNICO DEL TAGLIO (progetto §3): un esito più lungo della soglia (6% della finestra, 2.000-16.000 caratteri; sul
+     *   telefono 4.000/8.000), o lungo più di 2.000 quando il turno ha già passato il suo budget, si salva INTERO in `uscite/<id>` e al
+     *   modello va: la testa dell'attrezzo (`exit N`), le righe di TALOS, l'AVVISO (testo di TALOS, fuori dal confine) e l'anteprima nel
+     *   confine dei dati. ⛔ Il file è già oscurato (C5: forme larghe + valori delle chiavi note): mai un segreto su disco.
+     *   ⛔ Mai `leggi`/`process_output` (C4: sono già la lettura di un'uscita), mai un esito già nel confine (MCP, plugin: il loro ramo
+     *   lo ha già tagliato), mai una chiamata interna di CodeMode (l'esito va allo script). Torna `null` se l'esito resta com'è.
+     */
+    const sogliaDelleUscite = sogliaDellUscita({ finestraToken, telefono: mobile === true })
+    const budgetDelleUscite = budgetDelTurno({ finestraToken })
+    let caratteriDelleUsciteNelTurno = 0
+    const uscitaLungaSuFile = async (nome, esito) => {
+        if (!cartellaUscite || typeof esito !== 'string' || ATTREZZI_MAI_SALVATI.has(nome) || esito.includes(APERTURA_DATI)) return null
+        const { testa, intestazioni, corpo } = dividiIntestazioni(esito, TESTE_DI_TALOS.get(nome))
+        caratteriDelleUsciteNelTurno += corpo.length
+        const oltreIlBudget = caratteriDelleUsciteNelTurno > budgetDelleUscite && corpo.length > 2_000
+        if (corpo.length <= sogliaDelleUscite && !oltreIlBudget) return null
+        const soglia = oltreIlBudget ? Math.min(sogliaDelleUscite, 2_000) : sogliaDelleUscite
+        const valoriNoti = await valoriDelleChiaviNote({ ospiteRottoChiude: false }).catch(() => new Set())
+        const salvata = await salvaUscitaLunga({ cartella: cartellaUscite, attrezzo: nome, corpo, soglia, valoriNoti: [...valoriNoti],
+            catturaTagliata: RE_CATTURA_TAGLIATA.test(intestazioni) })
+        const opzioniConfine = DI_COMANDI.has(nome) ? { comandi: true } : {}
+        const fuori = (testo) => testo === '' || scansionaIstruzioni(testo).length === 0
+        const davanti = fuori(testa) && fuori(intestazioni) ? `${testa}${intestazioni}` : ''
+        const dentro = davanti ? salvata.anteprima : `${testa}${intestazioni}${salvata.anteprima}`
+        return { esito: `${davanti}${salvata.avviso}${avvolgiEsterno(nome, opzioniConfine)(dentro)}`, uscitaSalvata: salvata.uscitaSalvata }
+    }
     const ESITI_DI_CERCA = /^(?:REFUSED\.|NOT FOUND\.|INVALID\.|give at least one of |stopped: the search was interrupted\.|no file matches |no further matches at offset |inconclusive search: |⛔ fermato su richiesta)/u
     /* Revisione K (17/10/2026): `segna: false` avvolge senza mettere il segno del contenuto sospetto — serve alla guardia R-03, che
        legge il verdetto dall'esito GIÀ nel confine (un risultato di `cerca` che si chiama «ERROR.md» non deve sembrare un errore)
@@ -17715,12 +18132,23 @@ export async function talosLavora({
     const attrezziConRete = conIlCampoImmagini(conIlQuando(estesiDelGiro?.length
         ? [...ATTREZZI_OPENAI, ...ATTREZZI_ESTESI_OPENAI.filter((a) => estesiDelGiro.includes(a.function.name))]
         : ATTREZZI_OPENAI, daSoliDelGiro), daSoliDelGiro) // P2: le descrizioni col QUANDO; P5: `images` di document_create
+    /* G1 A1: gli agenti abilitati, letti una volta per giro (vedi `agentiDelegaFn`); un errore o un elenco senza nomi = nessun agente */
+    const elencoAgentiDelGiro = typeof agentiDelegaFn === 'function' && typeof onDelega === 'function' && (estesiDelGiro ?? []).includes('delega_sottotask')
+        ? await Promise.resolve().then(() => agentiDelegaFn()).catch(() => null)
+        : null
+    const agentiDelGiro = elencoAgentiDelGiro ? agentiDellaDelega(elencoAgentiDelGiro) : null
+    const scopiDelGiro = agentiDelGiro ? scopiDegliAgentiDellaDelega(elencoAgentiDelGiro, agentiDelGiro) : [] // G1 A2b: the profiles
     /* R1 (review del desktop): senza un ospite che chiude la rete, `network` non si offre (vedi `reteChiusaDallOspite`). */
-    const attrezziBaseGrezzi = reteChiusaDallOspite === true ? attrezziConRete : attrezziConRete.map((a) => {
+    const attrezziSenzaAgenti = reteChiusaDallOspite === true ? attrezziConRete : attrezziConRete.map((a) => {
         if (a.function?.name !== 'shell' || !a.function.parameters?.properties?.network) return a
         const { network: _rete, ...proprieta } = a.function.parameters.properties
         return { ...a, function: { ...a.function, parameters: { ...a.function.parameters, properties: proprieta } } }
     })
+    const attrezziConAgenti = agentiDelGiro ? conAgentiNellaDelega(attrezziSenzaAgenti, agentiDelGiro, scopiDelGiro) : attrezziSenzaAgenti
+    /* G1 A2b: `steer` and `continue` only with the host's channels (the desktop); the CLI and the phone keep child_control as it was */
+    const attrezziBaseGrezzi = typeof steerChildFn === 'function' || typeof continueChildFn === 'function'
+        ? conCorrezioniDeiFigli(attrezziConAgenti, { steer: typeof steerChildFn === 'function', continua: typeof continueChildFn === 'function' })
+        : attrezziConAgenti
     /* view_image (owner 27/10/2026): una volta per giro, prima di decidere gli attrezzi; un errore vale «non si sa» ⇒ niente immagini */
     const vedeImmagini = typeof onGuardaImmagine === 'function' && (strumentiEstesi ?? []).includes('view_image') && typeof vedeImmaginiFn === 'function'
         ? (await Promise.resolve().then(() => vedeImmaginiFn(modello)).catch(() => null)) === true
@@ -17734,7 +18162,7 @@ export async function talosLavora({
         // F-012 (§1.5): i tre dei run hanno filtri loro (root, runtime presente) — quando chiesti, si filtra
         || ATTREZZI_WORKFLOW.has(name) || name === 'process_output' || ATTREZZI_AUTOMAZIONI.has(name) || ATTREZZI_FORNITORI.has(name) || ATTREZZI_OBIETTIVO.has(name) || ATTREZZI_ANNULLA.has(name) || ATTREZZI_TELEFONI.has(name) || ATTREZZI_LUOGHI.has(name)
         // «Segnala un problema» (29/10/2026): senza questa riga il filtro qui sotto non girava e l'attrezzo si offriva senza ospite
-        || name === NOME_SEGNALAZIONE || name === NOME_AIUTO || name === NOME_IMPOSTAZIONI || name === NOME_COMPUTER_USE || name === NOME_SCRIPT)
+        || name === NOME_SEGNALAZIONE || name === NOME_AIUTO || name === NOME_IMPOSTAZIONI || name === NOME_COMPUTER_USE || name === NOME_SCRIPT || name === NOME_SPAZIO_ALLEGATI)
     /* D3, revisione del blocco R22: un ospite che lancia vale «non c'è», mai un giro che cade.
        Ritocco di Performance (03/11/2026): si guarda UNA volta, all'inizio del giro. L'elenco si ricostruisce a giro vivo (il sì al piano, il livello cambiato):
        una guida sparita lì toglieva un attrezzo in mezzo al giro e la cache del fornitore cadeva. Hermes tiene stabile il prefisso per la stessa ragione (`run_agent.py:1221`). */
@@ -17756,7 +18184,7 @@ export async function talosLavora({
         /* K3: senza il canale del registro (banco, una sessione senza figli possibili) i due attrezzi non si offrono */
         if (name === 'list_children' && typeof listChildrenFn !== 'function') return false
         // C5: `child_control` si offre se c'è almeno un canale; un'azione senza il suo canale si rifiuta per nome
-        if (name === 'child_control' && ![stopChildFn, pauseChildFn, resumeChildFn, retryChildFn].some((fn) => typeof fn === 'function')) return false
+        if (name === 'child_control' && ![stopChildFn, pauseChildFn, resumeChildFn, retryChildFn, steerChildFn, continueChildFn].some((fn) => typeof fn === 'function')) return false
         // D1 «Come Claude» (24/09/2026): in Piano si risponde ancora alle figlie vive.
         if (modalitaOperativa === 'piano' && name === 'answer_child_question' && figliViviAllAvvio !== true) return false
         if (name === 'workflow_plan_propose' && (agentRole === 'child' || typeof onWorkflowPlanPropose !== 'function')) return false
@@ -17776,6 +18204,7 @@ export async function talosLavora({
         if (name === NOME_SEGNALAZIONE && (agentRole === 'child' || typeof onSegnalazioneFn !== 'function')) return false
         /* Centro assistenza (01/11/2026): la guida solo se l'ospite la porta (una lettura: anche alle figlie) */
         if (name === NOME_AIUTO && !aiutoDisponibile) return false // D3: senza pagine resta nascosto
+        if (name === NOME_SPAZIO_ALLEGATI && typeof spazioAllegatiFn !== 'function') return false // riga 8: solo l ospite che lo porta (il PC)
         /* Fase 8 (01/11/2026): le impostazioni della app solo al root e solo se l'ospite le porta (condizioni 1 e 3 della CLI) */
         if (name === NOME_IMPOSTAZIONI && (agentRole === 'child' || typeof onImpostazioniFn !== 'function')) return false
         /* R5.12: i telefoni sono della conversazione principale, e solo se l'ospite sa rispondere */
@@ -18694,6 +19123,8 @@ export async function talosLavora({
     let attrezziNelGiro = false
     /* CONTRATTO-R30-R31: la scala del tetto d'uscita (vive finché una risposta usabile non arriva) e il tetto davvero inviato */
     let scalaTetto = null
+    let scesoPerBudgetOccupato = false // CURA-028: la discesa dopo un 402 in volo, una volta per turno (sopravvive al reset della scala)
+    let ripresaSenzaScala = false // CURA-028 giro 2: vale solo per la richiesta della ripresa, poi si spegne (le richieste dopo hanno la scala)
     let tettoInviatoDelGiro = null
     let giroDelTetto = 0 // il giro corrente, per gli eventi della scala (aggiornato all'inizio di ogni giro)
     const motoreLocale = typeof modello === 'string' && /^(?:locale-ospite|local):/u.test(modello) // come `motoreAPostoUnico`
@@ -19155,6 +19586,7 @@ export async function talosLavora({
                 attesaRitentaMassimaMs,
                 marcatoreDelGiro,
                 fornitoriDaEvitare,
+                ripresaSenzaScala ? 1 : undefined,
             )
             /* Decisione 193, rete di sicurezza (condizione di Performance, 04/11): il conto «ne resta almeno uno» non vede le regole dell'account
                su OpenRouter (dati, fornitori vietati). Se una richiesta con gli evitati del nucleo torna 404 («No endpoints found…», docs
@@ -19227,7 +19659,7 @@ export async function talosLavora({
                         return invoke(signal).catch((errore) => { if (!segnaleStop?.aborted) richiestaPartita = false; throw errore })
                     })
                     : await (richiestaPartita = true, invoke())
-            } finally { prefillInCorso = null } // decisione 326: il prefill vale per UNA richiesta (coi ritentativi del guscio); i reinvii del giro lo rimettono (giro 5)
+            } finally { prefillInCorso = null; ripresaSenzaScala = false } // decisione 326: il prefill vale per UNA richiesta (coi ritentativi del guscio); i reinvii del giro lo rimettono (giro 5)
             risposta = esitoChiamata.scelta
             usage = esitoChiamata.usage
             {
@@ -19290,11 +19722,28 @@ export async function talosLavora({
             }
             /* CONTRATTO-R30-R31 (CLI): un 402 subito dopo un tetto ALZATO è il credito controllato su max_tokens × prezzo — si torna una volta
                al tetto di prima invece di far fallire il giro. Mai dopo un passo che ha solo abbassato il ragionamento. */
-            if (rotta?.stato === 402 && scalaTetto?.ultimo === 'tetto' && !scalaTetto.scesoDopo402 && Number.isSafeInteger(scalaTetto.tettoPrima)) {
+            if (rotta?.stato === 402 && rotta?.classe !== 'budget-occupato' // CURA-028 giro 3: il 402 in volo va alla sua ripresa, mai qui
+                && scalaTetto?.ultimo === 'tetto' && !scalaTetto.scesoDopo402 && Number.isSafeInteger(scalaTetto.tettoPrima)) {
                 scalaTetto.tetto = scalaTetto.tettoPrima
                 scalaTetto.scesoDopo402 = true
                 onGiro?.({ giro, tipo: 'provider-retry', fase: 'invio', canale: 'tetto-uscita', requestId: randomUUID(), modello,
                     tentativo: scalaTetto.passi.length, tentativiMassimi: PASSI_TETTO_USCITA_MASSIMI, tettoNuovo: scalaTetto.tetto, costoDiNuovo: !motoreLocale, motivo: 'credito' })
+                continue
+            }
+            /* CURA-028 (Prova 0 del 14/12: tre 402 `in_flight_budget_exhausted`, il primo invio a 16000): il budget preso dalle richieste
+               in corso si libera da solo e OpenRouter prenota ingresso + max_tokens. UNA sola ripresa per turno, dopo un'attesa breve, a
+               metà del tetto inviato (anche al primo invio); un secondo rifiuto esce com'è. Il credito finito ha un'altra classe: non passa. */
+            if (rotta?.stato === 402 && rotta?.classe === 'budget-occupato' && !scesoPerBudgetOccupato && Number.isSafeInteger(tettoInviatoDelGiro) && tettoInviatoDelGiro > 1) {
+                scesoPerBudgetOccupato = true
+                ripresaSenzaScala = true // giro 2 (giudice 14/12 09:28): un tentativo solo al tetto basso, mai una seconda scala 1+10
+                scalaTetto ??= { caso: 'budget-occupato', passi: [], ultimo: null, tetto: null, ragionamento: undefined, tettoPrima: null, requestId: null }
+                scalaTetto.tetto = Math.floor(tettoInviatoDelGiro / 2)
+                scalaTetto.requestId = randomUUID() // il `fine` della scala chiude anche questa attesa
+                const attesa = Math.min(2_000, attesaRitentaMassimaMs ?? 2_000)
+                onGiro?.({ giro, tipo: 'provider-retry', fase: 'attesa', requestId: scalaTetto.requestId, modello, tentativo: 2, tentativiMassimi: 2,
+                    httpStatus: 402, motivo: 'budget-occupato', attesaMs: attesa, retryAt: Date.now() + attesa })
+                try { await dormiConSegnale(attesa, undefined, segnaleStop ? { signal: segnaleStop } : undefined) }
+                catch (erroreAttesa) { if (!segnaleStop?.aborted) throw erroreAttesa }
                 continue
             }
             /*
@@ -20017,6 +20466,9 @@ export async function talosLavora({
             let immaginiDellaChiamata = null
             /* Decisione 201, condizione 1 del Mobile: testo di TALOS da mettere DOPO il confine dei dati, solo per questa chiamata */
             let codaDiTalosDellaChiamata = null
+            /* M8, cura 1 (revisione di sicurezza 13/12): la shell ha consegnato l'uscita INTERA (`tettoUscita`) perché finisse su file.
+               Se poi non ci finisce (segno del confine, chiamata interna di CodeMode, salvataggio che lancia), si taglia ai 4.000 di prima. */
+            let uscitaInteraDallaShell = false
             /*
              * ⭐⭐⭐ FASE A (hook) — pre_tool_call, chiamato per OGNI attrezzo
              * (Hermes: "universale", vedi la doc su talosLavora sopra) MA il
@@ -20193,12 +20645,18 @@ export async function talosLavora({
                 )
                 return { permesso, misura }
             }
+            let rifiutoConfine = null // riga 8, giro 2
             try {
                 if (nome === NOME_SCRIPT) {
                     // CodeMode: ogni chiamata dello script ripassa da eseguiChiamata (permessi, Piano, ganci, foto, cancello, carte)
                     const delloScript = await eseguiLoScript(c, argomenti)
                     esito = delloScript.testo
                     erroreTool = delloScript.errore
+                }
+                else if (ATTREZZI_DEL_CONFINE.has(nome) && (rifiutoConfine = await rifiutoDelConfine(nome, argomenti)) !== null) {
+                    esito = rifiutoConfine // riga 8, giro 2: la cartella comune degli allegati fuori dalla nostra vista, in ogni livello
+                    if (nome === 'scrivi' || nome === 'file_edit') ricevutaDelRifiutoAnticipato(nome, percorsoDiFile(argomenti), { via: 'allegati-sola-lettura', motivo: rifiutoConfine })
+                    erroreTool = true
                 }
                 else if (nome === 'elenca') {
                     /*
@@ -20336,11 +20794,15 @@ export async function talosLavora({
                     const registroSfondo = !rifiutoRete && percorso !== '' && usaCartellaSfondo
                         ? await identitaRegistroDiSfondo(registriSfondoDellaSessione(), percorsoComeDiscoNode(cartella, percorso)) : null
                     /* Decisione 43, ritocco 2 della CLI: il file dev'essere quello vero, con un nome solo, anche attraverso una giunzione; se no si rifiuta, senza carta che proponga il percorso */
-                    const fileAllegato = allegatoCorto !== null && !rifiutoRete ? await identitaRegistroDiSfondo([allegatoCorto], allegatoCorto) : null
-                    const allegatoCambiato = allegatoCorto !== null && !rifiutoRete && fileAllegato === null
+                    /* Giro 3 (giudice v3315, punto b): un secondo nome vale solo se è la voce della vista di QUESTA chat (stesso volume e numero) */
+                    const fileAllegato = allegatoCorto !== null && !rifiutoRete ? await identitaDellAllegato(allegatoCorto, await voceNellaVista(allegatoCorto), famigliaDi(allegatoCorto)) : null
+                    /* Riga 8, giro 2 (revisore di sicurezza, punto 4): l impronta si rifà a ogni lettura dell allegato, come la vista a ogni giro: un file
+                       cambiato dopo il caricamento (sola lettura tolta da uno script) non dà il contenuto cambiato. */
+                    const allegatoCambiato = allegatoCorto !== null && !rifiutoRete && (fileAllegato === null || !(await improntaAncoraUguale(allegatoCorto)))
                     const paginaSalvata = !rifiutoRete && percorso !== ''
                         && ((Boolean(cartellaPagineWeb) && await eUnaPaginaSalvata(cartellaPagineWeb, percorsoComeDiscoNode(cartella, percorso)))
                             || (Boolean(cartellaIncollati) && await eUnaPaginaSalvata(cartellaIncollati, percorsoComeDiscoNode(cartella, percorso)))
+                            || (Boolean(cartellaUscite) && await eUnaPaginaSalvata(cartellaUscite, percorsoComeDiscoNode(cartella, percorso))) // M8, C2
                             || registroSfondo !== null || fileAllegato !== null)
                     const daChiedere = rifiutoRete || percorso === '' || paginaSalvata || allegatoCambiato ? null : motivoDaChiedere({ tipo: 'leggi', percorso, cartella, accessoPieno: livelloAccesso === 'accesso-pieno' })
                     const permessoLettura = daChiedere
@@ -20355,7 +20817,7 @@ export async function talosLavora({
                         letta = await anticipataOppure(lettureAvviate, c, () => leggiTestoDelGiro(percorso, { offset: argomenti.offset, limit: argomenti.limit, format: argomenti.format, byteOffset: argomenti.byteOffset })) /* P19 + REV-READ-BOUNDS + READ22/24 */
                         /* Revisione del blocco 26 (S3): il registro letto senza chiedere dev'essere ANCORA lo stesso file del controllo; se nel
                            frattempo è stato sostituito (un collegamento al suo posto), ciò che è stato letto si scarta e la lettura si rifiuta. */
-                        if ((registroSfondo ?? fileAllegato) !== null && !(await stessoRegistroDiSfondo(registroSfondo ?? fileAllegato))) {
+                        if ((registroSfondo !== null && !(await stessoRegistroDiSfondo(registroSfondo))) || (fileAllegato !== null && !(await stessoAllegato(fileAllegato)))) {
                             letta = null
                             permessoLetturaSostituito = true
                         }
@@ -21211,6 +21673,10 @@ export async function talosLavora({
                      */
                     // N-02: il pavimento di Hermes (`pavimento-comandi.mjs`); i percorsi relativi si leggono nella cartella della sessione
                     const bloccoFloor = bloccoDelPavimento(comandoDiShell(argomenti), { cartella })
+                    /* Riga 8 (PC 0.2.7): la vista degli allegati. Scrivere lì, un altra vista o l archivio ⇒ rifiuto. Giro 3 (strada B): il giudice
+                       riceve il percorso vero e la radice della chat, un area di sola lettura fuori dal progetto (leggerla non chiede, girarci sì) */
+                    const vistaShell = await vistaDelGiro()
+                    const esameVista = vistaShell ? esameDellaVista(comandoDiShell(argomenti), vistaShell, { cartella }) : null
                     let permessoShell
                     // ⭐⭐⭐ 29/8 — hoisted come in 'prova': `p` nasce due livelli
                     // sotto (dentro l'else dell'else), e `creaRicevutaOperazione`
@@ -21224,6 +21690,10 @@ export async function talosLavora({
                         esito = rifiutoDelPavimento(bloccoFloor)
                         permessoShell = { consentito: false, via: 'floor-comando-senza-recupero', motivo: bloccoFloor.motivo }
                     }
+                    else if (esameVista?.rifiuto) {
+                        esito = esameVista.rifiuto
+                        permessoShell = { consentito: false, via: 'allegati-sola-lettura', motivo: esameVista.rifiuto }
+                    }
                     else if (verdettoAttesa?.ferma) {
                         esito = messaggioAttesaFermata(verdettoAttesa, { svegliaDisponibile })
                         permessoShell = { consentito: false, via: 'attesa-fermata', motivo: esito }
@@ -21235,8 +21705,8 @@ export async function talosLavora({
                     else {
                         const preferenzeWslShell = await leggiPreferenzeWsl()
                         permessoShell = await verificaPermessoConBarriera(
-                            { tipo: 'shell', toolCallId: c.id, comando: comandoDiShell(argomenti), ...(argomenti?.network === true && reteChiusaDallOspite === true ? { rete: true } : {}) },
-                            { livelloAccesso, modalitaOperativa, chiediApprovazioneFn, permessiPerAttrezzo, cartella, catena, segnaleStop },
+                            { tipo: 'shell', toolCallId: c.id, comando: esameVista?.comando ?? comandoDiShell(argomenti), ...(argomenti?.network === true && reteChiusaDallOspite === true ? { rete: true } : {}) },
+                            { livelloAccesso, modalitaOperativa, chiediApprovazioneFn, permessiPerAttrezzo, cartella, catena, segnaleStop, ...(esameVista?.radice ? { radiceSolaLettura: esameVista.radice } : {}) },
                             { conferma: (dato) => confermaRootWsl(dato, c.id, 'shell', comandoDiShell(argomenti), preferenzeWslShell) },
                         )
                         if (!permessoShell.consentito) {
@@ -21264,7 +21734,7 @@ export async function talosLavora({
                             const fermabile = segnaleDelComando(c.id, await destinazioneSfondo(c.id)) // Stop per riga + canale sfondo (BUG-14); blocco 26: il registro nella cartella dati
                             const esegui = async ({ onBytes } = {}) => {
                                 if (captureProcessFn) await verificaAmbienteComandi()
-                                return eseguiComandoSandboxatoFn(comandoDiShell(argomenti), cartella, {
+                                return eseguiComandoSandboxatoFn(esameVista?.eseguire ?? comandoDiShell(argomenti), cartella, { // riga 8: con la vista scritta per esteso (cmd.exe non espande $TALOS_ALLEGATI)
                                 mobile, dove: doveDelGiro(), wsl: preferenzeWslShell,
                                 onBytes,
                                 // ⛔ 11/09 — senza lo Stop del giro, «Ferma» durante un comando lungo lo lasciava girare fino in fondo
@@ -21277,6 +21747,8 @@ export async function talosLavora({
                                 fileSfondo: fermabile.sfondo.file,
                                 inSfondoSubito: argomenti?.background === true,
                                 onAvvio: fermabile.annunciaAvvio,
+                                ...(vistaShell ? { aggiunteAmbiente: { TALOS_ALLEGATI: vistaShell.cartella } } : {}), // riga 8: la vista di questa chat
+                                ...(cartellaUscite ? (uscitaInteraDallaShell = true, { tettoUscita: TETTO_USCITA_INTERA }) : {}), // M8: l'uscita intera, il taglio è nel punto unico
                                 /* la rete per questo comando: si arriva qui solo dopo il sì (o in Full access) */
                                 ...(argomenti?.network === true && reteChiusaDallOspite === true ? { rete: true } : {}),
 
@@ -21308,6 +21780,8 @@ export async function talosLavora({
                              *   marcatore in coda a OGNI comando del modello, e quel costo non e'
                              *   stato misurato. Non si accende per far tornare un commento.
                              */
+                            /* Riga 8, condizione c del giudice: il percorso vero della vista (col nome utente) non arriva al modello */
+                            if (vistaShell && p && typeof p.testo === 'string') p.testo = nascondiLaVista(p.testo, vistaShell.cartella, { conIlProfilo: esameVista?.nomina === true }) // giro 2: e il profilo nei comandi che la usano
                             processoPerEvento = { durataMs: Math.round(performance.now() - primaDelComando), comando: comandoDiShell(argomenti), cwd: p.cartellaFinale || cartella }
                             /* ⛔ BLOCCO 6 — l'intestazione dice DOVE ha girato e CHE COSA è vero lì:
                                `none` da solo non dice che è cmd.exe con gli stessi privilegi. Vedi
@@ -21322,6 +21796,11 @@ export async function talosLavora({
                             const notaMancante = p.messoInSfondo ? '' : notaProgrammaMancante({ codice: p.codice, testo: p.testo, mobile,
                                 attrezzi: new Set(attrezziOpenAI.map((a) => a.function?.name)), detti: programmiMancantiDetti })
                             if (notaMancante) esito = `${esito}\n${notaMancante}`
+                            /* Riga 8, condizione a: un allegato cambiato dopo il caricamento esce dalla vista, e si dice una volta per giro */
+                            if (vistaShell?.cambiati?.length && !avvisoAllegatiCambiatiDetto) {
+                                avvisoAllegatiCambiatiDetto = true
+                                esito = `${esito}\nWARNING: attached file changed after upload, so it is not in $TALOS_ALLEGATI: ${vistaShell.cambiati.join(', ')}. Ask the person to attach it again.`
+                            }
                         }
                     }
                     esitoPermessoPerRicevuta = permessoShell
@@ -23070,6 +23549,13 @@ export async function talosLavora({
                         /* C5 (owner 10/10, «Testo a righe», contratto §9): l'ospite dà il `testo`; un ospite vecchio (la CLI fino al
                            riallineamento) dà ancora l'oggetto, che si stampa come prima */
                         : ((elenco) => (typeof elenco?.testo === 'string' ? elenco.testo : JSON.stringify(elenco)))(await listChildrenFn(argomenti && typeof argomenti === 'object' ? argomenti : {}))
+                    /* G1 A2a round 2 (REV-R-03): a child's whole result comes back inside the F-027 boundary of the delivery; a suspicion
+                       found there marks THIS call, as `avvolgiEsterno` does for other outside text (Claude Code `CHANGELOG.md:7571`) */
+                    const sospettoFiglio = sospettoNeiRisultatiFigli(esito)
+                    if (sospettoFiglio) {
+                        sospettoDellaChiamata = sospettoFiglio
+                        sospettoDelGiro ??= sospettoFiglio
+                    }
                 }
                 else if (nome === 'child_control') {
                     /*
@@ -23081,12 +23567,30 @@ export async function talosLavora({
                      *   - in Piano stop e pausa sì (non toccano il disco), la ripresa no (riparte un lavoro già approvato alla delega).
                      */
                     const azione = typeof argomenti?.action === 'string' ? argomenti.action.trim().toLowerCase() : ''
-                    const AZIONI_FIGLIO = { stop: [stopChildFn, 'stopped'], pause: [pauseChildFn, 'paused'], resume: [resumeChildFn, 'resumed'], retry: [retryChildFn, 'retried'] } // retry: decisione 198
+                    const AZIONI_FIGLIO = { stop: [stopChildFn, 'stopped'], pause: [pauseChildFn, 'paused'], resume: [resumeChildFn, 'resumed'], retry: [retryChildFn, 'retried'], // retry: decisione 198
+                        /* G1 A2b: only with their channel, or the refusal of before stays word for word (the CLI, the phone) */
+                        ...(typeof steerChildFn === 'function' ? { steer: [steerChildFn, 'steered'] } : {}),
+                        ...(typeof continueChildFn === 'function' ? { continue: [continueChildFn, 'continued'] } : {}) }
                     const [fnControllo, participio] = Object.hasOwn(AZIONI_FIGLIO, azione) ? AZIONI_FIGLIO[azione] : [null, null]
+                    const conMessaggio = azione === 'steer' || azione === 'continue'
+                    const messaggioAlFiglio = typeof argomenti?.message === 'string' ? argomenti.message.trim() : ''
                     const tipoVecchio = `${azione}_child`
                     const override = sceltaPiuStretta(permessiPerAttrezzo?.[`child_control:${azione}`], permessiPerAttrezzo?.[tipoVecchio])
                     if (!participio) {
-                        esito = `REFUSED. child_control needs action "stop", "pause", "resume" or "retry" (got ${JSON.stringify(argomenti?.action ?? null)}). Nothing was done.`
+                        const nomi = Object.keys(AZIONI_FIGLIO).map((n) => `"${n}"`)
+                        esito = `REFUSED. child_control needs action ${nomi.slice(0, -1).join(', ')} or ${nomi.at(-1)} (got ${JSON.stringify(argomenti?.action ?? null)}). Nothing was done.`
+                        erroreTool = true
+                    }
+                    else if (conMessaggio && !messaggioAlFiglio) {
+                        esito = `REFUSED. child_control ${azione} needs a message: what the child should know or do next. Nothing was done.`
+                        erroreTool = true
+                    }
+                    else if (conMessaggio && String(argomenti?.childId ?? '').trim() === 'all') {
+                        esito = `REFUSED. child_control ${azione} takes the childId of one direct child, not "all". Nothing was done.`
+                        erroreTool = true
+                    }
+                    else if (modalitaOperativa === 'piano' && azione === 'continue') {
+                        esito = 'REFUSED. In Plan mode a child can be steered, stopped or paused, not continued: continuing restarts work. Nothing was done.'
                         erroreTool = true
                     }
                     else if (modalitaOperativa === 'piano' && (azione === 'resume' || azione === 'retry')) {
@@ -23108,7 +23612,7 @@ export async function talosLavora({
                             ? `REFUSED. child_control ${azione} requires a parent channel.`
                             : permessoControllo && !permessoControllo.consentito
                                 ? `REFUSED. ${permessoControllo.motivo} No agent was ${participio}.`
-                                : JSON.stringify(await fnControllo({ childId: argomenti?.childId }))
+                                : JSON.stringify(await fnControllo(conMessaggio ? { childId: argomenti?.childId, message: messaggioAlFiglio } : { childId: argomenti?.childId }))
                         if (permessoControllo && !permessoControllo.consentito) erroreTool = true
                     }
                 }
@@ -23119,6 +23623,23 @@ export async function talosLavora({
                 }
                 else if (nome === 'time_now') {
                     esito = formattaOraCorrente(orologioFn())
+                }
+                else if (nome === NOME_SPAZIO_ALLEGATI) {
+                    /* Riga 8: sola lettura. Al modello numeri e titoli, mai un percorso (decisione 72). */
+                    if (typeof spazioAllegatiFn !== 'function') { esito = 'REFUSED. The attachment space is not available here.'; erroreTool = true }
+                    else {
+                        try {
+                            const u = await spazioAllegatiFn()
+                            const gb = (b) => `${(Number(b) / 1024 ** 3).toFixed(2)} GiB`
+                            const quanti = (n) => `${n} ${Number(n) === 1 ? 'file' : 'files'}` // giro 2 (revisore della parita): mai «(1 files)»
+                            const righe = [`Attachments: ${gb(u.byte)} used of ${gb(u.tetto)} (${quanti(u.file)}).`,
+                                u.liberiSulDisco == null ? 'Free disk space: unknown.' : `Free disk space: ${gb(u.liberiSulDisco)} (TALOS always keeps ${(u.liberiMinimi / 1000 ** 3).toFixed(0)} GB free).`,
+                                ...(u.senzaChat?.file ? [`Not in any chat yet: ${quanti(u.senzaChat.file)}, ${gb(u.senzaChat.byte)}.`] : []),
+                                ...(u.perChat ?? []).slice(0, 10).map((c) => `- ${c.titolo ?? 'chat'}: ${quanti(c.file)}, ${gb(c.byte)}`),
+                                'To free space the person uses Settings > Security and privacy > Attachment space.']
+                            esito = righe.join('\n')
+                        } catch (rotto) { esito = `The attachment space could not be read: ${rotto instanceof Error ? rotto.message : String(rotto)}`; erroreTool = true }
+                    }
                 }
                 else if (nome === NOME_AIUTO) {
                     // Centro assistenza (01/11/2026): offerto solo con `aiutoTalos`; chiamato senza (dal ponte) è un rifiuto onesto
@@ -23192,31 +23713,106 @@ export async function talosLavora({
                         erroreTool = true
                         esito = 'INVALID. modello must be a model name (a non-empty string), or omitted to use your own model. No child was started.'
                     }
+                    else if (argomenti.allegati !== undefined && argomenti.allegati !== null && allegatiDellaDelega(argomenti.allegati).errore) {
+                        erroreTool = true
+                        esito = allegatiDellaDelega(argomenti.allegati).errore
+                    }
+                    /* G1 A1: `agente` vale solo con l'elenco del giro; senza, si ignora come ogni campo che lo schema non offre */
+                    else if (agentiDelGiro && rifiutoDellAgente(argomenti, agentiDelGiro)) {
+                        const rifiuto = rifiutoDellAgente(argomenti, agentiDelGiro)
+                        erroreTool = true
+                        if (rifiuto.codice) {
+                            rifiutoDellaChiamata = datiDelRifiuto(rifiuto)
+                            esito = rifiutoDellaDelega(rifiuto)
+                        }
+                        else esito = rifiuto.esito
+                    }
+                    /* G1 A2a: i campi nuovi (contesto, forma_risultato, sforzo, fork, compiti, gruppo) valgono solo col catalogo */
+                    else if (agentiDelGiro && campiNuoviDellaDelega(argomenti, agentiDelGiro).errore) {
+                        const { errore } = campiNuoviDellaDelega(argomenti, agentiDelGiro)
+                        erroreTool = true
+                        rifiutoDellaChiamata = datiDelRifiuto(errore)
+                        esito = rifiutoDellaDelega(errore)
+                    }
                     else {
                         const cartellaEsplicita = typeof argomenti.cartella === 'string' && argomenti.cartella.trim() !== ''
                         const cartellaFiglio = cartellaEsplicita ? argomenti.cartella : cartella
-                        const modelloChiesto = typeof argomenti.modello === 'string' ? argomenti.modello.trim() : null
+                        const agenteChiesto = agentiDelGiro && typeof argomenti.agente === 'string' ? argomenti.agente.trim() : null
+                        const modelloChiesto = !agenteChiesto && typeof argomenti.modello === 'string' ? argomenti.modello.trim() : null
+                        const nuovi = agentiDelGiro ? campiNuoviDellaDelega(argomenti, agentiDelGiro) : null
+                        const compitiDelGruppo = nuovi?.compiti ?? null
+                        const storiaDelPadre = nuovi?.fork ? storiaPerLaFiglia(messaggi, c.id) : null
+                        /* solo i campi dati: senza, le opzioni dell'ospite restano quelle di prima */
+                        const opzioniNuove = (contesto, sforzo, isolamento) => ({
+                            ...(contesto !== undefined ? { contesto } : {}),
+                            ...(isolamento !== undefined ? { isolamento } : {}), // G1 A2b: cartella | worktree, only when asked
+                            ...(nuovi?.formaRisultato !== undefined ? { formaRisultato: nuovi.formaRisultato } : {}),
+                            ...(sforzo !== undefined ? { sforzo } : {}),
+                            ...(storiaDelPadre ? { fork: true, storia: storiaDelPadre } : {}),
+                        })
+                        const agentiDellaCarta = compitiDelGruppo
+                            ? [...new Set(compitiDelGruppo.map((m) => m.agente).filter((a) => a && a !== 'talos'))]
+                            : []
                         /* ⛔⛔ C2b «Coordinazione»: la porta dell'avvio, letta a ogni chiamata. Se chi ospita non risponde, si chiede alla
                            persona: un guasto di quella funzione non deve far partire un agente da solo. */
                         let coordinazione = null
                         if (typeof coordinazioneFn === 'function') {
                             try { coordinazione = await coordinazioneFn() } catch { coordinazione = { modo: 'chiedi', motivo: 'spenta' } }
                         }
+                        /* G1 A2a: UNA carta per tutto il gruppo (Hermes `tools/delegate_task_tool.py:139-182`: una chiamata, più figlie) */
                         const avvio = await verificaAvvioAgente({
-                            tipo: 'delega_sottotask', toolCallId: c.id, compito: argomenti.task ?? '',
+                            tipo: 'delega_sottotask', toolCallId: c.id,
+                            compito: compitiDelGruppo ? compitiDelGruppo.map((m, i) => `${i + 1}. ${m.task}`).join('\n') : (argomenti.task ?? ''),
+                            ...(compitiDelGruppo ? { compiti: compitiDelGruppo.length } : {}),
                             ...(cartellaEsplicita ? { cartella: argomenti.cartella } : {}), ...(modelloChiesto ? { modello: modelloChiesto } : {}),
+                            ...(!compitiDelGruppo && agenteChiesto && agenteChiesto !== 'talos' ? { modello: agenteChiesto } : {}),
+                            ...(agentiDellaCarta.length ? { modello: agentiDellaCarta.join(', ') } : {}),
                         }, { coordinazione, chiediApprovazioneFn, segnaleStop })
                         if (!avvio.consentito) {
                             erroreTool = true
                             rifiutoDellaChiamata = datiDelRifiuto({ codice: 'DELEGATION_NOT_ALLOWED', ritentabile: false, motivo: avvio.motivo })
                             esito = rifiutoDellaDelega({ codice: 'DELEGATION_NOT_ALLOWED', ritentabile: false, motivo: avvio.motivo })
                         }
+                        else if (compitiDelGruppo) {
+                            const gruppo = nuovi.gruppo ?? `gruppo-${randomUUID().slice(0, 8)}`
+                            /* round 2 (judge v3765): the KEY of this call's group, never the model's name, which is only its label: two calls
+                               that reuse a name stay two groups (Hermes `agent/subagents/background.py:753-754`, `batch.py:430-444`) */
+                            const gruppoId = randomUUID()
+                            const totale = compitiDelGruppo.length
+                            /* G1 A2b: how many members EDIT (all but read-only): with two or more the host gives each its own worktree */
+                            const inModifica = compitiDelGruppo.filter((m) => m.modalita !== 'lettura').length
+                            const allegatiScelti = argomenti.allegati !== undefined && argomenti.allegati !== null ? { allegati: allegatiDellaDelega(argomenti.allegati).scelti } : {}
+                            const esiti = await Promise.all(compitiDelGruppo.map((m, i) => Promise.resolve().then(() => onDelega(m.task, cartellaFiglio, {
+                                modalita: m.modalita,
+                                ...(m.agente ? { agente: m.agente } : modelloChiesto ? { modello: modelloChiesto } : {}),
+                                ...(avvio.avvio ? { avvio: avvio.avvio } : {}),
+                                ...allegatiScelti,
+                                ...opzioniNuove(m.contesto, m.sforzo, m.isolamento),
+                                gruppoId, gruppo, gruppoTotale: totale, gruppoIndice: i, gruppoInModifica: inModifica,
+                            })).catch((rotto) => ({ esito: 'chiamata-rotta', riassunto: `delegation failed: ${rotto instanceof Error ? rotto.message : String(rotto)}` }))))
+                            const partite = esiti.filter((r) => r?.esito === 'avviato').length
+                            const righe = esiti.map((r, i) => `${i + 1}. ${r?.esito === 'rifiutato' ? rifiutoDellaDelega(r)
+                                : typeof r?.riassunto === 'string' && r.riassunto !== '' ? (r.esito === 'avviato' || r.esito === 'chiamata-rotta' ? r.riassunto : avvolgiEsterno('delega')(r.riassunto))
+                                : '(no summary returned)'}`)
+                            const primoRifiuto = esiti.find((r) => r?.esito === 'rifiutato')
+                            if (partite === 0) {
+                                erroreTool = true
+                                if (primoRifiuto) rifiutoDellaChiamata = datiDelRifiuto(primoRifiuto)
+                            }
+                            esito = [
+                                `Group "${gruppo}": ${partite} of ${totale} children started.${partite > 0 ? ' Their results reach you together in ONE message after all of them end: END YOUR TURN now, do not wait or poll.' : ''}`,
+                                ...righe,
+                            ].join('\n')
+                        }
                         else try {
                             // F-022 (owner 01/10): senza `modalita` decide chi ospita la delega — sul desktop i permessi del padre
                             const risultato = await onDelega(argomenti.task ?? '', cartellaFiglio, {
                                 modalita: argomenti.modalita,
                                 ...(modelloChiesto ? { modello: modelloChiesto } : {}), // C2b: il modello chiesto dalla persona
+                                ...(agenteChiesto ? { agente: agenteChiesto } : {}), // G1 A1: solo il NOME; comando e argomenti mai dal modello
                                 ...(avvio.avvio ? { avvio: avvio.avvio } : {}), // C2b: 'da-solo' conta nel tetto dell'albero, 'consentito' no
+                                ...(argomenti.allegati !== undefined && argomenti.allegati !== null ? { allegati: allegatiDellaDelega(argomenti.allegati).scelti } : {}), // riga 8, decisione 73
+                                ...(nuovi ? opzioniNuove(nuovi.contesto, nuovi.sforzo, nuovi.isolamento) : {}), // G1 A2a, A2b
                             })
                             if (risultato?.esito === 'rifiutato') {
                                 erroreTool = true
@@ -23518,7 +24114,23 @@ export async function talosLavora({
                 if (r.nota && !notaRipetizione && !notaStesso) notaRegistro = r.nota
                 if (r.nota) onGiro?.({ giro, tipo: 'registro-tentativi', toolCallId: c.id, livello: r.livello, tentativiStagnanti: r.A, ritorni: r.B, ...(r.motivo ? { motivo: r.motivo } : {}) })
             }
-            esito = notaRipetizione ?? conConfine(nome, esito) // F-027: il contenuto esterno nel confine, prima del taglio e dell'evento
+            /* M8: prima del confine — il file ha il testo intero, il confine avvolge solo l'anteprima (l'avviso è di TALOS) */
+            const candidataAlFile = Boolean(cartellaUscite) && !notaRipetizione && !c[CHIAMATA_INTERNA] && typeof esito === 'string'
+                && !ATTREZZI_MAI_SALVATI.has(nome) && !esito.includes(APERTURA_DATI)
+            let salvataSuFile = null
+            let salvataggioRotto = false
+            if (candidataAlFile) {
+                try { salvataSuFile = await uscitaLungaSuFile(nome, esito) } catch (e) {
+                    salvataggioRotto = true
+                    console.warn(`[talos] M8: saving the ${nome} output failed (${e?.code ?? e?.message ?? e}); cut to 4,000 as before`)
+                }
+            }
+            /* M8, cura 1: un'uscita intera della shell che NON è andata su file torna al taglio di prima (4.000, un quarto in testa, tre in
+               coda, intestazione «TALOS cut»), con o senza contextHooks; quella candidata e sotto la soglia resta intera (scelta M8). */
+            if (uscitaInteraDallaShell && !salvataSuFile && !notaRipetizione && typeof esito === 'string' && (!candidataAlFile || salvataggioRotto)) {
+                esito = conIlTaglioDiPrima(esito, TESTE_DI_TALOS.get(nome))
+            }
+            esito = notaRipetizione ?? (salvataSuFile ? salvataSuFile.esito : conConfine(nome, esito)) // F-027: il contenuto esterno nel confine, prima del taglio e dell'evento
             if (codaDiTalosDellaChiamata && !notaRipetizione) esito = `${esito}\n\n${codaDiTalosDellaChiamata}` // decisione 201, Mobile 1: fuori dal confine
             if (notaStesso) esito = `${esito}\n\n${notaStesso}` // testo di TALOS, dopo il risultato e fuori dal confine (Hermes: in coda)
             if (notaRegistro) esito = `${esito}\n\n${notaRegistro}` // L1 1.2, testo di TALOS in coda, fuori dal confine
@@ -23531,7 +24143,9 @@ export async function talosLavora({
                 const fini = noteDegliSfondiFiniti()
                 if (fini.length) esito = `${esito}\n\n${fini.join('\n')}`
             }
-            const contenutoTool = contextHooks ? String(esito) : uscitaUtile(String(esito), 8_000, 0.5)
+            /* M8: con la cartella delle uscite il tetto è la soglia (più le note di TALOS): ciò che la passa è già un'anteprima col suo file */
+            const tettoDelContenuto = candidataAlFile ? Math.max(8_000, sogliaDelleUscite + 4_000) : 8_000
+            const contenutoTool = contextHooks || salvataSuFile ? String(esito) : uscitaUtile(String(esito), tettoDelContenuto, 0.5)
             /* CodeMode: l'esito di una chiamata interna va allo script, mai nella conversazione (il modello non ha fatto quella chiamata) */
             /* il no della persona, per lo script, LANCIA (la descrizione promette «throws if the tool fails»): uno script che non stampa
                l'esito non deve far dire «scritto» al modello (controllore 03-codemode, CTRL-05). La riga resta un no, non un guasto. */
@@ -23550,6 +24164,7 @@ export async function talosLavora({
             /* Blocco 26, ritocco D1: l'evento (che può andare al ponte) porta i registri dello sfondo col nome corto; il modello, sopra, il percorso pieno */
             onGiro?.({ giro, tipo: 'tool-esito', toolCallId: c.id, content: perGliEventi(contenutoTool), ...(c[CHIAMATA_INTERNA] ? { parentToolCallId: c[CHIAMATA_INTERNA].padre } : {}), ...(processoPerEvento ?? {}), ...(typeof erroreTool === 'boolean' ? { isError: erroreTool } : {}),
                 ...(sospettoDellaChiamata ? { contenutoSospetto: sospettoDellaChiamata } : {}),
+                ...(salvataSuFile ? { uscitaSalvata: salvataSuFile.uscitaSalvata } : {}), // M8: la riga «Apri» dell'interfaccia
                 ...(senzaCartaDellaChiamata ? { senzaCarta: senzaCartaDellaChiamata } : {}),
                 ...(rifiutoDellaChiamata ? { rifiuto: rifiutoDellaChiamata } : {}),
                 ...(schedaChatgptDellaChiamata && erroreTool !== true ? { schedaChatgpt: true } : {}), // 116 C: la scheda c'è davvero
@@ -23561,6 +24176,7 @@ export async function talosLavora({
         }
         /* Long tasks, A: the groups of THIS answer only — a call of another answer never takes their card */
         gruppiDiFuoriDellaRisposta = gruppiDelleChiamateDiFuori(chiamate)
+        caratteriDelleUsciteNelTurno = 0 // M8: il budget delle uscite vale per le chiamate di UNA risposta del modello (Hermes `enforce_turn_budget`)
         for (const c of chiamate) {
             if ((await eseguiChiamata(c)) === 'ferma') break
         }

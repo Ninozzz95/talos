@@ -42,8 +42,8 @@
  *    vale più di quanto costa — ed è dietro l'argomento `statoVolatile`, così l'A/B può misurare
  *    la differenza invece di discuterne.
  */
-import { readFile, stat } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { numeroItaliano, statoGit, istruzioniPresenti } from './workspace-info.mjs';
 import { ambienteSenzaVariabiliDelServer } from './ambiente-solo-server.mjs';
 import { ambienteGitSicuro } from './kernel/git-sicuro.mjs';
@@ -208,13 +208,26 @@ export async function schedaDiLavoro({
 } = {}) {
   if (typeof cartella !== 'string' || cartella.trim() === '') return null;
   const opzioniGit = eseguiGit ? { eseguiGit } : {};
+  /* ⛔ Riga 51, P2 (linea Performance 0.2.7, 06/12/2026): fuori da un deposito niente `git`. Prima partivano quattro processi
+     (`rev-parse` e `config` di `statoGit`, poi `config` e `log -3` in fila in `ultimiCommit`) per sapere che non c'era niente: su
+     Windows ognuno costa decine di ms (11/11: 63,5 ms su 72,7 del primo messaggio). Il disco lo dice prima, senza lanciare niente,
+     come Codex (`git-utils/src/info.rs:763-780`), Hermes (`coding_context.py:208-210`) e pi (`footer-data-provider.ts:17-48`).
+     Il testo della scheda resta byte per byte quello di prima («not a repository», nessun commit). Con un esecutore iniettato
+     (prove, CLI) decide lui, come prima.
+     ⛔ Giro 2 (revisione del 06/12): il controllo gira accanto a `fattiDelProgetto` e `istruzioniPresenti`, ma DAVANTI a `statoGit` e
+     `ultimiCommit`: dentro un deposito git parte solo dopo la sua risposta. Scelto così e non «git accanto»: lanciare git insieme al
+     controllo rimetterebbe i quattro processi proprio fuori da un deposito, dove la cura li toglie. Il ritardo dentro è la sola
+     risalita, 0,3-0,6 ms su un disco locale (misurato), contro le decine di ms di un `spawn`; su una cartella di rete profonda ogni
+     livello è un giro di rete, e il controllo non ha un tempo massimo. */
+  const conGit = !statoVolatile ? Promise.resolve(false)
+    : eseguiGit ? Promise.resolve(true) : forseDentroUnDeposito(cartella).catch(() => true);
 
   const [git, commit, fatti, istruzioni] = await Promise.all([
     /* ⛔ `statoVolatile:false` toglie la riga che cambia più spesso (i file non salvati), per l'A/B
        sulla cache fra sessioni consecutive: è l'unica cosa in tutto il preambolo che si muove senza
        che nessuno abbia cambiato cartella, permesso o modello. Si misura, non si discute. */
-    statoVolatile ? statoGit(cartella, opzioniGit).catch(() => null) : Promise.resolve(null),
-    statoVolatile ? ultimiCommit(cartella, opzioniGit).catch(() => []) : Promise.resolve([]),
+    conGit.then((si) => (si ? statoGit(cartella, opzioniGit) : null)).catch(() => null),
+    conGit.then((si) => (si ? ultimiCommit(cartella, opzioniGit) : [])).catch(() => []),
     fattiDelProgetto(cartella, { fs }).catch(() => null),
     istruzioniPresenti(cartella).catch(() => []),
   ]);
@@ -223,6 +236,59 @@ export async function schedaDiLavoro({
     testo: testoSchedaDiLavoro({ cartella, nomeProgetto, git, commit, fatti, istruzioni, permesso, modello, piattaforma, confine }),
     git, commit, fatti, istruzioni,
   };
+}
+
+/** Le variabili con cui git trova un deposito senza guardare il disco della cartella (git(1), «ENVIRONMENT VARIABLES»). */
+const VARIABILI_CHE_SPOSTANO_IL_DEPOSITO = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR'];
+
+/** ⛔ Giro 2: «non c'è» SOLO con ENOENT e ENOTDIR. Un permesso negato (EPERM, EACCES) o ogni altro errore vale «forse»: nel dubbio
+ *  git parte come prima. Come DeepSeek `agent-instructions/src/files.ts:145-147` (`isMissingPathError`). */
+const MANCA = new Set(['ENOENT', 'ENOTDIR']);
+async function esiste(percorso, leggi = stat) {
+  try { await leggi(percorso); return true; } catch (errore) { return !MANCA.has(errore?.code); }
+}
+
+/** La cartella è essa stessa una cartella di git (un deposito senza albero, o dentro `.git`): HEAD, objects e refs, come
+ *  `is_git_directory()` di git (setup.c). */
+async function eCartellaDiGit(cartella, leggi) {
+  const [testa, oggetti, riferimenti] = await Promise.all([
+    esiste(join(cartella, 'HEAD'), leggi), esiste(join(cartella, 'objects'), leggi), esiste(join(cartella, 'refs'), leggi),
+  ]);
+  return testa && oggetti && riferimenti;
+}
+
+/**
+ * Riga 51, P2: `false` SOLO quando git non può trovare un deposito da `cartella`: nessun `.git` (cartella o file: worktree,
+ * sottomodulo) risalendo fino alla radice del disco, nessun livello che sia esso stesso una cartella di git, nessuna variabile
+ * che sposti il deposito. ⛔ Prudente di proposito: un `.git` rotto o vuoto dice «forse» e lascia decidere a git, come prima;
+ * la risalita non si ferma a `GIT_CEILING_DIRECTORIES` né ai confini dei dischi, così vede sempre almeno quanto vede git.
+ * Codex `codex-rs/git-utils/src/info.rs:763-780` (risale cercando `.git`), Hermes `agent/coding_context.py:208-210`,
+ * pi `packages/coding-agent/src/core/footer-data-provider.ts:17-48`, DeepSeek `packages/context/agent-instructions/src/files.ts:232`.
+ */
+export async function forseDentroUnDeposito(cartella, { ambiente = process.env, disco = {} } = {}) {
+  if (typeof cartella !== 'string' || cartella.trim() === '') return false;
+  if (VARIABILI_CHE_SPOSTANO_IL_DEPOSITO.some((nome) => ambiente[nome])) return true;
+  const { stat: leggi = stat, realpath: percorsoVero = realpath } = disco;
+  const scritto = resolve(cartella);
+  if (await risaliCercandoGit(scritto, leggi)) return true;
+  /* ⛔ Giro 2: git risale dal percorso VERO (Git for Windows scioglie la cartella corrente con GetFinalPathNameByHandleW; altrove
+     `getcwd()` è già fisico). Una giunzione, un link simbolico o un'unità subst o di rete verso una SOTTOCARTELLA di un deposito
+     davano un falso «fuori». Solo quando la prima risalita dice «fuori»: dentro un deposito non costa niente. Hermes risale da
+     `cwd.resolve()` (`agent/coding_context.py:209`), pi canonicalizza per lo stesso motivo (`core/resource-loader.ts:240-241`). */
+  let vero;
+  try { vero = await percorsoVero(scritto); } catch (errore) { return !MANCA.has(errore?.code); }
+  return vero !== scritto && risaliCercandoGit(vero, leggi);
+}
+
+async function risaliCercandoGit(partenza, leggi) {
+  let corrente = partenza;
+  for (;;) {
+    const [punto, diGit] = await Promise.all([esiste(join(corrente, '.git'), leggi), eCartellaDiGit(corrente, leggi)]);
+    if (punto || diGit) return true;
+    const sopra = dirname(corrente);
+    if (sopra === corrente) return false;
+    corrente = sopra;
+  }
 }
 
 /**

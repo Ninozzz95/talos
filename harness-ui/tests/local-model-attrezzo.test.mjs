@@ -6,7 +6,7 @@ import { creaLocalModel, creaOspiteFornitori } from '../src/fornitori-per-il-mod
 import { ATTREZZI_ESTESI_OPENAI, ATTREZZI_FORNITORI, SENZA_CARTA_IN_ACCESSO_PIENO } from '../src/kernel/talosHarness.mjs';
 import { ATTREZZI_DIFFERIBILI } from '../src/kernel/ponte-attrezzi.mjs';
 
-function finti({ aperto = { id: 'q4', nome: 'Qwen3.8-27B' }, inUso = [] } = {}) {
+function finti({ aperto = { id: 'q4', nome: 'Qwen3.8-27B' }, inUso = [], insieme } = {}) {
   const fatti = [];
   return {
     fatti,
@@ -17,6 +17,7 @@ function finti({ aperto = { id: 'q4', nome: 'Qwen3.8-27B' }, inUso = [] } = {}) 
       apri: async (id) => { fatti.push(['apri', id]); return { ok: true }; },
       chiudi: async () => { fatti.push(['chiudi']); return { ok: true }; },
       memoriaAperta: () => ({ bytes: 17e9, stima: false }),
+      ...(insieme === undefined ? {} : { insieme: () => insieme }),
     },
   };
 }
@@ -37,7 +38,8 @@ test('LM-2 open and free show a card with the Frontend data and «dove: pc» (Mo
   assert.deepEqual(await lm({ action: 'free' }, 'anteprima'), { ok: true, carta: true, azione: { azione: 'free', modello: 'Qwen3.8-27B', memoria: 17e9, stima: false, dove: 'pc' } });
   await lm({ action: 'open', model: 'g4' }, 'esegui');
   await lm({ action: 'free' }, 'esegui');
-  assert.deepEqual(fatti, [['apri', 'g4'], ['chiudi']]);
+  /* 13/12/2026 (D2): with one supervisor «open» closes the open one first, as the kernel promises (talosHarness.mjs, «the open one closes») */
+  assert.deepEqual(fatti, [['chiudi'], ['apri', 'g4'], ['chiudi']]);
 });
 
 test('LM-3 the other way: an id not from status (Mobile 1), a model that does not fit, free with a turn on it, nobody in front, switch is gone', async () => {
@@ -82,10 +84,40 @@ test('LM-6 the PC host runs local_model; without modelliLocali the tool says it 
   const { m, fatti } = finti();
   const ospite = creaOspiteFornitori({ providerStore: { getRuntime: () => ({}) }, modelliLocali: m })({});
   await ospite('local_model', { action: 'open', model: 'g4' }, { fase: 'esegui' });
-  assert.deepEqual(fatti, [['apri', 'g4']]);
+  assert.deepEqual(fatti, [['chiudi'], ['apri', 'g4']]); // 13/12/2026 (D2): one supervisor, the open one closes first
   const senza = creaOspiteFornitori({ providerStore: { getRuntime: () => ({}) } })({});
   assert.match((await senza('local_model', { action: 'status' }, { fase: 'esegui' })).messaggio, /not available/u);
   const automazione = creaOspiteFornitori({ providerStore: { getRuntime: () => ({}) }, modelliLocali: m })({ automazioneDelGiro: 'a1' });
   assert.equal((await automazione('local_model', { action: 'status' }, { fase: 'esegui' })).ok, true, 'reading stays free in an automation run');
   assert.equal((await automazione('local_model', { action: 'free' }, { fase: 'anteprima' })).ok, false);
+});
+
+/* 13/12/2026, the card of the two models (D2): one supervisor holds one model, so «open» after the card closes the open one, as the kernel
+   promises; if that one is still answering elsewhere it is refused like «free». With the router (two at once) nothing is closed. */
+test('CDM-d open with A open and free, one supervisor: A closes, then B opens', async () => {
+  const { m, fatti } = finti({ insieme: false });
+  const lm = creaLocalModel(m);
+  const r = await lm({ action: 'open', model: 'g4' }, 'esegui');
+  assert.equal(r.ok, true);
+  assert.deepEqual(fatti, [['chiudi'], ['apri', 'g4']]);
+  const router = finti({ insieme: true });
+  await creaLocalModel(router.m)({ action: 'open', model: 'g4' }, 'esegui');
+  assert.deepEqual(router.fatti, [['apri', 'g4']], 'the router keeps both: nothing closed');
+});
+
+test('CDM-e open with A in use is refused, in the preview and after the yes, and nothing moves', async () => {
+  const { m, fatti } = finti({ insieme: false, inUso: ['s1'] });
+  const lm = creaLocalModel(m);
+  for (const fase of ['anteprima', 'esegui']) {
+    const r = await lm({ action: 'open', model: 'g4' }, fase);
+    assert.equal(r.ok, false);
+    assert.equal(r.codice, 'LOCAL_MODEL_IN_USE');
+    assert.match(r.messaggio, /Qwen3\.8-27B is still answering in another conversation/u);
+  }
+  assert.deepEqual(fatti, []);
+  const chiusuraFallita = finti({ insieme: false });
+  chiusuraFallita.m.chiudi = async () => { chiusuraFallita.fatti.push(['chiudi']); return { ok: false, motivo: 'busy' }; };
+  const r = await creaLocalModel(chiusuraFallita.m)({ action: 'open', model: 'g4' }, 'esegui');
+  assert.equal(r.ok, false);
+  assert.deepEqual(chiusuraFallita.fatti, [['chiudi']], 'a failed close never opens the second one');
 });

@@ -13,6 +13,7 @@ import test from 'node:test';
 import {createBrokeredKernelExecutor} from '../../src/runtime/brokered-executor.ts';
 import {KERNEL_CUT_MARKER,createToolOutputStore,cutToolOutput,deleteSessionToolOutput,parseToolOutputMarker,pruneToolOutput,replaceKernelCutMarker} from '../../src/runtime/output-store.ts';
 import {createTuiEventAdapter} from '../../src/tui/event-adapter.ts';
+import {createV2EventBridge} from '../../src/protocol/v2/events.ts';
 import {dummyKey,hermetic,REPO_ROOT} from '../provider/first-run-fixture.ts';
 import {composeWithFake,runTurn,startScriptedProvider} from './r5a-r-fixture.ts';
 
@@ -113,27 +114,46 @@ test('through the real composition: the person\'s own ! command is kept in ITS s
   }finally{await context.runtime.close?.();await fake.close();}
 }));
 
-test('through the real composition: the model\'s long command is kept in its session\'s file and the row gets the fact',{timeout:180_000},async()=>hermetic(async h=>{
+/*
+ * M8 (PC 0.2.8; M8-14 and M8-01-cli, conditions C1 and C6): with the session's saved-outputs folder the kernel cuts a long output at
+ * ONE point and saves it ONCE under `<sessionsRoot>/uscite/<sessionId>/`; the CLI executor passes the whole text up (CAPTURE_MAX) and
+ * no longer writes `tool-output/`. The row's "full output" line comes from the typed field (`uscitaSalvata`, v2 `savedOutput`).
+ * The 500-line file of the tests above (8,498 characters) is under the kernel threshold (16,000 at most), so this one is 50,000.
+ */
+const HUGE=Array.from({length:2500},(_,i)=>`output line ${String(i+1).padStart(4,'0')} ....`).join('\r\n');
+test('M8-14 / M8-01-cli: through the real composition the model\'s long command is saved ONCE by the kernel, and the row reads the field',{timeout:180_000},async()=>hermetic(async h=>{
+  assert.ok(HUGE.length>=50_000,String(HUGE.length));
   const key=dummyKey('deepseek');
-  writeFileSync(path.join(h.project,'big.txt'),`${BIG}\r\n`);
+  writeFileSync(path.join(h.project,'huge.txt'),`${HUGE}\r\n`);
   const fake=await startScriptedProvider({goodKey:key,respond:request=>request.toolResults===0
-    ?{kind:'tool',name:/^(shell|bash|run_command|esegui)$/iu,args:[{pattern:/^(command|comando|cmd)/iu,value:'cmd /c type big.txt'}]}
+    ?{kind:'tool',name:/^(shell|bash|run_command|esegui)$/iu,args:[{pattern:/^(command|comando|cmd)/iu,value:'cmd /c type huge.txt'}]}
     :{kind:'text',text:'Done.'}});
   const context=await composeWithFake(h,fake.url,key);
   try{
-    const {sessionId,raw}=await runTurn(context,h,'print the big file');
+    const {sessionId,raw}=await runTurn(context,h,'print the huge file');
     const result=raw.find(e=>e?.type==='ToolCallResult');
-    const marker=parseToolOutputMarker(String(result?.content??''));
-    assert.ok(marker?.path,`the model read an English marker naming a file: ${String(result?.content??'').slice(0,300)}`);
-    assert.equal(path.dirname(marker!.path!),path.join(h.paths.dataRoot,'tool-output',sessionId));
-    assert.ok(!path.relative(h.project,marker!.path!).match(/^[^.]/u),'never under the project');
-    const kept=readFileSync(marker!.path!,'utf8');
-    assert.ok(kept.includes('output line 001')&&kept.includes('output line 250')&&kept.includes('output line 500'),'the whole output, the middle included');
-    const sent=fake.requests[1]!.body.messages.find((m:any)=>m.role==='tool')?.content??'';
-    assert.match(String(sent),/TALOS cut \d+ characters from the middle of this output/u,'the model itself read the English marker');
-    assert.doesNotMatch(String(sent),/tolti/u);
+    const content=String(result?.content??'');
+    const saved=result?.uscitaSalvata;
+    assert.ok(saved?.percorso,`the kernel saved the output: ${content.slice(0,400)}`);
+    assert.equal(path.dirname(saved.percorso),path.join(h.paths.sessionsRoot,'uscite',sessionId),'one file in uscite/<sessionId>');
+    assert.equal(readdirSync(path.dirname(saved.percorso)).length,1);
+    assert.ok(!existsSync(path.join(h.paths.dataRoot,'tool-output',sessionId)),'nothing in tool-output/');
+    const file=readFileSync(saved.percorso,'utf8');
+    assert.ok(file.includes('output line 0001')&&file.includes('output line 1250')&&file.includes('output line 2500'),'the whole output, the middle included');
+    assert.equal(parseToolOutputMarker(content),null,'no CLI marker');
+    assert.doesNotMatch(content,/TALOS cut/u,'no second cut');
+    assert.equal(content.match(/\[TALOS saved this output/gu)?.length,1,'one notice');
+    const sent=String(fake.requests[1]!.body.messages.find((m:any)=>m.role==='tool')?.content??'');
+    assert.ok(sent.includes(saved.percorso),'the model itself read where the file is');
+    assert.doesNotMatch(sent,/TALOS cut|tolti/u);
     const adapter=createTuiEventAdapter();adapter.bindSession(sessionId);
-    const saved=raw.flatMap(row=>adapter.translateAll(row)).find(e=>e.type==='tool.output.saved') as any;
-    assert.equal(saved?.path,marker!.path);
+    const row=raw.flatMap(event=>adapter.translateAll(event)).find(e=>e.type==='tool.output.saved') as any;
+    assert.equal(row?.path,saved.percorso,'the row\'s path is the field\'s');
+    assert.equal(row?.totalChars,saved.caratteri);
+    assert.ok(row?.keptChars>0&&row.keptChars<saved.caratteri,String(row?.keptChars));
+    const bridge=createV2EventBridge(sessionId,()=>'2026-12-13T00:00:00.000Z');
+    const completed=raw.map(event=>bridge.translate(event)).flat().find((e:any)=>e?.type==='tool.completed') as any;
+    assert.deepEqual({path:completed?.data?.savedOutput?.path,chars:completed?.data?.savedOutput?.chars,lines:completed?.data?.savedOutput?.lines},{path:saved.percorso,chars:saved.caratteri,lines:saved.righe},'v2 savedOutput');
+    assert.equal(completed?.data?.details?.uscitaSalvata,undefined,'the field is not repeated among the details');
   }finally{await context.runtime.close?.();await fake.close();}
 }));

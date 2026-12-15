@@ -130,3 +130,91 @@ test('C3-CONVERSAZIONE-PAUSA — a paused delegation reads «paused» to the mod
   assert.equal(statoDellaConversazione({ ...base, motivoChiusura: 'errore' }), 'error');
   assert.equal(statoDellaConversazione({ ...base, motivoChiusura: 'fermata' }), 'stopped by the person');
 });
+
+
+/* Il lotto 9 vale a Galaxy accesa (revisione L7, ROSSO 2): queste prove passano l interruttore acceso come ultimo argomento, come farebbe la costante. */
+const statoG = (r, adesso = Date.now()) => statoDellaConversazione(r, adesso, true);
+const sfogliaG = (righe, o = {}) => sfogliaConversazioni(righe, o, true);
+const cercaG = (voci, o = {}) => cercaConversazioni(voci, o, true);
+
+/*
+ * Galaxy V2, lotto 9 (forma FORMA-GALAXY-V2-CODICE-027-2026-12-06, riga 40): `conversation_search` dice gli stessi stati della Galaxy, dalla
+ * STESSA funzione del lotto 1 (`src/galaxy-stati.mjs`, che `frontend/src/features/galaxy/stati.ts` riesporta), e la riga dice il motivo
+ * dell'attesa. Le parole che il modello riceve già restano; si aggiungono «new» e i filtri «paused» e «new».
+ */
+test('GALAXY-L9-01 gli stati della Galaxy: «new» per la chat che aspetta il primo messaggio, «paused» filtrabile, gli agenti al lavoro sono «running»', async () => {
+  const { DA_BOARD, classeDellaRiga, statoGalaxyDellaRiga } = await import('../src/galaxy-stati.mjs');
+  const base = { conclusa: true, interrotta: false };
+  assert.equal(statoG({ ...base, primoMessaggioAtteso: true }), 'new');
+  assert.equal(statoG({ ...base, ultimoEsito: 'successo', discendentiAlLavoro: 2 }), 'running', 'i suoi agenti lavorano ancora');
+  assert.equal(statoG({ ...base, ultimoEsito: 'errore', motivoChiusura: 'in-pausa' }), 'paused');
+  assert.equal(statoG({ ...base, inAttesaRichiestaMcp: true }), 'waiting for the person');
+  assert.equal(statoG({ ...base, inAttesaDiscendente: true }), 'waiting for the person');
+  assert.equal(statoG({ conclusa: false, inizioGiroAlle: '2026-12-07T09:00:00Z', ultimoEventoAlle: 0 }), 'running', 'muta resta «running»');
+  assert.equal(statoG({ ...base }), 'unknown', 'senza esito la parola di oggi resta');
+  /* una sola fonte: per ogni classe della Bacheca la parola segue lo stato della Galaxy */
+  const PAROLE = { serve: 'waiting for the person', errore: 'error', lavoro: 'running', agenti: 'running', muta: 'running', pausa: 'paused',
+    interrotta: 'interrupted', fermata: 'stopped by the person', nuova: 'new', finita: 'done' };
+  const righe = [{ inAttesaApprovazione: true }, { interrotta: true }, { conclusa: false }, { conclusa: true, discendentiAlLavoro: 1 }, { conclusa: true, primoMessaggioAtteso: true },
+    { conclusa: true, ultimoEsito: 'errore', motivoChiusura: 'fermata' }, { conclusa: true, ultimoEsito: 'errore', motivoChiusura: 'in-pausa' }, { conclusa: true, ultimoEsito: 'errore' },
+    { conclusa: true, ultimoEsito: 'successo' }];
+  for (const r of righe) assert.equal(statoG(r), PAROLE[DA_BOARD[classeDellaRiga(r)]], JSON.stringify(r));
+  assert.equal(statoGalaxyDellaRiga({ conclusa: false, ultimoEventoAlle: 1_000 }, 1_000 + 120_000), 'muta');
+  const out = sfogliaG([riga('n1', { primoMessaggioAtteso: true, ultimoEsito: null }), riga('p1', { ultimoEsito: 'errore', motivoChiusura: 'in-pausa' }), riga('d1')], { status: 'new' });
+  assert.match(out, /^Conversations: showing 1 of 1/u); assert.match(out, /— new · .* — id n1/u);
+  assert.match(sfogliaG([riga('p1', { ultimoEsito: 'errore', motivoChiusura: 'in-pausa' }), riga('d1')], { status: 'paused' }), /showing 1 of 1[\s\S]*— id p1/u);
+  assert.match(sfogliaG([riga('d1')], { status: 'sleeping' }), /Use one of: running, waiting, done, error, stopped, interrupted, paused, new\./u);
+});
+
+test('GALAXY-L9-02 la riga dice PERCHÉ aspetta: il permesso con l attrezzo e cosa, la domanda, il piano, il server MCP, un agente', async () => {
+  const att = (extra) => sfogliaG([riga('w', { conclusa: false, ultimoEsito: null, ...extra })]);
+  assert.match(att({ inAttesaApprovazione: true, motivoAttesa: { tipo: 'permesso', attrezzo: 'Bash', cosa: 'npm test' } }), /— waiting for the person · waiting for: permission for Bash \(npm test\) · /u);
+  assert.match(att({ inAttesaApprovazione: true }), /waiting for: a permission · /u, 'senza il campo nuovo non si inventa l attrezzo');
+  assert.match(att({ inAttesaDomanda: true, motivoAttesa: { tipo: 'domanda', testo: 'Quale cartella?' } }), /waiting for: an answer to «Quale cartella\?» · /u);
+  assert.match(att({ inAttesaDomanda: true, motivoAttesa: { tipo: 'permesso', attrezzo: 'Bash', cosa: 'x' } }), /waiting for: an answer to a question · /u, 'un motivo di un altro tipo non vale');
+  assert.match(att({ inAttesaPiano: true }), /waiting for: approval of a plan · /u);
+  assert.match(att({ inAttesaRichiestaMcp: true }), /waiting for: an MCP server request · /u);
+  assert.match(att({ inAttesaDiscendente: true }), /waiting for: one of its agents needs the person · /u);
+  assert.doesNotMatch(sfogliaG([riga('d')]), /waiting for:/u, 'chi non aspetta non ha motivo');
+  const cerca = cercaG([{ riga: riga('w', { nome: 'login', conclusa: false, ultimoEsito: null, inAttesaApprovazione: true, motivoAttesa: { tipo: 'permesso', attrezzo: 'Bash', cosa: 'npm test' } }), eventi: [] }], { query: 'login' });
+  assert.match(cerca, /— waiting for the person · waiting for: permission for Bash \(npm test\) · last activity/u, 'anche cercando');
+});
+
+/*
+ * Revisione L7 del 07/12, ROSSO 2 (giudice v3281: a interruttore spento il prodotto è quello di oggi): con `GALAXY_V2_ACCESO` spento il
+ * modello riceve le stesse parole e le stesse ASSEGNAZIONI di prima del lotto 9 (la funzione di 206f3b50a, copiata qui sotto), senza
+ * «waiting for:» e coi sei filtri di prima. Il lotto 9 vale solo a Galaxy accesa.
+ */
+function statoDi206f3b50a(r) {
+  if (r.inAttesaApprovazione || r.inAttesaDomanda || r.inAttesaPiano) return 'waiting for the person';
+  if (r.interrotta) return 'interrupted';
+  if (!r.conclusa) return 'running';
+  if (r.ultimoEsito === 'errore' && r.motivoChiusura === 'fermata') return 'stopped by the person';
+  if (r.ultimoEsito === 'errore' && r.motivoChiusura === 'in-pausa') return 'paused';
+  if (r.ultimoEsito === 'errore') return 'error';
+  if (r.ultimoEsito === 'successo') return 'done';
+  return 'unknown';
+}
+test('GALAXY-L9-SPENTA a Galaxy spenta (di serie) il modello riceve le assegnazioni di prima, riga per riga', async () => {
+  const m = await import('../src/conversazioni-per-il-modello.mjs');
+  const { GALAXY_V2_ACCESO } = await import('../src/galaxy-campi-elenco.mjs');
+  assert.equal(GALAXY_V2_ACCESO, false, 'di serie spenta');
+  const si = [undefined, true]; const esiti = [null, 'successo', 'errore']; const motivi = [null, 'fermata', 'in-pausa', 'errore'];
+  let righe = 0;
+  for (const inAttesaApprovazione of si) for (const inAttesaDomanda of si) for (const inAttesaRichiestaMcp of si) for (const inAttesaDiscendente of si)
+    for (const interrotta of [false, true]) for (const conclusa of [false, true]) for (const ultimoEsito of esiti) for (const motivoChiusura of motivi)
+      for (const primoMessaggioAtteso of si) for (const discendentiAlLavoro of [0, 2]) {
+        const r = { inAttesaApprovazione, inAttesaDomanda, inAttesaRichiestaMcp, inAttesaDiscendente, interrotta, conclusa, ultimoEsito, motivoChiusura, primoMessaggioAtteso, discendentiAlLavoro };
+        assert.equal(m.statoDellaConversazione(r), statoDi206f3b50a(r), JSON.stringify(r)); righe += 1;
+      }
+  assert.equal(righe, 3072);
+  const aspetta = riga('w', { conclusa: false, ultimoEsito: null, inAttesaApprovazione: true, motivoAttesa: { tipo: 'permesso', attrezzo: 'Bash', cosa: 'npm test' } });
+  assert.doesNotMatch(m.sfogliaConversazioni([aspetta]), /waiting for:/u);
+  const voce = { riga: { ...aspetta, nome: 'login' }, eventi: [] };
+  assert.match(m.cercaConversazioni([voce], { query: 'login' }), /— waiting for the person · last activity/u, 'cercando: niente motivo a Galaxy spenta');
+  assert.doesNotMatch(m.leggiConversazione(voce, { conversation_id: 'w' }), /waiting for:/u, 'leggendo: niente motivo a Galaxy spenta');
+  assert.match(m.leggiConversazione(voce, { conversation_id: 'w' }, true), /waiting for: permission for Bash \(npm test\)/u, 'acceso, il motivo c è');
+  assert.match(m.sfogliaConversazioni([riga('d1')], { status: 'sleeping' }), /Use one of: running, waiting, done, error, stopped, interrupted\./u);
+  assert.match(m.sfogliaConversazioni([riga('p1', { ultimoEsito: 'errore', motivoChiusura: 'in-pausa' })], { status: 'paused' }), /unknown status «paused»/u);
+  assert.match(m.sfogliaConversazioni([riga('n1', { primoMessaggioAtteso: true })], { status: 'new' }), /unknown status «new»/u);
+});

@@ -256,3 +256,18 @@ test('PD-10 — il router lascia passare i livelli documentati e consegna le not
   assert.equal(inviato.reasoning_effort, 'max', 'alias canonico xhigh→max');
   assert.deepEqual(consegnati, [], 'alias silenzioso (Decisione 1): né avviso né nota');
 });
+
+test('R31-GLM (giudice v3577, 11/12/2026): glm-5.3 parte col ragionamento basso, gli altri GLM restano sul predefinito del fornitore', async () => {
+  const store = createProviderCredentialStore({ env: { Z_AI_API_KEY: CHIAVE_FINTA } });
+  const probe = createProviderProbe({ ...deps(store), fetchImpl: async () => Response.json({ data: [{ id: 'glm-5.3' }, { id: 'glm-5.3-flash' }, { id: 'glm-5.2' }] }, { status: 200 }) });
+  const { modelli } = await probe.elencaModelli('zai');
+  const effort = Object.fromEntries(modelli.map((m) => [m.id, m.reasoning?.defaultEffort]));
+  assert.equal(effort['zai:glm-5.3'], 'low');
+  assert.equal(effort['zai:glm-5.3-flash'], 'max');
+  assert.equal(effort['zai:glm-5.2'], 'max');
+  /* il verso contrario: un predefinito del modello fuori dai suoi livelli si rifiuta */
+  const r = REGISTRO_FORNITORI.zai;
+  const guasto = { ...r, modelliNoti: r.modelliNoti.map((m) => m.id === 'glm-5.3' ? { ...m, ragionamento: { ...m.ragionamento, livelloPredefinito: 'minimal' } } : m) };
+  assert.throws(() => verificaRegistro({ zai: guasto }), /default reasoning level/u);
+  assert.equal(verificaRegistro({ zai: r }), true);
+});

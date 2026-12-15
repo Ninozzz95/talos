@@ -6,7 +6,11 @@
  *   stesso nome; vive per ascoltatore, in memoria, mai sul disco. Lista CHIUSA: un valore sconosciuto si ignora.
  *   ⛔ CLI: un ponte INOLTRA la capacità del client remoto, non la aggiunge mai.
  */
-export const CAPACITA_DEI_CLIENT = Object.freeze(['chiamata-dal-testo']);
+/* Riga 238, secondo giro (revisione R-REG-03, giudice v3218): `talos.seguiti` — il client sa mostrare le proposte di seguito. Senza nessun
+   client collegato che la dichiara la chiamata dei seguiti non parte (zero spesa) e l'evento non si consegna: il telefono di oggi non la
+   dichiara, la finestra del PC sì (`legacy/app.js`, all'apertura del flusso, come `chiamata-dal-testo`). */
+export const CAPACITA_SEGUITI = 'talos.seguiti';
+export const CAPACITA_DEI_CLIENT = Object.freeze(['chiamata-dal-testo', CAPACITA_SEGUITI]);
 
 /** Le capacità dichiarate (elenco o stringa separata da virgole), filtrate sulla lista chiusa. */
 export function capacitaDichiarate(valori) {
@@ -17,6 +21,7 @@ export function capacitaDichiarate(valori) {
 /** La capacità che serve per vedere un evento, o `null`. */
 export function capacitaRichiesta(evento) {
   if (evento?.type === 'ApprovalRequested' && evento.azione?.semprePersona === true) return 'chiamata-dal-testo';
+  if (evento?.type === 'CUSTOM' && evento.name === 'talos.seguiti') return CAPACITA_SEGUITI;
   return null;
 }
 

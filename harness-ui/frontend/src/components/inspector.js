@@ -127,7 +127,7 @@ export function righeFinestraSulLimite({ usage = null, ripartizione = null, limi
     titoloDestra: `${segno}${kilo(limite.soglia)}`,
     righe,
     fette: r.voci.filter((v) => v.percentuale !== null).map((v) => ({ id: v.id, percentuale: v.percentuale })),
-    perche: p ? tr(p.chiave, { soglia: kilo(p.soglia), finestra: p.finestra === null ? '—' : kilo(p.finestra), catalogo: Number.isSafeInteger(p.catalogo) ? kilo(p.catalogo) : '—' }) : '',
+    perche: p ? tr(p.chiave, { soglia: kilo(p.soglia), finestra: p.finestra === null ? '—' : kilo(p.finestra), catalogo: Number.isSafeInteger(p.catalogo) ? kilo(p.catalogo) : '—', lavoro: Number.isSafeInteger(p.lavoro) ? kilo(p.lavoro) : '—' }) : '',
     // la card compressa (C1, 10/10): misurato su limite; la percentuale la dice la barra, che da compressa resta (foto: «98k · …» tagliato)
     anteprima: `${r.usati === null ? '—' : `${stimato ? '~' : ''}${kilo(r.usati)}`} / ${segno}${kilo(limite.soglia)}`,
   };

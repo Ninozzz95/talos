@@ -469,7 +469,7 @@ const REGOLE = [
      *   si può verificare: il progetto non documenta come si installa il motore, e la carta non lo inventa.
      */
     id: 'motore-locale-assente',
-    riconosce: (t) => /\bLOCAL_RUNTIME_NOT_CONFIGURED\b/.test(t) || /motore locale non è configurato/i.test(t),
+    riconosce: (t) => /\bLOCAL_RUNTIME_NOT_CONFIGURED\b/.test(t) || /motore locale non è configurato|local engine is not configured/i.test(t), // F8 L3: the server's English sentence too
     spiega: () => ({
       cosa: t('errori.turno.motoreLocaleAssente.cosa'),
       perche: t('errori.turno.motoreLocaleAssente.perche'),
@@ -644,6 +644,23 @@ const REGOLE = [
   },
   {
     /*
+     * Row 58, 12/12/2026: the COMPUTER memory is full (Windows commit limit, «paging file is too small», a CPU buffer that cannot be
+     *   allocated, std::bad_alloc). The text also says «failed to load model», so without this rule it became «not ready in time, try
+     *   again»: wrong, trying again changes nothing. It is not the graphics card (that is `modello-non-entra`, above).
+     */
+    id: 'memoria-computer-piena',
+    riconosce: (t) => /paging file is too small|file di paging è troppo piccolo|(?:failed|unable) to allocate (?:a )?CPU(?:_\w+)? buffer|cpu_buffer_type_alloc_buffer: failed to allocate|std::bad_alloc|Cannot allocate memory|ERROR_COMMITMENT_LIMIT/i.test(t),
+    spiega: () => ({
+      cosa: t('errori.turno.memoriaComputerPiena.cosa'),
+      perche: t('errori.turno.memoriaComputerPiena.perche'),
+      rimedi: [
+        t('errori.turno.memoriaComputerPiena.rimedio1'),
+        t('errori.turno.memoriaComputerPiena.rimedio2'),
+      ],
+    }),
+  },
+  {
+    /*
      * ⛔ 27/10/2026 (G-R6, revisione del blocco 10) — il router del motore locale non risponde e taskkill non l'ha fermato: il modello
      *   NON si carica una seconda volta accanto alla sua copia. Prima arrivava come `RUNTIME_PROCESS_FAILED` e diventava la carta
      *   «non ancora tradotta» con «Riprova il giro»: il rimedio sbagliato, riprovare aspetta lo stesso router incantato. Il server ha ora
@@ -671,10 +688,12 @@ const REGOLE = [
      * non e' ancora tradotta»), ed e' proprio il segnale che serviva una regola in piu'.
      */
     id: 'runtime-non-pronto',
-    riconosce: (t) => /llama-server non è diventato pronto|non è diventato pronto entro|runtime non pronto|failed to load model/i.test(t),
+    /* F8 L3 (riga 62, point 4 of 11/11): the supervisor writes it in English, «llama-server did not become ready within 36 s (12.0 GB
+       model)» (`llama-server-supervisor.mjs`, RUNTIME_HEALTH_TIMEOUT): the Italian form alone left it «not translated yet» */
+    riconosce: (t) => /llama-server non è diventato pronto|non è diventato pronto entro|did not become ready within|runtime non pronto|failed to load model/i.test(t),
     spiega: (testo) => {
-      const secondi = (/entro (\d+)\s*s/i.exec(testo) || [])[1];
-      const taglia = (/modello di ([^)]+)\)/i.exec(testo) || [])[1];
+      const secondi = (/(?:entro|within) (\d+)\s*s/i.exec(testo) || [])[1];
+      const taglia = (/modello di ([^)]+)\)|\(([\d.]+ GB) model\)/i.exec(testo) || []).slice(1).find(Boolean);
       const forma = `${taglia ? 'Taglia' : ''}${secondi ? 'Attesa' : ''}`;
       return {
         cosa: t('errori.turno.runtimeNonPronto.cosa'),

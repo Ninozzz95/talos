@@ -232,6 +232,7 @@ export function createRuntimeSupervisor(options:Options){
     async requestSent(sessionId){return (await ensureRuntime()).requestSent?.(sessionId)??null;},
     async machineCapacity(){return (await ensureRuntime()).machineCapacity?.()??null;},
     async modelPreferences(action){return (await ensureRuntime()).modelPreferences?.(action)??null;},
+    async workingWindow(input){return (await ensureRuntime()).workingWindow?.(input)??null;},
     async contextManager(sessionId,request){return (await ensureRuntime()).contextManager?.(sessionId,request)??null;},
     async contextStatus(sessionId){return (await ensureRuntime()).contextStatus?.(sessionId)??{schema:'talos.cli.context-status.v1',sessionId,available:false,reason:'runtime-unavailable',measurement:null,budget:null,autoCompaction:{enabled:false,triggerRatio:0.5,triggerPercent:50,targetRatio:null,provenance:'runtime-supervisor'},cache:{promptTokens:null,cachedTokens:null,percent:null,provenance:'unavailable'},cost:{usd:null,provenance:'unavailable'},sources:{activeVersionId:null,activeSourceCount:null,summaryCitationCount:null,provenance:'unavailable'}};},
     async listSessions(options){return (await ensureRuntime()).listSessions(options);},

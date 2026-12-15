@@ -211,6 +211,7 @@ test('static handler serves only the mapped assets (HTML/CSS/JS + real fonts + r
     'instrument-sans-latin-ext-600-normal.woff2', 'instrument-sans-latin-600-normal.woff2',
     'jetbrains-mono-latin-ext-400-normal.woff2', 'jetbrains-mono-latin-400-normal.woff2',
     'jetbrains-mono-latin-ext-500-normal.woff2', 'jetbrains-mono-latin-500-normal.woff2',
+    'source-serif-4-600-normal.woff2',
   ].map((name) => `/fonts/${name}`);
   for (const route of ['/', '/index.html', '/styles.css', '/app.js', '/talos/brand/logo-short.svg', ...fontRoutes]) {
     const response = await fetch(base + route);
