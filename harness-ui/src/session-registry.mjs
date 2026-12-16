@@ -1,9 +1,13 @@
 import { approvabileFuori, datoDellAzione } from './approvabile-fuori.mjs';
+import { aggiornaCampiGalaxy, campiGalaxyDellaRiga, storiaGalaxy } from './galaxy-campi-elenco.mjs'; // Galaxy V2 L2: campi facoltativi dell'elenco
 import { validaRichiestaElicitazione, validaRispostaElicitazione } from './mcp-elicitation-contract.mjs';
 import { creaTimelineAgenti } from './agent-timeline.mjs';
 import { copiaDellaRichiesta, ripartizioneDellaRichiesta } from './richiesta-del-giro.mjs'; // C1 (10/10): la scheda Contesto
 import { creaRegistroLetture } from './letture-prima-di-sovrascrivere.mjs'; // T25/B09
 import { delegaLimitata } from './delegation-contract.mjs';
+import { costruisciCatalogoAgenti, idDegliAgenti, risolviAgenteChiesto } from './catalogo-agenti.mjs';
+import { attrezziDelProfilo, caricaProfiliAgenti } from './profili-agenti.mjs'; // G1 A2b: agents/*.md
+import { creaWorktreeFiglie } from './worktree-figlia.mjs'; // G1 A2b: a worktree per child in modifica
 import { attivitaDellaVoce, contatoriAttivitaDellaVoce } from './attivita-figlia.mjs';
 import { ContrattoDomandaUtenteError, ESITO_DOMANDA_SCADUTA_PROSEGUE, ESITO_DOMANDA_SENZA_INTERFACCIA, ESITO_DOMANDA_SOSTITUITA, validaDomandeUtente, validaRispostaDomanda } from './user-question-contract.mjs';
 import { ContrattoPianoError, PERMESSI_DOPO_IL_PIANO, esitoPianoPerIlModello, improntaPiano, validaDecisionePiano, validaPiano } from './plan-contract.mjs';
@@ -73,8 +77,8 @@ import { randomUUID } from 'node:crypto';
 import { provaUnServerMcp } from './mcp-session.mjs'; // R5.8 (18/10/2026): prova e riconnessione di un server MCP
 import { canonicalHash } from './workflow/canonical-json.mjs'; // G02-6: la firma di un avvio idempotente (RFC 8785)
 import { testoFinestraAllargata } from './finestra-che-cresce.mjs'; // L1 1.3 (A-3): la riga della finestra allargata a fine giro
-import { realpath } from 'node:fs/promises';
-import { lstatSync, realpathSync } from 'node:fs'; // G3-REV-17: la chiave di una cartella è il suo percorso vero
+import { realpath, copyFile as copiaFileDelRamoReale, lstat as lstatDelRamo, mkdir as mkdirDelRamo, readdir as readdirDelRamo, rm as rmDelRamo } from 'node:fs/promises'; // M8: la copia del fork, file per file
+import { constants as costantiDelFs, existsSync, lstatSync, realpathSync } from 'node:fs'; // G3-REV-17: la chiave di una cartella è il suo percorso vero
 import { join, parse as parsePath, resolve as resolvePath, sep as sepPath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -95,13 +99,14 @@ import { CARATTERI_MINIMI_PER_ALLEGARE, CODICE_RICHIESTA_TROPPO_GRANDE, indiceRi
 // ⭐ 06/10/2026 — la ricarica della memoria post-compact (opzione A, ricerca 5×5×5×5 §6.4): il blocco di
 // fatti freschi fuso nella proiezione della compattazione in background (e passato al riassuntore manuale).
 import * as ricaricaPostCompact from './kernel/ricarica-post-compact.mjs';
-import { capacitaDichiarate, eventoVisibileCon } from './capacita-dei-client.mjs'; // R-34 parte 2: la carta di una chiamata scritta come testo
+import { CAPACITA_SEGUITI, capacitaDichiarate, eventoVisibileCon } from './capacita-dei-client.mjs'; // R-34 parte 2: la carta di una chiamata scritta come testo; riga 238: `talos.seguiti`
 import { stimaTokenConversazione, INTESTAZIONE_SFONDO, ATTREZZI_OPENAI, MARCATORE_CACHE_UN_ORA, MARCATORE_CACHE_CINQUE_MINUTI, CARTA_SEMPRE, percorsoDiFile } from './kernel/talosHarness.mjs';
 import {
   avviaSessione as avviaSessioneReale,
   compattaSessione as compattaSessioneReale,
   riassumiPerCompattazione as riassumiPerCompattazioneReale, // F3 (24/09): una richiesta di riassunto col trasporto di un giro
   rispondiALato as rispondiALatoReale, // FE-010
+  chiediSeguitiAlModello as chiediSeguitiAlModelloReale, // proposte di seguito (riga 238, 0.2.7)
   eseguiComandoDiretto as eseguiComandoDirettoReale,
   // ⭐ L5 (12/09): la lettura di una pagina per la ri-verifica nel tempo — la STESSA di `naviga`, mai una seconda.
   leggiPaginaPerLaVista,
@@ -115,6 +120,7 @@ import {
 import {
   approvalRequested, approvalResolved, MOTIVI_DEL_SI_SENZA_PERSONA, userQuestionRequested, userQuestionResolved, mcpElicitationRequested, mcpElicitationResolved, hookInvoked, queuedMessageDelivered, workspaceChanged, contextEngineEvent,
   runRedirectApplied, runRedirectCancelled, runRedirectFailed, runRedirectRequested,
+  seguitiProposti, // proposte di seguito (riga 238, 0.2.7): `talos.seguiti`, effimero
   /* ⛔ BC-76 (17/09/2026): qui c'erano anche `runStarted`, `runFinished`, i `textMessage*`, i
      `reasoningMessage*`, `toolCallStart` e `toolCallArgs`. Li usava SOLO `eseguiRuntimeLocale`, che
      traduceva a mano il flusso del motore locale in eventi AG-UI; adesso quel flusso lo traduce il
@@ -123,6 +129,7 @@ import {
      base `d4ca608e`, dove compare **una volta sola** in tutto il file — cioè qui, importato e mai
      chiamato. Nessun comportamento cambia; se ne va perché adesso si vede. */
 } from './agui-events.mjs';
+import { aCrediti, chiediSeguiti, costruisciRichiestaSeguiti, motivoPerNonProporre } from './seguiti.mjs'; // riga 238, 0.2.7
 import { CustomTaskError, preparaEsecuzioneLibera as preparaEsecuzioneLiberaReale } from './custom-task.mjs';
 import { contaGrafemi, nomeConSuffisso, nomeMostrato, primiGrafemi, titoloBreve, TITOLO_MASSIMO } from './titolo-breve.mjs'; // 15/10/2026: una regola sola per i nomi corti
 import { creaRegistroRicerche } from './kernel/ricerche-in-corso.mjs'; // F001b (owner 01/10/2026): le ricerche che continuano
@@ -149,8 +156,9 @@ import {
   WorkspaceFileError,
 } from './workspace-files.mjs';
 import { guardaWorkspace as guardaWorkspaceReale } from './workspace-watcher.mjs';
-import { EVENTO_ALLEGATI_LEGATI, allegatiDaEventi } from './allegati-dati.mjs'; // decisioni 43 e 47
-import { bollaPerLaConsegna, fraseDelTitolo } from './bolla-della-persona.mjs'; // C09 (owner 10/10/2026): la copia per lo schermo del messaggio della persona
+import { EVENTO_ALLEGATI_LEGATI, allegatiDaEventi, cartellaDegliAllegati } from './allegati-dati.mjs'; // decisioni 43 e 47
+import { cartellaDelleViste, collegamentiNelleViste, costruisciVista, togliVista } from './vista-allegati.mjs'; // riga 8 (PC 0.2.7): $TALOS_ALLEGATI
+import { bollaPerLaConsegna, fraseDelTitolo, TIPO_MODIFICA_DEL_BLOCCO } from './bolla-della-persona.mjs'; // C09 (owner 10/10/2026): la copia per lo schermo del messaggio della persona
 import { analizzaEvidenzaDelega, compitoDaPromptDiDelega, creaSubagentOrchestrator, esisteCartella, esitoDelegaDaEventi, riassuntoDelegaDaDetto, riassuntoDelegaDaEventi, verdettoDelegaDaEventi } from './subagent-orchestrator.mjs';
 import {
   caricaHooks as caricaHooksReale,
@@ -238,7 +246,7 @@ import { chiaveDellaCartaDiFuori } from './kernel/talosHarness.mjs'; // P018 (11
 import { NOTA_RIPRENDI_DOPO_ERRORE, NOTA_RIPRENDI_DOPO_INTERRUZIONE } from './kernel/talosHarness.mjs'; // decisioni 198-199
 import { passoDaRiprendere, STATO_INIZIALE_DA_RIPRENDERE } from './da-riprendere.mjs'; // decisioni 198-199: c'è qualcosa da riprendere?
 import { normalizzaBozzaSegnalazione } from './segnalazione-problema.mjs'; // «Segnala un problema» (owner 29/10/2026)
-import { testoDelRisultatoFiglio } from './kernel/confine-dati.mjs'; // F-027, estensione (owner 03/10/2026): il resoconto della figlia è dato
+import { avvolgiDati, testoDelRisultatoFiglio } from './kernel/confine-dati.mjs'; // F-027, estensione (owner 03/10/2026): il resoconto della figlia è dato
 import { taglioPrimaDelGiro } from './taglio-del-giro.mjs'; // fork «prima del giro», lane CLI, owner 03/10/2026
 import { runWithProcessOutput } from './process-output-session.mjs';
 import { creaLettoreUscita, creaSorveglianteServerLocali } from './server-locali.mjs'; // owner 27/10/2026: i server locali nel Browser
@@ -506,6 +514,8 @@ import {
   esisteSessionePersistita,
   cartellaPagineWebDi, // politica di taglio di `naviga` (owner 01/10/2026): la cartella delle pagine della sessione
   cartellaIncollatiDi, // §4.2 regola K (owner 22/10/2026): le copie intere delle richieste vecchie accorciate per il modello
+  cartellaUsciteDi, // M8 (owner 11/12/2026): le uscite lunghe degli attrezzi salvate intere
+  potaUsciteOrfane as potaUsciteOrfaneReale, // M8: all'avvio, le cartelle `uscite/<id>` di chat che non ci sono più
   leggiRegistro as leggiRegistroReale,
   leggiRegistroAStream as leggiRegistroAStreamReale, // F2-bis B (24/09): il replay legge A STREAM, mai l'array intero
   leggiIntestazioneSessione as leggiIntestazioneSessioneReale, // LONG-CHAT tappa B (07/10): la sola prima riga, per sapere la famiglia
@@ -517,6 +527,7 @@ import {
   detentoreCheRifiuta as detentoreCheRifiutaReale, // 14/11/2026 (sesto giro dell'affitto): il rifiuto si sa prima del numero
   adottaRigheInAttesaSync as adottaRigheInAttesaReale,
 } from './session-store.mjs';
+import { RE_NOME_USCITA_SALVATA, TETTO_FILE_USCITA, TETTO_USCITE_DELLA_CHAT, tagliaRisultatoDellaFiglia } from './kernel/uscita-su-file.mjs'; // M8: «Apri» dell'uscita salvata, solo un nome; i tetti della copia del fork; G1 A2 cura 3: il tetto del testo di una figlia
 import { CAMPO_ATTESA, TIPO_ADOTTATA, TIPO_ATTESA, aggiungiAllAttesaSync, leggiAttesa, righeAncoraInAttesa, sessioniConAttesa } from './session-attesa.mjs';
 import { fraseDetentore } from './session-lease.mjs';
 import { applicaLaVista, eRigaDiAdozione, intervalliDellaRinumerazione, sogliaDellaRinumerazione } from './rinumerazione-giornale.mjs'; // 13/11/2026: pezzo 4; 14/11/2026: la regola V del terzo giro
@@ -1032,6 +1043,11 @@ function eventoVisibileA(evento, ascoltatore) {
 /** C'è almeno un client collegato a questa voce che sa mostrare la carta di una chiamata scritta come testo. */
 function clientCapace(voce) {
   for (const ascoltatore of voce?.ascoltatori ?? []) if (capacitaDegliAscoltatori.get(ascoltatore)?.has('chiamata-dal-testo')) return true;
+  return false;
+}
+/* Riga 238, secondo giro (R-REG-03): c'è almeno un client collegato che ha dichiarato questa capacità (le proposte di seguito: `talos.seguiti`) */
+function clientConCapacita(voce, capacita) {
+  for (const ascoltatore of voce?.ascoltatori ?? []) if (capacitaDegliAscoltatori.get(ascoltatore)?.has(capacita)) return true;
   return false;
 }
 
@@ -2452,6 +2468,48 @@ function usagePerEsecuzione(ordinati) {
 }
 
 /**
+ * ⭐ Cura G1 A1 (13/12/2026): quanto ha consumato una figlia su un agente in cloud, per la riga in chat della madre. Legge solo gli
+ *   eventi `consumo-fornitore` (ciò che il fornitore ha dichiarato); un evento rigiocato con lo stesso `_sequenza` conta una volta.
+ *   ⛔ `token` è `null` se nessuna chiamata ha riportato un consumo; `costoUsd` è `null` se anche una sola chiamata non ha
+ *   dichiarato il costo: mai un totale parziale, mai uno «0 $» inventato (la disciplina di `knownCostUsd`).
+ * @returns {null | {token: {ingresso: number, uscita: number} | null, costoUsd: number | null}} `null` = nessuna chiamata
+ */
+export function consumoDellaFigliaInCloud(eventi) {
+  if (!Array.isArray(eventi)) return null;
+  const viste = new Set();
+  let chiamate = 0;
+  let ingresso = 0;
+  let uscita = 0;
+  let conConsumo = 0;
+  let costo = 0;
+  let costoCompleto = true;
+  const intero = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
+  for (const evento of eventi) {
+    if (evento?.type !== 'CUSTOM' || evento.name !== 'consumo-fornitore') continue;
+    if (typeof evento._sequenza === 'number') {
+      if (viste.has(evento._sequenza)) continue;
+      viste.add(evento._sequenza);
+    }
+    chiamate += 1;
+    const valore = evento.value ?? {};
+    const usage = valore.usage && typeof valore.usage === 'object' ? valore.usage : null;
+    if (usage) {
+      conConsumo += 1;
+      ingresso += intero(usage.prompt_tokens);
+      uscita += intero(usage.completion_tokens);
+    }
+    const dichiarato = Number.isFinite(valore.costoDichiarato) ? valore.costoDichiarato : usage?.cost;
+    if (Number.isFinite(dichiarato) && dichiarato >= 0) costo += dichiarato;
+    else costoCompleto = false;
+  }
+  if (chiamate === 0) return null;
+  return {
+    token: conConsumo > 0 ? { ingresso, uscita } : null,
+    costoUsd: costoCompleto ? Math.round(costo * 1e10) / 1e10 : null,
+  };
+}
+
+/**
  * ⭐⭐⭐ Il consumo dell'INTERA sessione: la somma dei totali per esecuzione.
  * ⛔ `null` quando nessuna esecuzione ha mai riportato consumo — «non
  * misurato» non è «zero», la stessa disciplina di `cacheDaEventi`.
@@ -2806,6 +2864,8 @@ export const STRUMENTI_ESTESI_PREDEFINITI = Object.freeze([
   'report_problem',
   // Centro assistenza (owner 01/11/2026): il kernel la offre solo con `aiutoTalos` (la guida portata da chi ospita)
   'talos_help',
+  // Riga 8 (PC 0.2.7): lo spazio degli allegati, sola lettura — il kernel lo offre solo con `spazioAllegatiFn` (il PC)
+  'allegati_spazio',
   // Fase 8 «Impostazioni dalla chat» (owner 01/11/2026): il kernel la offre solo al root e solo con `onImpostazioniFn` (il desktop)
   'app_settings',
   'research_find', 'research_start', 'research_read', 'research_rename', // C5: research_list + research_search → research_find
@@ -2950,6 +3010,12 @@ export function createSessionRegistry({
    */
   coordinazione = false,
   modelliDisponibiliFn = null,
+  /*
+   * ⭐ G1 A1-nucleo (13/12/2026) — `{ cloudSpento }` (il desktop): ogni giro riceve `agentiDelegaFn`, gli agenti accesi fra cui il
+   *   modello sceglie `agente` in `delega_sottotask`. `cloudSpento: true` è l'interruttore dell'amministratore (nessun cloud).
+   *   Predefinita `null`: la CLI resta identica.
+   */
+  agentiDelega = null,
   preparaEsecuzioneFn,
   taskCatalogProvider = null,
   preparaEsecuzioneLiberaFn = preparaEsecuzioneLiberaReale,
@@ -3142,6 +3208,9 @@ export function createSessionRegistry({
      intero positivo | null`. Vince sulla variabile d'ambiente come l'opzione dell'adattatore (`tettoCompattazioneToken`), e il registro la
      passa anche al giro: senza, il riassunto di fine giro si preparava a una soglia diversa da quella dell'adattatore e si buttava. */
   tettoCompattazioneFn = null,
+  /* Riga 31 (owner 11/12/2026, Q2): la finestra di lavoro scelta dalla persona per il modello, sincrona, `(modelloPerRete) => intero
+     positivo | null` (desktop: `impostazioni-contesto.finestraDiLavoroPer`). Additivo: assente ⇒ la finestra vera del modello. */
+  finestraDiLavoroFn = null,
   /* 21/10/2026 (richiesta della CLI; owner 14/10, «il più economico dello stesso fornitore»): il modello che scrive i riassunti, sincrono,
      `(modelloPerRete) => string | null`; null, o una forma che non è un modello, ⇒ quello della conversazione, come oggi. Vale per il
      riassunto di fine giro qui e, passato al giro come `modelloRiassunto` + `finestraRiassuntoToken`, per quelli dentro il giro. */
@@ -3178,6 +3247,12 @@ export function createSessionRegistry({
   giroUsaIlMotoreFn = null,
   /* ⭐ F3 (24/09/2026), decisione 5 — chi chiama il modello per il riassunto in background (agent-service). */
   riassumiPerCompattazioneFn = riassumiPerCompattazioneReale,
+  /* Proposte di seguito (riga 238, 0.2.7; `seguiti.mjs`): `() => boolean`, l'interruttore di Impostazioni → Chat letto a ogni fine giro.
+     Assente (la CLI e il telefono di oggi) ⇒ mai una chiamata in più. `limitiDelPianoFn`: i limiti dell'ultima risposta del piano ChatGPT
+     (`chatgpt-uso.mjs`, `limiti()`), per non proporre quando il giro va a crediti. `chiediSeguitiFn`: la porta del trasporto, solo per prove. */
+  seguitiAccesiFn = null,
+  limitiDelPianoFn = null,
+  chiediSeguitiFn = chiediSeguitiAlModelloReale,
   rispondiALatoFn = rispondiALatoReale,
   /* L'Assistente (scelta F dell'owner, 16:55): `() => string|null`, il modello scelto nelle Impostazioni per l'Assistente; null, assente o
      uguale a quello della chat ⇒ il modello della chat sulla sua cache. Chi non la passa (CLI, telefono) resta col modello della chat. */
@@ -3231,6 +3306,11 @@ export function createSessionRegistry({
   journalRegolaDimensione = true,
   // ⭐⭐⭐ 30/8, QA visiva (Task 14) — stesso pattern iniettabile degli altri, per lo stesso motivo (mai una vera cancellazione su disco nei test unitari di questo file).
   eliminaSessionePersistitaFn = eliminaSessionePersistitaReale,
+  /* M8 (owner 11/12/2026): la potatura delle uscite salvate di chat che non ci sono più, una volta al primo ripristino (iniettabile per le prove) */
+  potaUsciteOrfaneFn = potaUsciteOrfaneReale,
+  /* M8, cura 1: la copia delle cartelle salvate nel fork — i tetti (gli stessi delle uscite) e la copia di un file, iniettabili per le prove */
+  tettiDellaCopiaDelRamo = { perFile: TETTO_FILE_USCITA, totale: TETTO_USCITE_DELLA_CHAT },
+  copiaFileDelRamoFn = copiaFileDelRamoReale,
   /*
    * ⭐⭐⭐ 28/8 — piano `elegant-spinning-dongarra.md`, FASE A (hook).
    * `cartellaTrustHook`: FUORI dal workspace di ogni progetto, stesso
@@ -3927,11 +4007,119 @@ export function createSessionRegistry({
   const compattazioniInBackground = new Map();
   let chiuso = false;
   let recuperoOutputCompletato = false, recuperoOutputInCorso;
+  let usciteOrfanePotate = false; // M8: la potatura delle uscite orfane, una volta per processo
   const eliminazioniOutputInCorso = new Set();
   /* Decisioni 43 e 47: il legame nel giornale, durevole: l'allegato resta leggibile dopo un riavvio. */
+  /*
+   * Riga 8 (PC 0.2.7): gli allegati che una conversazione vede. La sua storia (`allegatiDaEventi`, nell ordine del legame); una figlia delegata
+   * ha solo quelli scelti dalla madre (`allegatiDelPadre`, decisione 73), con nome e riferimento letti dall archivio. Giro 3 (giudice v3321): dopo
+   * un riavvio la scelta torna dall archivio (`sceltaDellaMadre`), dove la si salva prima di costruire la vista della figlia.
+   */
+  const sceltaDellaMadre = (voce) => (Array.isArray(voce?.allegatiDelPadre) ? voce.allegatiDelPadre
+    : voce?.padreId ? archivioAllegati?.sceltaDellaMadre?.(voce.sessionId) ?? null : null);
+  const allegatiDellaVoce = (voce) => {
+    const scelti = sceltaDellaMadre(voce);
+    if (Array.isArray(scelti)) {
+      return scelti.map((id) => archivioAllegati?.voceDi(id)).filter(Boolean).map(({ allegatoId, nome, riferimento }) => ({ allegatoId, nome, riferimento }));
+    }
+    return allegatiDaEventi(voce?.eventi);
+  };
+  const vistaDellaVoce = async (voce) => {
+    const radiceViste = cartellaDelleViste(cartellaStore);
+    if (!archivioAllegati || !radiceViste) return null;
+    await archivioAllegati.pronto();
+    if (Array.isArray(voce?.allegatiDelPadre)) await archivioAllegati.affida?.(voce.sessionId, voce.allegatiDelPadre);
+    const ids = allegatiDellaVoce(voce).map((a) => a.allegatoId);
+    const vista = await costruisciVista({ radiceViste, sessionId: voce.sessionId, allegati: archivioAllegati.perLaVista(ids),
+      registraImpronta: (id, sha) => archivioAllegati.registraImpronta(id, sha) });
+    if (!vista) return null;
+    return { ...vista, radiciProtette: [radiceViste, cartellaDegliAllegati(cartellaStore)] };
+  };
+  /* Giro 2 (giudice v3313): il solo confine, senza costruire la vista (nessuna impronta): la cartella che la vista avrà e le radici da proteggere */
+  const confineDellaVoce = (voce) => {
+    const radiceViste = cartellaDelleViste(cartellaStore);
+    if (!archivioAllegati || !radiceViste || !/^(?!\.+$)[A-Za-z0-9._-]{1,128}$/u.test(String(voce?.sessionId ?? ''))) return null;
+    return { cartella: join(radiceViste, voce.sessionId), radiciProtette: [radiceViste, cartellaDegliAllegati(cartellaStore)] };
+  };
+  /* Giro 3 (giudice v3320, punto 2): le voci note di un allegato nelle viste della sua famiglia: le chat legate (fork comprese) e le figlie
+     delegate che l hanno avuto dalla madre (salvate nell archivio, giudice v3321: tornano dopo un riavvio). Una chat non in memoria non dà la sua voce: quel
+     collegamento resta sconosciuto e `leggi` rifiuta; una figlia salvata conta solo se la sua scelta (`allegatiDellaVoce`) ha davvero l allegato. */
+  const collegamentiDellaFamiglia = (allegatoId) => {
+    const radiceViste = cartellaDelleViste(cartellaStore);
+    if (!archivioAllegati || !radiceViste || typeof allegatoId !== 'string' || allegatoId === '') return [];
+    const ids = new Set(archivioAllegati.legamiDi(allegatoId));
+    for (const sid of archivioAllegati.figlieDi?.(allegatoId) ?? []) ids.add(sid); // salvate da `affida` prima che la vista della figlia esista
+    const viste = [...ids].map((sid) => sessioni.get(sid)).filter(Boolean)
+      .map((v) => ({ sessionId: v.sessionId, allegati: archivioAllegati.perLaVista(allegatiDellaVoce(v).map((a) => a.allegatoId)) }));
+    return collegamentiNelleViste({ radiceViste, allegatoId, viste });
+  };
   const scriviLegami = (voce, allegati) => broadcast(voce, { type: 'CUSTOM', name: EVENTO_ALLEGATI_LEGATI, value: { allegati } }, { durable: true });
   /* BD7: «Modifica e rimanda» manda l'allegato ereditato subito dopo la fork: il controllo aspetta l'eredità */
   const ereditaInCorso = new Map();
+  /*
+   * M8, D1 del giudice (12/12/2026): una fork porta con sé le cartelle salvate della madre — uscite, pagine web, copie delle richieste
+   *   accorciate — e nella sua storia i percorsi puntano alle SUE copie: eliminata la madre, la figlia legge ancora il mezzo di un'uscita.
+   *   ⛔ Cura 1 (revisione M8, 13/12/2026): niente `cp` ricorsivo. Si copiano SOLO file regolari (lstat: niente collegamenti né giunzioni,
+   *   niente sottocartelle) con un solo nome sul disco (`nlink === 1`: un collegamento fisso a un file di fuori non diventa una copia
+   *   «nostra»), col nome della forma del kernel per QUELLA cartella (i temporanei `.uuid.tmp` restano fuori), nei tetti delle uscite
+   *   (32 MiB per file, 256 MiB in tutto). Ciò che non si copia si dice in una riga (copia parziale) e la figlia funziona lo stesso.
+   *   Il primo giro della figlia ASPETTA la copia (`copieDelRamo`): prima leggeva un file che poteva non esserci ancora. Come Hermes,
+   *   che scrive l'uscita intera prima di dare il percorso (`tools/results.py:21`). L'eliminazione della madre aspetta le copie in corso.
+   */
+  const copieDelleCartelleInCorso = new Set();
+  const copieDelRamo = new Map(); // id della figlia → la copia che il suo primo giro aspetta
+  const NOMI_DELLE_CARTELLE_SALVATE = [RE_NOME_USCITA_SALVATA, /^[a-z0-9.-]{1,60}-[0-9a-f]{10}\.txt$/u, /^richiesta-[0-9a-f]{16}\.txt$/u];
+  const cartelleSalvateDi = (sid) => (cartellaStore ? [cartellaUsciteDi(cartellaStore, sid), cartellaPagineWebDi(cartellaStore, sid), cartellaIncollatiDi(cartellaStore, sid)] : []);
+  const conPercorsiDelRamo = (messaggi, daId, aId) => {
+    const coppie = cartelleSalvateDi(daId).map((da, i) => [da, cartelleSalvateDi(aId)[i]]);
+    if (!Array.isArray(messaggi) || coppie.length === 0) return messaggi;
+    const cambia = (t) => coppie.reduce((acc, [da, a]) => (acc.includes(da) ? acc.split(da).join(a) : acc), t);
+    return messaggi.map((m) => {
+      if (typeof m?.content === 'string') return m.content.includes(daId) ? { ...m, content: cambia(m.content) } : m;
+      if (!Array.isArray(m?.content)) return m;
+      return { ...m, content: m.content.map((parte) => (typeof parte?.text === 'string' && parte.text.includes(daId) ? { ...parte, text: cambia(parte.text) } : parte)) };
+    });
+  };
+  const copiaLeCartelleSalvate = (daId, aId) => {
+    const copia = (async () => {
+      const saltati = [];
+      const sorgenti = cartelleSalvateDi(daId);
+      const destinazioni = cartelleSalvateDi(aId);
+      let totale = 0;
+      for (let i = 0; i < sorgenti.length; i += 1) {
+        let voci;
+        try {
+          const cartella = await lstatDelRamo(sorgenti[i]);
+          if (!cartella.isDirectory() || cartella.isSymbolicLink()) { saltati.push(`${sorgenti[i]}: not a plain folder`); continue; }
+          voci = await readdirDelRamo(sorgenti[i]);
+        } catch (errore) {
+          if (errore?.code !== 'ENOENT') saltati.push(`${sorgenti[i]}: ${errore?.code ?? errore?.message ?? errore}`); // nessuna cartella: niente da copiare
+          continue;
+        }
+        let destinazionePronta = false;
+        for (const nome of voci) {
+          if (!NOMI_DELLE_CARTELLE_SALVATE[i].test(nome)) continue; // temporanei e nomi d'altri: non sono file salvati da TALOS
+          try {
+            const info = await lstatDelRamo(join(sorgenti[i], nome));
+            if (!info.isFile() || info.nlink !== 1) { saltati.push(`${nome}: not a plain file`); continue; }
+            if (info.size > tettiDellaCopiaDelRamo.perFile) { saltati.push(`${nome}: over the per-file cap`); continue; }
+            if (totale + info.size > tettiDellaCopiaDelRamo.totale) { saltati.push(`${nome}: over the chat cap`); continue; }
+            if (!destinazionePronta) { await mkdirDelRamo(destinazioni[i], { recursive: true }); destinazionePronta = true; }
+            await copiaFileDelRamoFn(join(sorgenti[i], nome), join(destinazioni[i], nome), costantiDelFs.COPYFILE_EXCL);
+            totale += info.size;
+          } catch (errore) { saltati.push(`${nome}: ${errore?.code ?? errore?.message ?? errore}`); }
+        }
+      }
+      if (saltati.length > 0) console.warn(`[TALOS] fork ${aId}: partial copy of the saved outputs, ${saltati.length} skipped: ${saltati.slice(0, 10).join('; ')}`);
+    })().catch((errore) => { console.warn(`[TALOS] fork ${aId}: partial copy of the saved outputs: ${errore?.message ?? errore}`); });
+    copieDelleCartelleInCorso.add(copia);
+    copieDelRamo.set(aId, copia);
+    copia.finally(() => {
+      copieDelleCartelleInCorso.delete(copia);
+      if (copieDelRamo.get(aId) === copia) copieDelRamo.delete(aId);
+    });
+    return copia;
+  };
   /* BD4: gira senza nessuno che aspetti: un rifiuto qui, senza gestore, chiuderebbe il processo con tutti i giri */
   const ereditaAllegati = async (idOriginale, eventiOriginale, sessionIdFork) => {
     try {
@@ -4042,6 +4230,14 @@ export function createSessionRegistry({
     if (typeof tettoCompattazioneFn !== 'function') return null;
     try {
       const valore = tettoCompattazioneFn(modelloPerRete ?? null);
+      return Number.isSafeInteger(valore) && valore > 0 ? valore : null;
+    } catch { return null; }
+  };
+  /** Riga 31: la finestra di lavoro scelta per il modello, sincrona; `null` = «Automatica» (la finestra vera). */
+  const leggiFinestraDiLavoro = (modelloPerRete) => {
+    if (typeof finestraDiLavoroFn !== 'function' || typeof modelloPerRete !== 'string' || !modelloPerRete) return null;
+    try {
+      const valore = finestraDiLavoroFn(modelloPerRete);
       return Number.isSafeInteger(valore) && valore > 0 ? valore : null;
     } catch { return null; }
   };
@@ -4197,21 +4393,40 @@ export function createSessionRegistry({
     const modelId = modelloDiSessionePerRete(voce);
     const windowTokens = modelId === null ? null : finestraConRifiuto(voce, modelId);
     const cap = leggiTettoCompattazione(modelId) ?? compattazione.leggiTettoEsplicito(process.env);
-    const soglie = compattazione.calcolaSoglie({ tettoToken: cap, finestraToken: windowTokens });
+    const finestraDiLavoro = modelId === null ? null : leggiFinestraDiLavoro(modelId);
+    /* Riga 31 (owner 11/12/2026, Q1-Q2): la finestra vera (col rifiuto ricordato, che la abbassa e vince), la finestra di lavoro scelta e
+       il limite d'uscita del modello, dalla STESSA funzione del kernel e del motore del contesto. Il «tetto del motore» di 200.000 non
+       c'e piu sulla strada di serie: un modello da 1M compatta a 750.000. */
+    const soglie = compattazione.calcolaSoglie({ tettoToken: cap, finestraToken: windowTokens, finestraDiLavoro,
+      uscitaToken: modelId === null ? null : leggiLimiteUscita(modelId) });
     const ospite = modelId === null ? null : fonteDellOspite(modelId, windowTokens);
     /* Giro dopo i revisori (punto 3, ALTO del revisore B): la finestra PRUDENTE è un ripiego e si dice `fallback`, con `windowUnknown`
        in più. Il pannello del telefono di oggi (`pannelloR4.ts:100`) scrive allora «~96k · Model window not verified»; con
        `route-minimum` diceva che 128.000 era «la finestra del modello». Il PC guarda prima `windowUnknown` (`contesto-scheda.js`). */
-    /* Passaggio dopo il revisore unico (punto 4, MEDIO lente telefono): senza un tetto scritto, una finestra più grande del tetto del motore
-       (1M, 400k, 272k: oltre `finestraMassimaDelTetto()` = 266.667) compatta al tetto, non al 75% della finestra. Con `route-minimum` il
-       pannello del telefono di oggi (`pannelloR4.ts:100`, sorgente Talos-Mobile `beac3dc9f`) scriveva «75% of the model window (1,000k)»,
-       falso. Il tetto del motore È il tetto dell'installazione (`TETTO_TOKEN_DEFAULT`, o `TALOS_COMPACTION_TOKEN_CAP`): si dice
-       `explicit-cap`, che il telefono già tratta («Cap set for this installation: TALOS compacts above 200k.», `pannelloR4.ts:101`), e
-       `engineCeiling` dice al PC che è quello del motore (riga «lo stesso tetto del motore»). Soglie invariate. */
-    const tettoDelMotore = cap === null && windowTokens !== null && ospite?.prudente !== true && windowTokens > compattazione.finestraMassimaDelTetto();
-    const source = (cap !== null && soglie.soglia === cap) || tettoDelMotore ? 'explicit-cap' : windowTokens !== null && ospite?.prudente !== true ? 'route-minimum' : 'fallback';
-    return { ...soglie, modelId, source, ...(tettoDelMotore ? { tettoDelMotore: true } : {}), ...(ospite?.prudente ? { finestraIgnota: true } : {}),
+    /* Riga 31 (Q4, punto 9): il telefono di oggi conosce solo `explicit-cap` («Cap set for this installation», `pannelloR4.ts:101`) e
+       `route-minimum` («75% of the model window»). Una finestra di lavoro scelta che decide la soglia si dice `explicit-cap` (il numero
+       che scrive e quello vero), con `windowSource: 'working-window'` per il PC e il telefono nuovo — da togliere col telefono nuovo.
+       In «Automatica» la soglia e davvero il 75% della finestra del modello: `route-minimum`, mai piu il falso tetto dell'installazione. */
+    const sceltaDecide = soglie.fonte === 'lavoro';
+    const tettoDecide = cap !== null && soglie.soglia === cap;
+    const nota = windowTokens !== null && ospite?.prudente !== true;
+    const source = tettoDecide || sceltaDecide ? 'explicit-cap' : nota ? 'route-minimum' : 'fallback';
+    const windowSource = tettoDecide ? 'explicit-cap' : sceltaDecide ? 'working-window' : nota ? 'real-window' : 'unknown';
+    return { ...soglie, modelId, source, windowSource, ...(ospite?.prudente ? { finestraIgnota: true } : {}),
       ...(ospite?.scritta ? { scritta: true } : {}), ...(ospite?.sopraIlCatalogo ? { sopraIlCatalogo: ospite.sopraIlCatalogo } : {}) };
+  };
+  /*
+   * G1 A2a — the parent's free context in CHARACTERS (about 4 per token, the same estimate the compaction uses), for the adaptive cap of
+   *   a group's summaries (Hermes `agent/subagents/results.py:166-169`). null when the window or the history is not known: the
+   *   orchestrator then keeps its static cap.
+   */
+  const spazioRimastoAlPadre = (voce) => {
+    if (!voce) return null;
+    const finestraToken = sogliePerVoce(voce).finestraToken;
+    if (!Number.isFinite(finestraToken) || finestraToken <= 0) return null;
+    const storia = Array.isArray(voce.messaggiFinali) ? compattazione.applicaRecord(voce.messaggiFinali, voce.recordCompattazione) : [];
+    const { token } = compattazione.misuraOccupazione({ messaggi: storia, finestraToken, scarto: scartoDellaSessione(voce) });
+    return Number.isFinite(token) ? Math.max(0, finestraToken - token) * 4 : null;
   };
   /*
    * Giro dopo i revisori (punto 9, MEDIO 1 del revisore C): il primo giro di un modello dopo l'avvio partiva con la finestra prudente
@@ -4334,6 +4549,24 @@ export function createSessionRegistry({
   /* ⛔ BC-76, secondo giro: `modelloPerLaFigliaFn` è la riga che tiene una figlia DELEGATA sul motore
      di casa quando la madre è locale — vedi `modelloDellaFiglia`. Senza, l'orchestratore ricade sul
      suo default storico (`padre.modello`), cioè sul nome nudo del GGUF, cioè su openrouter.ai. */
+  /* Cura G1 A1: una figlia partita su un agente in cloud tiene la nota sulla SUA voce (`agenteInCloud`), per scrivere alla fine
+     token e costo nella stessa riga della madre. Sulla voce e non in un contenitore del registro: muore con la figlia (prova fissa 2,
+     `stato-della-sessione-dichiarato`) */
+  function rigaDellaFigliaInCloud(madre, value) {
+    if (!madre || madre.eliminata) return;
+    Promise.resolve(broadcast(madre, { type: 'CUSTOM', name: 'talos.agente-in-cloud', value }, { durable: true })).catch(() => {});
+  }
+  /* Dopo un riavvio la nota sulla voce non c'è più: la riga «partito» è nel giornale della madre, durevole */
+  function figliaInCloudDaiDati(parentId, childId) {
+    const nota = sessioni.get(childId)?.agenteInCloud;
+    if (nota) return nota;
+    const madre = sessioni.get(parentId);
+    for (const evento of Array.isArray(madre?.eventi) ? madre.eventi : []) {
+      const v = evento?.type === 'CUSTOM' && evento.name === 'talos.agente-in-cloud' ? evento.value : null;
+      if (v?.version === 2 && v.fase === 'partito' && v.childId === childId) return { parentId, agente: v.agente ?? null, etichetta: v.etichetta ?? null };
+    }
+    return null;
+  }
   const subagentOrchestrator = creaSubagentOrchestrator({
     sessioni,
     avviaESeguiFn: avviaESegui,
@@ -4345,13 +4578,51 @@ export function createSessionRegistry({
     limiti: limitiDelega,
     figlioDefault,
     statisticheFiglioFn: statisticheFiglio,
-    onFiglioCreatoFn: ({ childId }) => {
+    /* G1 A2a — the parent's free space in characters, for the adaptive cap of the group's summaries (Hermes
+       `agent/subagents/results.py:166-169`). Only on the desktop (`agentiDelega`): the CLI keeps its static delivery. */
+    ...(agentiDelega ? { spazioRimastoAlPadreFn: (parentId) => spazioRimastoAlPadre(sessioni.get(parentId)) } : {}),
+    /* 0.2.8 (giudice v3797): i valori noti, riletti alla consegna, anche per il taglio sotto i 64K (`riassuntoTagliato`) */
+    valoriNotiFn: () => rinfrescaValoriNotiDelTaglio().then(() => valoriNotiDelTaglio),
+    /* G1 A2b — worktrees for children in modifica, only on the desktop: git commands fixed by the kernel, never by the model. A worktree
+       kept with work tells the parent with DATA (the interface writes the line in the person's language, like `talos.agente-in-cloud`). */
+    ...(agentiDelega ? {
+      worktreeFiglie: creaWorktreeFiglie(),
+      onWorktreeDaUnireFn: ({ childId, parentId, ramo, percorso, commit, sporco }) => {
+        const madre = sessioni.get(parentId);
+        if (!madre || madre.eliminata) return;
+        Promise.resolve(broadcast(madre, { type: 'CUSTOM', name: 'talos.worktree-da-unire',
+          value: { version: 1, childId, ramo, percorso, commit, sporco } }, { durable: true })).catch(() => {});
+      },
+    } : {}),
+    onFiglioCreatoFn: ({ parentId, childId, agente, tipoAgente: tipo, etichettaAgente }) => {
       const figlio = sessioni.get(childId);
       if (figlio) annunciaAgenteAgliAntenati(figlio, 'created', {
         kind: 'lifecycle', status: 'started', label: 'Agent started', toolName: null,
       });
+      /* G1 A1-nucleo (decisione owner 2348, mitigazione 1): una figlia su un agente cloud lascia nella chat della madre la riga
+         che dice dove è andato il compito; durevole, così resta anche dopo un riavvio. Cura G1 A1 e G1 A2a: il registro manda solo i
+         DATI (v2, mai una frase), la frase la scrive l'app nella lingua della persona (Hermes `tools/delegate_task_tool.py:262-264`: il
+         modello nomina, l'app decide e mostra). UN solo evento per partenza (la forma della cura G1 A1 contiene quella di A2a:
+         version 2, childId, agente; una madre eliminata non riceve niente, in `rigaDellaFigliaInCloud`). */
+      if (tipo !== 'cloud' || typeof agente !== 'string' || !agente) return;
+      const etichetta = typeof etichettaAgente === 'string' && etichettaAgente ? etichettaAgente : null;
+      if (figlio) figlio.agenteInCloud = { parentId, agente, etichetta };
+      rigaDellaFigliaInCloud(sessioni.get(parentId), { version: 2, fase: 'partito', childId, agente, etichetta });
     },
-    onFiglioConclusoFn: ({ childId, risultato }) => {
+    onFiglioConclusoFn: async ({ parentId, childId, risultato }) => {
+      await rinfrescaValoriNotiDelTaglio(); // 0.2.8 Coord 2: i valori noti letti ADESSO, per il taglio del risultato lungo
+      /* Cura G1 A1: alla fine, la stessa riga con token e costo dichiarati dal fornitore; mai bloccare la consegna del risultato */
+      try {
+        const nota = figliaInCloudDaiDati(parentId, childId);
+        if (nota) {
+          const figlia = sessioni.get(childId);
+          if (figlia) delete figlia.agenteInCloud;
+          const consumo = consumoDellaFigliaInCloud(sessioni.get(childId)?.eventi);
+          rigaDellaFigliaInCloud(sessioni.get(nota.parentId ?? parentId), { version: 2, fase: 'concluso', childId, agente: nota.agente,
+            etichetta: nota.etichetta, esito: typeof risultato?.esito === 'string' ? risultato.esito : null,
+            token: consumo?.token ?? null, costoUsd: consumo?.costoUsd ?? null });
+        }
+      } catch { /* la riga è un avviso: la consegna sotto va avanti */ }
       cancelAgentDialogueForSession(childId, 'child-completed');
       const consegnato = accodaRisultatoFiglio({ childId, risultato });
       const figlio = sessioni.get(childId);
@@ -4393,8 +4664,19 @@ export function createSessionRegistry({
   const valoriDelleChiaviFuoriDalGiro = (confGiaLetta) => {
     let chiaveRicerca = null;
     try { chiaveRicerca = (confGiaLetta ?? (typeof ricercaWebFn === 'function' ? ricercaWebFn() : { ricercaWeb }))?.ricercaWeb?.apiKey ?? null; } catch { chiaveRicerca = null; }
-    return valoriDelleChiaviConosciute({ chiavi: [chiaveRicerca], ambiente: process.env, segretiConosciutiFn, ospiteRottoChiude: false });
+    /* 0.2.8 (giudice v3797): anche la chiave del fornitore, letta ora, come la raccoglie il nucleo (`chiavi: [chiave, ricercaWeb?.apiKey]`) */
+    let chiaveFornitore = null;
+    try { chiaveFornitore = typeof chiaveFn === 'function' ? chiaveFn() : chiave; } catch { chiaveFornitore = null; }
+    return valoriDelleChiaviConosciute({ chiavi: [chiaveFornitore, chiaveRicerca], ambiente: process.env, segretiConosciutiFn, ospiteRottoChiude: false });
   };
+  /* 0.2.8 Coord 2 (giudice v3793): i valori noti che `testoRisultatoFiglio` (sincrono) passa al taglio, così una chiave della persona
+     senza forma riconoscibile non resta in chiaro nel file del risultato lungo né nella testa che legge il modello. La raccolta è
+     asincrona: la rifanno, PRIMA di ogni uso, le due porte asincrone (la consegna di fine figlia e `list_children` con childId), così
+     vale anche una chiave salvata mentre la figlia lavorava. Se la raccolta fallisce si tengono gli ultimi valori letti e il taglio va
+     avanti: mai rompere il risultato della figlia (il modello di M8 nel nucleo, `.catch(() => new Set())`). */
+  let valoriNotiDelTaglio = [];
+  const rinfrescaValoriNotiDelTaglio = () => valoriDelleChiaviFuoriDalGiro()
+    .then((valori) => { valoriNotiDelTaglio = [...valori]; }, () => { /* si tengono gli ultimi valori letti */ });
   const researchOrchestrator = creaResearchOrchestrator({
     sessioni, avviaESeguiFn: avviaESegui, valoriDelleChiaviFn: valoriDelleChiaviFuoriDalGiro,
     creaRicercaFn, leggiRicercaFn, aggiornaRicercaFn, eliminaRicercaFn, elencaRicercheFn, leggiRapportoFn,
@@ -4994,7 +5276,15 @@ export function createSessionRegistry({
       ? figlio.nome.replace(/[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, ' ').replace(/\s+/gu, ' ').trim() : '';
     const punti = Array.from(nomePieno);
     const nome = punti.length > 160 ? `${punti.slice(0, 159).join('').trimEnd()}…` : nomePieno;
-    return testoDelRisultatoFiglio({ childId, stato, compito, nome, riassunto: riassunto || '(no summary available)' });
+    /* ⛔ G1 A2 cura 3 (giudice v3777-v3778, 13/12/2026): UN punto solo, per tutte le vie che portano il testo di una figlia al modello
+       (consegna di fine figlio, `list_children` con childId, il seguito di steer e di continue). Il tetto è quello dello scanner
+       (64K) e si applica PRIMA della neutralizzazione: oltre, testa e segno di taglio; il testo intero va su file nella cartella
+       delle uscite della chat madre (M8), che `leggi` apre senza carta. Così `sospetto` copre tutto ciò che il modello legge. */
+    const madreId = typeof figlio?.padreId === 'string' && figlio.padreId !== '' ? figlio.padreId : null;
+    const { testo: riassuntoNelTetto } = tagliaRisultatoDellaFiglia(riassunto, {
+      cartella: cartellaStore && madreId ? cartellaUsciteDi(cartellaStore, madreId) : null, valoriNoti: valoriNotiDelTaglio,
+    });
+    return testoDelRisultatoFiglio({ childId, stato, compito, nome, riassunto: riassuntoNelTetto || '(no summary available)' });
   }
 
   /*
@@ -5634,6 +5924,7 @@ export function createSessionRegistry({
     }
     for (const evento of numerate) {
       if (typeof evento.type !== 'string' || evento.type === 'WorkspaceChanged') continue;
+      aggiornaCampiGalaxy(attuale, evento, { effimero: false, adessoMs: () => clock().getTime() }); // Galaxy V2: la riga dell'altro conta come ogni riga
       attuale.eventi.push(evento);
       for (const ascoltatore of attuale.ascoltatori) {
         if (!eventoVisibileA(evento, ascoltatore)) continue;
@@ -6574,7 +6865,7 @@ export function createSessionRegistry({
    *   l'autorizzazione della figlia.
    */
   const ATTREZZI_TOLTI_AL_CONFUTATORE = Object.freeze(['askParentFn', 'answerChildQuestionFn', 'askChildFn', 'answerParentQuestionFn',
-    'onDelega', 'coordinazioneFn', 'listChildrenFn', 'stopChildFn', 'pauseChildFn', 'resumeChildFn', 'retryChildFn', 'chiediDomandaFn', 'presentaPianoFn',
+    'onDelega', 'coordinazioneFn', 'agentiDelegaFn', 'listChildrenFn', 'stopChildFn', 'pauseChildFn', 'resumeChildFn', 'retryChildFn', 'steerChildFn', 'continueChildFn', 'chiediDomandaFn', 'presentaPianoFn',
     'onWorkflowFn', 'onWorkflowPlanPropose', 'onAutomazioneFn', 'onFornitoriFn', 'onObiettivoFn', 'onAnnullaFileFn', 'onTelefoniFn', 'onSegnalazioneFn', 'onImpostazioniFn', 'onLuoghiFn',
     'onComputerUseFn']);
   function senzaAttrezziPerIlConfutatore(voce, opzioni) {
@@ -7518,6 +7809,85 @@ export function createSessionRegistry({
   /** Niente da riassumere ma la coda accorciata: la proiezione senza riassunto, come quella «solo coda» dell'adattatore. */
   const proiezioneSoloCoda = (parti) => [...parti.testa, ...parti.mezzo, ...parti.coda];
 
+  /*
+   * PROPOSTE DI SEGUITO (riga 238, 0.2.7; scelta dell'owner 05/12/2026: «sempre con il modello della chat, come claude code»). A giro
+   *   concluso con successo, con l'interruttore acceso e nessun «quando no» (`motivoPerNonProporre`), UNA chiamata a parte col modello
+   *   della chat: sulla sua cache quando il prefisso è quello partito (Claude Code `CHANGELOG.md:6381`), altrimenti gli ultimi messaggi
+   *   (open-webui `config.py:2350`). Mai dentro il giro, mai nella storia (Hermes `agent/oneshot.py:1-9`). La risposta arriva come
+   *   `talos.seguiti` effimero, solo se nel frattempo non è partito un altro giro; un giro che parte ferma la chiamata in volo
+   *   (`consegnaEvento`, RunStarted). Un guasto non dice niente alla persona: è un di più.
+   */
+  function avviaSeguiti(voce, risultato, { nonDellaPersona = false } = {}) {
+    if (typeof seguitiAccesiFn !== 'function') return;
+    let acceso = false;
+    try { acceso = seguitiAccesiFn() === true; } catch { acceso = false; }
+    if (!acceso) return;
+    const perRete = modelloDiSessionePerRete(voce);
+    let limiti = null;
+    try { limiti = typeof limitiDelPianoFn === 'function' ? limitiDelPianoFn() : null; } catch { limiti = null; }
+    const motivo = motivoPerNonProporre({
+      acceso, chiusa: chiuso, ok: risultato?.ok === true, comeFinita: risultato?.esito?.comeFinita ?? null, detto: risultato?.esito?.detto,
+      fermato: voce.controller?.signal?.aborted === true, senzaPersona: nessunoDavanti(voce) || Boolean(voce.legameWorkflow),
+      figlia: Boolean(voce.padreId), reindirizzo: Boolean(voce.reindirizzamentoPendente), coda: (voce.codaMessaggi?.length ?? 0) > 0,
+      /* secondo giro (revisione GIALLA R-REG-01, giudice v3218): il ciclo di /goal, i giri di un'automazione, quelli non scritti dalla persona
+         (un avviso, il ciclo, la coda di un altro) e quelli rigiocati («Riprova») non propongono; nemmeno senza un client che li sa mostrare */
+      obiettivo: voce.obiettivo?.stato === 'attivo',
+      automazione: typeof voce.taskId === 'string' && voce.taskId.startsWith('automazione:'),
+      rigiocata: nonDellaPersona === true || voce.giroRigiocato === true,
+      senzaClient: !clientConCapacita(voce, CAPACITA_SEGUITI),
+      modello: perRete, aCrediti: aCrediti({ modello: perRete, limiti }) || voce.rifiutoDiSpesaNelGiro === true,
+      postoUnico: Boolean(perRete && compattazione.motoreDelPostoUnico(perRete)),
+    });
+    if (motivo) return;
+    const richiesta = costruisciRichiestaSeguiti({ storia: voce.messaggiFinali, statoCache: voce.statoCache, modello: perRete });
+    if (!richiesta) return;
+    voce.seguitiInVolo?.controller.abort();
+    const lavoro = { controller: new AbortController(), versione: voce.versioneGiro ?? null };
+    voce.seguitiInVolo = lavoro;
+    const runId = ultimoRunIdDi(voce);
+    /* la spesa dei seguiti nel conto della chat (Claude Code `CHANGELOG.md:3339`): una riga `consumo-di-servizio` per chiamata, pagata o
+       fermata, come i riassunti. Lo scopo è 'domanda' (una domanda a parte al modello della chat, in sottofondo): uno scopo suo vuole il
+       nucleo (`kernel/consumo-di-servizio.mjs`, `SCOPI_DI_SERVIZIO`) e il sì di Mobile, CLI e Performance. Chi somma conta ogni scopo. */
+    const t0 = Date.now();
+    let usoVisto = null;
+    const chiama = async (o) => {
+      const r = await chiediSeguitiFn({ modello: perRete, chiave: typeof chiaveFn === 'function' ? chiaveFn() : chiave, ...o,
+        ...(typeof fetchModelloFn === 'function' ? { fetchDiRete: fetchModelloFn() } : {}) });
+      usoVisto = r?.usage ?? null;
+      return r;
+    };
+    const spesa = (esito, usage) => spesaDiServizio(voce, { scopo: 'domanda', modello: perRete, usage, esito, maxTokensInviato: richiesta.maxOutputTokens,
+      durataMs: Date.now() - t0, runId, inPrimoPiano: false });
+    chiediSeguiti({ richiesta, chiama, segnale: lavoro.controller.signal }).then((esito) => {
+      spesa('completato', usoVisto);
+      if (voce.seguitiInVolo !== lavoro) return;
+      voce.seguitiInVolo = null;
+      if (lavoro.controller.signal.aborted || (voce.versioneGiro ?? null) !== lavoro.versione || voce.giroAperto || esito.voci.length === 0) return;
+      /* R-REG-02: l'interruttore si rilegge AL MOMENTO dell'invio — spento mentre la chiamata era in volo, l'evento non parte */
+      let ancoraAcceso = false;
+      try { ancoraAcceso = seguitiAccesiFn() === true; } catch { ancoraAcceso = false; }
+      if (!ancoraAcceso) return;
+      const evento = seguitiProposti({ threadId: voce.sessionId, runId, giro: lavoro.versione, voci: esito.voci, tab: esito.tab,
+        pulsanti: esito.pulsanti, forma: richiesta.forma, misura: esito.misura, at: clock().toISOString() });
+      /* stato di adesso, come la coda e l'obiettivo: chi si collega dopo (un invio che riapre il flusso, una ricarica, il telefono) lo
+         riceve dopo il confine della rigiocata (`iscrizione-sessione.mjs`, `statoSeguiti`), finché non parte un altro giro */
+      voce.ultimiSeguiti = { evento, versione: lavoro.versione };
+      broadcast(voce, evento);
+    }, (errore) => {
+      spesa(lavoro.controller.signal.aborted ? 'fermato' : 'interrotto', errore?.usage ?? usoVisto);
+      if (voce.seguitiInVolo === lavoro) voce.seguitiInVolo = null;
+      if (!lavoro.controller.signal.aborted) console.warn(`[seguiti] ${voce.sessionId}: no suggestions (${errore instanceof Error ? errore.message : errore})`);
+    });
+  }
+  /* R-REG-06 e il messaggio nuovo (secondo giro): un comando «!», una ripresa accettata, la chiusura del registro fermano la chiamata in
+     volo e scordano quelli di adesso, anche prima che il giro nuovo mandi il suo RunStarted */
+  function scordaSeguiti(voce) {
+    if (!voce) return;
+    voce.seguitiInVolo?.controller.abort();
+    voce.seguitiInVolo = null;
+    voce.ultimiSeguiti = null;
+  }
+
   function avviaCompattazioneInBackground(voce, { versioneDelGiro = null } = {}) {
     const { sessionId } = voce;
     /* P2 (owner 28/10/2026, «Rapido subito, il modello dopo»): il rapido del posto unico che aspetta il fine giro. Che sia ancora il record
@@ -7870,7 +8240,7 @@ export function createSessionRegistry({
   function annunciaAzioneDelBlocco(voce, evento) {
     const blocco = evento?.type === 'RunStarted' ? evento.input?.bolla?.blocco
       : evento?.type === 'RunRedirectApplied' || evento?.type === 'QueuedMessageDelivered' ? evento.bolla?.blocco : null;
-    if (!blocco) return;
+    if (!blocco || blocco.tipo === TIPO_MODIFICA_DEL_BLOCCO) return; // riga 247: «Modifica…» non è un gesto (decisione 277)
     voce.azioniDeiBlocchi ??= new Set((voce.eventi ?? []).filter((e) => e?.type === 'CUSTOM' && e.name === EVENTO_AZIONE_DEL_BLOCCO).map((e) => e.value?.chiave));
     if (voce.azioniDeiBlocchi.has(blocco.chiave)) return;
     voce.azioniDeiBlocchi.add(blocco.chiave);
@@ -8339,7 +8709,8 @@ export function createSessionRegistry({
         || evento.name === compattazione.NOME_EVENTO_PROGRESSO_COMPATTAZIONE // lane CLI 03/10: avanzamento, non storia
         || evento.name === NOME_DEL_BATTITO // revisione D R1 (30/10): il battito del ragionamento, mai nel giornale (condizione della CLI)
         || evento.name === NOME_EVENTO_NOTIFICA // contratto «notifiche» 31/10: l'avviso è stato del registro delle notifiche, non storia
-        || evento.name === EVENTO_STATO_ASSISTENTE || evento.name === EVENTO_CARTA_ASSISTENTE)) // l'Assistente (11/11): domanda in corso e carta, stato
+        || evento.name === EVENTO_STATO_ASSISTENTE || evento.name === EVENTO_CARTA_ASSISTENTE // l'Assistente (11/11): domanda in corso e carta, stato
+        || evento.name === 'talos.seguiti')) // riga 238 (0.2.7): le proposte di seguito sono stato del compositore, non storia
       /* ⛔ BUG-8 t1 (04/10/2026) — il rigioco della domanda e il suo colpo di silenzio sono AVANZAMENTO, non storia:
          la domanda vera è già in `voce.eventi` (quella persistita), rigiocarla nel registro scriverebbe la stessa
          scheda ogni 60 s su disco e nella cronologia. Marcatura esplicita, mai un type nuovo: la forma resta quella. */
@@ -8355,7 +8726,8 @@ export function createSessionRegistry({
     if (!effimero && !durableSync && cartellaStore && voce.sessionId && !voce.giroAperto && sessioni.get(voce.sessionId) === voce
       && detentoreCheRifiutaFn(cartellaStore, voce.sessionId)) {
       if (evento.type === 'RunError' || evento.type === 'RunFinished') effimero = true;
-      else return mettiInAttesa(voce, evento);
+      /* Galaxy V2: la riga tenuta è la sessione che parla adesso; si conta qui, nell'ordine d'arrivo, e l'adozione dopo non la riconta */
+      else { aggiornaCampiGalaxy(voce, evento, { effimero: false, adessoMs: () => ricevutoAdesso?.getTime() ?? clock().getTime() }); return mettiInAttesa(voce, evento); }
     }
     /* ⛔ P-13 — i file sono cambiati davvero: il prossimo giro ricostruirà l'elenco. Si chiama
        SOLO da qui, cioè quando il disco cambia: farlo a ogni evento annullerebbe la cache e con
@@ -8371,8 +8743,14 @@ export function createSessionRegistry({
     /* seconda revisione del 21/10 (S4): un RunError di solo avviso su una chat ferma (`SESSION_LEASED`, una scrittura fallita) non
        chiude nessun giro — la fine si scrive solo se c'è un giro aperto, o il telefono lo prendeva per un «giro fallito» */
     if (evento.type === 'RunStarted') { voce.inizioGiroAlle = new Date(evento.timestamp).toISOString(); voce.giroAperto = true; voce.avvisoScritturaAltroveDato = false; }
+    if (evento.type === 'RunStarted') { scordaSeguiti(voce); voce.rifiutoDiSpesaNelGiro = false; } // riga 238: un giro nuovo ferma i seguiti in volo e scorda quelli di prima
+    /* riga 238, secondo giro (Claude Code `CHANGELOG.md:3339`): un rifiuto di spesa del fornitore in QUESTO giro (402 di OpenRouter, credito finito
+       o tetto d'uscita tagliato dal credito, limite del piano ChatGPT) ⇒ a fine giro niente seguiti: la spesa è al suo tetto */
+    if (evento.type === 'CUSTOM' && evento.name === 'talos.provider-retry' && (evento.value?.httpStatus === 402
+      || ['credito', 'budget-occupato', 'limite-del-piano'].includes(evento.value?.motivo))) voce.rifiutoDiSpesaNelGiro = true;
     let chiudeUnGiro = false; // notifiche: solo la fine di un giro APERTO è una «fine» (un avviso su una chat ferma no)
     if ((evento.type === 'RunFinished' || evento.type === 'RunError') && voce.giroAperto) { voce.fineGiroAlle = new Date(evento.timestamp).toISOString(); voce.giroAperto = false; chiudeUnGiro = true; }
+    aggiornaCampiGalaxy(voce, evento, { effimero, adessoMs: () => ricevutoAdesso?.getTime() ?? clock().getTime() }); // Galaxy V2 L2, mai dagli eventi a ogni lettura
     /* F3 (24/09): un evento `durableSync` con la coda in volo si accoda in ordine (mai più il leapfrog di J3); `scrittaInCoda` è la promessa. */
     let scrittaInCoda = null;
     /* 13/11/2026 sera (giudice v1804 punto 1): un rifiuto del recinto si risolve DENTRO la scrittura, mai rifatto in fondo alla coda */
@@ -9210,6 +9588,51 @@ export function createSessionRegistry({
       avviiDaSolo: avviiDaSoloNellAlbero(radiceDi(voce)), accessoPieno: catenaInAccessoPieno(voce) });
   }
   /**
+   * ⭐ G1 A1-nucleo (13/12/2026) — gli agenti accesi per la delega di questa voce: TALOS, i modelli locali, i cloud del catalogo
+   *   (decisione owner 2348: accendere è il consenso), nessun cloud con l'interruttore dell'amministratore spento, mai gli
+   *   esterni ACP. Lo stesso catalogo dei modelli di `verificaModelloChiesto`; un elenco che non arriva lascia solo TALOS.
+   */
+  async function catalogoAgentiDellaVoce(voce) {
+    let modelli = null;
+    if (typeof modelliDisponibiliFn === 'function') {
+      try { modelli = await modelliDisponibiliFn(); } catch { modelli = null; }
+    }
+    /* Cura G1 A1: senza la chiave di OpenRouter nessun agente di OpenRouter (partirebbe e si fermerebbe con PROVIDER_KEY_MISSING).
+       Una lettura del portachiavi che si rompe vale «nessuna chiave»: si nasconde, mai si offre un agente che non parte. */
+    let chiaveOpenrouter = false;
+    try {
+      const letta = typeof chiaveFn === 'function' ? chiaveFn() : chiave;
+      chiaveOpenrouter = typeof letta === 'string' && letta.trim() !== '';
+    } catch { chiaveOpenrouter = false; }
+    return costruisciCatalogoAgenti({ modelli: Array.isArray(modelli) ? modelli : null,
+      cloudSpento: agentiDelega?.cloudSpento === true, modelloTalos: typeof voce?.modello === 'string' ? voce.modello : null,
+      chiaveOpenrouter });
+  }
+  /* G1 A2b — the project profiles are read only in a folder the person trusted with an explicit «yes» (or «yes, only here»): «never
+     asked» and «no» both keep them out, like pi `index.ts:672-695` (project agents need a confirmation). Without a trust source (no
+     server) nothing from the project is read. */
+  const progettoFidatoPerIProfili = (radice, voce) => !pienoNonConcesso(radice, voce)
+    && (voce?.fiduciaSoloQui === true || typeof fiduciaDellaCartellaFn === 'function');
+  /* G1 A2b — the profiles the parent can name: the person's folder (`agentiDelega.cartellaProfili`) and `<project>/.talos/agents` of
+     the folder the trust is read on. Read at each call (a file edited mid-conversation counts at the next delegation); never throws. */
+  function profiliDellaVoce(voce, catalogo) {
+    const radice = cartellaFiduciaDi(voce);
+    const cartellaUtente = typeof agentiDelega?.cartellaProfili === 'string' && agentiDelega.cartellaProfili ? agentiDelega.cartellaProfili : null;
+    try {
+      return caricaProfiliAgenti({
+        cartellaUtente,
+        cartellaProgetto: typeof radice === 'string' && radice ? join(radice, '.talos', 'agents') : null,
+        progettoFidato: typeof radice === 'string' && radice ? progettoFidatoPerIProfili(radice, voce) : false,
+        idRiservati: idDegliAgenti(catalogo),
+      }).profili;
+    } catch { return []; }
+  }
+  async function agentiDellaVoce(voce) {
+    const catalogo = await catalogoAgentiDellaVoce(voce);
+    /* G1 A2b: a profile travels as `{id, scopo}`: the kernel puts the id in the enum and the purpose in the description */
+    return [...idDegliAgenti(catalogo), ...profiliDellaVoce(voce, catalogo).map((p) => ({ id: p.nome, scopo: p.descrizione }))];
+  }
+  /**
    * C2b — il modello che la persona ha chiesto per una figlia (owner, seconda tornata): solo fra quelli che questa app sa usare
    * (lo stesso catalogo dei passi di Workflow, F3-11c), e dal motore locale al cloud solo col consenso già dato (BC-76,
    * `fallbackConsent`). Ogni no ha la frase che dice al modello cosa fare.
@@ -9469,6 +9892,10 @@ export function createSessionRegistry({
    * ⛔ `childId` resta anche in «concise»: è l'impugnatura di stop/pause/resume/ask_child, e senza il modello dovrebbe richiamare.
    */
   function listChildren(parent, input = {}) {
+    /* 0.2.8 Coord 2: con childId i valori noti si rileggono prima del taglio (il nucleo attende `listChildrenFn`); l'elenco resta sincrono */
+    if (typeof input?.childId === 'string' && input.childId !== '') {
+      return rinfrescaValoriNotiDelTaglio().then(() => risultatoInteroDellaFiglia(parent, input.childId))
+    }
     const adesso = clock().getTime()
     const parametri = leggiParametriElenco(input, { ordini: ['started', 'recent'], ordinePredefinito: 'started' })
     // review C5 (bugfixer, 10/10): uno stato sconosciuto non svuota l'elenco in silenzio; «completed»/«failed» sono le parole del §6
@@ -9501,6 +9928,9 @@ export function createSessionRegistry({
       // C3 tappa 4: una figlia in pausa non ha consegnato niente — il risultato arriverà quando riprende e finisce
       result: inCoda.has(figlio.sessionId) ? 'waiting' : state === 'running' || state === 'paused' ? 'none' : 'delivered',
       ...(ultima ? { lastActivitySecondsAgo: Math.max(0, Math.round((adesso - ultima) / 1000)) } : {}),
+      /* G1 A2b: where the child works and why (its own folder or a worktree), and a worktree kept «to merge» */
+      ...(figlio.isolamento ? { isolamento: { ...figlio.isolamento } } : {}),
+      ...(figlio.worktree ? { worktree: { ...figlio.worktree } } : {}),
       ...(dettagliato ? {
         ...(state === 'not finished' && figlio.esitoDelega ? { outcome: esitoFigliaPerModello(figlio.esitoDelega) } : {}),
         startedAt: figlio.avviataAlle ?? null, model: figlio.modello ?? null,
@@ -9522,11 +9952,35 @@ export function createSessionRegistry({
       ...(c.startedAt ? [`started ${c.startedAt}`] : []),
       ...(c.model ? [`model ${c.model}`] : []),
       ...(c.workflow ? [`workflow ${c.workflow.runId}/${c.workflow.nodeId}`] : []),
+      ...(c.worktree ? [`worktree ${c.worktree.ramo}${c.worktree.stato === 'da-unire' ? ' (kept: it has work to merge)' : ''}`] : []),
     ].join(' · ') + ` — childId ${c.childId}`
     const note = [...parametri.note, ...(queue_paused ? ['Your queue is paused: a delivered result waits there until the queue resumes.'] : [])]
     const testo = testoElenco({ testa, righe: items.map(riga), has_more: pagina.has_more, next_cursor: pagina.next_cursor, restanti: pagina.restanti,
       note, suggerimentoFiltro: 'status=running or status=needs_attention' })
     return { items, has_more: pagina.has_more, next_cursor: pagina.has_more ? pagina.next_cursor : null, ...(queue_paused ? { queue_paused } : {}), testo }
+  }
+  /*
+   * ⭐ G1 A2a — `list_children` with a `childId`: the WHOLE result of that direct child, the text the group delivery may have cut
+   *   (Hermes `agent/subagents/results.py:166-169` points to a file; TALOS keeps the text on the child). Only a direct child (K3).
+   */
+  function risultatoInteroDellaFiglia(parent, childId) {
+    const voceFiglia = sessioni.get(childId)
+    if (!voceFiglia || voceFiglia.padreId !== parent.sessionId || voceFiglia.eliminata) {
+      return { items: [], has_more: false, next_cursor: null, testo: `No direct child has childId ${childId}. Call list_children without childId to see yours.` }
+    }
+    const state = statoFiglioPerModello(subagentOrchestrator.snapshotFiglio(childId))
+    let intero = typeof voceFiglia.riassuntoDelegaIntero === 'string' && voceFiglia.riassuntoDelegaIntero ? voceFiglia.riassuntoDelegaIntero : null
+    if (!intero) {
+      const finito = [...(voceFiglia.eventi ?? [])].reverse().find((e) => e?.type === 'RunFinished' && typeof e.result?.detto === 'string')
+      intero = finito ? finito.result.detto : null
+    }
+    const testa = `Child ${childId} · ${voceFiglia.task?.consegnaCorta ?? 'task'} · ${state}.`
+    /* round 2 (judge v3765, REV-R-03): the whole text is another model's words, so it crosses the same F-027 boundary as the delivery
+       (`testoRisultatoFiglio`: neutralised, scanned, «sospetto» for the kernel), never raw (Claude Code `CHANGELOG.md:7571`) */
+    const testo = intero
+      ? `${testa} Whole result below.\n${testoRisultatoFiglio({ childId, risultato: { esito: voceFiglia.esitoDelega, riassunto: intero } })}`
+      : `${testa}\nNo result yet.`
+    return { items: [{ childId, state, result: intero ? 'delivered' : 'none' }], has_more: false, next_cursor: null, testo }
   }
   /*
    * ⭐ «Ferma tutto» dalla chat (owner 29/10/2026, due porte; contratto CONTRATTO-FERMA-TUTTE §2): `childId: "all"` applica l'azione a
@@ -9605,6 +10059,45 @@ export function createSessionRegistry({
     if (fermataDallaPersonaPerIlModello(child)) return { childId: child.sessionId, previous, retried: false, reason: MOTIVO_FERMATA_DALLA_PERSONA }
     const esito = subagentOrchestrator.riprendiFiglia({ childId: child.sessionId, azione: 'retry' })
     return { childId: child.sessionId, previous, retried: esito.esito === 'ripresa', ...(esito.motivo ? { reason: esito.motivo } : {}) }
+  }
+  /* G1 A2b — `steer`: a correction for a LIVE direct child, queued for its next turn, without stopping it (Hermes
+     `tools/delegate_task_tool.py:186-194`; Codex `multi_agents_spec.rs:199` send_input, `pending_input_preview.rs:96`). The identity is
+     the `childId` the kernel generated, never a group name. The text says where it comes from and widens nothing. ⛔ Limit: the item
+     lives in the child's queue like a question between agents, and a restart drops it (the restore keeps only answered replies). */
+  const TETTO_CORREZIONE = 4_000
+  function steerChild(parent, input) {
+    const child = sessioni.get(input?.childId)
+    if (!child || child.padreId !== parent.sessionId) return { status: 'refused', code: 'AGENT_CONTROL_FORBIDDEN', message: 'Only a direct child can be steered' }
+    const message = typeof input?.message === 'string' ? input.message.trim().slice(0, TETTO_CORREZIONE) : ''
+    const previous = statoFiglioPerModello(subagentOrchestrator.snapshotFiglio(child.sessionId))
+    if (!message) return { childId: child.sessionId, previous, steered: false, reason: 'the message is empty' }
+    if (previous !== 'running' || child.controller?.signal?.aborted === true || child.controllerPausa?.signal?.aborted === true) {
+      return { childId: child.sessionId, previous, steered: false, reason: 'the sub-agent is not running: use continue for a finished one' }
+    }
+    if (inFinestraDiChiusura(child)) return { childId: child.sessionId, previous, steered: false, reason: 'the sub-agent is closing its turn: try again' }
+    const testo = `A correction from your parent agent, while you work. It does not stop your task and it does not change your permissions or tools.\n${message}`
+    const item = { id: randomUUID(), testo, origine: 'agent-dialogue', childId: child.sessionId, requestId: randomUUID() }
+    child.codaMessaggi.push(item)
+    if (!annunciaCoda(child)) {
+      child.codaMessaggi.pop()
+      annunciaCoda(child)
+      return { childId: child.sessionId, previous, steered: false, reason: 'the correction could not be saved' }
+    }
+    return { childId: child.sessionId, previous, steered: true }
+  }
+  /* G1 A2b — `continue`: a new message in the conversation of a FINISHED direct child (Claude Code `CHANGELOG.md:6511`, SendMessage
+     resumes a finished agent; pi `packages/agent/README.md:395-430`), in its worktree if that still exists. The same doors as
+     resume/retry: never a child the person stopped, and the caps of the orchestrator (concurrent children, depth). */
+  function continueChild(parent, input) {
+    const child = sessioni.get(input?.childId)
+    if (!child || child.padreId !== parent.sessionId) return { status: 'refused', code: 'AGENT_CONTROL_FORBIDDEN', message: 'Only a direct child can be continued' }
+    const message = typeof input?.message === 'string' ? input.message.trim().slice(0, TETTO_CORREZIONE) : ''
+    const previous = statoFiglioPerModello(subagentOrchestrator.snapshotFiglio(child.sessionId))
+    if (!message) return { childId: child.sessionId, previous, continued: false, reason: 'the message is empty' }
+    if (previous === 'running') return { childId: child.sessionId, previous, continued: false, reason: 'the sub-agent is still running: use steer' }
+    if (fermataDallaPersonaPerIlModello(child)) return { childId: child.sessionId, previous, continued: false, reason: MOTIVO_FERMATA_DALLA_PERSONA }
+    const esito = subagentOrchestrator.riprendiFiglia({ childId: child.sessionId, azione: 'continue', messaggio: message })
+    return { childId: child.sessionId, previous, continued: esito.esito === 'ripresa', ...(esito.motivo ? { reason: esito.motivo } : {}) }
   }
 
   function answerAgentDialogue(sender, input, direction) {
@@ -10278,7 +10771,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
      tre, quindi nessun segno di carta forzata: wslRoot, fuoriDalProgetto, segreto… arrivano alla persona), solo per lo STESSO comando,
      una volta sola. Il sì vale dalla carta del cancello fino alla prossima chiamata: la shell non corre in parallelo, e ogni
      `pre_tool_call` lo azzera; se qualcosa lo azzera prima del tempo la persona vede una carta in più, mai una in meno. */
-  const CHIAVI_DELLA_CARTA_ORDINARIA_DELLA_SHELL = new Set(['tipo', 'toolCallId', 'comando', 'sempreNonBasta', 'comandoEsatto']); // rete sicura 0.2.6: il segno toglie solo un pulsante
+  const CHIAVI_DELLA_CARTA_ORDINARIA_DELLA_SHELL = new Set(['tipo', 'toolCallId', 'comando', 'sempreNonBasta', 'comandoEsatto', 'gitEsegue']); // rete sicura 0.2.6: il segno toglie solo un pulsante; 0.2.7: `git -c core.fsmonitor=P status` ha la carta della 46 E quella di git del nucleo, il sì della prima (solo la persona) vale per la seconda
   function consumaSiDelCancelloShell(voce, azione) {
     const comando = voce.siDelCancelloShell;
     if (typeof comando !== 'string' || azione?.tipo !== 'shell' || typeof azione.toolCallId !== 'string' || azione.comando !== comando) return false;
@@ -10856,6 +11349,10 @@ function fileDelComputerUseNominati(comando, custoditi) {
      *   `agent_session_created` non è arrivato al giornale del Workflow — e toglie al passo gli attrezzi che un passo non ha.
      */
     legameWorkflow = null,
+    /* G1 A2b: a child that works in a worktree of the parent's repo (a checkout of the same project, made by the kernel inside
+       the repo) takes the parent's trust like a child in the parent's folder (Codex `agent/control/spawn.rs:344-356`). Only the
+       orchestrator passes it, only for a worktree it created; never the model. */
+    fiduciaDellaMadre = false,
     origineComandiId = null,
     permessiRichiesti = null, permessiPerAttrezzoRichiesti = null,
     // C2 R6-bis (owner 08/10/2026): da chi arrivano i «sempre» copiati alla nascita (solo le figlie; vedi `origineSempreValida`)
@@ -11027,11 +11524,13 @@ function fileDelComputerUseNominati(comando, custoditi) {
        PARTENZA della madre, per catena: dall'elenco dei progetti in Accesso pieno la madre lavora nella radice del disco, mai chiesta, e la
        figlia di un progetto fidato nasceva trattenuta senza domanda. Come Codex (`agent/control/spawn.rs:344-356`: la figlia prende la
        politica e la cartella della madre). Una figlia mandata altrove legge la sua cartella. */
-    const cartellaDellaFiducia = (!voceEsistente && padreId && sessioni.get(padreId) && cartella === sessioni.get(padreId).cartella)
+    const comeLaMadre = Boolean(!voceEsistente && padreId && sessioni.get(padreId)
+      && (cartella === sessioni.get(padreId).cartella || fiduciaDellaMadre === true));
+    const cartellaDellaFiducia = comeLaMadre
       ? cartellaFiduciaDi(sessioni.get(padreId)) : (voceEsistente ? cartellaFiduciaDi(voceEsistente) : cartella);
     /* Giro 3-bis: la figlia che lavora nella cartella della madre (la stessa cartella di fiducia) è parte della sua conversazione e ne prende
        la risposta «solo per questa conversazione», in memoria; una figlia mandata altrove no, un ramo (`forkDa`) no. */
-    const soloQuiDellaMadre = (!voceEsistente && padreId && cartella === sessioni.get(padreId)?.cartella && typeof sessioni.get(padreId)?.fiduciaSoloQui === 'boolean')
+    const soloQuiDellaMadre = (comeLaMadre && typeof sessioni.get(padreId)?.fiduciaSoloQui === 'boolean')
       ? sessioni.get(padreId).fiduciaSoloQui : undefined;
     const permessiEffettivi = permessiNellaCartella(permessiRichiesti ?? voceEsistente?.permessi ?? 'Workspace write',
       (permessiRichiesti ?? voceEsistente?.permessi) === 'Full access' && pienoNonConcesso(cartellaDellaFiducia, { senzaIstruzioniDelProgetto: senzaIstruzioniAllaNascita,
@@ -11688,7 +12187,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
     const onRicercaAnnulla = (argomenti) => researchOrchestrator.annulla({ id: argomenti?.id });
     const onRicercaElimina = async (argomenti) => researchOrchestrator.elimina({ cartella: await datiDi(voce), id: argomenti?.id });
 
-    const ricostruisciContestoIniziale = voce.ripristinata === true
+    /* G1 A2a `fork`: a NEW child that starts from its parent's history (no system message in front) gets its own system prompt
+       rebuilt, exactly like a restored session (Codex `codex-rs/core/src/agent/history.rs:349` keeps the history, not the prompt) */
+    const ricostruisciContestoIniziale = (voce.ripristinata === true || (voceNuova && typeof voce.padreId === 'string' && voce.padreId !== ''))
       && Array.isArray(messaggiInizialiEffettivi) && messaggiInizialiEffettivi.length > 0
       && messaggiInizialiEffettivi[0]?.role !== 'system';
     /* Ricerca a due porte (01/11/2026): la ricerca chiesta da «New research» è un parametro di QUESTO avvio (mai sulla voce: revisione
@@ -12010,6 +12511,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
       pauseChildFn: (input) => pauseChild(voce, input), // C3 tappa 4
       resumeChildFn: (input) => resumeChild(voce, input),
       retryChildFn: (input) => retryChild(voce, input), // decisione 198
+      /* G1 A2b: steer and continue only on the desktop (`agentiDelega`); the CLI keeps its four actions and its tools hash */
+      ...(agentiDelega ? { steerChildFn: (input) => steerChild(voce, input), continueChildFn: (input) => continueChild(voce, input) } : {}),
       answerParentQuestionFn: (input) => answerAgentDialogue(voce, input, 'parent-to-child'),
       ...(typeof workflowPlanProposeFn === 'function' && !voce.legameWorkflow ? {
         /* F3-11b (24/09 notte): il kernel passa `draft` (la bozza del modello) o `core` (prove e API interne), mai entrambi. */
@@ -12037,7 +12540,23 @@ function fileDelComputerUseNominati(comando, custoditi) {
       // F-022 (owner 01/10): senza modalità decide l'orchestratore — i permessi del padre, o sola lettura se il padre lo è
       /* C2b: il modello chiesto dalla persona si verifica QUI (async, fra i disponibili); l'orchestratore riceve un nome già
          ammesso. `avvio` ('da-solo' | 'consentito') lo decide il kernel con `coordinazioneFn` e va sulla figlia. */
-      onDelega: async (taskFiglio, cartellaFiglio, { modalita, modello, avvio } = {}) => {
+      onDelega: async (taskFiglio, cartellaFiglio, opzioniDelega = {}) => {
+        /* G1 A2a: a group member that does not start (any refusal below, or a throw) releases its place in the group, so the
+           others are never held back (Hermes `tools/delegate_task_tool.py:139-182`: one call, results back together) */
+        /* G1 A2a round 2 (judge v3765): `gruppoId` is the kernel's key for ONE call; `gruppo` is only its label */
+        const { gruppoId, gruppo, gruppoTotale, gruppoIndice } = opzioniDelega ?? {};
+        const membro = gruppoId !== undefined ? { sessionPadreId: sessionId, gruppoId, gruppo, gruppoTotale, gruppoIndice } : null;
+        const lasciaIlPosto = () => { if (membro) subagentOrchestrator.segnaMembroMancato(membro); };
+        let esitoDelega;
+        try {
+          esitoDelega = await avviaLaDelega(opzioniDelega ?? {});
+        } catch (rotto) {
+          lasciaIlPosto();
+          throw rotto;
+        }
+        if (esitoDelega?.esito !== 'avviato') lasciaIlPosto();
+        return esitoDelega;
+        async function avviaLaDelega({ modalita, modello, avvio, allegati, agente, contesto, formaRisultato, sforzo, fork, storia, isolamento, gruppoInModifica }) {
         /* ⛔ R2 (nota 2): il posto nel tetto si prende QUI, prima del primo `await`; se la figlia poi non parte, si rende. */
         let prenotata = null;
         if (avvio === 'da-solo') {
@@ -12056,7 +12575,23 @@ function fileDelComputerUseNominati(comando, custoditi) {
         let risultato;
         try {
           let modelloChiesto = null;
-          if (modello !== undefined && modello !== null) {
+          let agenteScelto = null;
+          let profilo = null;
+          /* G1 A1-nucleo: l'agente si riverifica QUI, dal catalogo di adesso (un agente spento a metà giro non parte). Un agente
+             acceso è il consenso (decisione owner 2348): niente seconda domanda per il cloud. Senza `agentiDelega` (la CLI) il
+             campo non esiste e si ignora. */
+          if (agentiDelega && agente !== undefined && agente !== null) {
+            const catalogo = await catalogoAgentiDellaVoce(voce);
+            /* G1 A2b: a profile name (read again now: an untrusted project profile never starts); its `model` goes through the same
+               catalog, so a profile cannot reach an agent the person switched off */
+            profilo = typeof agente === 'string' ? (profiliDellaVoce(voce, catalogo).find((p) => p.nome === agente) ?? null) : null;
+            const scelta = profilo
+              ? (profilo.modello ? risolviAgenteChiesto(catalogo, profilo.modello) : { ok: true, agente: null })
+              : risolviAgenteChiesto(catalogo, agente);
+            if (!scelta.ok) { rendi(); return { esito: 'rifiutato', codice: scelta.codice, ritentabile: false, motivo: profilo ? `the profile "${profilo.nome}": ${scelta.motivo}` : scelta.motivo }; }
+            agenteScelto = scelta.agente;
+            if (agenteScelto && agenteScelto.tipo !== 'talos') modelloChiesto = agenteScelto.id;
+          } else if (modello !== undefined && modello !== null) {
             const verifica = await verificaModelloChiesto(voce, modello);
             if (!verifica.ok) { rendi(); return { esito: 'rifiutato', codice: 'DELEGATION_MODEL_NOT_AVAILABLE', ritentabile: false, motivo: verifica.motivo }; }
             modelloChiesto = verifica.modello;
@@ -12070,6 +12605,22 @@ function fileDelComputerUseNominati(comando, custoditi) {
           risultato = await subagentOrchestrator.delegaSottoTask({
             sessionPadreId: sessionId, task: taskFiglio, cartella: cartellaFiglio, modalita,
             ...(modelloChiesto ? { modelloChiesto } : {}), ...(avvio ? { avvio } : {}),
+            ...(Array.isArray(allegati) ? { allegati } : {}), // riga 8, decisione 73: solo se la madre li ha scelti
+            ...(agenteScelto ? { agente: agenteScelto } : {}),
+            /* G1 A2a: the v2 fields; the kernel offers them only on the desktop, so the CLI never sends them */
+            contesto, formaRisultato, fork, storia, gruppoId, gruppo, gruppoTotale, gruppoIndice,
+            sforzo: sforzo ?? profilo?.sforzo ?? undefined, // G1 A2b: the call's effort wins over the profile's
+            /* G1 A2b (desktop only): the isolation, and the tools a profile keeps — never more than the parent's own list, which a
+               grandchild inherits even without a profile (Codex `role.rs:1-4`: a role only narrows) */
+            ...(agentiDelega ? {
+              isolamento, gruppoInModifica,
+              ...((() => {
+                const delPadre = voce.task?.contrattoDelega && typeof voce.task.contrattoDelega === 'object' ? voce.task.contrattoDelega.attrezzi : null;
+                const attrezzi = attrezziDelProfilo(profilo?.attrezzi ?? null, Array.isArray(delPadre) ? delPadre : null);
+                return Array.isArray(attrezzi) ? { attrezzi } : {};
+              })()),
+              ...(profilo?.istruzioni ? { istruzioni: profilo.istruzioni } : {}),
+            } : {}),
           });
         } catch (rotto) {
           rendi();
@@ -12085,10 +12636,13 @@ function fileDelComputerUseNominati(comando, custoditi) {
           } catch { /* vedi sopra */ }
         }
         return risultato;
+        }
       },
       /* ⛔⛔ C2b «Coordinazione»: solo per chi ha creato il registro con `coordinazione: true` (il desktop). Letta a OGNI delega,
          dalle scelte vive della catena: la modale e la carta la cambiano a metà giro. */
       ...(coordinazione === true ? { coordinazioneFn: () => coordinazioneDellaVoce(voce) } : {}),
+      /* G1 A1-nucleo: solo per chi ha creato il registro con `agentiDelega` (il desktop); il kernel la legge una volta per giro */
+      ...(agentiDelega ? { agentiDelegaFn: () => agentiDellaVoce(voce) } : {}),
       codaMessaggiFn,
       /* T25/B09 (owner 30/09 notte): le letture valgono per tutta la SESSIONE, non per un giro solo — come Claude Code tiene
          le letture per tutta la conversazione. In memoria: dopo un riavvio del server il modello rilegge prima di sostituire. */
@@ -12128,6 +12682,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
       ...(() => { const inAttesa = voce.verdettoInAttesa === true; voce.verdettoInAttesa = false; return inAttesa ? { verdettoInAttesa: true } : {}; })(),
       /* §4.2, regola K (owner 22/10/2026): dove vanno le copie intere delle richieste vecchie accorciate per il modello */
       cartellaIncollati: cartellaStore ? cartellaIncollatiDi(cartellaStore, sessionId) : null,
+      /* M8 (owner 11/12/2026): dove vanno le uscite lunghe degli attrezzi, intere e oscurate; `leggi` le apre senza chiedere */
+      cartellaUscite: cartellaStore ? cartellaUsciteDi(cartellaStore, sessionId) : null,
       /* §4.2, regola N (owner 22/10/2026): la richiesta nuova che non entra parte come allegato solo se la persona l'ha scelto per lei */
       allegaSeTroppoGrande: (testo) => consumaDaAllegare(voce, testo),
       /* F001b (owner 01/10/2026, «Ricerca che continua», «nella sessione, in memoria»): le ricerche che superano il tempo della
@@ -12319,7 +12875,20 @@ function fileDelComputerUseNominati(comando, custoditi) {
       ...(sfondoDi ? { cartellaSfondoFn: () => sfondoDi(voce) } : {}),
       registriSfondoFn: () => registriSfondoDaEventi(voce.eventi),
       /* Decisioni 43 e 47: una figlia ha il suo giornale, quindi niente allegati del padre (la regola più stretta, decisa dal Desktop) */
-      ...(archivioAllegati ? { allegatiConversazioneFn: () => allegatiDaEventi(voce.eventi).map(({ allegatoId, riferimento }) => ({ riferimento, percorso: archivioAllegati.percorsoDi(allegatoId) })) } : {}),
+      /* riga 8, giro 2: con l impronta del caricamento, che `leggi` rifà (punto 4 del revisore di sicurezza) */
+      ...(archivioAllegati ? { allegatiConversazioneFn: () => allegatiDellaVoce(voce).map(({ allegatoId, nome, riferimento }) => {
+        const percorso = archivioAllegati.percorsoDi(allegatoId)
+        const sha256 = archivioAllegati.perLaVista([allegatoId])[0]?.sha256
+        return { allegatoId, nome, riferimento, percorso, ...(sha256 ? { sha256 } : {}) }
+      }) } : {}),
+      /* Riga 8 (PC 0.2.7): la vista $TALOS_ALLEGATI di questa chat (per una figlia: i soli allegati scelti dalla madre) e lo spazio per `allegati_spazio`.
+         Giro 2: `{ soloConfine: true }` dà la cartella della vista e le radici protette senza costruirla (il confine degli attrezzi dei file). */
+      ...(archivioAllegati && cartellaDelleViste(cartellaStore) ? { vistaAllegatiFn: (opzioni) => (typeof opzioni?.collegamentiDi === 'string' ? collegamentiDellaFamiglia(opzioni.collegamentiDi)
+        : opzioni?.soloConfine === true ? confineDellaVoce(voce) : vistaDellaVoce(voce)) } : {}),
+      ...(archivioAllegati?.disponibile ? { spazioAllegatiFn: async () => {
+        const uso = await archivioAllegati.usoDettagliato();
+        return { ...uso, perChat: await Promise.all(uso.perChat.slice(0, 10).map(async (c) => ({ ...c, titolo: await registryApi.titoloPerAllegati(c.sessionId) }))) };
+      } } : {}),
       /*
        * ⭐⭐⭐⭐ L9 — LA RACCOLTA DI QUESTA CORSA, se questa sessione È una ricerca.
        *
@@ -12460,6 +13029,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       ...((finestraLocale) => (finestraLocale ? { finestraLocale } : {}))(finestraLocaleDelGiro(voce, opzioni.modello) ?? finestraPrudenteDelGiro(voce, opzioni.modello)), // L1 1.3 (A-3, A-4); 11/11 punto 9
       ...(leggiLimiteUscita(opzioni.modello) ? { limiteUscitaToken: leggiLimiteUscita(opzioni.modello) } : {}),
       ...(leggiTettoCompattazione(opzioni.modello) ? { tettoCompattazioneToken: leggiTettoCompattazione(opzioni.modello) } : {}),
+      ...(leggiFinestraDiLavoro(opzioni.modello) ? { finestraDiLavoroToken: leggiFinestraDiLavoro(opzioni.modello) } : {}), // riga 31
       /* 21/10/2026 (CLI): il modello dei riassunti dentro il giro, con la sua finestra (l'adattatore non ha il catalogo) */
       ...(leggiModelloRiassunto(opzioni.modello) ? { modelloRiassunto: leggiModelloRiassunto(opzioni.modello),
         ...(leggiFinestraToken(leggiModelloRiassunto(opzioni.modello)) ? { finestraRiassuntoToken: leggiFinestraToken(leggiModelloRiassunto(opzioni.modello)) } : {}) } : {}),
@@ -12481,7 +13051,15 @@ function fileDelComputerUseNominati(comando, custoditi) {
     /* ⛔ C1 review Y1 (bugfixer, 10/10/2026): col motore di serie `contextHooksFn` esiste SEMPRE, e prima di questo controllo ogni
        giro, anche delle conversazioni legacy, partiva un passo asincrono dopo (A/B del bugfixer su 94 file: 9 → 615 rossi). Il
        controllo è sincrono: una conversazione che non usa il motore parte identica a prima. */
+    /* M8, cura 1: il primo giro di una fork parte a copia finita delle cartelle salvate (i percorsi della sua storia puntano lì).
+       Uno Stop arrivato intanto resta uno Stop: niente giro. Senza copia in corso, il giro parte sincrono come prima. */
     const avviaIlGiro = (opzioniGrezze) => {
+      const copiaDelRamo = copieDelRamo.get(sessionId);
+      return copiaDelRamo
+        ? copiaDelRamo.then(() => { controller.signal.throwIfAborted(); return avviaIlGiroOra(opzioniGrezze); })
+        : avviaIlGiroOra(opzioniGrezze);
+    };
+    const avviaIlGiroOra = (opzioniGrezze) => {
       const opzioni = senzaAttrezziPerIlConfutatore(voce, conCompattazione(opzioniGrezze));
       return typeof contextHooksFn === 'function' && giroConIlMotore(sessionId, voce)
         ? Promise.resolve().then(async () => {
@@ -12880,6 +13458,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
          aggiorna anche qui, o la scheda mostrerebbe quello del giro di prima. Solo per le figlie e solo un testo vero, anche se
          il giro è fallito (come Hermes: lo stato dice «fallito», il resoconto resta). */
       if (voce.padreId) voce.riassuntoDelega = riassuntoDelegaDaDetto(risultato?.esito?.detto, { comeFinita: risultato?.esito?.comeFinita });
+      /* riga 238 (0.2.7): le proposte di seguito, a storia e cache del giro già tenute, PRIMA che un reindirizzo o la coda ripartano */
+      try { avviaSeguiti(voce, risultato, { nonDellaPersona: giroNonDellaPersona }); } catch (errore) { console.warn('[seguiti] not started:', errore instanceof Error ? errore.message : errore); }
       const redirect = voce.reindirizzamentoPendente;
       if (redirect) {
         voce.reindirizzamentoPendente = null;
@@ -13688,6 +14268,12 @@ function fileDelComputerUseNominati(comando, custoditi) {
           recuperoOutputCompletato = true;
         })();
         try {await recuperoOutputInCorso;} finally {recuperoOutputInCorso = undefined;}
+      }
+      /* M8: al primo ripristino, con nessuna chat in memoria, le cartelle `uscite/<id>` senza giornale se ne vanno (morte a metà
+         di un'eliminazione). Un guasto qui non ferma il ripristino: ci si riprova al prossimo avvio. */
+      if (!usciteOrfanePotate && sessioni.size === 0 && !perRicarica && typeof potaUsciteOrfaneFn === 'function') {
+        usciteOrfanePotate = true;
+        try { await potaUsciteOrfaneFn(cartellaStore); } catch { /* al prossimo avvio */ }
       }
       const indice = await elencaSessioniPersistiteFn({ cartellaStore, conDiagnostica: true });
       // La forma array resta accettata per gli adapter/fixture legacy.
@@ -14518,6 +15104,17 @@ function fileDelComputerUseNominati(comando, custoditi) {
       return { ok: true, obiettivo: voce.obiettivo ?? null };
     },
 
+    /* Riga 238 (0.2.7): le proposte di seguito di ADESSO (l'evento `talos.seguiti` dell'ultimo giro), o `null`: solo con l'interruttore
+       ancora acceso, nessun giro aperto e nessun giro partito dopo. Le manda `iscriviConRigiocata` dopo il confine, come coda e obiettivo. */
+    statoSeguiti(sessionId) {
+      const voce = sessioni.get(sessionId);
+      const ultimi = voce?.ultimiSeguiti;
+      if (!ultimi || voce.giroAperto || (voce.versioneGiro ?? null) !== ultimi.versione) return null;
+      let acceso = false;
+      try { acceso = typeof seguitiAccesiFn === 'function' && seguitiAccesiFn() === true; } catch { acceso = false; }
+      return acceso ? ultimi.evento : null;
+    },
+
     /** /goal G6 (fascia) — i tetti del ciclo di QUESTO registro. Non cambiano mentre il processo vive: il server li manda una volta,
         all'apertura del flusso, e l'interfaccia tiene gli ultimi che ha visto. */
     tettiObiettivo() {
@@ -15280,7 +15877,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
           };
         }
       }
+      const idDelRamo = randomUUID(); // M8: noto prima, per i percorsi delle cartelle salvate nella sua storia
+      /* M8, D1 + cura 1: la copia parte PRIMA della figlia, e il suo primo giro la aspetta; senza cartelle salvate, nessuna attesa */
+      const copiaDelRamo = cartelleSalvateDi(sessionIdOrigine).some((c) => existsSync(c)) ? copiaLeCartelleSalvate(sessionIdOrigine, idDelRamo) : null;
       const esitoFork = avviaESegui({
+        sessionId: idDelRamo,
         taskId: originale.taskId,
         /*
          * ⛔⛔⛔ 08/09/2026 — TERZA cosa che `forka` dimenticava di ripassare, per lo STESSO
@@ -15308,7 +15909,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         cartella: originale.cartellaBase ?? originale.cartella,
         cartellaGiaScelta: originale.cartellaGiaScelta === true,
         task: originale.task,
-        comandoProva: originale.comandoProva, messaggiIniziali: originale.messaggiFinali,
+        comandoProva: originale.comandoProva, messaggiIniziali: conPercorsiDelRamo(originale.messaggiFinali, sessionIdOrigine, idDelRamo),
         /* ⛔ ADOZIONE-REV-04 (bugfixer, 15/10/2026): un fork riparte dalla storia SENZA un messaggio nuovo della persona — l'ha chiesto
            col clic, non l'ha scritto — e l'ultimo `user` di quella storia può essere una voce di coda entrata a giro in corso (il
            risultato di una figlia, che il kernel aggiunge senza `talosOrigin`). Niente eccezione dei file adottati, come la ripresa
@@ -15352,12 +15953,16 @@ function fileDelComputerUseNominati(comando, custoditi) {
            verrebbe rifiutato): si eredita chiusa, «Read only», come la legge la sessione d'origine. */
         permessiRichiesti: originale.permessi == null || PAROLE_DEI_PERMESSI.includes(originale.permessi) ? originale.permessi : 'Read only',
         permessiPerAttrezzoRichiesti: originale.permessiPerAttrezzo,
-        ...(taglio ? { senzaGiro: { storia: taglio.messaggi, recordCompattazione: taglio.recordCompattazione } } : {}),
-        ...(filoLetto ? { senzaGiro: { storia: [...(originale.messaggiFinali ?? []), ...messaggiDelFilo(filoLetto.filo)], recordCompattazione: originale.recordCompattazione ?? null } } : {}),
+        ...(taglio ? { senzaGiro: { storia: conPercorsiDelRamo(taglio.messaggi, sessionIdOrigine, idDelRamo), recordCompattazione: taglio.recordCompattazione } } : {}),
+        ...(filoLetto ? { senzaGiro: { storia: [...(conPercorsiDelRamo(originale.messaggiFinali, sessionIdOrigine, idDelRamo) ?? []), ...messaggiDelFilo(filoLetto.filo)], recordCompattazione: originale.recordCompattazione ?? null } } : {}),
         /* R2 (CLI 0.6.8, S3): `talos -p --fork` ha nessuno davanti come `--resume` — per questo giro, mai sul disco (`nessunoDavanti`) */
         ...(typeof senzaInterfacciaNelGiro === 'boolean' ? { senzaInterfacciaNelGiro } : {}),
       });
       if (esitoFork?.sessionId) ereditaInCorso.set(esitoFork.sessionId, ereditaAllegati(sessionIdOrigine, originale.eventi, esitoFork.sessionId)); // decisione 43, ritocco 2 della CLI: una fork eredita gli allegati
+      if (copiaDelRamo && esitoFork?.sessionId !== idDelRamo) { // la figlia non è nata: le copie non sono di nessuno
+        copieDelRamo.delete(idDelRamo);
+        copiaDelRamo.then(() => Promise.all(cartelleSalvateDi(idDelRamo).map((c) => rmDelRamo(c, { recursive: true, force: true }).catch(() => {}))));
+      }
       return taglio && esitoFork?.sessionId ? { ...esitoFork, taglio: taglio.taglio } : esitoFork;
     },
 
@@ -15393,7 +15998,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       const giro = eventi.findLast((e) => e?.type === 'RunStarted' && e.runId === punto);
       const bolla = giro?.input?.bolla ?? null;
       const avvio = registryApi.resume(ramo.sessionId, ramo.taglio?.messaggio ?? '', Array.isArray(ramo.taglio?.allegati) ? ramo.taglio.allegati : [],
-        bolla ? { bolla } : {});
+        { ...(bolla ? { bolla } : {}), rigiocata: true }); // riga 238: un giro rifatto non chiede proposte di seguito
       if (!avvio?.sessionId || avvio.erroreAvvio) {
         Promise.resolve(registryApi.elimina(ramo.sessionId)).catch(() => {}); // la voce esce subito dal registro (`elimina`, v7)
         return avvio;
@@ -15639,8 +16244,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
      * @param {string} [nuovoMessaggioUtente]
      * @returns {{sessionId:string}|{erroreAvvio:string, code:string}}
      */
-    resume(sessionId, nuovoMessaggioUtente = null, immagini = [], { consegnaCoda = null, rispostaDomanda = null, notificaDelega = null, prontezzaDelega = null, onConclusioneFn = null, bolla = null, notificaObiettivo = null, senzaInterfacciaNelGiro = undefined, allegaSeTroppoGrande = false, dispositivoDelGiro = undefined, linguaDelMessaggio = null,
+    resume(sessionId, nuovoMessaggioUtente = null, immagini = [], { contestoModifica = null, consegnaCoda = null, rispostaDomanda = null, notificaDelega = null, prontezzaDelega = null, onConclusioneFn = null, bolla = null, notificaObiettivo = null, senzaInterfacciaNelGiro = undefined, allegaSeTroppoGrande = false, dispositivoDelGiro = undefined, linguaDelMessaggio = null,
       paginaBrowser = undefined, // decisione 201: la pagina del Browser che il messaggio nuovo riporta (`undefined` = il campo non c'è)
+      rigiocata = false, // riga 238, secondo giro: «Riprova» rifà un giro già fatto, niente proposte di seguito alla fine
       /* Decisione 116 C (owner 04/11/2026): perché si riprende, dopo la scheda «Accedi e riprendi» o «Riprova» (`separaRipresaDopo`, http-app) */
       ripresaDopo = null } = {}) {
       const voce = sessioni.get(sessionId);
@@ -15815,6 +16421,13 @@ function fileDelComputerUseNominati(comando, custoditi) {
       const notaDiRipresa = daRiprendere === 'interrotta' ? NOTA_RIPRENDI_DOPO_INTERRUZIONE
         : (daRiprendere === 'errore' || daRiprendere === 'giri-finiti') && storiaRiprendibile.at(-1)?.role === 'assistant' ? NOTA_RIPRENDI_DOPO_ERRORE : null;
       if (notaDiRipresa) storiaRiprendibile = [...storiaRiprendibile, { role: 'user', content: notaDiRipresa, talosOrigin: 'resume-notice' }];
+      // Keep model-authored material out of the task, user message and both policy consumers.
+      if (contestoModifica && bolla?.blocco?.tipo === TIPO_MODIFICA_DEL_BLOCCO) {
+        const azione = contestoModifica.azione === 'nuovo' ? 'Answer with a NEW block. Leave the original unchanged.'
+          : `Edit block ${bolla.blocco.idBlocco} in place with blocco_aggiorna.`;
+        const dati = avvolgiDati(contestoModifica.testo, { fonte: 'block' }).testo;
+        storiaRiprendibile = [...storiaRiprendibile, { role: 'user', talosOrigin: 'block-edit', content: `${azione}\n${dati}` }];
+      }
       const messaggiIniziali = nuovoMessaggioUtente
         ? [...storiaRiprendibile, notificaDelega
           ? { role: 'user', content: nuovoMessaggioUtente, talosOrigin: notificaDelega.origine === 'workflow' ? 'workflow-notice' : notificaDelega.origine === 'sfondo' ? 'background-notice' : 'delegation-notice' }
@@ -15893,6 +16506,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* Decisione 116 C: «mando il tuo messaggio» se il giro che riparte porta un messaggio della persona non ancora risposto (quello nuovo,
          o l'ultimo della storia, rimasto senza risposta perché il giro di prima è finito sull'accesso) */
       const allInvioDellaRipresa = haNuovoMessaggio || (Array.isArray(storiaRiprendibile) && storiaRiprendibile.at(-1)?.role === 'user');
+      scordaSeguiti(voce); // riga 238, secondo giro: un messaggio nuovo (o un avviso) scorda i seguiti di prima, anche prima del RunStarted
+      voce.giroRigiocato = rigiocata === true;
       const ripresa = avviaESegui({
         /* 0.6.5, terza revisione: una domanda o una risposta di un agente (agent-dialogue), una delega, un passo, lo sfondo, o una
            ripresa senza un messaggio nuovo della persona: il giro non ha un messaggio della persona, quindi niente eccezione */
@@ -16966,6 +17581,22 @@ function fileDelComputerUseNominati(comando, custoditi) {
      *   Gemella di `rivelaVoceLibreria` qui sotto, stessa forma di errore: due azioni Windows
      *   diverse — una apre il file, l'altra lo mostra nella cartella.
      */
+    /* M8 (owner 11/12/2026): «Output intero salvato · Apri». Solo un NOME della forma che scrive il kernel, risolto dentro
+       `uscite/<id>` di QUESTA chat con la stessa `risolviPercorsoEsistente` dell'albero (niente `..`, niente collegamenti fuori). */
+    async apriUscitaSalvata(sessionId, nome) {
+      const voce = sessioni.get(sessionId);
+      if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
+      if (!cartellaStore || typeof nome !== 'string' || !RE_NOME_USCITA_SALVATA.test(nome)) {
+        return rifiuto('NOT_FOUND', 'saved-output-not-found', 'This saved output does not exist');
+      }
+      try {
+        return { ok: true, ...(await apriFileConProgrammaPredefinitoFn({ cartella: cartellaUsciteDi(cartellaStore, sessionId), percorso: nome })) };
+      } catch (errore) {
+        if (errore instanceof WorkspaceFileError) return rifiutoDaErroreDeiFile(errore);
+        throw errore;
+      }
+    },
+
     async apriVoceLibreria(sessionId, voceId) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
@@ -17450,6 +18081,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* ⛔ Il conteggio dei comandi vivi è SUO: non tocca `conclusa`, che parla del giro del modello. */
       voce.comandiUtenteInCorso = (voce.comandiUtenteInCorso ?? 0) + 1;
       fermaLeProveDellaCatena(voce, 'direct-command-started'); // /goal G3-REV-10: un `!` a metà prove le ferma, la persona non aspetta
+      scordaSeguiti(voce); // riga 238, secondo giro (R-REG-06): un `!` ferma i seguiti in volo; quelli di prima non sono più lo stato di adesso
       /*
        * ⛔⛔⛔ 10/09 — LA CARTELLA DI LAVORO E' DELLA SESSIONE, non del singolo comando.
        *   Owner, con la sua schermata: `ls` mostrava il Desktop, `cd Games` non faceva niente, e un
@@ -18195,6 +18827,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
       await archivioAllegati.sciogliAssenti((sessionId) => sessioni.has(sessionId) || esisteSessionePersistita({ cartellaStore, sessionId }));
     },
     /* Il chip si apre per riferimento, non dall'albero (ritocco del Mobile): solo un allegato di QUESTA conversazione. */
+    /* Riga 8: il titolo di una chat per Impostazioni › Dati e `allegati_spazio`; una chat che non c è più vale `null` */
+    async titoloPerAllegati(sessionId) {
+      const voce = sessioni.get(sessionId);
+      return typeof voce?.nome === 'string' && voce.nome !== '' ? voce.nome : null;
+    },
     async leggiAllegato(sessionId, allegatoId) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
@@ -18924,6 +19561,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       voce.ricercheInCorso?.fermaTutte('fermata'); // F001b: le ricerche che continuano se ne vanno con la sessione
       voce.casaLinux?.chiudi(); // Fase B: la casa Linux della sessione se ne va con lei
       let outputCleanup;
+      if (copieDelleCartelleInCorso.size > 0) await Promise.all([...copieDelleCartelleInCorso]); // M8: una fork appena nata finisce di copiare le cartelle salvate prima che se ne vadano (senza copie, nessun giro in più)
       eliminazioniOutputInCorso.add(sessionId);
       try {
         if (cartellaStore && typeof processOutputStoreFn === 'function') {
@@ -18969,6 +19607,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
          con lei, con qualunque modello sia stata fatta (Jan `forget_thread`, `slots.rs:411-416`). Mai un errore per l'eliminazione. */
       try { void Promise.resolve(fotoConversazioni?.dimentica?.(sessionId)).catch(() => {}); } catch { /* idem */ }
       /* Decisioni 43 e 47: i file se ne vanno con la chat, tranne quelli che una fork usa ancora */
+      void togliVista({ radiceViste: cartellaDelleViste(cartellaStore), sessionId }).catch(() => {}); // riga 8: la vista se ne va con la chat
       if (archivioAllegati) await archivioAllegati.sciogli(sessionId).catch((errore) => { console.warn(`[allegati] non tolti con la chat ${sessionId}: ${errore?.message ?? errore}`); }); // li riprende `riconciliaAllegati`
       return { ok: true, ...(outputCleanup ? {outputCleanup} : {}) };
     },
@@ -19085,6 +19724,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
       return [...(scelto ? [] : [{ ruolo: 'scelto', modello: null, stato: 'pronto', origine: 'serie' }]), ...anelli,
         ...(riserva === 'conversazione' && scelto ? [{ ruolo: 'riserva', modello: null, stato: 'pronto', origine: 'scelta' }] : []), fine];
     },
+
+    storiaGalaxy(minuti) { return storiaGalaxy(sessioni.entries(), { adesso: clock().getTime(), minuti }); }, // Galaxy V2 L2: solo a richiesta
 
     elenca() {
       giroDelleCartelle(); // non aspetta niente: l'elenco legge ciò che è già in memoria
@@ -19265,6 +19906,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
           servizio: servizioDaEventi(voce.eventi),
           cacheSessione: cacheSessioneDaEventi(voce.eventi),
           giriFermati: giriFermatiDaEventi(voce.eventi), // ⛔ 14/09: chiamate partite e fermate — giri senza consumo dichiarato
+          ...campiGalaxyDellaRiga(voce), // Galaxy V2 L2 (contratto condiviso): facoltativi, in fondo, assenti se non c'è niente da dire
         }))
         .sort((a, b) => b.avviataAlle.localeCompare(a.avviataAlle));
     },
@@ -19332,7 +19974,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       if (!voce) return { ok: false, codice: 'session-not-found' };
       const v = valore && typeof valore === 'object' && !Array.isArray(valore) ? valore : {};
       const ritorno = v.origine === 'ritorno';
-      const valida = typeof v.blocco === 'string' && /^b[1-9]\d{0,8}$/u.test(v.blocco) && Number.isInteger(v.versione) && v.versione >= 2
+      const valida = v.conversazione === sessionId && typeof v.blocco === 'string' && /^b[1-9]\d{0,8}$/u.test(v.blocco) && Number.isInteger(v.versione) && v.versione >= 2
         && (v.origine === 'vista' || (ritorno && Number.isInteger(v.aVersione) && v.aVersione >= 1 && v.aVersione < v.versione))
         && typeof v.sorgente === 'string' && v.sorgente.length <= 200_000 && leggiIlBlocco(v.sorgente).stato === 'completo';
       if (!valida) return { ok: false, codice: 'invalid-block-version' };
@@ -19376,7 +20018,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
         ...(soglie.finestraIgnota ? { windowUnknown: true } : {}), // 11/11/2026: la finestra è il ripiego prudente (riga «memoria non nota»)
         ...(soglie.sopraIlCatalogo ? { windowWrittenAboveCatalog: soglie.sopraIlCatalogo } : {}), // owner 17:27 Q1: la memoria scritta supera quella letta
         ...(soglie.scritta ? { windowWritten: true } : {}), // revisore unico, foto 7: la finestra è la memoria scritta dalla persona (anche sotto il catalogo)
-        ...(soglie.tettoDelMotore ? { engineCeiling: true } : {}), // revisore unico, punto 4: agisce il tetto del motore, non il 75% della finestra
+        windowSource: soglie.windowSource, // riga 31: chi decide la soglia (tetto, finestra di lavoro, finestra vera, ignota)
+        ...(soglie.finestraDiLavoro ? { workingWindowTokens: soglie.finestraDiLavoro } : {}), // riga 31: la scelta della persona
+        baseTokens: soglie.finestraPerLeSoglie, // riga 31: la finestra su cui si calcola, tolta la riserva d'uscita
+        outputReserveTokens: soglie.riservaUscita,
+        edgeTokens: soglie.sogliaAlBordo, // riga 31 (punto 8): la soglia al bordo, max(40.000, meta della soglia)
         modelId: soglie.modelId,
         inProgress: compattazioniInBackground.has(sessionId) || compattazioniInCorso.has(sessionId),
       };
@@ -19464,6 +20110,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       for (const v of sessioni.values()) v.ricercheInCorso?.fermaTutte('fermata'); // F001b: nessun rg orfano dopo lo spegnimento
       for (const v of sessioni.values()) v.casaLinux?.chiudi(); // Fase B: nessun Node per Linux orfano dopo lo spegnimento
       for (const v of sessioni.values()) v.verificaObiettivo?.ferma.abort('registry-closing'); // /goal G3 (G3-REV-04): nessuna prova orfana
+      for (const v of sessioni.values()) scordaSeguiti(v); // riga 238, secondo giro: nessuna chiamata dei seguiti sopravvive alla chiusura
       const sintesiInCorso = compattazioniInBackground.size;
       for (const lavoro of compattazioniInBackground.values()) lavoro.ferma?.(); // 22/10 (CLI): un riassunto non sopravvive alla chiusura
       /* C8 (contratto P2 con la CLI, 28/10/2026): il rapido del posto unico che aspettava il fine giro non riceverà niente — dopo un riavvio

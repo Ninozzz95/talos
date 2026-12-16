@@ -47,7 +47,8 @@ const APP_NUDO = senzaCommenti(APP);
 
 test('INVIO: il campo indirizzo chiede l’apertura, e un testo che non è un indirizzo viene detto', () => {
   assert.match(BROWSER_NUDO, /e\.key === 'Enter'[\s\S]{0,200}urlApribile\(el\.url\.value\)/);
-  assert.match(BROWSER_NUDO, /azioni\.apri\?\.\(u\)/);
+  // 0.2.7 (giudice 10/12): l'Invio della barra porta anche il segno «scritto a mano» (`browser-sonda-segno.test.mjs`)
+  assert.match(BROWSER_NUDO, /azioni\.apri\?\.\(u, null, \{ scrittaAMano: true \}\)/);
   /* 03/10/2026 (corsia E della lingua): l'avviso è una chiave stabile; si controlla che la chiamata la usi e che la voce dica
      ancora la stessa cosa, in italiano e in inglese. */
   assert.match(BROWSER_NUDO, /mostraAvviso\(t\(["']varie\.browser\.address\.notAnAddress["']\)\)/);
@@ -60,7 +61,7 @@ test('AVVISA: il componente offre a chi apre un posto dove dire perché la sched
 });
 
 test('APRI: la promessa dell’apertura NON si butta via — si ascolta, e il motivo va a schermo', () => {
-  assert.match(APP_NUDO, /apri: \(url\) => \{[\s\S]{0,260}apriPaginaVivaBrowser\(url\)\.catch\([\s\S]{0,220}browserUi\?\.avvisa\(/);
+  assert.match(APP_NUDO, /apri: \(url, _id, opzioni\) => \{[\s\S]{0,260}apriPaginaVivaBrowser\(url, null, \{ scrittaAMano: opzioni\?\.scrittaAMano === true \}\)\.catch\([\s\S]{0,220}browserUi\?\.avvisa\(/);
   assert.match(APP_NUDO, /rileggi: \(s\) => \{[\s\S]{0,400}apriPaginaVivaBrowser\(s\.url, s\.id\)\.catch\([\s\S]{0,220}browserUi\?\.avvisa\(/);
 });
 
@@ -73,8 +74,8 @@ test('AL CONTRARIO: nessuna apertura del Browser riparte con «void» — è la 
 });
 
 test('LA PROVA MORDE: sulle stesse righe mutate, le guardie diventano rosse', () => {
-  const mutato = APP_NUDO.replace('apriPaginaVivaBrowser(url).catch(', 'void apriPaginaVivaBrowser(url); (');
-  assert.doesNotMatch(mutato, /apri: \(url\) => \{[\s\S]{0,260}apriPaginaVivaBrowser\(url\)\.catch\(/);
+  const mutato = APP_NUDO.replace('apriPaginaVivaBrowser(url, null, { scrittaAMano: opzioni?.scrittaAMano === true }).catch(', 'void apriPaginaVivaBrowser(url); (');
+  assert.doesNotMatch(mutato, /apri: \(url, _id, opzioni\) => \{[\s\S]{0,260}apriPaginaVivaBrowser\(url, null, \{ scrittaAMano: opzioni\?\.scrittaAMano === true \}\)\.catch\(/);
   assert.equal((mutato.match(/void apriPaginaVivaBrowser\(/g) || []).length, 1);
   const senzaAvvisa = BROWSER_NUDO.replace('avvisa(testo) { mostraAvviso(testo); }', 'nulla(testo) { void testo; }');
   assert.doesNotMatch(senzaAvvisa, /avvisa\(testo\) \{ mostraAvviso\(testo\); \}/);

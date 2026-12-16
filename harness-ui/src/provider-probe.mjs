@@ -643,8 +643,11 @@ function metadatiNoti(record, id) {
     prezzi: { ...record.prezzi, ...modello.prezzi }, ragionamento: modello.ragionamento, cache: record.cache.etichetta,
     reasoning: { supportedEfforts: modello.ragionamento.livelli,
       /* Revisione D2, 21/10/2026: il predefinito è quello DICHIARATO dal fornitore (DeepSeek high, Z.AI max); «max se c'è» era la
-         regola di Z.AI applicata a tutti. Senza dichiarazione resta la regola di prima. */
-      defaultEffort: record.ragionamento?.livelloPredefinito !== undefined
+         regola di Z.AI applicata a tutti. Senza dichiarazione resta la regola di prima.
+         Riga 31 (giudice v3577, 11/12/2026): un predefinito scritto sul MODELLO (glm-5.3 «low», misurato) vince su quello del fornitore. */
+      defaultEffort: modello.ragionamento.livelloPredefinito !== undefined && modello.ragionamento.livelli.includes(modello.ragionamento.livelloPredefinito)
+        ? modello.ragionamento.livelloPredefinito
+        : record.ragionamento?.livelloPredefinito !== undefined
         ? (modello.ragionamento.livelli.includes(record.ragionamento.livelloPredefinito) ? record.ragionamento.livelloPredefinito : null)
         : (modello.ragionamento.livelli.includes('max') ? 'max' : null),
       defaultEnabled: true, mandatory: !modello.ragionamento.thinking.includes('disabled') },

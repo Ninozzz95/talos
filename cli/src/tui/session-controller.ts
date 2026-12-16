@@ -1,5 +1,5 @@
 import {rememberSessionMode} from '../runtime/session-modes.ts';
-import {toolOutputRoot} from '../runtime/output-store.ts';
+import {savedOutputRoot,toolOutputRoot} from '../runtime/output-store.ts';
 import {WINDOW_TURNS} from './transcript-model.ts';
 import {randomUUID} from 'node:crypto';
 import type {CliAttachment} from '../runtime/attachments.ts';
@@ -115,7 +115,7 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
     return task;
   }
   let currentModel=model;
-  const engine=createPermissionEngine({askEverything:untrustedNow,/* riga 224: the yeses of the conversation open now */conversation:()=>current,projectRoot,...(paths?.dataRoot?{toolOutputRoot:toolOutputRoot(paths.dataRoot)}:{}),rules,mode,...(autoClassifier?{classifier:autoClassifier}:{}),secretRecheck:sessionSecretRecheck(projectRoot),...(paths?{persistRule:async(effect,action)=>persistPermissionRule({paths,projectRoot,effect,action})}:{})});
+  const engine=createPermissionEngine({askEverything:untrustedNow,/* riga 224: the yeses of the conversation open now */conversation:()=>current,projectRoot,...(paths?.dataRoot?{toolOutputRoot:toolOutputRoot(paths.dataRoot)}:{}),...(paths?.sessionsRoot?{savedOutputRoot:savedOutputRoot(paths.sessionsRoot)}:{}),rules,mode,...(autoClassifier?{classifier:autoClassifier}:{}),secretRecheck:sessionSecretRecheck(projectRoot),...(paths?{persistRule:async(effect,action)=>persistPermissionRule({paths,projectRoot,effect,action})}:{})});
   /* R5a wiring (Q-R5-17, gate finding 15): the adapter learns who refused a tool BEFORE the kernel hears the "no" — the engine
      alone (a deny rule, the policy, the mode: `denialFromEngine`) or the person (`resolveApproval`) — so the row never words
      a refusal nobody asked for as the person's. */

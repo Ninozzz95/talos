@@ -19,6 +19,50 @@ const BYTES = [0, 255, 80, 75, 0, 10];
 const ID_ALLEGATO = 'a'.repeat(24);
 const RICEVUTA = { tipo: 'file', nome: 'report.bin', percorso: `attachments/${ID_ALLEGATO}/report.bin`, allegatoId: ID_ALLEGATO, bytes: BYTES.length };
 
+/*
+ * Riga 8 (PC 0.2.7), giro 2 (revisore della parita, punto 1): il compositore carica ogni file non vuoto A PEZZI: `POST {nome, bytes}` in JSON
+ * apre (risposta: `caricamentoId`), `PUT` col Content-Range porta i byte e all ultimo dà la ricevuta (201); un file vuoto va col POST in un colpo
+ * di sempre. I finti rispondono alle due metà con la ricevuta di prima; `aperturaFinta` dà nome e grandezza dal JSON o dalle intestazioni.
+ */
+const ricevuteFinte = new Map();
+let numeroFinto = 0;
+function aperturaFinta(request) {
+  if (String(request.headers()['content-type'] ?? '').startsWith('application/json')) {
+    const corpo = JSON.parse(request.postData() ?? '{}');
+    return { nome: corpo.nome, bytes: corpo.bytes, aPezzi: true };
+  }
+  return { nome: request.headers()['x-talos-file-name'], aPezzi: false };
+}
+function rispondiApertura(route, ricevuta) {
+  const { aPezzi, bytes } = aperturaFinta(route.request());
+  if (!aPezzi) return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: ricevuta }) });
+  numeroFinto += 1;
+  const caricamentoId = numeroFinto.toString(16).padStart(24, 'c');
+  ricevuteFinte.set(caricamentoId, { ricevuta, byte: [] });
+  return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { caricamentoId, offset: 0, bytes, pezzo: 8 * 1024 * 1024 } }) });
+}
+/** PUT, HEAD e DELETE di un caricamento aperto da un finto. `true` se ha risposto; `pezzi` raccoglie i byte arrivati. */
+async function pezzoFinto(route, pezzi = null) {
+  const request = route.request();
+  const trovato = /^\/api\/v1\/chat-files\/([0-9a-f]{24})$/u.exec(new URL(request.url()).pathname);
+  if (!trovato || !ricevuteFinte.has(trovato[1])) return false;
+  const aperto = ricevuteFinte.get(trovato[1]);
+  if (request.method() === 'DELETE') { ricevuteFinte.delete(trovato[1]); await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, data: { annullato: true } }) }); return true; }
+  if (request.method() === 'HEAD') { await route.fulfill({ status: 200, headers: { 'Upload-Offset': String(aperto.byte.length) } }); return true; }
+  const [, , fine, totale] = /bytes (\d+)-(\d+)\/(\d+)/u.exec(request.headers()['content-range']).map(Number);
+  const arrivati = [...(request.postDataBuffer() ?? [])];
+  aperto.byte.push(...arrivati);
+  pezzi?.push({ nome: aperto.ricevuta.nome, bytes: arrivati });
+  if (fine + 1 < totale) {
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Upload-Offset': String(fine + 1) }, body: JSON.stringify({ ok: true, data: { offset: fine + 1, bytes: totale } }) });
+    return true;
+  }
+  await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: aperto.ricevuta }) });
+  return true;
+}
+/* Il chip dell allegato ARRIVATO: quello che sale ha la stessa classe e lo stesso title, e un attesa su di lui scattava troppo presto */
+const CHIP_ARRIVATO = '#schermoChat .talos-allegati__voce:not([data-caricamento]) .talos-allegati__nome';
+
 /* Tester 02/11/2026: al PRIMO messaggio di una chat nuova il file non si allegava («Open a conversation before attaching a file»,
    a chat aperta): la sessione nasce con l'invio, e il caricamento voleva già il suo numero. */
 test('CHAT-FILES-PRIMO: a file attaches to the first message of a new chat, and the first send carries it', async ({ page }) => {
@@ -28,10 +72,10 @@ test('CHAT-FILES-PRIMO: a file attaches to the first message of a new chat, and 
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (await pezzoFinto(route, typeof pezziArrivati === 'undefined' ? null : pezziArrivati)) return;
     if (path === '/api/v1/chat-files' && request.method() === 'POST') {
-      uploads.push({ cartella: JSON.parse(decodeURIComponent(request.headers()['x-talos-chat-folder'] ?? 'null')), nome: request.headers()['x-talos-file-name'] });
-      return route.fulfill({ status: 201, contentType: 'application/json',
-        body: JSON.stringify({ ok: true, data: RICEVUTA }) });
+      uploads.push({ cartella: JSON.parse(decodeURIComponent(request.headers()['x-talos-chat-folder'] ?? 'null')), nome: aperturaFinta(request).nome });
+      return rispondiApertura(route, RICEVUTA);
     }
     if (path === '/api/v1/sessions/custom' && request.method() === 'POST') {
       nate.push(JSON.parse(request.postData()));
@@ -72,7 +116,8 @@ test('R8-INVIO-FALLITO: a failed send in an open chat brings the file back to th
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === '/api/v1/chat-files' && request.method() === 'POST') return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { tipo: 'file', nome: 'report.bin', percorso: 'allegati/report.bin', bytes: BYTES.length } }) });
+    if (await pezzoFinto(route, typeof pezziArrivati === 'undefined' ? null : pezziArrivati)) return;
+    if (path === '/api/v1/chat-files' && request.method() === 'POST') return rispondiApertura(route, { tipo: 'file', nome: 'report.bin', percorso: 'allegati/report.bin', bytes: BYTES.length });
     if (path.endsWith('/resume') && request.method() === 'POST') return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { code: 'INTERNAL', message: 'no' } }) });
     if (/\/events$/u.test(path)) return route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' });
     if (request.method() !== 'GET') return route.abort();
@@ -105,7 +150,8 @@ test('D29-AVVISO: an attachment added during a question stays in the field, and 
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === '/api/v1/chat-files' && request.method() === 'POST') return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { tipo: 'file', nome: 'report.bin', percorso: 'allegati/report.bin', bytes: BYTES.length } }) });
+    if (await pezzoFinto(route, typeof pezziArrivati === 'undefined' ? null : pezziArrivati)) return;
+    if (path === '/api/v1/chat-files' && request.method() === 'POST') return rispondiApertura(route, { tipo: 'file', nome: 'report.bin', percorso: 'allegati/report.bin', bytes: BYTES.length });
     if (/\/events$/u.test(path)) return route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' });
     if (request.method() !== 'GET') return route.abort();
     return route.continue();
@@ -142,6 +188,7 @@ test('D42-RICARICA: reloading reopens the chat born from the first message, not 
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (await pezzoFinto(route, typeof pezziArrivati === 'undefined' ? null : pezziArrivati)) return;
     if (path === '/api/v1/sessions/custom' && request.method() === 'POST') { nata = true; return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { sessionId: NUOVA } }) }); }
     if (path === '/api/v1/sessions' && request.method() === 'GET') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, data: { items: [riga(VECCHIA, 'Vecchia'), ...(nata ? [riga(NUOVA, 'Nuova')] : [])] } }) });
     if (/\/events$/u.test(path)) return route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' });
@@ -181,6 +228,7 @@ test('CHAT-FILES-BOZZA: an unsent attachment stays with its chat', async ({ page
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (await pezzoFinto(route, typeof pezziArrivati === 'undefined' ? null : pezziArrivati)) return;
     const sessione = [A, B].find((id) => path.startsWith(`/api/v1/sessions/${id}/`));
     if (sessione && path.endsWith('/events')) {
       const events = [{ type: 'RunStarted', input: { consegna: 'Prima.' }, _sequenza: 1 }, { type: 'RunFinished', outcome: { type: 'success' }, _sequenza: 2 }, { type: 'CUSTOM', name: 'talos.fine-rigiocata', value: null }];
@@ -188,9 +236,9 @@ test('CHAT-FILES-BOZZA: an unsent attachment stays with its chat', async ({ page
     }
     if (sessione && path.endsWith('/metrics')) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, data: { registrato: true, cacheSessione: null, ragionamentiMs: {} } }) });
     if (path === '/api/v1/chat-files' && request.method() === 'POST') {
-      const nome = request.headers()['x-talos-file-name'];
+      const { nome } = aperturaFinta(request);
       if (nome === 'tardi.bin') await cancello;
-      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { tipo: 'file', nome, percorso: `allegati/${nome}`, bytes: BYTES.length, assoluto: `C:\\ses\\allegati\\${nome}` } }) });
+      return rispondiApertura(route, { tipo: 'file', nome, percorso: `allegati/${nome}`, bytes: BYTES.length, assoluto: `C:\\ses\\allegati\\${nome}` });
     }
     if (sessione && path.endsWith('/resume') && request.method() === 'POST') {
       mandati.push({ sessione, corpo: request.postData() });
@@ -239,6 +287,7 @@ test('CHAT-FILES-BOZZA-RICARICA: an unsent draft survives a reload and returns t
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (await pezzoFinto(route, typeof pezziArrivati === 'undefined' ? null : pezziArrivati)) return;
     const sessione = [A, B].find((id) => path.startsWith(`/api/v1/sessions/${id}/`));
     if (sessione && path.endsWith('/events')) {
       const events = [{ type: 'RunStarted', input: { consegna: 'Prima.' }, _sequenza: 1 }, { type: 'RunFinished', outcome: { type: 'success' }, _sequenza: 2 }, { type: 'CUSTOM', name: 'talos.fine-rigiocata', value: null }];
@@ -246,9 +295,9 @@ test('CHAT-FILES-BOZZA-RICARICA: an unsent draft survives a reload and returns t
     }
     if (sessione && path.endsWith('/metrics')) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, data: { registrato: true, cacheSessione: null, ragionamentiMs: {} } }) });
     if (path === '/api/v1/chat-files' && request.method() === 'POST') {
-      const nome = request.headers()['x-talos-file-name'];
+      const { nome } = aperturaFinta(request);
       /* R1c (03/11): la ricevuta VERA del server (`allegati-dati.mjs`, `salva`): riferimento opaco e nome corto, mai un percorso del PC */
-      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { tipo: 'file', nome, bytes: BYTES.length, allegatoId: ID_ALLEGATO, percorso: `attachments/${ID_ALLEGATO}/${nome}` } }) });
+      return rispondiApertura(route, { tipo: 'file', nome, bytes: BYTES.length, allegatoId: ID_ALLEGATO, percorso: `attachments/${ID_ALLEGATO}/${nome}` });
     }
     if (request.method() !== 'GET') return route.abort();
     return route.continue();
@@ -295,6 +344,7 @@ async function scenaBozze(page, { mandati = [] } = {}) {
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (await pezzoFinto(route, typeof pezziArrivati === 'undefined' ? null : pezziArrivati)) return;
     const sessione = [A, B].find((id) => path.startsWith(`/api/v1/sessions/${id}/`));
     if (sessione && path.endsWith('/events')) {
       const events = [{ type: 'RunStarted', input: { consegna: 'Prima.' }, _sequenza: 1 }, { type: 'RunFinished', outcome: { type: 'success' }, _sequenza: 2 }, { type: 'CUSTOM', name: 'talos.fine-rigiocata', value: null }];
@@ -302,9 +352,9 @@ async function scenaBozze(page, { mandati = [] } = {}) {
     }
     if (sessione && path.endsWith('/metrics')) return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, data: { registrato: true, cacheSessione: null, ragionamentiMs: {} } }) });
     if (path === '/api/v1/chat-files' && request.method() === 'POST') {
-      const nome = request.headers()['x-talos-file-name'];
+      const { nome } = aperturaFinta(request);
       const id = 'b'.repeat(24);
-      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { tipo: 'file', nome, bytes: BYTES.length, allegatoId: id, percorso: `attachments/${id}/${nome}` } }) });
+      return rispondiApertura(route, { tipo: 'file', nome, bytes: BYTES.length, allegatoId: id, percorso: `attachments/${id}/${nome}` });
     }
     if (sessione && path.endsWith('/resume') && request.method() === 'POST') {
       mandati.push({ sessione, corpo: request.postData() });
@@ -434,8 +484,9 @@ for (const [scritto, atteso] of [['Leggi questo', 'Leggi questo'], ['', 'report.
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (await pezzoFinto(route, typeof pezziArrivati === 'undefined' ? null : pezziArrivati)) return;
     if (path === '/api/v1/chat-files' && request.method() === 'POST') {
-      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { tipo: 'file', nome: 'report.bin', percorso: 'allegati/report.bin', bytes: BYTES.length, assoluto: 'C:\progetto\allegati\report.bin' } }) });
+      return rispondiApertura(route, { tipo: 'file', nome: 'report.bin', percorso: 'allegati/report.bin', bytes: BYTES.length, assoluto: 'C:\progetto\allegati\report.bin' });
     }
     if (path === '/api/v1/sessions/custom' && request.method() === 'POST') return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { sessionId: 'chat-titolo-1' } }) });
     if (path === '/api/v1/sessions/chat-titolo-1/rename' && request.method() === 'POST') {
@@ -472,6 +523,7 @@ for (const [scritto, atteso] of [['', 'punto.png'], ['Cosa vedi?', 'Cosa vedi?']
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (await pezzoFinto(route, typeof pezziArrivati === 'undefined' ? null : pezziArrivati)) return;
     if (path === '/api/v1/chat-images' && request.method() === 'POST') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, data: { id: 'f'.repeat(64), tipo: 'immagine', nome: 'punto.png', mimeType: 'image/png', byte: PNG_1X1.length, url: '/api/v1/chat-images/' + 'f'.repeat(64) } }) });
     if (path === '/api/v1/chat-images/' + 'f'.repeat(64)) return route.fulfill({ contentType: 'image/png', body: Buffer.from(PNG_1X1) });
     if (path === '/api/v1/sessions/custom' && request.method() === 'POST') return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { sessionId: 'chat-titolo-img' } }) });
@@ -502,10 +554,12 @@ for (const [scritto, atteso] of [['', 'punto.png'], ['Cosa vedi?', 'Cosa vedi?']
 test('CHAT-FILES-WORKSPACE: drop uploads original bytes before exposing the real relative path', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
   const uploads = [];
+  const pezziArrivati = [];
   const sent = [];
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (await pezzoFinto(route, typeof pezziArrivati === 'undefined' ? null : pezziArrivati)) return;
     if (path === `/api/v1/sessions/${SESSION_ID}/events`) {
       const events = [
         { type: 'RunStarted', input: { consegna: 'Test precedente.' }, _sequenza: 1 },
@@ -518,9 +572,8 @@ test('CHAT-FILES-WORKSPACE: drop uploads original bytes before exposing the real
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, data: { registrato: true, cacheSessione: null, ragionamentiMs: {} } }) });
     }
     if (path === '/api/v1/chat-files' && request.method() === 'POST') {
-      uploads.push({ bytes: [...request.postDataBuffer()], name: request.headers()['x-talos-file-name'] });
-      return route.fulfill({ status: 201, contentType: 'application/json',
-        body: JSON.stringify({ ok: true, data: RICEVUTA }) });
+      uploads.push({ name: aperturaFinta(request).nome, bytes: aperturaFinta(request).bytes });
+      return rispondiApertura(route, RICEVUTA);
     }
     if (path === `/api/v1/sessions/${SESSION_ID}/resume` && request.method() === 'POST') {
       sent.push(JSON.parse(request.postData()));
@@ -540,8 +593,9 @@ test('CHAT-FILES-WORKSPACE: drop uploads original bytes before exposing the real
     target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
   }, BYTES);
   await expect.poll(() => uploads.length).toBe(1);
-  expect(uploads[0]).toEqual({ bytes: BYTES, name: 'report.bin' });
-  await expect(page.locator('#schermoChat .talos-allegati__nome')).toHaveAttribute('title', 'report.bin');
+  expect(uploads[0]).toEqual({ name: 'report.bin', bytes: BYTES.length });
+  await expect(page.locator(CHIP_ARRIVATO)).toHaveAttribute('title', 'report.bin');
+  expect(pezziArrivati).toEqual([{ nome: 'report.bin', bytes: BYTES }]); // i byte originali, in un pezzo
   await page.locator('#composerInput').fill('Leggi il file');
   await page.locator('#composerInput').press('Enter');
   await expect.poll(() => sent.length).toBe(1);
@@ -549,8 +603,9 @@ test('CHAT-FILES-WORKSPACE: drop uploads original bytes before exposing the real
 });
 
 function assertMessageHasPath(value) {
-  /* Decisioni 43 e 47, ritocco 4 della CLI: al modello il nome corto che il nucleo risolve, mai il percorso del PC */
-  expect(value.messaggio).toContain(RICEVUTA.percorso);
+  /* Decisioni 43 e 47, ritocco 4 della CLI: al modello mai il percorso del PC. Riga 8 (forma punto 6), giro 2: la riga col file è quella della
+     vista, «file: $TALOS_ALLEGATI/<nome nella vista>», che la shell e `leggi` risolvono solo per questa conversazione */
+  expect(value.messaggio).toContain(`file: $TALOS_ALLEGATI/${RICEVUTA.nome} (`);
   expect(value.messaggio).not.toContain('C:\\');
   expect(value.messaggio).not.toContain('file allegato: report.bin\n');
 }
@@ -579,7 +634,7 @@ test('CHAT-FILES-REAL-BROWSER: drop reaches the real session workspace and survi
   const { sessionId } = registry.avvia('test');
   const dist = fileURLToPath(new URL('../../dist/', import.meta.url));
   const server = createServer(createHttpApp({ senzaGettone: 'prove', sessionRegistry: registry, archivioAllegati, staticHandler: createStaticHandler(dist) }));
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve) => server.listen(Number(process.env.TALOS_HARNESS_UI_TEST_PORT_REALE || 0), '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const contents = 'Prova testuale € dal file trascinato.';
   try {
@@ -593,7 +648,7 @@ test('CHAT-FILES-REAL-BROWSER: drop reaches the real session workspace and survi
       transfer.items.add(new File([text], 'report.txt', { type: 'text/plain' }));
       target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
     }, contents);
-    await expect(page.locator('#schermoChat .talos-allegati__nome')).toHaveAttribute('title', 'report.txt');
+    await expect(page.locator(CHIP_ARRIVATO)).toHaveAttribute('title', 'report.txt');
     /* Decisioni 43 e 47: il file sta nei dati di TALOS, il progetto non si tocca */
     expect(readdirSync(workspace)).toEqual([]);
     const { allegatoId } = JSON.parse(readFileSync(join(root, 'dati', 'allegati', readdirSync(join(root, 'dati', 'allegati'))[0], 'voce.json'), 'utf8'));

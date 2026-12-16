@@ -82,3 +82,25 @@ test('NO-PERSONA-02, al contrario — un rifiuto di sicurezza (REFUSED) resta un
   /* la scrittura rifiutata resta rossa (il comando rifiutato ha la sua regola, dal codice d'uscita: qui non si guarda) */
   await expect(seg.locator('.talos-tool-row').nth(1)).toHaveAttribute('data-tool-state', 'error');
 });
+
+/*
+ * 11/12/2026, riga 47 (P1): aperta la riga del no, sotto la frase per la persona c'era il testo per il MODELLO in chiaro
+ *   («DECLINED. The person said no to this. Do not ask again…», inglese, parla al modello). Ora sta solo dentro «Dettagli tecnici»,
+ *   chiuso di serie, come l'invio di un file fallito (`mettiRifiutoInvio`); aperto si legge intero, per una segnalazione.
+ */
+test('NO-PERSONA-03 — nella riga del no, aperta, «DECLINED.» non si vede finché non si apre «Dettagli tecnici»', async ({ page }) => {
+  await apri(page, { content: `${DETTO_NO} Nothing was written.`, isError: false }, 'tecnico');
+  const seg = page.locator(SEG).last();
+  await seg.locator(':scope > .talos-activity__head').click();
+  const riga = seg.locator('.talos-tool-row[data-tool-state="declined"]').first();
+  await riga.click();
+  await expect(riga).toHaveAttribute('aria-expanded', 'true');
+  const corpo = riga.locator('xpath=following-sibling::*[1]');
+  await expect(corpo.locator('.tool-rifiuto')).toBeVisible();
+  await expect(corpo.getByText('DECLINED.', { exact: false })).toBeHidden();
+  const tecnico = corpo.locator('details').filter({ has: page.locator('summary', { hasText: 'Dettagli tecnici' }) });
+  await expect(tecnico).toHaveCount(1);
+  await expect(tecnico).not.toHaveAttribute('open', /.*/u);
+  await tecnico.locator('summary').click();
+  await expect(corpo.getByText('DECLINED.', { exact: false })).toBeVisible();
+});

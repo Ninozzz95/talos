@@ -283,3 +283,26 @@ test('BC-13-PAR-01 un manifest corrotto fa fallire list() come prima, anche legg
     await assert.rejects(store.list(), (error) => error instanceof LocalModelStoreError && error.code === 'MODEL_CORRUPT');
   });
 });
+
+/*
+ * Row 62, point 12 (13/12/2026): when the weights refuse to go (Windows keeps a file in use by an open model: EBUSY or EPERM) «Delete»
+ * used to drop the manifest and answer `true`, so the list said «deleted» while the gigabytes stayed on disk with no way to find them.
+ * Now the manifest stays and the answer says why, so the person closes the model and tries again.
+ */
+test('R62-12a a weights rm that fails answers { tolto: false, motivo } and keeps the manifest', async () => {
+  const { rm } = await import('node:fs/promises');
+  const occupato = async (bersaglio, opzioni) => {
+    if (String(bersaglio).includes('lfm2-6b-q6') && !String(bersaglio).endsWith('.json')) { const e = new Error('resource busy or locked'); e.code = 'EBUSY'; throw e; }
+    return rm(bersaglio, opzioni);
+  };
+  await withStore(async (store, rootDir) => {
+    const { mkdir, writeFile, stat } = await import('node:fs/promises');
+    const cartella = join(rootDir, 'lfm2-6b-q6');
+    await mkdir(cartella, { recursive: true });
+    await writeFile(join(cartella, 'LFM2.5-2.6B-Q6_K.gguf'), 'pesi');
+    await store.register(valid);
+    assert.deepEqual(await store.remove(valid.id), { tolto: false, motivo: 'EBUSY' });
+    assert.deepEqual(await store.inspect(valid.id), valid, 'the manifest stays, so the model is still listed');
+    await stat(join(cartella, 'LFM2.5-2.6B-Q6_K.gguf'));
+  }, { fsImpl: { rm: occupato } });
+});

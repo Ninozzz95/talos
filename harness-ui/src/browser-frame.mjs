@@ -14,8 +14,57 @@
  * ⛔ Solo `http:`/`https:`, mai credenziali nell'URL, un tempo massimo, e il corpo
  * della risposta si butta: servono le intestazioni, non la pagina.
  */
+import { lookup as risolviDns } from 'node:dns';
+import { request as richiestaHttp } from 'node:http';
+import { request as richiestaHttps } from 'node:https';
+import { Readable } from 'node:stream';
+import { indirizzoPubblico, leggiPaginaSicura } from './kernel/talosHarness.mjs';
 
 export const MILLISECONDI_MASSIMI = 6_000;
+
+/*
+ * ⛔⛔ 0.2.7, cura di sicurezza (giudice 10/12 17:36) — LA SONDA NON È UNA PORTA VERSO LA RETE INTERNA.
+ *   L'indirizzo di `naviga` lo sceglie il modello, e il pannello chiedeva da solo questa sonda per ogni lettura: il server scaricava
+ *   127.0.0.1, 192.168.x, 169.254.169.254, un nome che risolve all'interno, un rinvio verso l'interno, col solo `urlAmmesso`.
+ * ⇒ Di serie la regola è quella di `naviga` nel nucleo, riusata e non riscritta: `leggiPaginaSicura` (che chiama `validaUrlNaviga`:
+ *   schema, credenziali, porte 80/443, nomi e suffissi vietati, letterali non pubblici; ogni rinvio rivalidato, tetto di 5, niente
+ *   https→http) con un salto nostro che legge le intestazioni, e il DNS controllato DENTRO la connessione con `indirizzoPubblico` del
+ *   nucleo (la stessa regola di `ricercaPubblica`, che il nucleo non esporta: il nucleo non si tocca). La regola larga di prima resta
+ *   SOLO con `locale: true`, cioè per un indirizzo che la persona ha scritto nella barra del Browser (`&locale=1` nella rotta).
+ * Concorrenti: Hermes `tools/browser_url_policy.py:126` (privati rifiutati di serie, aperti solo per scelta esplicita) e
+ *   `tools/web_tools_extract.py:210` (il bersaglio di un rinvio si ricontrolla); Codex `network-proxy/src/connect_policy.rs:207`
+ *   (il controllo sta sull'indirizzo a cui ci si connette davvero).
+ */
+
+/** Il `lookup` della connessione: risolve una volta e rifiuta se ANCHE UN SOLO indirizzo non è pubblico (come `ricercaPubblica` del nucleo). */
+export function creaRicercaPubblica(risolvi = risolviDns) {
+  return function ricercaPubblicaDellaSonda(nome, opzioni, callback) {
+    risolvi(nome, { all: true, verbatim: true }, (errore, indirizzi) => {
+      if (errore) { callback(errore); return; }
+      const elenco = Array.isArray(indirizzi) ? indirizzi : [];
+      if (elenco.length === 0 || elenco.some((v) => !indirizzoPubblico(v?.address, v?.family))) { callback(new Error('TALOS_WEB_ADDRESS_NOT_PUBLIC')); return; }
+      if (opzioni?.all) { callback(null, elenco); return; }
+      callback(null, elenco[0].address, elenco[0].family);
+    });
+  };
+}
+
+/** Un salto solo, con la forma di `fetch` che la sonda già legge (`status`, `headers.get`, `body`): mai un rinvio seguito da sé. */
+export function fetchPubblico(indirizzo, { signal, headers, risolvi } = {}) {
+  const url = new URL(String(indirizzo));
+  return new Promise((risolto, rifiutato) => {
+    const richiedi = url.protocol === 'https:' ? richiestaHttps : richiestaHttp;
+    const richiesta = richiedi(url, { method: 'GET', headers, signal, lookup: creaRicercaPubblica(risolvi) }, (risposta) => {
+      const h = risposta.headers;
+      const get = (nome) => { const v = h[String(nome).toLowerCase()]; return v === undefined ? null : (Array.isArray(v) ? v.join(', ') : String(v)); };
+      risolto({ url: url.href, status: risposta.statusCode, headers: { get }, body: Readable.toWeb(risposta) });
+    });
+    richiesta.on('error', rifiutato);
+    richiesta.end();
+  });
+}
+
+const RINVII = new Set([301, 302, 303, 307, 308]); // gli stessi di `eReindirizzamento` nel nucleo
 
 /*
  * ⛔⛔⛔ 16/09/2026, P0 corsia B punto 4 — IL MOTIVO DEL GUASTO SI CLASSIFICA, non si schiaccia.
@@ -168,10 +217,11 @@ export function valutaIntestazioni(headers, origineNostra) {
 
 /**
  * @param {string} indirizzo
- * @param {{fetchFn?:typeof fetch, origineNostra:string, millisecondi?:number}} deps
+ * @param {{fetchFn?:typeof fetch, saltoPubblicoFn?:typeof fetchPubblico, risolvi?:Function, locale?:boolean, origineNostra:string, millisecondi?:number}} deps
+ *   `locale: true` (solo un indirizzo scritto a mano dalla persona) usa `fetchFn` con la regola larga di prima; di serie, la regola di `naviga`.
  * @returns {Promise<{url:string, incorniciabile:boolean, motivo:string|null, stato:number|null, titolo:string|null, genere:string|null, dettagli:object}>}
  */
-export async function verificaIncorniciabile(indirizzo, { fetchFn = globalThis.fetch, origineNostra, millisecondi = MILLISECONDI_MASSIMI } = {}) {
+export async function verificaIncorniciabile(indirizzo, { fetchFn = globalThis.fetch, saltoPubblicoFn = fetchPubblico, risolvi, locale = false, origineNostra, millisecondi = MILLISECONDI_MASSIMI } = {}) {
   let url;
   // ⛔ 16/09 — `genere: 'indirizzo'`: non è un guasto di rete, non si ritenta, e il rimedio è guardare ciò che si è scritto.
   try { url = new URL(String(indirizzo)); } catch { return { url: String(indirizzo), incorniciabile: false, motivo: 'Invalid URL', stato: null, titolo: null, genere: 'indirizzo', dettagli: {} }; }
@@ -179,8 +229,25 @@ export async function verificaIncorniciabile(indirizzo, { fetchFn = globalThis.f
   if (!ammesso.ok) return { url: url.href, incorniciabile: false, motivo: ammesso.motivo, stato: null, titolo: null, genere: 'indirizzo', dettagli: {} };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), millisecondi);
+  const headers = { accept: 'text/html,*/*;q=0.5', 'user-agent': 'TALOS-Harness-Desktop/0.1 (anteprima)' };
   try {
-    const risposta = await fetchFn(url.href, { method: 'GET', redirect: 'follow', signal: controller.signal, headers: { accept: 'text/html,*/*;q=0.5', 'user-agent': 'TALOS-Harness-Desktop/0.1 (anteprima)' } });
+    let risposta;
+    if (locale === true) risposta = await fetchFn(url.href, { method: 'GET', redirect: 'follow', signal: controller.signal, headers });
+    else {
+      /* la camminata di `naviga`: ogni salto passa da `validaUrlNaviga`; un rinvio si chiude subito, serve solo la sua `location` */
+      const salto = async (u) => {
+        const r = await saltoPubblicoFn(u.href, { method: 'GET', redirect: 'manual', signal: controller.signal, headers, risolvi });
+        if (!RINVII.has(r.status)) return { stato: r.status, corpo: r };
+        try { await r.body?.cancel?.(); } catch { /* niente da liberare */ }
+        return { stato: r.status, posizione: r.headers.get('location') || undefined, corpo: null };
+      };
+      try { risposta = (await leggiPaginaSicura(url.href, salto)).corpo; }
+      catch (errore) {
+        const codice = String(errore?.message || '');
+        if (!codice.startsWith('TALOS_WEB_')) throw errore; // un guasto di rete vero: lo nomina `classificaGuasto` qui sotto
+        return { url: url.href, incorniciabile: false, motivo: `Address refused by the public-address rule (${codice})`, stato: null, titolo: null, genere: 'indirizzo', dettagli: { codice } };
+      }
+    }
     const esito = valutaIntestazioni(risposta.headers, origineNostra);
     let titolo = null;
     if (esito.incorniciabile && /text\/html/i.test(String(risposta.headers.get('content-type') || ''))) {

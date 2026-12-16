@@ -18,8 +18,9 @@ const STARTED_EN2=/^Sub-agent (?<id>\S+) started in the background \((?<mode>rea
 /* 0.6.11 (R-03, r4 7c0531092, talosHarness.mjs `rifiutoDellaDelega`): a refusal may carry a stable code («REFUSED [CODE].»), a reason
    that then ends with its own full stop, and one of two tails that tell the MODEL whether to retry. The screen keeps the reason only.
    The old form («REFUSED. <reason> No child was started.») stays for sessions saved before. The kernel's loop note («[TALOS: "x" has
-   failed N times in a row…]», R-03) can come before or after the refusal: it is the model's, not the person's, and is left out. */
-const REFUSED=/^REFUSED(?: \[(?<code>[A-Z][A-Z0-9_]*)\])?\. (?<reason>[\s\S]*?)(?: Retrying the same call will be refused again: change the request, or tell the person what blocks it\.| This can succeed later: retry only after the cause has changed\.)? No child was started\.$/u;
+   failed N times in a row…]», R-03) can come before or after the refusal: it is the model's, not the person's, and is left out.
+   G1 A2a (13/12/2026): a third tail at the depth limit, «Solve the task yourself…» (Codex `multi_agents/spawn.rs:78`), also the model's. */
+const REFUSED=/^REFUSED(?: \[(?<code>[A-Z][A-Z0-9_]*)\])?\. (?<reason>[\s\S]*?)(?: Retrying the same call will be refused again: change the request, or tell the person what blocks it\.| This can succeed later: retry only after the cause has changed\.| Solve the task yourself: no deeper delegation is possible from here\.)? No child was started\.$/u;
 /* No leading `\s*`: every tool result reaches this function (event-adapter.ts), and a leading `\s*` tried at each position of a long
    run of blank lines is quadratic (the bugfixer's review of 0.6.11, F4: 40,000 blank lines blocked the screen for 4.1 s). The spaces
    around the note are trimmed after. Bounded too, on one line (review 2 of 0.6.11, S3-1): a result with «REFUSED» and many notes

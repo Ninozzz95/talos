@@ -21,6 +21,23 @@ export function inputLimitOf(profile:{windowTokens?:unknown;responseReserve?:unk
   return limit>0?limit:null;
 }
 
+/**
+ * Row 31 (owner 11/12/2026): the Context Engine's cap once the conversation works in a window narrower than the model's real one
+ * (the PC's working window: 400,000 for deepseek-v4-pro until it is measured, or the person's choice). The engine's own rule is
+ * half the input limit; with the working window that half is taken of the WORKING window's input limit, and the person's cap can
+ * only lower it. A working window as large as the real one (or none) changes nothing: the cap of before. As Claude Code caps its
+ * auto-compact window under the declared one (CHANGELOG.md:134) and Hermes lowers, never raises, the threshold under its cap
+ * (agent/context_compressor.py:2634-2660).
+ */
+export function capWithinWorkingWindow({profile,workingWindow,cap}:{profile:{windowTokens?:unknown;responseReserve?:unknown;method?:unknown;marginTokens?:unknown}|null|undefined;workingWindow:number|null|undefined;cap:number|null}):number|null{
+  const working=Number(workingWindow);
+  if(!Number.isSafeInteger(working)||working<=0)return cap;
+  const real=Number(profile?.windowTokens);
+  if(Number.isSafeInteger(real)&&real>0&&working>=real)return cap;
+  const half=Math.floor((inputLimitOf({...profile,windowTokens:working})??working)*HALF);
+  return cap===null?half:Math.min(cap,half);
+}
+
 /** The trigger and target ratios for one conversation. `currentTarget`: the one in the engine's settings, kept when it is valid. */
 export function compactionRatios({inputLimit,compactAtTokens,currentTarget}:{inputLimit:number|null;compactAtTokens:number|null;currentTarget:number|null}):{triggerRatio:number;targetRatio:number}{
   let triggerRatio=HALF;

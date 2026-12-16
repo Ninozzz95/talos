@@ -22,10 +22,14 @@ export function limiteCheAgisce({ budget = null, politica = null } = {}) {
   const ignota = politica?.windowUnknown === true ? { finestraIgnota: true } : {};
   /* giro dopo i revisori (punto 4, owner 17:27 Q1): la memoria scritta dalla persona vince, ma se supera quella letta lo si dice col numero letto */
   if (Number.isSafeInteger(politica?.windowWrittenAboveCatalog) && politica.windowWrittenAboveCatalog > 0) ignota.sopraIlCatalogo = politica.windowWrittenAboveCatalog;
-  /* passaggio dopo il revisore unico: la finestra è la memoria scritta dalla persona (foto 7), o agisce il tetto del motore (punto 4: il
-     server lo dice `explicit-cap` + `engineCeiling`, perché il telefono di oggi scriva il vero) */
+  /* passaggio dopo il revisore unico: la finestra è la memoria scritta dalla persona (foto 7) */
   if (politica?.windowWritten === true) ignota.scritta = true;
-  if (politica?.engineCeiling === true) ignota.tettoDelMotore = true;
+  /* riga 31 (11/12/2026): il tetto del motore da 200k non esiste più, si compatta sulla finestra vera (o su quella di lavoro scelta
+     dalla persona). La politica lo dice con `windowSource` e `workingWindowTokens` (`session-registry.mjs::sogliePerVoce`). */
+  if (politica?.windowSource === 'working-window' && Number.isSafeInteger(politica.workingWindowTokens) && politica.workingWindowTokens > 0) {
+    ignota.lavoro = politica.workingWindowTokens;
+  }
+  if (typeof politica?.modelId === 'string' && politica.modelId) ignota.modello = politica.modelId;
   if (budget && Number.isSafeInteger(budget.triggerTokens) && budget.triggerTokens > 0) {
     return { soglia: budget.triggerTokens, finestra: Number.isSafeInteger(budget.windowTokens) ? budget.windowTokens : null, fonte: 'motore', ...ignota };
   }
@@ -64,12 +68,13 @@ export function percheDelLimite(limite) {
   if (!limite) return null;
   /* la riga «memoria non nota» (owner 11/11, v1465): solo con la finestra prudente; un tetto scritto apposta resta il suo perché */
   if (limite.finestraIgnota === true && limite.fonte !== 'explicit-cap') return { chiave: 'processi.inspector.limitWhyPrudent', soglia: limite.soglia, finestra: limite.finestra };
-  if (Number.isSafeInteger(limite.sopraIlCatalogo) && (limite.fonte !== 'explicit-cap' || limite.tettoDelMotore === true)) return { chiave: 'processi.inspector.limitWhyWrittenAbove', soglia: limite.soglia, finestra: limite.finestra, catalogo: limite.sopraIlCatalogo };
+  /* riga 31: la finestra di lavoro scelta dalla persona è il perché, col numero suo e quello vero */
+  if (Number.isSafeInteger(limite.lavoro)) return { chiave: 'processi.inspector.limitWhyWorking', soglia: limite.soglia, finestra: limite.finestra, lavoro: limite.lavoro };
+  if (Number.isSafeInteger(limite.sopraIlCatalogo) && limite.fonte !== 'explicit-cap') return { chiave: 'processi.inspector.limitWhyWrittenAbove', soglia: limite.soglia, finestra: limite.finestra, catalogo: limite.sopraIlCatalogo };
   if (limite.fonte === 'motore') return { chiave: 'processi.inspector.limitWhyEngine', soglia: limite.soglia, finestra: limite.finestra };
-  if (limite.scritta === true && (limite.fonte === 'route-minimum' || limite.tettoDelMotore === true)) return { chiave: 'processi.inspector.limitWhyWritten', soglia: limite.soglia, finestra: limite.finestra };
-  if (limite.tettoDelMotore === true && Number.isSafeInteger(limite.finestra)) return { chiave: 'processi.inspector.limitWhyCeiling', soglia: limite.soglia, finestra: limite.finestra };
-  /* giro dopo i revisori (punto 12, owner 17:47): sopra il tetto del motore la soglia non è più il 75% della finestra (1M ⇒ 200k, non 750k) */
-  if (limite.fonte === 'route-minimum' && Number.isSafeInteger(limite.finestra) && limite.soglia < Math.floor(limite.finestra * 0.75)) return { chiave: 'processi.inspector.limitWhyCeiling', soglia: limite.soglia, finestra: limite.finestra };
+  if (limite.scritta === true && limite.fonte === 'route-minimum') return { chiave: 'processi.inspector.limitWhyWritten', soglia: limite.soglia, finestra: limite.finestra };
+  /* riga 31: niente più «stesso tetto del motore»: un modello da 1M compatta a 750k meno lo spazio della risposta, e la soglia sotto il
+     75% della finestra è proprio quello spazio, non un tetto */
   if (limite.fonte === 'route-minimum') return { chiave: 'processi.inspector.limitWhyWindow', soglia: limite.soglia, finestra: limite.finestra };
   if (limite.fonte === 'explicit-cap') return { chiave: 'processi.inspector.limitWhyCap', soglia: limite.soglia, finestra: limite.finestra };
   return { chiave: 'processi.inspector.limitWhyUnverified', soglia: limite.soglia, finestra: null };

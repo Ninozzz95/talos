@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -12,11 +13,11 @@ import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.
 const bytes = Buffer.from('GGUF-fixture');
 const sha = createHash('sha256').update(bytes).digest('hex');
 
-async function setup(t, fetchImpl) {
+async function setup(t, fetchImpl, opzioni = {}) {
   const root = await mkdtemp(join(tmpdir(), 'talos-hf-direct-'));
   const store = createLocalModelStore({ rootDir: root });
   const hub = { resolveDownload: async () => ({ url: 'https://cdn-lfs.huggingface.co/model.gguf' }) };
-  const transfer = createHfDirectTransfer({ rootDir: root, modelStore: store, hubClient: hub, fetchImpl });
+  const transfer = createHfDirectTransfer({ rootDir: root, modelStore: store, hubClient: hub, fetchImpl, ...opzioni });
   t.after(() => rimuoviCartellaDiProvaAttesa(root));
   return { root, store, transfer };
 }
@@ -98,4 +99,86 @@ test('HF-DIRECT-IMPORT-03 applica il limite di byte prima di pubblicare il manif
     (error) => error.code === 'LOCAL_IMPORT_TOO_LARGE',
   );
   assert.equal(await store.inspect('too-large'), null);
+});
+
+/*
+ * Row 58 (judgement of 11/12/2026, points 2-4). Hermes skips a destination already in place (`pm/downloader.py:372`) and reuses a partial
+ * only when its identity matches (`:513`); Ollama skips a finished part (`server/download.go:281`). Here the same three facts.
+ */
+const datiA = Buffer.from('GGUF-first-file'); const datiB = Buffer.from('GGUF-second-file');
+const shaDi = (b) => createHash('sha256').update(b).digest('hex');
+function dueFile() { return { id: 'org-two', repo: 'org/two', revision: 'a'.repeat(40), files: [{ path: 'a.gguf', bytes: datiA.length, sha256: shaDi(datiA) }, { path: 'b.gguf', bytes: datiB.length, sha256: shaDi(datiB) }], bytes: datiA.length + datiB.length, license: 'apache-2.0', path: 'org-two', state: 'incomplete', updatedAt: new Date().toISOString() }; }
+
+test('R58-1 a model of two files, the first finished and the second failed: Resume asks only for the second', async (t) => {
+  const chiesti = []; let bRotto = true;
+  const { root, transfer } = await setup(t, async (url) => {
+    const nome = new URL(url).pathname.slice(1); chiesti.push(nome);
+    if (nome === 'b.gguf' && bRotto) return { ok: false, status: 500, body: null };
+    const payload = nome === 'a.gguf' ? datiA : datiB;
+    return { ok: true, status: 200, body: ReadableStream.from([payload]) };
+  }, { hubClient: { resolveDownload: async (_repo, _rev, path) => ({ url: `https://cdn-lfs.huggingface.co/${path}` }) }, retries: 0, retryDelayMs: 0 });
+  await transfer.start(dueFile());
+  await t.waitFor(() => assert.equal(transfer.status('org-two').state, 'failed'), { timeout: 5000, interval: 10 });
+  assert.deepEqual(chiesti, ['a.gguf', 'b.gguf']);
+  bRotto = false;
+  await transfer.resume('org-two');
+  await t.waitFor(() => assert.equal(transfer.status('org-two').state, 'ready'), { timeout: 5000, interval: 10 });
+  assert.deepEqual(chiesti, ['a.gguf', 'b.gguf', 'b.gguf'], 'the finished file is not downloaded again');
+  assert.deepEqual(await readFile(join(root, 'org-two', 'a.gguf')), datiA);
+  assert.deepEqual(await readFile(join(root, 'org-two', 'b.gguf')), datiB);
+});
+
+test('R58-1b a file of the right size but other bytes is not taken as finished: it is downloaded again', async (t) => {
+  const chiesti = [];
+  const { root, transfer } = await setup(t, async (url) => {
+    const nome = new URL(url).pathname.slice(1); chiesti.push(nome);
+    return { ok: true, status: 200, body: ReadableStream.from([nome === 'a.gguf' ? datiA : datiB]) };
+  }, { hubClient: { resolveDownload: async (_repo, _rev, path) => ({ url: `https://cdn-lfs.huggingface.co/${path}` }) }, retries: 0, retryDelayMs: 0 });
+  await mkdir(join(root, 'org-two'), { recursive: true });
+  await writeFile(join(root, 'org-two', 'a.gguf'), Buffer.alloc(datiA.length, 0x58));
+  await transfer.start(dueFile());
+  await t.waitFor(() => assert.ok(['ready', 'failed'].includes(transfer.status('org-two').state)), { timeout: 5000, interval: 10 });
+  assert.equal(transfer.status('org-two').state, 'ready', `reason: ${transfer.status('org-two').reason}`);
+  assert.deepEqual(chiesti, ['a.gguf', 'b.gguf']);
+  assert.deepEqual(await readFile(join(root, 'org-two', 'a.gguf')), datiA);
+});
+
+for (const [nome, accanto] of [
+  ['of another revision', { revision: 'b'.repeat(40), bytes: bytes.length, sha256: sha }],
+  ['of another file (other size and fingerprint)', { revision: 'a'.repeat(40), bytes: 99, sha256: 'c'.repeat(64) }],
+  ['of another size only', { revision: 'a'.repeat(40), bytes: 99, sha256: sha }],
+  ['of another fingerprint only', { revision: 'a'.repeat(40), bytes: bytes.length, sha256: 'c'.repeat(64) }],
+  ['with no identity beside it', null],
+]) {
+  test(`R58-2 a partial ${nome} is not resumed with Range: it is deleted and the file starts from 0`, async (t) => {
+    const intestazioni = [];
+    const { root, store, transfer } = await setup(t, async (_url, options = {}) => {
+      intestazioni.push(options.headers?.Range ?? null);
+      const range = options.headers?.Range; const da = range ? Number(range.match(/=(\d+)-/)[1]) : 0;
+      return { ok: true, status: range ? 206 : 200, body: ReadableStream.from([bytes.subarray(da)]), headers: new Headers(range ? { 'content-range': `bytes ${da}-${bytes.length - 1}/${bytes.length}` } : {}) };
+    });
+    await mkdir(join(root, 'org-model'), { recursive: true });
+    await writeFile(join(root, 'org-model', 'model.gguf.partial'), 'XXXXX');
+    if (accanto) await writeFile(join(root, 'org-model', 'model.gguf.partial.json'), JSON.stringify(accanto));
+    await transfer.start(manifest());
+    await t.waitFor(() => assert.ok(['ready', 'failed'].includes(transfer.status('org-model').state)), { timeout: 5000, interval: 10 });
+    assert.equal(transfer.status('org-model').state, 'ready', `reason: ${transfer.status('org-model').reason}`);
+    assert.deepEqual(intestazioni, [null], 'no Range on a piece that is not this file');
+    assert.deepEqual(await readFile(join(root, 'org-model', 'model.gguf')), bytes);
+    assert.equal(existsSync(join(root, 'org-model', 'model.gguf.partial.json')), false, 'the identity file goes away with the partial');
+    assert.equal((await store.inspect('org-model')).state, 'ready');
+  });
+}
+
+test('R58-3 Cancel on a FAILED download answers true and removes the partial, its identity file and the manifest', async (t) => {
+  const { root, store, transfer } = await setup(t, async () => ({ ok: true, status: 200, body: ReadableStream.from([bytes.subarray(0, 5)]) }), { retries: 0, retryDelayMs: 0 });
+  await transfer.start(manifest());
+  await t.waitFor(() => assert.equal(transfer.status('org-model').state, 'failed'), { timeout: 5000, interval: 10 });
+  assert.equal(existsSync(join(root, 'org-model', 'model.gguf.partial')), true, 'the half is kept for Resume');
+  assert.equal(await transfer.cancel('org-model'), true);
+  assert.equal(transfer.status('org-model').state, 'cancelled');
+  assert.equal(existsSync(join(root, 'org-model', 'model.gguf.partial')), false);
+  assert.equal(existsSync(join(root, 'org-model', 'model.gguf.partial.json')), false);
+  assert.equal(await store.inspect('org-model'), null);
+  assert.equal(await transfer.cancel('org-model'), false, 'a cancelled download is not cancelled twice');
 });

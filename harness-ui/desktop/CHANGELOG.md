@@ -4,6 +4,190 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions
 [SemVer](https://semver.org/): in 0.y.z anything may still change. The version lives in
 `package.json` and in the `desktop-vX.Y.Z` tag.
 
+## desktop-v0.2.8 — 2026-12-15
+
+A feature release on top of 0.2.7. It adds large attachments, a working window you choose for each model, block editing in chat and a calmer local engine. It also brings security fixes for git in "Read only", the secret-file card, the browser and computer use.
+
+### Security
+
+- **In "Read only", a git command that only reads checks the settings of the repository it really reaches.**
+  0.2.7 checked the git settings of the chat folder only. Now a read such as `git status`, `git diff` or `git log`
+  asks first when that repository can start a program of its own. This covers hooks (a hooks path counts only when it
+  holds a hook that a read can run), signature programs, submodules, a partial clone that would fetch missing objects,
+  and the settings already covered in 0.2.7. Yes/no settings are read the way git reads them. A git command aimed at
+  another repository (`git -C`, `--git-dir`, `--work-tree`, `GIT_DIR`) no longer counts as a read and asks like any
+  other command.
+- **On a long secret file the approval card folds only lines that cannot do anything.** A line is always shown if it
+  runs a command, opens a bracket, ends with a backslash or holds `((` outside quotes. The card judges the whole text,
+  not single lines, and it masks more credentials. A single long line can still be shortened in the middle, so expand
+  the change before you approve it. This closes the 0.2.7 limit about changed lines folded on a long secret file.
+- **The browser refuses more disguised inside addresses.** It now refuses an IPv4 address hidden inside an IPv6 one,
+  a name that resolves to an inside address, and an IPv4 tail written with leading zeros. After the time limit no
+  further name lookup is made, and an answer that cannot be read counts as a refusal.
+- **A page inside a frame follows the public-address rule unless you typed the address yourself.** An address TALOS
+  refuses never opens in the browser it drives.
+- **Computer use: a web page can no longer pass for Chrome's address bar.** Also, Chrome's Reload on a new tab no
+  longer counts as a click in the dark.
+- **Attachments shown to the model are confined by their real location and file identity,** not by how the path is
+  spelled.
+- **A delete command with a wildcard in the middle of a path asks with the critical card.** For example
+  `rm -r /*/a/b` is judged by the folder above its first wildcard, so a command that could sweep many folders near
+  the root asks first. A wildcard only in the last name, or below your project, does not change anything.
+
+### New
+
+- **Large attachments.** Files above the picture limit upload in 8 MiB pieces and resume where they stopped. The chip
+  in the message box shows a ring with the percentage and the size. Its menu (also on right click) offers Cancel and,
+  after a failure, Retry. Settings > Data gets an attachment space card. It shows the space used out of 20 GiB, the
+  free disk, chats by size and clean-ups. The model receives one line for each file with its name, type and size,
+  never the bytes. It can read attachments through a read-only folder in the shell, and sub-agents see them too.
+- **A working window for each model.** Settings > Memory and context gets a "Working window" card under "Model
+  memory". For each model, choose Automatic (the whole real window) or a smaller window. Each choice shows what one
+  message costs with warm and cold memory. The chat's Context tab shows where the chat will be compacted and what one
+  message costs, with Change to open the same choice. On models with a 1M window that were never measured, Automatic
+  now starts at about 400k. A summary model that cannot hold the text hands the job to the chat model.
+- **Long tool outputs saved to a file.** Sometimes a command or tool prints more than the chat can hold. TALOS then
+  keeps the start in the chat and saves the whole output in the chat's own folder. That folder is removed with the
+  chat. "View stored output" under the command shows the full text, and a fork copies the saved outputs.
+- **Edit a block in chat.** Open **… → Edit…** on a block, type the change and press Enter. For a named block with a
+  compatible cloud model, the result can appear in place. **Versions** keeps the earlier content, and **Undo**
+  restores it as another version. With a local model or an unnamed block, TALOS asks for a new block in the reply and
+  leaves the original in place. The request includes the block text as context, but only your typed instruction goes
+  to the permission checks. You can edit from the chat, the side panel or fullscreen. Stop during setup cancels the
+  pending send. If the request fails, your words stay in the edit field. **Write in the composer** leaves your
+  existing drafts and attachments alone.
+
+### Fixed
+
+- **Model downloads resume only their own pieces.** A finished file is not downloaded again. A half file is resumed
+  only when it belongs to the same file and revision; otherwise the download starts over. The message of a failed
+  download says what Resume can really do.
+- **A model too large for this PC is stopped before it starts,** instead of failing with "the paging file is too
+  small". TALOS now counts the memory Windows can still commit, not only free RAM. A full computer memory has its own
+  message.
+- **The local engine explains itself in words.** Engine and download errors are written out, never shown as codes. A
+  model larger than free RAM but within RAM plus the paging file is marked as tight, not blocked. A model in use
+  cannot be removed by mistake: TALOS asks you to close it first. The space of the models is measured on the disk
+  where they really are. The sentence about the import limit reads its number from the real limit.
+- **In the activity row of a computer use call, the list of programs is shown in plain words.** A refusal from the
+  core keeps its technical details behind a closed section. This closes the 0.2.7 limit about raw data.
+- **The fallback list of models is up to date.**
+- **GLM-5.3 starts with low reasoning.** In a long-context check it found the answer more often with low reasoning,
+  so that is now its default. You can still choose a higher level, and the other GLM models are unchanged.
+
+### Behind a switch (off unless you turn it on)
+
+- **The Galaxy view** (Labs). On a weak PC it starts with the minimal drawing.
+- **Find in the whole chat with Ctrl+F.**
+- **Suggested next messages.**
+- **The real window of LM Studio and Ollama models** (`TALOS_FINESTRA_MOTORI_ESTERNI=1`).
+- **GPU layers and idle sleep for the local engine** (`TALOS_MOTORE_STRATI=1`, `TALOS_MOTORE_SONNO=1`).
+
+### Known limits
+
+- **Local dictation and the faster computer-use safety sensor, announced for 0.2.8, move to a later version.** The
+  entries below about them still apply.
+- **The desktop app can fail to start if Windows reserves the port it saved for its window.** The app then reports
+  that the automatic retries have ended. To fix it by hand: close TALOS, list the ports Windows reserves with
+  `netsh interface ipv4 show excludedportrange protocol=tcp`, then open `%APPDATA%\TALOS\desktop-origin.json` and
+  change the port number to a free port outside those ranges. Change the number; do not delete the file. TALOS then
+  starts on the new port. The settings the window keeps in the browser, such as theme and panels, belong to the old
+  port, so they can return to their defaults; 0.2.9 will carry them over by itself. An automatic fix is planned for 0.2.9.
+- **When OpenRouter refuses a request because your credit is too low for it, TALOS can say that the budget is
+  temporarily taken by other requests.** It does not say that the credit is low. If this keeps happening, check your
+  credit on OpenRouter. A clearer message is planned for 0.2.9.
+- **A local model whose file was deleted outside TALOS can still be shown as ready.** A check is planned for 0.2.9.
+- **The refusal of publishing commands in automations covers only the forms listed above.** These are not
+  recognised: an alias in your own git configuration (for example `git p` set up as `push` in `.gitconfig`),
+  `help.autocorrect` turned on in your own git configuration, a project script that publishes (such as
+  `npm run release` or `make deploy`), a script file handed to a shell (`bash < script.sh`, `cat script.sh | bash`),
+  and programs that are not on the list. A chat started by an automation stays marked as having nobody in front. If
+  you continue it yourself later, a publishing command in it is still refused, so publish from a new chat.
+- **Commands put together while they run, and general file transfers, are not followed.** A command built at run time
+  by a program that is not a shell reader is not recognised. Examples are `printf 'gi%st' t | sh`, `awk` with
+  `system(...)`, or interpreter code that joins the pieces of a name. General transfers such as `rsync`, `scp`,
+  `aws s3 cp`, `curl -T` or `skopeo copy` are not recognised either. `cabal upload` without `--publish` is not
+  refused. Neither is `docker buildx bake` when the push to a registry is set with `--set` and a wildcard
+  (`--set *.output=type=registry`).
+- **In automations some reading commands are refused because they name a publishing step.** The word check that
+  backs up the reader refuses `gh release list`, `gh release view`, `gh release download`, a search such as
+  `rg "git push" docs`, `echo git push` and `git -P stash push`. A command that neither shell reading can parse, such
+  as `echo it's merged` or a here-document that contains `git push`, is refused when it holds one of those words.
+  A chain of more than 8 nested wrappers gets only the word check. A command longer than 64 KB is refused when it holds
+  one of those words, names a listed program or contains a sign of a computed word (`$`, a backtick, `%`, `!`, `@`,
+  parentheses, braces or a glob). Because unclear commands are refused, some harmless ones are refused too: a program
+  in a variable with computed arguments (`$EDITOR "$FILE"`), `git rebase @{u}`, and code for python or node that
+  mentions git or another listed program.
+- **In automations, a commit message given as a here-document can be refused.** This affects a message passed with
+  `-m "$(cat <<'EOF' ... EOF)"` or `-F - <<EOF`. It is refused when it holds a `$(` that is never closed (for example
+  `fix: a lone $( in the parser isn't fatal`) or puts a listed program between backticks (for example
+  ``fix: `gh` isn't required``). A here-document whose end word is not in quotes and that leaves a `$(` open is
+  refused when it names even a short listed name, such as `pod` or `hub`. Other prose passes. To commit such a
+  message, write it to a file and use `-F msg.txt`.
+- **Some other harmless commands are refused in automations.** A non-empty `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`
+  or `GIT_CONFIG_PARAMETERS` is refused whenever git appears in the command. This holds even when git is written in a
+  hidden way (`g\it`, `"gi"t`) and even for a harmless step such as `git status`. A command without git, such as
+  `GIT_CONFIG_COUNT=1 ls`, passes. A git setting saved for later with `setx` or in the Windows registry
+  (`reg add HKCU\Environment`) is not seen: it takes effect after TALOS restarts, and a plain git command then passes.
+  `HOME` and the other variables above are refused whenever git or gh appears anywhere in the command. An unusual
+  space (such as a no-break space) next to an argument makes it look computed, so `git status` with one before `-s`
+  can be refused. `echo '# git push'` is refused. A short option group such as `-nf` or the shortened `--dry` does not
+  count as a dry run.
+- **In a memory, a short or plain-word value after a secret name stays readable.** A value under 8 characters, or made
+  only of letters up to 15 characters, is kept as written (for example `password: hunter2`). So is a phrase with
+  spaces that is not in quotes or that follows a simple name such as `secret` or `token`. Keys of a known shape (such
+  as a GitHub or OpenAI key) are still hidden wherever they appear. A memory whose title had a key hidden is never
+  matched with an existing one, so saving it twice keeps two copies.
+- **On the approval card for a secret file, an assignment in double quotes that expands a variable can show a
+  password in full,** for example `DB_PASSWORD="${USER}:hunter2"`. Check the preview before you share your screen.
+- **A save into a blocked folder is refused only after the approval step.** In Ask mode you may first see a card for a
+  document or picture that is then refused, and the turn shows it as failed rather than denied. A generated picture is
+  no longer paid for first: the blocked folder is now checked before the generation starts.
+- **TALOS may create a document or a picture you did not ask for** now that it picks tools by itself. The usual
+  permissions still apply. To turn it off, start TALOS with `TALOS_STRUMENTI_DA_SOLI=0`.
+- **ChatGPT plan: OpenAI removed GPT-5, GPT-5 Pro and o3 from the ChatGPT plan earlier this year.** A chat saved with
+  one of those models on the ChatGPT plan can stop with an error. Pick a model from the list again to continue.
+- **Computer use is an opt-in preview.** A task that names 12 or more long websites at once does not fit on the
+  consent card, so TALOS stops before doing anything. Ask for fewer sites per task.
+- **Computer use: when Windows refuses to bring the task window to the front, TALOS does not click or type in that
+  window.** This can happen, for example, in a remote or virtual session with no real mouse or keyboard input. TALOS
+  stops the task at the first refusal and tells you so. Bring the window to the front yourself and ask TALOS to try
+  again. In Full access the model can still close or reopen that app from the shell without asking.
+- **Computer use: on the first refusal to come to the front, Windows may show a Game Bar dialog.** This is still being
+  looked into.
+- **On a very slow PC, the computer-use safety sensor can take more than 15 seconds to start.** While it is starting,
+  Esc may not stop a task. The Stop button always works.
+- **In "Writes to the project" TALOS runs shell commands without asking, and there is no operating-system sandbox
+  around them.** A command can do anything your user account can do. For example, it can close or open apps,
+  including the app Windows refused to bring to the front after a computer use refusal. Choose "Asks first" to get a
+  card before such commands. "Read only" blocks the writes TALOS can see, but see the next entry.
+- **In "Read only", a git command written in a hidden way can still run a program named in a repository's
+  settings.** A quoted spelling such as `gi""t status` and a git command wrapped in another shell are not recognised
+  as git. Open only folders you trust, even in "Read only".
+- **Shell permissions check the command text.** A program or script that writes git hooks, git settings or secret
+  files by itself, without naming them on the line (for example `node script.mjs`), is not caught by those cards.
+- **"Always for this exact command" remembers the exact line and folder for the session; any other line asks.** If
+  that line runs a script or a file, the file itself can be changed first (in "Writes to the project" without asking).
+  The same line then runs the new content. TALOS forgets these approvals when it restarts.
+- **With "Always" on the test tool, the project's own test script can write outside the project without asking.**
+- **On Windows, a hidden NTFS stream whose name starts with a space passes without a card.** An example is `d/f: z`,
+  only inside the project or the temporary folder. It cannot be told apart from a message like `a/b: works`.
+- **On Windows, text that holds a path, a colon and more text can ask with the unverified card.** An example is a
+  commit message with `src/app.js:42`.
+- **The cards for an app that cannot come to the front and for a shell command that writes can still be approved
+  together with "Allow all".**
+- **On the desktop app, dictation does not work yet.** It reports that no microphone was found even when one is
+  connected.
+- **After a retired model is replaced automatically, the sidebar and the Costs page can still show the old model
+  name.** In a chat saved with a retired model, the first follow-up after reopening it can show a note saying the
+  settings were changed in another tab, and the model pill changes by itself. This is the automatic switch to the
+  replacement model.
+- **If the local engine cannot start because the Visual C++ runtime is missing, its help text still suggests waiting
+  for a version that includes those files.** 0.2.6 and later already ship them next to the engine. If the message
+  appears, install the Microsoft Visual C++ Redistributable (x64).
+- **When you cancel a model download, the confirmation still says that the parts received stay available for a new
+  attempt.** In fact the partial file is removed.
+
 ## desktop-v0.2.7 — 2026-12-12
 
 A point release on top of 0.2.6: security and reliability fixes in the core that the PC app, the CLI and the phone

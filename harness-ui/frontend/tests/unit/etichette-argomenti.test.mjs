@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { etichettaArgomento } from '../../src/components/etichette-argomenti.js';
+import * as etichette from '../../src/components/etichette-argomenti.js';
+
+const { etichettaArgomento } = etichette;
 import { impostaLingua } from '../../src/components/lingua.js';
 import testiApp from '../../src/i18n/testi/app.js';
 
@@ -39,5 +41,115 @@ test('ARG-ETICHETTE-03 AL CONTRARIO: un campo che il kernel non ha (un server MC
   assert.equal(etichettaArgomento('a-b'), 'a-b');
   assert.equal(etichettaArgomento(''), '');
   assert.ok(!/^app\./u.test(etichettaArgomento('qualcosaDiNuovo')));
+  impostaLingua('en');
+});
+
+/*
+ * 11/12/2026, riga 47 (P1): il VALORE di un argomento annidato si legge anche lui. La carta del computer use manda
+ *   `apps: [{ name, exe }]` (talosHarness.mjs, schema di computer_use) e il corpo della riga mostrava `[{"name":…,"exe":…}]`.
+ *   Ora ogni elemento è «nome: System Information · file del programma: msinfo32.exe», coi nomi dei campi dalle stesse voci.
+ *   Al contrario, una forma che non si sa leggere (un server MCP: chiave `a-b`, oggetti dentro oggetti) resta grezza, ma solo
+ *   dentro «Dettagli tecnici», chiuso (condizione 2 del giudice): mai JSON in chiaro nel corpo. Hermes tiene il grezzo dietro
+ *   un'apertura chiusa di serie (`apps/desktop/src/components/assistant-ui/tool/fallback.tsx:121-124`, clone del 02/12).
+ */
+test('ARG-ETICHETTE-04 il valore annidato si legge nella lingua dell interfaccia; al contrario una forma MCP resta grezza', () => {
+  const { valoreArgomento } = etichette;
+  assert.equal(typeof valoreArgomento, 'function', 'etichette-argomenti.js esporta valoreArgomento');
+  const apps = [{ name: 'System Information', exe: 'msinfo32.exe' }, { name: 'Notepad', exe: 'notepad.exe' }];
+  impostaLingua('it');
+  const it = valoreArgomento(apps);
+  assert.ok(it.includes('file del programma: msinfo32.exe'), it);
+  assert.ok(it.includes('nome: System Information'), it);
+  assert.ok(it.includes('file del programma: notepad.exe'), it);
+  assert.ok(!it.includes('{"') && !it.includes('"exe"'), `mai JSON a schermo: ${it}`);
+  assert.equal(it.split('\n').length, 2, 'un programma per riga');
+  impostaLingua('en');
+  const en = valoreArgomento(apps);
+  assert.ok(en.includes('program file: msinfo32.exe'), en);
+  assert.ok(!en.includes('{"'), en);
+  assert.equal(valoreArgomento({ name: 'Paint', exe: 'mspaint.exe' }), 'name: Paint · program file: mspaint.exe');
+  /* com'era: una stringa resta sé stessa, un numero il suo testo */
+  assert.equal(valoreArgomento('ciao'), 'ciao');
+  assert.equal(valoreArgomento(3), '3');
+  assert.equal(valoreArgomento(true), 'true');
+  /* al contrario: le forme che non si sanno leggere restano il JSON di prima */
+  impostaLingua('it');
+  assert.equal(valoreArgomento({ 'a-b': 1 }), '{"a-b":1}');
+  assert.equal(valoreArgomento([{ 'a-b': 1 }]), '[{"a-b":1}]');
+  assert.equal(valoreArgomento({ name: { nested: 1 } }), '{"name":{"nested":1}}');
+  assert.equal(valoreArgomento([]), '[]');
+  assert.equal(valoreArgomento({}), '{}');
+  assert.equal(valoreArgomento(['a', 'b', 3]), 'a\nb\n3', 'un elenco di valori semplici: uno per riga');
+  assert.equal(valoreArgomento([['a']]), '[["a"]]');
+  assert.equal(etichette.valoreGrezzo([]), false, 'un vuoto non è un grezzo da nascondere');
+  assert.equal(etichette.valoreGrezzo(['a']), false);
+  assert.equal(etichette.valoreGrezzo({ 'a-b': 1 }), true);
+  assert.equal(etichette.valoreGrezzo(apps), false);
+  assert.equal(etichette.valoreGrezzo('ciao'), false);
+  assert.equal(etichette.valoreGrezzo(3), false);
+  assert.equal(etichette.valoreGrezzo(null), false, 'un null è un valore, non un grezzo da nascondere');
+  /* ogni valore semplice dentro un oggetto si legge: un sì/no e un vuoto non lo fanno tornare JSON */
+  const misto = valoreArgomento({ name: 'Paint', zzflag: true, zzvuoto: null });
+  assert.equal(misto, 'nome: Paint · zzflag: true · zzvuoto: null');
+  impostaLingua('en');
+});
+
+/* La stessa cosa nel disegno vero: `renderizzaArgomentiAttrezzo` si ritaglia da app.js (come RIGA-FINE) e gira su un DOM finto. */
+const APP = readFileSync(new URL('../../src/legacy/app.js', import.meta.url), 'utf8');
+function corpoFunzione(sorgente, nome) {
+  const inizio = sorgente.search(new RegExp(`function ${nome}\\s*\\(`));
+  if (inizio === -1) return null;
+  const dopo = /\)\s*\{\s*\n/u.exec(sorgente.slice(inizio));
+  const apertura = inizio + dopo.index + dopo[0].indexOf('{');
+  let livello = 0;
+  for (let i = apertura; i < sorgente.length; i += 1) {
+    if (sorgente[i] === '{') livello += 1;
+    else if (sorgente[i] === '}') { livello -= 1; if (livello === 0) return sorgente.slice(inizio, i + 1); }
+  }
+  return null;
+}
+function elemento(tag) {
+  const el = {
+    tagName: tag.toUpperCase(), className: '', dataset: {}, children: [], _testo: '', open: false,
+    get textContent() { return el.children.length ? el.children.map((c) => c.textContent).join('') : el._testo; },
+    set textContent(v) { el.children = []; el._testo = String(v); },
+    appendChild(c) { el.children.push(c); return c; },
+    append(...c) { el.children.push(...c); },
+    replaceChildren(...c) { el.children = [...c]; },
+  };
+  return el;
+}
+/** il testo che si vede senza aprire niente: dentro un <details> chiuso si vede solo il <summary> */
+function testoAVista(el) {
+  if (el.tagName === 'DETAILS' && !el.open) return el.children.filter((c) => c.tagName === 'SUMMARY').map((c) => c.textContent).join('');
+  return el.children.length ? el.children.map(testoAVista).join('') : el._testo;
+}
+function disegna(argomenti) {
+  const fonti = ['textElement', 'renderizzaArgomentiAttrezzo'].map((n) => corpoFunzione(APP, n));
+  const ambiente = {
+    document: { createElement: elemento, createTextNode: (t) => { const n = elemento('#text'); n.textContent = t; return n; } },
+    tr: (k) => k, localeUI: () => 'it-IT', etichettaArgomento: etichette.etichettaArgomento,
+    valoreArgomento: etichette.valoreArgomento, valoreGrezzo: etichette.valoreGrezzo,
+    argomentiDellaRiga: () => null, argomentiGrezziDellaRiga: () => '',
+  };
+  const nomi = Object.keys(ambiente);
+  const { renderizzaArgomentiAttrezzo } = new Function(...nomi, `${fonti.join('\n')}\nreturn { renderizzaArgomentiAttrezzo };`)(...nomi.map((k) => ambiente[k]));
+  const contenitore = elemento('div');
+  renderizzaArgomentiAttrezzo(contenitore, JSON.stringify(argomenti), argomenti, { finito: true });
+  return contenitore;
+}
+
+test('ARG-ETICHETTE-05 nel corpo della riga: i programmi si leggono, il JSON di una forma MCP solo dentro «Dettagli tecnici» chiuso', () => {
+  impostaLingua('it');
+  const cu = disegna({ task: 'Apri le informazioni di sistema', apps: [{ name: 'System Information', exe: 'msinfo32.exe' }] });
+  const vistaCu = testoAVista(cu);
+  assert.ok(vistaCu.includes('file del programma: msinfo32.exe'), vistaCu);
+  assert.ok(!vistaCu.includes('{"'), `mai JSON a vista: ${vistaCu}`);
+  const mcp = disegna({ repo_owner: 'talos', filtro: { 'a-b': 1, c: [2] } });
+  const vistaMcp = testoAVista(mcp);
+  assert.ok(vistaMcp.includes('repo_owner:'), vistaMcp);
+  assert.ok(!vistaMcp.includes('{"'), `il grezzo MCP non si vede finché non si apre: ${vistaMcp}`);
+  assert.ok(vistaMcp.includes('app.activity.technicalDetails'), `l apertura si chiama «Dettagli tecnici»: ${vistaMcp}`);
+  assert.ok(mcp.textContent.includes('{"a-b":1,"c":[2]}'), 'aperto, il grezzo c è tutto (è quello che si incolla in una segnalazione)');
   impostaLingua('en');
 });

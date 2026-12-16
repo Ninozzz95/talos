@@ -129,11 +129,42 @@ const MOTIVI = Object.freeze({
   get DISK_WRITE() { return t('modelli.download.diskWrite'); },
   get HTTP_ERROR() { return t('modelli.download.httpError'); },
   get CANCELLED() { return t('modelli.download.cancelled'); },
+  /* F8 L3 (riga 62, point 7 of 11/11): the codes `hf-direct-transfer.mjs` and `hf-hub-client.mjs` can leave on a failed download */
+  get ENOSPC() { return t('modelli.download.diskFull'); },
+  get HUB_UPSTREAM() { return t('modelli.download.httpError'); },
+  get REPOSITORY_GATED() { return t('modelli.download.gated'); },
+  get RATE_LIMITED() { return t('modelli.download.rateLimited'); },
+  /* F8 L3, round 2 (review point 2): the failures where Resume cannot continue from the saved point have their own words */
+  get CHECKSUM_MISMATCH() { return t('modelli.download.hashMismatch'); },
+  get MODEL_FILE_UNREADABLE() { return t('modelli.download.failedFromStart'); },
+  get TRANSFER_COLLISION() { return t('modelli.download.failedNoRetry'); },
+  get PATH_REJECTED() { return t('modelli.download.failedNoRetry'); },
 });
+
+/*
+ * F8 L3, round 2 (review point 2): what Resume can really do after a failure, so no sentence promises more than the transfer gives.
+ *   · 'punto': the .partial stays and Resume continues from it (`hf-direct-transfer.mjs`, `Range: bytes=offset-`)
+ *   · 'zero': the saved part is gone — CHECKSUM_MISMATCH deletes the .partial (`hf-direct-transfer.mjs:74`), and a file that fails the
+ *     check after the rename (`verify`, MODEL_FILE_UNREADABLE too) is downloaded again from the start
+ *   · 'mai': Resume fails the same way again — another revision under the same name (HF_TRANSFER_COLLISION), a path outside the models
+ *     folder (HF_PATH_REJECTED), a gated model until its conditions are accepted and TALOS has a token (only HF_TOKEN, `config.mjs:691`)
+ */
+const RIPRESA_DA_ZERO = Object.freeze(['CHECKSUM_MISMATCH', 'MODEL_FILE_UNREADABLE']);
+const RIPRESA_INUTILE = Object.freeze(['TRANSFER_COLLISION', 'PATH_REJECTED', 'REPOSITORY_GATED']);
+export function ripresaDelDownload(reason) {
+  const chiave = String(reason ?? '').toUpperCase();
+  if (RIPRESA_INUTILE.some((k) => chiave.includes(k))) return 'mai';
+  if (RIPRESA_DA_ZERO.some((k) => chiave.includes(k))) return 'zero';
+  return 'punto';
+}
+const SPIEGAZIONE_DEL_FALLITO = Object.freeze({ punto: 'modelli.download.failedExplanation', zero: 'modelli.download.failedExplanationFromStart', mai: 'modelli.download.failedExplanationNoRetry' });
+
 export function motivoUmano(reason) {
   if (!reason) return t('modelli.download.connectionLost');
   const chiave = String(reason).toUpperCase().replace(/[^A-Z_]/g, '_');
   for (const [k, v] of Object.entries(MOTIVI)) if (chiave.includes(k)) return v;
+  /* F8 L3: any other CODE (HF_DOWNLOAD_FAILED, a system error) is never a title: a sentence, and the code stays in the details */
+  if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/u.test(String(reason))) return t('modelli.download.failedGeneric');
   return String(reason);
 }
 
@@ -183,7 +214,8 @@ export function datiDownload(item = {}, { stima = null } = {}) {
       ? t('modelli.download.completedSummary', { size: gb(totale), time: item.finishedAt ? t('modelli.download.finishedAt', { time: oraBreve(item.finishedAt) }) : '' })
       : `${repo ? `${repo.replace('/', ' / ')} · ` : ''}${item.state === 'failed' ? gb(totale) : 'Hugging Face'}`,
     percento, misurabile: percento !== null, ricevuti: gb(ricevuti), totale: gb(totale), velocita, resto,
-    errore: item.state === 'failed' ? { titolo: motivoUmano(item.reason), testo: t('modelli.download.failedExplanation', { size: gb(ricevuti) }), dettagli: [item.reason, item.startedAt ? t('modelli.download.startedAt', { time: oraBreve(item.startedAt) }) : '', t('modelli.download.lastSavedChunk', { size: gb(ricevuti) })].filter(Boolean).join(' · ') } : null,
+    /* F8 L3, round 2: the explanation and the «last saved chunk» follow what Resume can really do (`ripresaDelDownload`) */
+    errore: item.state === 'failed' ? { titolo: motivoUmano(item.reason), testo: t(SPIEGAZIONE_DEL_FALLITO[ripresaDelDownload(item.reason)], { size: gb(ricevuti) }), dettagli: [item.reason, item.startedAt ? t('modelli.download.startedAt', { time: oraBreve(item.startedAt) }) : '', ripresaDelDownload(item.reason) === 'punto' ? t('modelli.download.lastSavedChunk', { size: gb(ricevuti) }) : ''].filter(Boolean).join(' · ') } : null,
   };
 }
 
@@ -514,9 +546,9 @@ export function creaRigaDownload(dati, { azioni = {}, azioniModello = null, stat
        anche sull'errore. Un'etichetta che dice un lavoro nuovo quando il lavoro è lo stesso
        è la forma di bugia che questa fase cura. */
     az.append(bottone(d, t('modelli.download.resume'), 'talos-button talos-button--secondary talos-button--sm', 'riprendiDownload', () => azioni.riprendi?.(dati.id)), dettagli);
-    /* ⛔ «Annulla» NON si disegna qui: `hf-direct-transfer.mjs:95` rifiuta `cancel` su un
-       trasferimento `failed` — il comando aprirebbe la conferma e poi non farebbe niente. Il
-       riferimento del mockup, su questa scheda, ha le stesse due azioni. */
+    /* ⛔ «Annulla» NON si disegna qui: il riferimento del mockup, su questa scheda, ha solo
+       queste due azioni. Dal 12/12/2026 (riga 58) `cancel` del server accetta anche un
+       trasferimento `failed` e toglie pezzi e manifesto: il pulsante aspetta il mockup. */
     corpo.appendChild(az); card.appendChild(corpo); art.appendChild(card);
     return art;
   }

@@ -37,12 +37,28 @@ async function apri(page, modo) {
     try { localStorage.setItem('talos.harness.desktop.settings.v1', JSON.stringify({ version: 1, appearance: { colorMode, uiLanguage: 'it' } })); } catch { /* storage assente */ }
   }, modo);
   const tentate = [];
+  const aperti = new Map(); // caricamenti a pezzi aperti dal finto: caricamentoId → nome
   await page.route('**/api/v1/**', (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
+    /* Riga 8 (PC 0.2.7), giro 3 (revisore della parita del giro 2, punto 1d): il compositore apre un caricamento A PEZZI con un POST in JSON
+       (risposta: `caricamentoId`) e manda i byte con un PUT col Content-Range; all ultimo pezzo la ricevuta. Il finto di prima rispondeva al
+       POST con la ricevuta vecchia, senza `caricamentoId`, e il chip restava a «0% · 0 di 0 MB». Un file vuoto va ancora col POST di sempre. */
     if (path === '/api/v1/chat-files' && req.method() === 'POST') {
+      if (String(req.headers()['content-type'] ?? '').startsWith('application/json')) {
+        const { nome, bytes } = JSON.parse(req.postData() ?? '{}');
+        const caricamentoId = (aperti.size + 1).toString(16).padStart(24, 'c');
+        aperti.set(caricamentoId, nome);
+        return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { caricamentoId, offset: 0, bytes, pezzo: 8 * 1024 * 1024 } }) });
+      }
       const nome = decodeURIComponent(req.headers()['x-talos-file-name'] ?? 'allegato.txt');
       return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: ricevuta(nome) }) });
+    }
+    const pezzo = /^\/api\/v1\/chat-files\/([0-9a-f]{24})$/u.exec(path);
+    if (pezzo && aperti.has(pezzo[1]) && req.method() === 'PUT') {
+      const [, , fine, totale] = /bytes (\d+)-(\d+)\/(\d+)/u.exec(req.headers()['content-range'] ?? '').map(Number);
+      if (fine + 1 < totale) return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Upload-Offset': String(fine + 1) }, body: JSON.stringify({ ok: true, data: { offset: fine + 1, bytes: totale } }) });
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: ricevuta(aperti.get(pezzo[1])) }) });
     }
     if (req.method() !== 'GET') { tentate.push(`${req.method()} ${path}`); return route.abort(); }
     return route.fallback();

@@ -22,6 +22,8 @@
  */
 import { chiedeTutto, paroleDellaRicerca, piega, punteggioPerParole } from './ricerca-per-parole.mjs';
 import { testoPerLoSchermo } from './kernel/confine-dati.mjs'; // F-027: estratto di un risultato senza impalcatura del confine
+import { classeDellaRiga, motivoDa, statoGalaxyDellaRiga } from './galaxy-stati.mjs'; // Galaxy V2 L9: gli stati della mappa, una fonte sola
+import { GALAXY_V2_ACCESO } from './galaxy-campi-elenco.mjs'; // revisione L7, ROSSO 2: il lotto 9 dietro l'interruttore del server
 
 export const LINK_CONVERSAZIONE = 'talos://conversazione/';
 export const LIMITI_CONVERSAZIONI = Object.freeze({
@@ -31,8 +33,23 @@ export const LIMITI_CONVERSAZIONI = Object.freeze({
   caratteriPerMessaggio: 2_000, caratteriPerMessaggioScorrendo: 8_000, caratteriPerPagina: 12_000, caratteriEstratto: 240,
 });
 
-/** Stato di una riga dell'elenco, con la stessa precedenza della Board (`frontend/src/components/session-item.js:69-94`). */
-export function statoDellaConversazione(riga) {
+/*
+ * Galaxy V2, lotto 9 (forma FORMA-GALAXY-V2-CODICE-027-2026-12-06, riga 40): lo stato è quello della Galaxy e della Bacheca, dalla STESSA
+ * funzione del lotto 1 (`galaxy-stati.mjs`, riesportata da `frontend/src/features/galaxy/stati.ts`). Le parole che il modello riceve già
+ * restano (Codex dà al modello gli stessi stati della persona, `codex-rs/tui/src/app/agents_overview_view.rs:75-80`); si aggiunge «new», la
+ * chat che aspetta il primo messaggio. Una riga senza esito resta «unknown» come prima, anche se la mappa la disegna fra le finite.
+ */
+const PAROLA_DELLO_STATO = Object.freeze({
+  serve: 'waiting for the person', errore: 'error', lavoro: 'running', agenti: 'running', muta: 'running', pausa: 'paused',
+  interrotta: 'interrupted', fermata: 'stopped by the person', nuova: 'new', finita: 'done', arrivo: 'scheduled',
+});
+/*
+ * Revisione L7 del 07/12, ROSSO 2 (giudice v3281): il lotto 9 sta dietro l'interruttore del server. Spento (di serie) il modello riceve
+ * le assegnazioni di prima, con la precedenza della Board di allora; acceso, quelle della Galaxy. L'interruttore arriva come ULTIMO
+ * argomento posizionale, che vale `GALAXY_V2_ACCESO` quando manca: il registro chiama con due argomenti, e nessun argomento del modello
+ * lo raggiunge (`leggiConversazione` riceve gli argomenti del modello così come sono, `session-registry.mjs:11592`). Nessuno stato nel modulo.
+ */
+function statoDiPrima(riga) {
   if (riga.inAttesaApprovazione || riga.inAttesaDomanda || riga.inAttesaPiano) return 'waiting for the person';
   if (riga.interrotta) return 'interrupted';
   if (!riga.conclusa) return 'running';
@@ -43,12 +60,35 @@ export function statoDellaConversazione(riga) {
   if (riga.ultimoEsito === 'successo') return 'done';
   return 'unknown';
 }
+/** Stato di una riga dell'elenco: a Galaxy accesa come lo dicono la Galaxy e la Bacheca (`frontend/src/components/session-item.js:77-112`). */
+export function statoDellaConversazione(riga, adesso = Date.now(), galaxy = GALAXY_V2_ACCESO) {
+  if (galaxy !== true) return statoDiPrima(riga);
+  if (classeDellaRiga(riga) === 'ignoto') return 'unknown';
+  return PAROLA_DELLO_STATO[statoGalaxyDellaRiga(riga, adesso)] ?? 'unknown';
+}
+/** Perché aspetta la persona: il motivo della Galaxy (`motivoDa`), con l'attrezzo e il comando o la domanda già tagliati dal lotto 2. */
+export function motivoDellAttesa(riga) {
+  const m = motivoDa(riga);
+  if (m?.tipo === 'permesso') return m.attrezzo ? `permission for ${m.attrezzo}${m.cosa ? ` (${m.cosa})` : ''}` : 'a permission';
+  if (m?.tipo === 'domanda') return m.testo ? `an answer to «${m.testo}»` : 'an answer to a question';
+  if (m?.tipo === 'piano') return 'approval of a plan';
+  if (m?.tipo === 'mcp') return 'an MCP server request';
+  if (riga?.inAttesaDiscendente) return 'one of its agents needs the person';
+  return null;
+}
+const statoConMotivo = (r, adesso, galaxy) => {
+  const motivo = galaxy === true ? motivoDellAttesa(r) : null;
+  return `${statoDellaConversazione(r, adesso, galaxy)}${motivo ? ` · waiting for: ${motivo}` : ''}`;
+};
 
-const STATI_FILTRO = Object.freeze({
+const STATI_FILTRO_DI_PRIMA = Object.freeze({
   running: 'running', waiting: 'waiting for the person', done: 'done', error: 'error',
   stopped: 'stopped by the person', interrupted: 'interrupted',
 });
-export const FILTRI_DI_STATO = Object.freeze(Object.keys(STATI_FILTRO));
+const STATI_FILTRO_GALAXY = Object.freeze({ ...STATI_FILTRO_DI_PRIMA, paused: 'paused', new: 'new' });
+const statiFiltro = (galaxy) => (galaxy === true ? STATI_FILTRO_GALAXY : STATI_FILTRO_DI_PRIMA);
+/** I filtri di stato che `conversation_search` accetta adesso (il lotto 9 aggiunge «new» solo a Galaxy accesa). */
+export function filtriDiStato(galaxy = GALAXY_V2_ACCESO) { return Object.keys(statiFiltro(galaxy)); }
 
 const MOTIVI = Object.freeze({ 'fine-lavoro': 'finished the work', 'giri-finiti': 'ran out of turns', fermata: 'stopped by the person', rifiuto: 'the model refused', errore: 'error' });
 
@@ -146,15 +186,15 @@ function visibili(righe, correnteId) {
  * SFOGLIA: la Board. Dalla più recente; filtri facoltativi per stato e cartella.
  * @param {object[]} righe le righe di `sessionRegistry.elenca()`, con `cartella` e `giri` aggiunti dal registro
  */
-export function sfogliaConversazioni(righe, { limit, status, folder, correnteId = null, adesso = Date.now() } = {}) {
+export function sfogliaConversazioni(righe, { limit, status, folder, correnteId = null, adesso = Date.now() } = {}, galaxy = GALAXY_V2_ACCESO) {
   const limite = intero(limit, LIMITI_CONVERSAZIONI.sfogliaPredefinito, 1, LIMITI_CONVERSAZIONI.sfogliaMassimo);
-  const statoCercato = typeof status === 'string' ? STATI_FILTRO[status] : undefined;
+  const statoCercato = typeof status === 'string' ? statiFiltro(galaxy)[status] : undefined;
   if (typeof status === 'string' && status && !statoCercato) {
-    return `conversation_search: unknown status «${status}». Use one of: ${FILTRI_DI_STATO.join(', ')}.`;
+    return `conversation_search: unknown status «${status}». Use one of: ${filtriDiStato(galaxy).join(', ')}.`;
   }
   const cartella = typeof folder === 'string' && folder.trim() ? piega(folder.trim()).replace(/\\/g, '/') : null;
   const tutte = visibili(righe, correnteId)
-    .filter((r) => !statoCercato || statoDellaConversazione(r) === statoCercato)
+    .filter((r) => !statoCercato || statoDellaConversazione(r, adesso, galaxy) === statoCercato)
     .filter((r) => !cartella || piega(String(r.cartella ?? '')).replace(/\\/g, '/').includes(cartella))
     .sort((a, b) => String(ultimaAttivita(b)).localeCompare(String(ultimaAttivita(a))));
   if (tutte.length === 0) {
@@ -164,7 +204,7 @@ export function sfogliaConversazioni(righe, { limit, status, folder, correnteId 
   }
   const pagina = tutte.slice(0, limite);
   const righeTesto = pagina.map((r) => {
-    const parti = [statoDellaConversazione(r)];
+    const parti = [statoConMotivo(r, adesso, galaxy)];
     if (r.modello) parti.push(`model ${r.modello}`);
     const giri = giriDellaRiga(r);
     if (giri !== null) parti.push(`${giri} ${giri === 1 ? 'turn' : 'turns'}`);
@@ -226,7 +266,7 @@ function cercaInQuestaConversazione(voce, { query, limit }) {
     'Read the whole message and its neighbours with this_conversation=true and around_message=<number>.'].join('\n');
 }
 
-export function cercaConversazioni(voci, { query, limit, correnteId = null, adesso = Date.now(), this_conversation: questa = false } = {}) {
+export function cercaConversazioni(voci, { query, limit, correnteId = null, adesso = Date.now(), this_conversation: questa = false } = {}, galaxy = GALAXY_V2_ACCESO) {
   if (questa === true) return cercaInQuestaConversazione(voci.find((v) => v.riga.sessionId === correnteId) ?? null, { query, limit });
   if (chiedeTutto(query)) return null; // chi chiama passa a SFOGLIA
   const limite = intero(limit, LIMITI_CONVERSAZIONI.cercaPredefinito, 1, LIMITI_CONVERSAZIONI.cercaMassimo);
@@ -254,7 +294,7 @@ export function cercaConversazioni(voci, { query, limit, correnteId = null, ades
   }
   const righe = trovate.slice(0, limite).map((c, i) => {
     const r = c.v.riga;
-    const testa = `${i + 1}. [${titoloDi(r)}](${link(r.sessionId)}) — ${statoDellaConversazione(r)}`
+    const testa = `${i + 1}. [${titoloDi(r)}](${link(r.sessionId)}) — ${statoConMotivo(r, adesso, galaxy)}`
       + `${r.senzaInterfaccia ? ' · automation' : ''} · last activity ${quando(ultimaAttivita(r), adesso) || 'unknown'} — id ${r.sessionId}`;
     const corpo = c.migliore
       ? `   message #${c.migliore.n} (${c.migliore.ruolo}): ${estratto(c.migliore.testo, parole)}`
@@ -270,14 +310,14 @@ export function cercaConversazioni(voci, { query, limit, correnteId = null, ades
  * LEGGI e SCORRI. Una pagina da `from` fino al tetto di caratteri, oppure la finestra intorno a `around_message`.
  * @param {{riga:object, eventi:object[]}|null} voce
  */
-export function leggiConversazione(voce, { conversation_id: id, from, around_message: attorno, window: finestra, correnteId = null, this_conversation: questa = false } = {}) {
+export function leggiConversazione(voce, { conversation_id: id, from, around_message: attorno, window: finestra, correnteId = null, this_conversation: questa = false } = {}, galaxy = GALAXY_V2_ACCESO) {
   // C1: con `this_conversation` si legge la conversazione corrente (anche una figlia: è la sua), con le uscite intere
   const corrente = questa === true && voce?.riga.sessionId === correnteId;
   if (!voce || (voce.riga.padreId && !corrente)) return `conversation_search: no conversation with id «${id}». Browse without arguments to see the ids.`;
   if (voce.riga.sessionId === correnteId && !corrente) return 'conversation_search: that is the current conversation — it is already in front of you.';
   const messaggi = messaggiDaEventi(voce.eventi, { completo: corrente });
   const r = voce.riga;
-  const testa = `Conversation [${titoloDi(r)}](${link(r.sessionId)}) — ${statoDellaConversazione(r)}`
+  const testa = `Conversation [${titoloDi(r)}](${link(r.sessionId)}) — ${statoConMotivo(r, Date.now(), galaxy)}`
     + `${r.modello ? ` · model ${r.modello}` : ''} · ${messaggi.length} messages.`;
   if (messaggi.length === 0) return `${testa}\nIt has no messages yet.`;
   let scelti;

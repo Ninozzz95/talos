@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { controllaIdentitaHelperUpload } from './identita-helper-upload.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const source = join(root, 'native', 'chat-file-upload');
@@ -62,9 +63,8 @@ if (!/^go version go1\.27\.1 windows\/amd64$/u.test(version)) {
 run(go, ['test', './...']);
 try {
   run(go, ['build', '-trimpath', '-buildvcs=false', '-o', bozza, '.']);
-  if (!/^talos-chat-upload 0\.1\.0 go1\.27\.1$/u.test(run(bozza, ['--version']))) {
-    throw new Error('Identita del helper upload non conforme.');
-  }
+  /* 15/12/2026: identità attesa letta da main.go (identita-helper-upload.mjs), mai un numero scritto qui */
+  controllaIdentitaHelperUpload(run(bozza, ['--version']), readFileSync(join(source, 'main.go'), 'utf8'));
   const fresco = sha256(bozza);
   const attuale = existsSync(output) ? sha256(output) : null;
   if (attuale === fresco) {

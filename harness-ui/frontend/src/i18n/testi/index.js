@@ -34,9 +34,11 @@ import pannello from './pannello.js'; // 29/10/2026: il pannello di destra v2 (i
 import appSettings from './app-settings.js'; // 02/11/2026: fase 8 «Impostazioni dalla chat» (carta, riga, segno, notifica, /settings)
 import computer from './computer.js'; // 03/11/2026: il computer use del PC
 import blocchi from './blocchi.js'; // 02/11/2026: i blocchi dell'interfaccia generativa sul PC (catalogo v1)
+import galaxy from './galaxy.js'; // 06/12/2026: la Galaxy V2 (lotto 6), spenta di serie
+import seguiti from './seguiti.js'; // 05/12/2026: le proposte di seguito (riga 238, 0.2.7)
 
 /** Le aree registrate: per aggiungerne una si importa qui il suo file. */
-export const AREE = Object.freeze({ kernel, app, chat, agenti, processi, modelli, sezioni, github, varie, errori, comandi, home, impostazioni, modello, server, remoto, annulla, segnala, pannello, appSettings, blocchi, computer });
+export const AREE = Object.freeze({ kernel, app, chat, agenti, processi, modelli, sezioni, github, varie, errori, comandi, home, impostazioni, modello, server, remoto, annulla, segnala, pannello, appSettings, blocchi, computer, galaxy, seguiti });
 
 function appiattisci(lingua) {
   const fuori = {};

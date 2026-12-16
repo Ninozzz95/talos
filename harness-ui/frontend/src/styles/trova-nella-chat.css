@@ -1,0 +1,76 @@
+/*
+ * 0.2.7 — la ricerca dentro la chat (`components/trova-nella-chat.js`, decisione dell'owner del 12/11/2026 09:49), spenta di serie.
+ * La barra sta in alto a destra sopra la conversazione, sotto la barra della chat (Hermes `apps/desktop/src/components/find-bar.tsx:300-315`:
+ * `fixed right-4 top-…`, bordo, ombra, campo, contatore, tre bottoni). Qui con i pezzi dell'app: la superficie dei menu
+ * (`--talos-panel`, `--talos-border`, `--talos-shadow-floating`), il campo della Libreria (`talos-field talos-field--sm`) e i bottoni
+ * a icona della barra (`talos-icon-button`). L'evidenza è la CSS Custom Highlight API: nessun nodo nella risposta.
+ * Cura 2 (revisione): la barra non galleggia più sopra le bolle (copriva l'etichetta «TU Seguito» della bolla sotto): sta nel flusso
+ *   della schermata della chat (`.talos-screen`, colonna flex), nella sua riga fra la barra della chat e la conversazione, come la
+ *   barra degli strumenti della Libreria sopra il suo elenco. Lo scorrevole si accorcia di quella riga finché la barra è aperta.
+ */
+:root {
+  /* i colori dell'evidenza sono token del tema: chiaro, scuro e i temi di `temi.css` li ridefiniscono da `--talos-warning` e
+     `--talos-accent` (il giallo per tutte, l'accento per la corrente, col suo testo sopra l'accento) */
+  --talos-trova-evidenza: color-mix(in srgb, var(--talos-warning) 32%, transparent);
+  --talos-trova-corrente: var(--talos-accent);
+  --talos-trova-corrente-testo: var(--talos-text-on-accent);
+}
+.talos-trova {
+  position: relative;
+  z-index: 30;
+  flex: 0 0 auto;
+  align-self: flex-end;
+  display: flex;
+  align-items: center;
+  gap: var(--talos-space-xs, 4px);
+  margin: var(--talos-space-sm, 8px) calc(var(--talos-chat-gutter, 16px) + var(--talos-space-sm, 8px)) 0 auto;
+  padding: var(--talos-space-xs, 4px);
+  border: 1px solid var(--talos-border);
+  border-radius: var(--talos-radius-card, 12px);
+  background: var(--talos-panel);
+  box-shadow: var(--talos-shadow-card, 0 8px 24px rgb(0 0 0 / 0.18));
+}
+.talos-trova[hidden] { display: none; }
+.talos-trova__campo { width: 260px; }
+.talos-trova__input::-webkit-search-cancel-button { display: none; }
+/* un anello solo: dentro la cornice della barra l'anello dei campi (2 px di scarto, `.talos-field__input:focus-visible`) faceva un
+   doppio bordo pesante; qui l'anello prende il posto del bordo del campo, lo stesso colore e lo stesso spessore della Libreria */
+.talos-trova .talos-trova__input:focus-visible,
+.talos-trova .talos-field__icon ~ .talos-trova__input:focus-visible { outline-offset: -1px; }
+.talos-trova__conto {
+  min-width: 7.5em;
+  padding-inline: var(--talos-space-xs, 4px);
+  color: var(--talos-muted);
+  font-size: var(--talos-font-size-xs, 12px);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+.talos-trova__conto:empty { display: none; }
+.talos-trova__bottone { width: 32px; min-width: 32px; min-height: 32px; }
+.talos-trova__bottone:disabled { opacity: 0.45; cursor: default; }
+.talos-trova__icona { width: 16px; height: 16px; }
+.talos-trova__icona--precedente { transform: rotate(180deg); }
+
+::highlight(talos-trova) { background-color: var(--talos-trova-evidenza); }
+::highlight(talos-trova-corrente) { background-color: var(--talos-trova-corrente); color: var(--talos-trova-corrente-testo); }
+
+/* cura 2 (D-1): il turno del risultato corrente si impagina per intero. `streaming-fluido.css` dà `content-visibility:auto` ai turni
+   chiusi; un turno appena rimontato dal registro ha perso l'altezza ricordata e misura la sagoma di `contain-intrinsic-size` (360 px):
+   il punto misurato lì sopra mandava lo scroll nel posto sbagliato. I vicini del salto restano come sono: quando entrano in vista e
+   cambiano altezza l'ancoraggio dello scroll tiene il punto (misurato: con l'intorno impaginato o senza, il punto resta a 385 px), e il
+   punto si ricontrolla dopo il primo fotogramma. Specificità (1,3,0) come la regola che si toglie, e questo file viene dopo. */
+#conversation > .talos-turn.talos-turn[data-trova-corrente] { content-visibility: visible; }
+/* cura 2 (D-1, domanda lunga): il punto trovato nella coda di una domanda lunga. Portato a un terzo della vista, il turno della persona
+   passa sopra la cima e diventa la domanda ferma in cima (`domanda-appiccicata.css`), tagliata a quattro righe: il punto restava sotto
+   il taglio, fuori vista (sonda del 05/12: punto a 385 px, un fotogramma dopo a 2122 px, il turno fermo a 104). Finché è il risultato
+   corrente la domanda resta al suo posto nel flusso, intera, come quando la si modifica in linea (`:has(.talos-rami-modifica)`). */
+#conversation > .talos-turn[data-domanda-corrente][data-trova-corrente] { position: relative; top: auto; }
+
+/* il bottone dei giri successivi dopo un salto: la stessa forma di «Mostra precedenti», dentro la colonna */
+.talos-trova-salto { margin: 14px auto; }
+
+@media (max-width: 640px) {
+  .talos-trova { align-self: stretch; margin-inline: var(--talos-space-sm, 8px); }
+  .talos-trova__campo { flex: 1 1 auto; width: auto; min-width: 0; }
+}
