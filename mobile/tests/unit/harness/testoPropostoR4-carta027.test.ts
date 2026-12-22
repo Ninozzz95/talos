@@ -263,10 +263,21 @@ describe('carta del segreto: il controllo a pezzi del PEM (M22/M23 del PC, senza
 })
 
 describe('carta del segreto: tempo lineare (ReDoS) sulle righe avversarie del revisore', () => {
-    it('righe lunghe sotto i 500 ms ciascuna', () => {
-        for (const r of ['A=' + '"'.repeat(100001), 'A=' + "x'".repeat(50000), '# ' + '$'.repeat(100000), 'A="' + '$('.repeat(50000), 'A="' + '`'.repeat(100001), 'A=' + 'a '.repeat(50000) + '#', 'A="' + '${A}'.repeat(30000) + '"', 'export ' + ' '.repeat(100000) + 'A=1', 'A=1 ' + '\\'.repeat(100001), '(('.repeat(50000)]) {
-            const t0 = performance.now(); env(file([r])); const ms = performance.now() - t0
-            expect(ms, `${ms} ms per ${JSON.stringify(r.slice(0, 20))}`).toBeLessThan(500)
+    /* 23/12/2026: era un tetto fisso di 500 ms, che la macchina dei controlli online supera (632 e 642 ms) senza che il codice sia cambiato.
+       La promessa e' la crescita: a lunghezza quadrupla il tempo fa circa 4 volte, non 16. Il limite sta in mezzo (8); il minimo di tre misure
+       e il secondo giro tolgono il carico della macchina: una crescita quadratica cade in tutti e due i giri. */
+    it('righe lunghe: a lunghezza quadrupla il tempo non fa 16 volte', { timeout: 60_000 }, () => {
+        const righe: Array<(n: number) => string> = [
+            (n) => 'A=' + '"'.repeat(n + 1), (n) => 'A=' + "x'".repeat(n / 2), (n) => '# ' + '$'.repeat(n), (n) => 'A="' + '$('.repeat(n / 2),
+            (n) => 'A="' + '`'.repeat(n + 1), (n) => 'A=' + 'a '.repeat(n / 2) + '#', (n) => 'A="' + '${A}'.repeat(n / 4) + '"',
+            (n) => 'export ' + ' '.repeat(n) + 'A=1', (n) => 'A=1 ' + '\\'.repeat(n + 1), (n) => '(('.repeat(n / 2),
+        ]
+        const minimo = (riga: string) => Math.min(...[0, 1, 2].map(() => { const t0 = performance.now(); env(file([riga])); return performance.now() - t0 }))
+        for (const riga of righe) {
+            /* sotto i 100 ms il rapporto e' rumore, e una riga quadratica a questa lunghezza ci sta molto sopra */
+            const rapporto = () => { const corta = minimo(riga(25_000)), lunga = minimo(riga(100_000)); return lunga > 100 ? lunga / corta : 0 }
+            const primo = rapporto(), migliore = primo < 8 ? primo : Math.min(primo, rapporto())
+            expect(migliore, `rapporto ${migliore} per ${JSON.stringify(riga(20).slice(0, 20))}`).toBeLessThan(8)
         }
     })
 })
