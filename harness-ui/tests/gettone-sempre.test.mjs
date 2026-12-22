@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync
 import { createServer, request as richiestaHttp } from 'node:http';
 import { createServer as creaServerTcp } from 'node:net';
 import { dirname, join } from 'node:path';
-import test from 'node:test';
+import { describe, test as provaVera } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -28,6 +28,14 @@ import { rimuoviCartellaDiProva, rimuoviCartellaDiProvaAttesa } from './aiuto/ri
  */
 
 const RADICE = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+/*
+ * Prove veloci (owner 17/12): le prove si registrano qui e girano insieme nel `describe` in fondo al file (al più 8 alla volta: ognuna può
+ *   avere un server vero). Ognuna ha già le sue cartelle, la sua porta e il suo registro; nessuna misura il tempo vero (i biglietti hanno
+ *   orologi finti) e nessuna cambia l'ambiente del processo.
+ */
+const prove = [];
+const test = (...argomenti) => { prove.push(argomenti); };
 const CAMPO_BIGLIETTO = 'ingresso';
 
 const portaLibera = () => new Promise((ok, ko) => {
@@ -78,8 +86,18 @@ function maiLaCartellaVera(cartella, radice) {
  *   ⇒ La cartella si toglie con l'attesa asincrona: aspetta la condizione vera (la cartella sparita), con tetto, e lo dice con un avviso.
  *   Hermes ferma l'albero allo stesso modo e non dà per morto chi non ha aspettato (`agent/deadline.py:416-440`, `kill_process_tree`).
  */
+/*
+ * Prove veloci (owner 17/12): un tetto fatto con `delay` restava acceso dopo la corsa (15 s o 30 s) e teneva vivo il processo delle prove
+ *   a lavoro finito. `entro` aspetta la stessa cosa con lo stesso tetto, poi spegne il suo timer.
+ */
+function entro(promessa, ms, seScade) {
+  let timer;
+  const tetto = new Promise((ok) => { timer = setTimeout(() => ok(seScade), ms); });
+  return Promise.race([promessa, tetto]).finally(() => clearTimeout(timer));
+}
+
 async function fermaERimuovi(figlio, uscita, radice) {
-  if (figlio.exitCode === null && figlio.signalCode === null) { figlio.kill(); await Promise.race([uscita, delay(15_000)]); }
+  if (figlio.exitCode === null && figlio.signalCode === null) { figlio.kill(); await entro(uscita, 15_000); }
   await rimuoviCartellaDiProvaAttesa(radice);
 }
 
@@ -107,10 +125,15 @@ async function avvia(t, { argv = [], stdinTesto = null, ambiente = {}, sessioni 
     await fermaERimuovi(figlio, uscita, dir.radice);
   };
   t.after(ferma, { timeout: 30_000 });
-  if (attendiUscita) return { scritto, codice: await Promise.race([uscita, delay(30_000).then(() => 'appeso')]), dir };
-  for (let i = 0; i < 400 && figlio.exitCode === null; i += 1) {
-    if (/Harness UI disponibile/u.test(scritto.out)) break;
-    await delay(50);
+  if (attendiUscita) return { scritto, codice: await entro(uscita, 30_000, 'appeso'), dir };
+  if (!/Harness UI disponibile/u.test(scritto.out) && figlio.exitCode === null) {
+    await new Promise((ok) => {
+      const fine = () => { clearTimeout(tetto); figlio.stdout.off('data', guarda); figlio.off('exit', fine); ok(); };
+      const guarda = () => { if (/Harness UI disponibile/u.test(scritto.out)) fine(); };
+      const tetto = setTimeout(fine, 20_000);
+      figlio.stdout.on('data', guarda);
+      figlio.once('exit', fine);
+    });
   }
   assert.match(scritto.out, /Harness UI disponibile/u, `il server non è partito:\n${(scritto.out + scritto.err).slice(-1500)}`);
   return { base: `http://127.0.0.1:${porta}`, porta, scritto, ferma, dir };
@@ -458,8 +481,7 @@ test('GS-15 avvio col doppio clic: il gettone non è nell\'ambiente del figlio n
   t.after(async () => {
     /* il lanciatore resta padre del server: su Windows `kill` non scende, si ferma la catena che è nostra */
     if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(figlio.pid), '/T', '/F'], { windowsHide: true }); else figlio.kill();
-    await delay(300);
-    await rimuoviCartellaDiProva(dir.radice);
+    await rimuoviCartellaDiProvaAttesa(dir.radice);
   }, { timeout: 30_000 });
   for (let i = 0; i < 400 && !/apertura browser/u.test(scritto); i += 1) await delay(50);
   const link = /apertura browser: cmd \/c start "" (\S+)/u.exec(scritto)?.[1];
@@ -521,19 +543,26 @@ test('GS-15c «Apri con TALOS» da Explorer: lo script entra col biglietto e poi
   const casa = cartellaDiProva('talos-gs-casa-');
   salvaChiaveDeiBiglietti(s.porta, avvio.gettone, casa);
   const segretoVero = join(s.dir.radice, 'desktop', '.workspace-launch-token');
-  const lancia = (ambiente, fileDelSegreto = segretoVero) => spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(RADICE, 'scripts', 'windows', 'open-with-talos.ps1'),
-    '-WorkspacePath', s.dir.workspace, '-BaseUrl', s.base, '-TokenFile', fileDelSegreto, '-NoBrowser'],
-  { encoding: 'utf8', windowsHide: true, timeout: 60_000, env: { ...process.env, ...ambiente } });
-  const riuscita = lancia({ USERPROFILE: casa, HOME: casa });
+  const lancia = (ambiente, fileDelSegreto = segretoVero) => new Promise((ok, ko) => {
+    const p = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(RADICE, 'scripts', 'windows', 'open-with-talos.ps1'),
+      '-WorkspacePath', s.dir.workspace, '-BaseUrl', s.base, '-TokenFile', fileDelSegreto, '-NoBrowser'],
+    { windowsHide: true, timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...ambiente } });
+    const esito = { stdout: '', stderr: '', status: null };
+    p.stdout.setEncoding('utf8').on('data', (c) => { esito.stdout += c; });
+    p.stderr.setEncoding('utf8').on('data', (c) => { esito.stderr += c; });
+    p.once('error', ko);
+    p.once('close', (codice) => { esito.status = codice; ok(esito); });
+  });
+  const riuscita = await lancia({ USERPROFILE: casa, HOME: casa });
   assert.match(riuscita.stdout, /open-workspace=/u, `${riuscita.stdout}\n${riuscita.stderr}`);
   /* S4 della revisione cloud della PR 20: senza la chiave dei biglietti (l'app installata non la scrive mai) entra col solo segreto del lanciatore */
-  const senzaChiave = lancia({ USERPROFILE: s.dir.radice, HOME: s.dir.radice });
+  const senzaChiave = await lancia({ USERPROFILE: s.dir.radice, HOME: s.dir.radice });
   assert.match(senzaChiave.stdout, /open-workspace=/u, `${senzaChiave.stdout}\n${senzaChiave.stderr}`);
   /* AL CONTRARIO: col segreto del lanciatore sbagliato non entra, nemmeno col biglietto, e lo dice */
   const sbagliato = join(casa, '.workspace-launch-token-sbagliato');
   writeFileSync(sbagliato, 'b'.repeat(64));
   for (const ambiente of [{ USERPROFILE: casa, HOME: casa }, { USERPROFILE: s.dir.radice, HOME: s.dir.radice }]) {
-    const rifiutata = lancia(ambiente, sbagliato);
+    const rifiutata = await lancia(ambiente, sbagliato);
     assert.doesNotMatch(rifiutata.stdout, /open-workspace=/u);
     assert.notEqual(rifiutata.status, 0);
   }
@@ -578,8 +607,7 @@ test('GS-18 il server della suite del browser: gettone dallo stdin, la riga di p
   figlio.stderr.on('data', (c) => { scritto += c; });
   t.after(async () => {
     if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(figlio.pid), '/T', '/F'], { windowsHide: true }); else figlio.kill();
-    await delay(300);
-    await rimuoviCartellaDiProva(dir.radice);
+    await rimuoviCartellaDiProvaAttesa(dir.radice);
   }, { timeout: 30_000 });
   for (let i = 0; i < 600 && !/TALOS-SERVER-DI-PROVA-PRONTO/u.test(scritto); i += 1) await delay(50);
   assert.match(scritto, /TALOS-SERVER-DI-PROVA-PRONTO/u, scritto.slice(-1000));
@@ -707,6 +735,19 @@ test('GR-16 (N1, S1) il documento ammette in cornice solo l altro nome alla stes
   /* AL CONTRARIO: ogni altra risposta non ammette nessuna cornice http */
   const json = frameSrc((await intestazioniConHost(porta, '/api/v1/sessions', `127.0.0.1:${porta}`, cookie))['content-security-policy']);
   assert.ok(json && !json.some((s) => s.startsWith('http:')), String(json));
+  /* cura 029 privacy (b), 17/12/2026: `https:` in cornice SOLO nel documento dell app, dove vive l anteprima web del pannello Browser
+     (`sorgenteDellaCornice`, frontend/src/components/browser.js); ogni altra risposta ammette in cornice solo sé stessa */
+  assert.ok(json && !json.includes('https:'), `una risposta che non è il documento ammette ancora ogni sito https in cornice: ${json}`);
+  assert.deepEqual(json, ["'self'"], String(json));
+  /* l anteprima web funziona ancora: ogni indirizzo che il pannello mette in cornice (pagina pubblica in diretta, dev server dal proxy) è ammesso */
+  const { sorgenteDellaCornice } = await import('../frontend/src/components/browser.js');
+  const documento = frameSrc((await intestazioniConHost(porta, '/', `127.0.0.1:${porta}`, cookie))['content-security-policy']);
+  const ammessa = (sorgente) => (sorgente.startsWith('/') ? documento.includes("'self'") : new URL(sorgente).protocol === 'https:' && documento.includes('https:'));
+  for (const scheda of [{ tipo: 'lettura', url: 'https://example.org/' }, { tipo: 'viva', url: 'https://www.iana.org/domains' }, { tipo: 'lettura', url: 'http://localhost:5173/' },
+    { tipo: 'viva', url: 'https://example.org/x', proxata: true }]) {
+    const sorgente = sorgenteDellaCornice(scheda);
+    assert.ok(ammessa(sorgente), `l anteprima web non può più incorniciare ${sorgente}: ${documento.join(' ')}`);
+  }
   /* senza Host una richiesta non arriva nemmeno all'app: Node risponde 400 da solo (`requireHostHeader`, di serie) */
   const senzaHost = await new Promise((ok, ko) => {
     const r = richiestaHttp({ host: '127.0.0.1', port: porta, path: '/', setHost: false, headers: cookie }, (risposta) => { risposta.resume(); risposta.once('end', () => ok(risposta.statusCode)); });
@@ -1249,4 +1290,8 @@ test('GR-12 (R12) un orologio che torna indietro non ridà vita a un biglietto s
   cassa.consuma(creaBiglietto(chiaveDeiBiglietti(gettone), { adesso: ora })); // un altra spesa: prima qui si ripuliva l elenco
   ora -= 120_000;
   assert.equal(cassa.consuma(b), false);
+});
+
+describe('gettone sempre (prove insieme, ognuna coi suoi server e cartelle)', { concurrency: 8 }, () => {
+  for (const argomenti of prove) provaVera(...argomenti);
 });

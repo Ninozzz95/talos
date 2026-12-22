@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { LIMITI_PREDEFINITI } from '../src/computer-use/ciclo.mjs';
 import { createSessionRegistry } from '../src/session-registry.mjs';
 import * as servizio from '../src/agent-service.mjs';

@@ -60,6 +60,7 @@
  *   `userSignal` è sempre onorato per primo, e la prova `P0-D-08`/`P0-D-09` misura che chiude in
  *   meno di un secondo anche su un fornitore che tace.
  */
+import { subscribe } from 'node:diagnostics_channel';
 
 /**
  * Trenta minuti. Vedi la motivazione in testa al file: è oltre il peggior silenzio SANO
@@ -310,6 +311,13 @@ export function sorvegliaCorpoDiGenerazione(risposta, {
  *   chiamate ai fornitori.
  */
 
+/**
+ * VELOCITA V1.2 (riga 309 dell owner, 18/12/2026): quanto resta caldo un socket verso un fornitore fra un giro e
+ * l altro. undici di serie lo chiude dopo 4 s; un utente vero ci mette di piu a leggere e rispondere, e ogni giro
+ * ripagava DNS + TCP + TLS. Con un `Keep-Alive: timeout=N` del server vale il piu corto dei due (undici).
+ */
+export const KEEP_ALIVE_FORNITORI_MS = 60_000;
+
 /** Costruito una volta sola per limite: un Agent tiene un pool di socket, non se ne fa uno a giro. */
 const dispatcherPerLimite = new Map();
 
@@ -347,12 +355,109 @@ export function dispatcherDiGenerazione({ limiteMs, dispatcherGlobale = undefine
   if (typeof Costruttore !== 'function') return null; // mai ricordato: un null valido per sempre rimetterebbe i 300 s in silenzio
   let costruito = null;
   try {
-    costruito = new Costruttore({ headersTimeout: tetto, bodyTimeout: tetto });
+    /* VELOCITA V1.2: il socket resta caldo fra un giro e l altro (vedi `KEEP_ALIVE_FORNITORI_MS`). */
+    costruito = new Costruttore({ headersTimeout: tetto, bodyTimeout: tetto, keepAliveTimeout: KEEP_ALIVE_FORNITORI_MS, keepAliveMaxTimeout: 10 * KEEP_ALIVE_FORNITORI_MS });
     /* ⛔ Una prova che l'oggetto sia davvero un dispatcher: senza `dispatch` non lo è. */
     if (typeof costruito?.dispatch !== 'function') costruito = null;
   } catch {
     costruito = null;
   }
-  if (costruito) dispatcherPerLimite.set(tetto, costruito);
+  if (costruito) dispatcherPerLimite.set(tetto, conRipresaDelSocketChiuso(costruito));
   return costruito;
+}
+
+/**
+ * VELOCITA V1.2, il rischio del keep-alive lungo (riga 309 dell owner, 18/12/2026).
+ *
+ * Con 60 s il cliente tiene un socket che il fornitore puo aver gia deciso di chiudere: se la sua chiusura incrocia il POST
+ * del giro, undici non ripete un POST e il giro cadeva con «other side closed» (prova rossa del 18/12, «fetch failed»),
+ * dove prima, coi 4 s di serie, quel socket era gia buttato. Due difese:
+ *  · un `Keep-Alive: timeout=N` del server vale gia piu del nostro: undici lo legge e lascia il socket prima
+ *    (`keepAliveTimeoutThreshold` di serie, qui MAI passato, quindi mai annullato);
+ *  · senza intestazione: UNA ripetizione immediata su un socket nuovo, solo se il socket e caduto (UND_ERR_SOCKET,
+ *    ECONNRESET, EPIPE) PRIMA che del giro arrivasse qualcosa (testa o corpo) e solo se il corpo e stato mandato tutto,
+ *    cosi si rimanda lo stesso byte per byte. E solo se quel socket aveva GIA servito un altra richiesta, come i browser
+ *    (Chromium `HttpNetworkTransaction::ShouldResendRequest`): la corsa con la chiusura per inattivita esiste solo li. Su un
+ *    socket appena aperto che cade dopo il POST il fornitore puo averlo gia preso: l esito e ignoto e non si paga due volte
+ *    (20/12/2026). Il socket lo dice undici (`undici:client:sendHeaders`); se non lo dice, non si ripete.
+ * ⛔ Mai una ripetizione dopo una risposta cominciata: il giro e partito e si pagherebbe due volte. Il confine visibile da
+ *   fuori di undici e la testa completa: una testa spezzata a meta (server morto mentre scriveva la riga di stato) qui
+ *   non si distingue, ed e il solo caso residuo.
+ */
+const CODICI_SOCKET_CHIUSO = new Set(['UND_ERR_SOCKET', 'ECONNRESET', 'EPIPE']);
+/** I socket che hanno gia portato una richiesta, e il giro che undici sta scrivendo adesso: `onConnect` e `sendHeaders` sono nello stesso passo sincrono. */
+const socketUsati = new WeakSet();
+let giroInPartenza = null;
+let socketOsservati = false;
+function osservaISocket() {
+  if (socketOsservati) return;
+  socketOsservati = true;
+  subscribe('undici:client:sendHeaders', ({ socket }) => {
+    if (!socket) return;
+    if (giroInPartenza) giroInPartenza.riusato = socketUsati.has(socket);
+    giroInPartenza = null;
+    socketUsati.add(socket);
+  });
+}
+const RISPOSTA_COMINCIATA = new Set(['onHeaders', 'onResponseStart', 'onData', 'onResponseData', 'onUpgrade', 'onRequestUpgrade']);
+
+/** Il corpo nella forma che si puo rimandare: `pronto()` da il corpo intero, o `undefined` se non e stato mandato tutto. */
+function corpoRipetibile(corpo) {
+  if (corpo == null || typeof corpo === 'string' || corpo instanceof Uint8Array) return { corpo, pronto: () => corpo };
+  /* Il corpo di `fetch` e un generatore asincrono: se ne tiene copia mentre undici lo scrive. Uno stream si lascia com e. */
+  if (typeof corpo?.[Symbol.asyncIterator] !== 'function' || typeof corpo?.pipe === 'function') return null;
+  const pezzi = [];
+  let finito = false;
+  const copia = {
+    async *[Symbol.asyncIterator]() {
+      for await (const pezzo of corpo) { pezzi.push(typeof pezzo === 'string' ? Buffer.from(pezzo) : pezzo); yield pezzo; }
+      finito = true;
+    },
+  };
+  return { corpo: copia, pronto: () => (finito ? Buffer.concat(pezzi) : undefined) };
+}
+
+function conRipresaDelSocketChiuso(dispatcher) {
+  osservaISocket();
+  const originale = dispatcher.dispatch.bind(dispatcher);
+  const invia = (opzioni, gestore, puoRipetere) => {
+    const ripetibile = puoRipetere && gestore && typeof gestore === 'object' ? corpoRipetibile(opzioni?.body) : null;
+    if (!ripetibile) return originale(opzioni, gestore);
+    let cominciata = false;
+    const partenza = { riusato: false };
+    const ripeti = (errore) => {
+      if (cominciata || !partenza.riusato || !CODICI_SOCKET_CHIUSO.has(errore?.code)) return false;
+      const corpo = ripetibile.pronto();
+      if (corpo === undefined) return false;
+      /* Un giro dopo: il socket caduto esce dal pool prima che si scelga quello nuovo. */
+      setImmediate(() => {
+        try { invia({ ...opzioni, body: corpo }, gestore, false); } catch (e) {
+          if (typeof gestore.onError === 'function') gestore.onError(e); else gestore.onResponseError?.(null, e);
+        }
+      });
+      return true;
+    };
+    const avvolto = new Proxy(gestore, {
+      get(bersaglio, nome) {
+        const valore = Reflect.get(bersaglio, nome, bersaglio);
+        if (typeof valore !== 'function') return valore;
+        if (nome === 'onConnect' || nome === 'onRequestStart') {
+          return (...argomenti) => {
+            const esito = valore.apply(bersaglio, argomenti);
+            partenza.riusato = false;
+            giroInPartenza = partenza;
+            queueMicrotask(() => { if (giroInPartenza === partenza) giroInPartenza = null; });
+            return esito;
+          };
+        }
+        if (RISPOSTA_COMINCIATA.has(nome)) return (...argomenti) => { cominciata = true; return valore.apply(bersaglio, argomenti); };
+        if (nome === 'onError') return (errore) => (ripeti(errore) ? undefined : valore.call(bersaglio, errore));
+        if (nome === 'onResponseError') return (controllo, errore) => (ripeti(errore) ? undefined : valore.call(bersaglio, controllo, errore));
+        return valore.bind(bersaglio);
+      },
+    });
+    return originale({ ...opzioni, body: ripetibile.corpo }, avvolto);
+  };
+  dispatcher.dispatch = (opzioni, gestore) => invia(opzioni, gestore, true);
+  return dispatcher;
 }

@@ -148,7 +148,7 @@ export function codaDelPiede(piede = {}) {
 export function creaSchedeTerminale(pane, { azioni = {}, root = document.body } = {}) {
   const tabs = pane.querySelector('.talos-terminal__tabs');
   const foot = pane.querySelector('.talos-terminal__foot');
-  let stato = { schede: [], attiva: null, puoAprire: true, motivoNoNuova: '', badges: [], piede: null };
+  let stato = { schede: [], attiva: null, puoAprire: true, motivoNoNuova: '', badges: [], piede: null, kaliAttiva: false };
   let inRinomina = null;
 
   const schede = creaSchede(tabs, {
@@ -257,9 +257,38 @@ export function creaSchedeTerminale(pane, { azioni = {}, root = document.body } 
     nuovo.title = stato.puoAprire ? `${t(TESTI.nuovaScheda)} (Ctrl+Shift+\`)` : (stato.motivoNoNuova || t(TESTI.nuovaSchedaSenzaSessione));
     nuovo.setAttribute('aria-label', nuovo.title);
     nuovo.addEventListener('click', () => azioni.nuova?.());
+    /* B5-UI giro 2 (16/12/2026), bozzetto B «una colonna»: la scheda «Kali» accanto alle shell. Solo se chi monta il Terminale sa
+       aprire la Console (`azioni.apriKali`): niente bottoni morti. Non è `role="tab"` (non è una shell): `aria-pressed` dice se è aperta. */
+    if (typeof azioni.apriKali === 'function') {
+      const kali = document.createElement('button');
+      kali.type = 'button';
+      kali.className = `talos-terminal__tab talos-schede__tab talos-schede__kali${stato.kaliAttiva ? ' tk-scheda-kali--on' : ''}`;
+      kali.dataset.terminaleKali = '';
+      kali.setAttribute('aria-pressed', String(stato.kaliAttiva === true));
+      kali.title = t('cyber.tab.kaliTitolo');
+      const punto = document.createElement('span'); punto.className = 'talos-dot talos-dot--warning'; punto.setAttribute('aria-hidden', 'true');
+      kali.append(punto, document.createTextNode(t('cyber.tab.kali')));
+      kali.addEventListener('click', (e) => { if (e.isTrusted === true) azioni.apriKali(); });
+      nodi.push(kali);
+    }
     nodi.push(nuovo);
     const grow = document.createElement('span'); grow.className = 'talos-grow';
     nodi.push(grow);
+    /* Giro 3 (bozzetto B): con Kali aperta, il modello e «Ferma tutto» stanno qui nella striscia, come nel bozzetto. */
+    if (stato.kaliAttiva === true && typeof azioni.fermaKali === 'function') {
+      const m = document.createElement('span');
+      m.className = 'talos-badge talos-badge--sm';
+      m.dataset.badge = 'kali-modello';
+      m.textContent = t('cyber.barra.modello', { nome: stato.kaliModello || 'Claude' });
+      const ferma = document.createElement('button');
+      ferma.type = 'button';
+      ferma.className = 'talos-button talos-button--danger talos-button--sm';
+      ferma.dataset.azione = 'ferma-tutto';
+      ferma.title = t('cyber.barra.fermaTuttoTitolo');
+      ferma.textContent = t('cyber.barra.fermaTutto');
+      ferma.addEventListener('click', (e) => { if (e.isTrusted === true) azioni.fermaKali(); });
+      nodi.push(m, ferma);
+    }
     for (const badge of stato.badges) {
       const s = document.createElement('span');
       s.className = `talos-badge${badge.tono ? ` talos-badge--${badge.tono}` : ''} talos-badge--sm`;

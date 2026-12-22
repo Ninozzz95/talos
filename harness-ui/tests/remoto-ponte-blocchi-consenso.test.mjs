@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { after, before, describe } from 'node:test';
 
-import { contestoDelDispositivo, mondoPonteGit } from './aiuto/mondo-ponte-git.mjs';
+import { contestoDelDispositivo, costruisciStampoPonteGit, mondoPonteGit } from './aiuto/mondo-ponte-git.mjs';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
 import { esitoAnnullaPerIlDispositivo } from '../src/remoto/lista-bianca.mjs';
 import { OPERAZIONI_HTTP } from '../src/remoto/operazioni.mjs';
@@ -15,6 +15,17 @@ import { creaOperazioni } from '../src/remoto/operazioni.mjs';
 /*
  * Il cancello delle voci del contratto (`CONTRATTO-LISTA-BIANCA-PONTE-2026-10-31.md`, §7; punti 2, 12 e 13 della revisione del Mobile al blocco 15): repository e rotte veri.
  */
+/*
+ * 17/12/2026, prove veloci 4f: il mondo git (remoto nudo, seme, clone) si costruisce UNA volta nello stampo e ogni prova ne riceve una copia sua
+ *   (`mondoPonteGit(t, { stampo })`, cartella temporanea propria). Le prove registrate con `prova(...)` girano insieme nel `describe` in fondo al file;
+ *   quelle che misurano il tempo (BLOCCHI-38, BLOCCHI-39) restano `test(...)`, una dopo l'altra e da sole, prima del gruppo.
+ */
+let stampo = null;
+before(() => { stampo = costruisciStampoPonteGit(); });
+after(() => { if (stampo) rimuoviCartellaDiProva(stampo); });
+const PROVE = [];
+const prova = (...argomenti) => { PROVE.push(argomenti); };
+
 const preparaSegreta = ({ dir, g }) => {
   mkdirSync(join(dir, 'segreta'), { recursive: true });
   writeFileSync(join(dir, 'segreta', 'nota.txt'), 'riservata\n'); g(dir, 'add', '.'); g(dir, 'commit', '-q', '-m', 'segreta');
@@ -22,8 +33,8 @@ const preparaSegreta = ({ dir, g }) => {
   writeFileSync(join(dir, 'a.txt'), 'uno cambiato\n');
 };
 
-test('BLOCCHI-01 punto 2: una sottocartella bloccata non si vede e non si tocca da Git', async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-01 punto 2: una sottocartella bloccata non si vede e non si tocca da Git', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   preparaSegreta(m);
   const { dir, op, stato } = m;
   stato.bloccate = [join(dir, 'segreta')];
@@ -45,8 +56,8 @@ test('BLOCCHI-01 punto 2: una sottocartella bloccata non si vede e non si tocca 
   assert.equal((await op('diff', { percorso: 'a.txt', area: 'preparato' })).percorso, 'a.txt');
 });
 
-test('BLOCCHI-02 punto 2: anche il rinominato che viene da una cartella bloccata resta fuori, e nei cambiamenti di un commit', async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-02 punto 2: anche il rinominato che viene da una cartella bloccata resta fuori, e nei cambiamenti di un commit', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   preparaSegreta(m);
   const { dir, g, op, stato } = m;
   g(dir, 'checkout', '--', '.');
@@ -61,15 +72,15 @@ test('BLOCCHI-02 punto 2: anche il rinominato che viene da una cartella bloccata
   await assert.rejects(op('changes-diff', { a: testa, percorso: 'b.txt', prima: 'segreta/nota.txt' }), { code: 'FOLDER_BLOCKED' });
 });
 
-test('BLOCCHI-03 se i blocchi non si leggono si nega', async (t) => {
-  const { chiama, sessionRegistry } = mondoPonteGit(t);
+prova('BLOCCHI-03 se i blocchi non si leggono si nega', async (t) => {
+  const { chiama, sessionRegistry } = mondoPonteGit(t, { stampo });
   const cartelle = { consentita: async () => true, descrivi: async () => ({}), elenco: async () => [] };
   const operazioni = creaOperazioni({ chiama, sessionRegistry, iscriviConRigiocata, cartelle, bloccateDi: async () => { throw new Error('C:\\Users\\Anna\\illeggibile'); } });
   await assert.rejects(operazioni.esegui('session.git.status', { sessionId: 's1' }, contestoDelDispositivo()), (e) => e.code === 'FOLDER_BLOCKED' && !/Anna/u.test(e.message));
 });
 
-test('BLOCCHI-04 punto 12: da una sottocartella le operazioni sul repository vogliono il consenso sulla radice', async (t) => {
-  const { cartella, dir, g, op, stato } = mondoPonteGit(t, { sotto: 'sub' });
+prova('BLOCCHI-04 punto 12: da una sottocartella le operazioni sul repository vogliono il consenso sulla radice', async (t) => {
+  const { cartella, dir, g, op, stato } = mondoPonteGit(t, { stampo, sotto: 'sub' });
   stato.consentite = [cartella];
   writeFileSync(join(dir, 'altra', 'fuori.txt'), 'lavoro\n'); g(dir, 'stash', 'push', '-q', '-m', 'dal PC', '--', 'altra/fuori.txt');
   g(dir, 'switch', '-q', '-c', 'feat');
@@ -91,8 +102,8 @@ test('BLOCCHI-04 punto 12: da una sottocartella le operazioni sul repository vog
   assert.equal((await op('switch', { corpo: { ramo: 'main' } })).ramo, 'main', 'col consenso sulla radice si passa');
 });
 
-test('BLOCCHI-05 un commit del preparato con file fuori dalla cartella si rifiuta subito: nessuna carta che non può aiutare', async (t) => {
-  const { cartella, dir, g, op, stato } = mondoPonteGit(t, { sotto: 'sub' });
+prova('BLOCCHI-05 un commit del preparato con file fuori dalla cartella si rifiuta subito: nessuna carta che non può aiutare', async (t) => {
+  const { cartella, dir, g, op, stato } = mondoPonteGit(t, { stampo, sotto: 'sub' });
   stato.consentite = [cartella];
   writeFileSync(join(dir, 'altra', 'fuori.txt'), 'x\n'); g(dir, 'add', 'altra/fuori.txt');
   writeFileSync(join(dir, 'sub', 's.txt'), 'y\n'); g(dir, 'add', 'sub/s.txt');
@@ -106,7 +117,7 @@ test('BLOCCHI-05 un commit del preparato con file fuori dalla cartella si rifiut
   assert.equal((await op('commit-staged', { corpo: { messaggio: 'x', impronta: pulito.impronta } })).ok, true, 'senza niente fuori basta la cartella');
 });
 
-test('BLOCCHI-09 annulla e rifai non portano percorsi assoluti né il testo del PC', () => {
+prova('BLOCCHI-09 annulla e rifai non portano percorsi assoluti né il testo del PC', () => {
   const annullo = esitoAnnullaPerIlDispositivo({ ok: true, ripristinati: ['a.txt'], nonTolti: ['b.txt'], saltati: ['c.txt'], durante: ['d.txt'], fuori: ['C:/Users/Anna Maria/x.txt', '/home/a/y'] });
   assert.deepEqual(annullo, { ok: true, ripristinati: ['a.txt'], nonTolti: ['b.txt'], saltati: ['c.txt'], durante: ['d.txt'], fuori: ['', ''] });
   assert.deepEqual(esitoAnnullaPerIlDispositivo({ ok: true, rifatti: ['a.txt'], saltati: [], nonTolti: [] }), { ok: true, rifatti: ['a.txt'], saltati: [], nonTolti: [] });
@@ -116,16 +127,16 @@ test('BLOCCHI-09 annulla e rifai non portano percorsi assoluti né il testo del 
   assert.equal(OPERAZIONI_HTTP['session.undo.redo'].filtra, esitoAnnullaPerIlDispositivo);
 });
 
-test('BLOCCHI-06 punto 13: se la cartella non si risolve il diff si chiude, come stage', async (t) => {
-  const { op, sessionRegistry } = mondoPonteGit(t);
+prova('BLOCCHI-06 punto 13: se la cartella non si risolve il diff si chiude, come stage', async (t) => {
+  const { op, sessionRegistry } = mondoPonteGit(t, { stampo });
   sessionRegistry.cartellaPerChatFile = async () => ({ erroreAvvio: 'x', code: 'SESSION_NOT_READY' });
   sessionRegistry.cartellaDi = () => null;
   await assert.rejects(op('diff', { percorso: 'a.txt', area: 'lavoro' }), { code: 'CONSENT_REQUIRED', stato: 403 });
   await assert.rejects(op('stage', { corpo: { percorsi: ['a.txt'] } }), { code: 'CONSENT_REQUIRED', stato: 403 });
 });
 
-test('BLOCCHI-07 Accesso pieno: per Git conta la cartella dove git gira, non quella della conversazione', async (t) => {
-  const { base, dir, op, sessionRegistry, stato } = mondoPonteGit(t);
+prova('BLOCCHI-07 Accesso pieno: per Git conta la cartella dove git gira, non quella della conversazione', async (t) => {
+  const { base, dir, op, sessionRegistry, stato } = mondoPonteGit(t, { stampo });
   sessionRegistry.cartellaPerChatFile = async () => ({ ok: true, cartella: join(base, 'conversazione') });
   stato.consentite = [join(base, 'conversazione')];
   writeFileSync(join(dir, 'a.txt'), 'x\n');
@@ -134,8 +145,8 @@ test('BLOCCHI-07 Accesso pieno: per Git conta la cartella dove git gira, non que
   assert.equal((await op('diff', { percorso: 'a.txt', area: 'lavoro' })).percorso, 'a.txt');
 });
 
-test('BLOCCHI-08 correzione 4: con la cartella bloccata la Libreria non si elenca; punto: l\'anteprima di annulla è contenuto', async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-08 correzione 4: con la cartella bloccata la Libreria non si elenca; punto: l\'anteprima di annulla è contenuto', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   const { sessionRegistry } = m;
   const risposte = { '/api/v1/sessions/s1/library': { voci: [{ id: 'v', nome: 'n', cartella: 'C:\\x', percorso: 'C:\\x\\y' }], errore: null }, '/api/v1/sessions/s1/library/v/versions': { versioni: [{ n: 1, creataIl: 'x', altro: 'C:\\y' }], totale: 1 },
     '/api/v1/sessions/s1/file-undo/3': { ok: true, turno: 3, commit: 'c', alle: 'a', ripristina: [{ stato: 'M', percorso: 'a.txt' }], salta: [{ stato: 'M', percorso: 'b.txt', motivo: 'persona' }], fuori: ['C:\\Users\\Anna\\x', '/home/y'], troppoGrandi: ['g.bin'], diff: 'testo', troncato: false, dettaglio: 'C:\\z' } };
@@ -179,8 +190,8 @@ const preparaMadre = ({ dir, g, stato }) => {
 const BLOCCATO = { code: 'FOLDER_BLOCKED', stato: 409, reason: 'folder-blocked' };
 const VARIANTI_DELLA_MADRE = ['sopra', 'sopra/', 'sopra\\', './sopra', 'sopra//', '.', './', '', ...(process.platform === 'win32' ? ['SOPRA', 'Sopra/'] : [])];
 
-test('BLOCCHI-10 A1: il diff di una cartella che contiene un blocco non esce, in nessuna scrittura del percorso', async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-10 A1: il diff di una cartella che contiene un blocco non esce, in nessuna scrittura del percorso', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   const { primo, secondo } = preparaMadre(m);
   for (const percorso of VARIANTI_DELLA_MADRE) {
     await assert.rejects(m.op('changes-diff', { da: primo, a: secondo, percorso }), BLOCCATO, JSON.stringify(percorso));
@@ -191,8 +202,8 @@ test('BLOCCHI-10 A1: il diff di una cartella che contiene un blocco non esce, in
   assert.equal((await m.op('diff', { percorso: 'sopra/libero.txt', area: 'lavoro' })).percorso, 'sopra/libero.txt', 'un file accanto al blocco non lo contiene');
 });
 
-test('BLOCCHI-11 A2: nessuna scrittura tocca una cartella che contiene un blocco', async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-11 A2: nessuna scrittura tocca una cartella che contiene un blocco', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   preparaMadre(m);
   const { dir, g, op } = m;
   for (const p of VARIANTI_DELLA_MADRE) {
@@ -206,8 +217,8 @@ test('BLOCCHI-11 A2: nessuna scrittura tocca una cartella che contiene un blocco
   assert.equal(readFileSync(join(dir, 'sopra', 'segreta', 'chiavi.txt'), 'utf8'), 'LAVORO-SEGRETO\n');
 });
 
-test('BLOCCHI-12 A2: la cartella madre nuova, che git riassume in una riga, non si cancella col file bloccato dentro', async (t) => {
-  const { dir, op, stato } = mondoPonteGit(t);
+prova('BLOCCHI-12 A2: la cartella madre nuova, che git riassume in una riga, non si cancella col file bloccato dentro', async (t) => {
+  const { dir, op, stato } = mondoPonteGit(t, { stampo });
   mkdirSync(join(dir, 'nuova', 'segreta'), { recursive: true });
   writeFileSync(join(dir, 'nuova', 'segreta', 'chiavi.txt'), 'NON TRACCIATO\n');
   stato.bloccate = [join(dir, 'nuova', 'segreta')];
@@ -216,8 +227,8 @@ test('BLOCCHI-12 A2: la cartella madre nuova, che git riassume in una riga, non 
   assert.equal(readFileSync(join(dir, 'nuova', 'segreta', 'chiavi.txt'), 'utf8'), 'NON TRACCIATO\n');
 });
 
-test('BLOCCHI-13 A1: il blocco dentro si vede anche attraverso una giunzione verso la madre', { skip: process.platform !== 'win32' }, async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-13 A1: il blocco dentro si vede anche attraverso una giunzione verso la madre', { skip: process.platform !== 'win32' }, async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   preparaMadre(m);
   const { dir, op } = m;
   execFileSync('cmd', ['/c', 'mklink', '/J', join(dir, 'varco'), join(dir, 'sopra')], { stdio: 'ignore' });
@@ -226,13 +237,13 @@ test('BLOCCHI-13 A1: il blocco dentro si vede anche attraverso una giunzione ver
   assert.equal(readFileSync(join(dir, 'sopra', 'segreta', 'chiavi.txt'), 'utf8'), 'LAVORO-SEGRETO\n');
 });
 
-test('BLOCCHI-14 A3: annulla e rifai non partono se un blocco sta dentro la cartella', async (t) => {
+prova('BLOCCHI-14 A3: annulla e rifai non partono se un blocco sta dentro la cartella', async (t) => {
   const chiamate = [];
   const registro = { async puntiDiRipristinoDi() { return { ok: true }; },
     async anteprimaAnnulla() { chiamate.push('anteprima'); return { ok: true, diff: 'SEGRETO' }; },
     async annullaModifiche() { chiamate.push('annulla'); return { ok: true, ripristinati: ['sopra/segreta/k.txt'] }; },
     async rifaiAnnullamento() { chiamate.push('rifai'); return { ok: true, rifatti: ['sopra/segreta/k.txt'] }; } };
-  const m = mondoPonteGit(t, { registro });
+  const m = mondoPonteGit(t, { stampo, registro });
   const { contesto, dir, operazioni, stato } = m;
   const ogni = [['session.undo.preview', { turn: 1 }], ['session.undo', { turn: 1, corpo: {} }], ['session.undo.redo', {}]];
   stato.bloccate = [join(dir, 'sopra', 'segreta')];
@@ -245,8 +256,8 @@ test('BLOCCHI-14 A3: annulla e rifai non partono se un blocco sta dentro la cart
   assert.deepEqual(chiamate, ['anteprima', 'annulla', 'rifai'], 'un blocco altrove non ferma niente');
 });
 
-test('BLOCCHI-15 M1: il blocco si guarda prima del consenso', async (t) => {
-  const m = mondoPonteGit(t, { registro: { async anteprimaAnnulla() { return { ok: true, diff: 'x' }; } } });
+prova('BLOCCHI-15 M1: il blocco si guarda prima del consenso', async (t) => {
+  const m = mondoPonteGit(t, { stampo, registro: { async anteprimaAnnulla() { return { ok: true, diff: 'x' }; } } });
   const { contesto, dir, g, op, operazioni, stato } = m;
   stato.bloccate = [dir];
   for (const [nome, args] of [['diff', { percorso: 'a.txt', area: 'lavoro' }], ['changes-diff', { a: 'a'.repeat(40), percorso: 'a.txt' }], ['stage', { corpo: { percorsi: ['a.txt'] } }], ['stash', { corpo: {} }], ['switch', { corpo: { ramo: 'x' } }], ['commit-message', { corpo: {} }]]) {
@@ -263,8 +274,8 @@ test('BLOCCHI-15 M1: il blocco si guarda prima del consenso', async (t) => {
   await assert.rejects(op('stage', { corpo: { percorsi: ['sub2/x.txt'] } }), BLOCCATO, 'un percorso bloccato senza consenso');
 });
 
-test('BLOCCHI-16 M1: dalla sottocartella un blocco nella radice viene prima del consenso sulla radice', async (t) => {
-  const { dir, op, stato } = mondoPonteGit(t, { sotto: 'sub' });
+prova('BLOCCHI-16 M1: dalla sottocartella un blocco nella radice viene prima del consenso sulla radice', async (t) => {
+  const { dir, op, stato } = mondoPonteGit(t, { stampo, sotto: 'sub' });
   stato.consentite = [join(dir, 'sub')];
   stato.bloccate = [join(dir, 'altra')];
   await assert.rejects(op('switch', { corpo: { ramo: 'x' } }), BLOCCATO);
@@ -272,8 +283,8 @@ test('BLOCCHI-16 M1: dalla sottocartella un blocco nella radice viene prima del 
   await assert.rejects(op('switch', { corpo: { ramo: 'x' } }), { code: 'CONSENT_REQUIRED', reason: 'repo-consent-required' });
 });
 
-test('BLOCCHI-17 B5: la forma si giudica prima del consenso', async (t) => {
-  const { op, stato } = mondoPonteGit(t);
+prova('BLOCCHI-17 B5: la forma si giudica prima del consenso', async (t) => {
+  const { op, stato } = mondoPonteGit(t, { stampo });
   stato.consentite = [];
   const pezzo = { percorso: 'a.txt', area: 'lavoro', indice: 0, impronta: 'x' };
   await assert.rejects(op('hunk', { corpo: { ...pezzo, azione: ['annulla'] } }), { code: 'BAD_MESSAGE', stato: 400 });
@@ -284,24 +295,24 @@ test('BLOCCHI-17 B5: la forma si giudica prima del consenso', async (t) => {
   await assert.rejects(op('push', { corpo: {} }), { code: 'CONSENT_REQUIRED' }, 'senza carta il visto non si guarda ancora');
 });
 
-test('BLOCCHI-18 B6: fermare resta possibile anche con i blocchi illeggibili', async (t) => {
-  const { chiama, sessionRegistry } = mondoPonteGit(t);
+prova('BLOCCHI-18 B6: fermare resta possibile anche con i blocchi illeggibili', async (t) => {
+  const { chiama, sessionRegistry } = mondoPonteGit(t, { stampo });
   const cartelle = { consentita: async () => true, descrivi: async () => ({}), elenco: async () => [] };
   const operazioni = creaOperazioni({ chiama, sessionRegistry, iscriviConRigiocata, cartelle, bloccateDi: async () => { throw new Error('giù'); } });
   assert.equal((await operazioni.esegui('session.git.fetch-stop', { sessionId: 's1' }, contestoDelDispositivo())).ok, true);
   await assert.rejects(operazioni.esegui('session.git.stage', { sessionId: 's1', corpo: { percorsi: ['a.txt'] } }, contestoDelDispositivo()), BLOCCATO, 'il resto si nega');
 });
 
-test('BLOCCHI-19 B7: il rifiuto della rotta in Accesso pieno dice quale cartella chiedere', async (t) => {
-  const { base, dir, op, sessionRegistry, stato } = mondoPonteGit(t);
+prova('BLOCCHI-19 B7: il rifiuto della rotta in Accesso pieno dice quale cartella chiedere', async (t) => {
+  const { base, dir, op, sessionRegistry, stato } = mondoPonteGit(t, { stampo });
   sessionRegistry.cartellaPerChatFile = async () => ({ ok: true, cartella: join(base, 'conversazione') });
   stato.consentite = [dir];
   writeFileSync(join(dir, 'a.txt'), 'x\n');
   await assert.rejects(op('stage', { corpo: { percorsi: ['a.txt'] } }), (e) => e.code === 'CONSENT_REQUIRED' && e.stato === 403 && e.reason === 'consent-required' && e.params?.nome === 'conversazione' && e.params?.cartellaId === 'id-conversazione');
 });
 
-test('BLOCCHI-20 un guasto nel leggere la radice non nasconde la carta del consenso', async (t) => {
-  const { base, op, sessionRegistry, stato } = mondoPonteGit(t);
+prova('BLOCCHI-20 un guasto nel leggere la radice non nasconde la carta del consenso', async (t) => {
+  const { base, op, sessionRegistry, stato } = mondoPonteGit(t, { stampo });
   const vuota = join(base, 'vuota');
   mkdirSync(vuota);
   sessionRegistry.cartellaDi = () => vuota;
@@ -313,8 +324,8 @@ test('BLOCCHI-20 un guasto nel leggere la radice non nasconde la carta del conse
   await assert.rejects(op('switch', { corpo: { ramo: 'x' } }), { code: 'GIT_NOT_A_REPOSITORY' });
 });
 
-test('BLOCCHI-21 B6: la pausa di una ricerca non guarda i blocchi', async (t) => {
-  const { chiama, sessionRegistry } = mondoPonteGit(t, { registro: { async mettiInPausaRicerca() { return { ok: true, ricerca: { id: 'r1', stato: 'paused' }, errore: null }; } } });
+prova('BLOCCHI-21 B6: la pausa di una ricerca non guarda i blocchi', async (t) => {
+  const { chiama, sessionRegistry } = mondoPonteGit(t, { stampo, registro: { async mettiInPausaRicerca() { return { ok: true, ricerca: { id: 'r1', stato: 'paused' }, errore: null }; } } });
   const cartelle = { consentita: async () => false, descrivi: async () => ({}), elenco: async () => [] };
   const operazioni = creaOperazioni({ chiama: async (c) => (c.percorso.endsWith('/pausa') ? { stato: 200, dati: { ricerca: { id: 'r1', stato: 'paused' }, errore: null } } : chiama(c)), sessionRegistry, iscriviConRigiocata, cartelle, bloccateDi: async () => { throw new Error('giù'); } });
   assert.equal((await operazioni.esegui('session.research.pause', { sessionId: 's1', ricercaId: 'r1' }, contestoDelDispositivo())).ricerca.stato, 'paused');
@@ -336,8 +347,8 @@ const preparaNomeEsatto = ({ dir, g, stato }, testa) => {
 };
 
 for (const [testa, nome] of TESTA_DEL_NOME) {
-  test(`BLOCCHI-22 N1: il blocco vale sul nome esatto di git, ${nome} in testa`, async (t) => {
-    const m = mondoPonteGit(t);
+  prova(`BLOCCHI-22 N1: il blocco vale sul nome esatto di git, ${nome} in testa`, async (t) => {
+    const m = mondoPonteGit(t, { stampo });
     const { blocco, file, madre, primo, secondo } = preparaNomeEsatto(m, testa);
     const { dir, g, op } = m;
     const stato = await op('status');
@@ -360,8 +371,8 @@ for (const [testa, nome] of TESTA_DEL_NOME) {
   });
 }
 
-test('BLOCCHI-23 N1, al contrario: ` sopra` non è `sopra`', async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-23 N1, al contrario: ` sopra` non è `sopra`', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   preparaMadre(m);
   const { dir, g, op } = m;
   g(dir, 'checkout', '--', 'sopra');
@@ -372,8 +383,8 @@ test('BLOCCHI-23 N1, al contrario: ` sopra` non è `sopra`', async (t) => {
   assert.match((await op('diff', { percorso: ' sopra/segreta/k.txt', area: 'lavoro' })).testo, /libero cambiato/u);
 });
 
-test('BLOCCHI-24 N1: su Windows punti e spazi in coda sono lo stesso nome, e il blocco resta', { skip: process.platform !== 'win32' }, async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-24 N1: su Windows punti e spazi in coda sono lo stesso nome, e il blocco resta', { skip: process.platform !== 'win32' }, async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   const { primo, secondo } = preparaMadre(m);
   const { dir, g, op } = m;
   for (const percorso of ['sopra ', 'sopra.', 'sopra. ', 'sopra./', 'sopra./segreta', 'sopra/segreta./chiavi.txt', 'sopra/segreta /chiavi.txt', 'sopra./segreta/chiavi.txt']) {
@@ -386,8 +397,8 @@ test('BLOCCHI-24 N1: su Windows punti e spazi in coda sono lo stesso nome, e il 
   assert.equal((await op('diff', { percorso: 'sopra/a..b', area: 'preparato' })).percorso, 'sopra/a..b', 'i punti in mezzo restano');
 });
 
-test('BLOCCHI-25 N3: la cartella madre sparita dal disco resta riconoscibile dietro una giunzione', { skip: process.platform !== 'win32' }, async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-25 N3: la cartella madre sparita dal disco resta riconoscibile dietro una giunzione', { skip: process.platform !== 'win32' }, async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   const { primo, secondo } = preparaMadre(m);
   const { base, dir, op, sessionRegistry } = m;
   const alias = join(base, 'alias');
@@ -399,8 +410,8 @@ test('BLOCCHI-25 N3: la cartella madre sparita dal disco resta riconoscibile die
   await assert.rejects(op('changes-diff', { da: primo, a: secondo, percorso: 'sopra/segreta/chiavi.txt' }), BLOCCATO);
 });
 
-test('BLOCCHI-26 N11: il nome nuovo di una rinomina uscita da un blocco vale come quello vecchio', async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-26 N11: il nome nuovo di una rinomina uscita da un blocco vale come quello vecchio', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   preparaSegreta(m);
   const { dir, g, op, stato } = m;
   g(dir, 'checkout', '--', '.');
@@ -423,8 +434,8 @@ test('BLOCCHI-26 N11: il nome nuovo di una rinomina uscita da un blocco vale com
   await op('changes', { a: testa });
 });
 
-test('BLOCCHI-27 N11, al contrario: una rinomina che non viene da un blocco resta libera', async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-27 N11, al contrario: una rinomina che non viene da un blocco resta libera', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   preparaSegreta(m);
   const { dir, g, op, stato } = m;
   g(dir, 'checkout', '--', '.');
@@ -436,8 +447,8 @@ test('BLOCCHI-27 N11, al contrario: una rinomina che non viene da un blocco rest
   assert.equal((await op('changes-diff', { a: testa, percorso: 'c.txt', prima: 'a.txt' })).percorso, 'c.txt');
 });
 
-test('BLOCCHI-28 N11: un guasto nel leggere le rinomine non nasconde la carta del consenso, e il diff non esce', async (t) => {
-  const { dir, op, stato } = mondoPonteGit(t);
+prova('BLOCCHI-28 N11: un guasto nel leggere le rinomine non nasconde la carta del consenso, e il diff non esce', async (t) => {
+  const { dir, op, stato } = mondoPonteGit(t, { stampo });
   stato.bloccate = [join(dir, 'segreta')];
   stato.consentite = [];
   await assert.rejects(op('changes-diff', { a: 'non-un-commit', percorso: 'a.txt' }), { code: 'CONSENT_REQUIRED' });
@@ -446,8 +457,8 @@ test('BLOCCHI-28 N11: un guasto nel leggere le rinomine non nasconde la carta de
   await assert.rejects(op('changes-diff', { a: 'a'.repeat(40), percorso: 'a.txt' }), { code: 'GIT_COMMIT_UNKNOWN', stato: 404 });
 });
 
-test('BLOCCHI-29 N1: anche la coda del nome è esatta, dove il sistema la tiene', async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-29 N1: anche la coda del nome è esatta, dove il sistema la tiene', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   const { dir, g, op, stato } = m;
   const nome = 'coda\u00a0';
   mkdirSync(join(dir, nome));
@@ -460,8 +471,8 @@ test('BLOCCHI-29 N1: anche la coda del nome è esatta, dove il sistema la tiene'
   }
 });
 
-test('BLOCCHI-30 un percorso di soli spazi vale la cartella, come prima: la rotta non lo accetta comunque', async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-30 un percorso di soli spazi vale la cartella, come prima: la rotta non lo accetta comunque', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   preparaMadre(m);
   await assert.rejects(m.op('stage', { corpo: { percorsi: [' '] } }), BLOCCATO);
 });
@@ -474,8 +485,8 @@ const VOCI_COL_PERCORSO = (percorso) => [['diff', { percorso, area: 'lavoro' }],
 const percorsoProfondo = (livelli) => Array.from({ length: livelli }, () => 'a').join('/');
 
 for (const [nome, percorso] of [['troppo lungo', 'a'.repeat(32_768)], ['troppo profondo', percorsoProfondo(2049)], ['profondo con la barra rovescia', Array.from({ length: 2049 }, () => 'a').join('\\')]]) {
-  test(`BLOCCHI-31 D5: un percorso ${nome} si rifiuta prima del consenso e di ogni risalita, con o senza blocchi`, async (t) => {
-    const { base, op, stato } = mondoPonteGit(t);
+  prova(`BLOCCHI-31 D5: un percorso ${nome} si rifiuta prima del consenso e di ogni risalita, con o senza blocchi`, async (t) => {
+    const { base, op, stato } = mondoPonteGit(t, { stampo });
     stato.consentite = [];
     for (const bloccate of [[], [join(base, 'altrove')]]) {
       stato.bloccate = bloccate;
@@ -484,8 +495,8 @@ for (const [nome, percorso] of [['troppo lungo', 'a'.repeat(32_768)], ['troppo p
   });
 }
 
-test('BLOCCHI-32 D5, al contrario: ai due tetti il percorso passa e arriva alla sua risposta', async (t) => {
-  const { base, op, stato } = mondoPonteGit(t);
+prova('BLOCCHI-32 D5, al contrario: ai due tetti il percorso passa e arriva alla sua risposta', async (t) => {
+  const { base, op, stato } = mondoPonteGit(t, { stampo });
   stato.bloccate = [join(base, 'altrove')];
   const ai = [percorsoProfondo(2048), `${'a/'.repeat(1000)}${'b'.repeat(32_767 - 2000)}`];
   assert.equal(ai[1].length, 32_767);
@@ -495,8 +506,8 @@ test('BLOCCHI-32 D5, al contrario: ai due tetti il percorso passa e arriva alla 
   }
 });
 
-test('BLOCCHI-33 D5: un percorso normale non cambia, e un elenco oltre il tetto del PC si rifiuta prima di risalire', async (t) => {
-  const { base, dir, op, stato } = mondoPonteGit(t);
+prova('BLOCCHI-33 D5: un percorso normale non cambia, e un elenco oltre il tetto del PC si rifiuta prima di risalire', async (t) => {
+  const { base, dir, op, stato } = mondoPonteGit(t, { stampo });
   stato.bloccate = [join(base, 'altrove')];
   writeFileSync(join(dir, 'a.txt'), 'cambiato\n');
   assert.equal((await op('diff', { percorso: 'a.txt', area: 'lavoro' })).percorso, 'a.txt');
@@ -512,8 +523,8 @@ test('BLOCCHI-33 D5: un percorso normale non cambia, e un elenco oltre il tetto 
   await assert.rejects(op('stage', { corpo: { percorsi: vero } }), { code: 'CONSENT_REQUIRED' }, 'mille percorsi lunghi e profondi, di un repository vero');
 });
 
-test('BLOCCHI-34 da una cartella bloccata una scrittura senza percorsi si ferma sul blocco, prima della rotta', async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-34 da una cartella bloccata una scrittura senza percorsi si ferma sul blocco, prima della rotta', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   preparaSegreta(m);
   const { dir, op, stato } = m;
   stato.bloccate = [dir];
@@ -521,8 +532,8 @@ test('BLOCCHI-34 da una cartella bloccata una scrittura senza percorsi si ferma 
   await assert.rejects(op('commit', { corpo: { messaggio: 'x' } }), { code: 'FOLDER_BLOCKED', stato: 409, reason: 'folder-blocked' });
 });
 
-test('BLOCCHI-35 N5: un repository col nome vicino a quello di un blocco resta libero', async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-35 N5: un repository col nome vicino a quello di un blocco resta libero', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   const { base, g, op, sessionRegistry, stato } = m;
   const vicino = join(base, 'fermo\u00a0');
   mkdirSync(vicino); mkdirSync(join(base, 'fermo'));
@@ -535,8 +546,8 @@ test('BLOCCHI-35 N5: un repository col nome vicino a quello di un blocco resta l
   assert.match(g(vicino, 'branch', '--list', 'prova'), /prova/u);
 });
 
-test('BLOCCHI-36 N7: `corpo.percorsi` conta solo dove la rotta lo legge', async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-36 N7: `corpo.percorsi` conta solo dove la rotta lo legge', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   const { dir, op } = m;
   writeFileSync(join(dir, 'a.txt'), 'cambiato\n');
   const troppi = Array.from({ length: 1001 }, (_, i) => `f${i}.txt`);
@@ -544,8 +555,8 @@ test('BLOCCHI-36 N7: `corpo.percorsi` conta solo dove la rotta lo legge', async 
   await assert.rejects(op('stage', { corpo: { percorsi: troppi } }), { code: 'GIT_PATHS_REQUIRED', stato: 422 }, 'al contrario: dove la rotta lo legge il tetto resta');
 });
 
-test('BLOCCHI-37 N2: un blocco scritto attraverso una giunzione ferma anche la cartella che lo contiene', { skip: process.platform !== 'win32' }, async (t) => {
-  const m = mondoPonteGit(t);
+prova('BLOCCHI-37 N2: un blocco scritto attraverso una giunzione ferma anche la cartella che lo contiene', { skip: process.platform !== 'win32' }, async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   const { base, dir, op, stato } = m;
   mkdirSync(join(dir, 'sopra', 'segreta'), { recursive: true });
   writeFileSync(join(dir, 'sopra', 'segreta', 'k.txt'), 'x\n');
@@ -556,7 +567,7 @@ test('BLOCCHI-37 N2: un blocco scritto attraverso una giunzione ferma anche la c
 });
 
 test('BLOCCHI-38 D1: mille percorsi inesistenti e profondi si fermano sul tetto, senza fermare il computer', async (t) => {
-  const m = mondoPonteGit(t);
+  const m = mondoPonteGit(t, { stampo });
   const { base, dir, op, stato } = m;
   /* 03/11/2026 (OK del Mobile, tre condizioni): il tetto fisso di 1500 ms cadeva sotto carico (2519 ms durante una suite). Il tetto
      ora segue la macchina: un riferimento misurato qui, subito prima, sui file cancellati di BLOCCHI-39, il più basso di 3 corse
@@ -578,16 +589,27 @@ test('BLOCCHI-38 D1: mille percorsi inesistenti e profondi si fermano sul tetto,
   stato.bloccate = [join(base, 'altrove')];
   stato.consentite = [];
   const percorsi = Array.from({ length: 1000 }, (_, i) => `p${i}/${'ab12/'.repeat(108)}f.txt`); // dentro i tetti di D5: 1000 × 540 caratteri × 110 livelli
-  const inizio = performance.now();
-  await assert.rejects(op('stage', { corpo: { percorsi } }), { code: 'GIT_PATH_INVALID', stato: 422 });
-  const durata = performance.now() - inizio;
-  assert.ok(durata < tetto, `durata ${Math.round(durata)} ms, riferimento ${Math.round(riferimento)} ms (il più basso di 3: ${giri.map(Math.round).join(', ')}), tetto ${Math.round(tetto)} ms; prima della cura erano 5,6 s`);
+  /* 17/12/2026 (prove veloci 4f): anche la misura è la più bassa di 3, come il riferimento. In suite-028-cure una sola corsa sotto carico
+     ha dato 3872 ms con riferimento 470 ms: rossa su un ramo buono. Il guasto di prima della cura (5,6 s) è lento in ogni corsa, quindi
+     il minimo lo prende ancora; una punta di carico su una corsa sola non basta più a far cadere la prova. */
+  const durate = [];
+  for (let i = 0; i < 3; i += 1) {
+    const inizio = performance.now();
+    await assert.rejects(op('stage', { corpo: { percorsi } }), { code: 'GIT_PATH_INVALID', stato: 422 });
+    durate.push(performance.now() - inizio);
+  }
+  const durata = Math.min(...durate);
+  assert.ok(durata < tetto, `durata ${Math.round(durata)} ms (la più bassa di 3: ${durate.map(Math.round).join(', ')}), riferimento ${Math.round(riferimento)} ms (il più basso di 3: ${giri.map(Math.round).join(', ')}), tetto ${Math.round(tetto)} ms; prima della cura erano 5,6 s`);
 });
 
 test('BLOCCHI-39 D1, al contrario: mille file normali, anche cancellati, stanno dentro il tetto', async (t) => {
-  const m = mondoPonteGit(t);
+  const m = mondoPonteGit(t, { stampo });
   const { dir, op, stato } = m;
   stato.bloccate = [join(dir, 'segreta')];
   const percorsi = Array.from({ length: 1000 }, (_, i) => `cancellati/${'uno/'.repeat(24)}f${i}.txt`);
   await assert.rejects(op('stage', { corpo: { percorsi } }), (e) => e.code !== 'GIT_PATH_INVALID' && e.code !== 'FOLDER_BLOCKED');
+});
+
+describe('remoto-ponte-blocchi-consenso col mondo git vero, insieme (ognuna con la sua copia dello stampo)', { concurrency: true }, () => {
+  for (const argomenti of PROVE) test(...argomenti);
 });

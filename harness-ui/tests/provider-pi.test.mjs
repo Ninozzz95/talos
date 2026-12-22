@@ -41,7 +41,7 @@ async function ascolta(t, handler) {
 }
 
 test('PI-01 — ventitré record, tre contratti internazionali completi, chiavi e modelli distinti', () => {
-  assert.equal(ID_FORNITORI.length, 31 /* 12/09, review: P-J zai-anthropic, minimax-anthropic; P-K azure, bedrock, vertex; P-L esterno; 11/10/2026: chatgpt (piano); 18/10/2026: locale-ospite */);
+  assert.equal(ID_FORNITORI.length, 32 /* 18/12/2026, riga 286: tencent; 12/09, review: P-J zai-anthropic, minimax-anthropic; P-K azure, bedrock, vertex; P-L esterno; 11/10/2026: chatgpt (piano); 18/10/2026: locale-ospite */);
   for (const [id, [nome, base, variabile, catalogo, ausiliario]] of Object.entries(ATTESI)) {
     const r = REGISTRO_FORNITORI[id];
     assert.ok(r, id);

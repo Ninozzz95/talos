@@ -11,7 +11,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
 import { creaRegistroLuoghi } from '../src/computer-use/luoghi-ricordati.mjs';
 import { dominioCanonico, dominioSotto } from '../src/computer-use/protezioni.mjs';

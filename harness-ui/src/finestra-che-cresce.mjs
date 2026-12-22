@@ -142,7 +142,7 @@ export function creaSceltaFinestraPiena({ cartella }) {
   return { scelta, salvaScelta };
 }
 
-export function creaFinestraCheCresce({ cambioInAttesa = () => false, supervisor, motore, modello, leggiIntestazione, misuraMacchina, gpuLayers = 0, cartella }) {
+export function creaFinestraCheCresce({ cambioInAttesa = () => false, supervisor, motore, modello, leggiIntestazione, misuraMacchina, gpuLayers = 0, cartella, conMigrazione }) {
   const filePreferite = join(cartella, 'finestre-preferite.json');
   let inCorso = null; // un allargamento alla volta: chi arriva dopo aspetta questo
   const { scelta, salvaScelta } = creaSceltaFinestraPiena({ cartella });
@@ -254,9 +254,24 @@ export function creaFinestraCheCresce({ cambioInAttesa = () => false, supervisor
     }
     /* revisione 2, D3: a fine giro, con una chat che aspetta di cambiare modello, il motore è suo */
     if (cambioInAttesa() || await occupato()) return { ok: false, motivo: 'motore-occupato' };
-    await motore.unload();
+    let migrazione;
+    let processoAtteso = stato.processo;
+    const stessoMotore = () => {
+      const s = supervisor.status();
+      return s?.state === 'ready' && s.modelId === modelId && s.processo === processoAtteso;
+    };
+    const riapri = async () => {
+      if (conMigrazione && (!stessoMotore() || await occupato() || cambioInAttesa() || !stessoMotore())) {
+        throw Object.assign(new Error('Engine in use'), { code: 'RUNTIME_ALREADY_RUNNING' });
+      }
+      await motore.unload();
+      await motore.load({ modelId, modelPath: voce.modelPath, contextLength: dopo,
+        ...(stato.anticipo ? { anticipo: stato.anticipo } : {}) });
+      processoAtteso = supervisor.status()?.processo;
+    };
     try {
-      await motore.load({ modelId, modelPath: voce.modelPath, contextLength: dopo });
+      if (conMigrazione) migrazione = await conMigrazione({ modelId, prima, dopo, riapri });
+      else await riapri();
     }
     catch (errore) {
       /* La finestra nuova non entra (di solito RUNTIME_OUT_OF_MEMORY sulla scheda): si rimette il motore COME ERA, e si torna al
@@ -265,6 +280,7 @@ export function creaFinestraCheCresce({ cambioInAttesa = () => false, supervisor
          nemmeno lei. E un ritorno che fallisce non lancia: il motore resta spento, e la prossima richiesta lo riaccende da sé. */
       /* il motore è passato a un'altra apertura: non è una finestra che non entra, e scaricarlo annullerebbe quella (revisione 2, D3) */
       if (errore?.code === 'RUNTIME_ALREADY_RUNNING') return { ok: false, motivo: 'motore-occupato' };
+      if (errore?.code === 'RUNTIME_START_CANCELLED' || errore?.name === 'AbortError') return { ok: false, motivo: 'annullata' };
       tettiProvati.set(modelId, Math.min(dopo, tettiProvati.get(modelId) ?? Number.POSITIVE_INFINITY));
       const motivo = errore?.code === 'RUNTIME_OUT_OF_MEMORY' ? 'memoria' : 'riapertura-fallita';
       try { await motore.unload(); } catch { /* già spento */ }
@@ -274,9 +290,10 @@ export function creaFinestraCheCresce({ cambioInAttesa = () => false, supervisor
       } catch { return { ok: false, motivo, spento: true }; }
       return { ok: false, motivo };
     }
+    if (conMigrazione && !stessoMotore()) return { ok: false, motivo: 'motore-occupato' };
     const vera = Number(supervisor.status?.()?.windowTokens) || dopo;
     await ricorda(modelId, vera).catch(() => { /* la riga resta vera anche se il ricordo non si scrive: al riavvio si riparte dal solito */ });
-    return { ok: true, prima, dopo: vera, massimo, memoriaInPiu, nome: voce.nome ?? modelId, ...(proattiva ? { proattiva: true } : {}) };
+    return { ok: true, prima, dopo: vera, massimo, memoriaInPiu, nome: voce.nome ?? modelId, ...(proattiva ? { proattiva: true } : {}), ...(migrazione ? { migrazione } : {}) };
   }
 
   /**

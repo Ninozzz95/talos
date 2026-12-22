@@ -13,6 +13,7 @@
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 import { dominioValido, dominioCanonico, eLuogoConSchema } from './protezioni.mjs';
 
 export const TETTO_LUOGHI = 500;
@@ -30,12 +31,26 @@ const nomeDi = (tipo, nome) => {
   // cura urgente del 27/11: lo stesso nome canonico della carta e del controllo del luogo (`dominioCanonico`), così «sempre» vale al passo dopo
   return tipo === 'dominio' ? dominioCanonico(n) : n;
 };
+const diritti = ['read', 'click', 'write'];
+const dataValida = v => typeof v === 'string' && Number.isFinite(Date.parse(v)) && new Date(v).toISOString() === v;
 const vocePulita = (v) => {
   if (!v || typeof v !== 'object' || !TIPI.has(v.tipo)) return null;
   const nome = nomeDi(v.tipo, v.nome);
   if (!nome) return null;
   const quando = typeof v.quando === 'string' && Number.isFinite(Date.parse(v.quando)) ? v.quando : null;
-  return { tipo: v.tipo, nome, quando };
+  const tipo = v.tipo;
+  const kind = tipo === 'app' ? 'app' : 'domain';
+  const base = { tipo, nome, quando, kind, scope: nome, rights: [...diritti] };
+  if (Object.keys(v).every(k => ['tipo','nome','quando'].includes(k))) {
+    const id = createHash('sha256').update(JSON.stringify([tipo, nome, quando])).digest('hex');
+    return { ...base, id, source: 'legacy', expiresAt: null, revokedAt: null };
+  }
+  // Nessun campo nuovo può degradare implicitamente a un permesso v1 illimitato.
+  if (Object.keys(v).length !== 10 || !['legacy','consent'].includes(v.source) || v.scope !== nome || v.kind !== kind
+    || typeof v.id !== 'string' || !/^(?:[0-9a-f]{64}|[0-9a-f-]{36})$/u.test(v.id)
+    || JSON.stringify(v.rights) !== JSON.stringify(diritti)
+    || !(v.expiresAt === null || dataValida(v.expiresAt)) || !(v.revokedAt === null || dataValida(v.revokedAt))) return null;
+  return { ...base, id: v.id, source: v.source, expiresAt: v.expiresAt, revokedAt: v.revokedAt };
 };
 const chiave = (v) => `${v.tipo}\u0000${v.nome}`;
 
@@ -47,43 +62,86 @@ const chiave = (v) => `${v.tipo}\u0000${v.nome}`;
 export function creaRegistroLuoghi({ file, adesso = Date.now, custode = null }) {
   if (custode && !custode.custodisce(file)) throw new TypeError('The remembered places file is not kept by the given keeper.');
   let coda = Promise.resolve();
+  let versione = 0;
+  let scadenza = Infinity;
+  const scaduta = v => v.expiresAt !== null && Date.parse(v.expiresAt) <= adesso();
+  const attiva = v => !v.revokedAt && !scaduta(v);
+  const ordina = voci => voci.sort((a, b) => (b.quando ?? '').localeCompare(a.quando ?? ''));
   const inCoda = (fn) => { const p = coda.then(fn, fn); coda = p.catch(() => {}); return p; };
 
+  function verificaTermine() {
+    if (adesso() >= scadenza) { versione++; scadenza = Infinity; }
+  }
+  function aggiornaTermine(voci) {
+    verificaTermine();
+    scadenza = voci.reduce((limite, v) => v.expiresAt && attiva(v)
+      ? Math.min(limite, Date.parse(v.expiresAt)) : limite, Infinity);
+  }
   const leggi = async () => {
     let grezzo;
     try { grezzo = JSON.parse(custode ? custode.testo(file) : await readFile(file, 'utf8')); } catch { return []; }
-    const voci = Array.isArray(grezzo?.voci) ? grezzo.voci : [];
+    const voci = Array.isArray(grezzo?.voci) ? [...grezzo.voci, ...(Array.isArray(grezzo.revocate) ? grezzo.revocate.filter(v => v?.revokedAt) : [])] : [];
     const viste = new Map();
     for (const v of voci) { const p = vocePulita(v); if (p) viste.set(chiave(p), p); }
-    return [...viste.values()];
+    const tutte = [...viste.values()];
+    aggiornaTermine(tutte);
+    return tutte;
   };
   const scrivi = async (voci) => {
-    if (custode) return custode.scrivi(file, `${JSON.stringify({ versione: 1, voci }, null, 1)}\n`);
-    await mkdir(dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    await writeFile(tmp, `${JSON.stringify({ versione: 1, voci }, null, 1)}\n`, 'utf8');
-    await rename(tmp, file);
+    const revocate = voci.filter(v => v.revokedAt);
+    voci = voci.filter(v => !v.revokedAt);
+    const testo = JSON.stringify({ versione: 1, voci, ...(revocate.length ? { revocate } : {}) }, null, 1) + '\n';
+    if (custode) await custode.scrivi(file, testo);
+    else {
+      await mkdir(dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`;
+      await writeFile(tmp, testo, 'utf8');
+      await rename(tmp, file);
+    }
+    aggiornaTermine(voci);
   };
 
   return {
     /** L'elenco per la schermata, il più recente in cima; le voci senza data in fondo. */
+    generazione() {
+      verificaTermine();
+      return versione;
+    },
+    async permessi() {
+      return ordina(await leggi()).map(v => ({ ...v, expired: scaduta(v) }));
+    },
+    revoca(id) {
+      return inCoda(async () => {
+        const voci = await leggi();
+        const v = voci.find(v => v.id === id && !v.revokedAt);
+        if (!v) return { tolti: 0 };
+        versione++;
+        v.revokedAt = new Date(adesso()).toISOString();
+        await scrivi(voci);
+        return { tolti: 1 };
+      });
+    },
     async elenco() {
       const voci = await leggi();
-      return { voci: voci.sort((a, b) => (b.quando ?? '').localeCompare(a.quando ?? '')) };
+      return { voci: ordina(voci.filter(attiva)).map(({ tipo, nome, quando }) => ({ tipo, nome, quando })) };
     },
     /** Per il ciclo: `{ domini, app }`. Un registro che non si legge dà un elenco vuoto, quindi la carta. */
     async perIlCiclo() {
-      const voci = await leggi();
+      const voci = (await leggi()).filter(attiva);
       return { domini: voci.filter((v) => v.tipo === 'dominio').map((v) => v.nome), app: voci.filter((v) => v.tipo === 'app').map((v) => v.nome) };
     },
     /** Dalla porta `ricordaLuoghi` del ciclo, dopo un «Consenti sempre». Nomi storti scartati; un luogo già ricordato prende la data nuova. */
-    ricorda({ domini = [], app = [] } = {}) {
+    ricorda({ domini = [], app = [], expiresAt = null } = {}) {
       return inCoda(async () => {
         const nuove = [...(Array.isArray(domini) ? domini : []).map((nome) => ({ tipo: 'dominio', nome })), ...(Array.isArray(app) ? app : []).map((nome) => ({ tipo: 'app', nome }))]
           .map((v) => vocePulita({ ...v, quando: new Date(adesso()).toISOString() })).filter(Boolean);
         if (!nuove.length) return { aggiunti: 0 };
         const voci = new Map((await leggi()).map((v) => [chiave(v), v]));
-        for (const v of nuove) { voci.delete(chiave(v)); voci.set(chiave(v), v); }
+        if (expiresAt !== null && (!dataValida(expiresAt) || Date.parse(expiresAt) <= adesso())) return { aggiunti: 0 };
+        for (const v of nuove) {
+          voci.delete(chiave(v));
+          voci.set(chiave(v), { ...v, id: randomUUID(), source: 'consent', expiresAt });
+        }
         const tutte = [...voci.values()].sort((a, b) => (a.quando ?? '').localeCompare(b.quando ?? ''));
         await scrivi(tutte.slice(-TETTO_LUOGHI));
         return { aggiunti: nuove.length };
@@ -95,13 +153,14 @@ export function creaRegistroLuoghi({ file, adesso = Date.now, custode = null }) 
         if (!n) return { tolti: 0 };
         const voci = await leggi();
         const resto = voci.filter((v) => !(v.tipo === tipo && v.nome === n));
-        if (resto.length !== voci.length) await scrivi(resto);
+        if (resto.length !== voci.length) { versione++; await scrivi(resto); }
         return { tolti: voci.length - resto.length };
       });
     },
     svuota() {
       return inCoda(async () => {
         const voci = await leggi();
+        versione++;
         await scrivi([]);
         return { tolti: voci.length };
       });

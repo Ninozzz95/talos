@@ -686,6 +686,8 @@ export function creaSubagentOrchestrator({
           })(),
           permessi: voce.permessi ?? null,
           attivita: attivitaDellaVoce(voce), // 02/10: a incremento, stesso risultato del ricalcolo (attivita-figlia.mjs)
+          /* cure 029 (flow card): a program child's run, cap and spend, only in addition (the registry's statisticheFiglio) */
+          ...(statistiche.programma ? { programma: { ...statistiche.programma } } : {}),
           /* G1 A2b: where the child works and why; its worktree while it lives and after (only where worktrees exist) */
           ...(voce.isolamentoDelega ? { isolamento: { ...voce.isolamentoDelega } } : {}),
           ...(voce.worktreeFiglia ? {

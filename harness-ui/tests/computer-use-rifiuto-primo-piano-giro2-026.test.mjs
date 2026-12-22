@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { verificaPermessoScrittura } from '../src/kernel/talosHarness.mjs';
 import { createSessionRegistry } from '../src/session-registry.mjs';
 import { attendiScritture } from '../src/session-store.mjs';
@@ -210,8 +210,8 @@ test('PP2-06 the mark stays when a later run ends in another way, and is cleared
   const o2 = preparaOspite({ rifiutaDa: 1 });
   await o2.giro('m3'); o2.concedi();
   const g4 = await o2.giro('m4');
-  assert.equal(g4.fine?.esito, 'riuscito', JSON.stringify(g4.fine));
-  assert.deepEqual(o2.negate, ['chrome', null], 'a run that succeeds clears it');
+  assert.equal(g4.fine?.outcome, 'unverified', JSON.stringify(g4.fine));
+  assert.deepEqual(o2.negate, ['chrome'], 'an unverified run cannot clear it');
 });
 
 test('PP2-07 the app name on screen is the one the person sees in the title bar; the mark keeps the file name for the gate', async () => {

@@ -195,10 +195,49 @@ test('P045-10 — the log line names the mark and its kind, never a value of the
   assert.ok(!/[A-Za-z]:\\|\/Users\/|sk-/.test(rigaDellaGuardia({ tipo: 'x', nome: 'y' })));
 });
 
-test('P045-11 — server.mjs starts the read third and logs the refusal with the guard line, not as «unavailable»', () => senzaIlGancioQui(() => {
+/*
+ * P045-11 (judge 17/12 15:07): the property, not the slot. The guard must be evaluated before ANY module that registers a route,
+ * directly or through its own static imports, whatever its position among the imports of server.mjs. ESM evaluates static
+ * imports in source order, so the order of the specifiers is the order of evaluation; dynamic import() runs later and is not
+ * counted. A module registers a route when it matches on `url.pathname ===` or holds the route inventory (`ROTTE_API`).
+ */
+const GUARDIA_DI_AVVIO = './src/guardia-portachiavi-prove.avvio.mjs';
+const leggiModulo = (u) => readFileSync(u, 'utf8');
+const specificatoriStatici = (testo) => [...testo.matchAll(/^import\s+(?:[^'";]*?\s+from\s+)?['"](\.{1,2}\/[^'"]+)['"]/gmu)].map(m => m[1]);
+const registraRotte = (testo) => /\burl\.pathname\s*===|\bROTTE_API\b/u.test(testo);
+function raggiungeLeRotte(url, leggi, memo = new Map()) {
+  if (memo.has(url.href)) return memo.get(url.href);
+  memo.set(url.href, false); // a cycle adds nothing new
+  const testo = leggi(url); // a missing module throws: the check never passes on a graph it could not read
+  const esito = registraRotte(testo) || specificatoriStatici(testo).some(sp => raggiungeLeRotte(new URL(sp, url), leggi, memo));
+  memo.set(url.href, esito);
+  return esito;
+}
+function guardiaPrimaDelleRotte(urlServer, leggi = leggiModulo) {
+  const server = leggi(urlServer);
+  const specificatori = specificatoriStatici(server);
+  const memo = new Map();
+  const conRotte = specificatori.map((sp, i) => (raggiungeLeRotte(new URL(sp, urlServer), leggi, memo) ? i : -1)).filter(i => i >= 0);
+  return {
+    guardie: specificatori.filter(sp => sp === GUARDIA_DI_AVVIO).length,
+    guardiaSenzaNomi: server.split('\n').some(r => r.startsWith(`import '${GUARDIA_DI_AVVIO}';`)),
+    posizioneGuardia: specificatori.indexOf(GUARDIA_DI_AVVIO),
+    primaConRotte: conRotte.length ? Math.min(...conRotte) : -1,
+    guardiaRaggiungeRotte: raggiungeLeRotte(new URL(GUARDIA_DI_AVVIO, urlServer), leggi, new Map()),
+    rigaGuardia: server.indexOf(`import '${GUARDIA_DI_AVVIO}';`),
+    primaApp: server.search(/\bcreateHttpApp\(/u),
+  };
+}
+
+test('P045-11 — server.mjs imports the guard before any route is registered, and logs the refusal with the guard line, not as «unavailable»', () => senzaIlGancioQui(() => {
   const server = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
-  const importazioni = server.split('\n').filter(r => r.startsWith('import ')).slice(0, 3);
-  assert.equal(importazioni[2], "import './src/guardia-portachiavi-prove.avvio.mjs'; // ⛔ PER TERZO (P045, 11/11/2026): la lettura degli antenati parte qui, in parallelo, e trattiene solo il primo accesso al portachiavi");
+  const g = guardiaPrimaDelleRotte(new URL('../server.mjs', import.meta.url));
+  assert.equal(g.guardie, 1, 'the guard is imported exactly once');
+  assert.ok(g.guardiaSenzaNomi, 'a top-level side-effect import, evaluated for its own sake');
+  assert.ok(g.primaConRotte >= 0, 'the check is not empty: the module with the routes (http-app.mjs) is found');
+  assert.ok(g.posizioneGuardia >= 0 && g.posizioneGuardia < g.primaConRotte, `guard at ${g.posizioneGuardia}, first module with routes at ${g.primaConRotte}`);
+  assert.equal(g.guardiaRaggiungeRotte, false, 'the guard itself registers no route');
+  assert.ok(g.rigaGuardia >= 0 && g.rigaGuardia < g.primaApp, 'and before the app with the routes is created');
   assert.match(server, /if \(errore\?\.code === 'KEYRING_TEST_PROFILE'\) console\.warn\(rigaDellaGuardia\(errore\.segno\)\);\n\s+else console\.warn\('\[provider-store\] portachiavi del sistema non disponibile/);
   const avvio = readFileSync(new URL('../src/guardia-portachiavi-prove.avvio.mjs', import.meta.url), 'utf8');
   assert.match(avvio, /export const LETTURA_ANTENATI_AVVIATA = deveLeggereGliAntenati\(\);\nif \(LETTURA_ANTENATI_AVVIATA\) void avviaLetturaAntenati\(\);/);

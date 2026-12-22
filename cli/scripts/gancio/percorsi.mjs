@@ -1,7 +1,7 @@
 /*
  * «One line», step 3 (11/11/2026, judge v1499 point 1): which keyring trip wire the terminal's test commands load, and how.
  *
- * The trip wire is the desktop's own file (`harness-ui/desktop/tests/gancio-portachiavi.mjs`, branch k `a47b37a9b`; copied again 12/11/2026 from k's last version, D3 (a), judge v1605). While k is
+ * The trip wire is the desktop's own file (`harness-ui/desktop/tests/gancio-portachiavi.mjs`, branch k `a47b37a9b`; copied again 12/11/2026 from k's last version, D3 (a), judge v1605; copied again 21/12/2026 from the line's `9ce0bfdf6`, which reads the names of the environment before the one value). While k is
  * not on the line, the terminal carries a byte-identical COPY beside this file, never edited here: `test/build/keyring-hook.test.ts`
  * reds when the copy's sha256 differs from k's. The day k enters the line, `gancioInUso()` picks the line's file by itself and the
  * same test reds until the copy matches it (the copy is then dropped by whoever merges k).
@@ -25,9 +25,9 @@ export const GANCIO_COPIA = join(qui, 'gancio-portachiavi.mjs');
 /** The desktop's file, once branch k is on the line. */
 export const GANCIO_DELLA_LINEA = join(RADICE_LINEA, 'harness-ui', 'desktop', 'tests', 'gancio-portachiavi.mjs');
 export const ESENZIONE_FINTI = join(qui, 'finti-portachiavi.mjs');
-/** sha256 of `harness-ui/desktop/tests/gancio-portachiavi.mjs` and `esenzioni-utente-vero.mjs` at k `a47b37a9b` (the trip wire was 1f0686cb… at 0cf0f34d3; the exemptions did not change). */
+/** sha256 of `harness-ui/desktop/tests/gancio-portachiavi.mjs` and `esenzioni-utente-vero.mjs` at the line's `9ce0bfdf6` (the trip wire was 8bea5fef… at k a47b37a9b and 1f0686cb… at 0cf0f34d3; the exemptions did not change). */
 export const IMPRONTE_DI_K = Object.freeze({
-  'gancio-portachiavi.mjs': '8bea5fefe0813f80f94579afc46169add3bfd69a4165a8c757999ded5c5b6df8',
+  'gancio-portachiavi.mjs': 'ef8d369f52797b1c7d924ff8b57136d190f64a4eb91527dd94533a9c79ee53c5',
   'esenzioni-utente-vero.mjs': 'e79c9b85098af5a489b8df6c43b3122c27e2d3123c77e9a851086c0047ace3b7',
 });
 /** The folder whose fakes the exemption lets through: set by `run-tests.mjs` to the run's private temp. */

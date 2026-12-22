@@ -80,9 +80,15 @@ const RISERVE_PUBBLICHE = {
   openrouter: { 'liquid/lfm-3-1.7b:free': true, 'openai/gpt-6-luna': true, 'google/gemma-4-26b-a4b-it:free': true },
 };
 
+/* Riga 286 dell'owner (18/12/2026): eccezioni dichiarate, ognuna col suo motivo. modelsDevId resta null: niente id inventati. */
+const SENZA_CATALOGO_PUBBLICO = Object.freeze({
+  tencent: 'models.dev non ha TokenHub; Hy4 arriva anche via OpenRouter tencent/hy4',
+});
+
 function verificaRiservePubbliche(registro, catalogo) {
   for (const r of Object.values(registro)) {
     if (!r.destinazioneChat || r.catalogo.fonte !== 'fornitore') continue;
+    if (r.modelsDevId === null && Object.hasOwn(SENZA_CATALOGO_PUBBLICO, r.id)) continue;
     for (const m of r.modelliDiRiserva) {
       assert.ok(Object.hasOwn(catalogo[r.modelsDevId] ?? {}, m.id), `${r.id}/${m.id}: assente dal catalogo pubblico`);
       assert.equal(catalogo[r.modelsDevId][m.id], true, `${r.id}/${m.id}: strumenti non dichiarati dal catalogo pubblico`);
@@ -110,7 +116,9 @@ test('PF-PAR-01 — riserve non vuote per ogni chat remota; locali e download di
         assert.match(m.fonte, /^https:\/\//u);
         /* S6 della 0.2.4: le riserve entrate il 18/11/2026 al posto dei modelli morti */
         const del1811 = ['openai/gpt-6-luna', 'openrouter/openai/gpt-6-luna', 'openrouter/liquid/lfm-3-1.7b:free', 'openrouter/google/gemma-4-26b-a4b-it:free', 'minimax/MiniMax-M3.1-Flash', 'minimax-anthropic/MiniMax-M3.1-Flash', 'together/openai/gpt-oss-120b'].includes(`${r.id}/${m.id}`);
-        assert.equal(m.data, m.id === 'claude-haiku-5-5' ? '2026-10-09' : m.id === 'gemini-3.5-flash-lite' ? '2026-10-18' : del1811 ? '2026-11-18' : '2026-09-12');
+        /* Riga 286 dell'owner: fonte Hermes, catalogo diretto TokenHub (letto il 18/12/2026) */
+        const del1812 = ['tencent/hy4-preview', 'tencent/hy3'].includes(`${r.id}/${m.id}`);
+        assert.equal(m.data, m.id === 'claude-haiku-5-5' ? '2026-10-09' : m.id === 'gemini-3.5-flash-lite' ? '2026-10-18' : del1811 ? '2026-11-18' : del1812 ? '2026-12-18' : '2026-09-12');
       }
     } else {
       assert.equal(r.modelliDiRiserva, null, r.id);

@@ -49,8 +49,8 @@ talos -p "summarize the changes" --json
 ## Models
 
 Cloud providers: OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, Mistral, Groq, xAI, Kimi, Qwen, Z.AI, MiniMax,
-Cerebras, Together, Fireworks, DeepInfra, Novita, Nebius, Hugging Face, Azure AI Foundry, Amazon Bedrock and Google
-Vertex AI. Local engines: Ollama, LM Studio and llama.cpp, with no key. TALOS never falls back from a local model to a cloud
+Cerebras, Together, Fireworks, DeepInfra, Novita, Nebius, Hugging Face, Azure AI Foundry, Amazon Bedrock, Google
+Vertex AI and Tencent Hy. Local engines: Ollama, LM Studio and llama.cpp, with no key. TALOS never falls back from a local model to a cloud
 one on its own.
 
 `/provider` sets up a provider, `/model` (or `Alt+P`) picks the model, and `talos doctor` says what is ready.

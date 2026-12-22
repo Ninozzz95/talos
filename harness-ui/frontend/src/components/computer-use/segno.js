@@ -63,6 +63,74 @@ export function rettangoloLocale(r, s) {
 }
 
 /** Il ripiego dal guscio (`postMessage` nella pagina): la posizione vera del mouse in pixel fisici globali. */
+export function intersezioneLocale(r, s) {
+  if (!rettangolo(r) || !s || ![s.fx,s.fy,s.fw,s.fh,s.scala].every(numero) || s.scala <= 0) return null;
+  const x = Math.max(s.fx, r.x), y = Math.max(s.fy, r.y);
+  const w = Math.min(s.fx + s.fw, r.x + r.w) - x, h = Math.min(s.fy + s.fh, r.y + r.h) - y;
+  return w > 0 && h > 0 ? rettangoloLocale({ x,y,w,h },s) : null;
+}
+
+export function segnoHud({ document: doc, schermo, stato, lingua = 'it', ridotto = false, precedente }) {
+  const el = (tag, classe, text) => {
+    const n = doc.createElement(tag);
+    if (classe) n.className = classe;
+    if (text) n.textContent = text;
+    return n;
+  };
+  const rect = (n,r) => Object.assign(n.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+  const attivo = stato.phase === 'active' || stato.phase === 'working';
+  const root = el('div', 'segni-hud');
+  const zona = intersezioneLocale(stato.finestra,schermo);
+  if (!zona) return root;
+  const screen = el('div','screen' + (attivo ? ' halo' : ''));
+  rect(screen,zona);
+  root.append(screen);
+  if (stato.phase === 'private') screen.className = 'screen private';
+  if (['recovery','payment'].includes(stato.phase) || (stato.phase === 'review' && !stato.reading)) screen.append(el('div','shade'));
+  if (stato.principale !== false) {
+    const t = areaComputer[lingua === 'it' ? 'it' : 'en'];
+    const notice = el('div', 'notice' + (attivo ? '' : ' idle'));
+    const key = stato.phase === 'private' ? 'handoff.notice' : stato.phase === 'review' ? 'handoff.returned'
+      : stato.phase === 'payment' ? (stato.paymentStatus === 'requested' ? 'checkout.waiting' : 'checkout.checking')
+      : stato.phase === 'recovery' ? 'recover.notice' : attivo ? 'hud.active' : 'hud.paused';
+    notice.append(el('span','dot'),t[key]);
+    screen.append(notice);
+  }
+  if (!attivo) return root;
+  const box = intersezioneLocale(stato.bersaglio,schermo);
+  let target;
+  if (box) {
+    target = el('div','target');
+    // La cornice può attraversare il limite del compito. Solo se è
+    // contenuta usa l'origine della finestra, sotto l'alone e la barra.
+    const interno = box.x >= zona.x && box.y >= zona.y && box.x + box.w <= zona.x + zona.w
+      && box.y + box.h <= zona.y + zona.h;
+    rect(target,interno ? { ...box, x: box.x - zona.x, y: box.y - zona.y } : box);
+    (interno ? screen : root).append(target);
+  }
+  const p = punto(stato.punto);
+  if (!p || p.x < schermo.fx || p.y < schermo.fy || p.x >= schermo.fx + schermo.fw || p.y >= schermo.fy + schermo.fh) return root;
+  const c = el('span','pointer');
+  const svg = doc.createElementNS(SVG, 'svg');
+  for (const [k,v] of [['width','26'],['height','26'],['viewBox','0 0 24 24']]) svg.setAttribute(k,v);
+  const path = doc.createElementNS(SVG, 'path');
+  for (const [k,v] of [['d','M4 2l15 12-7 1-3 7z'],['fill','#dfa442'],['stroke','#1b1407'],['stroke-width','1.4'],['stroke-linejoin','round']]) path.setAttribute(k,v);
+  svg.append(path);
+  c.append(svg,el('b','','TALOS'));
+  const q = inLocale(p,schermo);
+  const dentro = box && q.x >= box.x && q.y >= box.y && q.x < box.x + box.w && q.y < box.y + box.h;
+  c.style.left = q.x - (dentro ? box.x : 0) - PUNTA_CURSORE.x + 'px';
+  c.style.top = q.y - (dentro ? box.y : 0) - PUNTA_CURSORE.y + 'px';
+  (dentro ? target : root).append(c);
+  if (!ridotto && punto(precedente) && stato.durata > 0 && stato.durata <= DURATA_CURSORE && c.animate) {
+    const da = inLocale(precedente,schermo);
+    const delta = Math.max(0,Date.now() - stato.t0);
+    if (delta < stato.durata) c.animate([{ transform: trasla(da.x-q.x,da.y-q.y) }, { transform: trasla(0,0) }],
+      { duration: stato.durata, delay: -delta, easing: ANDAMENTO_CURSORE });
+  }
+  return root;
+}
+
 export function leggiRipiego(m) {
   if (!oggetto(m) || m.tipo !== 'segno-ripiego') return null;
   const p = punto(m.punto);

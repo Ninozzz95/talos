@@ -715,6 +715,8 @@ export const WORKFLOW_EVENT_TYPES = Object.freeze([
   'result_recorded',
   'merge_started', 'merge_conflict', 'merge_succeeded', 'merge_failed',
   'test_recorded', 'stale_activity_completion_observed', 'checkpoint_written',
+  // Flussi L1 passo 2 (16/12/2026): the facts of a program run (programma-core.mjs); a graph run never writes them
+  'program_call_declared', 'program_call_retried', 'program_child_recorded', 'program_call_adopted',
 ]);
 
 const EVENT_TYPES = new Set(WORKFLOW_EVENT_TYPES);
@@ -726,11 +728,12 @@ const COMMAND_TYPES = new Set([
   // C3 tappa 3: «Alza il tetto e riprendi», solo la persona
   'raise-ceiling',
 ]);
-const NODE_EVENT_TYPES = new Set(['node_started', 'node_succeeded', 'node_failed', 'node_cancelled', 'node_skipped', 'node_recovered', 'node_set_aside']);
+const NODE_EVENT_TYPES = new Set(['node_started', 'node_succeeded', 'node_failed', 'node_cancelled', 'node_skipped', 'node_recovered', 'node_set_aside',
+  'program_call_declared', 'program_call_retried', 'program_call_adopted']);
 const ACTIVITY_EVENT_TYPES = new Set([
   'activity_scheduled', 'activity_started', 'activity_uncertain', 'activity_reconciled',
   'activity_completed', 'activity_failed', 'stale_activity_completion_observed', 'uncertain_resolved',
-  'capacity_claimed', 'capacity_released',
+  'capacity_claimed', 'capacity_released', 'program_child_recorded',
 ]);
 const RUN_EVENT_TYPES = new Set([
   'run_created', 'run_started', 'run_pause_requested', 'run_paused', 'run_resumed',
@@ -973,10 +976,56 @@ function validateResultRef(value) {
   safeInteger(value.provenance.leaseEpoch, 0, Number.MAX_SAFE_INTEGER, 'ResultRef provenance.leaseEpoch');
 }
 
+/* G1 flows L2, piece d1: the fingerprint is flussi-prova.mjs improntaProgramma (bare hex, not the `sha256:` identity of a
+   Definition); the estimate is the shape provaASecco returns, refused field by field with the event error code. */
+const IMPRONTA_PROGRAMMA = /^[0-9a-f]{64}$/u;
+const STIMA_KEYS = Object.freeze(['fasi', 'agentiMin', 'agentiMax', 'costoStimato']);
+const COSTO_KEYS = Object.freeze(['minUsd', 'maxUsd']);
+
+function eventExactKeys(value, keys, path) {
+  if (!plainObject(value)) eventInvalid(`${path} must be a plain object`);
+  for (const key of Object.keys(value)) if (!keys.includes(key)) eventInvalid(`${path} has unknown field ${key}`);
+  for (const key of keys) if (!Object.hasOwn(value, key)) eventInvalid(`${path} is missing field ${key}`);
+}
+
+function validateRunEstimate(value, path) {
+  eventExactKeys(value, STIMA_KEYS, path);
+  if (!Array.isArray(value.fasi) || value.fasi.length > 200) eventInvalid(`${path}.fasi must hold at most 200 titles`);
+  const viste = new Set();
+  for (const titolo of value.fasi) {
+    if (typeof titolo !== 'string' || titolo.length < 1 || titolo.length > 512 || viste.has(titolo)) eventInvalid(`${path}.fasi is invalid`);
+    viste.add(titolo);
+  }
+  for (const key of ['agentiMin', 'agentiMax']) {
+    if (!Number.isSafeInteger(value[key]) || value[key] < 0) eventInvalid(`${path}.${key} must be a safe integer >= 0`);
+  }
+  if (value.agentiMax < value.agentiMin) eventInvalid(`${path}.agentiMax must not be below agentiMin`);
+  eventExactKeys(value.costoStimato, COSTO_KEYS, `${path}.costoStimato`);
+  for (const key of COSTO_KEYS) {
+    const usd = value.costoStimato[key];
+    if (typeof usd !== 'number' || !Number.isFinite(usd) || Object.is(usd, -0) || usd < 0) eventInvalid(`${path}.costoStimato.${key} must be a finite number >= 0`);
+  }
+  if (value.costoStimato.maxUsd < value.costoStimato.minUsd) eventInvalid(`${path}.costoStimato.maxUsd must not be below minUsd`);
+}
+
 function validateEventPayload(event) {
   const { type, payload } = event;
   if (type === 'run_created') {
-    exactPayload(payload, ['workflowId', 'definitionVersion', 'definitionHash', 'rootSessionId', 'workspaceBaselineId', 'workspaceBaselineHash'], [], type);
+    exactPayload(payload, ['workflowId', 'definitionVersion', 'definitionHash', 'rootSessionId', 'workspaceBaselineId', 'workspaceBaselineHash'], ['runKind', 'programId', 'programRunId', 'impronta', 'stima'], type);
+    // G1 flows L2, piece d1 (17/12/2026): the program fingerprint and the dry-run estimate are OPTIONAL keys, each on its
+    // own, absent on every run recorded before them (judge condition 5: an old run reads as before, nothing is migrated).
+    // Same rule as Codex SessionMeta `#[serde(default, skip_serializing_if = "Option::is_none")]` (protocol.rs:3578) and
+    // Pekko «Add fields»: the writer omits what it does not know, the reader treats absence as «not recorded».
+    if (Object.hasOwn(payload, 'impronta') && !IMPRONTA_PROGRAMMA.test(payload.impronta)) eventInvalid(`${type} payload.impronta must be a lowercase sha256 hex`);
+    if (Object.hasOwn(payload, 'stima')) validateRunEstimate(payload.stima, `${type} payload.stima`);
+    // Flussi L1 passo 2: a program run names itself; the three keys come together or not at all (a graph run has none)
+    const programma = ['runKind', 'programId', 'programRunId'].filter((key) => Object.hasOwn(payload, key)).length;
+    if (programma !== 0 && programma !== 3) eventInvalid(`${type} program keys must come together`);
+    if (programma === 3) {
+      eventEnum(payload.runKind, ['programma'], `${type} payload.runKind`);
+      eventId(payload.programId, `${type} payload.programId`);
+      stringBound(payload.programRunId, 1, 512, `${type} payload.programRunId`);
+    }
     // Riparazione D1, 24/09/2026: il workflowId di run_created NON è un id generato dal motore
     // eventi: è un riferimento a una Definition, e deve accettare lo stesso insieme di versioni che
     // la Definition stessa accetta (`UUID`, v1-8, come validateDefinitionRecord). Prima era
@@ -1122,6 +1171,10 @@ function validateEventPayload(event) {
   else if (type === 'test_recorded') { exactPayload(payload, ['testResultId', 'commandHash', 'exitCode', 'passed', 'deterministic'], [], type); stringBound(payload.testResultId, 1, 512, `${type} payload.testResultId`); eventHash(payload.commandHash, `${type} payload.commandHash`); safeInteger(payload.exitCode, -2_147_483_648, 2_147_483_647, `${type} payload.exitCode`); if (typeof payload.passed !== 'boolean' || typeof payload.deterministic !== 'boolean') eventInvalid(`${type} payload booleans are invalid`); }
   else if (type === 'stale_activity_completion_observed') { exactPayload(payload, ['currentLeaseId', 'currentLeaseEpoch', 'observedOutcome', 'forensicResultIds'], [], type); eventId(payload.currentLeaseId, `${type} payload.currentLeaseId`, { uuid: true, nullable: true }); if (payload.currentLeaseEpoch !== null) safeInteger(payload.currentLeaseEpoch, 0, Number.MAX_SAFE_INTEGER, `${type} payload.currentLeaseEpoch`); eventEnum(payload.observedOutcome, ['completed', 'failed', 'cancelled'], `${type} payload.observedOutcome`); eventStringArray(payload.forensicResultIds, `${type} payload.forensicResultIds`); }
   else if (type === 'checkpoint_written') { exactPayload(payload, ['throughSeq', 'stateHash', 'checkpointFile', 'checkpointHash'], [], type); safeInteger(payload.throughSeq, 0, Number.MAX_SAFE_INTEGER, `${type} payload.throughSeq`); eventHash(payload.stateHash, `${type} payload.stateHash`); eventHash(payload.checkpointHash, `${type} payload.checkpointHash`); if (!/^\d+-[0-9a-f]{64}\.json$/u.test(payload.checkpointFile)) eventInvalid(`${type} payload.checkpointFile is invalid`); }
+  else if (type === 'program_call_declared') { exactPayload(payload, ['key', 'index', 'label', 'phase'], [], type); eventHash(payload.key, `${type} payload.key`); if (payload.index !== null) safeInteger(payload.index, 0, Number.MAX_SAFE_INTEGER, `${type} payload.index`); if (payload.label !== null) stringBound(payload.label, 1, 512, `${type} payload.label`); if (payload.phase !== null) stringBound(payload.phase, 1, 512, `${type} payload.phase`); }
+  else if (type === 'program_call_retried') { exactPayload(payload, ['key', 'childId', 'childOutcome', 'reason'], [], type); eventHash(payload.key, `${type} payload.key`); stringBound(payload.childId, 1, 512, `${type} payload.childId`); stringBound(payload.childOutcome, 1, 128, `${type} payload.childOutcome`); eventEnum(payload.reason, ['read_only_child_not_alive'], `${type} payload.reason`); }
+  else if (type === 'program_child_recorded') { exactPayload(payload, ['sessionId'], [], type); stringBound(payload.sessionId, 1, 512, `${type} payload.sessionId`); }
+  else if (type === 'program_call_adopted') { exactPayload(payload, ['childId'], [], type); stringBound(payload.childId, 1, 512, `${type} payload.childId`); }
   else eventInvalid(`unknown workflow event type ${type}`);
 }
 

@@ -16,7 +16,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { eseguiCompito } from '../src/computer-use/ciclo.mjs';
 import { POLITICHE, valutaAzione } from '../src/computer-use/protezioni.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 
 const { pcNormale: NORMALE, pcAccessoPieno: PIENO } = POLITICHE;
@@ -154,20 +154,20 @@ test('R3 (N2): a licence to scroll, a save in progress, fields filled with keys:
     const g = () => ({ frenoArmato: true, app: 'setup', titolo: 'Licenza', elementi: [el('l', 'area-scorrevole', 'Contratto'), el('t', 'testo', `Articolo ${st.giu * 10}`), el('ac', 'pulsante', 'Accetto')] });
     const giu = { tipo: 'scorri', ref: 'l', direzione: 'giu', quantita: 10 }; const ac = { tipo: 'premi', ref: 'ac' };
     const r = await sano(g, [ac, giu, ac, giu, ac, giu, ac], (a, b) => { if (a.tipo === 'scorri') { st.giu += 1; return { esito: 'non-verificabile' }; } if (b?.ref === 'ac') { if (st.giu < 3) return { esito: 'rifiutata', motivo: 'altro' }; st.ok = true; } return { esito: 'non-verificabile' }; }, 'installa il programma');
-    assert.deepEqual([r.esito, r.motivo, st.ok], ['riuscito', 'completato', true], '3-d');
+    assert.deepEqual([r.outcome, r.motivo, st.ok], ['unverified', 'non-verificato', true], '3-d');
   }
   { // 3-e: «Save» disabled while the upload goes on, the model waits and retries
     const st = { t: 0, ok: false };
     const g = () => MOD([el('pb', 'altro', 'Caricamento', { valore: `${Math.min(100, st.t * 30)}%` })]);
     const asp = { tipo: 'aspetta', secondi: 2 };
     const r = await sano(g, [SALVA, asp, SALVA, asp, SALVA, asp, SALVA], (a, b) => { if (a.tipo === 'aspetta') { st.t += 1; return { esito: 'non-verificabile' }; } if (b?.ref === 'sa') { if (st.t < 3) return { esito: 'rifiutata', motivo: 'altro' }; st.ok = true; } return { esito: 'non-verificabile' }; }, 'salva il documento');
-    assert.deepEqual([r.esito, r.motivo, st.ok], ['riuscito', 'completato', true], '3-e');
+    assert.deepEqual([r.outcome, r.motivo, st.ok], ['unverified', 'non-verificato', true], '3-e');
   }
   { // 3-f: the step in between is a key (Tab + autocomplete), not a write
     const st = { pieni: 0, ok: false };
     const tab = { tipo: 'tasti', combinazione: 'Tab' };
     const r = await sano(() => MOD([el('x', 'testo', `campi pieni ${st.pieni}`)]), [SALVA, tab, SALVA, tab, SALVA, tab, SALVA], (a, b) => { if (a.tipo === 'tasti') { st.pieni += 1; return { esito: 'non-verificabile' }; } if (b?.ref === 'sa') { if (st.pieni < 3) return { esito: 'rifiutata', motivo: 'altro' }; st.ok = true; } return { esito: 'non-verificabile' }; }, 'salva il documento');
-    assert.deepEqual([r.esito, r.motivo, st.ok], ['riuscito', 'completato', true], '3-f');
+    assert.deepEqual([r.outcome, r.motivo, st.ok], ['unverified', 'non-verificato', true], '3-f');
   }
   // the forgiveness is ONCE per element: a screen whose texts change at every capture still closes early (no 20 requests)
   {

@@ -28,6 +28,7 @@
 import { testoDellaRispostaALato } from './chat-a-lato.mjs'; // FE-010
 import { createHash, randomUUID } from 'node:crypto';
 import { createToolOutputPreview } from './kernel/tool-output-preview.mjs';
+import { segnaTappa } from './velocita/sonde.mjs'; // VELOCITÀ V0: tappe dei tempi, spente di serie
 import { NOME_EVENTO_PROGRESSO_COMPATTAZIONE, creaContatoreRiassunto } from './kernel/compattazione-desktop.mjs'; // lane CLI, 03/10/2026: compaction.progress
 import { CODICE_RICHIESTA_TROPPO_GRANDE } from './kernel/richiesta-troppo-grande.mjs'; // §4.2, regola N: la richiesta nuova che non entra
 import { idRiassuntoValido } from './kernel/consumo-di-servizio.mjs'; // spesa dei riassunti nella scheda Contesto (owner 30/10 sera)
@@ -45,7 +46,7 @@ import { bloccoDaSalvare, creaVoceDiBlocco, sembraUnBlocco } from './blocchi/in-
 import { generateTalosDocument as generateTalosDocumentReale, TALOS_SOURCE_TEXT_FORMATS, verifyTalosDocument as verifyTalosDocumentReale } from './document-generator.mjs';
 import { leggiImmaginiDelDocumento } from './immagini-del-documento.mjs'; // lavoro 11, P5
 import { generaImmagineOpenRouter as generaImmagineOpenRouterReale } from './image-generator.mjs';
-import { leggiContestoWorkspace as leggiContestoWorkspaceReale } from './workspace-context.mjs';
+import { leggiContestoWorkspaceAsync as leggiContestoWorkspaceReale } from './workspace-context.mjs';
 import { modelloSulFilo } from './modelli-ritirati.mjs'; // giudice v2998 cond. 1: l'etichetta di RunStarted dice il modello del filo
 import { contestoDelProgetto as contestoDelProgettoReale, aggiornamentoInCoda as aggiornamentoInCodaReale } from './contesto-del-progetto.mjs'; // BC-07 (11/09): il preambolo a 4 blocchi, e l'aggiornamento che si APPENDE invece di riscrivere il prefisso
 import { creaFiltroGitignore as creaFiltroGitignoreReale } from './gitignore-elenco.mjs'; // P-13: le regole che decidono cosa NON elencare
@@ -53,7 +54,7 @@ import { etichettaSandbox } from './kernel/etichetta-sandbox.mjs'; // BLOCCO 6 (
 import { creaFileWorkspace as creaFileWorkspaceReale, WorkspaceFileError } from './workspace-files.mjs';
 import { talosSafeFileStem } from './document-filename.mjs'; // owner 26/09: una cartella nel titolo di un documento si ripulisce come un nome di file
 import { preparaToolMcpPerSessione as preparaToolMcpPerSessioneReale } from './mcp-session.mjs';
-import { caricaSkill as caricaSkillReale } from './skill-registry.mjs';
+import { skillDaOffrire as caricaSkillReale } from './skill-registry.mjs';
 import { schemaIngressoAttrezzo } from './tool-schema-normalize.mjs';
 import {
   cercaVoci as cercaVociLibreria,
@@ -127,6 +128,7 @@ const FRASI_RIVERIFICA = Object.freeze({
 import { preparaToolPluginPerSessione as preparaToolPluginPerSessioneReale } from './plugin-session.mjs';
 import { eseguiHook as eseguiHookReale } from './hook-registry.mjs';
 import { oscuraFormeDiSegreto } from './forme-di-segreto.mjs'; // PERF R-34: il frammento della chiamata nel testo, prima del giornale
+import { dettaglioPerLEvento } from './sistema-unico.mjs'; // cura 0.2.9: il dettaglio coperto del fornitore nel RunError («Dettagli tecnici»)
 import { creaBattitoDelRagionamento } from './kernel/riga-del-ragionamento.mjs'; // revisione D R1 (30/10): il battito col titolo, calcolato qui una volta
 import {
   artifactCreated,
@@ -612,6 +614,9 @@ export async function avviaSessione({
    *   lega alla sessione il registro (`rootSessionId`). Assente = il kernel non li offre.
    */
   onWorkflowFn,
+  /* G1 flows L2, card 029 round 4 (18/12/2026, live test BLOCKER): the host of workflow_run/workflow_guide, forwarded as is (the
+     registry gives it only to a root with TALOS_FLUSSI_DEL_PROGRAMMA on). Without this line the kernel never offered workflow_run. */
+  onFlussoFn,
   /* Automazioni a due porte (08/10/2026): il canale degli attrezzi `automation_*`, inoltrato com'è (lo lega il registro). */
   onAutomazioneFn,
   /* 0.1.25 (owner 09/10/2026): il canale degli attrezzi `provider_*` (fornitori esclusi), inoltrato com'è (lo lega il registro). */
@@ -686,9 +691,9 @@ export async function avviaSessione({
   preparaToolMcpPerSessioneFn = preparaToolMcpPerSessioneReale,
   /*
    * ⭐⭐⭐ 29/8 — FASE F (Skills). Piu' semplice di toolMcp sopra: una
-   * skill e' testo, nessuna connessione da preparare, nessun trust da
-   * verificare (mai un hash-gate qui — vedi la doc in
-   * skill-registry.mjs sul perche'). Chiamata SEMPRE (non dietro un
+   * skill e' testo, nessuna connessione da preparare. ⛔ Riga 117 L2 (16/12/2026): le skill delle cartelle nuove passano
+   * dall'impronta fidata del progetto (`cartellaTrustSkill`, sotto); quelle delle cartelle di sempre restano coperte dalla
+   * fiducia della cartella (giudice 16/12 21:03). Chiamata SEMPRE (non dietro un
    * flag come cartellaTrustMcp): caricaSkill({cartella}) e' gia'
    * economica sul percorso comune ("nessuna .harness-ui-skills/") —
    * un solo tentativo di lettura cartella che fallisce con ENOENT,
@@ -696,6 +701,8 @@ export async function avviaSessione({
    * per i test (mai una vera lettura disco nella suite unitaria).
    */
   caricaSkillDisponibiliFn = caricaSkillReale,
+  /* Riga 117 L2: dove sta il registro delle impronte fidate delle skill. Assente ⇒ solo le skill delle cartelle di sempre. */
+  cartellaTrustSkill,
   /*
    * ⭐⭐⭐ 29/8 — FASE G (Plugin system). Stesso gate esplicito di
    * `cartellaTrustMcp` sopra (a differenza di `caricaSkillDisponibiliFn`,
@@ -837,6 +844,7 @@ export async function avviaSessione({
 }) {
   const threadId = randomUUID();
   const runId = randomUUID();
+  segnaTappa(runId, null, 'sessione-inizio');
 
   /*
    * ⭐ Il pannello "Ambiente" del Context Rail — prima statico/demo (§1.3 del
@@ -899,7 +907,7 @@ export async function avviaSessione({
       ? nome
       : percorsoRelativo(cartella, joinPercorso(cartellaPerCreare, nome)).split(separatorePercorso).join('/')
   );
-  const contestoWorkspace = leggiContestoWorkspaceFn({ cartella, progetto: task?.progetto ?? null });
+  const contestoWorkspace = await leggiContestoWorkspaceFn({ cartella, progetto: task?.progetto ?? null });
   const contesto = {
     ...contestoWorkspace,
     /* CLI 0.7.2, giudice v2998 cond. 1 (01/12/2026): il modello che va DAVVERO sul filo (un id ritirato salvato è già al sostituto,
@@ -1014,10 +1022,12 @@ export async function avviaSessione({
   let chiamaToolMcpFn;
   let chiudiMcp = async () => {};
   if (cartellaTrustMcp && !solaLetturaDelega) {
+    segnaTappa(runId, null, 'mcp-inizio');
     const preparato = await preparaToolMcpPerSessioneFn({ cartella, cartellaTrust: cartellaTrustMcp, ...(typeof onElicitazioneMcp === 'function' ? { onElicitazione: onElicitazioneMcp } : {}) });
     toolMcp = preparato.toolMcp;
     chiamaToolMcpFn = preparato.chiamaToolMcpFn;
     chiudiMcp = preparato.chiudiTutti;
+    segnaTappa(runId, null, 'mcp-fine', { server: Array.isArray(preparato.esiti) ? preparato.esiti.length : 0 });
     /*
      * ⛔ Owner 17/10/2026 («Avviso in chat + stato in Estensioni»): i server che non partivano finivano in `falliti` e qui si
      *   scartavano in silenzio — la persona non sapeva che un suo server era giù, né perché. Come Codex («MCP client for `x`
@@ -1043,7 +1053,7 @@ export async function avviaSessione({
   let caricaSkillFn;
   /* 208 bis (MEDIA-6, decisione 196): in una cartella a cui la persona ha detto «No» le skill del progetto non si leggono né si offrono */
   if (senzaIstruzioniDelProgetto !== true) try {
-    const { skills } = await caricaSkillDisponibiliFn({ cartella });
+    const { skills } = await caricaSkillDisponibiliFn({ cartella, ...(cartellaTrustSkill ? { cartellaTrust: cartellaTrustSkill } : {}) });
     if (skills.length > 0) {
       skillsDisponibili = skills.map((s) => ({ name: s.name, description: s.description }));
       caricaSkillFn = async (nome) => {
@@ -1055,6 +1065,7 @@ export async function avviaSessione({
   } catch {
     // ⭐ un .harness-ui-skills/ malformato non deve mai bloccare l'avvio: skillsDisponibili resta undefined, zero tool nuovo offerto.
   }
+  segnaTappa(runId, null, 'skill', { n: skillsDisponibili ? skillsDisponibili.length : 0 });
 
   /*
    * ⭐⭐⭐ 29/8 — FASE G (Plugin system). Stesso gate esplicito di MCP
@@ -1072,6 +1083,7 @@ export async function avviaSessione({
     toolPlugin = preparato.toolPlugin;
     eseguiToolPluginFn = preparato.eseguiToolPluginFn;
     hookPlugin = preparato.hookPlugin;
+    segnaTappa(runId, null, 'plugin');
 
     /*
      * ⛔⛔⛔ A2 (17/09/2026) — LA FIDUCIA SI RIVERIFICA AL MOMENTO DELL'USO, non solo all'avvio.
@@ -1219,6 +1231,7 @@ export async function avviaSessione({
   } catch {
     // ⭐ un .tool-forge-store/ malformato non deve mai bloccare l'avvio: toolForge resta undefined, zero tool nuovo offerto.
   }
+  segnaTappa(runId, null, 'forgiati', { n: toolForge ? toolForge.length : 0 });
 
   /**
    * ⭐⭐⭐⭐ Il tool_create dispatch — valida via validaManifestForge
@@ -1494,6 +1507,8 @@ export async function avviaSessione({
       return onEvento({ type: 'CUSTOM', name: 'talos.cache-ricominciata', value: {
         schema: 'talos.cache-ricominciata.v1', threadId, runId, giro: evento.giro, motivo: evento.motivo,
         tokenDaRileggere: evento.tokenDaRileggere ?? null, at: evento.at,
+        // cura 029: QUALI attrezzi (solo nomi e impronte brevi), se il motivo è degli attrezzi
+        ...(evento.attrezziCambiati && typeof evento.attrezziCambiati === 'object' ? { attrezziCambiati: evento.attrezziCambiati } : {}),
       } });
     }
     if (evento.tipo === 'fornitore-evitato') {
@@ -2795,6 +2810,7 @@ export async function avviaSessione({
   const memorieNelPrompt = (sessioneNuova || ricostruisciContestoIniziale) && agentRole !== 'child'
     ? await elencaMemorieFn({ cartella: cartellaMemoria }).then(bloccoDelleMemorie, () => null)
     : null;
+  segnaTappa(runId, null, 'memorie', { presenti: memorieNelPrompt !== null });
 
   const onMemoriaScrivi = async (argomenti) => {
     try {
@@ -2834,6 +2850,7 @@ export async function avviaSessione({
   };
 
   try {
+    segnaTappa(runId, null, 'sessione-pronta');
     const esito = await talosLavoraFn({
       cartella, task, modello, chiave, comandoProva, segnaleStop, messaggiIniziali, mobile,
       ...(segnalePausa ? { segnalePausa } : {}), // C3 tappa 4: la pausa di una delega
@@ -3032,6 +3049,7 @@ export async function avviaSessione({
       onMemoriaCerca, onMemoriaScrivi, onMemoriaAggiorna, onMemoriaElimina,
       onLetturaSezione, memorieNelPrompt, // 27/09/2026, decisione owner: le letture delle sezioni e le memorie nel prompt
       onWorkflowFn, // F-012 (piano 0.1.19 §1.5): i tre attrezzi dei run, inoltrato com'è
+      ...(typeof onFlussoFn === 'function' ? { onFlussoFn } : {}), // card 029 round 4: workflow_run's host, forwarded as is; absent ⇒ absent
       onAutomazioneFn, // automazioni a due porte (08/10/2026): inoltrato com'è
       onFornitoriFn, // 0.1.25: i fornitori esclusi, inoltrato com'è
       onImpostazioniFn, // Fase 8 (01/11/2026): `app_settings`, inoltrato com'è (lezione del 17/10: un'opzione nuova lungo tutto il filo)
@@ -3100,8 +3118,7 @@ export async function avviaSessione({
       : codiceGrezzo && !/\s/.test(codiceGrezzo) && !ESITI_DEL_TASK.has(codiceGrezzo)
         ? codiceGrezzo
         : 'internal-error';
-    /*
-     * ⭐ F3-41a (25/09/2026) — anche la CLASSE del guasto, quando il kernel l'ha già decisa (`erroreFornitorePubblico`,
+    /* ⭐ F3-41a (25/09/2026) — anche la CLASSE del guasto, quando il kernel l'ha già decisa (`erroreFornitorePubblico`,
      *   runtime-owner-adapter.mjs:896-905: `traffico`, `rete`, `guasto-fornitore`…). Il messaggio pubblico è in italiano
      *   («Troppo traffico presso il fornitore.») e la tabella che riconosce le classi dalle frasi (`classificaErroreDiCorsa`)
      *   non lo riconosce: senza questo campo, sul disco un 429 e un difetto nostro si leggono uguali, e un passo di Workflow
@@ -3110,6 +3127,8 @@ export async function avviaSessione({
     const classe = typeof errore?.classe === 'string' && /^[a-z][a-z-]{0,39}$/u.test(errore.classe) ? errore.classe : undefined;
     const eventoFinale = runError({ message: messaggio, code, classe });
     if (errore?.chiave) { eventoFinale.messageChiave = errore.chiave; if (errore.params) eventoFinale.messageParams = errore.params; }
+    Object.assign(eventoFinale, dettaglioPerLEvento(errore)); // cura 0.2.9: stato, tipo, messaggio coperto e causa del fornitore
+    if (errore?.classe === 'rifiuto-del-modello' && typeof errore.categoria === 'string' && /^[a-z][a-z_]{0,39}$/u.test(errore.categoria)) eventoFinale.categoriaRifiuto = errore.categoria; // A1 cyber, una parola sola
     /*
      * §4.2, regola N (owner 22/10/2026; contratto con la CLI): la richiesta nuova non entrava e NON è partita. Prima del RunError, un
      *   evento durevole lo dice (`talos.richiesta-non-inviata { at, indice }`: `indice` è la posizione della richiesta nella storia grezza
@@ -3169,8 +3188,11 @@ export async function avviaSessione({
          quello in preparazione solo se è una promessa vera. */
       ...(errore?.compattazionePronta && typeof errore.compattazionePronta === 'object' ? { compattazionePronta: errore.compattazionePronta } : {}),
       ...(typeof errore?.compattazioneInPreparazione?.then === 'function' ? { compattazioneInPreparazione: errore.compattazioneInPreparazione } : {}),
-      ...(errore?.archiviataDalMotore === true ? { archiviataDalMotore: true } : {}) }; // R13-2: la richiesta non inviata è già nell'archivio del motore
+      ...(errore?.archiviataDalMotore === true ? { archiviataDalMotore: true } : {}),
+      // A1 cyber: il turno rifiutato esce dal contesto del turno dopo (il registro toglie la sua richiesta)
+      ...(errore?.classe === 'rifiuto-del-modello' ? { turnoRifiutato: true } : {}) }; // R13-2: la richiesta non inviata è già nell'archivio del motore
   } finally {
+    segnaTappa(runId, null, 'sessione-fine');
     battitoDelRagionamento.chiudiTutti(); // nessun battito dopo la fine del lavoro
     /*
      * ⭐⭐⭐ 29/8 — FASE E: un server MCP è un processo figlio VERO

@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { mkdir, readFile, stat, rm, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { eProiettore } from './proiettore-visione.mjs';
+import { LOCAL_MODEL_MISSING } from './local-model-store.mjs';
 
 const HOST_OK = (host) => host === 'huggingface.co' || host.endsWith('.huggingface.co') || host.endsWith('.hf.co');
 
@@ -133,10 +134,22 @@ export function createHfDirectTransfer({ rootDir, modelStore, hubClient, fetchIm
   function status(id) { const record = records.get(id); return record ? { id: record.id, state: record.state, progress: record.progress, bytes: record.bytes, totalBytes: record.request.bytes, reason: record.reason, startedAt: record.startedAt, repo: record.request.repo ?? null, file: record.request.files?.[0]?.path ?? null, name: record.request.name ?? null, finishedAt: record.finishedAt ?? (record.state === 'ready' ? record.request.updatedAt ?? null : null) } : null; }
   async function pause(id) { const record = records.get(id); if (!record || !['queued', 'running'].includes(record.state)) return false; record.state = 'paused'; record.reason = 'PAUSED_BY_OWNER'; record.abort.abort(); return true; }
   async function resume(id) {
+    /*
+     * Row 88: «Download again» on a model whose weights are gone. The store says
+     * `missing` while the record kept here may still say `ready`: the disk wins,
+     * the stale record goes and the download starts over (`giaFinito` re-hashes
+     * what is still there). A model imported from the computer has no repository
+     * to download from: it is never restarted from here.
+     */
+    if (records.get(id)?.state === 'ready') {
+      const suDisco = await modelStore.inspect(id);
+      if (suDisco?.state !== LOCAL_MODEL_MISSING) return false; // the stale record goes; an imported model stops at the guard below
+      records.delete(id);
+    }
     const record = records.get(id);
     if (!record) {
       const manifest = await modelStore.inspect(id);
-      if (!manifest || manifest.state === 'ready') return false;
+      if (!manifest || manifest.state === 'ready' || (manifest.state === LOCAL_MODEL_MISSING && manifest.repo === 'local-upload')) return false;
       return start(manifest);
     }
     if (!['paused', 'failed'].includes(record.state)) return false;
@@ -209,6 +222,8 @@ export function createHfDirectTransfer({ rootDir, modelStore, hubClient, fetchIm
   }
   async function listStatuses() {
     for (const manifest of await modelStore.list()) {
+      // Row 88: weights gone from a ready model is not a download to resume; the installed list offers «Download again».
+      if (manifest.state === LOCAL_MODEL_MISSING) { if (records.get(manifest.id)?.state === 'ready') records.delete(manifest.id); continue; }
       if (records.has(manifest.id)) continue;
       if (manifest.state === 'ready') {
         records.set(manifest.id, { id: manifest.id, request: manifest, state: 'ready', progress: 100, bytes: manifest.bytes, baseBytes: manifest.bytes, reason: null, startedAt: manifest.updatedAt, abort: new AbortController() });

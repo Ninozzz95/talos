@@ -40,9 +40,9 @@ test('GALAXY-CICLO-02 il cielo ambiente al massimo 30 disegni al secondo, a 60 c
   assert.equal(CICLO.fps, 30);
 });
 
-test('GALAXY-CICLO-03 movimento ridotto: il moto fermo (o lento, 0,2), le dissolvenze vanno avanti', () => {
-  const r = ciclo(60); r.c.impostaMovimento('ridotto'); r.s.avanti(2000); assert.equal(r.c.tMoto, 0); assert.ok(Math.abs(r.c.tDissolvenze - 2) < 0.03);
-  const l = ciclo(60); l.c.impostaMovimento('lento'); l.s.avanti(2000); assert.ok(Math.abs(l.c.tMoto - 0.4) < 0.01, `lento ${l.c.tMoto}`);
+test('GALAXY-CICLO-03 movimento ridotto: il moto e le dissolvenze fermi (giro 3); lento 0,2 e le dissolvenze vanno', () => {
+  const r = ciclo(60); r.c.impostaMovimento('ridotto'); r.s.avanti(2000); assert.equal(r.c.tMoto, 0); assert.equal(r.c.tDissolvenze, 0);
+  const l = ciclo(60); l.c.impostaMovimento('lento'); l.s.avanti(2000); assert.ok(Math.abs(l.c.tMoto - 0.4) < 0.01, `lento ${l.c.tMoto}`); assert.ok(Math.abs(l.c.tDissolvenze - 2) < 0.03);
   const n = ciclo(60); n.c.impostaMovimento('normale'); n.s.avanti(2000); assert.ok(n.c.tMoto > 1.9);
 });
 

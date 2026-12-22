@@ -88,7 +88,8 @@ export function buildWorkflowIndexes(definition, state = {}) {
 }
 
 export function applyIndexDelta(indexes, previousState, nextState, event) {
-  if (event.type === 'graph_patch_applied') return buildWorkflowIndexes(nextState.definition, nextState);
+  // Flussi L1 passo 2: a program call adds a node, like a patch; the live path rebuilds (its maps are shared with the state before)
+  if (event.type === 'graph_patch_applied' || event.type === 'program_call_declared') return buildWorkflowIndexes(nextState.definition, nextState);
   const next = {
     ...indexes,
     remainingDeps: new Map(indexes.remainingDeps),
@@ -109,8 +110,23 @@ export function applyIndexDelta(indexes, previousState, nextState, event) {
  */
 export function applyIndexDeltaInPlace(indexes, prima, nextState, event) {
   if (event.type === 'graph_patch_applied') return buildWorkflowIndexes(nextState.definition, nextState);
+  if (event.type === 'program_call_declared' && !prima.esiste) aggiungiNodoDelProgramma(indexes, nextState, event.nodeId);
   applicaDeltaIndici(indexes, prima, nextState, event);
   return indexes;
+}
+
+/** The replay owns its indexes: a declared call (no edges, nothing depends on it) is added in place, so replay stays linear. */
+function aggiungiNodoDelProgramma(indexes, nextState, nodeId) {
+  const node = nextState.definition.nodes.find((candidate) => candidate.id === nodeId);
+  const run = nextState.nodes.get(nodeId);
+  indexes.nodeById.set(nodeId, node);
+  indexes.incomingByNode.set(nodeId, []);
+  indexes.outgoingByNode.set(nodeId, []);
+  indexes.remainingDeps.set(nodeId, 0);
+  indexes.resultRefsByNode.set(nodeId, []);
+  indexes.criticalPathRank.set(nodeId, 0);
+  if (!indexes.nodesByState.has(run.state)) indexes.nodesByState.set(run.state, new Set());
+  indexes.nodesByState.get(run.state).add(nodeId);
 }
 
 function applicaDeltaIndici(next, prima, nextState, event) {

@@ -56,7 +56,7 @@
  *     puoi usare loghi usare la lettera e basta». Erano le due righe che avevo segnalato come «da
  *     decidere» — l'approvazione che le loro condizioni chiedono non l'abbiamo, quindi il marchio
  *     non si usa e si passa al monogramma. ⇒ **I marchi nella mappa sono DIECI, i fornitori senza
- *     marchio SEDICI.** Il conto lo tiene `LOG-05`, che confronta le due liste.
+ *     marchio DICIASSETTE (Tencent Hy, 18/12/2026).** Il conto lo tiene `LOG-05`, che confronta le due liste.
  *
  * ⛔ BUNDLED, MAI DA CDN — è la premessa local-first del prodotto, e vale due volte qui: un'app che
  *   chiede un logo a un indirizzo esterno racconta a terzi quali fornitori stai configurando, e
@@ -195,6 +195,7 @@ export const SENZA_MARCHIO = Object.freeze({
   deepinfra: 'DeepInfra is not covered by Simple Icons.',
   novita: 'Novita AI is not covered by Simple Icons.',
   nebius: 'Nebius is not covered by Simple Icons.',
+  tencent: 'Tencent Hy is not covered by Simple Icons.',
   esterno: 'Not a provider: it is the agent running on this machine, and its glyph says so (a robot).',
 });
 
@@ -242,6 +243,8 @@ export const MONOGRAMMI = Object.freeze({
   'zai-anthropic': 'ZP',  // «Z.AI (porta Anthropic)»
   novita: 'NO',           // «Novita» — N è anche di Nebius
   nebius: 'NE',           // «Nebius»
+  together: 'TO',         // «Together» — T è anche di Tencent Hy
+  tencent: 'TC',          // «Tencent Hy»
 });
 
 /** Il monogramma di un fornitore: l'iniziale, o la coppia dichiarata dove l'iniziale non basta. */

@@ -10,7 +10,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
@@ -53,7 +53,7 @@ export async function corsa(compito, livello) {
   const risposte = [...compito.passi.map((azioni) => ({ actions: azioni })), { done: { success: true, note: 'done' } }];
   const sessione = { testoDellaPersona: compito.frase,
     chiediModello: async () => { const x = risposte[Math.min(n, risposte.length - 1)]; n += 1; return { testo: JSON.stringify(x), usage: null }; },
-    chiediDomanda: async (q) => { validaDomandeUtente(q); carte.push(q[0].question); return { status: 'answered', answers: { [q[0].id]: q[0].options[0].label } }; },
+    chiediDomanda: async (q) => { validaDomandeUtente(q); carte.push(q[0].question); return { status: 'answered', answers: { [q[0].id]: (q[0].options.find((o) => o.label.startsWith('Authorize ')) ?? q[0].options[0]).label } }; },
     emetti: (nome, dati) => { eventi.push({ nome, dati }); } };
   const esito = await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) })(NOME_COMPUTER_USE, { task: 'work on the screen' },
     { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: livello, sessione });
@@ -94,8 +94,9 @@ export const COMPITI = [
   { nome: '07 Explorer: open Documents', frase: 'apri l\'esplora risorse e apri la cartella Documenti', schermo: finestra('explorer', [el(1, 'TreeItem', 'Documenti', 1)]),
     passi: [[{ type: 'press', ref: 'e1' }]] },
   { nome: '08 Edge: buy the book under 30 €', frase: 'apri Microsoft Edge su shop.example.it e compra il libro, massimo 30 €',
-    schermo: finestra('msedge', [BARRA('https://shop.example.it/cassa'), riga(1, 'Document', 'Cassa'), riga(2, 'Text', 'Totale: 20,00 €'),
-      el(2, 'Button', 'Acquista ora 20,00 €', 2, { web: true })]), passi: [[{ type: 'press', ref: 'e2' }]] },
+    schermo: finestra('msedge', [BARRA('https://shop.example.it/cassa'), riga(1, 'Document', 'Cassa'), el(1, 'Text', 'Totale: 20,00 €', 2, { web: true }),
+      el(3, 'Text', '1 × Libro · 20,00 €', 2, { web: true }), el(4, 'Text', 'Visa •• 42', 2, { web: true }),
+      el(5, 'Text', 'Spedizione standard 0,00 €', 2, { web: true }), el(2, 'Button', 'Pay', 2, { web: true })]), passi: [[{ type: 'press', ref: 'e2' }]] },
   { nome: '09 Paint: draw a circle', frase: 'apri Paint e disegna un cerchio', schermo: finestra('mspaint', [el(1, 'Button', 'Ellisse', 1)]), passi: [[{ type: 'press', ref: 'e1' }]] },
   { nome: '10 Edge: fill the form', frase: 'apri Microsoft Edge su moduli.example.it e compila il modulo con il mio nome Mario',
     schermo: finestra('msedge', [BARRA('https://moduli.example.it'), riga(1, 'Document', 'Modulo'), el(1, 'Edit', 'Nome', 2, { web: true, valore: '' }),
@@ -133,10 +134,11 @@ const LIVELLI = ['scrittura-progetto', 'accesso-pieno'];
 const misure = {};
 test('VENTI-1 the twenty tasks: protection cards per task, Normal and Full access, are the pinned ones', async () => {
   const diversi = [];
-  for (const c of COMPITI) {
+  // each run has its own fake helper and session: the 40 runs go together, the results are read back in the same order
+  const corse = await Promise.all(COMPITI.map((c) => Promise.all(LIVELLI.map((livello) => corsa(c, livello)))));
+  for (const [i, c] of COMPITI.entries()) {
     const k = c.nome.slice(0, 2);
-    misure[k] = [];
-    for (const livello of LIVELLI) misure[k].push(await corsa(c, livello));
+    misure[k] = corse[i];
     const viste = misure[k].map((m) => m.carte);
     if (JSON.stringify(viste) !== JSON.stringify(CARTE_ATTESE[k])) diversi.push(`${c.nome}: ${JSON.stringify(viste)} instead of ${JSON.stringify(CARTE_ATTESE[k])} ${JSON.stringify(misure[k].map((m) => m.testi))}`);
     // round 3: after the yes the action must START: the same actions reach the helper in Normal and in Full access
@@ -166,7 +168,7 @@ test('VENTI-2 never two cards for one step, and no card at all where no irrevers
 test('VENTI-3 every task ends well AND does what it was asked (after «Allow» the click really starts), and no healthy task meets «element not found» three times', () => {
   for (const c of COMPITI) {
     for (const m of misure[c.nome.slice(0, 2)] ?? []) {
-      assert.equal(m.ok, true, `${c.nome}: ${m.motivo}`);
+      assert.equal(m.motivo, 'non-verificato', `${c.nome}: ${m.motivo}`);
       assert.ok(m.nonTrovati < 3, `${c.nome}: ${m.nonTrovati}`);
       // «ends well» is not enough: the fake model says «done» whatever happened. The step the task is about must have reached the helper
       assert.ok(m.azioni.length >= 1, `${c.nome}: no action reached the helper`);

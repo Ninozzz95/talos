@@ -165,9 +165,11 @@ test('NUDGE03-LITERAL: matching words in old user or tool data are never scrubbe
 for (const name of ['prova', 'shell']) {
   test(`NUDGE03-RECEIPT-${name}: signed receipt agrees with actual exit and policy`, async t => {
     const { cartella } = fixture(t), firma = generaChiaviFirmaRicevute();
+    // A script on disk, not `node -e`: since 3032f7f4b the kernel refuses inline code as too complex when nobody can approve, so no process would run.
+    writeFileSync(join(cartella, 'exit.mjs'), 'process.exit(Number(process.argv[2]));\n');
     for (const [code, denied] of [[0, false], [7, false], [7, true]]) {
       // Real child process; exit code does not depend on interpreting stdout.
-      const command = `"${process.execPath}" -e "process.exit(${code})"`;
+      const command = `"${process.execPath}" exit.mjs ${code}`;
       const { events } = await run(canonical, cartella, [[call('command', name, { comando: command })]], {
         firma, comandoProva: command, strumentiEstesi: ['shell'],
         permessiPerAttrezzo: denied ? { [name]: 'nega' } : {},

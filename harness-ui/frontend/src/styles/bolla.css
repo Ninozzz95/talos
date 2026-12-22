@@ -11,6 +11,10 @@ html,body{margin:0;background: transparent;height:auto}
 /* giro 6, la larghezza: Chromium dà al guscio larghezza 0 finché la radice è larga quanto la finestra, e la larghezza vera del contenuto solo se la radice si
    stringe al contenuto (misurato il 15/11 in Electron 44.3.0: 464 la pillola, 584 con la carta). Con 0 il guscio teneva 480 e la carta da 584 restava tagliata. */
 html{width:max-content}
+html[data-cu-hud]{width:100%;overflow:hidden}
+html[data-cu-hud] [data-cu-approved]{background:transparent;font-size:14px}
+html[data-cu-hud] [data-cu-approved]:has(.stretta){font-size:13.5px}
+html[data-cu-hud] [data-cu-approved] .hud.float{position:relative;inset:auto;transform:none;width:100%;max-height:none}
 :where(.cu-bolla) :where(button){background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
 :where(.cu-bolla) :where(p,h2,dl,dd,ul){margin:0}
 .cu-bolla__carta{width:100%;max-width:440px}

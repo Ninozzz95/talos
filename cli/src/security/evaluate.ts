@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {relativeAsciiFold} from './ascii-relative.ts';
 import {commandOperands,expandHomePrefix,gitPrettyFormatValues,gitRevisionPaths,isReadOnlyShellCommand,readOnlyCommandSpoiled,isUnverifiableArgument,isWindowsStyleSwitch,parseRule,ruleProblem,tokenizeCommand} from './rule-parser.ts';
 import {segmentShellCommand} from './shell-segmentation.ts';
 import {cmdReadsDifferently,SHELL_IS_CMD} from './cmd-reading.ts';
-import {realpathNativeTolerant} from './real-path.ts';
+import {pathSpellings,realpathNativeTolerant,withHomeVariables} from './real-path.ts';
 import type {CompiledRule,PermissionAction,PermissionDecision,PermissionEffect,RuleSetInput} from './types.ts';
 export type CompiledRules={deny:CompiledRule[];ask:CompiledRule[];allow:CompiledRule[]};
 // B1 slice 21. `index` is null when the list itself is not a list. `value` is exactly what was found.
@@ -22,7 +23,7 @@ export function compileRuleSet(input:RuleSetInput):{rules:CompiledRules;invalid:
   return{rules,invalid};
 }
 export function compileRules(input:RuleSetInput):CompiledRules{const {rules,invalid}=compileRuleSet(input);const first=invalid[0];if(first)throw new Error(`PERMISSION_RULE_INVALID:${String(first.value)}`);return rules;}
-function inside(root:string,candidate:string){const rel=path.relative(path.resolve(root),path.resolve(candidate));return rel===''||(!rel.startsWith(`..${path.sep}`)&&rel!=='..'&&!path.isAbsolute(rel));}
+function inside(root:string,candidate:string){const rel=relativeAsciiFold(path.resolve(root),path.resolve(candidate));return rel===''||(!rel.startsWith(`..${path.sep}`)&&rel!=='..'&&!path.isAbsolute(rel));}
 function wildcard(text:string,pattern:string){if(pattern==='*'||pattern==='**')return true;const escaped=pattern.replace(/[.+^${}()|[\]\\]/gu,'\\$&').replace(/\*\*/gu,'.*').replace(/\*/gu,'[^\\s]*');return new RegExp(`^${escaped}$`,'u').test(text);}
 // B1 slice 11. In a Bash pattern the verb is separated from its wildcard by a trailing `:*`, and
 // only by that. The previous form split on the FIRST colon, which a Windows absolute path supplies
@@ -106,20 +107,23 @@ function readOnlyCommandStaysInside(command:string,projectRoot:string,readableRo
       /* round 2 (judge v2509): the same word is judged as a path below too, since Windows can open it as one (a network path, a
          stream of a file outside); `HEAD:a.txt` resolves inside the project and costs nothing */
     }
-    const lexical=path.resolve(projectRoot,expandHomePrefix(operand));
-    // An argument already outside the project lexically is answered without touching the
-    // filesystem. Only a path that looks inside needs the real one, because a link is the only way
-    // it can still escape — and this is what keeps an unreachable network path from stalling the
-    // decision for 21 seconds per operand while the OS waits on a host that will never answer.
-    if(!inside(lexicalRoot,lexical)&&!inside(realRoot,lexical)){
-      if(isWindowsStyleSwitch(operand)&&!existsQuietly(lexical))continue;
-      if(insideReadable(readableRoots,lexical))continue;
-      return outside(operand,lexical);
+    /* short-names review (16/12/2026): cmd reads `giunz.\x` as `giunz\x`; every spelling is judged (real-path.ts pathSpellings) */
+    for(const spelling of pathSpellings(operand)){
+      const lexical=path.resolve(projectRoot,expandHomePrefix(spelling));
+      // An argument already outside the project lexically is answered without touching the
+      // filesystem. Only a path that looks inside needs the real one, because a link is the only way
+      // it can still escape — and this is what keeps an unreachable network path from stalling the
+      // decision for 21 seconds per operand while the OS waits on a host that will never answer.
+      if(!inside(lexicalRoot,lexical)&&!inside(realRoot,lexical)){
+        if(isWindowsStyleSwitch(operand)&&!existsQuietly(lexical))continue;
+        if(insideReadable(readableRoots,lexical))continue;
+        return outside(operand,lexical);
+      }
+      try{
+        const real=realPath(lexical);
+        if(!inside(realRoot,real))return outside(operand,real);
+      }catch{return{ok:false,reason:`read-only shell command names a path that cannot be resolved: ${operand}`};}
     }
-    try{
-      const real=realPath(lexical);
-      if(!inside(realRoot,real))return outside(operand,real);
-    }catch{return{ok:false,reason:`read-only shell command names a path that cannot be resolved: ${operand}`};}
   }
   return{ok:true};
 }
@@ -130,15 +134,39 @@ function existsQuietly(target:string):boolean{try{return fs.existsSync(target);}
    when `link` is a junction or symlink to a folder outside — "inside", so accept-edits or an allow rule on the project wrote
    outside without asking. Like Claude Code (permissions › Symlinks: the requested and the resolved path) and the desktop
    kernel (F4-03), and CWE-59 (resolve before comparing). A write path that cannot be resolved is treated as outside. */
+/** A Write, Edit or Read resource in every spelling (pathSpellings), each resolved against the project. */
+/** A read is judged on its text AND on the text with the home variables read as the home (the desktop's `conLaHomeEspansa`): every form must stay inside. */
+function readCandidates(resource:string,projectRoot:string):string[]{const expanded=withHomeVariables(resource);return expanded===resource?resourceCandidates(resource,projectRoot):[...new Set([...resourceCandidates(resource,projectRoot),...resourceCandidates(expanded,projectRoot)])];}
+function resourceCandidates(resource:string,projectRoot:string):string[]{return pathSpellings(resource).map(spelling=>path.isAbsolute(spelling)?path.resolve(spelling):path.resolve(projectRoot,spelling));}
+/* Verification 8.3 (16/12/2026), one line with the desktop (posizioneNelProgetto: every spelling on its real path). A path written
+   outside the project's own text (`\\?\`, a volume GUID, an 8.3 name) that really lands inside is the project; a share is never
+   contacted (BUG-024-UNC), and `\\.\` or GLOBALROOT inside keeps the desktop's card. Null: outside, unresolvable or remote. */
+/* only forms that name this computer's own disk are opened (home-credentials-network-untouched: `\\.\GLOBAL\UNC\…`, `Mup`, `unc.` are
+   shares too); a plain drive path is judged on its text as before, so a mapped drive outside is never contacted */
+const LOCAL_ALIAS=/^(?:[\\/]{2}[?.][\\/](?:[A-Za-z]:|GLOBALROOT[\\/]Device[\\/]HarddiskVolume\d+|Volume\{[0-9A-Fa-f-]+\})(?:[\\/]|$)|[A-Za-z]:[\\/](?=.*~\d))/iu;
+const DEVICE_FORM=/^[\\/]{2}(?:\.[\\/]|\?[\\/]GLOBALROOT[\\/])/iu;
+export function insideAlias(candidate:string,projectRoot:string):{form:string;card:boolean}|null{
+  if(!LOCAL_ALIAS.test(candidate))return null;
+  try{const realRoot=realPath(projectRoot),real=realPath(candidate);if(!inside(realRoot,real))return null;
+    return{form:path.join(path.resolve(projectRoot),path.relative(realRoot,real)),card:DEVICE_FORM.test(candidate)};}catch{return null;}
+}
 function hardPathDeny(action:PermissionAction,projectRoot:string):PermissionDecision|null{
   if(!['Write','Edit'].includes(action.tool)||!action.resource)return null;
-  const candidate=path.isAbsolute(action.resource)?path.resolve(action.resource):path.resolve(projectRoot,action.resource);
-  if(!inside(projectRoot,candidate))return{effect:'deny',reason:'write path is outside the authorized project'};
-  let real:string,realRoot:string;
-  try{realRoot=realPath(projectRoot);real=realPath(candidate);}
+  /* short-names review (16/12/2026): `giunz.\a.txt` and `~\a.txt` are judged in every spelling a shell or a tool may open */
+  const candidates=resourceCandidates(action.resource,projectRoot);let card=false;
+  for(const candidate of candidates){
+    if(inside(projectRoot,candidate))continue;
+    const alias=insideAlias(candidate,projectRoot);if(!alias)return{effect:'deny',reason:'write path is outside the authorized project'};
+    card||=alias.card;
+  }
+  let realRoot:string;try{realRoot=realPath(projectRoot);}
   catch{return{effect:'deny',reason:'write path could not be resolved, so it is treated as outside the authorized project'};}
-  if(!inside(realRoot,real))return{effect:'deny',reason:'write path is outside the authorized project (it goes through a link)'};
-  return null;
+  for(const candidate of candidates){
+    let real:string;try{real=realPath(candidate);}
+    catch{return{effect:'deny',reason:'write path could not be resolved, so it is treated as outside the authorized project'};}
+    if(!inside(realRoot,real))return{effect:'deny',reason:'write path is outside the authorized project (it goes through a link)'};
+  }
+  return card?{effect:'ask',reason:'write path names the project through a device path, so it asks'}:null;
 }
 // An allow rule that names only a verb is downgraded to `ask` when the command reads outside the
 // project. It is NOT a denial: the person can still say yes in the moment. A rule that names the
@@ -156,7 +184,7 @@ function verbOnlyAllowDowngrade(rule:CompiledRule,action:PermissionAction,projec
 /* Decision 157 (owner 04/11/2026): in Full access a write outside the project is not refused by the boundary; the person's own deny
    and ask rules still speak, and with none it is an `ask` the mode answers (permission-engine.ts). */
 function evaluateSingle(rules:CompiledRules,action:PermissionAction,projectRoot:string,readableRoots:readonly string[]=[],fullAccess=false):PermissionDecision{
-  const hard=hardPathDeny(action,projectRoot);if(hard&&!fullAccess)return hard;
+  const hard=hardPathDeny(action,projectRoot);if(hard?.effect==='deny'&&!fullAccess)return hard;
   if(hard){for(const effect of ['deny','ask'] as const)for(const r of rules[effect])if(matches(r,action,projectRoot))return{effect,rule:r.raw,reason:`matched ${effect} rule`};return{effect:'ask',rule:PATH_BOUNDARY_RULE,reason:hard.reason};}
   for(const effect of ['deny','ask'] as const)for(const r of rules[effect])if(matches(r,action,projectRoot))return{effect,rule:r.raw,reason:`matched ${effect} rule`};
   // ⛔ A downgrade is not a final answer. The natural shape of a configuration is a permissive base
@@ -171,7 +199,7 @@ function evaluateSingle(rules:CompiledRules,action:PermissionAction,projectRoot:
     if(!downgrade)return{effect:'allow',rule:r.raw,reason:'matched allow rule'};
     downgraded??=downgrade;
   }
-  if(downgraded)return downgraded;if(action.tool==='Read'&&action.resource){const candidate=path.isAbsolute(action.resource)?path.resolve(action.resource):path.resolve(projectRoot,action.resource);if(inside(projectRoot,candidate))return{effect:'allow',reason:'read-only action inside project'};if(insideReadable(readableRoots,candidate))return{effect:'allow',reason:"read of this session's saved tool output"};}if(action.tool==='Bash'&&isReadOnlyShellCommand(action.command??'')){const boundary=readOnlyCommandStaysInside(action.command??'',projectRoot,readableRoots);if(boundary.ok)return{effect:'allow',reason:'documented read-only shell command'};return{effect:'ask',rule:PATH_BOUNDARY_RULE,reason:boundary.reason};}return{effect:'ask',reason:'no rule matched'};}
+  if(downgraded)return downgraded;if(action.tool==='Read'&&typeof action.resource==='string'){const candidates=readCandidates(action.resource,projectRoot);if(candidates.every(candidate=>inside(projectRoot,candidate)||(!/^[\\/]{2}/u.test(candidate)&&insideAlias(candidate,projectRoot))))return{effect:'allow',reason:'read-only action inside project'};if(candidates.every(candidate=>inside(projectRoot,candidate)||insideReadable(readableRoots,candidate)))return{effect:'allow',reason:"read of this session's saved tool output"};}if(action.tool==='Bash'&&isReadOnlyShellCommand(action.command??'')){const boundary=readOnlyCommandStaysInside(action.command??'',projectRoot,readableRoots);if(boundary.ok)return{effect:'allow',reason:'documented read-only shell command'};return{effect:'ask',rule:PATH_BOUNDARY_RULE,reason:boundary.reason};}return{effect:'ask',reason:'no rule matched'};}
 export function evaluateRules(rules:CompiledRules,action:PermissionAction,{projectRoot,readableRoots=[],fullAccess=false,shellIsCmd=SHELL_IS_CMD}:{projectRoot:string;readableRoots?:readonly string[];fullAccess?:boolean;shellIsCmd?:boolean}):PermissionDecision{
   if(action.tool!=='Bash')return evaluateSingle(rules,action,projectRoot,readableRoots,fullAccess);
   let segments;

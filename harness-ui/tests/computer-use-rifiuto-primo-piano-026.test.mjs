@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { verificaPermessoScrittura } from '../src/kernel/talosHarness.mjs';
 import { createSessionRegistry } from '../src/session-registry.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
@@ -108,16 +108,16 @@ test('PP-01 the first foreground refusal stops the task: one bring_to_front, no 
   assert.deepEqual(g.negate, ['chrome'], 'the session learns which app Windows kept behind');
 });
 
-test('PP-02 the normal task (foreground granted) stays as it was: the click goes, the task ends done, the session mark is cleared', async () => {
+test('PP-02 the normal task (foreground granted) stays as it was: the click goes, the result stays unverified and cannot clear the mark', async () => {
   const g = await compito();
   assert.ok(g.a.linea.some((x) => x.nome === 'bring_to_front'));
   assert.equal(g.a.azioni.length, 1, JSON.stringify(g.a.azioni));
   assert.equal(g.prompt.length, 2);
-  assert.equal(g.fine?.esito, 'riuscito', JSON.stringify(g.fine));
-  assert.equal(g.fine?.motivo, 'completato');
+  assert.equal(g.fine?.outcome, 'unverified', JSON.stringify(g.fine));
+  assert.equal(g.fine?.motivo, 'non-verificato');
   assert.equal(g.fine?.nonRiprovare, false);
-  assert.equal(g.esito.ok, true);
-  assert.deepEqual(g.negate, [null]);
+  assert.equal(g.esito.outcome, 'unverified');
+  assert.deepEqual(g.negate, [], 'unverified results do not clear the mark');
 });
 
 test('PP-03 the bubble says it in English and Italian with the app name; without a name it still says why', () => {

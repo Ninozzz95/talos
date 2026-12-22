@@ -145,6 +145,24 @@ test('G1-FINE — a cloud child that ends updates the line with tokens and cost;
   assert.equal(due.costoUsd, null, 'no declared cost: null, never 0')
 })
 
+/* Cure C5b (judge 17/12/2026 22:47): the C5 rule on a declared 0 is for the children of a workflow program only. A normal cloud
+   child (delegated by the root) that declares 0 (a real free model, e.g. OpenRouter `:free`) keeps 0 on its line, as before C5. */
+test('G1-FINE-ZERO — a normal cloud child that declares a cost of 0 shows 0 on its line, never an unknown cost', CON_TEMPO, async (t) => {
+  const { input, registry, sessionId, runtime } = await scena(t, { extra: { agentiDelega: { cloudSpento: false } } })
+  const eventi = []
+  registry.iscriviti(sessionId, (e) => eventi.push(e))
+  const righe = () => eventi.filter((e) => e.type === 'CUSTOM' && e.name === 'talos.agente-in-cloud')
+  assert.equal((await input.onDelega('uno', '/tmp/x', { agente: 'chatgpt:gpt-5.5' })).esito, 'avviato')
+  await attendi(() => runtime.runs.length === 2)
+  runtime.runs[1].input.onEvento(consumo({ prompt_tokens: 400, completion_tokens: 40, cost: 0 }, 0), { durable: true })
+  finisci(runtime.runs[1])
+  await attendi(() => righe().some((e) => e.value.fase === 'concluso'))
+  const fine = righe().find((e) => e.value.fase === 'concluso')?.value
+  assert.ok(fine, JSON.stringify(righe().map((e) => e.value)))
+  assert.deepEqual(fine.token, { ingresso: 400, uscita: 40 })
+  assert.equal(fine.costoUsd, 0, 'a declared 0 on a normal child stays 0')
+})
+
 test('G1-DUREVOLE — the line comes back on a new subscription (session switch) and after the registry restarts (reload)', CON_TEMPO, async (t) => {
   const { input, registry, sessionId, runtime, cartellaStore } = await scena(t, { extra: { agentiDelega: { cloudSpento: false } } })
   assert.equal((await input.onDelega('uno', '/tmp/x', { agente: 'chatgpt:gpt-5.5' })).esito, 'avviato')

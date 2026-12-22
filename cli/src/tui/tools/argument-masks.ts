@@ -1,7 +1,5 @@
-import {join} from 'node:path';
-import {pathToFileURL} from 'node:url';
 import {cleanKernelArguments} from '../../protocol/v2/events.ts';
-import {findTalosRepoRoot} from '../../runtime/repo.ts';
+import {kernelMasks as kernel} from '../../runtime/secret-masks.ts';
 
 /*
  * Twin repair of desktop 0.2.2, round 7 (reviewer 3 after round 6, RED 1, live at 120×40: `api key: R6S00V` and `password: R6S01V` in
@@ -17,18 +15,17 @@ import {findTalosRepoRoot} from '../../runtime/repo.ts';
  * Competitors: Hermes masks the progress row only for `browser_type` (agent/display.py:327-332) and masks secret fields at every depth
  * on its card (tools/mcp_tool_handlers.py:89-93); Claude Code masks secrets in shared conversations (CHANGELOG.md:1031).
  */
-type KernelMasks={oscuraPerStruttura?:(value:unknown)=>unknown;oscuraFormeDiSegreto?:(text:string)=>string};
-let kernel:KernelMasks|null=null;
-try{kernel=await import(pathToFileURL(join(findTalosRepoRoot(),'harness-ui','src','forme-di-segreto.mjs')).href) as KernelMasks;}catch{kernel=null;}
-
 /** A text of a tool row (a value that is not JSON) with the kernel's secret forms masked. */
 export function maskArgumentText(text:string):string{
   return typeof kernel?.oscuraFormeDiSegreto==='function'?kernel.oscuraFormeDiSegreto(text):text;
 }
-/** The arguments of a tool row as the screen may show them: the kernel's masks, then E11. The tool and the model keep the real ones. */
+/** The arguments of a tool row as the screen may show them: the kernel's masks, then E11. The tool and the model keep the real ones.
+ * A top-level command key (comando, command, cmd) takes the kernel's card form (`comandi: true`, the core's `soloLaChiave`): the secret
+ * value is masked and every real separator, redirection and substitution after it stays readable (`echo X_TOKEN=[redacted]&echo>out`);
+ * the wide form stays for defect reports (cli/src/report). */
 export function maskToolArguments<T>(value:T):T{
   const structured=typeof kernel?.oscuraPerStruttura==='function';
-  const kernelMasked=structured?kernel!.oscuraPerStruttura!(value):value;
+  const kernelMasked=structured?kernel!.oscuraPerStruttura!(value,{comandi:true}):value;
   return cleanKernelArguments(kernelMasked,structured?(text:string)=>text:maskArgumentText) as T;
 }
 /** Whether the kernel's structural masks were found (a kernel of 0.2.2 or later); for the tests and the diagnostics. */

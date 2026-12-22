@@ -20,6 +20,7 @@
  *   - l'esito porta `verificato` (null = non si è potuto verificare) e i campi di Performance (null = non misurato, mai assenti).
  */
 import { valutaAzione, intenzioniDallaFrase, tettoDallaFrase, eUnaCassa, totaleFinale, luogoCoperto, dominioCanonico, improntaDeiDialoghi, eScorciatoiaDInvio, nomeConfrontabile } from './protezioni.mjs';
+import { dettagliCassa, NOME_PORTAFOGLIO, provaRicevuta } from './riscontro-compito.mjs';
 import { rilevaSospetto } from './rilevatore.mjs';
 import {
   STATO_GUARDIA_VUOTO, cambiaQualcosa, elencoAppGuardia, elencoGuardia, elencoPassaggio, hostDi, passoGuardia, siDellaPersona, sitoDelicato,
@@ -32,13 +33,19 @@ const RICORRENTE = /(?:\/\s*(?:mese|anno|mo|month|year|yr)(?![\p{L}])|al mese|al
 const testiDi = (s) => [s?.titolo, ...(Array.isArray(s?.elementi) ? s.elementi : []).map((e) => e?.nome)].filter((x) => typeof x === 'string');
 // `totaleFinale` sta in protezioni.mjs (guardia variante A: la cassa forte è titolo + totale + Paga), identico a com'era qui
 const siRinnova = (s) => testiDi(s).some((t) => RICORRENTE.test(t));
-const METODO_SALVATO = /(?:[•*·]\s?){2,}\d{4}/u;
+const METODO_SALVATO = /(?:[•*·]\s?){2,}(?:\d{4}|\d{2})(?!\d)/u;
 const metodiDi = (s) => (Array.isArray(s?.elementi) ? s.elementi : []).filter((x) => METODO_SALVATO.test(String(x?.nome ?? '')));
 // T11: lo stato «scelto» viene dal contratto degli elementi (§4: `stato.selezionato`, `stato.acceso`)
 const giaScelto = (e) => e?.stato?.selezionato === true || e?.stato?.acceso === true;
+export { NOME_PORTAFOGLIO };
 const metodoDi = (s) => {
   const tutti = metodiDi(s);
-  const e = tutti.find(giaScelto) ?? tutti[0]; // la carta della cassa dice quello che la pagina ha già scelto (Mobile, T11)
+  // Solo per la carta. Non autorizza a selezionare un metodo salvato.
+  for (const e of Array.isArray(s?.elementi) ? s.elementi : []) {
+    if (giaScelto(e) && NOME_PORTAFOGLIO.test(e.nome)) tutti.push(e);
+  }
+  const scelti = tutti.filter(giaScelto);
+  const e = scelti.length === 1 ? scelti[0] : tutti.length === 1 ? tutti[0] : null;
   return e ? String(e.nome).slice(0, 40) : null;
 };
 // il codice di sicurezza della carta (CVV/CVC) è un segreto della persona: lo scrive lei, come la verifica della banca (Mobile, T11)
@@ -70,7 +77,7 @@ const INDIRIZZO = /[^\s<>;,"']+@[^\s<>;,"']+/gu;
    <l@…>» sono UNA voce: la virgola dentro il nome di chi ha l'indirizzo non separa due destinatari (prima contavano due). Una parola sola
    seguita da una virgola e da «Nome <indirizzo>» è il cognome scritto per primo. */
 const VOCE = /\s*(?:"[^"]*"\s*<[^<>]*>|(?:[^\s;,<>"@]+,\s*)?[^;,<>\n"]*<[^<>]*>|[^;,\n]*)\s*(?:[;,\n]+|$)/uy;
-const vociGrezze = (t) => {
+export const vociGrezze = (t) => {
   const testo = String(t ?? ''); const voci = [];
   for (let k = 0; k < testo.length;) {
     VOCE.lastIndex = k;
@@ -106,7 +113,7 @@ const campiDestinatario = (s) => (Array.isArray(s?.elementi) ? s.elementi : [])
 const RUOLI_GETTONE = new Set(['pulsante', 'voce', 'testo', 'collegamento']);
 const NON_GETTONE = /^(?:a|to|da|from|cc|ccn|bcc|oggetto|subject|invia|send|allega|attach|annulla|cancel|elimina|delete|rimuovi|remove|chiudi|close|aggiungi|add)(?![\p{L}])/iu;
 const stessaRiga = (a, b) => !a || !b || ![a.y, a.h, b.y, b.h].every(Number.isFinite) || (a.y < b.y + b.h && b.y < a.y + a.h);
-function gettoniAccanto(elementi, k) {
+export function gettoniAccanto(elementi, k) {
   const campo = elementi[k]; const prima = []; const dopo = [];
   for (const [passo, dove] of [[-1, prima], [1, dopo]]) {
     for (let j = k + passo; j >= 0 && j < elementi.length; j += passo) {
@@ -134,6 +141,29 @@ function campiLetti(s) {
 }
 /** Un nome di campo che porta i destinatari («A», «To», «Cc», «Ccn», «Destinatario»…): l'ospite del PC non ne taglia il valore. */
 export const eCampoDestinatario = (nome) => CAMPO_DESTINATARIO.test(String(nome ?? '').trim());
+/* P19 (ALTO-1 della revisione P18): UNA sola lista dei campi che portano persone. L'ospite (attrezzo.mjs) dà a questi campi il tetto
+   lungo con «…», e la carta d'invio li legge come persone: le due liste non possono più divergere. Prima i campi
+   fr/de/es («An», «Para», «À», «Cci», «CCO») e «Inoltra a/Forward to» si tagliavano a 500 caratteri senza segno, e la carta contava
+   23 indirizzi su 31 (l'ultimo, quello che non si vedeva, partiva lo stesso). */
+/* P20 (etichette): anche nl «Aan», pl «Do»/«DW»/«UDW», ja «宛先», zh «收件人»/«抄送»/«密送»/«密件抄送» (le etichette di Gmail e Outlook in
+   quelle lingue; «Cc», «Bcc», «CC», «BCC» ci sono già). Prima per questi utenti la posta non partiva mai. Il nome deve essere TUTTO
+   l'etichetta: «Do» vale solo da solo (un «Do» polacco di una data, «fino a», in una finestra di posta darebbe solo un fermo, mai un
+   destinatario nascosto, perché il valore deve leggersi come indirizzi). */
+export const CAMPO_ESTERO = /^(?:à|an|para|cci|cco|kopie|blindkopie|aan|do|dw|udw|宛先|收件人|抄送|密送|密件抄送)\s*:?$/iu;
+export const CAMPO_INOLTRA = /^(?:inoltra a|forward to|transférer à|transferer a|weiterleiten an|reenviar a)\s*:?$/iu;
+export const CAMPO_RISPONDI = /^(?:rispondi a|reply-?to|reply to|répondre à|repondre a|antwort an|responder a)\s*:?$/iu;
+export const CAMPO_PER_CONTO = /^(?:per conto di|a nome di|sender|on behalf of|de la part de|au nom de|im auftrag von|im namen von|en nombre de|de parte de)\s*:?$/iu;
+const CAMPI_DI_PERSONE = [CAMPO_ESTERO, CAMPO_INOLTRA, CAMPO_RISPONDI, CAMPO_PER_CONTO];
+export const eCampoDiPersone = (nome) => {
+  const n = String(nome ?? '').replace(/\s+/gu, ' ').trim();
+  return eCampoDestinatario(n) || CAMPI_DI_PERSONE.some((r) => r.test(n));
+};
+/* P20 (ALTO-1 della revisione P19): UNA sola funzione decide «questo campo porta persone», e sullo STESSO nome. attrezzo.mjs le passa
+   il nome che dà alla carta (l'etichetta pulita e tagliata a 200 caratteri), la carta (conferma-invio.mjs) il nome che legge. Prima
+   attrezzo decideva sull'etichetta grezza: «To» + 250 spazi + «x» per lui non era un destinatario (tetto 500, senza «…»), per la carta sì. */
+export const nomeDelCampo = (nome) => String(nome ?? '').replace(/\s+/gu, ' ').trim().replace(/\s*:$/u, '');
+export const CAMPI_INSIEME = /^(?:a|to|cc|ccn|bcc)(?:\s*\/\s*(?:a|to|cc|ccn|bcc))+$/iu;
+export const portaPersone = (nome) => { const n = nomeDelCampo(nome); return eCampoDiPersone(n) || CAMPI_INSIEME.test(n); };
 // secondo giro (revisore B, punto 3): un campo dei destinatari a schermo ma vuoto, senza gettoni, è un destinatario che non si legge (null:
 // ogni invio chiede), mai la testata
 const destinatarioDelSi = (s) => {
@@ -146,7 +176,7 @@ const destinatarioDelSi = (s) => {
    valore di ogni campo com'è a schermo (spazi ridotti), raccolto per tipo. Senza campi la conversazione o la testata; niente di
    leggibile ⇒ la carta lo dice. Se è lo schermo stesso ad accorciare l'elenco («e altri 3», «+3», «…») la carta dice anche questo.
    pi mostra il comando intero prima di «Allow?» (permission-gate.ts:25); DeepSeek no («The request carries no tool arguments»). */
-const ELENCO_ACCORCIATO = /(?:(?:^|[^\p{L}])(?:e|and|y|et|und)\s+(?:\d+\s+)?(?:altri|altre|others?|more|otros|autres|weitere)(?![\p{L}])|(?:^|\s)\+\s?\d+(?!\d)|…|\.\.\.)/iu;
+export const ELENCO_ACCORCIATO = /(?:(?:^|[^\p{L}])(?:e|and|y|et|und)\s+(?:\d+\s+)?(?:altri|altre|others?|more|otros|autres|weitere)(?![\p{L}])|(?:^|\s)\+\s?\d+(?!\d)|…|\.\.\.)/iu;
 /* Secondo giro (revisori B e C): ogni campo porta anche `quanti`, le voci contate sul valore intero (5f); la testata è il destinatario solo
    di una chat SENZA campi dei destinatari, e mai una testata da finestra di scrittura («Nuovo messaggio», «New message»): la carta dice
    allora che il destinatario non si legge (revisore B, punto 3). */
@@ -300,7 +330,19 @@ const FALLIMENTI = new Set(['rifiutata', 'probabilmente-a-vuoto']);
 // chi ha il mouse (Desktop 05/11/2026 18:34): 'preso' = TALOS, 'sottofondo' = la persona (l'aiutante agisce senza il puntatore vero)
 const MODI = new Set(['preso', 'sottofondo']);
 /* 04/11/2026 (revisione del passo 5, difetto 10c): `permesso-ridotto` = la persona ha abbassato il livello a metà compito; ferma come lo Stop */
-const FERMI_DELLA_PERSONA = new Set(['mano-della-persona', 'pulsante-ferma', 'scorciatoia', 'permesso-ridotto']);
+const ANNULLAMENTI = new Set(['mano-della-persona', 'pulsante-ferma', 'scorciatoia', 'rifiutata-dalla-persona']);
+const FERMI_DELLA_PERSONA = new Set([...ANNULLAMENTI, 'permesso-ridotto', 'freno-perso']);
+
+// Il codice storico distingue arresti e problemi dell'ospite. L'esito del compito richiede anche la prova.
+export function esitoDelCompito({ esito, motivo, verificato }) {
+  if (esito === 'pausa') return 'paused';
+  if (ANNULLAMENTI.has(motivo)) return 'cancelled';
+  if (esito === 'assente' || motivo === 'primo-piano-negato' || (esito === 'fermato'
+    && !['tetto-tempo', 'tetto-passi', 'tempo', 'pagamento-non-completato', 'attesa-scaduta'].includes(motivo))) return 'blocked';
+  if (esito === 'riuscito' && verificato === true) return 'completed-verified';
+  if (verificato !== false && (motivo === 'non-verificato' || esito === 'riuscito')) return 'unverified';
+  return 'incomplete';
+}
 /* 04/11/2026 (revisione del passo 5, difetto 2): una carta che non si è potuta mostrare (il canale delle domande ha lanciato) NON è lo Stop
    della persona: ha il suo motivo. Lo schermo, che non lo conosce, dice la frase generica (`parole.js`). */
 const DOMANDA_NON_MOSTRATA = 'domanda-non-mostrata';
@@ -426,7 +468,28 @@ const elementoDi = (s, bersaglio, azione) => bersaglio
    escluso. Se il lettore non dà quel riquadro, vale come prima. Come Hermes, ogni destinazione si autorizza da sola
    (tools/send_message_tool.py:264-265). */
 const riquadro = (r) => Boolean(r) && [r.x, r.y, r.w, r.h].every(Number.isFinite);
-const chatDi = (s, e) => {
+const contiene = (x, r) => x.rettangolo.x <= r.x && x.rettangolo.y <= r.y && x.rettangolo.x + x.rettangolo.w >= r.x + r.w
+  && x.rettangolo.y + x.rettangolo.h >= r.y + r.h;
+/* P14 (revisione P12-P13, MEDIO-A): il riquadro con un nome più piccolo che contiene l'elemento, come ELEMENTO (ref e rettangolo),
+   non solo come nome: due finestre omonime non sono la stessa finestra. */
+const finestraDi = (s, e) => {
+  const r = e?.rettangolo;
+  if (!riquadro(r)) return null;
+  const fuori = (s?.elementi ?? []).filter((x) => x && x !== e && x.ref !== e.ref && x.ruolo !== 'campo' && x.visibile !== false
+    && String(x.nome ?? '').trim() !== '' && riquadro(x.rettangolo) && x.rettangolo.w * x.rettangolo.h > r.w * r.h && contiene(x, r));
+  fuori.sort((a, b) => a.rettangolo.w * a.rettangolo.h - b.rettangolo.w * b.rettangolo.h);
+  return fuori[0] ?? null;
+};
+const stessaCornice = (a, b) => a === b || (Boolean(a) && Boolean(b) && a.ref === b.ref && a.ref != null
+  && ['x', 'y', 'w', 'h'].every((k) => a.rettangolo[k] === b.rettangolo[k]));
+// P14 (MEDIO-A): una cornice (un documento, una finestra) dentro la finestra di scrittura che contiene l'elemento ma non il corpo:
+// l'elemento è di un'altra pagina posata sopra la mail. Un gruppo senza nome (la barra in fondo con «Invia») non è una cornice.
+// P16 (MEDIO-4): ogni documento o campo che contiene l'elemento, con o senza nome («Widget chat»), è una cornice.
+const inUnaCornice = (s, e, corpo, finestra) => (s?.elementi ?? []).some((x) => x && x !== e && x !== corpo && x.ref !== e.ref
+  && (x.ruolo === 'campo' || x.ruolo === 'finestra') && x.visibile !== false && riquadro(x.rettangolo)
+  && x.rettangolo.w * x.rettangolo.h > e.rettangolo.w * e.rettangolo.h && contiene(x, e.rettangolo) && !contiene(x, corpo.rettangolo)
+  && (!finestra || contiene(finestra, x.rettangolo)));
+export const chatDi = (s, e) => {
   const r = e?.rettangolo;
   if (!riquadro(r)) return '';
   const fuori = (s?.elementi ?? []).filter((x) => x && x !== e && x.ref !== e.ref && x.ruolo !== 'campo' && x.visibile !== false
@@ -442,6 +505,48 @@ const identitaDi = (s, e) => {
   const k = pari.findIndex((x) => x === e || (e.ref != null && x.ref === e.ref));
   return `${e.ruolo}:${nome}${chat === '' ? '' : `@${chat}`}#${Math.max(k, 0)}`;
 };
+/* P12 (revisione P07-P11, ALTO-1): la carta mostra la mail, quindi l'invio approvato è solo quello DI QUELLA mail: un clic su un
+   pulsante «Invia»/«Send» dentro la finestra di scrittura letta (la finestra del campo del corpo), oppure Invio / Ctrl+Invio in un
+   campo di quella stessa finestra (Da, A, Cc, Ccn, Oggetto, corpo). Senza riquadri il pulsante deve essere l'unico «Invia» della
+   schermata. Ogni altra azione d'invio (la chat «Supporto» accanto, un programma, un indirizzo) non ha legame: niente carta, niente
+   invio. Il legame (tipo, ref, nome, finestra) entra nella carta e nell'impronta e si riconfronta al clic. Come Hermes, ogni
+   destinazione si autorizza da sola (tools/send_message_tool.py:264-265). */
+const CAMPO_DELLA_MAIL = /^(?:da|from|mittente|a|to|per|destinatario|cc|ccn|bcc|oggetto|subject|corpo(?: del messaggio)?|testo(?: del messaggio)?|messaggio|message(?: body)?|body)$/iu;
+const CORPO_DELLA_MAIL = /^(?:corpo(?: del messaggio)?|testo(?: del messaggio)?|messaggio|message(?: body)?|body)$/iu;
+const TASTI_DI_INVIO = new Set(['enter', 'ctrl+enter', 'control+enter', 'cmd+enter', 'command+enter', 'meta+enter']);
+const nomeDellElemento = (e) => nomeDelCampo(e?.nome); // P20: la stessa normalizzazione del nome, una sola
+const tastiDiInvio = (azione) => {
+  const grezzi = typeof azione?.combinazione === 'string' ? azione.combinazione : Array.isArray(azione?.tasti) ? azione.tasti.join('+') : '';
+  return TASTI_DI_INVIO.has(grezzi.toLowerCase().replace(/\s+/gu, '').replace(/(?:return|invio)$/u, 'enter'));
+};
+const legameDellInvio = (s, v, azione, bersaglio) => {
+  if (v?.protezione !== 'invio' || azione?.ref == null || azione.ref === '') return null;
+  const e = elementoDi(s, bersaglio, azione);
+  if (!e || typeof e.ref !== 'string' || e.ref !== String(azione.ref) || refDoppio(s, azione)) return null;
+  const corpi = (s?.elementi ?? []).filter((x) => x?.ruolo === 'campo' && CORPO_DELLA_MAIL.test(nomeDellElemento(x)));
+  if (corpi.length !== 1) return null;
+  const finestra = chatDi(s, corpi[0]);
+  if (chatDi(s, e) !== finestra) return null;
+  // P14 (MEDIO-A): la stessa finestra come elemento (ref e rettangolo), nessuna cornice in mezzo, e UN SOLO «Invia» nella finestra,
+  // anche coi riquadri (un secondo «Invia» dentro il rettangolo della mail non si distingue dal suo).
+  const fin = finestraDi(s, corpi[0]);
+  if (fin && (!stessaCornice(finestraDi(s, e), fin) || inUnaCornice(s, e, corpi[0], fin))) return null;
+  const invii = (s?.elementi ?? []).filter((x) => x?.ruolo === 'pulsante' && x.visibile !== false && PULSANTE_DI_INVIO.test(nomeConfrontabile(x.nome ?? ''))
+    && (finestra === '' || chatDi(s, x) === finestra || !riquadro(x.rettangolo) || (fin && contiene(fin, x.rettangolo))));
+  if (fin && invii.length > 1) return null;
+  const name = nomeConfrontabile(e.nome ?? '');
+  if (tipoDi(azione) === 'tasti') {
+    if (e.ruolo !== 'campo' || !CAMPO_DELLA_MAIL.test(nomeDellElemento(e)) || !tastiDiInvio(azione)) return null;
+    return { kind: 'key', ref: e.ref, name, container: finestra };
+  }
+  if (e.ruolo !== 'pulsante' || !PULSANTE_DI_INVIO.test(name) || v.motivo === 'clic-senza-bersaglio') return null;
+  if (finestra === '' && (s?.elementi ?? []).filter((x) => x?.ruolo === 'pulsante' && PULSANTE_DI_INVIO.test(nomeConfrontabile(x.nome ?? ''))).length !== 1) return null;
+  return { kind: 'click', ref: e.ref, name, container: finestra };
+};
+// P16 (BASSO-3): il ref dell'azione su più elementi della scena: la politica e l'esecuzione possono prendere elementi diversi.
+const refDoppio = (s, azione) => azione?.ref != null && azione.ref !== ''
+  && (s?.elementi ?? []).filter((x) => x?.ref != null && String(x.ref) === String(azione.ref)).length > 1;
+const chiaveDelLegame = (l) => (l ? JSON.stringify([l.kind, l.ref, l.name, l.container]) : '');
 const unicoDi = (s, adatto) => { const tutti = (s?.elementi ?? []).filter((x) => x && adatto(x)); return tutti.length === 1 ? tutti[0] : null; };
 const doveDelSi = (v, azione, s, bersaglio) => {
   if (v.protezione !== 'invio') return null;
@@ -601,7 +706,15 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
     const genere = g.genere === 'app' ? { genere: 'app' } : {};
     emetti(EVENTI.guardia, { passo: n, sito: g.sito, motivo: g.motivo, fase: 'chiedi', ...genere });
     if (typeof porte.chiediPersona !== 'function') return 'guardia';
-    const r = await aspettandoLaPersona(() => conTetto((segnale) => porte.chiediPersona({ motivo: 'guardia', tipo: 'guardia', ...rigaDellaGuardia(g) }, segnale),
+    const cassa = cassaDi(s) ? datiCassa(s) : null;
+    if (cassa && stessaRiserva(identitaCassa(s))) cassa.resta = Math.round((cassa.resta + cassa.totale.importo) * 100) / 100;
+    if (cassa && fuoriTetto(cassa)) {
+      await aspettandoLaPersona(() => chiediAllaPersona({ motivo: 'conferma', protezione: 'pagamento',
+        ...cassa, bloccato: true })).catch(() => {});
+      return 'acquisto-bloccato';
+    }
+    const r = await aspettandoLaPersona(() => conTetto((segnale) => porte.chiediPersona({ motivo: 'guardia', tipo: 'guardia', ...rigaDellaGuardia(g),
+      ...cassa }, segnale),
       lim.msAttesaPermesso, lim.msAnnullamento));
     if (r.scaduto) return 'attesa-scaduta';
     if (r.errore) return DOMANDA_NON_MOSTRATA; // la carta non si è potuta mostrare: come le altre carte (ccd9)
@@ -619,12 +732,31 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
   };
   const chiediAllaPersona = async (q, segnale) => {
     const r = await porte.chiediPersona(q, segnale);
-    if (q?.motivo !== 'guardia' && sulloSchermo()) rinnovaSiDelCompito();
+    if ((!porte.liveSteering || !obsoleto()) && q?.motivo !== 'guardia' && sulloSchermo()) rinnovaSiDelCompito();
     return r;
   };
-  const contesto = { richiesta: intenzioniDallaFrase(testoDellaPersona), piano, sospetto: false, testoDellaPersona: String(testoDellaPersona ?? '') };
-  // il tetto viene SOLO dalle parole della persona o dalla riga «Posso» (condizione del Desktop), mai dal modello o da una pagina
-  let tetto = tettoDallaFrase(testoDellaPersona); let fonteTetto = tetto ? 'frase' : null;
+  const contesto = { piano, sospetto: false };
+  let citazione, ordinale, destinatario, cartellaNominata, metodoNominato;
+  function leggiRichiesta(testoDellaPersona) {
+    contesto.richiesta = intenzioniDallaFrase(testoDellaPersona);
+    contesto.testoDellaPersona = String(testoDellaPersona ?? '');
+    citazione = String(testoDellaPersona ?? '').slice(0, 80);
+    ordinale = leggiOrdinale(testoDellaPersona);
+    destinatario = nomeNellaFrase(testoDellaPersona, 'destinatario');
+    cartellaNominata = nomeNellaFrase(testoDellaPersona, 'cartella');
+    metodoNominato = nomeNellaFrase(testoDellaPersona, 'metodo');
+    return tettoDallaFrase(testoDellaPersona);
+  }
+  let tetto = leggiRichiesta(testoDellaPersona);
+  const originale = String(testoDellaPersona ?? '');
+  let fonteTetto = tetto ? 'frase' : null;
+  const registro = porte.registroConsegna;
+  let ultimoPagamento = null; let invio = false;
+  const ricevuteViste = new Set();
+  let incerto = false;
+  const revisione = () => porte.revisione?.() ?? 0;
+  let versione = 0;
+  const obsoleto = () => revisione() !== versione;
   let speso = 0; let ultimoSottoTetto = null; const spese = [];
   /* Secondo giro (revisore A, 5a): in cassa ogni conferma è un pagamento («Avanti», «Continua»), ma non paga per forza. Sotto il tetto la
      sua cifra si RISERVA (conta per il tetto, come Hermes che prenota la spesa prima della chiamata, tools/mcp_tool_costs.py:175-191) e si
@@ -634,12 +766,10 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
   let riserva = null;
   // chi ha deciso ogni azione delicata (Frontend): 'frase' | 'tocco-posso' | 'si-carta' | 'serie' | 'permesso'
   const fonteVoce = { pagare: 'frase', inviare: 'frase', cancellare: 'frase' }; const decisioni = [];
-  const citazione = String(testoDellaPersona ?? '').slice(0, 80);
   // C10 (revisione PR19): ogni confronto di domini del ciclo passa da `dominioSotto`, che non accetta un suffisso pubblico come sito
   const nelPianoDi = (s) => (piano?.domini ?? []).some((x) => luogoCoperto(s?.dominio, x)); // B-3: accounts.google.com non è «Google»
   // l'ordinale vale finché non è stato rispettato UNA volta su una lista (verifica del Mobile V3): «apri il primo contatto» non
   // impone «il primo» anche ai messaggi dentro quella chat
-  let ordinale = leggiOrdinale(testoDellaPersona);
   const partenza = adesso();
   let fermo = 0; // millisecondi passati ad aspettare la persona: l'orologio dei tetti è fermo (Mobile)
   const storia = []; const protezioni = [];
@@ -691,7 +821,8 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
     // cura del rosso (R1): fra i soli modi di premere «Invia» (`premeInvia`); un invio d'altro tipo vuole il suo sì
     return siAttivi.find((e) => e.protezione === v.protezione && (e.motivo === v.motivo || e.daCassa === true || (v.protezione === 'invio' && e.premeInvia === true && premeInvia(v.motivo, azione))) && e.origine !== null
       && e.origine === origineDi(s) && e.pagina !== null && e.pagina === paginaDi(s)
-      && (v.protezione !== 'pagamento' || (e.importi !== '' && e.importi === importiDi(s) && e.totale !== '' && e.totale === chiaveTotale(s) && (e.daCassa === true || confermaDelloStessoPagamento(bersaglio))))
+      && (v.protezione !== 'pagamento' || (e.importi !== '' && e.importi === importiDi(s) && e.totale !== '' && e.totale === chiaveTotale(s)
+        && e.cassa === identitaCassa(s) && !pagaNudo(bersaglio, v) && (e.daCassa === true || confermaDelloStessoPagamento(bersaglio))))
       // un invio vale solo verso lo STESSO destinatario letto a schermo; se il destinatario non si legge, ogni invio chiede (Mobile)
       && (v.protezione !== 'invio' || (e.destinatario !== null && e.destinatario === destinatarioDelSi(s)))
       // secondo giro (R1, 5j): lo stesso posto (lo stesso campo di chat, lo stesso pulsante)
@@ -707,7 +838,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
   const ricordaSi = (v, s, azione, bersaglio = null) => {
     const nuovo = { protezione: v.protezione, motivo: v.motivo, origine: origineDi(s), pagina: paginaDi(s), importi: importiDi(s), totale: chiaveTotale(s),
       destinatario: destinatarioDelSi(s), sospetto: contesto.sospetto, passo: n, azioni: [tipoDi(azione)], premeInvia: v.protezione === 'invio' && premeInvia(v.motivo, azione),
-      dove: doveDelSi(v, azione, s, bersaglio) };
+      cassa: v.protezione === 'pagamento' ? identitaCassa(s) : null, dove: doveDelSi(v, azione, s, bersaglio) };
     siAttivi.push(nuovo); conferme.push(nuovo);
     return nuovo;
   };
@@ -715,29 +846,114 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
   // lasciare la pagina o l'origine chiude l'operazione
   const lasciaPagina = (s) => { for (const e of [...siAttivi]) if (e.origine !== origineDi(s) || e.pagina !== paginaDi(s)) consumaSi(e); };
 
-  const trascorso = () => adesso() - partenza - fermo;
+  const recupero = porte.recupero;
+  recupero?.orologio(adesso, lim.millisecondi);
+  const trascorso = () => recupero ? recupero.tempo() : adesso() - partenza - fermo;
   // la presa della persona si annuncia all'inizio e alla fine (Frontend: pillola «Non guardo lo schermo finché non riprendi»)
   let ultimaAttesaMs = null; let ultimaAssenza = null; let ultimoDispositivo = null;
   // dove il cursore annunciato si è fermato l'ultima volta: la partenza del volo dopo
   let ultimoPunto = null;
   const aspettandoLaPersona = async (fn) => {
     const t0 = adesso();
+    recupero?.attesa(true);
     emetti(EVENTI.pausa, { motivo: 'persona', fase: 'inizio' });
     try { return await fn(); } finally {
+      recupero?.attesa(false);
       const d = adesso() - t0; fermo += d; misure.msAttesa += d; ultimaAttesaMs = d;
       emetti(EVENTI.pausa, { motivo: 'persona', fase: 'fine' });
     }
   };
+  // P07-ter. La carta dell'invio vale per QUESTO messaggio. Scena 06 in modo Normale, anche col destinatario cambiato (avviso e
+  // «Faccio io» restano); scena 19 solo in Accesso pieno. «Faccio io» lascia la mano alla persona senza inviare. Ogni errore: niente invio.
+  let invioCambiato = null;
+  // P12 (ALTO-2): il legame del sì in corso e la sola ripetizione ammessa (stessa azione, subito, dopo la carta nuova).
+  let legameSi = null; let siPronto = null;
+  const INVIO_LIBERO = Object.freeze(['procedi', 'procedi-e-segna']);
+  const rispostaInvio = async (rev, r) => {
+    const pieno = rev.pieno === true;
+    let x = null; let esito = null;
+    try { x = await aspettandoLaPersona(() => rev.chiedi({ card: { ...r.card, fullAccess: pieno }, scena: pieno ? '19' : '06', approvalToken: r.approvalToken })); } catch { x = null; }
+    try { esito = x && typeof x === 'object' ? rev.revisione.rispondi(x) : null; } catch { esito = null; }
+    if (esito?.ok === true && esito.status === 'authorized') return 'si';
+    if (esito?.ok === true && esito.handoff === true) { try { rev.lasciaLaMano?.(); } catch { /* ferma comunque */ } return 'faccio-io'; }
+    try { rev.revisione.ferma(); } catch { /* niente invio comunque */ }
+    return 'invio-annullato';
+  };
+  // P08-a: una risposta della porta fuori dalla lista chiusa ferma il giro; una promessa rifiutata non resta appesa.
+  const muta = (x) => { try { if (typeof x?.then === 'function') x.then(null, () => {}); } catch { /* resta sconosciuta */ } return x; };
+  const rivediInvio = async (rev, s, v, azione, bersaglio) => {
+    let d = 'ferma';
+    try { d = muta(rev.decidi(v.decisione, { sospetto: contesto.sospetto === true })); } catch { d = 'ferma'; }
+    if (d === 'ferma') return 'ferma';
+    // «libero» solo per i valori esatti che decisioneInvio lascia passare; la carta solo per 'chiedi'; il resto non invia.
+    if (INVIO_LIBERO.includes(d)) return 'libero';
+    if (d !== 'chiedi') return 'revisione-risposta-sconosciuta';
+    // P12: un sì ancora aperto vale solo per la ripetizione subito dopo la carta nuova, della stessa azione legata; ogni altro lo annulla.
+    const legame = legameDellInvio(s, v, azione, bersaglio);
+    const pronto = siPronto; siPronto = null; legameSi = null;
+    let aperto = false;
+    try { aperto = rev.revisione.stato().status === 'authorized'; } catch { return 'invio-annullato'; }
+    if (aperto) {
+      if (pronto && legame && pronto.n === n && pronto.chiave === chiaveDelLegame(legame)) { legameSi = legame; return 'si'; }
+      try { rev.revisione.ferma(); } catch { /* niente invio comunque */ }
+    }
+    let m = null; let r = null;
+    try { m = await rev.leggi(s); } catch { m = null; }
+    try { r = rev.revisione.richiedi(legame && m && typeof m === 'object' ? { ...m, target: legame } : m); } catch { r = { ok: false, reason: 'error' }; }
+    if (r?.ok !== true) {
+      if (['hidden', 'incomplete', 'error'].includes(r?.reason)) { try { rev.rifiuto?.('hidden'); } catch { /* niente invio comunque */ } return 'invio-nascosto'; }
+      return r?.reason === 'uncertain' ? 'invio-incerto' : 'invio-annullato';
+    }
+    if (!legame) { try { rev.revisione.ferma(); } catch { /* niente invio comunque */ } return 'invio-non-legato'; }
+    legameSi = legame;
+    return rispostaInvio(rev, r);
+  };
+  const controlloInvio = async (rev, segnale, azione, v) => {
+    let m = null; let p = null; let ora = null;
+    try {
+      const fresco = await porte.guarda(segnale);
+      m = fresco && !controlloSchermo(fresco) && !obsoleto() ? await rev.leggi(fresco) : null;
+      ora = m ? legameDellInvio(fresco, v, azione, null) : null;
+    } catch { m = null; }
+    if (!m) return 'invio-non-verificato';
+    // P12: l'elemento cliccato e la sua finestra devono essere quelli della carta, altrimenti niente invio.
+    if (!legameSi || !ora || chiaveDelLegame(ora) !== chiaveDelLegame(legameSi) || m === null || typeof m !== 'object') {
+      try { rev.revisione.ferma(); } catch { /* niente invio comunque */ }
+      return 'invio-cambiato';
+    }
+    try { p = muta(rev.revisione.primaDellInvio({ ...m, target: legameSi })); } catch { p = null; }
+    if (p?.ok === true) return true;
+    if (p?.reason === 'changed' && p.card) { invioCambiato = p; return 'invio-cambiato'; }
+    if (p?.reason === 'expired') return 'invio-scaduto';
+    return 'invio-non-verificato';
+  };
   // ⛔ La strozzatura: ogni uscita passa da qui, quindi non esiste un'uscita muta (pilota del telefono, 13/08).
   const chiudi = (esito, motivo, extra = {}) => {
+    const stop = fermoDallaPersona();
+    // Una carta che la nuova revisione ha ritirato non è un rifiuto.
+    // Un vero Stop e una consegna incerta hanno sempre precedenza.
+    if (recupero && !stop && motivo === 'pulsante-ferma' && porte.cartaRitirata?.() && obsoleto() && !registro?.pendente()) return { ripianifica: true };
+    if (stop && motivo !== stop) { esito = 'fermato'; motivo = stop; extra = { inCorsoAlFermo: extra.inCorsoAlFermo, stopAcknowledged: extra.stopAcknowledged }; }
+    if (porte.pagamento && incerto) {
+      porte.pagamento('uncertain');
+      extra = { ...extra,paymentStatus:'uncertain',nonRiprovare:true,verificato:null };
+    }
     // le azioni fatte sotto ogni sì, col passo in cui è stato dato (Mobile, T2)
+    if (motivo === 'mano-della-persona' && porte.manoFisica?.()) {
+      esito = 'pausa';
+      ultimoDispositivo = porte.dispositivo?.() ?? null;
+    }
     const sottoISi = conferme.map((e) => ({ passo: e.passo, protezione: e.protezione, azioni: [...e.azioni] }));
     // Frontend (03/11): con che cosa la persona ha preso il computer, perché l'aiutante manca, quanto si è aspettato. Solo aggiunte.
     const dettagli = { dispositivo: motivo === 'mano-della-persona' ? ultimoDispositivo : null, assenza: motivo === 'aiutante-assente' ? ultimaAssenza : null,
       attesaMs: motivo === 'attesa-scaduta' ? ultimaAttesaMs : null };
     const fine = { esito, motivo, passi, millisecondi: trascorso(), protezioni, storia, verificato: null, causa: null, conferme: sottoISi,
       decisioni: decisioni.map((x) => ({ ...x })), spese: spese.map((x) => ({ ...x })), ...dettagli, ...extra };
-    emetti(esito === 'fermato' ? EVENTI.fermato : EVENTI.esito, {
+    fine.outcome = esitoDelCompito(fine);
+    if (fine.outcome === 'cancelled') fine.stopAcknowledged = fine.stopAcknowledged !== false && porte.inputInCorso?.() !== true;
+    emetti(esito === 'pausa' ? EVENTI.pausa : esito === 'fermato' ? EVENTI.fermato : EVENTI.esito, {
+      outcome: fine.outcome, stopAcknowledged: fine.stopAcknowledged, inCorsoAlFermo: fine.inCorsoAlFermo,
+      ...(fine.paymentStatus && { paymentStatus:fine.paymentStatus }),
       esito, motivo, passi, millisecondi: fine.millisecondi, protezioni: protezioni.length, verificato: fine.verificato, conferme: sottoISi,
       decisioni: fine.decisioni, spese: fine.spese, dispositivo: fine.dispositivo, assenza: fine.assenza, attesaMs: fine.attesaMs, modo,
       // perché si è fermato davanti a pagare/inviare/cancellare: 'sospetto' | 'non-chiesto' | 'politica'; 'ForegroundRestricted' col primo piano negato
@@ -803,6 +1019,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
     if (!(ms > 0)) return null;
     for (let resto = ms; resto > 0; resto -= FETTA_DEL_VOLO_MS) {
       if (segnale?.aborted) return 'tempo';
+      if (recupero && obsoleto()) return null;
       const f = fermoDallaPersona(); if (f) return f;
       await attesa(Math.min(FETTA_DEL_VOLO_MS, resto), segnale);
     }
@@ -818,9 +1035,14 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
     if (ASSENZE.has(r.v.assenza)) { ultimaAssenza = r.v.assenza; return null; }
     // qui e non a ogni lettura: valgono così tutti i punti che rileggono lo schermo. Un sospetto portato dall'ospite resta il suo.
     let zoneGuscio = [];
-    if (typeof porte.zoneDiTalos === 'function') { try { zoneGuscio = zoneDa(await porte.zoneDiTalos()); } catch { zoneGuscio = []; } }
+    if (typeof porte.zoneDiTalos === 'function') {
+      try { zoneGuscio = zoneDa(await porte.zoneDiTalos(r.v)); } catch { if (porte.attendiHud) return null; }
+      if (porte.attendiHud && !zoneGuscio.length) return null;
+    }
     const zone = [...zoneDa(r.v.zoneDiTalos), ...zoneGuscio];
     let v = { ...r.v, zoneDiTalos: zone };
+    if (porte.pagamento && !incerto) for (const id of dettagliCassa(v).ordini) ricevuteViste.add(id);
+    if (recupero && v.browser && !v.origineFresca) recupero.problema('origin');
     // gli elementi col centro sotto una finestra di TALOS si segnano: il modello sa che non sono raggiungibili
     if (zone.length && Array.isArray(v.elementi)) v.elementi = v.elementi.map((e) => (e && typeof e === 'object' && nellaZona(zone, centroDi(e)) ? { ...e, coperto: true } : e));
     // (b) la prima lettura dopo un clic al buio: schermo cambiato ⇒ il clic ha fatto qualcosa, i fallimenti di fila ripartono da zero
@@ -864,7 +1086,8 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
   // motivo e suggerimento stanno su UNA riga e il resto di un lotto su UNA riga: col lotto massimo il motivo non esce mai dalla vista.
   const annota = (azione, bersaglio, esito, motivo, extra = {}, suggerimento = null) => {
     storia.push(`passo ${passi}: ${tipoDi(azione)}${bersaglio?.nome ? ` «${String(bersaglio.nome).slice(0, 40)}»` : ''} → ${esito}${motivo ? ` (${motivo})` : ''}${suggerimento ? `. ${suggerimento}` : ''}`);
-    emetti(EVENTI.passo, { n, fase: 'esito', tipo: tipoDi(azione), esito, motivo: motivo ?? null, modo: MODI.has(extra.modo) ? extra.modo : modo, processo: extra.processo ?? null });
+    emetti(EVENTI.passo, { n, fase: 'esito', tipo: tipoDi(azione), esito, motivo: motivo ?? null, modo: MODI.has(extra.modo) ? extra.modo : modo,
+      processo: extra.processo ?? null, ...(extra.dispatch ? { dispatch: extra.dispatch } : {}) });
   };
   const segnaResto = (azioni, da, esito) => {
     const resto = azioni.slice(da);
@@ -948,14 +1171,12 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
   // T8: i domini del piano con una voce nel portachiavi (li dichiara chi monta il ciclo): la carta li elenca, mai il segreto
   const accessi = new Set((Array.isArray(piano?.accessi) ? piano.accessi : []).map((d) => String(d).toLowerCase()).filter(Boolean));
   let ponte = null; // T9: il pagamento avviato col sì della carta, per la conferma sulla pagina raggiunta da QUELL'azione
-  const destinatario = nomeNellaFrase(testoDellaPersona, 'destinatario');
-  const cartellaNominata = nomeNellaFrase(testoDellaPersona, 'cartella');
   // T11 (OK di Desktop e Mobile, 02/11): quale metodo salvato paga lo decide la persona. Coperto dal sì della cassa solo quello che la
   // frase nomina senza ambiguità («con la Visa», «la 4242»); se la frase non ne nomina nessuno, solo quello già scelto dalla pagina,
   // e uno solo. Più metodi senza nome, un nome che ne indica due, o un altro metodo rispetto a quello nominato o scelto: carta.
   // CU-5: i nomi vengono solo da «con …»; se la frase ne dice uno e a schermo non combacia con nessun metodo, si chiede (la persona
   // voleva un altro metodo); il metodo nominato è anche quello che la carta della cassa mostra
-  const metodoNominato = nomeNellaFrase(testoDellaPersona, 'metodo');
+  let pagamentoRevocato = false; let riconferma = false;
   const metodiNominati = (s) => metodiDi(s).filter((m) => combaciaPerIntero(metodoNominato, distintiveDelMetodo(m), 'dentro'));
   const metodoDelPonte = (b, s) => {
     if (metodoNominato !== null) { // nominato (o ambiguo): mai il ripiego sul preselezionato
@@ -965,12 +1186,32 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
     const scelti = metodiDi(s).filter(giaScelto);
     return scelti.length === 1 && stessoRef(scelti[0], b);
   };
-  const metodoDellaCassa = (s) => { const n = metodiNominati(s); return n.length === 1 ? String(n[0].nome).slice(0, 40) : metodoDi(s); };
-  // T9 + T11: cosa copre il ponte aperto dal «Paga ora» col sì della cassa, sulla pagina NUOVA raggiunta da quell'azione, con lo stesso
-  // totale etichettato e la stessa origine, senza sospetto: la scelta del metodo salvato (una volta) e la conferma (che chiude il ponte).
-  // La stessa funzione serve alla domanda unica T6, che così non chiede ciò che il ponte coprirà.
+  const metodoDellaCassa = (s) => {
+    // Alla cassa del desktop conta la selezione effettiva, anche quando il piano cita un'altra carta.
+    if (s.browser || registro) return metodoDi(s);
+    const n = metodiNominati(s);
+    return n.length === 1 ? String(n[0].nome).slice(0, 40) : metodoDi(s);
+  };
+  const residuo = () => tetto ? Math.max(0, Math.round((tetto.importo - speso) * 100) / 100) : null;
+  const datiCassa = (s) => ({ ...dettagliCassa(s), totale: totaleFinale(s), metodo: metodoDellaCassa(s), tetto, resta: residuo() });
+  const identitaCassa = (s) => {
+    const { dominio, articoli, spedizione, ricevute, detail, taxIncluded } = dettagliCassa(s);
+    // La presenza del comando di pagamento serve al riscontro finale. La conferma può avere un altro nome.
+    const campi = (s.elementi ?? []).filter((e) => e && !e.riservato && (e.valore != null || e.stato?.selezionato))
+      .map((e) => [e.nome, e.valore, e.stato?.selezionato]);
+    return JSON.stringify([dominio, articoli, spedizione, ricevute, metodoDellaCassa(s), chiaveTotale(s), campi,
+      ...(porte.pagamento ? [detail,taxIncluded] : [])]);
+  };
+  const stessaRiserva = (identita) => riserva?.identita === identita && !contesto.sospetto
+    && riserva.valuta === tetto?.valuta && speso <= tetto.importo + 1e-9;
+  const stessaCassa = (s, dopo) => identitaCassa(s) === identitaCassa(dopo) && importiDi(dopo) === importiDi(s)
+    && (!s.browser || Boolean(dettagliCassa(dopo).dominio));
+  const pagaNudo = (b, v) => [b?.nome, v?.prova].some((x) => /^(?:paga|pay)$/iu.test(String(x ?? '').replace(/[^\p{L}\d\s]/gu, '').trim()));
+  const fuoriTetto = (d) => Boolean(d.tetto && (!d.totale || d.totale.valuta !== d.tetto.valuta
+    || Math.round(d.totale.importo * 100) > Math.round(d.resta * 100)));
+
   const copertoDalPonte = (v0, a, b, s, pv) => {
-    if (!pv || contesto.sospetto || v0?.decisione !== 'chiedi') return null;
+    if (!pv || (v0?.protezione === 'pagamento' && (pagaNudo(b, v0) || pv.cassa !== identitaCassa(s))) || contesto.sospetto || v0?.decisione !== 'chiedi') return null;
     const tot = totaleFinale(s);
     if (!tot || `${tot.importo}|${tot.valuta}` !== pv.chiave || origineDi(s) !== pv.origine || paginaDi(s) === pv.pagina) return null;
     if (v0.protezione === 'pagamento' && confermaDelloStessoPagamento(b)) return 'conferma';
@@ -980,6 +1221,11 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
   };
 
   try {
+    if (porte.frenoNonPronto) return chiudi('fermato', porte.frenoNonPronto);
+    if (registro?.pendente()) {
+      await registro.riconcilia(() => chiediAllaPersona({ motivo: 'riconcilia' }));
+      return chiudi('fermato', 'consegna-incerta', { nonRiprovare: true });
+    }
     if (typeof porte.consensoDelCompito === 'function') {
       await rileggiRicordati();
       // decisione 239 (owner 05/11): la carta iniziale c'è anche quando ogni luogo del compito è ricordato; la riga «Posso» e gli accessi
@@ -996,7 +1242,69 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
       }
     }
     for (;;) {
+      const risultato = await avanza();
+      if (risultato.ripianifica) continue;
+      if (risultato.outcome !== 'paused') return risultato;
+      if (porte.privateHandoff) {
+        // Ritira subito i sì puntuali e i luoghi aggiunti in questo tentativo.
+        // La verifica dei luoghi del piano resta obbligatoria anche senza il sì.
+        dimenticaConsensi();
+        consensoDato = false;
+        riconferma = true;
+        invio = false;
+        daRicordo.clear();
+        consentiti.app = new Set((piano.app ?? []).map(String));
+        consentiti.domini = new Set(canonici((piano.domini ?? []).map(String)));
+      } else if (registro?.pendente() || porte.inputInCorso?.()) return risultato;
+      const ripreso = await aspettandoLaPersona(() => porte.attendiRipresa());
+      const stop = fermoDallaPersona();
+      if (stop && stop !== 'mano-della-persona') return chiudi('fermato', stop);
+      if (!ripreso || stop) return risultato;
+      if (porte.privateHandoff && (registro?.pendente() || porte.inputInCorso?.())) return risultato;
+      dimenticaConsensi();
+      storia.push('Controllo restituito dalla persona. Rileggere la finestra prima di agire.');
+    }
+  } catch {
+    return chiudi('non-riuscito', 'errore-interno');
+  }
+
+  function dimenticaConsensi() {
+    statoGuardia = STATO_GUARDIA_VUOTO; siDelCompito = null; siDialogo = null;
+    siAttivi.length = 0; ponte = null; ultimoSottoTetto = null; riserva = null;
+  }
+
+  async function avanza() {
+    for (;;) {
+      if (!incerto) porte.pagamento?.(null);
+      if (obsoleto()) {
+        dimenticaConsensi(); invio = false; versione = revisione();
+        if (porte.liveSteering) {
+          consensoDato = false;
+          riconferma = true;
+          ultimoPunto = null;
+          daRicordo.clear();
+          consentiti.app = new Set((piano.app ?? []).map(String));
+          consentiti.domini = new Set(canonici((piano.domini ?? []).map(String)));
+        }
+        const correzione = porte.correzione?.();
+        if (correzione) {
+          const testo = porte.liveSteering ? originale + '\n' + correzione : correzione;
+          const limite = leggiRichiesta(testo);
+          pagamentoRevocato = !contesto.richiesta.pagare || Boolean(limite && tetto && limite.valuta !== tetto.valuta);
+          if (limite && (!tetto || limite.importo < tetto.importo)) { tetto = limite; fonteTetto = 'frase'; }
+        }
+      }
+      if (porte.attendiHud) {
+        const prima = adesso();
+        recupero?.attesa(true);
+        const pronto = await porte.attendiHud();
+        recupero?.attesa(false);
+        if (!pronto) return chiudi('fermato', fermoDallaPersona() ?? (recupero?.bloccato() ? 'recupero-bloccato' : 'freno-perso'));
+        if (recupero && obsoleto()) continue;
+        fermo += adesso() - prima;
+      }
       const s0 = await guarda();
+      if (recupero && obsoleto()) continue;
       if (!s0) return chiudi('assente', 'aiutante-assente');
       let s = s0;
       const stop = controlloSchermo(s);
@@ -1025,13 +1333,17 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
           continue; // dopo la persona si rilegge lo schermo
         }
       }
-      if (trascorso() >= lim.millisecondi) return chiudi('fermato', 'tetto-tempo');
+      if (recupero && !recupero.disponibile()) continue;
+      if (!recupero && trascorso() >= lim.millisecondi) return chiudi('fermato', 'tetto-tempo');
       if (passi >= lim.passi) return chiudi('fermato', 'tetto-passi');
 
       const t0 = adesso();
       const risposta = await conTetto((segnale) => porte.chiedi({ osservazione: s, storia: [...storia] }, segnale), lim.msPerPasso, lim.msAnnullamento);
       misure.richieste += 1; misure.msModello += adesso() - t0;
       const r = risposta.v;
+      const stopDopoModello = fermoDallaPersona();
+      if (stopDopoModello) return chiudi('fermato', stopDopoModello);
+      if (obsoleto() || (recupero && !recupero.disponibile())) continue;
       let azioni = r && Array.isArray(r.azioni) ? r.azioni : null;
       if (!r || (!azioni && !r.fine)) {
         fallimenti += 1;
@@ -1061,7 +1373,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
       const preRisposte = new Map();
       if (typeof porte.chiediPersona === 'function') {
         // C3 (revisione PR19): la foto porta anche il sospetto di adesso, e ogni voce il suo bersaglio
-        const voci = []; const foto = { origine: origineDi(s), pagina: paginaDi(s), importi: importiDi(s), totale: chiaveTotale(s), sospetto: contesto.sospetto === true, destinatario: destinatarioDelSi(s) };
+        const voci = []; const foto = { cassa: identitaCassa(s), origine: origineDi(s), pagina: paginaDi(s), importi: importiDi(s), totale: chiaveTotale(s), sospetto: contesto.sospetto === true, destinatario: destinatarioDelSi(s) };
         const bersagliDelleVoci = new Map();
         // T11: il ponte vale per l'azione subito dopo quella che l'ha aperto; qui si segue come farà il ciclo, azione per azione
         let pv = ponte && ponte.passo === n ? ponte : null;
@@ -1076,8 +1388,9 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
           if (copre) continue; // lo coprirà il sì della cassa: non entra nella domanda unica
           if (v0.decisione !== 'chiedi' || siValido(v0, s, b, a)) continue;
           if (v0.prova === 'scritture-miste') continue; // S-5: il pulsante illeggibile ha la sua carta, col testo e le lettere strane
-          if (v0.protezione === 'pagamento' && tetto && contesto.richiesta?.pagare === true) continue; // col tetto il pagamento lo decide il tetto
-          voci.push({ id: k, protezione: v0.protezione, prova: v0.prova, ...(v0.protezione === 'pagamento' ? { importo: totaleFinale(s) } : {}) });
+          if (v0.protezione === 'pagamento' && (registro || s.browser || pagaNudo(b, v0)
+            || (tetto && (contesto.richiesta.pagare || fuoriTetto(datiCassa(s)))))) continue;
+          voci.push({ id: k, protezione: v0.protezione, prova: v0.prova, ...(v0.protezione === 'pagamento' ? { importo: totaleFinale(s), ...datiCassa(s) } : {}) });
           bersagliDelleVoci.set(k, b);
         }
         if (voci.length >= 2) {
@@ -1087,21 +1400,28 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
           if (r.errore) return chiudi('fermato', DOMANDA_NON_MOSTRATA);
           const risp = r.v;
           if (risp !== 'si' && (risp === null || typeof risp !== 'object')) return chiudi('fermato', 'pulsante-ferma');
-          for (const voce of voci) preRisposte.set(voce.id, { ...foto, protezione: voce.protezione, bersaglio: bersagliDelleVoci.get(voce.id), risposta: risp === 'si' ? 'si' : (risp[voce.id] === 'si' ? 'si' : 'no') });
+          for (const voce of voci) preRisposte.set(voce.id, { ...foto, metodo: voce.metodo, protezione: voce.protezione, bersaglio: bersagliDelleVoci.get(voce.id), risposta: risp === 'si' ? 'si' : (risp[voce.id] === 'si' ? 'si' : 'no') });
         }
       }
+      const permessiAggiunti = new Set();
       let fineNelLotto = null;
       let fattaNelLotto = false; // un'azione di questo lotto è già partita (giro 3, N1)
       let ultimaNellaGuardia = false; // l'azione appena fatta cambiava qualcosa nella guardia (anche in un riquadro, D3): il lotto si chiude lì
       for (let i = 0; i < Math.min(azioni.length, perLotto); i += 1) {
-        if (ultimaNellaGuardia) { segnaResto(azioni, i, 'non-eseguita'); break; }
+        if (obsoleto() || ultimaNellaGuardia) { segnaResto(azioni, i, 'non-eseguita'); break; }
         const azione = azioni[i];
         n += 1;
         // dalla seconda azione si rilegge lo schermo: la modale aperta dall'azione prima, il freno perso, la mano (Mobile S1-4, S2-2).
         // Con la guardia accesa anche per la prima: la pagina può cambiare da sola mentre il modello pensa (revisione Q, D1)
-        if (i > 0 || guardiaAccesa) {
+        if (recupero || i > 0 || guardiaAccesa || siPronto || preRisposte.get(i)?.protezione === 'pagamento') {
           const fresco = await guarda();
+          if (recupero && obsoleto()) { segnaResto(azioni, i, 'non-eseguita'); break; }
           if (!fresco) { segnaResto(azioni, i, 'non-eseguita'); return chiudi('assente', 'aiutante-assente'); }
+          if (recupero && s0.browser && fresco.origineFresca !== s0.origineFresca) {
+            recupero.problema('origin');
+            segnaResto(azioni, i, 'non-eseguita');
+            break;
+          }
           s = fresco;
           const ferma = controlloSchermo(s);
           if (ferma) { segnaResto(azioni, i, 'non-eseguita'); return chiudi('fermato', ferma); }
@@ -1119,7 +1439,8 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
           const ferma = fermoDallaPersona();
           if (ferma) { segnaResto(azioni, i, 'non-eseguita'); return chiudi('fermato', ferma); }
         }
-        if (trascorso() >= lim.millisecondi) { segnaResto(azioni, i, 'non-eseguita'); return chiudi('fermato', 'tetto-tempo'); }
+        if (recupero && !recupero.disponibile()) { segnaResto(azioni, i, 'non-eseguita'); break; }
+        if (!recupero && trascorso() >= lim.millisecondi) { segnaResto(azioni, i, 'non-eseguita'); return chiudi('fermato', 'tetto-tempo'); }
         if (tipoDi(azione) === 'fine') { fineNelLotto = azione; segnaResto(azioni, i + 1, 'non-eseguita'); break; }
         if (tipoDi(azione) === 'chiedi_persona') {
           emetti(EVENTI.pausa, { motivo: `chiedi_persona:${azione.motivo ?? 'scelta'}` });
@@ -1159,7 +1480,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
           segnaResto(azioni, i, 'non-eseguita');
           break; // si rilegge lo schermo in cima, ora sulla finestra consentita
         }
-        if (consensoDato) {
+        if (consensoDato || (porte.privateHandoff && typeof porte.consensoDelCompito === 'function')) {
           await rileggiRicordati();
           // un luogo consentito solo dal ricordo e tolto adesso dalla persona: la carta torna, poi si rilegge lo schermo in cima al giro
           const qui = luogoCorrente(s);
@@ -1229,18 +1550,25 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
             const dopo = await guarda();
             if (!dopo) { segnaResto(azioni, i, 'non-eseguita'); return chiudi('assente', 'aiutante-assente'); }
             const ancoraLi = (Array.isArray(dopo.elementi) ? dopo.elementi : []).some((e) => chiedeIlCodice(e) || pulsanteDelPagamento(e));
-            emetti(EVENTI.protezione, { passo: n, manoAllaPersona: mano, esito: ancoraLi ? 'conferma-a-schermo' : 'pagato-dalla-persona' });
+            emetti(EVENTI.protezione, { passo: n, manoAllaPersona: mano, esito: ancoraLi ? 'conferma-a-schermo' : 'pagamento-non-verificato' });
             if (ancoraLi) {
               storia.push(`passo ${passi}: la conferma del pagamento è ancora a schermo: TALOS non la preme`);
               segnaResto(azioni, i, 'non-eseguita');
               return chiudi('fermato', 'pagamento-non-completato');
             }
-            storia.push(`passo ${passi}: hai pagato tu${totale ? ` ${String(totale.importo.toFixed(2)).replace('.', ',')} ${totale.valuta === 'EUR' ? '€' : totale.valuta}` : ''}`);
+            storia.push(`passo ${passi}: pagamento lasciato alla persona, esito non verificato${totale ? ` (${totale.importo} ${totale.valuta})` : ''}`);
           } else storia.push(`passo ${passi}: la persona ha completato la verifica della banca`);
           segnaResto(azioni, i, 'non-eseguita'); // si rilegge lo schermo dopo la persona
           break;
         }
         let bersaglio = primaLettura ?? await leggiBersaglio(azione, s);
+        // P16 (BASSO-3): un ref che vale per due elementi non si esegue (né invio né altro): il modello sceglie di nuovo.
+        if (refDoppio(s, azione)) {
+          annota(azione, bersaglio, 'non-eseguita', 'ref-doppio');
+          storia.push(`passo ${passi}: lo stesso riferimento indica due elementi dello schermo: azione non eseguita`);
+          segnaResto(azioni, i + 1, 'non-eseguita');
+          break;
+        }
         // guardia degli ordinali: «il primo contatto» è il primo che si vede nella lista, non quello che sceglie il modello
         if (ordinale !== null && TIPI_CON_ORDINALE.has(tipoDi(azione)) && bersaglio?.inLista) {
           const atteso = nesimoInLista(s.elementi, ordinale);
@@ -1314,14 +1642,10 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
           if (v.protezione !== 'anti-robot') storia.push(`passo ${passi}: la persona ha risolto il controllo, si riparte`);
         }
         // i conti di questa azione (tetto, sì aperti e usati) si fotografano qui: se l'azione alla fine non parte, si disfano (Q, D4-D5)
-        const conti = { speso, ultimoSottoTetto, riserva, spese: spese.length, attivi: [...siAttivi], conferme: conferme.length, storia: storia.length };
+        const conti = { attivi: [...siAttivi], conferme: conferme.length };
+        let registraSpesa = null;
         let siUsato = null;
         const disfaConti = () => {
-          speso = conti.speso; ultimoSottoTetto = conti.ultimoSottoTetto; riserva = conti.riserva; spese.length = conti.spese;
-          // secondo giro (revisore A, 5a): la storia non dice «pagati» per un'azione che non è partita (prima restava «pagati 30 EUR»)
-          for (let k = conti.storia; k < storia.length; k += 1) {
-            if (/^passo \d+: (?:pagati|un passo verso un pagamento di) /u.test(storia[k])) storia[k] = storia[k].replace(/^(passo \d+): .*$/u, '$1: la spesa segnata per questa azione è annullata, l\'azione non è partita');
-          }
           siAttivi.splice(0, siAttivi.length, ...conti.attivi); conferme.length = conti.conferme;
           if (siUsato) siUsato.azioni.pop();
         };
@@ -1333,58 +1657,87 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
         let daEseguire = azione;
         let sotto = null; // il sì sotto cui si agisce (T2)
         let fonte = null; // chi ha deciso questa azione delicata (Frontend)
-        // tetto di spesa: vale in ogni permesso che non ferma già (sospetto, telefono, pagamento non chiesto restano fermi). Dalla
-        // decisione 239 la carta iniziale non si salta mai, quindi il tetto vale anche nei luoghi ricordati
-        // C1 (revisione PR19): il tetto vale solo se la persona ha chiesto di pagare; «cerca delle cuffie fino a 50 €» dà un tetto ma non un sì
-        if (v.protezione === 'pagamento' && tetto && contesto.richiesta?.pagare === true && v.decisione !== 'ferma') {
-          const tot = totaleFinale(s);
-          const chiave = tot ? `${tot.importo}|${tot.valuta}` : null;
-          const confermaSotto = ultimoSottoTetto && chiave && ultimoSottoTetto.chiave === chiave && ultimoSottoTetto.origine === origineDi(s)
-            && ultimoSottoTetto.pagina === paginaDi(s) && confermaDelloStessoPagamento(bersaglio) && !contesto.sospetto;
-          const soloUnPasso = v.motivo === 'conferma-in-cassa';
+        const pagamento = v.protezione === 'pagamento' && v.decisione !== 'ferma';
+        let oraInvio = null;
+        const cassa = pagamento ? datiCassa(s) : null;
+        const sempreChiedi = pagamento && (porte.pagamento || riconferma || pagaNudo(bersaglio, v));
+        const soloUnPasso = pagamento && v.motivo === 'conferma-in-cassa' && !sempreChiedi;
+        const identita = pagamento ? identitaCassa(s) : null;
+        const confermaSotto = pagamento && !sempreChiedi && ultimoSottoTetto?.identita === identita
+          && ultimoSottoTetto.pagina === paginaDi(s) && confermaDelloStessoPagamento(bersaglio) && !contesto.sospetto;
+        const giaRiservato = pagamento && stessaRiserva(identita);
+        const bloccaAcquisto = async (dati) => {
+          disfaConti();
+          segnaProtezione(azione, v, 'ferma');
+          await aspettandoLaPersona(() => chiediAllaPersona({ motivo: 'conferma', protezione: 'pagamento',
+            azione: tipoDi(azione), ...dati, bloccato: true })).catch(() => {});
+          return chiudi('fermato', 'acquisto-bloccato');
+        };
+        if (v.protezione === 'pagamento' && pagamentoRevocato) return chiudi('fermato', 'acquisto-bloccato');
+        if (pagamento && ((!confermaSotto && !giaRiservato && fuoriTetto(cassa))
+          || ((s.browser || registro) && (!cassa.dominio || !cassa.totale || !cassa.metodo || !cassa.articoli.length || !cassa.spedizione)))) {
+          return bloccaAcquisto(cassa);
+        }
+        if (pagamento && !soloUnPasso && !confermaSotto && cassa.totale) {
+          registraSpesa = () => {
+            const tot = cassa.totale;
+            if (giaRiservato) riserva = null;
+            else speso += tot.importo;
+            const resta = residuo();
+            ultimoSottoTetto = { identita, pagina: paginaDi(s) };
+            const spesa = { passo: n, totale: tot, resta, valuta: tot.valuta, dispatch: 'dispatched' };
+            spese.push(spesa);
+            ultimoPagamento = { spesa, cassa, versione, oraInvio };
+            storia.push(`passo ${passi}: richiesta di pagamento inviata per ${tot.importo} ${tot.valuta}, esito non verificato${tetto ? ', restano ' + resta : ''}`);
+          };
+        }
+        if (sempreChiedi) v = { ...v, decisione: 'chiedi' };
+        else if (pagamento && tetto && contesto.richiesta?.pagare === true) {
+          const tot = cassa.totale;
           if (alBuioOra) {
             v = { ...v, decisione: 'chiedi' }; // giro 3: al buio il tetto non decide, decide la persona con la carta del totale
-          } else if (!soloUnPasso && riserva && chiave && riserva.chiave === chiave && riserva.origine === origineDi(s) && !contesto.sospetto) {
-            // 5a: l'azione che paga la cifra già riservata: niente carta e niente doppio conto, e ora è pagata
-            riserva = null;
-            const resta = Math.round((tetto.importo - speso) * 100) / 100;
-            ultimoSottoTetto = { chiave, origine: origineDi(s), pagina: paginaDi(s) };
-            spese.push({ passo: n, totale: tot, resta, valuta: tetto.valuta });
-            storia.push(`passo ${passi}: pagati ${tot.importo} ${tot.valuta} dentro il tetto di ${tetto.importo} ${tetto.valuta}, restano ${resta}`);
+          } else if (giaRiservato) {
             v = { ...v, decisione: 'procedi-e-segna' }; fonte = fonteTetto;
-          } else if (soloUnPasso && riserva && chiave && riserva.chiave === chiave && riserva.origine === origineDi(s) && !contesto.sospetto) {
-            // 5a: un altro passo verso lo stesso pagamento («Avanti», poi «Continua»): la cifra è già riservata
-            v = { ...v, decisione: 'procedi-e-segna' }; fonte = fonteTetto;
-            storia.push(`passo ${passi}: un altro passo verso lo stesso pagamento, già riservato nel tetto`);
           } else if (soloUnPasso && !contesto.sospetto && tot && tot.valuta === tetto.valuta && !siRinnova(s) && nelPianoDi(s)
             && speso + tot.importo <= tetto.importo + 1e-9) {
-            speso += tot.importo;
-            riserva = { chiave, origine: origineDi(s) };
-            storia.push(`passo ${passi}: un passo verso un pagamento di ${tot.importo} ${tot.valuta}: riservati dentro il tetto di ${tetto.importo} ${tetto.valuta}, il pagamento non è ancora partito`);
+            registraSpesa = () => {
+              speso += tot.importo;
+              riserva = { identita, valuta: tot.valuta };
+              storia.push(`passo ${passi}: un passo verso un pagamento di ${tot.importo} ${tot.valuta}: riservati dentro il tetto di ${tetto.importo} ${tetto.valuta}, il pagamento non è ancora partito`);
+            };
             v = { ...v, decisione: 'procedi-e-segna' }; fonte = fonteTetto;
           } else if (confermaSotto) {
             // la conferma dello STESSO pagamento già contato: niente carta e niente doppio conto (Mobile)
-            ultimoSottoTetto = null; v = { ...v, decisione: 'procedi-e-segna' }; fonte = fonteTetto;
-            storia.push(`passo ${passi}: conferma dello stesso pagamento, già dentro il tetto`);
+            registraSpesa = () => { ultimoSottoTetto = null; storia.push(`passo ${passi}: conferma dello stesso pagamento, già dentro il tetto`); };
+            v = { ...v, decisione: 'procedi-e-segna' }; fonte = fonteTetto;
           } else if (!contesto.sospetto && tot && tot.valuta === tetto.valuta && !siRinnova(s) && nelPianoDi(s)
             && speso + tot.importo <= tetto.importo + 1e-9) {
-            speso += tot.importo;
-            const resta = Math.round((tetto.importo - speso) * 100) / 100;
-            ultimoSottoTetto = { chiave, origine: origineDi(s), pagina: paginaDi(s) };
-            spese.push({ passo: n, totale: tot, resta, valuta: tetto.valuta });
-            storia.push(`passo ${passi}: pagati ${tot.importo} ${tot.valuta} dentro il tetto di ${tetto.importo} ${tetto.valuta}, restano ${resta}`);
             v = { ...v, decisione: 'procedi-e-segna' }; fonte = fonteTetto;
           } else {
-            v = { ...v, decisione: 'chiedi' }; // sopra il tetto, totale non letto, altra valuta, rinnovo, fuori piano o sospetto: carta col totale
+            v = { ...v, decisione: 'chiedi' };
+          }
+        }
+        // P07-ter. Revisione dell'invio, solo con la porta (sendReview acceso): un invio parte solo dopo il sì della persona sulla carta
+        // del messaggio intero, e solo se al clic l'impronta è ancora quella approvata. Errore, tempo, contenuto illeggibile: niente invio.
+        const revInvio = porte.revisioneInvio && v.protezione === 'invio' && v.decisione !== 'ferma' ? porte.revisioneInvio : null;
+        let siInvio = null;
+        if (revInvio) {
+          const scelta = await rivediInvio(revInvio, s, v, azione, bersaglio).catch(() => 'invio-annullato');
+          if (scelta === 'ferma') v = { ...v, decisione: 'ferma' };
+          else if (scelta === 'si') { v = { ...v, decisione: 'procedi' }; fonte = 'revisione-invio'; siInvio = revInvio; }
+          else if (scelta !== 'libero') {
+            annota(azione, bersaglio, 'non-eseguita', scelta);
+            segnaResto(azioni, i + 1, 'non-eseguita');
+            return chiudi('fermato', scelta);
           }
         }
         // T6: una risposta già data per questa azione nella domanda unica del gruppo, se lo schermo è ancora quello
         const pre = preRisposte.get(i);
-        if (pre && v.decisione === 'chiedi' && v.prova !== 'scritture-miste' && pre.protezione === v.protezione && pre.origine === origineDi(s) && pre.pagina === paginaDi(s)
+        if (!(porte.pagamento && pagamento) && pre && v.decisione === 'chiedi' && v.prova !== 'scritture-miste' && pre.protezione === v.protezione && pre.origine === origineDi(s) && pre.pagina === paginaDi(s)
           // compito 7 (revisione delle cure R): il sì della domanda unica vale se il totale è UGUALE, anche illeggibile le due volte sulla
           // stessa pagina immutata; un totale che compare o cambia dopo il sì ('' contro '450|EUR') lo fa decadere. Come Codex
           // `codex-rs/core/src/tools/sandboxing.rs:66-97` (si richiede solo se la chiave dell'azione cambia)
-          && pre.importi === importiDi(s) && (pre.protezione !== 'pagamento' || pre.totale === chiaveTotale(s))
+          && pre.importi === importiDi(s) && (pre.protezione !== 'pagamento' || (pre.cassa === identitaCassa(s) && !pagaNudo(bersaglio, v)))
           // C3: un sospetto nato dopo la domanda, o un altro elemento al posto di quello chiesto, vogliono una carta nuova
           && !(contesto.sospetto && !pre.sospetto) && stessoBersaglio(azione, bersaglio, pre.bersaglio)
           // invii in lotto (B1): un invio che, quando parte, va a un altro destinatario da quello della domanda chiede di nuovo
@@ -1445,7 +1798,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
         // decisione 159: in Accesso pieno il metodo salvato passa già dalla politica (procedi-e-segna); il ponte lo conta lo stesso come il
         // metodo dello stesso pagamento, così la conferma della pagina dopo resta coperta dal sì di «Paga ora» (una carta per pagare)
         const vPonte = v.decisione === 'procedi-e-segna' && v.protezione === 'credenziale' && v.motivo === 'riempimento-automatico' ? { ...v, decisione: 'chiedi' } : v;
-        const ponteCopre = copertoDalPonte(vPonte, azione, bersaglio, s, ponteOra);
+        const ponteCopre = sempreChiedi ? null : copertoDalPonte(vPonte, azione, bersaglio, s, ponteOra);
         if (ponteCopre) {
           v = { ...v, decisione: 'procedi-e-segna' }; fonte = 'si-carta';
           if (ponteCopre === 'metodo') {
@@ -1467,7 +1820,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
         // cinque cure (F2): un clic al buio passa solo dal sì della finestra, che ha il tetto d'usi e il destinatario; il sì della pagina
         // (T2) non ha tetto e copriva 20 invii con una carta
         if (v.decisione === 'chiedi' && !alBuioOra) {
-          const gia = siValido(v, s, bersaglio, azione);
+          const gia = sempreChiedi ? null : siValido(v, s, bersaglio, azione);
           if (gia) {
             gia.azioni.push(tipoDi(azione)); siUsato = gia;
             v = { ...v, decisione: 'procedi-e-segna' };
@@ -1478,7 +1831,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
         }
         // giro 3, punto 2: il sì già dato a un clic senza bersaglio davanti a QUESTE finestre di conferma vale anche per questo
         if (v.decisione === 'chiedi' && alBuioOra) {
-          const gia = siDelDialogo(v, s);
+          const gia = sempreChiedi || (pagamento && siDialogo?.cassa !== identita) ? null : siDelDialogo(v, s);
           if (gia) {
             usoDelDialogo = gia; // giro 4 (F2): l'uso si conta solo se il clic parte davvero
             gia.voce.azioni.push(tipoDi(azione)); siUsato = gia.voce;
@@ -1545,7 +1898,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
           const vPrima = v;
           segnaProtezione(azione, v, 'chiedi');
           // la carta della cassa dice il totale finale, il dominio e il metodo (Frontend); null se non si leggono
-          const extraCassa = v.protezione === 'pagamento' ? { totale: totaleFinale(s), dominio: origineDi(s), metodo: metodoDellaCassa(s), tetto } : {};
+          const extraCassa = v.protezione === 'pagamento' ? datiCassa(s) : {};
           // variante A: se l'azione chiede anche la guardia, la riga «sito sensibile» entra in QUESTA carta (una domanda sola)
           const gInsieme = guardiaAccesa ? guardiaDaChiedere(guardiaPerAzione(s, bersaglio), azione, bersaglio, v) : null;
           const si = await aspettandoLaPersona(() => chiediAllaPersona({ motivo: 'conferma', protezione: v.protezione, prova: v.prova, azione: tipoDi(azione), ...extraCassa,
@@ -1589,7 +1942,9 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
           }
           // C4: un pagamento si fa agli importi che la carta ha mostrato; se sono cambiati, si rilegge e si chiederà di nuovo
           // e al TOTALE che ha mostrato (C4, revisione R): un totale cambiato, sparito o comparso fa decadere il sì
-          if (vPrima.protezione === 'pagamento' && (importiDi(dopo) !== importiDi(s) || chiaveTotale(dopo) !== chiaveTotale(s))) {
+          if (vPrima.protezione === 'pagamento' && !stessaCassa(s, dopo)) {
+            riconferma = true;
+            if (fuoriTetto(datiCassa(dopo))) return bloccaAcquisto({ ...datiCassa(dopo),changed:cassa.spedizione !== datiCassa(dopo).spedizione });
             annota(azione, bersaglio, 'non-eseguita', 'importo-cambiato');
             segnaResto(azioni, i + 1, 'non-eseguita');
             break;
@@ -1622,7 +1977,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
               const dialoghi = improntaDeiDialoghi(s);
               // senza una finestra di conferma a schermo non c'è una «stessa finestra» da riconoscere: niente da ricordare
               if (dialoghi !== null) {
-                daRicordare = { protezione: v.protezione, motivo: v.motivo, prova: v.prova, origine: origineDi(s), pagina: paginaDi(s), dialoghi,
+                daRicordare = { cassa: identita, protezione: v.protezione, motivo: v.motivo, prova: v.prova, origine: origineDi(s), pagina: paginaDi(s), dialoghi,
                   sospetto: contesto.sospetto === true, passo: n, voce: sotto, usi: 0,
                   destinatario: destinatarioDelSi(s), albero: alberoDi(s), totale: chiaveTotale(s), importi: importiDi(s) };
               }
@@ -1677,11 +2032,17 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
             v = valutaOra(azione, bersaglio, s);
           }
           if (salta) break;
-          if (v.decisione === 'ferma' || v.decisione === 'chiedi') {
+          if (v.decisione === 'ferma' || v.decisione === 'chiedi' || permessiAggiunti.has(i)) {
             segnaResto(azioni, i, 'non-eseguita');
             return chiudi('fermato', `protezione:${v.protezione ?? v.motivo}`, { causa: causaDi(v) });
           }
           storia.push(`passo ${passi}: la persona ha acceso il permesso, si riparte`);
+          if (v.protezione === 'pagamento') {
+            // Il permesso appena aggiunto riapre la valutazione prima della cassa. Nessun input è partito.
+            permessiAggiunti.add(i);
+            i -= 1;
+            continue;
+          }
           fonte = 'tocco-posso';
         }
         if (v.decisione === 'scegli-riservato') {
@@ -1716,6 +2077,7 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
             const vivo = await leggiBersaglio(azione, dopo);
             const stesso = bersaglio === null ? vivo === null : stessoElemento(vivo, bersaglio);
             if (!stesso || origineDi(dopo) !== origineDi(s) || paginaDi(dopo) !== paginaDi(s) || importiDi(dopo) !== importiDi(s)
+              || (v.protezione === 'pagamento' && !stessaCassa(s, dopo))
               || (dopo.sospetto && !s.sospetto) || guardiaPerAzione(dopo, vivo).fresco !== true) {
               disfaConti();
               annota(azione, bersaglio, 'non-eseguita', 'schermo-cambiato');
@@ -1725,15 +2087,17 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
             s = dopo; bersaglio = vivo;
           }
         }
-        if (v.protezione) {
+        const registraDecisione = (dispatch) => {
+          if (!v.protezione) return;
           // ogni azione delicata fatta porta chi l'ha decisa; senza una fonte più precisa: la voce della riga, o il permesso scelto
           const voce = VOCE_DELLA_PROTEZIONE[v.protezione];
           const f = fonte ?? (voce && contesto.richiesta[voce] ? fonteVoce[voce] : 'permesso');
           // T11: il metodo scelto sotto il sì della cassa va nella riga (e nella carta di fine), anche su quella della conferma
           const metodo = metodoDelSi ?? (ponteCopre === 'conferma' ? ponteOra?.metodo ?? null : null);
-          decisioni.push({ passo: n, protezione: v.protezione, azione: tipoDi(daEseguire), fonte: f, ...(f === 'frase' ? { citazione } : {}), ...(metodo ? { metodo } : {}) });
-        }
-        emetti(EVENTI.passo, { n, fase: 'annuncio', tipo: tipoDi(daEseguire), bersaglio: breve(bersaglio) }); // PRIMA di agire (Mobile 4)
+          decisioni.push({ passo: n, protezione: v.protezione, azione: tipoDi(daEseguire), fonte: f, ...(f === 'frase' ? { citazione } : {}), ...(metodo ? { metodo } : {}),
+            ...(v.protezione === 'pagamento' ? { dispatch } : {}) });
+        };
+        emetti(EVENTI.passo, { n, fase: 'annuncio', dispatch: 'intended', tipo: tipoDi(daEseguire), bersaglio: breve(bersaglio) });
         // il cursore annunciato (decisione 252): dove andrà, da quando e per quanto vola; il clic parte a t0 + durata
         let durata = 0;
         if (SPAZIALI.has(tipoDi(daEseguire))) {
@@ -1745,41 +2109,126 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
               n,
               finestra: zonaValida(f) ? { x: f.x, y: f.y, w: f.w, h: f.h } : null,
               punto: { x: punti[0].x, y: punti[0].y }, t0: adesso(), durata, modo,
+              ...(porte.attendiHud && zonaValida(bersaglio?.rettangolo) ? { bersaglio: bersaglio.rettangolo } : {}),
             });
             ultimoPunto = punti.at(-1);
           }
         }
-        let partita = false;
+        let partita = false; let inviata = false; let prenotata = false; let bloccoInVolo = null;
+        const ricontrolla = !pagamento ? null : async (signal) => {
+          const dopo = await porte.guarda(signal);
+          if (!dopo || controlloSchermo(dopo) || dopo.cambioFinestra || dopo.pausa || (dopo.sospetto && !s.sospetto)
+            || obsoleto()) return null;
+          aggiornaRichiesta();
+          const dati = datiCassa(dopo);
+          if (porte.pagamento) for (const id of dati.ordini) ricevuteViste.add(id);
+          const invariata = stessaCassa(s, dopo);
+          if (fuoriTetto(dati) && (!invariata || (!giaRiservato && !confermaSotto))) {
+            bloccoInVolo = { ...dati,changed:cassa.spedizione !== dati.spedizione };
+            return null;
+          }
+          if (!invariata || (porte.pagamento && identitaCassa(dopo) !== identita)) { riconferma = true; return null; }
+          const vivo = await leggiBersaglio(azione, dopo);
+          if (!stessoBersaglio(azione, vivo, bersaglio)) return null;
+          const nuova = valutaOra(azione, vivo, dopo);
+          if (nuova.protezione !== 'pagamento' || nuova.decisione === 'ferma' || nuova.motivo !== v.motivo
+            || JSON.stringify(cassa.tetto) !== JSON.stringify(tetto)) return null;
+          return { bersaglio: vivo };
+        };
         let t1 = adesso();
         // il volo sta DENTRO il tetto del passo: lo Stop o il tempo durante il volo lasciano l'azione non partita
         const fatto = await conTetto(async (segnale) => {
-          const fermo = await volo(durata, segnale);
+          if (pagamento) porte.pagamento?.('intended');
+          const fermo = await volo(durata, segnale) ?? fermoDallaPersona();
           if (fermo) return { [NON_PARTITA]: fermo };
+          if (obsoleto() || (recupero && !recupero.disponibile())) return { esito: 'non-eseguita', dispatched: false };
+          // P07-ter: al clic si rilegge il messaggio; impronta diversa = nuova carta, mai invio.
+          if (siInvio) {
+            const ok = await controlloInvio(siInvio, segnale, daEseguire, v).catch(() => 'invio-non-verificato');
+            if (ok !== true) return { [NON_PARTITA]: ok };
+          }
+          if (registro && !['aspetta', 'scorri'].includes(tipoDi(daEseguire))) {
+            if (!registro.prenota()) return { [NON_PARTITA]: 'consegna-incerta' };
+            prenotata = true;
+          }
           partita = true; t1 = adesso();
-          return porte.agisci(daEseguire, bersaglio, segnale);
+          return porte.agisci(daEseguire, bersaglio, segnale, () => {
+            inviata = true;
+            if (siInvio) { try { siInvio.revisione.inviato(); } catch { /* resta prenotato: lo Stop sarà incerto */ } }
+            if (pagamento && porte.pagamento) oraInvio = adesso();
+            if (pagamento && porte.pagamento) { incerto = true; porte.pagamento('dispatched'); }
+          }, ricontrolla);
         }, lim.msPerPasso, lim.msAnnullamento);
         if (!partita && (fatto.scaduto || fatto.v?.[NON_PARTITA])) {
+          disfaConti();
           const motivo = fatto.v?.[NON_PARTITA] ?? 'tempo';
+          if (siInvio && motivo !== 'invio-cambiato') { try { siInvio.revisione.ferma({ partito: false }); } catch { /* niente invio comunque */ } }
+          if (motivo === 'invio-cambiato' && invioCambiato) {
+            // La carta nuova mostra il messaggio cambiato; l'azione non parte. P12 (ALTO-2): col sì nuovo la STESSA azione si ripete
+            // subito, senza tornare al modello, e l'impronta (messaggio e bersaglio) si riconfronta al clic.
+            const nuova = invioCambiato; invioCambiato = null;
+            const legato = legameSi;
+            const scelta = await rispostaInvio(siInvio, nuova).catch(() => 'invio-annullato');
+            annota(daEseguire, bersaglio, 'non-eseguita', motivo);
+            if (scelta === 'si' && legato) { siPronto = { n: n + 1, chiave: chiaveDelLegame(legato) }; i -= 1; continue; }
+            if (scelta === 'si') { try { siInvio.revisione.ferma(); } catch { /* niente invio comunque */ } }
+            segnaResto(azioni, i + 1, 'non-eseguita');
+            return chiudi('fermato', scelta === 'si' ? 'invio-annullato' : scelta);
+          }
           annota(daEseguire, bersaglio, 'non-eseguita', motivo);
           segnaResto(azioni, i + 1, 'non-eseguita');
           return chiudi('fermato', motivo);
         }
         misure.azioni += 1; misure.msAiutante += adesso() - t1;
-        fattaNelLotto = true;
-        if (daRicordare) siDialogo = daRicordare;
-        if (usoDelDialogo) usoDelDialogo.usi += 1;
-        if (fatto.scaduto && !fatto.chiusa) {
-          // l'aiutante non ha confermato l'annullamento: potrebbe ancora agire. Nessun'altra azione (Mobile S1-1)
-          misure.azioniFallite += 1;
-          annota(daEseguire, bersaglio, 'rifiutata', 'tempo');
-          segnaResto(azioni, i + 1, 'non-eseguita');
-          return chiudi('fermato', 'tempo');
+        const inCorsoAlFermo = { passo: n, tipo: tipoDi(daEseguire), nome: breve(bersaglio)?.nome ?? null };
+        const e = fatto.v && ESITI_AZIONE.includes(fatto.v.esito) ? { ...fatto.v } : { esito: 'rifiutata', motivo: fatto.scaduto ? 'tempo' : 'altro' };
+        // Compatibilità con le porte che indicano una consegna solo con l'esito dell'azione.
+        const consegnata = inviata || (e.dispatched ?? ['confermata', 'non-verificabile', 'probabilmente-a-vuoto'].includes(e.esito)) === true;
+        if (prenotata) {
+          if (fatto.scaduto || fatto.errore || !fatto.v) e.incerta = true;
+          if (!e.incerta && (!consegnata || !pagamento || soloUnPasso)) registro.libera();
         }
-        const e = fatto.v && ESITI_AZIONE.includes(fatto.v.esito) ? fatto.v : { esito: 'rifiutata', motivo: fatto.scaduto ? 'tempo' : 'altro' };
+        if (pagamento && porte.pagamento && (e.incerta || consegnata)) incerto = true;
+        if (consegnata === true) {
+          if (pagamento) riconferma = false;
+          if (v.protezione === 'invio') invio = true;
+          e.dispatch = e.esito === 'confermata' && v.protezione !== 'pagamento' ? 'verified' : 'dispatched';
+          registraSpesa?.();
+          registraDecisione(e.dispatch);
+          fattaNelLotto = true;
+          if (daRicordare) siDialogo = daRicordare;
+          if (usoDelDialogo) usoDelDialogo.usi += 1;
+        } else disfaConti();
         // S6: esito, motivo e suggerimento sulla stessa riga, come l'`escalate` di Hermes; un clic per coordinate senza elemento letto non
         // ha un effetto provato e il modello ricontrolla (Hermes `verify_fresh_state`)
         const alBuio = tipoDi(daEseguire) === 'clic' && !bersaglio;
         annota(daEseguire, bersaglio, e.esito, e.motivo, e, FALLIMENTI.has(e.esito) ? SUGGERIMENTI.passoFallito : (alBuio ? SUGGERIMENTI.clicAlBuio : null));
+        const fermoDopo = fermoDallaPersona();
+        if (e.incerta || (fatto.scaduto && (!fatto.chiusa || inviata))) {
+          misure.azioniFallite += 1;
+          segnaResto(azioni, i + 1, 'non-eseguita');
+          return chiudi('fermato', fermoDopo ?? 'tempo', { inCorsoAlFermo,
+            stopAcknowledged: !(fatto.scaduto && !fatto.chiusa) && porte.inputInCorso?.() !== true });
+        }
+        if (fermoDopo) {
+          segnaResto(azioni, i + 1, 'non-eseguita');
+          return chiudi('fermato', fermoDopo, consegnata || e.incerta ? { inCorsoAlFermo } : {});
+        }
+        if (bloccoInVolo) return bloccaAcquisto(bloccoInVolo);
+        // P06. Dal momento della consegna non si elaborano più né il resto
+        // del lotto né un altro ordine del modello, neanche per navigare.
+        if (incerto) {
+          segnaResto(azioni,i+1,'non-eseguita');
+          return await verificaFinale();
+        }
+        if (recupero && !registro?.pendente()) {
+          if (['nessun-effetto','tasti-senza-effetto','azione-ripetuta'].includes(e.motivo)) recupero.problema('noEffect');
+          if (obsoleto()) {
+            segnaResto(azioni, i + 1, 'non-eseguita');
+            break;
+          }
+        }
+        if (!consegnata && !FALLIMENTI.has(e.esito)) { segnaResto(azioni, i + 1, 'non-eseguita'); break; }
         if (FALLIMENTI.has(e.esito)) {
           misure.azioniFallite += 1;
           fallimenti += 1;
@@ -1826,29 +2275,53 @@ export async function eseguiCompito({ testoDellaPersona, piano = { domini: [], a
         // T9: un pagamento AVVIATO col sì della carta, con un totale etichettato, apre il ponte per la conferma dell'azione dopo
         if (v.protezione === 'pagamento' && fonte === 'si-carta' && AVVIA_PAGAMENTO.test(etichetta(bersaglio))) {
           const tot = totaleFinale(s);
-          if (tot) ponte = { passo: n, chiave: `${tot.importo}|${tot.valuta}`, origine: origineDi(s), pagina: paginaDi(s) };
+          if (tot) ponte = { passo: n, cassa: identitaCassa(s), chiave: `${tot.importo}|${tot.valuta}`, origine: origineDi(s), pagina: paginaDi(s) };
         }
         // T11: scelto il metodo sotto il sì della cassa, il ponte resta per la conferma subito dopo (il metodo una volta sola)
         if (metodoDelSi && ponteOra) ponte = { ...ponteOra, passo: n, metodo: metodoDelSi };
         if (sotto && e.cambiato) consumaSi(sotto); // l'azione sotto il sì ha cambiato la finestra: l'operazione è chiusa (T2)
         if (e.cambiato) { segnaResto(azioni, i + 1, 'non-eseguita'); break; } // finestra, indirizzo o fuoco cambiati: si rilegge
       }
-      if (fineNelLotto) return await concludi(fineNelLotto);
+      if (fineNelLotto && !obsoleto()) return await concludi(fineNelLotto);
     }
-  } catch {
-    // una porta ha lanciato: l'uscita passa comunque dalla strozzatura, col suo evento (Mobile S1-2)
-    return chiudi('non-riuscito', 'errore-interno');
   }
 
   async function concludi(fine) {
     // `fine` dichiara: riuscito sì/no, o impossibile (il compito non si può fare: va detto, non finto)
     if (fine?.impossibile === true) return chiudi('non-riuscito', 'impossibile');
     if (fine?.riuscito !== true) return chiudi('non-riuscito', 'senza-esito');
+    return verificaFinale();
+  }
+  async function verificaFinale() {
     let verificato = null;
     if (typeof porte.confermaObiettivo === 'function') {
-      const c = await conTetto((segnale) => porte.confermaObiettivo(segnale), lim.msPerPasso, lim.msAnnullamento);
+      let prova = null;
+      const confermaRicevuta = !ultimoPagamento ? null : (schermo) => {
+        const dopo = datiCassa(schermo);
+        const intervallo = porte.pagamento ? { inviata:ultimoPagamento.oraInvio, letta:adesso() } : { compatibilita:true };
+        if (ultimoPagamento.versione !== versione || !provaRicevuta(ultimoPagamento.cassa, dopo, intervallo)
+          || (porte.pagamento && ultimoPagamento.cassa.detail !== dopo.detail)
+          || ricevuteViste.has(dopo.ricevute[0])) return null;
+        prova = ultimoPagamento;
+        return prova.cassa;
+      };
+      const c = await conTetto((segnale) => porte.confermaObiettivo(segnale, { invio, confermaRicevuta }), lim.msPerPasso, lim.msAnnullamento);
+      const stop = fermoDallaPersona();
+      if (stop) return chiudi('fermato', stop);
+      if (obsoleto()) return incerto ? chiudi('non-riuscito','non-verificato') : { ripianifica: true };
+      if (prova && !c.scaduto && !c.errore) {
+        prova.spesa.dispatch = 'verified';
+        prova.spesa.prova = 'ricevuta';
+        const decisione = decisioni.find((d) => d.passo === prova.spesa.passo && d.protezione === 'pagamento');
+        if (decisione) decisione.dispatch = 'verified';
+        incerto = false;
+        porte.pagamento?.('verified');
+        registro?.libera();
+      }
       verificato = typeof c.v === 'boolean' ? c.v : null;
     }
-    return chiudi(verificato === false ? 'non-riuscito' : 'riuscito', 'completato', { verificato });
+    if (incerto) verificato = null;
+    if (verificato === true) return chiudi('riuscito', 'completato', { verificato });
+    return chiudi('non-riuscito', verificato === false ? 'incompleto' : 'non-verificato', { verificato });
   }
 }

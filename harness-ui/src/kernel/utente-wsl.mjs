@@ -66,13 +66,42 @@ const OPZIONI_WSL_CON_VALORE = new Set(['-d', '--distribution', '--distribution-
 const FINE_OPZIONI_WSL = new Set(['--', '-e', '--exec']);
 const nomeProgramma = (parola) => parola.split(/[\\/]/u).pop().toLowerCase().replace(/\.exe$/u, '');
 const eRoot = (utente) => /^(?:root|0)$/iu.test(utente ?? '');
+/* B1-d (verifica avversaria B1, 15/12/2026): il comando Linux che diventa root da sé, dopo `-e`/`--exec`/`--` o in posizione di comando. */
+/* Giro 3 (VERIFICA-A1R2-B1R2-B2.md, B1R2-9): anche i programmi che cambiano utente o radice (runuser, setpriv, nsenter, chroot), busybox
+ * come involucro (busybox su) e i gusci di Linux con -c: dentro la stringa del guscio si guarda di nuovo, pezzo per pezzo. */
+const DIVENTANO_ROOT = new Set(['sudo', 'su', 'doas', 'pkexec', 'run0', 'runuser', 'setpriv', 'nsenter', 'chroot']);
+const INVOLUCRI_LINUX = new Set(['env', 'nohup', 'exec', 'command', 'time', 'nice', 'ionice', 'stdbuf', 'timeout', 'busybox', 'xargs', 'setsid']);
+const GUSCI_LINUX = new Set(['bash', 'sh', 'dash', 'zsh', 'ash', 'ksh', 'mksh', 'fish']);
+const PROFONDITA_MASSIMA = 6;
+function linuxChiedeRoot(parole, profondita = 0) {
+  if (profondita > PROFONDITA_MASSIMA) return true; // gusci annidati oltre il ragionevole: chi non riesce a valutare non lascia passare
+  let dopoInvolucro = false;
+  for (let i = 0; i < parole.length; i += 1) {
+    const p = parole[i];
+    const nome = nomeProgramma(p);
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/u.test(p) || INVOLUCRI_LINUX.has(nome)) { dopoInvolucro = true; continue; }
+    if (dopoInvolucro && (p.startsWith('-') || /^\d+(?:\.\d+)?[smhd]?$/u.test(p))) continue; // opzioni e numeri degli involucri (nice -n 5, timeout 5)
+    if (DIVENTANO_ROOT.has(nome)) return true;
+    if (GUSCI_LINUX.has(nome)) {
+      const c = parole.findIndex((q, j) => j > i && /^-[A-Za-z]*c[A-Za-z]*$/u.test(q));
+      return c !== -1 && c + 1 < parole.length && comandoLinuxChiedeRoot(parole[c + 1], profondita + 1);
+    }
+    return false;
+  }
+  return false;
+}
+function comandoLinuxChiedeRoot(testo, profondita) {
+  return pezziDellaRiga(testo).some((parole) => linuxChiedeRoot(parole, profondita));
+}
 
 /** La riga in pezzi fra i separatori, ognuno in parole; le virgolette tengono insieme una parola e non si contano. */
 function pezziDellaRiga(riga) {
   const pezzi = [[]];
   let parola = null, virgoletta = null;
   const chiudi = () => { if (parola !== null) pezzi.at(-1).push(parola); parola = null; };
-  for (const ch of riga) {
+  for (let i = 0; i < riga.length; i += 1) {
+    const ch = riga[i];
+    if (virgoletta === '"' && ch === '\\' && (riga[i + 1] === '"' || riga[i + 1] === '\\')) { parola += riga[i + 1]; i += 1; continue; } // \" dentro le doppie
     if (virgoletta) { if (ch === virgoletta) virgoletta = null; else parola += ch; continue; }
     if (ch === '"' || ch === "'") { virgoletta = ch; parola ??= ''; continue; }
     if (/\s/u.test(ch) && ch !== '\n') { chiudi(); continue; }
@@ -85,14 +114,15 @@ function pezziDellaRiga(riga) {
 
 function wslChiedeRoot(parole) {
   for (let i = 0; i < parole.length; i += 1) {
-    const a = parole[i];
-    if (FINE_OPZIONI_WSL.has(a)) return false;
+    const a = parole[i].toLowerCase(); // giro 3: «WSL -U ROOT» — le opzioni si confrontano senza maiuscole
+    if (FINE_OPZIONI_WSL.has(a)) return linuxChiedeRoot(parole.slice(i + 1));
     if (a === '--system') return true;
     if (a === '-u' || a === '--user') { if (eRoot(parole[i + 1])) return true; i += 1; continue; }
     if (a.startsWith('--user=')) { if (eRoot(a.slice('--user='.length))) return true; continue; }
+    if (/^-u[^-]/u.test(a)) { if (eRoot(a.slice(2).replace(/^=/u, ''))) return true; continue; } // -uroot, -u0: il valore attaccato
     if (OPZIONI_WSL_CON_VALORE.has(a)) { i += 1; continue; }
     if (a === '~' || a.startsWith('-')) continue;
-    return false; // il primo pezzo che non è un'opzione è il comando di Linux: il resto è suo
+    return linuxChiedeRoot(parole.slice(i)); // il primo pezzo che non è un'opzione è il comando di Linux: il resto è suo
   }
   return false;
 }

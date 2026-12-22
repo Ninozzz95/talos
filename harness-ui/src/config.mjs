@@ -2,10 +2,10 @@ import {
   accessSync,
   constants,
   readFileSync,
-  realpathSync,
   statSync,
 } from 'node:fs';
 import { createPrivateKey } from 'node:crypto';
+import { percorsoVero } from './vero-percorso.mjs'; // cura 029: the 8.3 short names expanded, never invented
 import { spawnSync } from 'node:child_process';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,9 +63,10 @@ function fail(message) {
  * chi la intercetta non la confonde con TALOS_HARNESS_UI_PORT malformata.
  */
 export class PortaInUsoError extends Error {
-  constructor(porta, { esplicita = false, tentativi } = {}) {
+  constructor(porta, { esplicita = false, tentativi, errore } = {}) {
+    const motivo = errore?.code === 'EACCES' ? 'access denied (possibly reserved by the OS)' : 'is already in use';
     super(esplicita
-      ? `Port ${porta} is already in use (TALOS_HARNESS_UI_PORT is set explicitly: a different port is not chosen on its own).`
+      ? `Port ${porta} ${motivo}. TALOS_HARNESS_UI_PORT is set explicitly. Change or unset it to use another port.`
       : `No free port found from the requested one up to ${porta} (${tentativi} attempts).`);
     this.name = 'PortaInUsoError';
     this.code = 'PORT_IN_USE';
@@ -92,7 +93,7 @@ export async function trovaPortaLibera(portaIniziale, { esplicita = false, tenta
   for (let tentativo = 1; ; tentativo += 1) {
     const esito = await tentaLegameFn(porta);
     if (esito.ok) return porta;
-    if (esplicita) throw new PortaInUsoError(porta, { esplicita: true });
+    if (esplicita) throw new PortaInUsoError(porta, { esplicita: true, errore: esito.errore });
     if (tentativo >= tentativiMassimi) throw new PortaInUsoError(porta, { esplicita: false, tentativi: tentativiMassimi });
     porta += 1;
   }
@@ -360,7 +361,7 @@ function parseCartelleProgetto(raw, defaultProjectDir) {
     if (!defaultProjectDir) return Object.freeze([]);
     let percorso;
     try {
-      percorso = realpathSync(defaultProjectDir);
+      percorso = percorsoVero(defaultProjectDir);
       if (!statSync(percorso).isDirectory()) fail('The default workspace is not a directory');
       accessSync(percorso, constants.R_OK | constants.W_OK);
     } catch (error) {
@@ -374,7 +375,7 @@ function parseCartelleProgetto(raw, defaultProjectDir) {
     if (!isAbsolute(percorsoInput)) fail(`TALOS_HARNESS_UI_PROJECT_DIRS[${indice}] must be absolute: ${percorsoInput}`);
     let percorso;
     try {
-      percorso = realpathSync(percorsoInput);
+      percorso = percorsoVero(percorsoInput);
       if (!statSync(percorso).isDirectory()) fail(`TALOS_HARNESS_UI_PROJECT_DIRS[${indice}] is not a directory: ${percorsoInput}`);
       accessSync(percorso, constants.R_OK | constants.W_OK);
     } catch (error) {
@@ -697,6 +698,7 @@ export function loadConfig(
     modelsDevUrl: parseModelsDevUrl(env.TALOS_HARNESS_UI_MODELS_DEV_URL),
     /* 0.2.2 (SignPath, brief «rete spegnibile»): `off` spegne il catalogo pubblico di OpenRouter e lo tiene spento (`catalogo-pubblico.mjs`) */
     catalogoPubblicoSpento: parseCatalogoPubblico(env.TALOS_HARNESS_UI_CATALOGO_PUBBLICO) || fuoriLineaDallAmbiente(env.TALOS_OFFLINE),
+    claudeCodeEsterno: env.TALOS_HARNESS_UI_CLAUDE_CODE_ESTERNO === '1' && !fuoriLineaDallAmbiente(env.TALOS_OFFLINE),
     llamaServerPath: parseLlamaServerPath(env.TALOS_LLAMA_SERVER_PATH, moduleUrl, sondaMotore),
     llamaServerFallbackPath: typeof env.TALOS_LLAMA_SERVER_FALLBACK_PATH === 'string' && env.TALOS_LLAMA_SERVER_FALLBACK_PATH.trim()
       ? resolve(env.TALOS_LLAMA_SERVER_FALLBACK_PATH.trim())

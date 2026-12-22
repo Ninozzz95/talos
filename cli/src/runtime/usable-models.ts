@@ -27,7 +27,8 @@
  *     chooses in /model for the session itself;
  *   - `unreachable`, `signed-out`, `engine-down`: nothing — the source failed.
  * ⛔ Cost (same review): calls that arrive together share one reading, and a list that was read is kept for 30 s, so five children
- *   given a model do not ask every provider five times; "not available" is never kept. Every source is asked with a time limit
+ *   given a model do not ask every provider five times; "not available" is kept as long (0.2.9: kept neither, a provider that
+ *   was down was asked again at every turn, up to 8 s each time). Every source is asked with a time limit
  *   it can obey (the kernel module's 8 s), the list of providers included. Reading the picker still does what opening /model
  *   does (it remembers the windows and prices a provider lists, and that the plan answered): that belongs to the picker and is
  *   left as it is.
@@ -41,7 +42,10 @@ export type UsableModelsSources={
   /** One provider's models as the picker lists them (`TuiCatalogService.providerModels`): ids already `<provider>:<id>`. */
   providerModels:(provider:string,signal?:AbortSignal)=>Promise<{rows:ReadonlyArray<{id:string;availabilityVerified?:boolean}>;listing?:string}>;
 };
-export type UsableModels={list():Promise<string[]|null>};
+/** `forget`: a sign-in, a sign-out, a key set or removed (the picker's `onCredentialChanged`) drops what was read, the reading out too */
+export type UsableModels={list(options?:UsableModelsOptions):Promise<string[]|null>;forget():void};
+/** The kernel's `fornitoriEsclusi`: on the ChatGPT plan, `openai` is neither asked nor offered (modelli-utilizzabili.mjs `modelliPerLaConversazione`). */
+export type UsableModelsOptions={fornitoriEsclusi?:readonly string[]};
 
 const LOCAL_ENGINES=new Set(['ollama','lmstudio']);
 /** The kernel module's own limit for one source (`TEMPO_MASSIMO_MS`, modelli-utilizzabili.mjs). */
@@ -65,10 +69,10 @@ export function createUsableModels({repoRoot,sources,timeoutMs,keepMs=KEEP_MS,no
     if(!ids.length)throw nothingToOffer();
     return ids;
   };
-  async function read():Promise<string[]|null>{
+  async function read(excluded:readonly string[]):Promise<string[]|null>{
     let providers:readonly UsableModelsProvider[];
     try{providers=await within(Promise.resolve().then(()=>sources.listProviders()));}catch{return null;}
-    const usable=providers.filter(row=>row.configured);
+    const usable=providers.filter(row=>row.configured&&!excluded.includes(row.id));
     /* remote providers go through the module's "direct provider with its key" door; the picker already says which are usable */
     const direct=usable.filter(row=>!LOCAL_ENGINES.has(row.id)&&!(row.local&&!row.requiresKey)).map(row=>row.id);
     const engines=usable.filter(row=>LOCAL_ENGINES.has(row.id)).map(row=>row.id);
@@ -85,13 +89,19 @@ export function createUsableModels({repoRoot,sources,timeoutMs,keepMs=KEEP_MS,no
     /* every source that answers has something to offer (`offered`), so a list that comes back empty read nothing either */
     try{const ids=await created.elenco();return Array.isArray(ids)&&ids.length?ids:null;}catch{return null;}
   }
-  let kept:{at:number;ids:string[]}|null=null;let reading:Promise<string[]|null>|null=null;
+  /* one kept list per set of providers left out: a conversation on the plan and one on the key never read each other's */
+  const lists=new Map<string,{kept:{at:number;ids:string[]|null}|null;reading:Promise<string[]|null>|null}>();
   return{
-    async list(){
-      if(kept&&now()-kept.at<keepMs)return[...kept.ids];
-      reading??=read().then(ids=>{if(ids)kept={at:now(),ids};return ids;}).finally(()=>{reading=null;});
-      const ids=await reading;
+    async list({fornitoriEsclusi:excluded=[]}={}){
+      const key=[...excluded].sort().join(' ');
+      let entry=lists.get(key);if(!entry){entry={kept:null,reading:null};lists.set(key,entry);}
+      const mine=entry;
+      if(mine.kept&&now()-mine.kept.at<keepMs)return mine.kept.ids?[...mine.kept.ids]:null;
+      mine.reading??=read(excluded).then(ids=>{mine.kept={at:now(),ids};return ids;}).finally(()=>{mine.reading=null;});
+      const ids=await mine.reading;
       return ids?[...ids]:null;
     },
+    /* a reading still out keeps writing in the entry that was dropped, which nobody reads any more */
+    forget(){lists.clear();},
   };
 }

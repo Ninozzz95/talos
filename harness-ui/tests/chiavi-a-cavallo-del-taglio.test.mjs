@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { SEGNO_CHIAVE_NASCOSTA } from '../src/kernel/talosHarness.mjs';
 
 const chiaveFinta = () => `q${randomBytes(16).toString('hex')}`; // 33 characters

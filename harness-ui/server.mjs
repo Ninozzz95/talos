@@ -1,6 +1,7 @@
 import './src/difesa-ricerca-programmi.mjs'; // ⛔ PER PRIMO: su Windows un `git.exe` dentro il workspace non deve battere il git vero (misura e fonti nel file)
 import { KERNEL_DI_SERIE_DESKTOP } from './src/kernel-di-serie-desktop.avvio.mjs'; // ⛔ PER SECONDO (L3-9): senza la variabile del kernel vale l'adattatore desktop, e va deciso PRIMA che config e runtime la leggano
 import './src/guardia-portachiavi-prove.avvio.mjs'; // ⛔ PER TERZO (P045, 11/11/2026): la lettura degli antenati parte qui, in parallelo, e trattiene solo il primo accesso al portachiavi
+import { cartellaDelleSegnalazioni } from './src/segnalazione-conversazione.mjs'; // riga 86, cura 3, pezzo 3
 import { mkdirSync, readFileSync, renameSync, statfsSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto'; // F3 (24/09): il gettone dello spegnimento gentile
 import { createServer } from 'node:http';
@@ -15,7 +16,12 @@ import { leggiSegretiDaStdin } from './src/segreti-da-stdin.mjs'; // owner 14/10
 import { CAMPO_BIGLIETTO, chiaveDeiBiglietti, creaBiglietto, DURATA_BIGLIETTO_MS, scegliGettone } from './src/gettone.mjs'; // owner 02/11: il gettone c'è sempre
 import { chiudiCollegamentiDelPiano, collegamentiDelProcesso } from './src/chatgpt-collegamento.mjs';
 import { createHttpApp } from './src/http-app.mjs';
-import { createSessionRegistry } from './src/session-registry.mjs';
+import { creaPonteChrome, estensioneChrome } from './src/computer-use/chrome/ponte.mjs';
+import { configurazione as configurazioneChrome } from './src/computer-use/chrome/host.mjs';
+import { createSessionRegistry, modelloDiSessionePerRete } from './src/session-registry.mjs';
+import { creaEsperienza, modelloSulPc } from './src/computer-use/esperienza.mjs';
+import { conEsperienza } from './src/computer-use/esperienza-http.mjs';
+import { verificaBarra } from './src/computer-use/preparazione-guscio.mjs';
 import { blocchiViviAllaNascita, catalogoBlocchiDaAmbiente } from './src/blocchi/prompt-del-catalogo.mjs';
 import { listaPassiDelServer, passiSenzaPersonaPerProva } from './src/passi-del-server.mjs';
 import { createProcessOutputStore } from './src/process-output-store.mjs';
@@ -36,7 +42,7 @@ import { avviaPuliziaScratch, statoScratch } from './src/scratch.mjs';
 import { creaAvvisoSveglio } from './src/pc-sveglio.mjs';
 import { createImpostazioniPcSveglio } from './src/impostazioni-pc-sveglio.mjs';
 import { createImpostazioniMemoriaConversazioni } from './src/impostazioni-memoria-conversazioni.mjs';
-import { creaFotoConversazioni } from './src/foto-conversazioni.mjs'; // 01/11/2026, «Memoria delle conversazioni»
+import { azioneSlot, creaFotoConversazioni } from './src/foto-conversazioni.mjs'; // 01/11/2026, «Memoria delle conversazioni»
 import { identitaFoto } from './src/archivio-foto.mjs';
 import { capacitaDelLocaleAperto, proiettoreDelManifesto, vedeDaRuntimeCompatibile } from './src/proiettore-visione.mjs';
 import { creaSorveglianteScheda } from './src/scheda-lenta.mjs';
@@ -69,7 +75,7 @@ import { createLlamaRouterSupervisor } from './src/llama-router-supervisor.mjs';
 import { createLlamaBinaryProbe } from './src/llama-binary-probe.mjs';
 import { createVersioneDelMotore, rigaDelRegistro } from './src/versione-del-motore.mjs';
 import { creaAperturaCondivisa, fotoDelCaricamento, nomeDaMostrare } from './src/apertura-condivisa.mjs';
-import { creaLettoreScheda, creaMemoriaScheda } from './src/attesa-scheda.mjs';
+import { creaLettoreScheda, creaMemoriaScheda, nomiDispositivi } from './src/attesa-scheda.mjs';
 import { creaCambioDiModello } from './src/attesa-turno.mjs';
 import { motoreConosceArchitettura } from './src/motore-architetture.mjs';
 import { createLlamaServerRuntime } from './src/local-runtime-llama-server.mjs';
@@ -99,10 +105,13 @@ import { creaGuardaImmagine, ridimensionatoreDisponibile } from './src/guarda-im
 import { apriPaginaLocaleSeCeIlBrowser } from './src/pagina-locale-ospite.mjs'; // owner 27/10/2026, local_page
 import { baseImmaginiOpenRouter } from './src/image-generator.mjs'; // L-1 del kit: le immagini all'indirizzo di OpenRouter scelto
 import { avviaSessione, leggiPaginaPerLaVista } from './src/agent-service.mjs';
+import { creaAgenteDesktop } from './src/abbonamento-claude.mjs';
 import { leggiPaginaBrowserSeCeIlBrowser } from './src/pagina-browser-ospite.mjs'; // decisione 201, browser_page
 import { RUNTIME_BOOTSTRAP_SCHEMA, RUNTIME_RESOURCE_SCHEMA } from './src/runtime-contract.mjs';
 import { applicaTempiDelServer, closeRuntimeResources } from './src/http-lifecycle.mjs';
-import { leggiInattivitaGenerazioneMs } from './src/generation-idle.mjs';
+import { dispatcherDiGenerazione, leggiInattivitaGenerazioneMs } from './src/generation-idle.mjs';
+import { creaOrigineConsentita, creaPreconnessione } from './src/preconnessione-fornitori.mjs'; // VELOCITA V1.2 (riga 309)
+import { creaPreriscaldoCache, creaImpostazionePreriscaldo } from './src/preriscaldo-cache.mjs'; // VELOCITA V1.2 (riga 309): il preriscaldo della cache
 import { createWorkspaceLaunchStore } from './src/workspace-launch-store.mjs';
 import { cartelleConsigliate } from './src/frequent-dirs.mjs';
 import { createWorkspaceBrowser, elencaDischi } from './src/workspace-browser.mjs';
@@ -132,6 +141,8 @@ import { creaCustodeFileComputerUse } from './src/computer-use/file-approvati.mj
 import { creaImpostazioneComputerUse } from './src/computer-use/impostazione.mjs'; // decisione 310 (06/11): «Anteprima», spento di serie, acceso solo a mano
 import { creaImpostazioneCodeMode } from './src/impostazione-codemode.mjs'; // CodeMode (decisione 265): spenta di serie
 import { creaImpostazioneSeguiti } from './src/impostazione-seguiti.mjs'; // riga 238 (0.2.7): «Proponi i prossimi messaggi», spento di serie
+import { FILE_INTERRUTTORE_CYBER, impostazioneCyber, interruttoreCyber, kaliConfigDelServer } from './src/kali-del-server.mjs'; // TALOS Cyber B5 (16/12/2026): la Console Kali nel server vero
+import { creaCasaKali } from './src/kernel/casa-kali.mjs'; // TALOS Cyber B5: la distro TALOS-Kali (solo wsl.exe con i nomi esatti)
 import { FILE_CATALOGO_PUBBLICO, creaImpostazioneCatalogoPubblico } from './src/catalogo-pubblico.mjs'; // 0.2.2 (SignPath): il catalogo pubblico si spegne
 import { chiudiTuttiGliAiutanti } from './src/computer-use/aiutante-mcp.mjs'; // 04/11/2026: l'aiutante nativo si spegne con l'app
 import { creaScrittoriNotifiche } from './src/notifiche-scrittori.mjs';
@@ -179,7 +190,10 @@ async function startServer() {
      una COPIA dell'ambiente e mai in `process.env` (lo erediterebbero i processi figli, e su Android si legge in
      /proc/<pid>/environ); il resto va al portachiavi a modulo. Vedi `src/segreti-da-stdin.mjs`. */
   const segreti = await leggiSegretiDaStdin({ env: process.env });
-  const config = loadConfig({ ...process.env, ...segreti.perR4 }, import.meta.url);
+  // Sovrapporre solo le voci dello stdin. Copiare process.env leggerebbe anche gli accessi degli agenti esterni.
+  const config = loadConfig(Object.assign(Object.create(process.env), segreti.perR4), import.meta.url);
+  // Fissare l'ambiente del figlio prima di caricare portachiavi e fornitori.
+  const agenteDesktop = creaAgenteDesktop({ claudeCodeEsterno: config.claudeCodeEsterno });
   /* ⛔⛔ «Gettone sempre» (owner 02/11/2026, `src/gettone.mjs`): da qui in poi si usa SOLO `gettoneDelServer`, mai `config.token`. Sta in memoria:
      mai in `process.env` (lo erediterebbero i figli), mai su disco, mai nei log. */
   const { gettone: gettoneDelServer, origine: origineDelGettone } = scegliGettone({ argv: process.argv.slice(2), env: process.env,
@@ -214,6 +228,7 @@ async function startServer() {
     ownerKernel: config.ownerRuntimeModule,
   } });
   let providerKeyring = null;
+  let portachiaviSenzaDiProposito = false; // riga 86, giro 5: il profilo di prova non apre il portachiavi di proposito
   try {
     /* ⛔ (16/09/2026) — l'adattatore arriva dalla fabbrica unica di `src/adattatore-keyring.mjs`,
        condivisa con la routine di pulizia alla disinstallazione: un contratto, nessuna copia. */
@@ -223,6 +238,7 @@ async function startServer() {
        il server non parte. Proseguire senza portachiavi (come per quello del sistema) lascerebbe le chiavi senza custodia. */
     if (String(errore?.code ?? '').startsWith('KEYRING_MODULE')) throw errore;
     /* P045 (11/11/2026): a test run (explicit mark or test-runner ancestor) never opens the real keychain; one line says which mark, never a value. */
+    portachiaviSenzaDiProposito = errore?.code === 'KEYRING_TEST_PROFILE'; // riga 86, giro 5: il profilo di prova non riprova
     if (errore?.code === 'KEYRING_TEST_PROFILE') console.warn(rigaDellaGuardia(errore.segno));
     else console.warn('[provider-store] portachiavi del sistema non disponibile; Doctor segnalerà il limite');
   }
@@ -279,7 +295,25 @@ async function startServer() {
   /* CodeMode (decisione 265): «Unisci i passi in un piccolo programma», spenta di serie */
   const impostazioneCodeMode = creaImpostazioneCodeMode({ file: percorsoDatiDesktop('.codemode-impostazione.json') });
   const impostazioneSeguiti = creaImpostazioneSeguiti({ file: percorsoDatiDesktop('.seguiti-impostazione.json') }); // riga 238 (0.2.7)
-  const computerUse = porteDelComputerUse({ fileLuoghi: percorsoDatiDesktop('.computer-use-luoghi.json'), acceso: impostazioneComputerUse.acceso, custode: custodeFileComputerUse });
+  /* VELOCITA V1.2 (riga 309): il preriscaldo della cache dei prompt di Anthropic, acceso di serie (scelta dell owner del 18/12) */
+  const impostazionePreriscaldo = creaImpostazionePreriscaldo({ file: percorsoDatiDesktop('.preriscaldo-cache-impostazione.json') });
+  const preriscaldoCache = creaPreriscaldoCache({
+    accesoFn: () => impostazionePreriscaldo.acceso(),
+    dispatcherFn: () => dispatcherDiGenerazione({ limiteMs: leggiInattivitaGenerazioneMs() }),
+    registraConsumo: (sessione, valore) => { if (sessione) sessionRegistry.annotaConsumoDiServizio?.(sessione, valore); },
+    giornale: (riga) => console.log(riga),
+    /* giudice 18/12: il prefisso comune fra sessioni vale solo nello STESSO progetto (letto quando serve: il registro nasce piu avanti) */
+    progettoFn: (sessione) => sessionRegistry.cartellaDelProgettoDi?.(sessione) ?? null,
+  });
+  const chrome = process.platform === 'win32' && estensioneChrome() ? creaPonteChrome() : null;
+  // L'account del custode dipende dall'insieme dei file. Il terzo file ha
+  // un account proprio, altrimenti al primo aggiornamento si perdono i primi due.
+  const fileEsperienza = percorsoDatiDesktop('.computer-use-esperienza.json');
+  const custodeEsperienza = creaCustodeFileComputerUse({ file: [fileEsperienza], portachiavi: providerKeyring });
+  await custodeEsperienza.avvia();
+  const esp = creaEsperienza({ file: fileEsperienza, custode: custodeEsperienza });
+  const computerUse = porteDelComputerUse({ fileLuoghi: percorsoDatiDesktop('.computer-use-luoghi.json'), acceso: impostazioneComputerUse.acceso, custode: custodeFileComputerUse, chrome });
+  const leggiPaginaDesktop = leggiPaginaBrowserSeCeIlBrowser({ browserVivoFn: () => browserVivo, leggiPaginaFn: leggiPaginaPerLaVista });
   const registroNotifiche = creaRegistroNotifiche({ file: percorsoDatiDesktop('.notifiche.jsonl'), pulisciTesto: creaPulitoreMarkdown() });
   /* L3-1 (13/10/2026): il portachiavi di sistema è di TUTTI i processi TALOS desktop dell'utente (l'app e un server a mano):
      un rinnovo alla volta fra loro, o il secondo butta la sessione che il primo ha appena salvato. La custodia di prova
@@ -303,6 +337,7 @@ async function startServer() {
      persona è davanti (`POST /api/v1/presence`); parte ASSENTE e un «presente» scade dopo 60 s senza rinnovo. Senza la variabile non
      esiste: la rotta risponde 404 e il registro decide solo dai client capaci, come sul desktop. */
   const presenzaDaApp = process.env.TALOS_PRESENZA_DA_APP === '1' ? creaPresenzaDaApp() : null;
+  const flussiDelProgrammaAcceso = process.env.TALOS_FLUSSI_DEL_PROGRAMMA === '1'; // cure C1 L2: workflow_run off by default
 
   /*
    * ⭐⭐⭐ 04/9 — R-03, la fonte della ricerca web dalle Impostazioni (parità
@@ -405,7 +440,7 @@ async function startServer() {
       const { execFile } = await import('node:child_process');
       const { promisify } = await import('node:util');
       const { stdout } = await promisify(execFile)(percorsoBinario, ['--list-devices'], { timeout: 20_000, windowsHide: true });
-      const dispositivi = [...stdout.matchAll(/^\s{2,}(\S+\d*):\s*(.+?)\s*$/gmu)].map((m) => m[2].replace(/\s+\(\d+ MiB,.*\)$/u, ''));
+      const dispositivi = nomiDispositivi(stdout);
       const haDispositivo = dispositivi.length > 0 && !/\(none\)/u.test(stdout);
       if (haDispositivo) console.log('[runtime] backend GPU rilevato dal binario llama-server:', stdout.trim().split(/\r?\n/u).slice(1).join(' | '));
       /* Router mode (27/10/2026, decision 1): the devices' total memory, as the binary measures it («Vulkan0: NAME (16304 MiB, 15419 MiB
@@ -517,6 +552,7 @@ async function startServer() {
   const destinazioneModelloDeps = {
     /* Il collegamento aperto lo accende chi ospita. Dentro la strada la `fetch` è sempre avvolta dalla resilienza: un confronto con `globalThis.fetch` non lo accendeva mai (dal vivo, 31/10/2026). */
     collegamentiDelPiano: collegamentiDelProcesso(),
+    preriscaldoCache, // VELOCITA V1.2 (riga 309): la fetch nativa di Anthropic ricorda il prefisso del giro
     leggiChiave: (fonte) => { try { return providerStore.getKey(fonte); } catch { return null; } },
     leggiRuntime: (fonte) => { try { return providerStore.getRuntime(fonte); } catch { return {}; } },
     /* 01/11/2026: pronto per QUEL modello: con un altro aperto rispondeva lui in silenzio, e la ricevuta scriveva il nome chiesto. A porta chiusa non è pronto per nessuno. */
@@ -574,7 +610,11 @@ async function startServer() {
     /* L1 1.3 (26/10/2026): la finestra di un modello locale di questo PC si allarga da sola quando la conversazione non ci sta più
        (se il massimo addestrato e la memoria lo reggono). Solo il supervisore di questo PC: il motore dell'app e Ollama/LM Studio no. */
     allargaFinestraLocale: (richiesta) => (finestraCheCresce ? finestraCheCresce.allarga(richiesta) : Promise.resolve({ ok: false, motivo: 'motore-non-configurato' })),
-    avviaLocale: async (modelId, { signal, sessione = null } = {}) => {
+    ragionamentoLocaleDisponibile: modello => {
+      const s = supervisoreLocale?.status?.();
+      return s?.state === 'ready' && s.modelId === modello && s.ragionamentoDisponibile === true;
+    },
+    avviaLocale: async (modelId, { signal, sessione = null, anticipo } = {}) => {
       /* Durante un allargamento il motore è giù per pochi secondi: chi arriva aspetta che torni, invece di chiedere un secondo avvio
          (RUNTIME_ALREADY_RUNNING) */
       await finestraCheCresce?.attendi({ signal });
@@ -585,7 +625,7 @@ async function startServer() {
       if (!runtime) { const errore = new Error(process.env.TALOS_MOTORE_TESTI_F8 !== '0' ? 'The local engine is not configured on this server.' : 'Il motore locale non è configurato su questo server.'); errore.code = 'LOCAL_RUNTIME_NOT_CONFIGURED'; throw errore; }
       /* 01/11/2026 (`apertura-condivisa.mjs`): lo Stop annulla un primo caricamento o un cambio di modello; chi aspetta la stessa apertura la divide */
       datiApertura(modelId, { motivo: ora?.modelId && ora.modelId !== modelId ? 'cambio' : 'apertura' });
-      return aperturaCondivisa.apri(modelId, { signal, coda: true, prima: (segnale) => cambioDiModello.prepara(modelId, segnale, { sessione, alVia: () => nomeDelModello(modelId) }) });
+      return aperturaCondivisa.apri(modelId, { signal, coda: true, anticipo, prima: (segnale) => cambioDiModello.prepara(modelId, segnale, { sessione, alVia: () => nomeDelModello(modelId) }) });
     },
   };
 
@@ -730,12 +770,13 @@ async function startServer() {
         }
         return voci;
       },
-      /* decision 1: the memory the models share. With the card, its total minus Hermes' margin (`hardware.py:35-36, 537-542`: the larger
+      /* decision 1: the memory the models share. With the card, its free budget minus Hermes' margin (`hardware.py:35-36, 537-542`: the larger
          of 2 GiB and 9%); without, the RAM minus 20% (`hardware.py:413-418`). Unknown ⇒ null ⇒ one model at a time, as today. */
       memoriaUtilizzabile: async () => {
         if (gpuLayers > 0) {
           const totale = (memoriaMiB ?? []).reduce((somma, mib) => somma + mib, 0) * 2 ** 20;
-          return totale > 0 ? Math.max(0, totale - Math.max(2 * 2 ** 30, Math.floor(totale * 0.09))) : null;
+          const libera = scheda?.liberaMiB();
+          return totale > 0 && Number.isFinite(libera) ? Math.max(0, Math.min(totale, libera * 2 ** 20) - Math.max(2 * 2 ** 30, Math.floor(totale * 0.09))) : null;
         }
         const ram = Number((await misuraDelPcDeiModelli().catch(() => null))?.memory?.totalBytes);
         return Number.isFinite(ram) && ram > 0 ? Math.floor(ram * 0.8) : null;
@@ -752,6 +793,11 @@ async function startServer() {
     const llama = resumeDiagnostics.wrapRuntime(createLlamaServerRuntime({ supervisor }));
     finestraCheCresce = creaFinestraCheCresce({
       supervisor,
+      conMigrazione: async (o) => {
+        if (!fotoConversazioni.conMigrazione || supervisor.status()?.motore?.ripiego
+          || versioneDelMotore.versione(config.llamaServerPath)?.diverso !== false) return o.riapri();
+        return fotoConversazioni.conMigrazione(o);
+      },
       /* `riapri`: l'avvio di sempre (`localRuntimes['llama.cpp'].load`, qui sotto) — il ritorno a com'era quando la finestra nuova non
          entra (revisione blocco 4, A-2); si legge alla chiamata, quando `localRuntimes` è già pieno */
       motore: { load: (opzioni) => llama.load({ ...opzioni, proiettore: proiettoriPerPercorso.get(opzioni?.modelPath) ?? null }), unload: () => llama.unload(), riapri: (modelId) => localRuntimes['llama.cpp'].load(modelId) },
@@ -833,7 +879,7 @@ async function startServer() {
         if (contextLength === null && finestraCheCresce) {
           /* revisione blocco 4 (A-5): una finestra ricordata che non parte più si dimentica per QUALUNQUE guasto, non solo la memoria
              della scheda (`conLaPreferita`, provato in finestra-che-cresce.test.mjs) */
-          const conRicordata = await finestraCheCresce.conLaPreferita(modelId, (preferita) => llama.load({ modelId, modelPath, contextLength: preferita, signal: opzioni.signal, proiettore }));
+          const conRicordata = await finestraCheCresce.conLaPreferita(modelId, (preferita) => llama.load({ modelId, modelPath, contextLength: preferita, signal: opzioni.signal, proiettore, anticipo: opzioni.anticipo }));
           if (conRicordata.avviato) return conRicordata.esito;
           if (conRicordata.dimenticata) { try { await llama.unload(); } catch { /* già spento */ } }
         }
@@ -842,9 +888,9 @@ async function startServer() {
           /* L1-d, revisione del 20/10 (T1): con la scheda la finestra la decide il SUPERVISORE (pavimento di 64K se ci sta, vedi
              `finestraDiSerie`): questa banda gli arriva come RISERVA, per i modelli densi che non ci stanno e per un fitter muto —
              cioè resta esattamente quello che succedeva prima. Senza scheda si decide qui, come sempre. */
-          if (gpuLayers > 0) return llama.load({ modelId, modelPath, finestraDiRiserva: contextLength ?? 8_192, signal: opzioni.signal, proiettore });
+          if (gpuLayers > 0) return llama.load({ modelId, modelPath, finestraDiRiserva: contextLength ?? 8_192, signal: opzioni.signal, proiettore, anticipo: opzioni.anticipo });
         }
-        return llama.load({ modelId, modelPath, contextLength: contextLength ?? 8_192, signal: opzioni.signal, proiettore });
+        return llama.load({ modelId, modelPath, contextLength: contextLength ?? 8_192, signal: opzioni.signal, proiettore, anticipo: opzioni.anticipo });
       },
       /* the Model Lab's load (`POST /api/v1/runtime/load`) enters the same opening: a chat that arrives meanwhile waits instead of being refused (revisione del 01/11, M3; condition of Performance) */
       apri: (modelId, { contextLength } = {}) => aperturaCondivisa.apri(modelId, Number.isInteger(contextLength) && contextLength > 0 ? { opzioni: { contextLength } } : {}),
@@ -1080,14 +1126,10 @@ async function startServer() {
      (binario, finestra, tipo di cache, livelli, speculativa: `firmaScheda` del supervisore) + finestra vera + motore. */
   const fotoConversazioni = await creaFotoConversazioni({
     cartella: percorsoDatiDesktop('.local-models/foto/'),
+    migrazioneVerificata: firma => (process.env.TALOS_LOCAL_VERIFIED_GROWTH ?? '').split(',').includes(firma),
     motore: {
       stato: () => supervisoreLocale?.status?.() ?? null,
-      async slot(azione, filename) {
-        const r = await supervisoreLocale.request(`/slots/0?action=${azione}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename }) });
-        const j = await r.json().catch(() => null);
-        if (!r.ok) throw Object.assign(new Error(j?.error?.message ?? `HTTP ${r.status}`), { code: `HTTP_${r.status}` });
-        return j;
-      },
+      slot: (azione, filename) => azioneSlot(supervisoreLocale, azione, filename),
     },
     identita: async (modelId) => {
       const s = supervisoreLocale?.status?.();
@@ -1104,7 +1146,8 @@ async function startServer() {
     if (!['rimessa', 'salvata', 'non-riuscita', 'identita-diversa', 'disco-pieno', 'non-entra'].includes(e?.esito)) return;
     console.log(`[snapshots] ${fase} ${e.esito}${e.ms != null ? ` in ${Math.round(e.ms)} ms` : ''}${e.bytes ? `, ${(e.bytes / 1e6).toFixed(1)} MB` : ''}${e.attesaMs ? `, waited ${e.attesaMs} ms` : ''} (${String(sessione).slice(0, 8)})`);
   };
-  destinazioneModelloDeps.primaDellaRichiestaLocale = async (sessione, { modello } = {}) => {
+  destinazioneModelloDeps.primaDellaRichiestaLocale = async (sessione, { modello, signal } = {}) => {
+    await finestraCheCresce?.attendi({ signal });
     const e = await fotoConversazioni.primaDelGiro(sessione, { modello });
     rigaFoto('restore', sessione, e);
     return e;
@@ -1164,12 +1207,31 @@ async function startServer() {
   void puntiDiRipristino.misuraGit(process.cwd()).catch(() => {});
   const scrittoriNotifiche = creaScrittoriNotifiche({ registro: registroNotifiche,
     segnala: (e) => { console.error(`[notifiche] write failed: ${e instanceof Error ? e.message : e}`); } });
+  const pc = computerUse.collegaEsperienza?.({ esp, vede: vedeImmaginiFn, barra: verificaBarra,
+    locale: async id => {
+      const via = /^(ollama|lmstudio):/u.exec(id)?.[1];
+      if (!via) return false;
+      const endpoint = providerStore.getRuntime(via)?.endpoint || REGISTRO_FORNITORI[via].baseUrl;
+      if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(endpoint).hostname)) return false;
+      const info = await localRuntimes[via].inspect(id.slice(via.length + 1));
+      return modelloSulPc(endpoint, info);
+    },
+    modello: id => modelloDiSessionePerRete(sessionRegistry.leggiSessioneContesto(id)),
+    pendente: id => sessionRegistry.domandaInAttesa(id),
+    accoda: (id, testo) => sessionRegistry.accodaMessaggio(id, testo, []),
+    ferma: id => sessionRegistry.ferma(id),
+    rispondi: (...args) => sessionRegistry.rispondiDomanda(...args),
+  });
   const sessionRegistry = resumeDiagnostics.wrapRegistry(createSessionRegistry(resumeDiagnostics.registryOptions({
+    agenteDesktop,
     processOutputStoreFn,
     /* 189: le due insieme (la fiducia e le istruzioni del progetto), solo sul PC; null = mai chiesta, vale fidata (R2-F2) */
     ...opzioniFiduciaPerIlRegistro(fiduciaCartelle, { telefono: accessoLocaleOspite.attivo }),
     /* contratto «notifiche» (31/10/2026): permessi, domande e fine dei giri diventano voci del registro, dagli eventi della sessione */
-    osservatoreNotifiche: scrittoriNotifiche,
+    /* VELOCITA V1.2 (riga 309): una sessione eliminata esce anche dalla memoria del preriscaldo; le notifiche restano com erano */
+    osservatoreNotifiche: Object.assign(Object.create(scrittoriNotifiche), {
+      eliminata(sessionId) { try { preriscaldoCache.dimentica(sessionId); } catch { /* mai un errore qui */ } return scrittoriNotifiche.eliminata?.(sessionId); },
+    }),
     custodeFileComputerUse, // decisione 374: i due file del computer use controllati prima e dopo ogni comando
     ...(presenzaDaApp ? { personaPresenteFn: () => presenzaDaApp.presente() } : {}), // R-34 parte 2: la presenza dal telefono
     /* Decisione 44 (03/11), condizione del Mobile: sul telefono (l'app che ospita r4 spinge la presenza) la promozione del testo resta accesa finché
@@ -1190,7 +1252,7 @@ async function startServer() {
     apriPaginaLocaleFn: apriPaginaLocaleSeCeIlBrowser({ registroFn: () => sessionRegistry, browserVivoFn: () => browserVivo, chatImageStore }),
     /* Decisione 201 (04/11/2026): dove c'è il Browser (il PC: Edge c'è di serie), deciso all'avvio del server e mai dopo — la riga del
        catalogo nasce con la conversazione e non entra né esce col pannello (condizione 1 di Performance). Sul telefono no (forma, §6). */
-    leggiPaginaBrowserFn: leggiPaginaBrowserSeCeIlBrowser({ browserVivoFn: () => browserVivo, leggiPaginaFn: leggiPaginaPerLaVista }),
+    leggiPaginaBrowserFn: chrome ? chrome.pagina(leggiPaginaDesktop) : leggiPaginaDesktop,
     remotoFn: () => remoto, // R5.12 (owner 18/10/2026): elenca, apre il QR, revoca — dalla chat
     /* «Segnala un problema» (owner 29/10/2026, due porte): la bozza dalla chat (`report_problem`). Solo dove chi ospita il server lo
        ACCENDE (`TALOS_SEGNALAZIONE_PROBLEMA=on`: il guscio desktop e lo script del 4174; revisione D, F4) e mai col server dell'app del
@@ -1274,10 +1336,20 @@ async function startServer() {
     /* F3-11c (24/09 notte), decisione owner 42: un passo della bozza può chiedere un altro modello solo fra i disponibili
        (il catalogo che serve `/api/v1/models`); se il catalogo non risponde, l'elenco resta ignoto e il compilatore lo dice. */
     workflowPlanProposeFn: workflowStore ? input => proposeWorkflowFromTool(workflowStore, input, {
-      availableModelIdsFn: () => modelliUtilizzabili.elenco(), // R-02: lo stesso catalogo unico della delega
+      availableModelIdsFn: (opzioni) => modelliUtilizzabili.elenco(opzioni), // R-02: lo stesso catalogo unico della delega
     }) : null,
     /* ⭐ C3b (owner 09/10/2026 sera): con la Coordinazione accesa il Workflow proposto parte da solo — approva e avvia con la stessa
        porta della persona, poi sveglia lo scheduler. Il runtime si legge all'uso (nasce sotto, come `workflowPerIlModelloFn`). */
+    /* G1 flows L2 d3 (17/12/2026): the program host of workflow_run, on the same store; the price of one child from the model
+       catalog (30k tokens in, 5k out, a rough per-agent estimate for the card); unknown price ⇒ the kernel default.
+       Cure C1 (judge re-read L2, ALTO 1): OFF by default, like the other unfinished features (`TALOS_PRESENZA_DA_APP`,
+       `TALOS_FINESTRA_MOTORI_ESTERNI`): without TALOS_FLUSSI_DEL_PROGRAMMA=1 no session gets onFlussoFn, so the kernel offers
+       neither workflow_run nor workflow_guide (Codex features/src/lib.rs:1224 `default_enabled: false`). */
+    flussiDelProgramma: workflowStore && flussiDelProgrammaAcceso ? { workflowDataRoot: config.workflowDataRoot, store: workflowStore,
+      stimaPerAgenteUsdFn: async (modello) => {
+        const prezzo = await prezzoDelModelloFn(modello);
+        return prezzo && Number.isFinite(prezzo.in) && Number.isFinite(prezzo.out) ? (prezzo.in * 30_000 + prezzo.out * 5_000) / 1_000_000 : null;
+      } } : null,
     workflowAvvioDaSoloFn: workflowStore ? creaAvvioDaSolo({ store: workflowStore, runtimeFn: () => workflowRuntime,
       sessionExistsFn: (id) => Boolean(sessionRegistry?.leggiSessioneContesto?.(id)) }) : null,
     /*
@@ -1308,7 +1380,7 @@ async function startServer() {
     coordinazione: true,
     /* ⛔ R-02 (12/10/2026, owner «un catalogo unico»): prima qui c'era il SOLO catalogo di OpenRouter, e una sessione sul piano
        ChatGPT (o su un fornitore diretto, o sul motore locale) non poteva nominare il proprio modello per una figlia. */
-    modelliDisponibiliFn: () => modelliUtilizzabili.elenco(),
+    modelliDisponibiliFn: (opzioni) => modelliUtilizzabili.elenco(opzioni),
     /* G1 A1-nucleo (13/12/2026, decisione owner 2348): il modello sceglie l'agente della delega fra TALOS, i locali e i cloud
        accesi; l'interruttore dell'amministratore (TALOS_HARNESS_UI_CATALOGO_PUBBLICO=off o TALOS_OFFLINE) toglie ogni cloud */
     /* G1 A2b (13/12/2026): the person's agent profiles live in `~/.talos/agents/*.md`, like Claude Code `~/.claude/agents` and pi
@@ -1408,6 +1480,8 @@ async function startServer() {
     cartellaTrustHook: percorsoDatiDesktop('.hooks-trust/'),
     cartellaTrustMcp: percorsoDatiDesktop('.mcp-trust/'),
     cartellaTrustPlugin: percorsoDatiDesktop('.plugin-trust/'),
+    // Riga 117 L2: le impronte fidate delle skill del progetto, accanto alle altre fiducie.
+    cartellaTrustSkill: percorsoDatiDesktop('.skill-trust/'),
     ...cartelleArchiviPersonali,
     cartellaForge: percorsoDatiDesktop('.tool-forge-store/'),
     /*
@@ -1433,6 +1507,10 @@ async function startServer() {
     if (porta?.tipo === 'sessione' && typeof porta.id === 'string') sessionRegistry.avvisaNotifica(porta.id, avviso);
   });
   const { ripristinate, totali } = await sessionRegistry.ripristina();
+  if (chrome) {
+    try { await chrome.ascolta(configurazioneChrome(), sessionRegistry); }
+    catch { console.warn('[Chrome] Controllare installazione host e istanza TALOS già aperta. / Check native host installation and other TALOS instances.'); }
+  }
   /* BD6: i legami verso chat sparite non tengono lo spazio per sempre; in sottofondo, l'avvio non aspetta */
   sessionRegistry.riconciliaAllegati().catch((e) => { console.warn(`[allegati] riconciliazione non riuscita: ${e instanceof Error ? e.message : e}`); });
   /* contratto «notifiche»: una carta sparita col riavvio non resta «da fare» per sempre (in sottofondo: l'avvio non aspetta il registro) */
@@ -1700,7 +1778,24 @@ async function startServer() {
     catch { return { versione: null, installata: false }; }
   };
 
+  /* TALOS Cyber B5 giro 2: un interruttore solo, letto dalla Console e scritto dalla riga di Impostazioni › Sicurezza e privacy. Le chiavi
+     delle ricevute, senza la coppia nell'ambiente, nascono da sole in `<dati>/.cyber/chiavi-ricevute.env` (vedi `src/kali-del-server.mjs`). */
+  const interruttoreCyberDelServer = interruttoreCyber(percorsoDatiDesktop(FILE_INTERRUTTORE_CYBER));
   const app = createHttpApp({
+    agenteDesktop,
+    portachiaviSegnalazione: providerKeyring, // riga 86, giro 3: la segnalazione si confronta con ciò che il portachiavi tiene davvero
+    /* riga 86, giro 5 (giudice 17/12): lo stato «portachiavi non disponibile» dell avvio resta; a ogni segnalazione un nuovo tentativo
+       con la stessa fabbrica; aperto una volta, si tiene. Il profilo di prova (KEYRING_TEST_PROFILE) non riprova: niente portachiavi di proposito */
+    riapriPortachiaviSegnalazione: providerKeyring || portachiaviSenzaDiProposito ? null : (() => {
+      let riaperto = null;
+      return async () => {
+        if (riaperto) return riaperto;
+        try { riaperto = avvolgiAdattatoreKeyring(await creaAdattatorePortachiavi(process.env, { segreti: segreti.perIlPortachiavi }), scopePortachiavi); }
+        catch { riaperto = null; /* ancora chiuso: la rotta rifiuta la diagnostica col suo codice fisso */ }
+        return riaperto;
+      };
+    })(),
+    cartellaSegnalazioni: cartellaDelleSegnalazioni(config.cartellaStore), // riga 86, cura 3: la chat in un file, solo al clic
     cartellaEsportazioni: config.cartellaStore ? join(config.cartellaStore, 'remoto', 'esportazioni') : null,
     remotoFn: () => remoto,
     ...computerUse.perHttp, // 03/11/2026: i luoghi di «Consenti sempre»; spento ⇒ niente `luoghiFn`
@@ -1761,6 +1856,16 @@ async function startServer() {
     impostazioneCodeMode, // CodeMode (decisione 265): GET/POST /api/v1/code-mode-settings
     impostazioneSeguiti, // riga 238 (0.2.7): GET/POST /api/v1/follow-up-settings
     catalogoPubblico, // 0.2.2: GET/POST /api/v1/public-catalog/settings, e la scelta di un modello di OpenRouter dalle rotte delle sessioni
+    /* VELOCITA V1.2 (riga 309): all apertura di una sessione, il socket verso il fornitore scelto, sullo STESSO dispatcher dei giri;
+       solo cloud, solo con una chiave, mai verso un indirizzo che non sia quello del giro (`creaOrigineConsentita`) */
+    preriscaldoCache, impostazionePreriscaldo, // VELOCITA V1.2 (riga 309): POST /api/v1/cache-prewarm e GET/POST /api/v1/cache-prewarm-settings
+    preconnessioneFornitori: creaPreconnessione({
+      dispatcherFn: () => dispatcherDiGenerazione({ limiteMs: leggiInattivitaGenerazioneMs() }),
+      origineFn: creaOrigineConsentita({
+        haChiave: (fonte) => { try { return providerStore.hasKey(fonte) === true; } catch { return false; } },
+        runtimeDi: (fonte) => { try { return providerStore.getRuntime(fonte); } catch { return null; } },
+      }),
+    }),
     impostazioniPcSveglio, nellAppInstallata, // 01/11/2026: GET/POST /api/v1/keep-awake-settings
     impostazioniMemoriaConversazioni, // 01/11/2026: GET/POST /api/v1/conversation-memory-settings
     preferenzeModelli, // owner 29/10/2026: GET/POST /api/v1/model-preferences
@@ -1781,6 +1886,12 @@ async function startServer() {
     workflowStoreAltro, // owner 10/10/2026: l'archivio di un altro processo TALOS, solo da leggere (null ⇒ nessuno)
     workflowRuntime, // F3-51c (25/09/2026): Avvia e i controlli del run; null ⇒ «non disponibile»
     terminalRegistry: registroSchedeTerminale, // ⭐ 05/9, W1-01
+    /* TALOS Cyber B5, cablaggio (16/12/2026): la Console Kali. Interruttore = `.cyber-impostazione.json` nella cartella dati (spento di
+       serie); registro e ambiti in `<cartella dati>/.cyber`; chiavi = la coppia delle ricevute (`config.firmaRicevute`) o, senza,
+       quella della cartella dati (caricata o creata alla prima domanda, stesso formato). Vedi `src/kali-del-server.mjs`. */
+    funzioniCyberAccese: interruttoreCyberDelServer,
+    impostazioneCyber: impostazioneCyber(percorsoDatiDesktop(FILE_INTERRUTTORE_CYBER), interruttoreCyberDelServer), // giro 2: la riga di Impostazioni
+    kaliConfig: kaliConfigDelServer({ cartellaDati: percorsoDatiDesktop('.'), firmaRicevute: config.firmaRicevute ?? null, casa: creaCasaKali() }),
     /*
      * ⭐⭐⭐ 05/9, W1-05 — lo stato Git di una sessione: la sorgente
      * «Non committato» della Review a due sorgenti (W1-06).
@@ -1793,6 +1904,7 @@ async function startServer() {
      * servizio, per regola dell'owner.
      */
     gitService: servizioGit,
+    firmaRicevute: config.firmaRicevute ?? null,
     /*
      * ⭐ F6-3 (27/09) — le PR con `gh` (decisioni owner 5-7, 25-28): il `gh` che TALOS scarica, se serve, sta nella cartella dati
      *   (`.tools/gh/<versione>/`, ignorata da git come ogni `.tools/`); quello di sistema, se è abbastanza nuovo, ha la precedenza.
@@ -1806,6 +1918,7 @@ async function startServer() {
     diagnosiFn,
     // ⭐ 04/9, R-02 — l'intro al primo avvio legge da qui cosa manca davvero: chiavi nel portachiavi (solo i nomi dei provider), motore locale, cartelle. TALOS_INTRO=0 la spegne (rollback del ledger).
     setupStatoFn: () => statoPrimoAvvio({
+      claudeCodeEsterno: agenteDesktop.stato(),
       providerStore,
       localeConfigurato: Boolean(config.llamaServerPath),
       introDisattivato: process.env.TALOS_INTRO === '0',
@@ -1863,7 +1976,7 @@ async function startServer() {
     workspaceBrowser,
     browserVivo,
   });
-  const server = createServer(app);
+  const server = createServer(pc ? conEsperienza(app, { ...pc, token: gettoneDelServer, custodi: [custodeFileComputerUse, custodeEsperienza] }) : app);
 
   /*
    * ⛔⛔ P0 · punto 7 (16/09/2026) — I TEMPI DEL SERVER SI DICHIARANO, PRIMA DI `listen`.
@@ -2040,6 +2153,7 @@ async function startServer() {
      *   Forma di Hermes `gateway/shutdown_flush.py` («Flush pending messages … before shutdown to prevent data loss»).
      */
     try {
+      chrome?.close();
       const esito = await sessionRegistry.chiudi({ attesaMassimaMs: 10_000 });
       console.log(`[session-store] spegnimento: ${esito.scrittureAttese} scritture attese in ${esito.giri} giri${esito.scaduta ? ' — ATTENZIONE: flush scaduto, qualcosa può non essere su disco' : ''}${esito.sintesiInCorso ? ` · ${esito.sintesiInCorso} sintesi in background abbandonate` : ''}`);
     } catch (errore) {

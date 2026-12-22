@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { after, before, describe } from 'node:test';
 
-import { mondoPonteGit } from './aiuto/mondo-ponte-git.mjs';
+import { costruisciStampoPonteGit, mondoPonteGit } from './aiuto/mondo-ponte-git.mjs';
+import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 import { iscriviConRigiocata } from '../src/iscrizione-sessione.mjs';
 import { OPERAZIONI_HTTP, creaOperazioni } from '../src/remoto/operazioni.mjs';
@@ -13,6 +14,17 @@ import { OPERAZIONI_HTTP, creaOperazioni } from '../src/remoto/operazioni.mjs';
  * Revisione delle cure 4 del Mobile (D1, D2, D4, scelta 5): le rinomine si leggono dalla radice, sempre con il riconoscimento acceso, e un nome tocca l'altro in tutti e due i versi. Il contenuto
  *   che esce da un blocco per una rinomina resta bloccato: anche dalla sottocartella, dove `-- .` e `--relative` non mostrano il nome vecchio, e anche verso il modello.
  */
+/*
+ * 17/12/2026, prove veloci 4f: il mondo git (remoto nudo, seme, clone) si costruisce UNA volta nello stampo e ogni prova ne riceve una copia sua
+ *   (`mondoPonteGit(t, { stampo })`, cartella temporanea propria). Le prove registrate con `prova(...)` girano insieme nel `describe` in fondo al file;
+ *   quelle che misurano il tempo (RINOMINE-PONTE-17, RINOMINE-PONTE-18, RINOMINE-PONTE-20) restano `test(...)`, una dopo l'altra e da sole, prima del gruppo.
+ */
+let stampo = null;
+before(() => { stampo = costruisciStampoPonteGit(); });
+after(() => { if (stampo) rimuoviCartellaDiProva(stampo); });
+const PROVE = [];
+const prova = (...argomenti) => { PROVE.push(argomenti); };
+
 const BLOCCATO = { code: 'FOLDER_BLOCKED', stato: 409, reason: 'folder-blocked' };
 const RISERVATO = 'RIGA-SEGRETA\n'.repeat(6);
 const conSegreta = ({ dir, g, stato }) => {
@@ -21,15 +33,15 @@ const conSegreta = ({ dir, g, stato }) => {
   stato.bloccate = [join(dir, 'segreta')];
 };
 const usciteInSottocartella = (t, registro = {}) => {
-  const m = mondoPonteGit(t, { sotto: 'sub', registro });
+  const m = mondoPonteGit(t, { stampo, sotto: 'sub', registro });
   conSegreta(m);
   m.g(m.dir, 'mv', 'segreta/k.txt', 'sub/fuori.txt');
   return m;
 };
 const fotoDelRepository = ({ dir, g }) => `${g(dir, 'rev-parse', 'HEAD')}${g(dir, 'status', '--porcelain')}`;
 
-test('RINOMINE-PONTE-01 D1: una rinomina che tocca un blocco vieta i due nomi, nei due versi del confronto', async (t) => {
-  const m = mondoPonteGit(t);
+prova('RINOMINE-PONTE-01 D1: una rinomina che tocca un blocco vieta i due nomi, nei due versi del confronto', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   conSegreta(m);
   const { dir, g, op } = m;
   const prima = g(dir, 'rev-parse', 'HEAD').trim();
@@ -48,7 +60,7 @@ test('RINOMINE-PONTE-01 D1: una rinomina che tocca un blocco vieta i due nomi, n
 for (const [nome, args] of [['diff', { percorso: 'fuori.txt', area: 'preparato' }], ['stage', { corpo: { percorsi: ['fuori.txt'] } }], ['unstage', { corpo: { percorsi: ['fuori.txt'] } }],
   ['commit', { corpo: { percorsi: ['fuori.txt'], messaggio: 'dal telefono' } }], ['discard', { corpo: { percorsi: ['fuori.txt'] }, confermata: true }],
   ['hunk', { corpo: { percorso: 'fuori.txt', area: 'preparato', indice: 0, impronta: 'x', azione: 'togli' } }]]) {
-  test(`RINOMINE-PONTE-02 D2: dalla sottocartella il nome nuovo vale come quello vecchio, .${nome}`, async (t) => {
+  prova(`RINOMINE-PONTE-02 D2: dalla sottocartella il nome nuovo vale come quello vecchio, .${nome}`, async (t) => {
     const m = usciteInSottocartella(t);
     const foto = fotoDelRepository(m);
     await assert.rejects(m.op(nome, args), BLOCCATO);
@@ -56,7 +68,7 @@ for (const [nome, args] of [['diff', { percorso: 'fuori.txt', area: 'preparato' 
   });
 }
 
-test('RINOMINE-PONTE-03 D2: `.changes-diff` dalla sottocartella, sul commit che ha portato fuori il file', async (t) => {
+prova('RINOMINE-PONTE-03 D2: `.changes-diff` dalla sottocartella, sul commit che ha portato fuori il file', async (t) => {
   const m = usciteInSottocartella(t);
   const { dir, g, op } = m;
   const prima = g(dir, 'rev-parse', 'HEAD').trim();
@@ -67,23 +79,23 @@ test('RINOMINE-PONTE-03 D2: `.changes-diff` dalla sottocartella, sul commit che 
   await assert.rejects(op('changes-diff', { da: dopo, a: prima, percorso: 'fuori.txt' }), BLOCCATO, 'e al rovescio');
 });
 
-test('RINOMINE-PONTE-04 D2: `.commit-message` dalla sottocartella non manda al modello il preparato con la rinomina dentro', async (t) => {
+prova('RINOMINE-PONTE-04 D2: `.commit-message` dalla sottocartella non manda al modello il preparato con la rinomina dentro', async (t) => {
   const chieste = [];
   const m = usciteInSottocartella(t, { async chiediAllaSessione(_s, prompt) { chieste.push(String(prompt)); return { testo: 'messaggio', modello: 'finto' }; } });
   await assert.rejects(m.op('commit-message', { corpo: {} }), BLOCCATO);
   assert.deepEqual(chieste, [], 'il contenuto non è arrivato al modello');
 });
 
-test('RINOMINE-PONTE-05 D2: `.commit-staged` dalla sottocartella non chiude il preparato con la rinomina dentro', async (t) => {
+prova('RINOMINE-PONTE-05 D2: `.commit-staged` dalla sottocartella non chiude il preparato con la rinomina dentro', async (t) => {
   const m = usciteInSottocartella(t);
   const foto = fotoDelRepository(m);
   await assert.rejects(m.op('commit-staged', { corpo: { messaggio: 'dal telefono', impronta: (await m.op('status')).impronta } }), BLOCCATO);
   assert.equal(fotoDelRepository(m), foto);
 });
 
-test('RINOMINE-PONTE-06 D2, al contrario: una rinomina che non tocca un blocco, o che non riguarda la cartella, non ferma niente', async (t) => {
+prova('RINOMINE-PONTE-06 D2, al contrario: una rinomina che non tocca un blocco, o che non riguarda la cartella, non ferma niente', async (t) => {
   const chieste = [];
-  const m = mondoPonteGit(t, { sotto: 'sub', registro: { async chiediAllaSessione(_s, prompt) { chieste.push(String(prompt)); return { testo: 'messaggio', modello: 'finto' }; } } });
+  const m = mondoPonteGit(t, { stampo, sotto: 'sub', registro: { async chiediAllaSessione(_s, prompt) { chieste.push(String(prompt)); return { testo: 'messaggio', modello: 'finto' }; } } });
   conSegreta(m);
   const { dir, g, op } = m;
   g(dir, 'mv', 'altra/fuori.txt', 'sub/libero.txt');
@@ -102,8 +114,8 @@ test('RINOMINE-PONTE-06 D2, al contrario: una rinomina che non tocca un blocco, 
 
 for (const [chiave, valore] of [['status.renames', 'false'], ['diff.renames', 'false'], ['status.renames', 'copies'], ['diff.renames', 'copies'], ['diff.relative', 'true']]) {
   for (const sotto of [null, 'sub']) {
-    test(`RINOMINE-PONTE-07 D4: ${chiave}=${valore} nel repository non nasconde la rinomina, ${sotto ? 'dalla sottocartella' : 'dalla radice'}`, async (t) => {
-      const m = mondoPonteGit(t, { sotto });
+    prova(`RINOMINE-PONTE-07 D4: ${chiave}=${valore} nel repository non nasconde la rinomina, ${sotto ? 'dalla sottocartella' : 'dalla radice'}`, async (t) => {
+      const m = mondoPonteGit(t, { stampo, sotto });
       conSegreta(m);
       const { dir, g, op } = m;
       const prima = g(dir, 'rev-parse', 'HEAD').trim();
@@ -118,8 +130,8 @@ for (const [chiave, valore] of [['status.renames', 'false'], ['diff.renames', 'f
   }
 }
 
-test('RINOMINE-PONTE-08 D4: il tetto di git sui file da confrontare non nasconde una rinomina modificata', async (t) => {
-  const m = mondoPonteGit(t);
+prova('RINOMINE-PONTE-08 D4: il tetto di git sui file da confrontare non nasconde una rinomina modificata', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   conSegreta(m);
   const { dir, g, op } = m;
   writeFileSync(join(dir, 'altra', 'b.txt'), 'altra riga\n'.repeat(6)); g(dir, 'add', '.'); g(dir, 'commit', '-q', '-m', 'due');
@@ -129,8 +141,8 @@ test('RINOMINE-PONTE-08 D4: il tetto di git sui file da confrontare non nasconde
   await assert.rejects(op('diff', { percorso: 'nuova.txt', area: 'preparato' }), BLOCCATO);
 });
 
-test('RINOMINE-PONTE-09 scelta 5 tolta: oltre i 500 file un file libero si legge, e una rinomina oltre il tetto resta bloccata', async (t) => {
-  const m = mondoPonteGit(t);
+prova('RINOMINE-PONTE-09 scelta 5 tolta: oltre i 500 file un file libero si legge, e una rinomina oltre il tetto resta bloccata', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   conSegreta(m);
   const { dir, g, op } = m;
   const prima = g(dir, 'rev-parse', 'HEAD').trim();
@@ -148,8 +160,8 @@ test('RINOMINE-PONTE-09 scelta 5 tolta: oltre i 500 file un file libero si legge
 const operazioniConLettore = ({ chiama, sessionRegistry, stato }, rinomineDi, rotte = []) => creaOperazioni({ chiama: (c) => { rotte.push(c.percorso); return chiama(c); }, sessionRegistry, iscriviConRigiocata,
   cartelle: { consentita: async () => stato.consentite === null, descrivi: async () => ({ cartellaId: 'c1', nome: 'A' }), elenco: async () => [] }, bloccateDi: async () => stato.bloccate, rinomineDi });
 
-test('RINOMINE-PONTE-10 D2: una lettura delle rinomine per richiesta, non una per file, e nessuno stato in più', async (t) => {
-  const m = mondoPonteGit(t);
+prova('RINOMINE-PONTE-10 D2: una lettura delle rinomine per richiesta, non una per file, e nessuno stato in più', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   const { contesto, dir, g, stato } = m;
   stato.bloccate = [join(dir, 'segreta')];
   writeFileSync(join(dir, 'b.txt'), 'b\n'); writeFileSync(join(dir, 'c.txt'), 'c\n');
@@ -163,8 +175,8 @@ test('RINOMINE-PONTE-10 D2: una lettura delle rinomine per richiesta, non una pe
   assert.match(g(dir, 'status', '--porcelain'), /^A {2}b\.txt$/mu);
 });
 
-test('RINOMINE-PONTE-11 D2: un guasto nel leggere le rinomine non fa uscire niente, dice il suo codice, e dopo la carta del consenso', async (t) => {
-  const m = mondoPonteGit(t, { sotto: 'sub' });
+prova('RINOMINE-PONTE-11 D2: un guasto nel leggere le rinomine non fa uscire niente, dice il suo codice, e dopo la carta del consenso', async (t) => {
+  const m = mondoPonteGit(t, { stampo, sotto: 'sub' });
   const { contesto, dir, stato } = m;
   stato.bloccate = [join(dir, 'segreta')];
   writeFileSync(join(dir, 'a.txt'), 'CAMBIATO\n');
@@ -176,12 +188,12 @@ test('RINOMINE-PONTE-11 D2: un guasto nel leggere le rinomine non fa uscire nien
   await assert.rejects(operazioni.esegui('session.git.stage', { sessionId: 's1', corpo: { percorsi: ['s.txt'] } }, contesto), { code: 'CONSENT_REQUIRED' });
 });
 
-test('RINOMINE-PONTE-12 D2: la lettura interna non ha una rotta: dal dispositivo non si chiede e non esce', () => {
+prova('RINOMINE-PONTE-12 D2: la lettura interna non ha una rotta: dal dispositivo non si chiede e non esce', () => {
   assert.equal(Object.values(OPERAZIONI_HTTP).some((v) => /rinomine/iu.test(String(v.percorso))), false);
   assert.doesNotMatch(readFileSync(new URL('../src/http-app.mjs', import.meta.url), 'utf8'), /rinomineDelRepository/u);
 });
 
-test('RINOMINE-PONTE-13 D2: il blocco e la cartella scritti attraverso una giunzione portano alla stessa rinomina', { skip: process.platform !== 'win32' }, async (t) => {
+prova('RINOMINE-PONTE-13 D2: il blocco e la cartella scritti attraverso una giunzione portano alla stessa rinomina', { skip: process.platform !== 'win32' }, async (t) => {
   const m = usciteInSottocartella(t);
   const { base, dir, op, sessionRegistry, stato } = m;
   const alias = join(base, 'alias');
@@ -194,8 +206,8 @@ test('RINOMINE-PONTE-13 D2: il blocco e la cartella scritti attraverso una giunz
   await assert.rejects(op('commit-message', { corpo: {} }), BLOCCATO);
 });
 
-test('RINOMINE-PONTE-14 D2: una domanda storta dà lo stesso codice con e senza blocchi', async (t) => {
-  const m = mondoPonteGit(t);
+prova('RINOMINE-PONTE-14 D2: una domanda storta dà lo stesso codice con e senza blocchi', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   const { base, dir, g, op, stato } = m;
   const a = g(dir, 'rev-parse', 'HEAD').trim();
   const codice = (args) => op('changes-diff', args).then(() => 'PASSA', (e) => `${e.code} ${e.stato}`);
@@ -209,7 +221,7 @@ test('RINOMINE-PONTE-14 D2: una domanda storta dà lo stesso codice con e senza 
 });
 
 const mezzaPreparata = (t) => {
-  const m = mondoPonteGit(t, { sotto: 'sub' });
+  const m = mondoPonteGit(t, { stampo, sotto: 'sub' });
   conSegreta(m);
   const { dir, g } = m;
   renameSync(join(dir, 'segreta', 'k.txt'), join(dir, 'sub', 'fuori.txt'));
@@ -217,7 +229,7 @@ const mezzaPreparata = (t) => {
   return m;
 };
 
-test('RINOMINE-PONTE-15 N1: `mv` normale e `git add` del nome nuovo: il contenuto non esce e il commit non si chiude', async (t) => {
+prova('RINOMINE-PONTE-15 N1: `mv` normale e `git add` del nome nuovo: il contenuto non esce e il commit non si chiude', async (t) => {
   const m = mezzaPreparata(t);
   const foto = fotoDelRepository(m);
   await assert.rejects(m.op('diff', { percorso: 'fuori.txt', area: 'preparato' }), BLOCCATO);
@@ -226,8 +238,8 @@ test('RINOMINE-PONTE-15 N1: `mv` normale e `git add` del nome nuovo: il contenut
   assert.equal(fotoDelRepository(m), foto, 'niente è cambiato');
 });
 
-test('RINOMINE-PONTE-16 N1: dal solo telefono, dopo un `mv` sul PC, il nome nuovo non si prepara', async (t) => {
-  const m = mondoPonteGit(t, { sotto: 'sub' });
+prova('RINOMINE-PONTE-16 N1: dal solo telefono, dopo un `mv` sul PC, il nome nuovo non si prepara', async (t) => {
+  const m = mondoPonteGit(t, { stampo, sotto: 'sub' });
   conSegreta(m);
   renameSync(join(m.dir, 'segreta', 'k.txt'), join(m.dir, 'sub', 'fuori.txt'));
   m.g(m.dir, 'add', '-N', 'sub/fuori.txt');
@@ -235,7 +247,7 @@ test('RINOMINE-PONTE-16 N1: dal solo telefono, dopo un `mv` sul PC, il nome nuov
 });
 
 test('RINOMINE-PONTE-17 N2: mille nomi legati e cento percorsi non fermano il computer, e il nome legato resta fermo', async (t) => {
-  const m = mondoPonteGit(t);
+  const m = mondoPonteGit(t, { stampo });
   const { contesto, dir, stato } = m;
   stato.bloccate = [join(dir, 'segreta')];
   const coppie = Array.from({ length: 1000 }, (_, i) => ({ prima: `segreta/n${i}.txt`, percorso: `legati/n${i}.txt` }));
@@ -250,7 +262,7 @@ test('RINOMINE-PONTE-17 N2: mille nomi legati e cento percorsi non fermano il co
 });
 
 test('RINOMINE-PONTE-18 N2: venti blocchi e mille percorsi', async (t) => {
-  const m = mondoPonteGit(t);
+  const m = mondoPonteGit(t, { stampo });
   const { dir, op, stato } = m;
   stato.bloccate = Array.from({ length: 20 }, (_, i) => join(dir, `fermo${i}`));
   const inizio = performance.now();
@@ -258,8 +270,8 @@ test('RINOMINE-PONTE-18 N2: venti blocchi e mille percorsi', async (t) => {
   assert.ok(performance.now() - inizio < 3000, 'prima della cura erano 7-8 s');
 });
 
-test('RINOMINE-PONTE-19 un blocco fuori dal repository non costa nessuna lettura delle rinomine', async (t) => {
-  const m = mondoPonteGit(t);
+prova('RINOMINE-PONTE-19 un blocco fuori dal repository non costa nessuna lettura delle rinomine', async (t) => {
+  const m = mondoPonteGit(t, { stampo });
   const { base, contesto, dir, stato } = m;
   writeFileSync(join(dir, 'a.txt'), 'cambiato\n');
   let riguarda = null;
@@ -273,7 +285,7 @@ test('RINOMINE-PONTE-19 un blocco fuori dal repository non costa nessuna lettura
 });
 
 test('RINOMINE-PONTE-20 D1: dodicimila rinomine libere e venti blocchi non costano un confronto per coppia', async (t) => {
-  const m = mondoPonteGit(t);
+  const m = mondoPonteGit(t, { stampo });
   const { contesto, dir, stato } = m;
   stato.bloccate = Array.from({ length: 20 }, (_, i) => join(dir, `fermo${i}`));
   writeFileSync(join(dir, 'a.txt'), 'cambiato\n');
@@ -282,4 +294,8 @@ test('RINOMINE-PONTE-20 D1: dodicimila rinomine libere e venti blocchi non costa
   const inizio = performance.now();
   await operazioni.esegui('session.git.diff', { sessionId: 's1', percorso: 'a.txt', area: 'lavoro' }, contesto);
   assert.ok(performance.now() - inizio < 1500, 'prima della cura 6000 rinomine costavano 2 s');
+});
+
+describe('remoto-ponte-rinomine col mondo git vero, insieme (ognuna con la sua copia dello stampo)', { concurrency: true }, () => {
+  for (const argomenti of PROVE) test(...argomenti);
 });

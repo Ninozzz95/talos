@@ -6,6 +6,8 @@
  * - il cielo ambiente al massimo 30 disegni al secondo; camera, clic e cambi di dati subito (`sporco`);
  * - pagina nascosta: nessun fotogramma; finestra senza fuoco: il moto si ferma e il ciclo dorme;
  * - il moto va col tempo vero (dt, al più 100 ms a passo): la stessa velocità a 60 e a 144 Hz; movimento ridotto: fermo, o lento (0,2) a scelta;
+ *   col ridotto si fermano anche le dissolvenze e il ciclo dorme fra un cambio di stato e l'altro (giro 3, giudice 18/12; Hermes
+ *   `star-map.tsx:406-411`, il ciclo finisce quando niente si muove più); il respiro lento resta solo col movimento normale (e lento);
  * - `chiudi()` toglie il fotogramma in coda e rende muto ogni `sveglia()` dopo (Hermes `budgeted-loop.ts:18-20`, teardown).
  */
 
@@ -30,7 +32,7 @@ export type Movimento = 'normale' | 'ridotto' | 'lento';
 
 export class CicloGalaxy {
   /** il tempo del moto in secondi: le orbite e le scie lo leggono */ tMoto = 0;
-  /** il tempo delle dissolvenze, che scorre anche col movimento ridotto */ tDissolvenze = 0;
+  /** il tempo delle dissolvenze (il respiro): fermo col movimento ridotto, come il moto */ tDissolvenze = 0;
   private sporco = false; private fondo = false; private nascosta = false; private senzaFuoco = false; private fermo = false; private chiuso = false;
   private movimento: Movimento = 'normale'; private id = 0; private dentro = false; private ultimo = 0; private ultimoDisegno = -Infinity;
   /** quanti disegni ha fatto: serve alle misure */ disegni = 0;
@@ -63,15 +65,27 @@ export class CicloGalaxy {
     this.id = 0; if (this.nascosta || this.chiuso) return;
     const dt = Math.min(CICLO.dtMassimo, Math.max(0, ora - this.ultimo)); this.ultimo = ora;
     const fattore = this.movimento === 'normale' ? 1 : this.movimento === 'lento' ? CICLO.lento : 0;
-    if (!this.motoFermo) { this.tMoto += (dt / 1000) * fattore; this.tDissolvenze += dt / 1000; }
+    const calmo = this.movimento === 'ridotto';
+    if (!this.motoFermo) { this.tMoto += (dt / 1000) * fattore; if (!calmo) this.tDissolvenze += dt / 1000; }
     let moto = false; this.dentro = true; /* avanza e disegna possono chiedere un altro disegno: lo decide la riga in fondo, mai due fotogrammi in coda */
     try {
       this.o.avanza?.(dt, ora);
-      moto = (this.o.anima?.() ?? false) || (!this.motoFermo && this.o.vivo());
+      moto = (this.o.anima?.() ?? false) || (!this.motoFermo && !calmo && this.o.vivo()); /* ridotto: chi lavora non tiene sveglio il ciclo */
       if (this.sporco || (moto && ora - this.ultimoDisegno >= 1000 / (this.o.fps?.() ?? CICLO.fps) - CICLO.margineMs)) { /* il cielo fisso arriva sempre con sporco (ridisegna) */
         const fondo = this.fondo; this.sporco = false; this.fondo = false; this.ultimoDisegno = ora; this.disegni += 1; this.o.disegna(ora, fondo);
       }
     } finally { this.dentro = false; }
     if (moto || this.sporco) this.id = this.o.pianificatore.richiedi((t) => this.passo(t));
   }
+}
+
+/** Moto ridotto (cura del 17/12; bozzetto `MQ` e `calmaOra` :3004-3006, `applicaCalma` :3120): la preferenza del sistema o «Riduci movimento» di
+    TALOS arriva al ciclo all'avvio e a ogni cambio, a vista aperta. Ridotto: il moto (orbite, comete, scie) e le dissolvenze si fermano e il ciclo
+    dorme fra un cambio di stato e l'altro (giro 3, giudice 18/12: supera il vRidotto «dissolvenze» del bozzetto, `ciclo` :2851). `fonti`: chi avvisa di un cambio (matchMedia «change»,
+    la classe del corpo). Rende la funzione che rilegge la preferenza. */
+export function seguiMotoRidotto(calma: () => boolean, applica: (m: Movimento) => void, fonti: readonly ((avvisa: () => void) => void)[]): () => boolean {
+  let ora: boolean | null = null;
+  const leggi = (): boolean => { const c = calma(); if (c !== ora) { ora = c; applica(c ? 'ridotto' : 'normale'); } return c; };
+  leggi(); for (const f of fonti) f(leggi);
+  return leggi;
 }

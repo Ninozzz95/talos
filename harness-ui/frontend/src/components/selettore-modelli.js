@@ -87,7 +87,7 @@ export function passaFiltri(m, { query = '', filtri = new Set() } = {}) {
   const q = String(query).trim().toLowerCase();
   if (q) {
     const testo = `${m?.nome ?? ''} ${m?.id ?? ''} ${m?.provider ?? ''} ${nomeAutore(m?.provider)}`.toLowerCase();
-    if (!testo.includes(q)) return false;
+    if (!testo.includes(q) && !(m?.id === 'esterno:abbonamento-claude' && m.descrizione?.toLowerCase().includes(q))) return false;
   }
   if (filtri.size) {
     const c = capacitaDelModello(m);

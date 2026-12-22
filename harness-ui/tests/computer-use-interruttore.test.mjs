@@ -66,9 +66,10 @@ test('INTERRUTTORE-01: la funzione è nella versione (decisione 129), la scelta 
   // scritta per intero, e nel codice del server (commenti tolti: «server acceso» vi compare molte volte) non c'è nessuna chiave `acceso`
   const chiamate = srv.match(/porteDelComputerUse\(/gu) ?? [];
   assert.equal(chiamate.length, 1, 'una sola chiamata a porteDelComputerUse');
-  /* decisione 374 (07/11): in più il custode dei due file, lo stesso che legge la scelta; nient'altro */
-  assert.equal(srv.split("porteDelComputerUse({ fileLuoghi: percorsoDatiDesktop('.computer-use-luoghi.json'), acceso: impostazioneComputerUse.acceso, custode: custodeFileComputerUse })").length - 1, 1,
-    'la chiamata ha il file dei luoghi, la lettura dal vivo della scelta della persona e il custode, nient\'altro');
+  /* Decisioni 374 e 245. Il ponte facoltativo riceve lo stesso interruttore della persona e lo stesso registro. */
+  assert.match(srv, /const chrome = process\.platform === 'win32' && estensioneChrome\(\) \? creaPonteChrome\(\) : null;/u);
+  assert.equal(srv.split("porteDelComputerUse({ fileLuoghi: percorsoDatiDesktop('.computer-use-luoghi.json'), acceso: impostazioneComputerUse.acceso, custode: custodeFileComputerUse, chrome })").length - 1, 1,
+    'file dei luoghi, lettura dal vivo, custode e solo il ponte Chrome dietro il suo flag');
   const codiceSrv = srv.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/(^|[^:'"`])\/\/.*$/gmu, '$1');
   /* decisione 310: l'unico `acceso:` del server è la lettura dal vivo; mai un `true` scritto a mano */
   assert.deepEqual(codiceSrv.match(/\bacceso\s*:[^,}]*/gu), ['acceso: impostazioneComputerUse.acceso'], 'il server non accende il computer use');

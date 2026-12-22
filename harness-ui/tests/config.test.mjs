@@ -95,6 +95,17 @@ test('trovaPortaLibera: porta esplicita occupata → errore onesto, mai una port
   assert.deepEqual(tentate, [4174]); // un solo tentativo: mai spostata da sola
 });
 
+test('CONFIG-029: la porta esplicita vietata dal sistema indica la possibile riserva, un tentativo', async () => {
+  const tentativi = [];
+  await assert.rejects(trovaPortaLibera(53735, {
+    esplicita: true, tentaLegameFn: async p => {
+      tentativi.push(p);
+      return { ok: false, errore: { code: 'EACCES' } };
+    },
+  }), { name: 'PortaInUsoError', code: 'PORT_IN_USE', message: /53735.*access denied.*reserved.*TALOS_HARNESS_UI_PORT/iu });
+  assert.deepEqual(tentativi, [53735]);
+});
+
 test('trovaPortaLibera: porta di default occupata → sceglie la prima libera sopra, in ordine', async () => {
   const tentate = [];
   const tentaLegameFn = async (porta) => { tentate.push(porta); return { ok: porta === 4176 }; };

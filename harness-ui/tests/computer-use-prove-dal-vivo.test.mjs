@@ -8,8 +8,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, frenoFinto, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { interruttoriDiProva, sottoCartellaDiProva } from '../src/computer-use/prove-dal-vivo.mjs';
 import { porteDelComputerUse } from '../src/computer-use/interruttore.mjs';
 
@@ -67,7 +69,7 @@ test('PDV-2 switch A on: every capture of the task saved, numbered, with the ses
   const a = scena();
   const r = await corri(creaOspiteComputerUse({ aiutante: a, pidDiTalos: 1, pidDelGuscio: null, finestraNuova: true, attesaVerifica: [1], attesaFinestraNuova: [1],
     percorsoProgramma: () => null, prove: { catture: 'C:\\T\\catture' }, salvaFile }), 'apri Blocco note e scrivi ciao');
-  assert.equal(r.ok, true, r.testo);
+  assert.equal(r.outcome, 'unverified', r.testo);
   assert.ok(scritte.length >= 3, JSON.stringify(scritte)); // reading, before and after the typing, the reading after
   assert.ok(scritte.every((x) => x.cartella === 'C:\\T\\catture' && x.png === 'PNG'));
   assert.deepEqual(scritte.map((x) => x.nome.replace(/-a\d+-/u, '-a?-')), scritte.map((_, i) => `sessione-prova-1-call-x-${String(i + 1).padStart(3, '0')}-a?-${_.nome.split('-').at(-1)}`));
@@ -105,9 +107,10 @@ test('PDV-4 switch B: Chrome launched by the task gets its own --user-data-dir (
 
 const suWindows = process.platform === 'win32' && existsSync('C:\\T');
 test('PDV-5 the product wiring (porteDelComputerUse): no variable ⇒ nothing on disk; the variables with a test data folder ⇒ the captures; outside ⇒ ignored, one log line', { skip: suWindows ? false : 'needs C:\\T on Windows' }, async () => {
-  const dir = `C:\\T\\talos-prova-catture-${process.pid}-${Date.now()}`;
+  const dir = join(sottoCartellaDiProva(tmpdir()) ?? 'C:\\T', `talos-prova-catture-${process.pid}-${Date.now()}`);
   const conPorte = async (ambiente, righe) => {
-    const p = porteDelComputerUse({ fileLuoghi: `${dir}-luoghi.json`, acceso: true, aiutante: scena(), ambiente, registro: (r) => righe.push(r) });
+    const p = porteDelComputerUse({ fileLuoghi: `${dir}-luoghi.json`, acceso: true, aiutante: scena(), ambiente, registro: (r) => righe.push(r),
+      sensoreInput: frenoFinto() });
     return corri(p.perNucleo.ospiteComputerUseFn, 'apri Blocco note e scrivi ciao');
   };
   try {

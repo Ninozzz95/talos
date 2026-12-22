@@ -66,6 +66,8 @@ const SPIEGAZIONI = Object.freeze({
     'none:posix': 'system sh: same user and same privileges as the process, no isolation',
     wsl2: 'Linux in WSL; no isolation: the Windows disks are under /mnt with the rights of the Windows user running TALOS',
     'adb-shell-on-device': 'shell on the connected device, outside this machine',
+    /* TALOS Cyber B4, 16/12/2026: la Console Kali e `kali_run` (kernel/console-kali.mjs). */
+    'talos-kali': 'TALOS-Kali in WSL as user talos, inside its own network namespace: network only through the scope proxy, or only the TALOS lab without a signed scope',
 });
 
 /**

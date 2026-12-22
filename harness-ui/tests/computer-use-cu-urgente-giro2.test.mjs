@@ -12,7 +12,7 @@ import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
 import { creaRegistroLuoghi } from '../src/computer-use/luoghi-ricordati.mjs';
 import { dominioCanonico, dominioSotto } from '../src/computer-use/protezioni.mjs';
@@ -228,7 +228,7 @@ test('G2-R3 the TALOS chat window in front (where the person typed the task) ask
 test('G2-R3 the person touches mouse or keyboard right after bring_to_front: no input goes (the hand is read again before the action)', async () => {
   const a = aiutante();
   let dopoIlFronte = false;
-  const sensoreInput = { ultimoInput: async () => (dopoIlFronte ? Date.now() + 60_000 : null) };
+  const sensoreInput = { ultimoInput: async () => (dopoIlFronte ? Date.now() + 60_000 : 1) };
   const vera = a.chiama.bind(a);
   a.chiama = async (nome, argomenti) => { const r = await vera(nome, argomenti); if (nome === 'bring_to_front') dopoIlFronte = true; return r; };
   const g = await compito({ aiutante: a, risposte: [PREMI, FINE], sensoreInput });

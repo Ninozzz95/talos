@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {stat} from 'node:fs/promises';
 import {realpathTolerant as realpath} from './real-path.ts';
+import {relativeAsciiFold} from './ascii-relative.ts';
 import path from 'node:path';
 import {TalosError} from '../errors.ts';
 import type {ProcessTreeEvidence} from './process-tree-probe.ts';
@@ -62,7 +63,8 @@ function error(code:string,request:ExecutionRequest,cause?:unknown,hint?:string)
 async function canonicalDirectory(value:string,cwd:string,request:ExecutionRequest):Promise<string>{
   try{const canonical=await realpath(path.resolve(cwd,value));if(!(await stat(canonical)).isDirectory())throw new Error('path is not a directory');return canonical;}catch(cause){throw error('SANDBOX_PATH_INVALID',request,cause,`Create the sandbox path before execution: ${value}`);}
 }
-function contains(root:string,candidate:string){const relative=path.relative(root,candidate);return relative===''||(!relative.startsWith(`..${path.sep}`)&&relative!=='..'&&!path.isAbsolute(relative));}
+/* Kelvin (lot 2): A-Z folded only, as NTFS compares; path.relative folds U+212A to k (ascii-relative.ts) */
+function contains(root:string,candidate:string){const relative=relativeAsciiFold(root,candidate);return relative===''||(!relative.startsWith(`..${path.sep}`)&&relative!=='..'&&!path.isAbsolute(relative));}
 /**
  * Upstream microsoft/mxc#1109 forces the volume root into the read-only grants before a
  * read-write grant on a user-profile directory is usable on a BaseContainer host. That grant makes

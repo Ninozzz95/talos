@@ -18,8 +18,9 @@ export const SCHEMA_CONSUMO_DI_SERVIZIO = 'talos.consumo-di-servizio.v1'
    Chi LEGGE somma ogni scopo, anche uno che non conosce (sotto «altro»): un lettore vecchio totalizza giusto (Mobile).
    'computer-use' (04/11/2026, revisione del passo 5, difetto 6; OK di CLI e Performance alle 11:03-11:04): i passi sullo schermo che
    l'attrezzo chiede al modello della sessione. Come Hermes, che registra a parte ogni chiamata ausiliaria col suo compito
-   (`agent/aux_accounting.py:1-10,45-49`); in coda all'elenco, così nessun indice degli scopi di prima cambia. */
-export const SCOPI_DI_SERVIZIO = Object.freeze(['riassunto', 'compact', 'giudice', 'motore', 'obiettivo', 'domanda', 'computer-use'])
+   (`agent/aux_accounting.py:1-10,45-49`); in coda all'elenco, così nessun indice degli scopi di prima cambia.
+   'preriscaldo' (VELOCITA V1.2, riga 309, 18/12/2026): la scrittura della cache dei prompt di Anthropic prima del giro, in coda anche lei. */
+export const SCOPI_DI_SERVIZIO = Object.freeze(['riassunto', 'compact', 'giudice', 'motore', 'obiettivo', 'domanda', 'computer-use', 'preriscaldo'])
 const ESITI = new Set(['completato', 'interrotto', 'fermato', 'traffico'])
 
 const intero = (n) => Number.isSafeInteger(n) && n >= 0

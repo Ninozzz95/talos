@@ -15,7 +15,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE, AVVISO_AZIONE_RIPETUTA, RIGA_SOLO_VISTA, tastiCheScrivono } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE, AVVISO_AZIONE_RIPETUTA, RIGA_SOLO_VISTA, tastiCheScrivono } from './freno-finto-029.mjs';
 import { schermateUguali, improntaRidotta } from '../src/computer-use/confronto-schermate.mjs';
 import { segniDellEffetto } from '../src/computer-use/esito-oggettivo.mjs';
 import { deflateSync } from 'node:zlib';
@@ -460,7 +460,7 @@ test('G5-d the keys that write (a character, Enter, Tab, Ctrl+V) make the tab TA
   assert.deepEqual(ctrlW(a), [], 'a tab TALOS wrote in is the result');
 });
 
-test('G5-e the proof is only the LAST action\'s: a checkbox proven, then a press without effect, then done: verificato stays null', async () => {
+test('G5-e the requested checkbox is re-read even after an unrelated ineffective press', async () => {
   const CASELLA = (f) => [{ element_index: 1, element_token: `t${f.window_id}`, role: 'Document', label: 'Editor di testo', frame: { x: 10, y: 60, w: 1200, h: 600 } },
     { element_index: 2, element_token: 'casella', role: 'CheckBox', label: 'A capo automatico', selected: f.spunta === true, frame: { x: 500, y: 300, w: 160, h: 24 } },
     { element_index: 3, element_token: `p${f.window_id}`, role: 'Button', label: 'OK', frame: { x: 700, y: 300, w: 100, h: 40 } }];
@@ -468,14 +468,14 @@ test('G5-e the proof is only the LAST action\'s: a checkbox proven, then a press
   const g = await compito(a, { testo: 'apri Blocco note e attiva A capo automatico', risposte: [(p, n) => (n === 1 ? { actions: [{ type: 'press', ref: rif(p, /^checkbox A capo/u) }] }
     : (n === 2 ? { actions: [{ type: 'press', ref: rif(p, /^button OK$/u) }] } : FINE))] });
   assert.ok(a.azioni.some((x) => x.argomenti.element_token === 'p801'), JSON.stringify(a.azioni));
-  assert.equal(g.fine?.verificato, null, JSON.stringify(g.fine));
-  // the same when the last action is refused before it is sent (a disabled button): the earlier proof does not carry over
+  assert.equal(g.fine?.verificato, true, JSON.stringify(g.fine));
+  // The disabled button does not determine the final state of the checkbox either.
   const SPENTO = (f) => [...CASELLA(f).slice(0, 2), { element_index: 3, element_token: `p${f.window_id}`, role: 'Button', label: 'OK', enabled: false, frame: { x: 700, y: 300, w: 100, h: 40 } }];
   const b = scena({ finestre: [DESKTOP, CHAT], lancia: nuovoNotepad({ elementi: SPENTO }), alInput: (nome, arg, s, f) => { if (nome === 'click' && arg.element_token === 'casella' && f) f.spunta = !f.spunta; } });
   const h = await compito(b, { testo: 'apri Blocco note e attiva A capo automatico', risposte: [(p, n) => (n === 1 ? { actions: [{ type: 'press', ref: rif(p, /^checkbox A capo/u) }] }
     : (n === 2 ? { actions: [{ type: 'press', ref: rif(p, /^button OK$/u) }] } : FINE))] });
   assert.ok(!b.azioni.some((x) => x.argomenti.element_token === 'p801'), JSON.stringify(b.azioni));
-  assert.equal(h.fine?.verificato, null, JSON.stringify(h.fine));
+  assert.equal(h.fine?.verificato, true, JSON.stringify(h.fine));
 });
 
 test('G5-f a descent that gives no more is tried once per frame, not at every step', async () => {

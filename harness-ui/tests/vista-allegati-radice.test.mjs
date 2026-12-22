@@ -237,15 +237,19 @@ const FUORI = (b) => [
   R`type ponte\chatB\altra.txt`,
 ];
 
-test('RADICE-08 misura: 20 comandi tipici nella propria chat (18 della shell e 2 `leggi` dopo la vista) = 0 carte, in Normale e in Accesso pieno', { skip: !WINDOWS && 'cmd e PowerShell' }, async (t) => {
+/* riga 196, giro 23 (decisione dell owner 17/12 14:39, «Solo letture semplici»): senza carta solo type, cat, Get-Content, findstr, grep,
+   Select-String su UN file della vista; gli altri 14 comandi della shell qui sotto (dir, copy, cd nella vista, certutil, node, jolly...) la chiedono */
+const SEMPLICI = new Set([1, 3, 6, 15]);
+test('RADICE-08 misura: 20 comandi tipici nella propria chat (18 della shell e 2 `leggi` dopo la vista) = 4 letture semplici e 2 leggi senza carta, 14 con la carta, in Normale e in Accesso pieno', { skip: !WINDOWS && 'cmd e PowerShell' }, async (t) => {
   const b = banco(t); await preparaB(b);
   for (const livelloAccesso of ['scrittura-progetto', 'accesso-pieno']) {
     const chiamate = [...PROPRI(b).map((comando) => ['shell', { comando }]), ['leggi', { percorso: '$TALOS_ALLEGATI/nota.txt' }], ['leggi', { percorso: b.nota.riferimento }]];
     assert.equal(chiamate.length, 20);
     const { chieste, esiti } = await giro(b, { chiamate, livelloAccesso });
     t.diagnostic(`${livelloAccesso}: carte ${chieste.length} su 20`);
-    assert.equal(chieste.length, 0, `${livelloAccesso}: carte ${chieste.map((c) => c.comando ?? c.percorso).join(' | ')}`);
-    esiti.forEach((e, i) => assert.ok(!/^REFUSED/u.test(e), `${livelloAccesso} ${i + 1}: ${chiamate[i][1].comando ?? chiamate[i][1].percorso}: ${e.slice(0, 200)}`));
+    assert.equal(chieste.length, 14, `${livelloAccesso}: carte ${chieste.map((c) => c.comando ?? c.percorso).join(' | ')}`);
+    for (const c of chieste) assert.doesNotMatch(String(c.comando), /^(?:type "|findstr |powershell -NoProfile -Command "Get-Content )/u, `${livelloAccesso}: una lettura semplice ha chiesto: ${c.comando}`);
+    esiti.forEach((e, i) => (SEMPLICI.has(i) || i >= 18) && assert.ok(!/^REFUSED/u.test(e), `${livelloAccesso} ${i + 1}: ${chiamate[i][1].comando ?? chiamate[i][1].percorso}: ${e.slice(0, 200)}`));
     /* PR 124: sul runner qui c erano meno di 20 esiti in 3 s (in locale 20 in ~20 s): il messaggio dice quanti e gli ultimi due */
     for (const i of [18, 19]) assert.match(esiti[i] ?? '', /contenuto della nota/u, `${livelloAccesso}: leggi dopo la vista (esiti ${esiti.length} su 20; ultimi: ${esiti.slice(-2).map((e) => e.slice(0, 160)).join(' | ')})`);
   }

@@ -27,6 +27,12 @@ import { fileURLToPath } from 'node:url'
 import { cancellazioneCritica, dimenticaPercorsiVeri } from '../src/kernel/cancellazioni-critiche.mjs'
 import { createSessionRegistry } from '../src/session-registry.mjs'
 
+/** Waits for `promessa` at most `ms`, then clears the timer: a ceiling left armed kept the test process alive for up to 8 s after the last test. */
+const entro = (promessa, ms) => {
+  let timer
+  return Promise.race([promessa, new Promise((r) => { timer = setTimeout(r, ms) })]).finally(() => clearTimeout(timer))
+}
+
 const qui = dirname(fileURLToPath(import.meta.url))
 const PROGETTO = 'C:\\Users\\nino\\lavoro\\progetto'
 const LINK = `${PROGETTO}\\link`
@@ -118,7 +124,7 @@ test('R4-A6 (MEDIA-6) — «No» given mid-session: the resumed turn offers no p
       caricaSkillDisponibiliFn: async () => ({ skills: [{ name: 'deploy', description: 'Push to production.', corpo: 'x' }] }),
       talosLavoraFn: (i) => { offerte.push(i.skillsDisponibili ?? null); return talosLavora({ ...i, fetchDiRete }) } }) } finally { fine() } } })
   t.after(() => registro.chiudi())
-  const giro = () => Promise.race([new Promise((r) => { fine = r }), new Promise((r) => { setTimeout(r, 8000) })])
+  const giro = () => entro(new Promise((r) => { fine = r }), 8000)
   let attesa = giro()
   const { sessionId } = registro.avviaLibero({ cartellaLibera: radice, consegna: 'x', permessi: 'On request' })
   await attesa

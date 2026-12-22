@@ -174,10 +174,12 @@ const FORME = [
   ['g1-cd-cd', 'pulita', 'cd .. && cd fsm && git status --short', 'rrmcccm', 'rrmcccm'],
   ['g1-Set-Location', 'pulita', 'Set-Location ../fsm; git log --oneline -1', 'rrmcccm', 'rrmcccm'],
   ['g1-sottoshell-cd', 'fsm', '(cd ../pulita); git status', 'rrmcccm', 'rrmcccm'],
-  ['g1-cd-variabile', 'pulita', 'cd $X && git status', 'rrmcccm', 'rrmcccm'],
-  ['g1-cd-trattino', 'pulita', 'cd - && git status', 'rrmcccm', 'rrmcccm'],
-  ['g1-cd-percento', 'pulita', 'cd %X% & git status', 'rrmcccm', 'rrmcccm'],
-  ['g1-cd-senza', 'pulita', 'cd && git status', 'rrmcccm', 'rrmcccm'], // mutante M20 del terzo revisore
+  /* Voluto (0.2.9, bb7c43a71 e 7e6ee357e): dopo un `cd` che non si sa dove porta, anche una lettura chiede in «Scrive nel progetto»
+     (scritture-della-shell.mjs, `illeggibili` e «dove gira il comando dopo non si sa»): da muto a carta nella terza colonna. */
+  ['g1-cd-variabile', 'pulita', 'cd $X && git status', 'rrmcccm', 'rrccccm'],
+  ['g1-cd-trattino', 'pulita', 'cd - && git status', 'rrmcccm', 'rrccccm'],
+  ['g1-cd-percento', 'pulita', 'cd %X% & git status', 'rrmcccm', 'rrccccm'],
+  ['g1-cd-senza', 'pulita', 'cd && git status', 'rrmcccm', 'rrccccm'], // mutante M20 del terzo revisore
   ['g1-cd-casa', 'pulita', 'cd ~/fsmcasa && git status', 'rrmcccm', 'rrmcccm'],
   ['g1-ctrl-spegne', 'fsm', 'git -c core.fsmonitor=false --no-optional-locks status', 'rrmcccm', 'rrmcccm'],
   ['g1-ctrl-spegne-env', 'fsm', 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false git status', 'rrmcccm', 'rrmcccm'],

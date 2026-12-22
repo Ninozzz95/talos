@@ -41,7 +41,13 @@ const groupOf=(a:AgentCard):AgentGroup=>a.state!=='done'?a.state:a.stopped?'stop
 /* FE-048, the mockup's filters in the PC's words (Frontend); who waits first, then who failed, who works, who ended */
 const TAB_MATCH:ReadonlyArray<(a:AgentCard)=>boolean>=[()=>true,a=>groupOf(a)==='needs',a=>groupOf(a)==='errors',a=>groupOf(a)==='done',a=>groupOf(a)==='stopped'];
 const ORDER:AgentGroup[]=['needs','errors','working','done','stopped'];
-const GROUP_LABEL:Record<AgentGroup,'screen.agentsPanel.tab.needs'|'screen.agentsPanel.tab.errors'|'screen.agentsPanel.tab.working'|'screen.agentsPanel.tab.done'|'screen.agentsPanel.tab.stopped'>={needs:'screen.agentsPanel.tab.needs',errors:'screen.agentsPanel.tab.errors',working:'screen.agentsPanel.tab.working',done:'screen.agentsPanel.tab.done',stopped:'screen.agentsPanel.tab.stopped'};
+/* Lot 2, point 2: the page lists the agents in the PC's three sections, each with its count (harness-ui/frontend/src/components/
+   pannello/agenti.js: attenzione = waiting or failed, lavoro = at work, fine = ended), the five groups kept inside them. */
+const SECTIONS:ReadonlyArray<{label:'screen.agentsPanel.section.attention'|'screen.agentsPanel.section.inProgress'|'screen.agentsPanel.section.finished';groups:readonly AgentGroup[]}>=[
+  {label:'screen.agentsPanel.section.attention',groups:['needs','errors']},
+  {label:'screen.agentsPanel.section.inProgress',groups:['working']},
+  {label:'screen.agentsPanel.section.finished',groups:['done','stopped']},
+];
 const STATE_WORD:Record<AgentGroup,'screen.agentsPanel.stateNeeds'|'screen.agentsPanel.stateFailed'|'screen.agentsPanel.stateWorking'|'screen.agentsPanel.stateDone'|'screen.agentsPanel.stateStopped'>={needs:'screen.agentsPanel.stateNeeds',errors:'screen.agentsPanel.stateFailed',working:'screen.agentsPanel.stateWorking',done:'screen.agentsPanel.stateDone',stopped:'screen.agentsPanel.stateStopped'};
 
 const seg=(text:string,roles:string|readonly string[]=''):StyledSegment=>({text,roles:typeof roles==='string'?roles.split(' ').filter(Boolean):[...roles]});
@@ -114,9 +120,9 @@ export function agentsPageRows(cards:readonly AgentCard[],{width:w,height:h,now,
   const list=cards.filter(TAB_MATCH[tab]??(()=>true));
   const wide=w>=PAGE_TWO_COLUMNS_FROM;const lw=wide?Math.floor(w*0.48):w;
   const left:StyledSegment[][]=[];
-  for(const name of ORDER){
-    const group=list.filter(a=>groupOf(a)===name);if(!group.length)continue;
-    left.push([seg(` ${t(GROUP_LABEL[name])}`,'faint')]);
+  for(const section of SECTIONS){
+    const group=section.groups.flatMap(name=>list.filter(a=>groupOf(a)===name));if(!group.length)continue;
+    left.push([seg(` ${t(section.label)}`,'faint'),seg(t('screen.agentsPanel.sectionCount',{count:group.length}),'faint')]);
     for(const a of group){
       const sel=a.id===selectedId;const [mark,role]=icon(a,glyph);
       left.push(clickable([seg(sel?' › ':'   ',role),seg(`${mark} `,role),seg(pad(trunc(a.task,lw-24),lw-24),sel?'b':''),seg(pad(elapsed(a,now),8),'dim'),seg(t('screen.agentsPanel.tokensShort',{tokens:thousands(a.tokens)}),'faint')],`agent:${a.id}`));

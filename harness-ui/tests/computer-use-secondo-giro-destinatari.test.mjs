@@ -17,7 +17,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { eseguiCompito } from '../src/computer-use/ciclo.mjs';
 import { POLITICHE, valutaAzione } from '../src/computer-use/protezioni.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE, anteprimaDeiDestinatari } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE, anteprimaDeiDestinatari } from './freno-finto-029.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 
 const { pcNormale: NORMALE, pcAccessoPieno: PIENO, pcConsentiSempre: SEMPRE } = POLITICHE;
@@ -206,7 +206,7 @@ test('S 5a: «Paga ora» alone under the cap still books the spend, and a second
   const p = porte({ risposte: fila([uno({ tipo: 'premi', ref: 'paga' })]), guarda: () => cassa('Cassa - Negozio', '30,00') });
   const r = await eseguiCompito({ ...TETTO, porte: p.porte });
   assert.deepEqual([p.domande.filter((q) => q.protezione === 'pagamento').length, r.spese.map((x) => x.totale.importo)], [0, [30]]);
-  assert.ok(r.storia.some((x) => /pagati 30 EUR/u.test(x)), r.storia.join(' | '));
+  assert.ok(r.storia.some((x) => /inviata per 30 EUR, esito non verificato/u.test(x)), r.storia.join(' | '));
 });
 
 // ------------------------------------------------ D (5b) pay names with decorations ------------------------------------------------

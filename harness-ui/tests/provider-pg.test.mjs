@@ -49,7 +49,7 @@ async function ascolta(t, handler) {
 }
 
 test('PG-01 — undici percorsi chat P-G, ventinove record unici dopo P-I, P-J, P-K e P-L, e tutte le proiezioni coerenti', () => {
-  assert.equal(ID_FORNITORI.length, 31, 'Hugging Face riusa il record; P-I: Kimi, MiniMax, Qwen; P-J: zai-anthropic, minimax-anthropic; P-K: azure, bedrock, vertex; P-L: esterno; 11/10/2026: chatgpt (piano); 18/10/2026: locale-ospite (il motore dell’app)');
+  assert.equal(ID_FORNITORI.length, 32, 'riga 286 (18/12/2026): tencent; Hugging Face riusa il record; P-I: Kimi, MiniMax, Qwen; P-J: zai-anthropic, minimax-anthropic; P-K: azure, bedrock, vertex; P-L: esterno; 11/10/2026: chatgpt (piano); 18/10/2026: locale-ospite (il motore dell’app)');
   // P-L · le nuove lane possono aggiungere record: restano obbligatori tutti i venti originali.
   const originali = ['openai', 'deepseek', 'zai', 'anthropic', 'gemini', 'openrouter', 'ollama', 'lmstudio', 'local', ...Object.keys(ATTESI)];
   assert.equal(new Set(originali).size, 20, 'Hugging Face riusa il record esistente');

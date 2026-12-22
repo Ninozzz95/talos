@@ -1,6 +1,6 @@
 import { t as traduci, tn, linguaCorrenteDiT } from './lingua.js';
 import { testoDelCampo, nomeDelFornitore, esecuzioneDelFornitore } from './testo-server.js'; // K4a: i dettagli che il server manda come dati, nella lingua corrente
-import { galaxyV2Accesa } from '../features/galaxy/interruttore.ts'; // Galaxy V2: la voce delle Labs dice lo stato del server a chi la chiede
+import { preferenzaGalaxy } from '../features/galaxy/interruttore.ts'; // Galaxy V2: la voce delle Labs dice lo stato del server a chi la chiede
 /* Date nella lingua dell'interfaccia (italiano → it-IT, inglese → en-US), letta a ogni uso. */
 const localeUI=()=>(linguaCorrenteDiT()==='en'?'en-US':'it-IT');
 // 05/9 Fase 2: Doctor; il grado di certezza segue il dato, non la sua presenza.
@@ -42,8 +42,10 @@ function valida(r){
  */
 function galaxyNelleLabs(labs) {
  if (typeof labs.galaxyV2 !== 'boolean') return '';
- let chiesta = false; try { chiesta = galaxyV2Accesa({ storage: globalThis.localStorage ?? null, search: '' }); } catch { chiesta = false; }
- return chiesta ? traduci(labs.galaxyV2 ? 'varie.doctor.check.labs.galaxyOn' : 'galaxy.notInThisVersion') : '';
+ let scelta = 'di-serie'; try { scelta = preferenzaGalaxy({ storage: globalThis.localStorage ?? null, search: '' }); } catch { scelta = 'di-serie'; }
+ /* owner 18/12: la persona può spegnerla (Impostazioni o Labs); la voce lo dice, così chi non la vede sa perché */
+ if (scelta === 'spenta') return traduci('varie.doctor.check.labs.galaxyOffByYou');
+ return scelta === 'accesa' ? traduci(labs.galaxyV2 ? 'varie.doctor.check.labs.galaxyOn' : 'galaxy.notInThisVersion') : '';
 }
 function dettaglioSessioni(s, scarti) {
  if (!s.dettaglioParams || !s.perMotivo) return testoDelCampo(s, 'dettaglio');

@@ -4,7 +4,7 @@
  * Verdi dopo le cure del passo 5 (rapporto: Downloads/TALOS/desktop/in-corso/RAPPORTO-CURE-PASSO-5-2026-11-04.md).
  * Nessuna prova tocca lo schermo vero né il disco dell'owner: aiutante finto, modello finto, cartelle temporanee.
  */
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir } from 'node:fs/promises';
 import { mkdtempSync, readFileSync } from 'node:fs';
@@ -13,7 +13,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE, SCHERMO_OCCUPATO } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE, SCHERMO_OCCUPATO } from './freno-finto-029.mjs';
 import { LIMITI_PREDEFINITI } from '../src/computer-use/ciclo.mjs';
 import { aiutantePerMacchina, chiudiTuttiGliAiutanti, creaAiutanteMcp } from '../src/computer-use/aiutante-mcp.mjs';
 import { createSessionRegistry, STRUMENTI_ESTESI_PREDEFINITI } from '../src/session-registry.mjs';
@@ -70,35 +70,6 @@ const NO_DELLA_PERSONA = /^REFUSED\. the person did not approve it\. /u;
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Difetto 1: Invio e scrittura senza ref
-test('REV5-01: «premi Invio» senza ref (il caso comune) in Accesso pieno non deve fermare il compito', async () => {
-  const aiutante = aiutanteFinto();
-  const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao e premi invio',
-    risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'ciao' }, { type: 'keys', keys: 'enter' }] }, { done: { success: true, note: 'ok' } }] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
-  assert.deepEqual(aiutante.azioni.map((a) => a.nome), ['type_text', 'press_key'], `azioni fatte: ${JSON.stringify(aiutante.azioni.map((a) => a.nome))}; esito: ${r.testo}`);
-  assert.equal(r.ok, true, r.testo);
-});
-
-test('REV5-02: «scrivi» senza ref in permesso Normale ⇒ resta UNA carta (regola 17), non una carta in più per azione', async () => {
-  const aiutante = aiutanteFinto();
-  const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao',
-    risposte: [{ actions: [{ type: 'type', text: 'ciao' }] }, { done: { success: true, note: 'ok' } }] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
-  assert.equal(s.domande.length, 1, `carte: ${s.domande.length} (${s.domande.map((q) => q[0].question).join(' | ')}); esito: ${r.testo}`);
-});
-
-test('REV5-11 (difetto 1): Invio senza ref e senza un bersaglio ricordato ⇒ scartato, il modello legge «give ref» al passo dopo; l\'esempio del prompt ha il ref', async () => {
-  const aiutante = aiutanteFinto();
-  const s = sessione({ testoDellaPersona: 'Apri il Blocco note e premi invio',
-    risposte: [{ actions: [{ type: 'keys', keys: 'enter' }] }, { done: { success: true, note: 'ok' } }] });
-  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
-  assert.equal(r.ok, true, r.testo);
-  assert.deepEqual(aiutante.azioni, [], 'un Invio senza bersaglio non si preme alla cieca');
-  const primo = JSON.stringify(s.contenuti[0]);
-  assert.match(primo, /\{\\"type\\":\\"keys\\",\\"ref\\":\\"e5\\",\\"keys\\":\\"enter\\"\}/u, 'l\'esempio di keys nel prompt porta il ref');
-  assert.match(primo, /always give ref/u);
-  assert.match(JSON.stringify(s.contenuti[1]), /without \\"ref\\": give ref/u, 'il modello sa perché l\'azione è stata saltata');
-});
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Difetto 1b: niente `d.prova` né codici italiani sulla carta o al modello
@@ -106,22 +77,6 @@ const statoPosta = (etichetta) => () => ({ window_title: 'Posta', app_name: 'Not
   elements: [{ element_index: 1, element_token: 't1', role: 'Document', label: 'Editor di testo', frame: { x: 10, y: 60, w: 1200, h: 600 } },
     { element_index: 2, element_token: 't2', role: 'Button', label: etichetta, frame: { x: 900, y: 600, w: 120, h: 40 } },
     { element_index: 3, element_token: 't3', role: 'Button', label: 'Pubblica adesso', frame: { x: 700, y: 600, w: 120, h: 40 } }] });
-
-test('REV5-12 (difetto 1b): la carta di conferma dice la cosa in parole semplici, mai l\'etichetta letta (`prova`) né il codice; prima inglese, poi italiano', async () => {
-  const ETICHETTA = 'Invia subito XYZQ';
-  const en = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', rispostaCarta: ['Allow', 'Allow'],
-    risposte: [{ actions: [{ type: 'press', ref: 'e2' }] }, { done: { success: true } }] });
-  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto({ stato: statoPosta(ETICHETTA) })) }), en);
-  const carte = en.domande.map((q) => q[0].question);
-  assert.equal(carte.length, 2, carte.join(' | '));
-  assert.equal(carte[1], 'TALOS is about to do a send or submit. The recipient cannot be read on the screen. Allow it?');
-  for (const c of carte) { assert.doesNotMatch(c, /XYZQ|invio|pulsante|indirizzo/u, c); }
-  const it = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', rispostaCarta: ['Consenti', 'Consenti'],
-    risposte: [{ actions: [{ type: 'press', ref: 'e2' }] }, { done: { success: true } }] });
-  it.valore.lingua = 'it';
-  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto({ stato: statoPosta(ETICHETTA) })) }), it);
-  assert.equal(it.domande[1][0].question, 'TALOS sta per fare un invio. Il destinatario non si legge sullo schermo. Lo consenti?');
-});
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Difetto 5: lo Stop annulla la chiamata in volo
@@ -168,19 +123,6 @@ test('REV5-13 (difetto 5): Stop del giro durante una chiamata all\'aiutante ⇒ 
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Difetto 4: un compito per macchina
-test('REV5-04: due compiti insieme (due conversazioni) sullo STESSO schermo ⇒ il secondo aspetta o si rifiuta', async () => {
-  const aiutante = aiutanteFinto({ ritardoMs: 20 });
-  const ospite = creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) });
-  const a = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'A' }] }, { done: { success: true } }] });
-  const b = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'B' }] }, { done: { success: true } }] });
-  const esiti = await Promise.all([esegui(ospite, a, { livello: 'accesso-pieno' }), esegui(ospite, b, { livello: 'accesso-pieno' })]);
-  assert.equal(aiutante.massimoInsieme(), 1, `compiti sullo schermo nello stesso momento: ${aiutante.massimoInsieme()}`);
-  assert.deepEqual(esiti.map((e) => e.testo === SCHERMO_OCCUPATO), [false, true], esiti.map((e) => e.testo).join(' | '));
-  assert.equal(SCHERMO_OCCUPATO, 'REFUSED. the screen is busy with another task. Nothing was done.');
-  // finito il primo, lo schermo si libera
-  const c = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: [{ done: { success: true } }] });
-  assert.equal((await esegui(ospite, c, { livello: 'accesso-pieno' })).ok, true);
-});
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Il registro: carta ritirata (difetto 2), spesa di servizio (difetto 6), ospiti solo alla radice con qualcuno davanti (R2, R3)
@@ -213,6 +155,226 @@ async function registroCon(ospiteComputerUseFn, { permessi = null, extra = {} } 
   const smetti = registro.iscriviti(sessionId, (e) => eventi.push(e));
   return { registro, sessionId, finta, eventi, chiamateModello, via: async () => { smetti(); finta.chiudiTutti(); await rimuoviCartellaDiProvaAttesa(radice); } };
 }
+
+test('REV5-16 (R3): un passo di Workflow ripreso con qualcuno davanti non riceve gli ospiti del computer use', async (t) => {
+  const cartellaStore = mkdtempSync(join(tmpdir(), 'talos-rev5-r3-'));
+  const finta = giriFinti();
+  const registro = createSessionRegistry({ cartellaStore, avviaSessioneFn: finta.avviaSessioneFn, modello: 'm', chiave: 'k', cartellaEsisteFn: () => true,
+    guardaWorkspaceFn: () => () => {}, workflowPlanProposeFn: async () => ({}),
+    preparaEsecuzioneFn: () => ({ cartella: '/tmp/x', comandoProva: 'npm test', task: { id: 'task-vero', consegna: 'fai' } }),
+    ospiteComputerUseFn: async () => ({ ok: true, testo: 'x' }) });
+  let fineDelPasso = Promise.resolve();
+  t.after(async () => {
+    finta.chiudiTutti(); await fineDelPasso; await registro.chiudi?.();
+    try { await attendiScritture({ cartellaStore }); } catch { /* pulizia */ }
+    rimuoviCartellaDiProva(cartellaStore);
+  });
+  const radice = registro.avvia('task-vero', {});
+  const LEGAME = { runId: '11111111-1111-4111-8111-111111111111', nodeId: 'scrivi', activityExecutionId: '22222222-2222-4222-8222-222222222222',
+    attempt: 1, leaseId: '33333333-3333-4333-8333-333333333333', leaseEpoch: 1 };
+  const passo = registro.avviaSessioneDiPasso({ legame: LEGAME, rootSessionId: radice.sessionId, consegna: 'Scrivi ciao nel Blocco note.', titolo: 'Scrivi' });
+  assert.ok(passo.sessionId, JSON.stringify(passo));
+  fineDelPasso = Promise.resolve(passo.fine).catch(() => {}); // l'esito del passo si legge dal file: prima della pulizia
+  const k = finta.quanti() - 1;
+  assert.equal(finta.giro(k).input.onComputerUseFn, undefined, 'il passo partito senza interfaccia non lo riceve');
+  finta.concludi(k);
+  let ripresa = null;
+  for (let i = 0; i < 100; i += 1) {
+    ripresa = registro.resume(passo.sessionId, 'apri il blocco note e scrivi ciao', [], { senzaInterfacciaNelGiro: false });
+    if (!ripresa?.erroreAvvio) break;
+    await new Promise((ok) => setTimeout(ok, 10));
+  }
+  assert.ok(ripresa && !ripresa.erroreAvvio, JSON.stringify(ripresa));
+  assert.equal(finta.quanti(), k + 2, 'premessa: la ripresa del passo è partita');
+  assert.equal(finta.giro(k + 1).input.onComputerUseFn, undefined, 'un passo del Workflow non guida lo schermo, nemmeno con la persona davanti');
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Il nucleo: gancio (difetto 3), Sola lettura e Ricerca (difetto 8), vista (R5), parità locali (difetto 9), corpo senza ospiti (punto 2)
+const chiamaK = (id, nome, argomenti) => ({ id, type: 'function', function: { name: nome, arguments: JSON.stringify(argomenti) } });
+async function giroK(t, risposte, extra = {}, cartella = null) {
+  const c = cartella ?? mkdtempSync(join(tmpdir(), 'talos-rev5-k-'));
+  if (!cartella) t.after(() => rimuoviCartellaDiProva(c));
+  let n = 0; const offerti = []; const ospite = []; const corpi = [];
+  const r = await talosLavora({
+    cartella: c, task: { consegna: 'apri il blocco note e scrivi ciao' }, modello: 'x', chiave: 'y', strumentiEstesi: [NOME_COMPUTER_USE],
+    fetchDiRete: async (_u, init) => {
+      corpi.push(String(init?.body ?? ''));
+      const corpo = JSON.parse(init?.body ?? '{}');
+      offerti.push((corpo.tools ?? []).map((a) => a.function?.name).filter(Boolean));
+      const p = risposte[n++];
+      const message = p ? { role: 'assistant', content: null, tool_calls: [p] } : { role: 'assistant', content: 'fatto' };
+      return { ok: true, status: 200, text: async () => '', json: async () => ({ choices: [{ message }], usage: { prompt_tokens: 10, completion_tokens: 5 } }) };
+    },
+    onComputerUseFn: async (nome, argomenti, opzioni) => { ospite.push({ nome, argomenti, opzioni }); return { ok: true, testo: 'Computer use finished: succeeded in 1 step.' }; },
+    vedeImmaginiFn: async () => true,
+    chiediApprovazioneFn: async () => 'si',
+    ...extra,
+  });
+  return { offerti, ospite, corpi, esito: (id) => r.messaggiFinali.find((m) => m.tool_call_id === id)?.content ?? '' };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Mutanti vivi dell'ospite: R1 (Ricerca), R4 (Ferma sulla carta delle conferme), R9 (la carta dice «pagare» quando le parole lo consentono)
+
+// decisione 159 (owner 04/11): la carta del compito dice il vero in ogni modalità; «allow» è diventato «ask», e senza parole sul pagamento
+// la carta dice comunque che chiede prima di pagare e prima di inviare, cancellare o scrivere una password
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Difetto 10c: il livello si rilegge a ogni passo
+
+/* Decisione 269 (Desktop 05/11/2026 20:52): il livello si rilegge a ogni passo; un lettore che lancia o non dà una stringa vale «niente
+   Accesso pieno», come sul Mobile, e non «sola lettura». Fonti: Hermes rilegge il permesso a ogni comando
+   (`hermes-agent-2026-11-01/tools/approval.py:1179`, `approval_mode = approval_context._get_approval_mode()` in `check_all_command_guards`). */
+const TRE = () => [{ actions: [{ type: 'type', ref: 'e1', text: 'a' }] }, { actions: [{ type: 'type', ref: 'e1', text: 'b' }] }, { done: { success: true } }];
+const giroDel269 = async (livello, lettore) => {
+  const aiutante = aiutanteFinto();
+  const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: TRE() });
+  if (lettore) s.valore.livelloAccessoOra = lettore(aiutante);
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello });
+  return { ok: r.ok, outcome: r.outcome, testo: r.testo, azioni: aiutante.azioni.map((a) => `${a.nome}:${JSON.stringify(a.argomenti)}`) };
+};
+const dopoLaPrima = (prima, poi) => (aiutante) => () => (aiutante.azioni.length >= 1 ? poi() : prima);
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// L'aiutante: impronta dopo l'avvio (10a), inattività con un compito aperto (R7), spegnimento (difetto 7)
+function figlioFinto(scritte) {
+  const f = new EventEmitter();
+  f.stdout = new EventEmitter(); f.stdout.setEncoding = () => {};
+  f.stderr = new EventEmitter();
+  f.uccisioni = 0;
+  f.stdin = { write: (riga) => { const m = JSON.parse(riga); scritte.push(m); if (m.id) setImmediate(() => f.stdout.emit('data', `${JSON.stringify({ jsonrpc: '2.0', id: m.id, result: {} })}\n`)); return true; }, end: () => {} };
+  f.kill = () => { f.uccisioni += 1; };
+  return f;
+}
+
+test('REV5-27 (R7, equivalente dimostrato): con un compito aperto l\'aiutante non si spegne oltre il tempo di inattività', async () => {
+  const buono = Buffer.from('aiutante buono');
+  const a = creaAiutanteMcp({ exe: 'C:/finto/rev5-r7.exe', improntaAttesa: createHash('sha256').update(buono).digest('hex'),
+    leggi: async () => buono, avvia: () => figlioFinto([]), msInattivo: 30 });
+  assert.deepEqual(await a.apri(), { ok: true }); // il timer di inattività è armato (nessun compito)
+  const fine = a.compito(); // il compito lo ferma subito: il ramo «compiti > 0» del timer non si raggiunge mai
+  await new Promise((ok) => setTimeout(ok, 90));
+  assert.equal(a.stato().vivo, true);
+  fine();
+  await new Promise((ok) => setTimeout(ok, 90));
+  assert.equal(a.stato().vivo, false);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Secondo giro (revisione O, 04/11/2026): il ricordo vale per UNA azione e il tasto va all'elemento valutato; i mutanti vivi di O
+const statoModulo = () => ({ window_title: 'Profilo', app_name: 'Notepad.exe', window_bounds: FINESTRA.bounds, screenshot_width: 1280, screenshot_height: 720,
+  elements: [{ element_index: 1, element_token: 't1', role: 'Edit', label: 'Nome', frame: { x: 10, y: 60, w: 400, h: 30 } },
+    { element_index: 2, element_token: 't2', role: 'Edit', label: 'Cognome', frame: { x: 10, y: 100, w: 400, h: 30 } },
+    { element_index: 3, element_token: 't3', role: 'Button', label: 'Elimina account', frame: { x: 10, y: 600, w: 160, h: 40 } }] });
+
+test('REV5-35 (O-M1): ritiraDomanda di un\'ALTRA chiamata non tocca la carta pendente', async () => {
+  const sessioni = new Map();
+  const spia = async (_n, _a, opzioni) => { sessioni.set(opzioni.toolCallId, opzioni.sessione); return { ok: true, testo: 'x' }; };
+  const b = await registroCon(spia);
+  try {
+    const input = b.finta.giro(0).input;
+    const opz = (id) => ({ fase: 'esegui', toolCallId: id, segnale: new AbortController().signal, livelloAccesso: 'scrittura-progetto' });
+    await input.onComputerUseFn(NOME_COMPUTER_USE, { task: 't' }, opz('cu-1'));
+    await input.onComputerUseFn(NOME_COMPUTER_USE, { task: 't' }, opz('cu-2'));
+    const pendente = sessioni.get('cu-1').chiediDomanda([{ id: 'computer_use', header: 'Computer', question: 'Q?', options: [{ label: 'Allow', description: 'a' }, { label: 'Stop', description: 'b' }] }]);
+    sessioni.get('cu-2').ritiraDomanda();
+    const ancora = await Promise.race([pendente.then(() => 'chiusa'), new Promise((ok) => setTimeout(() => ok('aperta'), 30))]);
+    assert.equal(ancora, 'aperta', 'la carta di cu-1 è stata ritirata da cu-2');
+    sessioni.get('cu-1').ritiraDomanda();
+    assert.equal((await pendente).status, 'cancelled');
+    const risolta = b.eventi.findLast((e) => e.type === 'UserQuestionResolved');
+    assert.equal(risolta.da, 'sistema', 'una carta ritirata a tempo scaduto non dice «da: persona» (nota 4)');
+  } finally { await b.via(); }
+});
+
+test('REV5-36 (O-M4, nota 3): Stop del giro durante il passo ⇒ spesa «fermato»; la scadenza del passo ⇒ «interrotto»', async () => {
+  const lento = async (richiesta) => new Promise((ok, no) => {
+    richiesta.segnaleStop?.addEventListener?.('abort', () => { richiesta.onConsumo?.({ prompt_tokens: 10, completion_tokens: 0, cost: 0.0001 }); no(new Error('aborted')); }, { once: true });
+  });
+  for (const [caso, atteso] of [['stop', 'fermato'], ['scadenza', 'interrotto']]) {
+    const ospite = creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto()), limiti: { ...LIMITI_PREDEFINITI, msPerPasso: caso === 'scadenza' ? 40 : 60_000, msAnnullamento: 50 } });
+    const b = await registroCon(ospite, { permessi: 'Full access', extra: { consumoDiServizioDurevole: true, chiediAlModelloUnaVoltaFn: lento } });
+    try {
+      const input = b.finta.giro(0).input;
+      const ctl = new AbortController();
+      const corsa = input.onComputerUseFn(NOME_COMPUTER_USE, { task: 'type hello in Notepad' }, { fase: 'esegui', toolCallId: 'c1', segnale: ctl.signal, livelloAccesso: 'accesso-pieno' });
+      if (caso === 'stop') { await new Promise((ok) => setTimeout(ok, 40)); ctl.abort(); }
+      await corsa;
+      const righe = b.eventi.filter((e) => e.type === 'CUSTOM' && e.name === 'consumo-di-servizio').map((e) => e.value);
+      assert.ok(righe.length >= 1, `${caso}: nessuna riga di spesa`);
+      assert.equal(righe[0].esito, atteso, `${caso}: ${JSON.stringify(righe[0])}`);
+      assert.equal(righe[0].runId, 'r1', 'la riga porta il run del giro (nota 3)');
+    } finally { await b.via(); }
+  }
+});
+
+// ---------- terzo giro (revisione T, 04/11/2026) ----------
+const AVVISO_GIVE_REF = '"keys" without "ref": give ref';
+const AVVISO_UN_TASTO = '"keys": one key, optionally with ctrl/alt/shift/win (e.g. ctrl+s); send a sequence as several keys actions.';
+const haLetto = (contenuto, avviso) => JSON.stringify(contenuto ?? null).includes(JSON.stringify(avviso).slice(1, -1));
+const tastiMandati = (aiutante) => aiutante.azioni.filter((a) => a.nome === 'press_key' || a.nome === 'hotkey');
+
+describe('revisione passo 5: prove indipendenti, insieme (quelle con timer veri restano in fila)', { concurrency: 8 }, () => {
+test('REV5-01: «premi Invio» senza ref (il caso comune) in Accesso pieno non deve fermare il compito', async () => {
+  const aiutante = aiutanteFinto();
+  const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao e premi invio',
+    risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'ciao' }, { type: 'keys', keys: 'enter' }] }, { done: { success: true, note: 'ok' } }] });
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
+  assert.deepEqual(aiutante.azioni.map((a) => a.nome), ['type_text', 'press_key'], `azioni fatte: ${JSON.stringify(aiutante.azioni.map((a) => a.nome))}; esito: ${r.testo}`);
+  assert.equal(r.outcome, 'unverified', r.testo);
+});
+
+test('REV5-02: «scrivi» senza ref in permesso Normale ⇒ resta UNA carta (regola 17), non una carta in più per azione', async () => {
+  const aiutante = aiutanteFinto();
+  const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao',
+    risposte: [{ actions: [{ type: 'type', text: 'ciao' }] }, { done: { success: true, note: 'ok' } }] });
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
+  assert.equal(s.domande.length, 1, `carte: ${s.domande.length} (${s.domande.map((q) => q[0].question).join(' | ')}); esito: ${r.testo}`);
+});
+
+test('REV5-11 (difetto 1): Invio senza ref e senza un bersaglio ricordato ⇒ scartato, il modello legge «give ref» al passo dopo; l\'esempio del prompt ha il ref', async () => {
+  const aiutante = aiutanteFinto();
+  const s = sessione({ testoDellaPersona: 'Apri il Blocco note e premi invio',
+    risposte: [{ actions: [{ type: 'keys', keys: 'enter' }] }, { done: { success: true, note: 'ok' } }] });
+  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
+  assert.equal(r.outcome, 'unverified', r.testo);
+  assert.deepEqual(aiutante.azioni, [], 'un Invio senza bersaglio non si preme alla cieca');
+  const primo = JSON.stringify(s.contenuti[0]);
+  assert.match(primo, /\{\\"type\\":\\"keys\\",\\"ref\\":\\"e5\\",\\"keys\\":\\"enter\\"\}/u, 'l\'esempio di keys nel prompt porta il ref');
+  assert.match(primo, /always give ref/u);
+  assert.match(JSON.stringify(s.contenuti[1]), /without \\"ref\\": give ref/u, 'il modello sa perché l\'azione è stata saltata');
+});
+
+test('REV5-12 (difetto 1b): la carta di conferma dice la cosa in parole semplici, mai l\'etichetta letta (`prova`) né il codice; prima inglese, poi italiano', async () => {
+  const ETICHETTA = 'Invia subito XYZQ';
+  const en = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', rispostaCarta: ['Allow', 'Allow'],
+    risposte: [{ actions: [{ type: 'press', ref: 'e2' }] }, { done: { success: true } }] });
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto({ stato: statoPosta(ETICHETTA) })) }), en);
+  const carte = en.domande.map((q) => q[0].question);
+  assert.equal(carte.length, 2, carte.join(' | '));
+  assert.equal(carte[1], 'TALOS is about to do a send or submit. The recipient cannot be read on the screen. Allow it?');
+  for (const c of carte) { assert.doesNotMatch(c, /XYZQ|invio|pulsante|indirizzo/u, c); }
+  const it = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', rispostaCarta: ['Consenti', 'Consenti'],
+    risposte: [{ actions: [{ type: 'press', ref: 'e2' }] }, { done: { success: true } }] });
+  it.valore.lingua = 'it';
+  await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto({ stato: statoPosta(ETICHETTA) })) }), it);
+  assert.equal(it.domande[1][0].question, 'TALOS sta per fare un invio. Il destinatario non si legge sullo schermo. Lo consenti?');
+});
+
+test('REV5-04: due compiti insieme (due conversazioni) sullo STESSO schermo ⇒ il secondo aspetta o si rifiuta', async () => {
+  const aiutante = aiutanteFinto({ ritardoMs: 20 });
+  const ospite = creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) });
+  const a = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'A' }] }, { done: { success: true } }] });
+  const b = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'B' }] }, { done: { success: true } }] });
+  const esiti = await Promise.all([esegui(ospite, a, { livello: 'accesso-pieno' }), esegui(ospite, b, { livello: 'accesso-pieno' })]);
+  assert.equal(aiutante.massimoInsieme(), 1, `compiti sullo schermo nello stesso momento: ${aiutante.massimoInsieme()}`);
+  assert.deepEqual(esiti.map((e) => e.testo === SCHERMO_OCCUPATO), [false, true], esiti.map((e) => e.testo).join(' | '));
+  assert.equal(SCHERMO_OCCUPATO, 'REFUSED. the screen is busy with another task. Nothing was done.');
+  // finito il primo, lo schermo si libera
+  const c = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: [{ done: { success: true } }] });
+  assert.equal((await esegui(ospite, c, { livello: 'accesso-pieno' })).outcome, 'unverified');
+});
 
 test('REV5-05: la carta del compito scaduta si ritira; il compito dopo chiede di nuovo e non dice «the person pressed Stop»', async () => {
   const ospite = creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto()), limiti: { ...LIMITI_PREDEFINITI, msAttesaPermesso: 40 } });
@@ -296,64 +458,6 @@ test('REV5-15 (R2): la figlia di una delega non riceve gli ospiti del computer u
   assert.equal(finta.giro(1).input.onComputerUseFn, undefined, 'una figlia non guida lo schermo');
 });
 
-test('REV5-16 (R3): un passo di Workflow ripreso con qualcuno davanti non riceve gli ospiti del computer use', async (t) => {
-  const cartellaStore = mkdtempSync(join(tmpdir(), 'talos-rev5-r3-'));
-  const finta = giriFinti();
-  const registro = createSessionRegistry({ cartellaStore, avviaSessioneFn: finta.avviaSessioneFn, modello: 'm', chiave: 'k', cartellaEsisteFn: () => true,
-    guardaWorkspaceFn: () => () => {}, workflowPlanProposeFn: async () => ({}),
-    preparaEsecuzioneFn: () => ({ cartella: '/tmp/x', comandoProva: 'npm test', task: { id: 'task-vero', consegna: 'fai' } }),
-    ospiteComputerUseFn: async () => ({ ok: true, testo: 'x' }) });
-  let fineDelPasso = Promise.resolve();
-  t.after(async () => {
-    finta.chiudiTutti(); await fineDelPasso; await registro.chiudi?.();
-    try { await attendiScritture({ cartellaStore }); } catch { /* pulizia */ }
-    rimuoviCartellaDiProva(cartellaStore);
-  });
-  const radice = registro.avvia('task-vero', {});
-  const LEGAME = { runId: '11111111-1111-4111-8111-111111111111', nodeId: 'scrivi', activityExecutionId: '22222222-2222-4222-8222-222222222222',
-    attempt: 1, leaseId: '33333333-3333-4333-8333-333333333333', leaseEpoch: 1 };
-  const passo = registro.avviaSessioneDiPasso({ legame: LEGAME, rootSessionId: radice.sessionId, consegna: 'Scrivi ciao nel Blocco note.', titolo: 'Scrivi' });
-  assert.ok(passo.sessionId, JSON.stringify(passo));
-  fineDelPasso = Promise.resolve(passo.fine).catch(() => {}); // l'esito del passo si legge dal file: prima della pulizia
-  const k = finta.quanti() - 1;
-  assert.equal(finta.giro(k).input.onComputerUseFn, undefined, 'il passo partito senza interfaccia non lo riceve');
-  finta.concludi(k);
-  let ripresa = null;
-  for (let i = 0; i < 100; i += 1) {
-    ripresa = registro.resume(passo.sessionId, 'apri il blocco note e scrivi ciao', [], { senzaInterfacciaNelGiro: false });
-    if (!ripresa?.erroreAvvio) break;
-    await new Promise((ok) => setTimeout(ok, 10));
-  }
-  assert.ok(ripresa && !ripresa.erroreAvvio, JSON.stringify(ripresa));
-  assert.equal(finta.quanti(), k + 2, 'premessa: la ripresa del passo è partita');
-  assert.equal(finta.giro(k + 1).input.onComputerUseFn, undefined, 'un passo del Workflow non guida lo schermo, nemmeno con la persona davanti');
-});
-
-// ---------------------------------------------------------------------------------------------------------------------------------
-// Il nucleo: gancio (difetto 3), Sola lettura e Ricerca (difetto 8), vista (R5), parità locali (difetto 9), corpo senza ospiti (punto 2)
-const chiamaK = (id, nome, argomenti) => ({ id, type: 'function', function: { name: nome, arguments: JSON.stringify(argomenti) } });
-async function giroK(t, risposte, extra = {}, cartella = null) {
-  const c = cartella ?? mkdtempSync(join(tmpdir(), 'talos-rev5-k-'));
-  if (!cartella) t.after(() => rimuoviCartellaDiProva(c));
-  let n = 0; const offerti = []; const ospite = []; const corpi = [];
-  const r = await talosLavora({
-    cartella: c, task: { consegna: 'apri il blocco note e scrivi ciao' }, modello: 'x', chiave: 'y', strumentiEstesi: [NOME_COMPUTER_USE],
-    fetchDiRete: async (_u, init) => {
-      corpi.push(String(init?.body ?? ''));
-      const corpo = JSON.parse(init?.body ?? '{}');
-      offerti.push((corpo.tools ?? []).map((a) => a.function?.name).filter(Boolean));
-      const p = risposte[n++];
-      const message = p ? { role: 'assistant', content: null, tool_calls: [p] } : { role: 'assistant', content: 'fatto' };
-      return { ok: true, status: 200, text: async () => '', json: async () => ({ choices: [{ message }], usage: { prompt_tokens: 10, completion_tokens: 5 } }) };
-    },
-    onComputerUseFn: async (nome, argomenti, opzioni) => { ospite.push({ nome, argomenti, opzioni }); return { ok: true, testo: 'Computer use finished: succeeded in 1 step.' }; },
-    vedeImmaginiFn: async () => true,
-    chiediApprovazioneFn: async () => 'si',
-    ...extra,
-  });
-  return { offerti, ospite, corpi, esito: (id) => r.messaggiFinali.find((m) => m.tool_call_id === id)?.content ?? '' };
-}
-
 test('REV5-07: un gancio pre_tool_call che rifiuta blocca anche computer_use (agisce sullo schermo: è un\'azione che muta)', async (t) => {
   const g = await giroK(t, [chiamaK('h1', NOME_COMPUTER_USE, { task: 'type hello in Notepad' })], {
     hookFn: async ({ tipo }) => (tipo === 'pre_tool_call' ? { consentito: false, motivo: 'blocked by policy hook.' } : undefined),
@@ -430,8 +534,6 @@ test('REV5-21 (punto 4 delle cure): STRUMENTI_ESTESI_PREDEFINITI resta senza com
   assert.equal(STRUMENTI_ESTESI_PREDEFINITI.includes(NOME_COMPUTER_USE), false);
 });
 
-// ---------------------------------------------------------------------------------------------------------------------------------
-// Mutanti vivi dell'ospite: R1 (Ricerca), R4 (Ferma sulla carta delle conferme), R9 (la carta dice «pagare» quando le parole lo consentono)
 test('REV5-22 (R1): in Ricerca l\'ospite rifiuta prima di aprire l\'aiutante', async () => {
   let aperture = 0;
   const aiutante = aiutanteFinto();
@@ -454,8 +556,6 @@ test('REV5-23 (R4): «Stop» sulla carta delle conferme multiple ⇒ il no della
   assert.deepEqual(aiutante.azioni, []);
 });
 
-// decisione 159 (owner 04/11): la carta del compito dice il vero in ogni modalità; «allow» è diventato «ask», e senza parole sul pagamento
-// la carta dice comunque che chiede prima di pagare e prima di inviare, cancellare o scrivere una password
 test('REV5-24 (R9): quando le parole della persona chiedono di pagare, la carta del compito lo dice', async () => {
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note, scrivi ciao e paga il carrello', risposte: [{ done: { success: true } }] });
   await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto()) }), s);
@@ -467,8 +567,6 @@ test('REV5-24 (R9): quando le parole della persona chiedono di pagare, la carta 
   assert.match(senza.domande[0][0].question, /It asks before sending, deleting or typing a password/u);
 });
 
-// ---------------------------------------------------------------------------------------------------------------------------------
-// Difetto 10c: il livello si rilegge a ogni passo
 test('REV5-25 (difetto 10c): il livello abbassato a metà compito ferma il compito al passo dopo; un rialzo no', async () => {
   const tre = [{ actions: [{ type: 'type', ref: 'e1', text: 'a' }] }, { actions: [{ type: 'type', ref: 'e1', text: 'b' }] }, { done: { success: true } }];
   // ['scrittura-progetto', 'ricerca']: un Normale sceso a Ricerca si ferma per il livello, non per il pieno spento (revisione 05/11, difetto 2)
@@ -491,28 +589,17 @@ test('REV5-25 (difetto 10c): il livello abbassato a metà compito ferma il compi
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: tre });
   s.valore.livelloAccessoOra = () => ora;
   const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
-  assert.equal(r.ok, true, r.testo);
+  assert.equal(r.outcome, 'unverified', r.testo);
   assert.equal(aiutante.azioni.length, 2);
 });
-
-/* Decisione 269 (Desktop 05/11/2026 20:52): il livello si rilegge a ogni passo; un lettore che lancia o non dà una stringa vale «niente
-   Accesso pieno», come sul Mobile, e non «sola lettura». Fonti: Hermes rilegge il permesso a ogni comando
-   (`hermes-agent-2026-11-01/tools/approval.py:1179`, `approval_mode = approval_context._get_approval_mode()` in `check_all_command_guards`). */
-const TRE = () => [{ actions: [{ type: 'type', ref: 'e1', text: 'a' }] }, { actions: [{ type: 'type', ref: 'e1', text: 'b' }] }, { done: { success: true } }];
-const giroDel269 = async (livello, lettore) => {
-  const aiutante = aiutanteFinto();
-  const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: TRE() });
-  if (lettore) s.valore.livelloAccessoOra = lettore(aiutante);
-  const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello });
-  return { ok: r.ok, testo: r.testo, azioni: aiutante.azioni.map((a) => `${a.nome}:${JSON.stringify(a.argomenti)}`) };
-};
-const dopoLaPrima = (prima, poi) => (aiutante) => () => (aiutante.azioni.length >= 1 ? poi() : prima);
 
 test('REV5-25b (decisione 269): Accesso pieno acceso per tutto il compito col lettore presente ⇒ stesso esito e stesse azioni che senza lettore', async () => {
   for (const livello of ['accesso-pieno', 'scrittura-progetto']) {
     const senza = await giroDel269(livello, null);
     const con = await giroDel269(livello, () => () => livello);
-    assert.equal(senza.ok, true, senza.testo);
+    assert.equal(senza.outcome, 'unverified', senza.testo);
+    assert.equal(senza.ok, false);
+    assert.equal(con.outcome, senza.outcome);
     assert.equal(con.ok, senza.ok, `${livello}: ${con.testo}`);
     assert.deepEqual(con.azioni, senza.azioni, livello);
     assert.equal(con.azioni.length, 2);
@@ -543,7 +630,7 @@ test('REV5-25d (decisione 269): un ribasso letto UNA volta resta: il livello che
   aiutante.chiama = async (nome, argomenti, segnale) => { if (nome === 'type_text') traccia.push('T'); return vera(nome, argomenti, segnale); };
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: TRE() });
   s.valore.livelloAccessoOra = () => { traccia.push('L'); return 'accesso-pieno'; };
-  assert.equal((await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' })).ok, true);
+  assert.equal((await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' })).outcome, 'unverified');
   const seconda = traccia.indexOf('T', traccia.indexOf('T') + 1);
   const bersaglio = traccia.slice(0, seconda).filter((x) => x === 'L').length - 1;
   assert.ok(bersaglio > 0, traccia.join(''));
@@ -553,18 +640,6 @@ test('REV5-25d (decisione 269): un ribasso letto UNA volta resta: il livello che
   assert.match(r.testo, /the person lowered the permission level during the task/u, r.testo);
   assert.equal(r.azioni.length, 1, `azioni dopo il ribasso: ${r.azioni.length}`);
 });
-
-// ---------------------------------------------------------------------------------------------------------------------------------
-// L'aiutante: impronta dopo l'avvio (10a), inattività con un compito aperto (R7), spegnimento (difetto 7)
-function figlioFinto(scritte) {
-  const f = new EventEmitter();
-  f.stdout = new EventEmitter(); f.stdout.setEncoding = () => {};
-  f.stderr = new EventEmitter();
-  f.uccisioni = 0;
-  f.stdin = { write: (riga) => { const m = JSON.parse(riga); scritte.push(m); if (m.id) setImmediate(() => f.stdout.emit('data', `${JSON.stringify({ jsonrpc: '2.0', id: m.id, result: {} })}\n`)); return true; }, end: () => {} };
-  f.kill = () => { f.uccisioni += 1; };
-  return f;
-}
 
 test('REV5-26 (difetto 10a): il .exe cambiato fra il controllo e l\'avvio ⇒ il figlio si uccide subito, prima di initialize', async () => {
   const buono = Buffer.from('aiutante buono'); const cattivo = Buffer.from('aiutante sostituito');
@@ -585,19 +660,6 @@ test('REV5-26 (difetto 10a): il .exe cambiato fra il controllo e l\'avvio ⇒ il
   b.chiudi();
 });
 
-test('REV5-27 (R7, equivalente dimostrato): con un compito aperto l\'aiutante non si spegne oltre il tempo di inattività', async () => {
-  const buono = Buffer.from('aiutante buono');
-  const a = creaAiutanteMcp({ exe: 'C:/finto/rev5-r7.exe', improntaAttesa: createHash('sha256').update(buono).digest('hex'),
-    leggi: async () => buono, avvia: () => figlioFinto([]), msInattivo: 30 });
-  assert.deepEqual(await a.apri(), { ok: true }); // il timer di inattività è armato (nessun compito)
-  const fine = a.compito(); // il compito lo ferma subito: il ramo «compiti > 0» del timer non si raggiunge mai
-  await new Promise((ok) => setTimeout(ok, 90));
-  assert.equal(a.stato().vivo, true);
-  fine();
-  await new Promise((ok) => setTimeout(ok, 90));
-  assert.equal(a.stato().vivo, false);
-});
-
 test('REV5-28 (difetto 7): il server spegne gli aiutanti DOPO la chiusura del registro', () => {
   const srv = readFileSync(join(QUI, '..', 'server.mjs'), 'utf8');
   const registro = srv.indexOf('await sessionRegistry.chiudi(');
@@ -605,13 +667,6 @@ test('REV5-28 (difetto 7): il server spegne gli aiutanti DOPO la chiusura del re
   assert.ok(registro > 0 && aiutanti > 0, 'premessa: i due punti esistono');
   assert.ok(aiutanti > registro, 'gli aiutanti si spengono prima del registro: un compito in volo li riaccenderebbe');
 });
-
-// ---------------------------------------------------------------------------------------------------------------------------------
-// Secondo giro (revisione O, 04/11/2026): il ricordo vale per UNA azione e il tasto va all'elemento valutato; i mutanti vivi di O
-const statoModulo = () => ({ window_title: 'Profilo', app_name: 'Notepad.exe', window_bounds: FINESTRA.bounds, screenshot_width: 1280, screenshot_height: 720,
-  elements: [{ element_index: 1, element_token: 't1', role: 'Edit', label: 'Nome', frame: { x: 10, y: 60, w: 400, h: 30 } },
-    { element_index: 2, element_token: 't2', role: 'Edit', label: 'Cognome', frame: { x: 10, y: 100, w: 400, h: 30 } },
-    { element_index: 3, element_token: 't3', role: 'Button', label: 'Elimina account', frame: { x: 10, y: 600, w: 160, h: 40 } }] });
 
 test('REV5-30 (O-A, O-M6): clic su «Nome» poi Invio senza ref ⇒ il tasto va a QUELL\'elemento (element_token), non al fuoco della finestra', async () => {
   const aiutante = aiutanteFinto({ stato: statoModulo });
@@ -669,47 +724,6 @@ test('REV5-34 (O-C): la ragione del modello sulla carta sta dietro un\'etichetta
   assert.match(carta, /^TALOS ha bisogno di te sullo schermo\. Premi Fatto quando sei pronto\. Il modello dice: "anti-robot"$/u, carta);
 });
 
-test('REV5-35 (O-M1): ritiraDomanda di un\'ALTRA chiamata non tocca la carta pendente', async () => {
-  const sessioni = new Map();
-  const spia = async (_n, _a, opzioni) => { sessioni.set(opzioni.toolCallId, opzioni.sessione); return { ok: true, testo: 'x' }; };
-  const b = await registroCon(spia);
-  try {
-    const input = b.finta.giro(0).input;
-    const opz = (id) => ({ fase: 'esegui', toolCallId: id, segnale: new AbortController().signal, livelloAccesso: 'scrittura-progetto' });
-    await input.onComputerUseFn(NOME_COMPUTER_USE, { task: 't' }, opz('cu-1'));
-    await input.onComputerUseFn(NOME_COMPUTER_USE, { task: 't' }, opz('cu-2'));
-    const pendente = sessioni.get('cu-1').chiediDomanda([{ id: 'computer_use', header: 'Computer', question: 'Q?', options: [{ label: 'Allow', description: 'a' }, { label: 'Stop', description: 'b' }] }]);
-    sessioni.get('cu-2').ritiraDomanda();
-    const ancora = await Promise.race([pendente.then(() => 'chiusa'), new Promise((ok) => setTimeout(() => ok('aperta'), 30))]);
-    assert.equal(ancora, 'aperta', 'la carta di cu-1 è stata ritirata da cu-2');
-    sessioni.get('cu-1').ritiraDomanda();
-    assert.equal((await pendente).status, 'cancelled');
-    const risolta = b.eventi.findLast((e) => e.type === 'UserQuestionResolved');
-    assert.equal(risolta.da, 'sistema', 'una carta ritirata a tempo scaduto non dice «da: persona» (nota 4)');
-  } finally { await b.via(); }
-});
-
-test('REV5-36 (O-M4, nota 3): Stop del giro durante il passo ⇒ spesa «fermato»; la scadenza del passo ⇒ «interrotto»', async () => {
-  const lento = async (richiesta) => new Promise((ok, no) => {
-    richiesta.segnaleStop?.addEventListener?.('abort', () => { richiesta.onConsumo?.({ prompt_tokens: 10, completion_tokens: 0, cost: 0.0001 }); no(new Error('aborted')); }, { once: true });
-  });
-  for (const [caso, atteso] of [['stop', 'fermato'], ['scadenza', 'interrotto']]) {
-    const ospite = creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto()), limiti: { ...LIMITI_PREDEFINITI, msPerPasso: caso === 'scadenza' ? 40 : 60_000, msAnnullamento: 50 } });
-    const b = await registroCon(ospite, { permessi: 'Full access', extra: { consumoDiServizioDurevole: true, chiediAlModelloUnaVoltaFn: lento } });
-    try {
-      const input = b.finta.giro(0).input;
-      const ctl = new AbortController();
-      const corsa = input.onComputerUseFn(NOME_COMPUTER_USE, { task: 'type hello in Notepad' }, { fase: 'esegui', toolCallId: 'c1', segnale: ctl.signal, livelloAccesso: 'accesso-pieno' });
-      if (caso === 'stop') { await new Promise((ok) => setTimeout(ok, 40)); ctl.abort(); }
-      await corsa;
-      const righe = b.eventi.filter((e) => e.type === 'CUSTOM' && e.name === 'consumo-di-servizio').map((e) => e.value);
-      assert.ok(righe.length >= 1, `${caso}: nessuna riga di spesa`);
-      assert.equal(righe[0].esito, atteso, `${caso}: ${JSON.stringify(righe[0])}`);
-      assert.equal(righe[0].runId, 'r1', 'la riga porta il run del giro (nota 3)');
-    } finally { await b.via(); }
-  }
-});
-
 test('REV5-40 (O-A): un tasto che NON conferma (Tab) senza ref va alla finestra anche col ricordo: niente element_token indovinato', async () => {
   const aiutante = aiutanteFinto({ stato: statoModulo });
   const s = sessione({ testoDellaPersona: 'Scrivi nel campo Nome del profilo',
@@ -754,12 +768,6 @@ test('REV5-39 (nota 6, nota 7): gli aiutanti si spengono in un finally; i due mo
   const { default: testi } = await import('../frontend/src/i18n/testi/computer.js');
   for (const lingua of ['en', 'it']) for (const k of ['end.permissionLowered', 'end.questionNotShown']) assert.equal(typeof testi[lingua][k], 'string', `${lingua} ${k}`);
 });
-
-// ---------- terzo giro (revisione T, 04/11/2026) ----------
-const AVVISO_GIVE_REF = '"keys" without "ref": give ref';
-const AVVISO_UN_TASTO = '"keys": one key, optionally with ctrl/alt/shift/win (e.g. ctrl+s); send a sequence as several keys actions.';
-const haLetto = (contenuto, avviso) => JSON.stringify(contenuto ?? null).includes(JSON.stringify(avviso).slice(1, -1));
-const tastiMandati = (aiutante) => aiutante.azioni.filter((a) => a.nome === 'press_key' || a.nome === 'hotkey');
 
 test('REV5-41 (revisione T, T-M2): un clic su un punto senza elementi non lascia ricordo ⇒ l\'Invio senza ref dello stesso gruppo si scarta, «give ref»', async () => {
   const aiutante = aiutanteFinto({ stato: statoModulo });
@@ -894,6 +902,7 @@ test('REV5-51 (revisione T): un tasto con un ref che sullo schermo non c\'è non
   const s = sessione({ testoDellaPersona: 'Chiudi la finestra di dialogo', risposte: [{ actions: [{ type: 'keys', ref: 'e9', keys: 'Esc' }] }, { done: { success: true } }] });
   await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' });
   assert.deepEqual(tastiMandati(aiutante), [], JSON.stringify(aiutante.azioni));
+});
 });
 
 // ⛔ ultima del file: dopo `chiudiTuttiGliAiutanti` ogni aiutante di questo processo resta spento

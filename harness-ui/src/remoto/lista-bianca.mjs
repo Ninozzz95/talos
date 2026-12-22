@@ -110,10 +110,19 @@ function statoPerIlDispositivo(stato, contesto) {
   };
 }
 
+/*
+ * L'indirizzo d'invio che il dispositivo rimanda nel `visto`: quello di `indirizziVisti`, che il servizio ricava dall'indirizzo GREZZO con la stessa funzione di `invia`
+ *   (`indirizziPerIlDispositivo`). `urlsInvio` è già passato da `senzaCredenziali`: ripulirlo qui dava, per le forme rare (`u:parola#x@host:r.git`, `git@host:a/b@v2.git`), l'impronta di
+ *   un'impronta, e ogni invio dal telefono finiva in GIT_PUSH_CHANGED. Senza `indirizziVisti` (la voce `remotes`) resta la pulizia di qui: si mostra, non si conferma.
+ */
+const invioVisto = (visti, nome, ripiego) => {
+  if (!visti || typeof visti !== 'object' || typeof nome !== 'string' || !Object.hasOwn(visti, nome)) return indirizziPerIlDispositivo(ripiego);
+  return typeof visti[nome] === 'string' ? visti[nome] : null;
+};
 /* Nel ponte `urlInvio` è sempre pieno: il PC manda `null` se coincide con `url`, e il dispositivo lo rimanda com'è nel `visto` */
-const remotoPerIlDispositivo = (r) => (r && typeof r === 'object' ? {
+const remotoPerIlDispositivo = (r, visti = null) => (r && typeof r === 'object' ? {
   nome: D(r.nome) ?? null, url: indirizzoPerIlDispositivo(r.url),
-  urlInvio: indirizziPerIlDispositivo(Array.isArray(r.urlsInvio) && r.urlsInvio.length ? r.urlsInvio : [r.urlInvio ?? r.url]),
+  urlInvio: invioVisto(visti, r.nome, Array.isArray(r.urlsInvio) && r.urlsInvio.length ? r.urlsInvio : [r.urlInvio ?? r.url]),
 } : undefined);
 
 const sincronizzazionePerIlDispositivo = (s) => {
@@ -121,8 +130,12 @@ const sincronizzazionePerIlDispositivo = (s) => {
   return {
     ...tieni(s, { ramo: D, staccata: D, riferimento: { corto: D, remoto: D, ramo: D }, avanti: D, indietro: D, riferimentoSparito: D, remotoPerInvio: D, ramoPrincipale: D, suPrincipale: D,
       ultimoRecupero: D, recuperoInCorso: D, destinazione: D }),
-    remoti: (Array.isArray(s.remoti) ? s.remoti : []).map(remotoPerIlDispositivo),
-    urlInvio: indirizziPerIlDispositivo(s.urlsInvio),
+    remoti: (Array.isArray(s.remoti) ? s.remoti : []).map((r) => remotoPerIlDispositivo(r, s.indirizziVisti)),
+    /* lo stesso remoto che sceglie `invia`: quello tracciato se c'è ancora, altrimenti quello predefinito */
+    urlInvio: invioVisto(s.indirizziVisti, (s.riferimentoSparito ? null : s.riferimento?.remoto) ?? s.remotoPerInvio, s.urlsInvio),
+    /* A2 giro 13 pezzo 3 (B2): l'invio va altrove / indirizzo ignoto / programma d'invio proprio del deposito (nomi di chiavi, mai valori) */
+    ...tieni(s, { invioAltrove: D, indirizzoIgnoto: D }),
+    ...(Array.isArray(s.programmaDInvio) && s.programmaDInvio.length ? { programmaDInvio: s.programmaDInvio.filter((x) => typeof x === 'string').slice(0, 10).map((x) => x.slice(0, 200)) } : {}),
   };
 };
 
@@ -161,7 +174,7 @@ export const FILTRI_GIT = Object.freeze({
   log: (dati, contesto) => ({ ...elencoDelLog(dati, contesto), ...(oltreIlTettoDiCommit(dati?.ultimoMessaggio) ? { ultimoMessaggioTroncato: true } : {}) }),
   branches: conElenco({}, 'rami', RAMO),
   stashes: conElenco({}, 'accantonati', ACCANTONATO),
-  remotes: (dati) => ({ remoti: (Array.isArray(dati?.remoti) ? dati.remoti : []).map(remotoPerIlDispositivo) }),
+  remotes: (dati) => ({ remoti: (Array.isArray(dati?.remoti) ? dati.remoti : []).map((r) => remotoPerIlDispositivo(r)) }),
   sync: sincronizzazionePerIlDispositivo,
   changes: changesPerIlDispositivo,
   diff: diffPerIlDispositivo({ percorso: R, area: D, base: BASE, binario: D, impronta: D }),

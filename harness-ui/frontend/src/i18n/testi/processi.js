@@ -47,6 +47,7 @@ export default {
     'session.stateError': 'da riprendere',
     'session.helpError': 'L’ultimo giro si è fermato su un errore. Scrivi un messaggio per riprenderla da qui.',
     'session.helpRefused': 'Il modello ha rifiutato di continuare questa conversazione. Cambia modello e scrivi un messaggio per riprenderla da qui.', // S4 O2, 03/11
+    'session.helpRefusedCyber': 'Il modello ha rifiutato: lo considera lavoro di sicurezza informatica. Prova la versione difensiva, un altro modello o il Programma CVP.',
     'session.stateStopped': 'fermata',
     'session.statePaused': 'in pausa',
     'session.stateDone': 'conclusa',
@@ -357,6 +358,7 @@ export default {
     'session.stateError': 'to resume',
     'session.helpError': 'The last turn stopped on an error. Write a message to pick it up again from here.',
     'session.helpRefused': 'The model refused to continue this conversation. Switch to another model and write a message to pick it up again from here.', // S4 O2, 03/11
+    'session.helpRefusedCyber': 'The model refused: it treats this as cybersecurity work. Try the defensive version, another model or the CVP program.',
     'session.stateStopped': 'stopped',
     'session.statePaused': 'paused',
     'session.stateDone': 'done',

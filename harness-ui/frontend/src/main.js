@@ -31,7 +31,10 @@ import { montaMemoriaConversazioni } from './components/memoria-conversazioni.js
 import { montaDoveGiranoDiSerie } from './components/dove-girano-di-serie.js'; // owner 27/10/2026: dove girano i comandi, di serie
 import { montaPcSveglio } from './components/pc-sveglio-impostazioni.js'; // 01/11/2026: «Tieni sveglio il PC»
 import { montaComputerUseImpostazione } from './components/computer-use-impostazione.js'; // decisione 310 (06/11/2026): «Uso del computer (Anteprima)»
+import { montaEsperienza } from './components/computer-use/esperienza.js';
 import { montaCodeModeImpostazione } from './components/codemode-impostazione.js'; // CodeMode (decisione 265)
+import { montaPreriscaldoCacheImpostazione } from './components/preriscaldo-cache-impostazione.js'; // VELOCITA V1.2 (riga 309): «Preriscaldo della cache (Anthropic)»
+import { montaCyberImpostazione } from './components/cyber-impostazione.js'; // TALOS Cyber B5 giro 2: «Funzioni cyber», l'interruttore della Console Kali
 import { montaCatalogoPubblicoImpostazione } from './components/catalogo-pubblico-impostazione.js'; // 0.2.2 (SignPath): «Catalogo pubblico dei modelli»
 import { montaBlocchiVivi } from './components/blocchi-vivi-impostazione.js';
 import { montaSeguitiImpostazione } from './components/seguiti-impostazione.js'; // riga 238 (0.2.7): «Proponi i prossimi messaggi»
@@ -57,9 +60,11 @@ montaFinestraPiena();
 montaMemoriaConversazioni(); // dopo la finestra piena: la carta va subito sotto la sua sorella
 montaDoveGiranoDiSerie();
 montaPcSveglio(); // 01/11/2026: «Tieni sveglio il PC»
-montaComputerUseImpostazione(); // decisione 310 (06/11/2026): «Uso del computer (Anteprima)», spento di serie, dopo «Tieni sveglio il PC»
+montaComputerUseImpostazione({ esperienza: montaEsperienza() }); // P02 solo se autorizzato dal server
 montaCodeModeImpostazione(); // CodeMode (decisione 265): «Unisci i passi in un piccolo programma», spenta di serie, dopo «Uso del computer»
+montaPreriscaldoCacheImpostazione(); // VELOCITA V1.2 (riga 309): «Preriscaldo della cache (Anthropic)», accesa di serie, dopo CodeMode
 montaCatalogoPubblicoImpostazione(); // 0.2.2 (SignPath): Sicurezza e privacy, dopo «Link dalla chat»
+montaCyberImpostazione(); // TALOS Cyber B5 giro 2 (16/12/2026): Sicurezza e privacy, dopo «Catalogo pubblico dei modelli»; spente di serie
 /* decisione 140 (04/11/2026): «Blocchi vivi nelle risposte», in Impostazioni → Chat */
 montaBlocchiVivi();
 montaSeguitiImpostazione(); // riga 238 (0.2.7): «Proponi i prossimi messaggi», spenta di serie, subito dopo «Blocchi vivi»

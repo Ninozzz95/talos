@@ -4,7 +4,133 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions
 [SemVer](https://semver.org/): in 0.y.z anything may still change. The version lives in
 `package.json` and in the `desktop-vX.Y.Z` tag.
 
-## desktop-v0.2.8 — 2026-12-15
+## Unreleased
+
+## desktop-v0.2.9 — 2026-12-22
+
+A feature release on top of 0.2.8. It adds your Claude subscription, a Kali console and a flows card, all off by default,
+prepares a link to Chrome whose extension comes in the next version, makes answers start and come back faster, and brings
+a security round on commits, pushes, computer use and commands that read or write outside your project.
+
+### New
+
+- **Use your Claude subscription (off by default).** When you turn it on (`TALOS_HARNESS_UI_CLAUDE_CODE_ESTERNO=1`), TALOS
+  runs the Claude Code program that you installed and signed in to yourself, and keeps your sign-in. Its shell cards show
+  the command and warn when it reaches outside the project, and writes outside the project are refused. No dollar figure is
+  shown for it, TALOS says before sending that it takes no images, and "Resume where you stopped" continues the same
+  Claude Code session. It starts without usage data or error reports, unless you set those values yourself.
+- **Chrome link, preview (off by default).** TALOS now has the part that talks to Chrome, behind `TALOS_ESTENSIONE_CHROME=1`.
+  The extension you install in Chrome is not in this release: it is published with the next version, so for now you cannot
+  share a Chrome tab yet. When it comes, you will follow the tab in a TALOS side panel, and TALOS will refuse password and
+  secret fields, also when a page hides them with styles or names them in another language, undo only the text it typed
+  itself, and send a form only through its button or Enter in a field.
+- **Kali console (off by default).** Security tests run in their own TALOS-Kali Linux distribution under WSL, from a console
+  in the Terminal strip. A target is reachable only when it is in a signed scope with proof that it is yours, a site in
+  production needs you to type its name, and every run goes into a signed log. Answers to password prompts are hidden.
+- **Flows card (off by default, behind the program flows switch).** When the model runs a program flow, a card in the chat,
+  in the right panel and on the phone shows its progress, its limit and its time, with a Graph tab. Stop really cancels the
+  run and Close now closes its helpers at once. The card comes back after a reload, and each helper's cost is counted from
+  its tokens.
+- **Tencent Hy as a cloud provider (listed).** Connect a TokenHub key (`TOKENHUB_API_KEY`) to use Hy4 Preview and Hy3
+  directly, at `https://tokenhub.tencentmaas.com/v1`, with low, medium and high reasoning; the model list is read from the
+  provider. The card shows the letters `TC` (and Together now `TO`), as Tencent Hy has no logo we can use. It has not been
+  tried yet with a live key. On the phone it comes later.
+
+### Improved
+
+- **Faster, in six steps.**
+  - Answers from Anthropic through an API key start sooner after a pause. When you start typing in a chat after at least
+    4 minutes, TALOS resends the prefix it already sent (with `max_tokens` 0) so the provider cache is warm when you send:
+    on a test provider the first token came in 504 ms instead of 1505 ms. Nothing new is sent; never with the Claude
+    subscription or OpenRouter. On by default; turn it off in Settings → Agent tools and permissions → Cache prewarm
+    (Anthropic).
+  - Connections to cloud providers stay open longer and open as soon as you open a chat: the first byte came in 76 ms
+    instead of 217 ms on a slow line.
+  - When the connection drops, the reply comes back in about a quarter of a second instead of three seconds, with nothing
+    lost or shown twice, on the PC and on the phone.
+  - Each turn makes half as many blocking disk calls.
+  - The local engine is asked to keep its prompt cache, instead of relying on its default.
+  - In the CLI, `--help` and `--version` answer in about 50 ms instead of 135 ms.
+- **The Galaxy map is on by default.** It shows for everyone in the sidebar, under Workspaces. To turn it off, use the "Galaxy map" switch in
+  Settings (or Labs, or open TALOS with `?galaxy-v2=0`). Off means no map and no animation, and the map goes away at once,
+  without a restart; turning it back on shows it again right away. With Reduce motion on, in Windows
+  or in TALOS, the map stays still. Agents now also see the "new" and "paused" states and the "waiting for" reason when they list conversations.
+- **Report a problem sends only what you see.** The public issue is built from a fixed list of fields, with no chat
+  excerpt, the preview is exactly what is sent, and a warning says the page is public. You can save the conversation to a
+  file on your PC instead. Every secret your keyring holds is checked before sending, and if the keyring cannot be read, a
+  report with chat or logs is refused. The CLI (`/bug`, `/feedback`) and the phone (Settings → System) build the same report.
+- **A push says when the login is the problem.** When the server asks for a login and yours is missing or no longer valid,
+  TALOS says so, and nothing is sent.
+- **Dictation on the phone.** Numbers you dictate in Italian are written as digits in the final text. Live text while you
+  speak is a new switch in the voice settings, off by default. An early blank re-read no longer replaces the final text.
+
+### Fixed
+
+- **Gemini models answer again after a tool result.** Through OpenRouter, Google models stopped with "Response interrupted"
+  after a tool ran. They now get one system message instead of three; every other model gets exactly the same request as
+  before. The provider's own message now reaches "Technical details".
+- **The app starts when Windows has reserved its port.** TALOS picks another free port and keeps the settings its window
+  had saved.
+- **Offline mode no longer downloads the model list.** With `TALOS_OFFLINE`, the public OpenRouter model list is refused
+  before any request, and the context window read follows offline mode too. Spell check no longer downloads dictionaries.
+
+### Security
+
+- **Computer use: five serious fixes.**
+  - A task that uses Chrome alone now goes through the same supervision as one that uses the PC helper.
+  - With send review on (off by default), every email or message asks before it goes, also in Full access. The card shows
+    recipients (Cc, Bcc, Reply-To and Sender included), subject, body and attachments, and your yes counts once, for that
+    exact message: any change asks again.
+  - Look-alike addresses are refused or flagged before the card, and the sender is shown in its real spelling.
+  - Hidden links, invisible marks, letters that look like dots and other look-alike text can no longer disguise a link.
+  - An attachment is bound to the exact bytes that are uploaded.
+  A payment card that approves one purchase once, and checks for a new receipt, is also there, off by default.
+- **Security round on commits and pushes.** Before a commit from the PC panel, one reviewer reads the change and warns,
+  never blocks; a deep scan asks three independent verifiers (`/security deep` in the CLI). A hook that changes more than
+  2000 files now undoes the commit and warns with "too many files". Before a push, every new commit and every file is
+  checked for secrets: if the check cannot finish in 120 seconds, the push stops. The push shows the real addresses, uses
+  your token only for the address you confirmed, and runs with its git settings pinned. A refusal for cybersecurity
+  reasons is told apart from other refusals and suggests what to do.
+- **The push card shows the programs a repository chose.** When a repository sets its own credential helper, or another
+  program that the push would run, the card shows its value, with secrets hidden, before you confirm. When you have your
+  own login for that address, the repository's helper does not receive it.
+- **A project opened in Full access no longer widens to the whole drive.** A project from the allowed list stays the
+  project the trust card named, and conversations saved before come back to it. The whole-drive card stays as it was.
+- **Reads outside the project ask first.** In "Writes to the project", shell commands that read files outside the project
+  (`cat`, `type`, `grep -r`, `Get-Content` and similar) ask with a read card. "Always for this folder" is not offered for
+  TALOS data or secret folders such as `~/.ssh`. Recursive diffs and folder listings fed into a reading command ask again.
+- **Every Windows spelling of a path gets the same decision.** Short 8.3 names, `\\?\` and volume prefixes, `::$DATA`, a
+  trailing dot or a tilde lead to the same answer as the plain path, on the PC and in the CLI.
+- **Background commands and command cards hide secrets.** A finished background command shows its secrets masked in the
+  queue on the PC and on the phone, in the notes the queue keeps and on the server screens; the model still reads the real command. The phone
+  approval card masks the command too, and a command waiting on the card no longer shows "No output". A command the card
+  can only read in part gets a notice on top and can be approved only once. The command card covers secrets in comments
+  and in values that span several lines too, and marks as doubtful any command it cannot read to the end, encoded
+  PowerShell included.
+- **On-demand git reads in "Read only" keep their snapshot of the shared `.git` files in a TALOS folder that only the current user can open, never in the system temporary folder. The copies are checked again just before Git starts, Git no longer opens the project's `objects/info/alternates`, and snapshots left behind for more than an hour are removed at start.**
+- **On very long shell commands, TALOS asks for approval when the check cannot finish.** It asks each time
+  a command exceeds 32 KiB in UTF-8 or the check reaches its work limit. A detected hard block still stops the command before approval.
+  When TALOS identifies a critical folder, the prompt names it. Without a person to approve, the command stays stopped.
+  If the check itself fails, TALOS asks for approval instead of letting the command run.
+- **A default value or a substitution inside a shell variable no longer hides a root delete.** When the variable
+  resolves to the root folder, TALOS refuses the command like a direct root delete, also in Full access.
+  This now covers positional and special parameters and defaults with a wildcard.
+- **Decoded text sent to a shell or script interpreter always asks for approval, also in Full access.**
+- **Command approval cards keep more of the command visible.** A token assignment such as
+  `GH_TOKEN="$(read-token | check)"` shows the substitution. In `X_TOKEN=x&echo>out`, only
+  `x` is masked. This also applies to the command field of a connector or a call written as text.
+  An unquoted PowerShell assignment can run a program, so its right side stays visible.
+  Recognizable key strings and individual private key lines are masked.
+- In a known Bash or PowerShell single-quoted password, `&` is literal. With cmd.exe or an
+  unknown interpreter, `&`, `|`, `<` and `>` stay visible and can expose the text that follows.
+  Other fields and stored output keep their existing masking rules.
+
+### Known limits
+
+- **In "Read only", another program running as the same Windows user can still change the snapshot of the shared `.git` files between the last check and the start of Git; if it changes them while Git runs, the output is discarded (not for commands started in the background).** Each TALOS process now creates its own snapshot folder with a new random name (`ombre-git-<pid>-<random>`), already created with one allow entry for the current user's SID, no inherited entries and the user as owner; an existing folder is never adopted or fixed, and a folder that does not match is refused. The folder is held open without sharing while this is checked, so it cannot be swapped meanwhile, and its permissions are checked again before each snapshot and before and after Git: if another entry appears, the snapshot is refused and a new folder is created. An old `ombre-git` folder prepared by another account is ignored. The check just before Git also compares the content of each copied file, so a rewrite in place no longer passes; a change made and undone between two checks is still possible for the same user.
+- **In "Read only", `git status` without asking can still reveal one bit per try about a file outside the project, when the project's `.gitignore` is a hard link to it (whether a chosen name matches it).**
+
+## desktop-v0.2.8 — 2026-12-16
 
 A feature release on top of 0.2.7. It adds large attachments, a working window you choose for each model, block editing in chat and a calmer local engine. It also brings security fixes for git in "Read only", the secret-file card, the browser and computer use.
 
@@ -574,18 +700,9 @@ share. Nothing else changes from 0.2.6.
   Browser, and going back to a chat brings back its pages (a live page is paused and reopens when you click its tab).
   A page opened in a new chat before its first message still goes with that message. A reading waiting for your
   decision, the list of local servers and a reread planned for the end of the turn no longer pass to the next chat.
-  In italiano: **La pagina del Browser di una chat non va più al modello in un'altra chat.** Le pagine aperte nel Browser
-  restavano quando cominciavi una chat nuova, e il suo primo messaggio diceva al modello di una pagina aperta lì, che in
-  quella chat non avevi aperto. Ora le pagine del Browser appartengono alla chat dove le hai aperte: una chat nuova parte
-  col Browser vuoto, e tornando a una chat tornano le sue pagine (una pagina viva va a riposo e si riapre al clic sulla sua
-  scheda). Una pagina aperta in una chat nuova prima del suo primo messaggio va ancora con quel messaggio. Una lettura che
-  aspetta la tua decisione, l'elenco dei server locali e una rilettura prevista a fine giro non passano più alla chat dopo.
 - **A new chat no longer shows what belonged to the chat before it.** The ▶ Resume button could stay on with the turn
   stopped in the previous chat, tools still marked as running there were counted in the new one, and the panels said
   whether the model reads the `!` commands according to the previous chat. They now start empty in a new chat.
-  In italiano: **Una chat nuova non mostra più ciò che era della chat di prima.** Il tasto ▶ Riprendi poteva restare acceso
-  col giro fermato nella chat di prima, gli attrezzi ancora segnati in corso lì si contavano in quella nuova, e i pannelli
-  dicevano se il modello legge i comandi `!` secondo la chat di prima. Ora in una chat nuova partono vuoti.
 
 - **A command whose name is built while it runs asks before a critical deletion.** When the name of a command held a
   variable whose value TALOS cannot know (also in the middle of the name), and a critical place such as the home folder or
@@ -595,37 +712,16 @@ share. Nothing else changes from 0.2.6.
   nothing. Measured on the 74 everyday commands and 17 nearby everyday commands, most with a variable in the name: no new card.
   A name built while it runs followed by the parent folder or the home folder now asks also in a command that only looks
   there: that is the card this change adds.
-  In italiano: **Un comando il cui nome si forma mentre gira chiede prima di una cancellazione critica.** Quando il nome di
-  un comando conteneva una variabile dal valore che TALOS non può sapere (anche in mezzo al nome), seguita da un posto
-  critico come la cartella di casa o la radice di un disco, il controllo delle cancellazioni critiche lo lasciava passare
-  senza carta, già così nella 0.2.4. Ora chiede come «troppo complesso» su Windows, Linux, macOS e Android, se nessun'altra lettura dà una carta più precisa; un nome il cui
-  valore si sa si legge con quel valore. La cartella del progetto chiede solo con un interruttore ricorsivo, così aprire il
-  progetto in un editor scritto con una variabile non chiede niente. Misurato sui 74 comandi di tutti i giorni e su 17
-  comandi vicini di tutti i giorni, quasi tutti con una variabile nel nome: nessuna carta nuova. Un nome che si forma mentre
-  gira seguito dalla cartella superiore o dalla cartella di casa ora chiede anche in un comando che lì guarda soltanto: è
-  la carta che questa modifica aggiunge.
 - **On Windows, a command name made of a cmd variable after `call` asks before a critical deletion.** After `call`, cmd
   expands the percent variables a second time, with the values set earlier in the same command, so the name can become
   a deletion command only while it runs; the check's first filter skipped such a text and the deletion passed with no
   card. Now the name is read with the values set in the same command (the usual card), and an unknown one next to a
   critical place asks as "too complex". Measured on the 74 everyday commands and 22 nearby Windows commands: no new card.
-  In italiano: **Su Windows, un nome di comando fatto di una variabile di cmd dopo `call` chiede prima di una cancellazione
-  critica.** Dopo `call` cmd espande una seconda volta le variabili fra percentuali, coi valori messi prima nello stesso
-  comando, così il nome può diventare un comando che cancella solo mentre gira; il primo filtro del controllo saltava quel
-  testo e la cancellazione passava senza carta. Ora il nome si legge coi valori messi nello stesso comando (la carta di
-  sempre), e uno ignoto accanto a un posto critico chiede come «troppo complesso». Misurato sui 74 comandi di tutti i giorni
-  e su 22 comandi vicini di Windows: nessuna carta nuova.
 - **On Windows, a command name made of a delayed variable asks before a critical deletion.** With delayed expansion on
   (the cmd switch for it, or the registry setting), cmd also expands variables between exclamation marks while each
   command runs, so a name written that way became a deletion command with no card. Now such a name is read with the
   values set in the same command (the usual card), and an unknown one next to a critical place asks as "too complex".
   Measured on the 74 everyday commands and 22 nearby Windows commands: no new card.
-  In italiano: **Su Windows, un nome di comando fatto di una variabile ritardata chiede prima di una cancellazione
-  critica.** Con l'espansione ritardata accesa (l'interruttore di cmd o l'impostazione del registro), cmd espande anche le
-  variabili fra punti esclamativi mentre ogni comando gira, così un nome scritto in quel modo diventava un comando che
-  cancella senza carta. Ora quel nome si legge coi valori messi nello stesso comando (la carta di sempre), e uno ignoto
-  accanto a un posto critico chiede come «troppo complesso». Misurato sui 74 comandi di tutti i giorni e su 22 comandi
-  vicini di Windows: nessuna carta nuova.
 - **On Windows, a deletion given to WSL is read the way the Linux shell reads it.** Without the switch that runs a
   program directly, WSL hands the rest of the command to the Linux shell, where a backslash only escapes the next letter;
   the check read it with the Windows rules, so a deletion name split by a backslash passed with no card. Now the rest is
@@ -633,13 +729,6 @@ share. Nothing else changes from 0.2.6.
   backslash reading stays only for WSL: inside a command given to bash by name on Windows it would have added a card to
   an everyday command with a Windows path. Measured on the 74 everyday commands and 22 nearby Windows commands, nine of
   them with WSL: no new card.
-  In italiano: **Su Windows, una cancellazione data a WSL si legge come la legge la shell di Linux.** Senza l'interruttore
-  che avvia un programma direttamente, WSL passa il resto del comando alla shell di Linux, dove una barra rovescia toglie
-  solo il senso della lettera dopo; il controllo lo leggeva con le regole di Windows, così il nome di una cancellazione
-  spezzato da una barra passava senza carta. Ora il resto si rilegge con gli apici e le barre di bash, come un comando dato
-  a bash per nome (solo carte in più). La lettura delle barre resta solo per WSL: dentro un comando dato a bash per nome
-  su Windows avrebbe dato una carta a un comando di tutti i giorni con un percorso di Windows. Misurato sui 74 comandi di
-  tutti i giorni e su 22 comandi vicini di Windows, nove con WSL: nessuna carta nuova.
 - **On Windows, a no-break space, vertical tab or form feed in a command asks before a critical deletion.** With one of
   those characters right after a deletion command, its name was read wrong and a deletion of a critical place passed with
   no card. How cmd treats a no-break space in a Unicode command line has no source we could find, and TALOS does not run
@@ -647,13 +736,6 @@ share. Nothing else changes from 0.2.6.
   words, next to a critical place, asks as "too complex"; a critical place written without them keeps its usual card.
   Without a critical place nothing changes. Measured on the 74
   everyday commands and 22 nearby Windows commands: no new card.
-  In italiano: **Su Windows, uno spazio insecabile, un tabulatore verticale o un salto pagina in un comando chiede prima di
-  una cancellazione critica.** Con uno di quei caratteri subito dopo un comando che cancella, il suo nome si leggeva male e
-  la cancellazione di un posto critico passava senza carta. Come cmd tratta uno spazio insecabile in una riga Unicode non
-  ha una fonte che abbiamo trovato, e TALOS non esegue cmd per scoprirlo, così il controllo sceglie la strada prudente: un
-  comando con uno di quei caratteri nel nome o fra le parole, accanto a un posto critico, chiede come «troppo complesso»;
-  un posto critico scritto senza di loro tiene la sua carta di sempre. Senza un posto critico non cambia niente. Misurato sui 74 comandi di tutti i giorni e su 22 comandi vicini di Windows:
-  nessuna carta nuova.
 
 - **A chat written by two TALOS processes no longer gets two events with the same number.** When the computer slept or
   stalled for more than 30 seconds, another TALOS could take over a chat while this one still believed it held it, and both
@@ -672,25 +754,6 @@ share. Nothing else changes from 0.2.6.
   the turn shows no such line; nothing else is missing or shown twice, and no number moves. A model reply or a command is never run twice: only the write is repeated. The Processes and Spend panels, the reload and the live stream no
   longer hide an event only because its number was already seen: two different events with the same number are both shown,
   the same event received twice still once. Measured on 1,000 normal writes: 0 false «changed elsewhere».
-  In italiano: **Una chat scritta da due processi di TALOS non riceve più due eventi con lo stesso numero.** Se il computer andava in
-  sospensione o si bloccava per più di 30 secondi, un altro TALOS poteva prendere la chat mentre questo credeva ancora di
-  tenerla, ed entrambi scrivevano nello stesso file. Ora questo TALOS si accorge di averla persa (al battito dopo, al rilascio
-  e alla presa dopo), controlla prima di ogni scrittura che il file sia esattamente come l'aveva lasciato (la dimensione e
-  l'ultimo numero d'ordine, tenuti in memoria: nessuna lettura in più dal disco) e, quando l'altro processo ha scritto nel
-  frattempo, legge solo le righe nuove, tiene per il suo evento il numero che la finestra ha già mostrato, dà alle righe
-  dell'altro numeri nuovi sopra ogni numero mostrato e scrive entrambi, tutto nello stesso passo della coda di scrittura,
-  così gli eventi restano nell'ordine in cui sono successi. Prima di questa cura in quel caso un evento poteva
-  perdersi: la scrittura si ritentava in fondo alla coda, gli eventi dopo la superavano, e al terzo rifiuto si scartava con
-  una sola riga nel registro del server (in una prova con un altro processo che scriveva un giro prima di ogni terzo pezzo,
-  mancavano dal file da 14 a 16 pezzi su 40). Ora niente si scarta: 40 su 40 sul disco e in chat, in ordine, anche con un
-  secondo processo di TALOS vero, e ogni numero che la finestra ha mostrato è il numero della stessa riga sul disco. La chat lo dice quasi sempre una volta per giro, senza carte: «Un altro TALOS ha scritto in questa
-  chat nello stesso momento. I suoi messaggi e questi sono salvati tutti, uno dopo l'altro. Niente è andato perso.» Di rado,
-  quando quella riga cade proprio mentre questo TALOS rilegge la chat dal disco, per quel giro la riga non compare; nient'altro
-  manca, niente compare due volte e nessun numero si sposta. Una
-  risposta del modello o un comando non partono mai due volte: si ripete solo la scrittura. I
-  pannelli Processi e Spesa, la ricarica e il flusso dal vivo non nascondono più un evento solo perché il suo numero era già
-  stato visto: due eventi diversi con lo stesso numero si vedono entrambi, lo stesso evento ricevuto due volte una sola.
-  Misurato su 1.000 scritture normali: 0 falsi «cambiata altrove».
 - **A chat already saved with two events under the same number is read in order, and the file is never rewritten.** Chats
   written by two TALOS processes at once can have numbers used twice. TALOS no longer rewrites such a file: it gives each
   event its number while reading — an event keeps its own number if no earlier one took it, otherwise it gets the first free
@@ -725,42 +788,6 @@ share. Nothing else changes from 0.2.6.
   numbers already shown after the restart, so a window, the phone or the command line left open through the restart does not
   show them (106 lines in 20 crashes) until it is reloaded from the start (reload the page or reopen the chat); a resume refused as «ambiguous» after another TALOS
   wrote a whole turn inside ours is not changed by this fix.
-  In italiano: **Una chat già salvata con due eventi sotto lo stesso numero si legge in ordine, e il file non si riscrive mai.** Le chat
-  scritte da due processi di TALOS insieme possono avere numeri usati due volte. TALOS non riscrive più un file così: dà a
-  ogni evento il suo numero mentre lo legge — un evento tiene il suo numero se nessuno prima l'ha preso, se no prende il
-  primo numero libero sopra il più alto visto fin lì, nell'ordine in cui gli eventi sono stati scritti — così ogni processo
-  di TALOS, e lo stesso dopo un riavvio, mostra gli stessi numeri. Niente si copia, niente si mette al posto del file e
-  niente si taglia. Prima di questa cura TALOS rinumerava il file sul disco (una copia accanto, un file nuovo, poi lo
-  scambio): un altro TALOS che continuava a scrivere nella chat senza tenerla perdeva le righe scritte nel momento dello
-  scambio (51 su 2.308 in una prova con due TALOS che riaprivano la chat e un terzo che scriveva ogni 30 ms, 7 in 7 giri su
-  40 con uno solo), prendeva errori «occupato» mentre si faceva la copia (1.286 aperture su 1.619), e ogni tentativo
-  interrotto lasciava una copia intera in più (21 copie, 63,6 MB, per una chat da 3 MB). Ora, misurato allo stesso modo su
-  40 giri: 0 righe perse nelle tre prove (la versione di prima, rimisurata lo stesso giorno: 33 righe perse in 13 giri su 40
-  con due TALOS che riaprono la chat, 13 in 13 su 40 con uno), 0 copie, 0 file temporanei e 0 errori «occupato» per chi
-  scrive (la versione di prima: una copia intera a ogni giro, 40 su 40, e 6 errori «occupato»), e aprire una chat da 55 MB
-  coi numeri doppi richiede 310-330 ms invece di 0,96-1,45 s, con 336 MB di memoria invece di 386 MB, e non aggiunge niente
-  sul disco invece di 57,7 MB in più. Quando il TALOS che tiene una chat trova righe scritte da un altro in mezzo al suo
-  giro, il suo evento tiene il numero che la finestra ha già mostrato, le righe dell'altro prendono numeri nuovi sopra ogni
-  numero mostrato, scritti in una riga in più in fondo al file, e la finestra aperta le riceve subito: un numero già
-  mostrato non passa mai a un'altra riga, e una finestra, il telefono o la riga di comando che si ricollegano col loro
-  ultimo numero — dopo una ricarica o dopo un riavvio — ricevono esattamente ciò che mancava: 0 mancanti e 0 rivisti (prima:
-  fino a 195 mancanti e 160 rivisti in 3 giri della stessa prova, e 45 numeri su 51 mostrati da un TALOS ucciso a metà giro
-  puntavano a un'altra riga dopo il riavvio). Limiti noti: una riga che l'altro TALOS scrive nei pochi microsecondi fra la
-  nostra riga e la riga in più la prende la nostra scrittura dopo o, se non ne arrivano, la regola di lettura le dà un
-  numero sopra il più alto; un terzo TALOS con la chat aperta che legge le righe dell'altro prima che arrivi la riga in più
-  le mostra prima coi numeri vecchi e poi, quando rilegge la chat dal disco, una seconda volta coi numeri nuovi: in quella
-  finestra alcuni messaggi dell'altro TALOS compaiono due volte, mai mancanti (542, 280 e 336 righe così in tre tipi di
-  prove), e ricaricare la pagina o riaprire la chat li mostra una volta sola; nel file i numeri scritti possono ripetersi, e
-  TALOS 0.2.2 e prima — l'app del computer, la pagina del telefono e la riga di comando — non li mostrano due volte ma li
-  nascondono: in una chat così alla risposta mancano dei pezzi e ad alcuni giri dell'altro TALOS manca una riga (circa 25 dei
-  40 pezzi di un giro con l'altro TALOS nello stesso processo o in un secondo, circa 10 con uno che scrive senza affitto, 439
-  su 1.000 in una chat lunga; lo 0.2.1 nascondeva già 40 pezzi su 40 nelle chat scritte da due processi), mentre questa
-  versione mostra le stesse chat senza che manchi niente: la cura è aggiornare; una mezza riga proprio in fondo al file (un
-  arresto a metà scrittura) si taglia ancora come prima, e quando l'arresto taglia proprio la riga in più, dopo il riavvio
-  circa 5 righe dell'altro TALOS prendono numeri già mostrati, quindi una finestra, il telefono o la riga di comando rimasti
-  aperti durante il riavvio non le mostrano (106 righe in 20 arresti) finché non si ricaricano da capo (ricaricare la pagina
-  o riaprire la chat); una ripresa rifiutata come «ambigua» dopo che un altro
-  TALOS ha scritto un giro intero dentro il nostro non cambia con questa cura.
 - **The last line of a turn or of a `!` command no longer goes missing after the chat is read again from the disk.**
   When another TALOS wrote in a chat and this TALOS read the chat again from the disk while the end of a turn or the
   result of a `!` command was still on its way, that line was shown in the window but never reached the disk, so it was
@@ -774,19 +801,6 @@ share. Nothing else changes from 0.2.6.
   losing it in silence. Opening a 55 MB chat still takes 325-337 ms and adds nothing on the disk. Known limit: with the
   computer busy and a second TALOS writing without holding the chat, a window can still show two lines with the same number
   (3 in 30 runs; 4 in 30 runs before this fix).
-  In italiano: **L'ultima riga di un giro o di un comando `!` non si perde più dopo che la chat è stata riletta dal disco.** Quando un
-  altro TALOS scriveva in una chat e questo TALOS la rileggeva dal disco mentre la fine di un giro o il risultato di un
-  comando `!` erano ancora per strada, quella riga si vedeva nella finestra ma non arrivava mai al disco, e mancava quando
-  la chat si riapriva. Misurato dal vivo con due processi TALOS veri: 19 righe perse in 19 corse su 20 quando il giro finiva
-  dopo la rilettura, e 2 righe perse in 1 corsa su 20 per un comando `!`, con 54 righe sul disco che la finestra non aveva
-  mai mostrato (4 perse e 72 mai mostrate in 30 corse col computer occupato). Ora la riga tardiva si aggiunge in fondo alla
-  chat con un numero sopra ogni numero mostrato, una volta sola: 0 perse e 0 mai mostrate in 70 corse per il comando, e nel
-  caso del giro solo quando l'altro TALOS tiene la chat proprio in quell'istante (3 righe in 40 corse): allora la riga non si
-  può salvare, e la chat lo dice una volta nel giro («Una riga arrivata in ritardo non è stata salvata: questa chat è aperta
-  in un’altra finestra di TALOS. Si vede qui, ma mancherà quando la chat si riapre.») con una riga nel registro del server,
-  invece di perderla in silenzio. Aprire una chat da 55 MB richiede ancora 325-337 ms e non aggiunge niente sul disco. Limite
-  noto: col computer occupato e un secondo TALOS che scrive senza tenere la chat, una finestra può ancora mostrare due righe
-  con lo stesso numero (3 in 30 corse; 4 in 30 corse prima di questa cura).
 - **A line that arrives while another TALOS window holds the chat now waits on the disk and is added when the chat is
   free.** Before, such a line (the end of a turn, the result of a `!` command) was refused and lost even after the chat
   became free, with no word in the chat; and the window showed it with a number the disk never got, so the other TALOS
@@ -805,25 +819,6 @@ share. Nothing else changes from 0.2.6.
   and is read in about 3 ms. Known limits: an older TALOS (0.2.1 and before, phone 0.1.48) does not know the waiting
   file: a line waits until a TALOS with this fix opens the chat. A line written normally (not refused) while TALOS is
   stopped by force in the same few milliseconds can still be lost (9 in 30 runs, as before).
-  In italiano: **Una riga che arriva mentre un'altra finestra di TALOS tiene la chat ora aspetta sul disco e si aggiunge quando la chat
-  si libera.** Prima una riga così (la fine di un giro, il risultato di un comando `!`) veniva rifiutata e si perdeva anche
-  dopo che la chat si era liberata, senza una parola in chat; e la finestra la mostrava con un numero che il disco non aveva
-  mai, così l'altro TALOS scriveva poi le sue righe con quel numero e la finestra e la riga di comando le nascondevano.
-  Misurato dal vivo con due processi TALOS veri: 30 righe perse in 30 corse, in silenzio, con 60 righe dell'altro TALOS
-  nascoste. Ora la riga non prende un numero mentre aspetta: va in un file di attesa accanto alla chat (`<chat>.attesa`,
-  scritto solo aggiungendo, sincronizzato sul disco, mai riscritto né svuotato), e la chat mostra una nota per ogni riga in
-  attesa («Una riga arrivata in ritardo aspetta di essere salvata: questa chat è aperta in un’altra finestra di TALOS. Resta
-  su questo computer e si aggiunge qui appena quella finestra lascia la chat.»). Appena la chat è libera (entro circa 5
-  secondi) la riga si aggiunge in fondo alla chat con un numero sopra ogni numero mostrato, una volta sola, e una seconda
-  nota lo dice («La riga che aspettava è stata salvata: ora è in fondo a questa chat.»). Sopravvive a un arresto o a una
-  chiusura forzata: l'avvio dopo la trova e la aggiunge. Misurato dal vivo, 240 corse in 8 forme: 0 righe perse, 0 righe
-  nascoste, 0 righe due volte, 0 fuori ordine, la chat mai riscritta; la riga in attesa sul disco in 30 corse su 30 in ogni
-  forma in cui aspetta, anche quando il TALOS che la teneva viene chiuso a forza 0-3 ms dopo. Aprire una chat da 55 MB
-  richiede ancora 278-311 ms (276-305 ms prima) e non aggiunge niente sul disco; rileggere una chat richiede 25-30 ms; un
-  file di attesa con 1.000 righe in attesa e 1.000 salvate pesa 448 KB e si legge in circa 3 ms. Limiti noti: un TALOS di
-  prima (0.2.1 e precedenti, telefono 0.1.48) non conosce il file di attesa: una riga aspetta finché non apre la chat un
-  TALOS con questa cura. Una riga scritta normalmente (non rifiutata) mentre TALOS viene chiuso a forza negli stessi pochi
-  millisecondi può ancora perdersi (9 in 30 corse, come prima).
 - **When two TALOS write in the same chat, a line that waits is never lost, and the chat says so calmly.** This follows
   the waiting line of 0.2.2. What you now see: one short information note for each line that waits («A line that arrived
   late is waiting to be saved: this chat is open in another TALOS window. It is kept on this computer and added here as
@@ -833,60 +828,28 @@ share. Nothing else changes from 0.2.6.
   runs in the review), and the saved note could arrive while the model was still writing and take the Stop button away
   (30 of 30 runs in one shape, 28 of 30 in another). Now a reconnection draws nothing new, and the saved note waits for
   the end of the turn that is running.
-  In italiano: **Quando due TALOS scrivono nella stessa chat, una riga che aspetta non si perde mai, e la chat lo dice con calma.**
-  Segue la riga in attesa della 0.2.2. Che cosa vedi ora: una breve nota informativa per ogni riga che aspetta («Una riga
-  arrivata in ritardo aspetta di essere salvata: questa chat è aperta in un’altra finestra di TALOS. Resta su questo
-  computer e si aggiunge qui appena quella finestra lascia la chat.»), e la stessa nota diventa «La riga che aspettava è
-  stata salvata: ora è in fondo a questa chat.» quando la riga si aggiunge. Prima le due note sembravano una carta d'errore
-  (un pulsante «Riprova il giro», la frase chiusa sotto i dettagli tecnici), una pagina che si ricollegava mostrava la nota
-  d'attesa due volte (30 corse su 30 nella revisione), e la nota di salvataggio poteva arrivare mentre il modello scriveva
-  ancora e togliere il pulsante Stop (30 corse su 30 in una forma, 28 su 30 in un'altra). Ora un ricollegamento non
-  disegna niente di nuovo, e la nota di salvataggio aspetta la fine del giro in corso.
 - **The waiting file no longer loses lines in rare cases.** A file whose last line was cut by a crash in the middle of a
   write now gets a line break before the next line, so that line is no longer glued to the broken one and lost (30 of 30
   runs in the review); a write the disk takes only in part (a full disk) counts as an error, and the line stays in memory
   and is written again at the next try (two lines were lost in 30 of 30 runs); a file that an outside editor saved with a
   byte-order mark is read normally. Now the tests of each case lose 0 lines.
-  In italiano: **Il file di attesa non perde più righe nei casi rari.** Un file la cui ultima riga è stata tagliata da un arresto a metà
-  scrittura ora riceve un a capo prima della riga dopo, così quella riga non resta incollata alla riga rotta e non si perde
-  (30 corse su 30 nella revisione); una scrittura che il disco prende solo in parte (disco pieno) conta come errore, e la
-  riga resta in memoria e si riscrive al tentativo dopo (si perdevano due righe in 30 corse su 30); un file salvato da un
-  editor esterno col segno d'ordine dei byte (BOM) si legge normalmente. Ora le prove di ogni caso perdono 0 righe.
 - **Thousands of waiting lines no longer slow TALOS down.** With 50,000 waiting lines (a case far from real use: a chat
   has had at most 2), starting TALOS took about 9 s and adding the lines 17 s more; now the start takes 68-79 ms and the
   lines are added in groups of 2,000 in about 2.3 s, and the server never stops answering for more than about 0.2 s
   (measured 3 times with the computer at 14-21% CPU).
-  In italiano: **Migliaia di righe in attesa non rallentano più TALOS.** Con 50.000 righe in attesa (un caso lontano dall'uso vero: una
-  chat ne ha avute al massimo 2) l'avvio di TALOS durava circa 9 s e l'aggiunta delle righe altri 17 s; ora l'avvio dura
-  68-79 ms e le righe si aggiungono a gruppi di 2.000 in circa 2,3 s, e il server non smette mai di rispondere per più di
-  circa 0,2 s (misurato 3 volte col computer al 14-21% di CPU).
 - **After switching to another chat and back, the window no longer hides a line written by the other TALOS.** Before, a
   chat taken back from the ready chats forgot which line each number belonged to, and the line the other TALOS wrote with
   the number of a waiting line was hidden (30 of 30 runs in two shapes in the review); now it is shown.
-  In italiano: **Dopo essere passati a un'altra chat e tornati, la finestra non nasconde più una riga scritta dall'altro TALOS.** Prima
-  una chat ripresa fra quelle tenute pronte dimenticava a quale riga apparteneva ogni numero, e la riga che l'altro TALOS
-  aveva scritto col numero di una riga in attesa restava nascosta (30 corse su 30 in due forme nella revisione); ora si
-  vede.
 - **A chat that is being read again from the disk no longer disappears for a moment.** When the other TALOS had written
   in a chat and the turn here ended, the chat was read again from the disk, and for those few milliseconds it did not exist:
   the phone that opened it right then got «Session not found», and an export gave nothing. Now the chat as it was stays
   visible until the new copy is in place. Measured with the reload held open on purpose: before, «Session not found» every
   time; now the chat opens and its history arrives once the reload is done.
-  In italiano: **Una chat che si sta rileggendo dal disco non sparisce più per un attimo.** Quando l'altro TALOS aveva scritto in
-  una chat e il giro di qui finiva, la chat si rileggeva dal disco e per quei pochi millisecondi non esisteva: il telefono che
-  la apriva proprio allora riceveva «Sessione non trovata», ed esportarla non dava niente. Ora la chat com'era resta visibile
-  finché la copia nuova non è al suo posto. Misurato con la rilettura tenuta aperta di proposito: prima «Sessione non trovata»
-  ogni volta; ora la chat si apre e la sua storia arriva appena la rilettura finisce.
 - **Tens of thousands of waiting lines no longer stop the server while they are added.** Every batch of 2,000 lines read the
   whole waiting file again, so the work grew with the square of the lines. Now the file is read once and then only what was
   added. Measured with 50,000 waiting lines: the rows are parsed 98,007 times instead of 1,900,007, the longest stop of the
   server is 22 to 47 ms in 5 runs (before: 198 to 424 ms in 3 runs), and all of them are added in about 0.3 seconds
   instead of 2.4 to 4 seconds.
-  In italiano: **Decine di migliaia di righe in attesa non fermano più il server mentre si aggiungono.** Ogni lotto di 2.000
-  righe rileggeva tutto il file di attesa, quindi il lavoro cresceva col quadrato delle righe. Ora il file si legge una volta e
-  poi solo ciò che si è aggiunto. Misurato con 50.000 righe in attesa: le righe si analizzano 98.007 volte invece di 1.900.007,
-  il fermo più lungo del server è da 22 a 47 ms in 5 corse (prima: da 198 a 424 ms in 3 corse), e si aggiungono tutte in
-  circa 0,3 secondi invece di 2,4-4 secondi.
 - **A waiting line the disk could not take is said plainly, kept until TALOS closes, and gone with a deleted chat.** When the
   disk refused a line that had to wait (for example a full disk), the note still said «It is kept on this computer»; a
   normal close before the next retry lost it without a word; and if the chat was deleted before the retry, the retry wrote
@@ -895,37 +858,17 @@ share. Nothing else changes from 0.2.6.
   as soon as the retry writes it; closing TALOS tries once more, and the server log says it when the line is lost; deleting
   the chat drops its waiting lines and their retry. Measured with the disk failure simulated: 0 waiting files left for a
   deleted chat (before: 1 in 1), the line on the disk after a close (before: lost).
-  In italiano: **Una riga in attesa che il disco non ha preso si dice chiaramente, resta finché TALOS è aperto e se ne va con
-  una chat eliminata.** Quando il disco rifiutava una riga che doveva aspettare (per esempio un disco pieno), la nota diceva
-  lo stesso «Resta su questo computer»; una chiusura normale prima del ritento la perdeva senza dire niente; e se la chat
-  veniva eliminata prima del ritento, il ritento scriveva la riga della chat eliminata in un file di attesa nuovo che restava
-  sul disco per sempre. Ora la nota dice che il disco non ha preso la riga e che per ora resta solo finché TALOS è aperto, e
-  la stessa nota torna a «Resta su questo computer» appena il ritento la scrive; chiudere TALOS ci prova un'ultima volta, e il
-  registro del server lo dice quando la riga si perde; eliminare la chat toglie le sue righe in attesa e il loro ritento.
-  Misurato col guasto del disco simulato: 0 file di attesa rimasti per una chat eliminata (prima: 1 su 1), la riga sul disco
-  dopo una chiusura (prima: persa).
 - **The note of a saved line no longer says where the line is, and a stale «waiting» note goes away.** The note said «it is now
   at the end of this chat», but a late text of an earlier turn is drawn in its own message higher up (false in 28 of 30
   runs). Now it says «The line that was waiting has been saved in this chat.» And when you came back to a chat kept ready
   while its line was saved, the note still said the line was waiting (30 of 30): now the waiting notes of a chat that comes
   back are taken away, and those of the lines that still wait come back from the server.
-  In italiano: **La nota di una riga salvata non dice più dove sta la riga, e una nota «aspetta» rimasta indietro se ne va.** La
-  nota diceva «ora è in fondo a questa chat», ma un testo tardivo di un giro precedente si disegna nel suo messaggio più in alto
-  (falso in 28 corse su 30). Ora dice «La riga che aspettava è stata salvata in questa chat.» E tornando a una chat tenuta
-  pronta mentre la sua riga si salvava, la nota diceva ancora che la riga aspettava (30 su 30): ora le note «aspetta» di una
-  chat che torna si tolgono, e quelle delle righe che aspettano ancora le rimanda il server.
 - **The animated background rests while the TALOS window is not the one in use.** Until now it stopped only when the page was
   hidden. Now it also stops when you switch to another app, and starts again when you come back, from where it was: no jump
   back to the start, and while it rests the last picture stays on screen, not an empty background. When the focus was inside
   a page shown in TALOS (a side artifact, a report, the Browser, an Office file), only that page hears about your return, so
   while the background rests for this reason it checks once a second and moves again within about a second. It makes no such
   check while it moves, or while it rests for another reason (hidden page, reduced motion, background off).
-  In italiano: **Lo sfondo animato si riposa mentre la finestra di TALOS non è quella in uso.** Finora si fermava solo con la
-  pagina nascosta. Ora si ferma anche quando si passa a un'altra app e riparte quando si torna, da dove era: nessun salto
-  all'inizio, e mentre riposa resta l'ultima immagine, non uno sfondo vuoto. Quando il fuoco era dentro una pagina mostrata in
-  TALOS (un artefatto a lato, un rapporto, il Browser, un file Office), del ritorno lo sa solo quella pagina: così, mentre lo
-  sfondo riposa per questo motivo, controlla una volta al secondo e si muove di nuovo entro circa un secondo. Non fa questo
-  controllo mentre si muove, né quando riposa per un altro motivo (pagina nascosta, movimento ridotto, sfondo spento).
 - **A place on another computer is no longer contacted by the permission checks before the card.** When a file tool named
   a path on another computer (`\\computer\share\…`, also in its long forms, even with dots or spaces at the end of a piece), three checks looked up where that path really
   leads before any card: the check for TALOS control files, the check for the login credentials of this computer and, in a
@@ -938,20 +881,6 @@ share. Nothing else changes from 0.2.6.
   command that could discard your work (a hard reset, a checkout of files, a clean) in a folder on another computer
   started git there to read the state of the repository, before any card; now that state is not read and the command is
   refused, as when the state cannot be read. Already in 0.2.3 (the delete check since 0.2.1).
-  In italiano: **Un posto su un altro computer non viene più contattato dai controlli dei permessi prima della carta.**
-  Quando un attrezzo dei file nominava un percorso su un altro computer (`\\computer\condivisione\…`, anche nelle sue forme
-  lunghe, anche con punti o spazi in coda a un pezzo), tre controlli cercavano dove porta davvero quel percorso prima di ogni carta: quello dei file di controllo di
-  TALOS, quello delle credenziali di accesso di questo computer e, in un giro mandato da un dispositivo, quello delle
-  cartelle bloccate per lui. Un comando che cancella faceva lo stesso col suo bersaglio, a ogni livello di accesso, per
-  vedere se era un collegamento verso un posto critico. Su Windows quella ricerca contatta già l'altro computer con le tue
-  credenziali di Windows. Ora un percorso così si riconosce dal solo testo e si confronta a parole: la carta dei file di
-  controllo, il rifiuto delle credenziali, quello delle cartelle bloccate e la carta delle cancellazioni critiche restano
-  come prima, e l'altro computer si contatta solo dopo il tuo sì. Una cartella di progetto o una casa che sta essa stessa
-  su una condivisione si misura come prima, e così un disco di questo computer scritto nella forma lunga di dispositivo:
-  nessuna carta se ne va. Un comando git che può buttare il tuo lavoro (un reset forzato, un checkout di file, una pulizia)
-  in una cartella su un altro computer faceva partire git lì per leggere lo stato del repository, prima di ogni carta; ora
-  quello stato non si legge e il comando si rifiuta, come quando lo stato non si legge. Già nella 0.2.3 (il controllo delle
-  cancellazioni dalla 0.2.1).
 - **«Writes to the project»: two more ways of naming another computer now ask with its card.** The check of where a
   command writes read the administrative share of another computer (`\\computer\C$\…`, also when the computer's name was
   this computer's name followed by a domain) as the `C:` disk of this computer, so inside the project it asked nothing
@@ -960,66 +889,30 @@ share. Nothing else changes from 0.2.6.
   on another computer: the card names that computer, never «for this session», and nothing is opened before your yes. The same holds for a relative write after `cd`, `pushd` or `Set-Location` to such a folder, and for a long device path that climbs back to a share with `..`.
   The administrative share of this computer (`\\localhost\C$`, its own plain name) is still this disk, and deleting
   the `C$` share of another computer still asks with the critical card.
-  In italiano: **«Scrive nel progetto»: altri due modi di nominare un altro computer ora chiedono con la sua carta.** Il
-  controllo di dove scrive un comando leggeva la condivisione amministrativa di un altro computer (`\\computer\C$\…`,
-  anche quando il nome era quello di questo computer seguito da un dominio) come il disco `C:` di questo computer, quindi
-  dentro il progetto non chiedeva niente mentre la scrittura andava a quel computer; e leggeva un percorso che comincia con
-  tre barre come una cartella di `C:`, mentre cmd e PowerShell lo aprono sulla rete, quindi la carta nominava `C:` e
-  offriva «per questa sessione». Ora sono tutti e due posti su un altro computer: la carta nomina quel computer, mai «per
-  questa sessione», e niente si apre prima del tuo sì; lo stesso per una scrittura relativa dopo `cd`, `pushd` o `Set-Location` verso una cartella così, e per un percorso lungo di dispositivo che risale a una condivisione con `..`. La condivisione amministrativa di questo computer (`\\localhost\C$`,
-  il suo nome semplice) resta questo disco, e cancellare la condivisione `C$` di un altro computer chiede ancora con la
-  carta critica.
 - **A path written with the PowerShell file-system provider name in front is the same place as without it.** PowerShell
   opens `FileSystem::<path>` and `Microsoft.PowerShell.Core\FileSystem::<path>` exactly as `<path>`, but the permission
   checks read them as a name inside the project: a recursive delete of a critical folder lost its critical card, a write
   outside the project or on another computer asked nothing, and a folder blocked for a device was no longer blocked. Now
   the provider name is set aside before every check, so the command asks exactly as it does without it. Already in 0.2.3.
-  In italiano: **Un percorso scritto col nome del fornitore dei file di PowerShell davanti è lo stesso posto che senza.**
-  PowerShell apre `FileSystem::<percorso>` e `Microsoft.PowerShell.Core\FileSystem::<percorso>` esattamente come
-  `<percorso>`, ma i controlli dei permessi li leggevano come un nome dentro il progetto: una cancellazione ricorsiva di una
-  cartella critica perdeva la carta critica, una scrittura fuori dal progetto o su un altro computer non chiedeva niente, e
-  una cartella bloccata per un dispositivo non era più bloccata. Ora il nome del fornitore si mette da parte prima di ogni
-  controllo, quindi il comando chiede esattamente come senza. Già nella 0.2.3.
 - **A recursive delete on another computer written as `\\.\UNC\…` asks like the short form.** In Full access,
   `Remove-Item -Recurse` of a folder just under a share asks with the critical card when the share is written
   `\\computer\share`, but asked nothing when the same place was written as `\\.\UNC\computer\share`. Now that form is
   read as the short one. Already in 0.2.3.
-  In italiano: **Una cancellazione ricorsiva su un altro computer scritta come `\\.\UNC\…` chiede come la forma corta.** In
-  Accesso pieno `Remove-Item -Recurse` di una cartella appena sotto una condivisione chiede con la carta critica quando la
-  condivisione è scritta `\\computer\condivisione`, ma non chiedeva niente quando lo stesso posto era scritto
-  `\\.\UNC\computer\condivisione`. Ora quella forma si legge come la corta. Già nella 0.2.3.
 - **A login credential of this computer written through another loopback name of its `C$` share is recognised.** Writing
   it through `\\localhost\C$` was refused at every level, but not through `localhost.` with a dot at the end, the loopback
   address written as one number, or written in IPv6. Now these names are this computer too. Already in 0.2.3.
-  In italiano: **Una credenziale di questo computer scritta attraverso un altro nome di loopback della sua condivisione
-  `C$` si riconosce.** Scriverla attraverso `\\localhost\C$` era rifiutato a ogni livello, ma non attraverso `localhost.`
-  col punto in coda, l'indirizzo di loopback scritto come un solo numero o scritto in IPv6. Ora anche questi nomi sono
-  questo computer. Già nella 0.2.3.
 
 - **A title of a collapsible block shows bold, italic and code written in HTML, and a summary with attributes is the
   title.** A long title now wraps between words while the answer arrives.
-  In italiano: **Il titolo di un blocco richiudibile mostra grassetto, corsivo e codice scritti in HTML, e un riassunto con
-  attributi è il titolo.** Un titolo lungo ora va a capo fra le parole mentre la risposta arriva.
 - **A downloaded code block takes its name from a path comment on its first line.**
-  In italiano: **Un blocco di codice scaricato prende il nome da un commento col percorso sulla sua prima riga.**
 - **A line chart that is still arriving skips the point without a value**, instead of drawing a broken point.
-  In italiano: **Un grafico a linee che sta ancora arrivando salta il punto senza valore**, invece di disegnare un punto rotto.
 - **The /settings list stays inside the window and scrolls to the chosen row.**
-  In italiano: **L'elenco di /settings resta dentro la finestra e scorre fino alla riga scelta.**
 - **A branch takes the current name of its chat.** «Duplicate as branch» of a renamed chat gave the branch the old title,
   born from the first message. The name is saved like any chosen name and survives a restart.
-  In italiano: **Un ramo prende il nome attuale della sua chat.** «Duplica come ramo» di una chat rinominata dava al ramo il
-  titolo vecchio, nato dal primo messaggio. Il nome si salva come ogni nome scelto e resta dopo un riavvio.
 - **A block's answer that did not leave is said once.** A choice clicked without network left a bubble and an error note
   under a block that already said the choice was not sent; now the block says it and the notice says why. The network
   failure is said in the interface's language, and a second failure replaces the notice instead of stacking.
-  In italiano: **La risposta di un blocco che non è partita si dice una volta sola.** Una scelta cliccata senza rete lasciava
-  un fumetto e una nota d'errore sotto un blocco che diceva già che la scelta non era partita; ora lo dice il blocco e
-  l'avviso dice perché. Il guasto di rete si dice nella lingua dell'interfaccia, e un secondo guasto sostituisce l'avviso
-  invece di accumularsi.
 - **On a narrow window, «Close» of the side view closes the panel that «Open on the side» opened over the chat.**
-  In italiano: **In una finestra stretta, «Chiudi» della vista a lato chiude il pannello che «Apri a lato» ha aperto sopra la
-  chat.**
 
 ### Security
 
@@ -1030,14 +923,6 @@ share. Nothing else changes from 0.2.6.
   with no chat open, or the new chat window, which saves all its choices even with a chat open and starts from that
   default. The approvals bar and the reason
   on an approval card no longer use the access level of the chat you left until the new chat's first turn starts.
-  In italiano: **Una chat nuova non parte più coi permessi della chat aperta prima.** Aprire una chat, o rigiocarne la
-  storia, salvava il suo livello d'accesso, il modo di lavoro, il modello, il ragionamento e i permessi per attrezzo come
-  predefinito delle chat nuove: aprire una chat in «Accesso pieno» faceva partire in «Accesso pieno» la chat nuova dopo. Lo
-  stesso succedeva con un cambio arrivato dal server o da un'altra finestra. Ora diventa predefinito solo ciò che scegli tu:
-  i selettori senza una chat aperta, o la finestra della chat nuova, che salva tutte le sue scelte anche con una chat
-  aperta e parte da quel predefinito. La barra
-  delle approvazioni e il motivo su una carta d'approvazione non usano più il livello d'accesso della chat lasciata finché
-  non parte il primo giro della chat nuova.
 - **Every way of starting a new chat now starts from your saved default.** "Use as root" in the file tree, "New research",
   the sky (also when it is your "New session" view), the start with your only project and `/goal` in a chat waiting for
   its first message sent the access level, work mode and per-tool permissions of the chat open before, "Full access"
@@ -1045,41 +930,21 @@ share. Nothing else changes from 0.2.6.
   the permissions it shows. A change you make by hand to the access level, work mode, model or reasoning in an open chat,
   or in a new chat not started yet, stays in that chat and no longer becomes the default; with no chat open it saves
   only that choice as the default.
-  In italiano: **Ogni modo di cominciare una chat nuova ora parte dal tuo predefinito salvato.** «Usa come radice»
-  nell'albero dei file, «Nuova ricerca», il cielo (anche quando è la tua vista «Nuova sessione»), l'avvio col tuo unico
-  progetto e `/goal` in una chat che aspetta il primo messaggio mandavano il livello d'accesso, il modo di lavoro e i
-  permessi per attrezzo della chat aperta prima, «Accesso pieno» compreso. Ora partono dal predefinito, come la finestra
-  della chat nuova, e una chat che aspetta il primo messaggio manda i permessi che mostra. Un cambio fatto a mano al
-  livello d'accesso, al modo di lavoro, al modello o al ragionamento in una chat aperta, o in una chat nuova non ancora
-  partita, resta in quella chat e non diventa più il predefinito; senza una chat aperta salva come predefinito solo quella
-  scelta.
 
 - **On a «Read only» card, an automatic yes becomes an automatic No.** The card of «Read only» is answered by you, once.
   A yes that does not come from a person (a rule, the work mode, the classifier) was already turned into No on the other
   cards that only a person answers, but not on this one. Your own yes stays a yes.
-  In italiano: **Su una carta di «Sola lettura», un sì automatico diventa un No automatico.** Alla carta di «Sola lettura»
-  rispondi tu, una volta. Un sì che non viene da una persona (una regola, il modo di lavoro, il classificatore) diventava
-  già No sulle altre carte a cui risponde solo una persona, ma non su questa. Il tuo sì resta un sì.
 
 ### Known limits
 
 - Mixed versions: the phone app 0.1.48, TALOS Desktop 0.2.1 and today's command line do not know the new note and show
   nothing for it; when a line was shown before it went to wait, they hide one line of the other TALOS until the chat is
   read again (reopen the chat or reload the page).
-  In italiano: Versioni miste: l'app del telefono 0.1.48, TALOS Desktop 0.2.1 e la riga di comando di oggi non conoscono la nuova nota
-  e non mostrano niente al suo posto; quando una riga era già stata mostrata prima di andare in attesa, nascondono una riga
-  dell'altro TALOS finché la chat non si rilegge (riaprire la chat o ricaricare la pagina).
 - Model pill of a branch: after «Retry» or «Duplicate as branch», the model pill can show the model of the chat the
   branch came from until the branch's first answer starts, and a note can say that the settings changed outside this
   tab. The cure tried for this version broke the «2 / 2» arrows between answers and is not in it; it comes later.
-  In italiano: Pillola del modello di un ramo: dopo «Riprova» o «Duplica come ramo», la pillola del modello può mostrare
-  il modello della chat da cui nasce il ramo finché non parte la prima risposta del ramo, e una nota può dire che le
-  impostazioni sono cambiate fuori da questa scheda. La cura provata per questa versione rompeva le frecce «2 / 2» fra
-  le risposte e non c'è; arriva più avanti.
 - Two TALOS windows on the same chat: some secondary settings of that chat (for example the pause on summaries that do not
   help) may not be saved. Your messages and the answers are saved. It is fixed in the next version.
-  In italiano: Due finestre di TALOS sulla stessa chat: alcune impostazioni secondarie di quella chat (per esempio la pausa
-  dei riassunti che non aiutano) possono non salvarsi. I tuoi messaggi e le risposte si salvano. Si cura nella prossima versione.
 
 ## desktop-v0.2.4 — 2026-11-20
 
@@ -1099,21 +964,6 @@ share. Nothing else changes from 0.2.6.
   case or split into two pieces is not recognized. An
   address the assistant made up itself is still refused. With a model that cannot see images the list arrives as text and
   the assistant says it cannot look. No new permission card.
-  In italiano: **L'assistente può guardare le foto di una pagina web.** Quando legge una pagina riceve anche l'elenco delle sue immagini
-  (fino a 20: prima l'immagine di copertina della pagina, poi le foto nell'ordine; icone, pixel di tracciamento, disegni in
-  formato SVG e pubblicità riconoscibili restano fuori). Con un modello che vede le immagini può aprirne una, o chiedere le
-  prime quattro insieme, per esempio per guardare le foto di un annuncio. TALOS scarica l'immagine da sé, con gli stessi
-  controlli della pagina (solo indirizzi pubblici, ogni reindirizzamento ricontrollato, al massimo 10 MB e 15 secondi),
-  controlla che sia davvero un'immagine PNG, JPEG, WebP o GIF e la allega come le immagini che alleghi tu; la conversazione la
-  mostra nella riga dello strumento. Apre solo indirizzi che stavano nell'elenco di una pagina letta in questa conversazione, o
-  che hai scritto tu; un indirizzo non si scarica quando contiene una delle tue chiavi esattamente com'è salvata, in ogni livello di permessi. TALOS
-  riconosce le tue chiavi dal loro valore esatto (le chiavi salvate nelle Impostazioni, quella del modello in uso, quella della
-  ricerca sul web e quelle nel suo ambiente), anche codificate in percento o nel percorso, non dall'aspetto: gli indirizzi
-  firmati delle immagini dei servizi di archiviazione continuano a funzionare. Limiti noti: i valori più corti di 16 caratteri
-  non si confrontano, e una chiave scritta con maiuscole e minuscole diverse o spezzata in
-  due pezzi non si riconosce. Un indirizzo inventato dall'assistente resta rifiutato. Con
-  un modello che non vede le immagini l'elenco arriva come testo e l'assistente dice che non può guardare. Nessuna carta dei
-  permessi nuova.
 
 ### Fixed
 
@@ -1129,14 +979,6 @@ share. Nothing else changes from 0.2.6.
 - **A summary model that no longer exists now hands over to your backup summary model.** When the model chosen for
   summaries answered that it does not exist any more, TALOS did not recognise the answer, so it neither moved to the backup
   model you chose nor asked you to pick another one. It now does both, as it already did for other providers' errors.
-- In italiano: dall'elenco incorporato spariscono i modelli che non esistono più (LFM 2.5 su OpenRouter, tolto dal
-  fornitore; al suo posto due gratuiti, LFM 3 1.7B e Google Gemma 4 26B A4B) o che il catalogo pubblico dà per ritirati
-  (MiniMax M2.5, Llama 3.3 70B di Together), e GPT-5 Mini che si spegne l'11 dicembre 2026; ognuno di questi sostituti costa
-  meno del modello che sostituisce. Anche GPT-5 Nano, che si spegne lo stesso giorno, è sostituito da GPT-6 Luna, su OpenAI e
-  su OpenRouter, come consiglia OpenAI; Luna costa di più: 0,10 dollari per milione di token in entrata e 0,50 in uscita, invece
-  di 0,05 e 0,40 (0,20 e 0,75 oltre 272.000 token di contesto). I modelli che scegli tu non cambiano: un modello che il catalogo pubblico dà per ritirato ma il fornitore serve ancora resta nel selettore. Se il modello
-  scelto per i riassunti risponde che non esiste più, TALOS passa al modello di riserva che hai scelto o ti chiede di
-  sceglierne un altro.
 - **A deletion written after an ANSI-C quote, or after an apostrophe on Windows, now asks.** In `x=$'\''; rm -rf ~` the
   check for critical deletions read `$'\''` like a plain single quote, so the rest of the command looked like quoted text and
   the deletion passed without a card on Windows, Linux, macOS and Android. On Windows, where a command runs in cmd and an
@@ -1153,23 +995,6 @@ share. Nothing else changes from 0.2.6.
   groups used for earlier changes there is no new card; on 37 commands with apostrophes or `$'…'` there is no new card on
   Windows, while on Linux, macOS and Android two commands written for cmd with a single apostrophe
   (`echo l'altro && rd /s /q build`, `rd /s /q build\l'altro`) now ask as too complex.
-  - In italiano: **una cancellazione scritta dopo un apice ANSI-C, o dopo un apostrofo su Windows, ora chiede.** In
-    `x=$'\''; rm -rf ~` il controllo delle cancellazioni critiche leggeva `$'\''` come un apice semplice, quindi il resto del
-    comando sembrava testo fra apici e la cancellazione passava senza carta su Windows, Linux, macOS e Android. Su Windows,
-    dove il comando gira in cmd e l'apostrofo non è un apice, `echo it's & rd /s /q C:\` passava allo stesso modo, e così una
-    cancellazione dopo `` a`'b `` nel testo dato a `powershell -Command` o `pwsh -c`. Il difetto c'era già nella 0.2.1 e
-    nella 0.2.3. Ora il controllo legge il comando anche con gli apici della shell che lo esegue (su Windows cmd e, perché un
-    comando può andare in WSL, bash; altrove la shell POSIX; PowerShell per il testo di `powershell -Command`), legge `$'…'`
-    come bash (`$'\x2f'` è `/`) e chiede se una di queste letture trova una cancellazione critica; fuori da Windows un apice
-    ancora aperto in fondo a un comando che cancella chiede perché troppo complesso da leggere. Il blocco dei comandi che non
-    si annullano legge `$'…'` allo stesso modo. Anche il nome di un comando scritto con gli apici ANSI-C (`$'\x72m' -rf /`,
-    `r$'m' -rf ~`, `$'\162m'`, `$'r'$'m'`) passava senza carta, nella versione da cui parte questa modifica e nel controllo
-    della 0.2.1 tenuto accanto; ora chiede sui quattro sistemi. Misurato su 15.558 comandi generati su Windows, Linux, macOS e Android,
-    contro la lettura di prima: nessuna carta persa e 163 carte in più, tutte su comandi generati che finiscono con una
-    cancellazione critica. Sui 74 comandi di ogni giorno dei cinque gruppi usati per le cure precedenti nessuna carta nuova;
-    su 37 comandi con apostrofi o `$'…'` nessuna carta nuova su Windows, mentre su Linux, macOS e Android due comandi scritti
-    per cmd con un solo apostrofo (`echo l'altro && rd /s /q build`, `rd /s /q build\l'altro`) ora chiedono perché troppo
-    complessi.
 - **More deletions hidden by quotes now ask, on the four systems.** Three reviews of the change above found forms that passed
   without a card, already in 0.2.1 and 0.2.3: `\$'` inside the double quotes of `bash -c "…"`, `sh -c "…"` or `eval "…"` (the
   shell receives `$'…'`, an ANSI-C quote), as in `bash -c "x=\$'\''; rm -rf ../ #'"`; `eval "$'\x72m' -rf ~"`; a zero
@@ -1179,16 +1004,6 @@ share. Nothing else changes from 0.2.6.
   without the PowerShell rule for `''` (a home folder named `O'Brien`). They now ask on Windows, Linux, macOS and Android.
   Measured on the same 15,558 generated commands, the 74 everyday commands and the 37 with apostrophes, on the four systems,
   against the change above: no card lost and no card added.
-  - In italiano: **altre cancellazioni nascoste dagli apici ora chiedono, sui quattro sistemi.** Tre revisioni della modifica
-    qui sopra hanno trovato forme che passavano senza carta, già nella 0.2.1 e nella 0.2.3: `\$'` fra le virgolette doppie di
-    `bash -c "…"`, `sh -c "…"` o `eval "…"` (alla shell arriva `$'…'`, un apice ANSI-C), come in
-    `bash -c "x=\$'\''; rm -rf ../ #'"`; `eval "$'\x72m' -rf ~"`; un carattere zero dentro `$'…'`, dove bash chiude il testo
-    fra apici (`rm -rf ~/$'\0x'` cancella la cartella di casa, `rm -rf $'/\0x'` la radice); `r$"m" -rf ~` e
-    `$'\x66ind' / -delete`; su Windows un gruppo di PowerShell che comincia con `Join-Path`, `Resolve-Path` o `Get-Location` e
-    continua con una pipe (`(Join-Path a b | % { Remove-Item -Recurse -Force C:\ })`), e un gruppo letto senza la regola di
-    PowerShell per `''` (una cartella di casa che si chiama `O'Brien`). Ora chiedono su Windows, Linux, macOS e Android.
-    Misurato sugli stessi 15.558 comandi generati, sui 74 comandi di ogni giorno e sui 37 con apostrofi, sui quattro sistemi,
-    contro la modifica qui sopra: nessuna carta persa e nessuna carta in più.
 - **A PowerShell group inside a computed group now asks.** A group that starts with `Join-Path` was skipped when the usual
   reading saw a single command in it, so a second group inside it, or a pipe the usual reading did not see, hid a deletion:
   `powershell -Command "Write-Output (Join-Path a (Remove-Item -Recurse -Force C:\))"` passed without a card on Windows, and
@@ -1197,15 +1012,6 @@ share. Nothing else changes from 0.2.6.
   group with another group inside is read again. Measured on the check of critical deletions, against the change above, on the
   15,558 generated commands, the 74 everyday commands and the 37 with apostrophes, on the four systems: no card lost and no
   card added.
-  - In italiano: **un gruppo di PowerShell dentro un gruppo calcolato ora chiede.** Un gruppo che comincia con `Join-Path`
-    si saltava quando la lettura di sempre ci vedeva un comando solo, quindi un secondo gruppo dentro, o una pipe che la
-    lettura di sempre non vedeva, nascondeva una cancellazione:
-    `powershell -Command "Write-Output (Join-Path a (Remove-Item -Recurse -Force C:\))"` passava senza carta su Windows, e
-    lo stesso tipo di gruppo con una pipe dopo uno spazio protetto dall'apice inverso passava dentro `powershell -Command` o `pwsh -c` su Windows, Linux, macOS e Android.
-    C'era già nella 0.2.3. Ora il gruppo si legge con gli apici di PowerShell, la stessa lettura che serve a calcolarlo, e un
-    gruppo con un altro gruppo dentro si rilegge. Misurato sul controllo delle cancellazioni critiche, contro la modifica qui
-    sopra, sui 15.558 comandi generati, sui 74 comandi di ogni giorno e sui 37 con apostrofi, sui quattro sistemi: nessuna
-    carta persa e nessuna carta in più.
 - **«Writes to the project»: a write after an apostrophe or an ANSI-C quote now asks.** The reading of where a command writes
   used only the usual quotes: `x=$'\''; echo hi > ~/.bashrc` found no place on Linux, macOS and Windows, and on Windows
   `echo it's & echo hi > C:\outside\x.txt` was allowed with no card under «Writes to the project» with the shell set to
@@ -1216,16 +1022,6 @@ share. Nothing else changes from 0.2.6.
   Windows, for a PowerShell command sent to the shell, the cmd reading can add a place inside the project or the temporary
   folder: no card. Measured on the same commands as above, the whole permission check on the four systems: no card lost and
   no card added.
-  - In italiano: **«Scrive nel progetto»: una scrittura dopo un apostrofo o un apice ANSI-C ora chiede.** La lettura di dove
-    scrive un comando usava solo gli apici di sempre: `x=$'\''; echo hi > ~/.bashrc` non trovava nessun posto su Linux, macOS
-    e Windows, e su Windows `echo it's & echo hi > C:\fuori\x.txt` passava senza carta con «Scrive nel progetto» e la shell
-    su «sempre» (senza l'apostrofo questo controllo chiedeva già). Questo controllo è nuovo in questa versione: la 0.2.3 non
-    guardava dove scrive un comando, quindi lì questi comandi partivano senza carta, con o senza apostrofo; la prima forma del
-    controllo non vedeva le scritture dopo un apostrofo. Ora le scritture si leggono anche
-    con gli apici della shell che esegue il comando, come fa il controllo delle cancellazioni; chiede come senza l'apostrofo.
-    Su Windows, per un comando di PowerShell mandato alla shell, la lettura di cmd può aggiungere un posto dentro il progetto o
-    nella cartella temporanea: nessuna carta. Misurato sugli stessi comandi di sopra, col controllo dei permessi intero sui
-    quattro sistemi: nessuna carta persa e nessuna carta in più.
 
 ### Changed
 
@@ -1238,14 +1034,6 @@ share. Nothing else changes from 0.2.6.
   next update of the core. Limits: with Gemini reached at an address of your own (a base URL other than
   generativelanguage.googleapis.com, for example a proxy) TALOS does not add `store: false`. If Google rejects the field,
   the request is sent once more without it and TALOS writes that in its log. The details are in PRIVACY.md.
-  - In italiano: dal 26 ottobre 2026 Google conserva di serie le richieste di Generate Content dei progetti nuovi a pagamento
-    della Gemini API, e dice «per non partecipare, metti `store=false` sulle singole richieste». Ora ogni richiesta della chat
-    che TALOS manda a Gemini con la tua chiave porta `store: false`, che regola la registrazione di quella richiesta e vale sopra
-    l'impostazione del progetto. Il resto non cambia: conteggio dei token, altre richieste a Google e gli altri fornitori partono
-    come prima; i modelli Gemini usati da OpenRouter seguono le regole di OpenRouter. La CLI e il Codice del telefono lo
-    ricevono col prossimo aggiornamento del nucleo. Limiti: con Gemini raggiunto da un indirizzo tuo (un indirizzo diverso da
-    generativelanguage.googleapis.com, per esempio un proxy) TALOS non aggiunge `store: false`. Se Google rifiuta il campo, la
-    richiesta riparte una volta senza e TALOS lo scrive nel suo registro. I dettagli in PRIVACY.md.
 - **«Writes to the project»: a command that writes or deletes outside the project now asks you.** Until 0.2.3 only the file
   tools asked before writing outside the session folder; a shell command asked only for sensitive places (home, the project and
   the folder above it, the phone's folders), so `rm -rf` of a plain folder outside the project ran without a card. Now TALOS reads
@@ -1265,32 +1053,8 @@ share. Nothing else changes from 0.2.6.
   always asks, and is never remembered for the session; a project that itself lives on a share asks as before. A file that the
   assistant writes or edits with its file tools on a disk of this computer written as a device also gets the «not verified»
   card: one more card on rare spellings.
-  - In italiano: **«Scrive nel progetto»: un comando che scrive o cancella fuori dal progetto ora ti chiede.** Fino alla 0.2.3
-    chiedevano prima di scrivere fuori dalla cartella della sessione solo gli attrezzi dei file; un comando chiedeva solo per i
-    posti delicati (la casa, il progetto e la cartella sopra, le cartelle del telefono), quindi un `rm -rf` di una cartella
-    qualsiasi fuori dal progetto partiva senza carta. Ora TALOS legge dove scrive un comando (le redirezioni come `>` e `tee`,
-    `rm`, `cp`, `mv`, `mkdir`, `sed -i`, `tar -x -C`, `curl -o`, `git -C`, `Set-Content`/`Remove-Item`/`Copy-Item` di PowerShell
-    e `copy`/`del` di cmd, anche dentro `bash -c`, `cmd /c` e `powershell -Command`) e, quando è fuori dalla cartella della
-    sessione, ti chiede dicendo la cartella. La cartella temporanea del sistema e `/dev/null` non chiedono; il lavoro dentro il
-    progetto non chiede. «Consenti in questa cartella per la sessione» ricorda la cartella, per i comandi come per gli attrezzi
-    dei file. Chiede anche un'installazione globale (`npm i -g`, `pip install` fuori da un ambiente del progetto, `git config
-    --global`). Quando TALOS non sa dire dove scrive un comando, chiede invece di indovinare. Accesso pieno non cambia. Toglie il
-    limite noto della 0.2.3 su questo livello. «Consenti in questa cartella per la sessione» non si offre mai per la radice di
-    un disco (`C:\`, `/`) né per la tua cartella di casa: lì la carta consente solo una volta. Un comando che crea un
-    collegamento e poi ci scrive dentro (`ln -s .. x && echo > x/a`, `mklink /J`, `New-Item -ItemType Junction`), o che scrive
-    su uno schema di graffe di bash come `{a,..}`, si giudica dove arriva davvero. Un nome nella cartella temporanea fatto con
-    `$RANDOM`, `%RANDOM%`, `$$` o un jolly nell'ultimo pezzo (`out-*.log`) non chiede. In PowerShell valgono come cartella
-    temporanea solo `$env:TEMP` e `$env:TMP`: lì `$TEMP`, `${TEMP}` o `$TMP` semplici sono variabili di PowerShell, quindi un
-    comando che ci scrive chiede. Un comando che scrive in un posto su un altro computer (un percorso di rete, le sue forme
-    lunghe e di dispositivo, un indirizzo WebDAV, un collegamento nel progetto che porta là) chiede sempre, e non si ricorda mai
-    per la sessione; un progetto che sta lui su una condivisione chiede come prima. Anche un file che l'assistente scrive o
-    modifica con i suoi attrezzi dei file su un disco di questo computer scritto come dispositivo riceve la carta «non
-    verificato»: una carta in più su grafie rare.
 - **A card for many calls lists at most 20 of them.** With a hundred calls in one turn the card became very heavy. It now lists
   the first 20 and says how many more your answer covers; «Allow all» and your answer still apply to every call.
-  - In italiano: una carta per molte chiamate ne elenca al massimo 20. Con cento chiamate in un giro la carta diventava molto
-    pesante. Ora elenca le prime 20 e dice quante altre copre la tua risposta; «Consenti tutte» e la tua risposta valgono
-    sempre per tutte le chiamate.
 
 ### Security
 
@@ -1304,13 +1068,6 @@ share. Nothing else changes from 0.2.6.
   not recognized. Such an address is refused in every permission mode with a clear sentence that does not show the key. If
   TALOS cannot read your saved keys, pages still open and the other keys are still checked. No new permission card; ordinary
   addresses read exactly as before.
-  In italiano: l'assistente non può più aprire una pagina web il cui indirizzo contiene una delle tue chiavi (prima poteva, e
-  la chiave arrivava a quel sito); prima di leggere una pagina, e la pagina aperta nella scheda Browser, TALOS confronta
-  l'indirizzo con le tue chiavi con la stessa regola delle foto (valore esatto, anche codificato in percento fino a tre volte e
-  accanto a un segno di percento rotto; dall'ambiente solo i valori che sembrano chiavi, non indirizzi web, di posta o nomi di
-  host; niente sotto i 16 caratteri; una chiave spezzata in due o con le maiuscole cambiate non si riconosce) e lo rifiuta in
-  ogni livello di permessi con una frase che non mostra la chiave; se non può leggere le chiavi salvate le pagine si aprono
-  comunque e le altre chiavi restano controllate; nessuna carta nuova.
 - **The same check on your keys now covers web search, the recheck of a deep research, the Assistant, the note about the
   Browser page and computer use.** Until now a web search could send one of your keys to the search provider inside the
   search words, the recheck of a deep research could open a source address that carried a key, the Assistant could send
@@ -1330,18 +1087,6 @@ share. Nothing else changes from 0.2.6.
   either, because what is on the clipboard is not known; when the Assistant refuses an address with a key in the site
   name, its saved log still keeps that site name (as in 0.2.3); the command line does not pass the saved keys, so there
   only the key of the model in use, the web search key and the keys in the environment are compared.
-  In italiano: lo stesso controllo sulle tue chiavi ora vale anche per la ricerca web (la ricerca non parte), la
-  ri-verifica della ricerca approfondita (la fonte non si riapre e risulta irraggiungibile col motivo), l'Assistente (rifiuta
-  prima della carta), la nota della pagina aperta nella scheda Browser (indirizzo e titolo con una chiave nascosti) e il
-  computer use (non apre l'indirizzo, non scrive la chiave in un browser, e una chiave che lo schermo mostra arriva al
-  modello come «[one of your keys, hidden]» senza la foto di quel passo, anche quando la chiave sta a cavallo del punto in
-  cui un nome, un valore, un titolo o una riga di un dialogo lungo si taglia: il testo si nasconde prima del taglio; una
-  chiave in un punto qualunque del testo della finestra toglie la foto di quel passo); in ogni livello, nessuna carta nuova,
-  il resto funziona come prima. Limiti: una chiave visibile solo nei pixel non si riconosce; nel computer use una chiave
-  scritta in un'app che non è un browser non si controlla, e nemmeno «incolla» (Ctrl+V nella barra degli indirizzi) o una
-  chiave battuta un tasto alla volta, perché ciò che sta negli appunti non si conosce; quando l'Assistente rifiuta un
-  indirizzo con una chiave nel nome del sito, il suo registro salvato tiene ancora quel nome (come nella 0.2.3); la riga di
-  comando non passa le chiavi salvate.
 - **Everywhere: a delete of a disk, a top folder, your user folder or the project written inside a script now asks.** A
   command can hide the delete in another language: `python -c "import shutil; shutil.rmtree('/')"`,
   `perl -e "system(q(rm -rf ~))"`, `node -e "require('fs').rmSync(...)"`, `ruby -e`, `php -r`, `bun -e`, `deno eval`, a script
@@ -1358,35 +1103,12 @@ share. Nothing else changes from 0.2.6.
   removed, `*.pyc` or `__pycache__` cleaned in a loop…) no extra card, and a delete in a script answers like `rm` on the same
   place. The permission chip now says it: «Always asks: deleting a drive, a top folder, your user folder or the project (also
   from a script)».
-  - In italiano: **Ovunque: cancellare un disco, una cartella principale, la tua cartella utente o il progetto da dentro uno
-    script ora chiede.** Un comando può nascondere la cancellazione in un altro linguaggio:
-    `python -c "import shutil; shutil.rmtree('/')"`, `perl -e "system(q(rm -rf ~))"`, `node -e "require('fs').rmSync(...)"`,
-    `ruby -e`, `php -r`, `bun -e`, `deno eval`, uno script dato a Python o a Node con un here-document, `<<<`, `echo … |` o un file scritto dallo
-    stesso comando. TALOS non guardava dentro (anche nella 0.2.3 e prima), quindi in Accesso pieno poteva partire senza carta.
-    Ora TALOS legge lo script: se cancella uno di quei posti mostra la solita carta di quel posto, con qualsiasi permesso, ogni
-    volta, mai «per questa sessione». Legge il percorso scritto nello script anche con le sequenze di fuga (`'\x2f'`, `'/'`,
-    `"\057"`), con due stringhe vicine (`'r' 'm -rf /'`), da un nome dato prima nello script (`d = '/'`, `for d in [...]`), e
-    fs-extra con qualunque nome gli si dia. Se lo script nasconde quello che esegue (base64 o un'altra decodifica dentro il
-    codice, caratteri costruiti uno per uno, codice scritto mentre gira, una funzione scelta per nome con `getattr`, `send` o
-    `call_user_func` accanto a qualcosa che cancella) o il posto non si può leggere, la carta dice che il comando è troppo
-    complesso da leggere prima; lo stesso quando lo script è annidato in più shell di quante TALOS ne legga. Uno script che non
-    cancella niente di importante, o niente del tutto, parte come prima: su 64 comandi di ogni giorno (`python -c "print(1)"`,
-    `node -e "console.log(process.version)"`, `perl -pe 's/a/b/'`, una cartella temporanea creata e tolta, `*.pyc` o
-    `__pycache__` puliti in un ciclo…) nessuna carta in più, e una cancellazione in uno script risponde come `rm` sullo stesso
-    posto. Il chip dei permessi ora lo dice: «Chiede sempre: cancellare un disco, una cartella principale, la tua cartella
-    utente o il progetto (anche da uno script)».
 - **Known limits, still open (read as before, so no card from this check):** a delete function given another name when it is
   imported, in Python or in Node; a script read from standard input, from a process substitution, from a base64 decoder, from a
   variable, from a file written with tee or imported by name; a script started by xargs, find -exec or the Node preload option;
   look-alike Unicode letters; a function name held in a variable and passed on; some JavaScript regular expressions and perl,
   ruby and Python 3.12 quoting forms; on Windows, a script inside `cmd /c` with outer quotes, and nested `bash -c` with escaped
   quotes.
-  - In italiano: **Limiti noti, ancora aperti (letti come prima, quindi senza carta da questo controllo):** una funzione che
-    cancella rinominata quando si importa, in Python o in Node; uno script letto dall'ingresso standard, da una sostituzione di
-    processo, da un decodificatore base64, da una variabile, da un file scritto con tee o importato per nome; uno script lanciato
-    da xargs, find -exec o dal precaricamento di Node; lettere Unicode che sembrano uguali; il nome di una funzione tenuto in una
-    variabile e passato avanti; alcune espressioni regolari di JavaScript e alcuni apici di perl, ruby e Python 3.12; su Windows uno script
-    dentro `cmd /c` con le virgolette esterne, e `bash -c` annidato con virgolette protette.
 - **Secrets shown by the chat are masked in more places.** These were known limits of 0.2.2 and 0.2.3. A secret word anywhere
   in a field name is now masked (`DB_PASSWORD_2`, `password_confirmation`, `apiKeyValue`, `DB_PASS`), also inside JSON written
   in a text; a field named `tokens` is masked unless its value is a count. The suggestion offered after a turn (for example
@@ -1396,17 +1118,6 @@ share. Nothing else changes from 0.2.6.
   in 0.2.3: its value is often the key of a service account itself, so parts of that key can be shown. TALOS run from its source code now
   uses a keychain space of its own and cannot reach the keys saved by the installed app; the installed app keeps its keys, also
   when it is installed behind a folder link.
-  - In italiano: i segreti mostrati dalla chat sono mascherati in più punti (erano limiti noti della 0.2.2 e della 0.2.3). Una
-    parola segreta in qualunque punto del nome di un campo ora è mascherata (`DB_PASSWORD_2`, `password_confirmation`,
-    `apiKeyValue`, `DB_PASS`), anche dentro un JSON scritto in un testo; un campo `tokens` è mascherato se il valore non è un
-    conteggio. Il suggerimento proposto dopo un giro (per esempio «spiega questo comando») non copia più un argomento in chiaro
-    nel messaggio suggerito. Mentre gli argomenti di una chiamata stanno ancora arrivando, una chiave divisa fra due pezzi nella
-    maggior parte dei casi non si vede più. Quattro nomi il cui valore è un comando o un percorso restano leggibili
-    (`token_command`, `password_command`, `secret_mount`, `cookie_jar`). Resta leggibile anche `credentials_json`, come nella
-    0.2.3: il suo valore spesso è la chiave stessa di un account di servizio, quindi pezzi di quella chiave si possono vedere.
-    TALOS lanciato dal codice sorgente ora usa uno spazio suo nel portachiavi
-    e non raggiunge le chiavi salvate dall'app installata; l'app installata tiene le sue chiavi, anche se è installata dietro un
-    collegamento di cartella.
 
 ### Known limits
 
@@ -1417,84 +1128,38 @@ share. Nothing else changes from 0.2.6.
   an apostrophe is read a second time the way cmd reads it, within the same ceiling of the command, so a long `bash -c '…'`
   reaches the ceiling sooner: measured, with 49 `$(…)` instead of 75, or 74 instead of 100 when it also has `${x/a/&}`; then it
   asks as too nested to read. With double quotes (`bash -c "…"`) the limit is the same as before.
-  - In italiano: **apici ANSI-C: che cosa le letture lasciano ancora fuori.** Il blocco non decodifica le sequenze di fuga
-    dentro un apice ANSI-C: una cancellazione ricorsiva della radice con la barra scritta come sequenza di fuga non è fermata dal
-    blocco; chiede con la carta della radice (su Windows, di una cartella principale). Su Windows un comando che ha `$'…'` e sedici `cd` fra parentesi (otto dentro
-    `bash -c`) ora chiede perché troppo annidato da leggere: misurato, la seconda lettura lo porta da 257 letture al tetto
-    di 300. Su Windows un testo con un apostrofo si legge una seconda volta come lo legge cmd, nello stesso tetto del comando,
-    quindi un `bash -c '…'` lungo arriva prima al tetto: misurato, con 49 `$(…)` invece di 75, o 74 invece di 100 se ha anche
-    `${x/a/&}`; da lì chiede perché troppo annidato da leggere. Con le virgolette doppie (`bash -c "…"`) il limite è quello di
-    prima.
 - **On Windows, PowerShell text given to the shell as it is, not inside `powershell -Command` or `pwsh -c`, is read the way
   cmd and a POSIX shell read it.** Measured on the check of critical deletions and on the floor for commands that cannot be
   undone: the escapes of PowerShell (the backtick) are not applied to that text, so a deletion that only those escapes would
   show can pass without a card, with or without a group in parentheses such as `(Join-Path …)`. On Windows TALOS runs commands
   in cmd (the default ComSpec), or in bash through WSL, and neither of them runs that text as PowerShell.
-  - In italiano: **su Windows il testo di PowerShell dato alla shell così com'è, non dentro `powershell -Command` o
-    `pwsh -c`, si legge come lo leggono cmd e una shell POSIX.** Misurato sul controllo delle cancellazioni critiche e sul
-    blocco dei comandi che non si annullano: le sequenze di fuga di PowerShell (l'apice inverso) non si applicano a quel
-    testo, quindi una cancellazione che solo quelle sequenze mostrerebbero può passare senza carta, con o senza un gruppo fra
-    parentesi come `(Join-Path …)`. Su Windows TALOS lancia i comandi in cmd (il ComSpec di serie), o in bash attraverso WSL, e nessuno dei due
-    esegue quel testo come PowerShell.
 - **The check that runs before a permission card can be slow on very long commands.** A very long command with many backtick
   substitutions, or with thousands of slashes, can keep the check busy for tens of seconds; meanwhile TALOS does not answer. On the
   commands we measured the outcome of the check is the same; it only arrives late. Measured on one Windows machine.
-  - In italiano: **il controllo che gira prima della carta dei permessi può essere lento sui comandi lunghissimi.** Un comando molto
-    lungo con molte sostituzioni fra accenti gravi, o con migliaia di barre, può tenere occupato il controllo per decine di secondi;
-    intanto TALOS non risponde. Sui comandi che abbiamo misurato l'esito del controllo è lo stesso; arriva solo tardi. Misurato su
-    una macchina Windows.
 - **A command name computed while the command runs is not read.** Measured on the check of critical deletions, not on the whole
   path to the card: a deletion whose command name is put together by the shell while it runs (an empty variable inside the name, a
   piece of a variable, a delayed variable of cmd) passes without a card on Windows, Linux, macOS and Android; on Windows the same
   holds for a deletion handed to the Linux subsystem with a backslash inside the name (on Linux, macOS and Android that text asks).
   The floor for commands that cannot be undone does not stop them either.
-  - In italiano: **il nome di un comando calcolato mentre il comando gira non si legge.** Misurato sul controllo delle cancellazioni
-    critiche, non sul percorso intero fino alla carta: una cancellazione il cui nome è composto dalla shell mentre gira (una
-    variabile vuota dentro il nome, un pezzo di variabile, una variabile ritardata di cmd) passa senza carta su Windows, Linux,
-    macOS e Android; su Windows vale lo stesso per una cancellazione passata al sottosistema Linux con una barra rovesciata dentro
-    il nome (su Linux, macOS e Android quel testo chiede). Neanche il blocco dei comandi che non si annullano le ferma.
 - **A command name written by closing and reopening a quote is not read.** Measured on the check of critical deletions: a deletion
   handed to `bash -c` or `eval` inside single quotes, whose command name closes and reopens the quote around an escaped letter,
   passes without a card on Windows, Linux, macOS and Android. It was already so in 0.2.3.
-  - In italiano: **il nome di un comando scritto chiudendo e riaprendo un apice non si legge.** Misurato sul controllo delle
-    cancellazioni critiche: una cancellazione passata a `bash -c` o a `eval` dentro apici semplici, il cui nome chiude e riapre
-    l'apice attorno a una lettera scritta con una sequenza di escape, passa senza carta su Windows, Linux, macOS e Android. C'era
-    già nella 0.2.3.
 - **Outside Windows, a PowerShell command inside a script block is not always read.** Measured on the check of critical
   deletions: inside `pwsh -c`, a deletion written in a script block after a pipe or after the call operator passes without a card
   on Linux, macOS and Android; on Windows it asks. It was already so in 0.2.3.
-  - In italiano: **fuori da Windows un comando di PowerShell dentro un blocco di script non sempre si legge.** Misurato sul
-    controllo delle cancellazioni critiche: dentro `pwsh -c`, una cancellazione scritta in un blocco di script dopo una pipe o dopo
-    l'operatore di chiamata passa senza carta su Linux, macOS e Android; su Windows chiede. C'era già nella 0.2.3.
 - **On Windows, inside `powershell -Command`, a deletion that follows a text in quotes escaped with the backtick is not read.**
   Measured on the check of critical deletions: the second command of such a line passes without a card on Windows; on Linux, macOS
   and Android it asks. It was already so in 0.2.3.
-  - In italiano: **su Windows, dentro `powershell -Command`, una cancellazione che segue un testo fra virgolette protette
-    dall'accento grave non si legge.** Misurato sul controllo delle cancellazioni critiche: il secondo comando di una riga così passa
-    senza carta su Windows; su Linux, macOS e Android chiede. C'era già nella 0.2.3.
 - **«Writes to the project» reads what a command says, it is not a sandbox.** A program that writes files by itself (a script
   run with `node`, `python -c "…"`, `make`) is not seen; only an operating-system sandbox would see it.
-  - In italiano: **«Scrive nel progetto» legge ciò che dice il comando, non è una sandbox.** Un programma che scrive file da sé
-    (uno script lanciato con `node`, `python -c "…"`, `make`) non si vede; lo vedrebbe solo una sandbox del sistema operativo.
 - **A key can still show in pieces while the arguments of a call arrive.** When the key is attached right after `=`, `.` or
   `/`, its first pieces can be read until the whole key has arrived, as in 0.2.3; once the arguments are complete it is masked.
-  - In italiano: una chiave può ancora vedersi a pezzi mentre arrivano gli argomenti di una chiamata. Quando la chiave è
-    attaccata subito dopo `=`, `.` o `/`, i suoi primi pezzi si leggono finché non è arrivata tutta, come nella 0.2.3; ad
-    argomenti completi è mascherata.
 - **Links and braces: only the spellings TALOS reads.** A link made by another program in the same command (`tar -x`,
   `git checkout`, `cp -s`, a script) and then written through is not seen. Brace ranges such as `{1..3}` are read as written;
   a command with more than 32 brace combinations asks, saying it could not verify where it writes.
-  - In italiano: **Collegamenti e graffe: solo le grafie che TALOS legge.** Un collegamento creato da un altro programma nello
-    stesso comando (`tar -x`, `git checkout`, `cp -s`, uno script) e poi usato per scrivere non si vede. Le serie fra graffe
-    come `{1..3}` si leggono come sono scritte; un comando con più di 32 combinazioni di graffe chiede, dicendo che non si è
-    potuto verificare dove scrive.
 - **On a small context window with many tools, a request can still be refused once as too large.** When a conversation lands
   in a narrow band just under the window, TALOS can send the request before summarising; the provider refuses it, TALOS
   summarises and sends it again, and the reply arrives with nothing lost. It was the same in 0.2.3.
-  - In italiano: con una finestra di contesto piccola e molti strumenti, una richiesta può ancora essere rifiutata una volta
-    perché troppo grande. Quando la conversazione cade in una fascia stretta appena sotto la finestra, TALOS può mandarla prima
-    di riassumere; il fornitore la rifiuta, TALOS riassume e la rimanda, e la risposta arriva senza perdere niente. Era così
-    anche nella 0.2.3.
 
 ## desktop-v0.2.3 — 2026-11-17
 
@@ -2027,566 +1692,10 @@ share. Nothing else changes from 0.2.6.
   The model and the tool still receive the real values; only what the card shows is affected. The notes of 0.2.2 said
   0.2.3 would mask them; it does not.
 
-### In italiano
-
-#### Aggiunto
-
-- **Privacy: di sua iniziativa TALOS Desktop va in rete solo per ciò che lasci acceso.** L'elenco pubblico dei modelli di
-  OpenRouter ora è spento di serie: TALOS lo legge solo dopo che scegli un modello di OpenRouter, aggiungi una sua chiave o lo
-  accendi in Impostazioni → Sicurezza e privacy → Catalogo pubblico dei modelli. Finché è spento, il selettore dei modelli usa
-  l'elenco incorporato in TALOS e lo dice («elenco incorporato»); con l'interruttore spento, scegliere un modello di OpenRouter
-  o aggiungere una sua chiave è una tua scelta di usare OpenRouter, e TALOS torna a leggere l'elenco (una richiesta all'apertura
-  della finestra). Se la lettura non riesce, TALOS riprova una volta dopo 30 secondi, poi al più una volta ogni 10 minuti. Può cambiarlo anche l'assistente, sempre con una carta. Un amministratore può tenerlo spento per tutto il
-  computer con `TALOS_HARNESS_UI_CATALOGO_PUBBLICO=off`: allora nessuna richiesta per l'elenco, anche con una chiave di
-  OpenRouter e un modello di OpenRouter scelto. Il controllo automatico degli aggiornamenti (Impostazioni → Aggiornamenti →
-  Aggiornamenti automatici) si tiene spento allo stesso modo con `TALOS_DESKTOP_AGGIORNAMENTI=off`. Un programma d'installazione
-  può spegnerli tutti e due con un file `preferenze-iniziali.json` nella cartella dei dati di TALOS, letto al primo avvio che lo
-  trova (forma in `harness-ui/desktop/PREFERENZE-INIZIALI.md`). Cosa manda TALOS Desktop da solo, e a chi, è nell'informativa
-  sulla privacy, PRIVACY.md alla radice del repository; non copre ancora la CLI di TALOS né l'app del telefono.
-- **«No a questo strumento fino al tuo prossimo messaggio».** Nel menu «⋯» della domanda di uno strumento di un
-  connettore, di un plugin o di Tool Forge (o col tasto destro sulla domanda): l'assistente non può più usare quello
-  strumento, con nessun dettaglio, finché non gli scrivi o non rispondi a una sua domanda, e gli si dice che hai detto
-  di no. Non consente niente e non cambia il tuo permesso. Un no che non viene da te (una regola o una risposta
-  automatica) non lo accende mai.
-
-#### Cambiato
-
-- **La scheda «A lato» ora è l'«Assistente».** Risponde a domande sulla chat mentre l'agente lavora, e può solo leggere: i
-  file della cartella della chat, le uscite dei comandi e il trascritto, lo stato, le differenze e la storia di git, il
-  contesto e la spesa (se la chat non ha attrezzi caricati a richiesta, risponde dalla conversazione e lo dice). Non può
-  scrivere, lanciare comandi né cambiare niente. Le risposte si vedono come in chat (tabelle,
-  codice, grassetto), e un riferimento `file:righe` apre una sbirciata di quelle righe; in chat lo stesso riferimento apre il
-  file in «File». Sotto il campo ci sono tre domande pronte: un clic e parte. Domande e risposte ora si salvano con la chat e
-  tornano dopo un riavvio. Sotto il campo vedi sempre quanto ha speso l'Assistente in questa chat e in tutte, anche a $0.00.
-  I file segreti riconosciuti dal nome (chiavi, credenziali, `.env`) si rifiutano e non si mostrano mai, e i file fuori
-  dalla cartella della chat solo se l'agente li ha già letti, giudicati sul percorso vero (un collegamento o un nome corto
-  che porta fuori conta come fuori). Siccome legge la chat, ogni indirizzo web che vuole aprire ti mostra prima una carta
-  con l'indirizzo intero, anche in Accesso pieno, e dice se l'indirizzo sembra portare testo letto: con un no non parte
-  niente. Un indirizzo più lungo di quanto la carta sa mostrare (4.000 caratteri) si rifiuta, e l'elenco di ciò che ha
-  fatto dice perché. Dopo due no la domanda si ferma con una riga, come la chat. Senza un fornitore della ricerca web
-  l'Assistente non cerca sul web, e nessuna carta te lo chiede. Il pannello dice «Leggo questa chat e i suoi file solo
-  quando mi chiedi», tiene la pillola «Sola lettura» a ogni larghezza e conta i file letti allo stesso modo nella testata
-  e in «Ultimo giro guardato». Il pannello ha il suo Stop, e lo Stop della chat ferma anche la sua domanda. Una domanda fatta da un'altra
-  finestra si vede nel pannello mentre corre. Ciò che ha letto è elencato a parole semplici con la tua ora («ha letto
-  src/a.js, righe 1-60»), ogni risposta ha i riferimenti al messaggio, al passo o al file che ha guardato, e «Ultimo giro
-  guardato» dice cosa ha letto l'ultima domanda. Di serie usa il modello della chat: puoi sceglierne un altro, in cloud o su
-  questo PC, dal pannello o da Impostazioni, Memoria e contesto, Assistente; un modello su questo PC aspetta che il giro
-  finisca. Una chat esportata scrive le sue domande e risposte come testo. Le tabelle larghe delle risposte vanno a capo o
-  scorrono dentro la loro casella.
-- **«Domande a tutta larghezza» ora è accesa di serie.** Le domande che mandi in chat prendono tutta la larghezza della
-  chat, come le risposte. Se non l'avevi mai cambiata, l'aggiornamento la accende. Se TALOS ha traccia che l'avevi scelta
-  spenta (l'hai chiesto all'assistente, hai usato `/settings`, o hai annullato un cambio che l'aveva accesa), resta spenta.
-  Spegnerla con l'interruttore delle Impostazioni di una versione precedente non lasciava traccia, proprio come il vecchio
-  valore di serie, quindi si accende: spegnila di nuovo nelle Impostazioni, e da questa versione in poi la scelta resta.
-- **Uso del computer: un clic per coordinate su una finestra di conferma ora parte, dopo una carta.** Nella 0.2.1 un clic su
-  un punto senza un pulsante leggibile sotto non partiva: in Normale chiedeva una carta e poi non faceva nulla, in Accesso
-  pieno fermava il compito. Ora TALOS lo giudica dal pulsante più forte della finestra (invio, pagamento, cancellazione),
-  chiede la carta che quel pulsante vuole e fa il clic. Quando sullo schermo c'è qualcosa che paga, un clic per coordinate
-  senza niente sotto chiede la carta di pagamento, dentro o fuori da una cassa e anche con un'altra finestra aperta (un banner
-  dei cookie), in Normale e in Accesso pieno; in una pagina di cassa vale anche quando sotto il punto c'è solo la pagina o un
-  contenitore (un clic 5 px accanto a «Paga ora»). Conta un pulsante, o un collegamento, un testo, un'immagine o un campo il
-  cui nome intero è un comando di pagare («Acquista ora», «Paga ora →», «Pay $49.99», «Buy with Google Pay»); «Checkout»,
-  «PayPal» o «Come pagare» nel menu di un negozio no, e i 20 compiti tipici (19 senza pagamento) chiedono le stesse carte di
-  prima. Fuori da una cassa un clic sulla pagina accanto a un pulsante che paga parte ancora senza carta, come nella 0.2.1.
-  Fa eccezione, per tua scelta dell'11/11, un pulsante o un collegamento che si chiama solo «Paga» o «Pay»: un clic su di
-  esso, o sulla pagina entro 5 px, chiede la carta di pagamento, anche in Accesso pieno; più lontano il clic parte come prima.
-  Contano solo pulsanti, collegamenti e ciò che si comporta come tale (un elemento che il lettore dello schermo dice
-  premibile, come un riquadro cliccabile): «Paga» scritto come testo semplice non chiede nulla, né accanto né senza niente
-  sotto il punto. Una pagina il cui titolo comincia con «Cassa» («Cassa - Negozio», «Cassa / Negozio», «Alla cassa») conta
-  come una cassa, come «Checkout» e «Pagamento»; «Registratore di cassa - Wikipedia», «INPS - Cassa» o «Cassa integrazione»
-  no. Su 10 pagamenti tipici: 10 carte di pagamento in Normale e 8 in Accesso pieno, più 7 e 8 domande della guardia della
-  cassa, 17 e 16 domande in tutto (0.2.1: 17 e 10, quando 6 compiti su 10 si fermavano a metà). Con un tetto di spesa, un
-  passo in cassa che non dice di pagare («Avanti») riserva soltanto la sua cifra nel tetto; il pulsante che paga la stessa
-  cifra sullo stesso sito non chiede di nuovo, e la storia dice «pagati» solo quando quel pulsante parte.
-- **Uso del computer: al più 3 invii per ogni sì, oltre a quello che hai approvato.** Nella 0.2.1 un sì a un invio copriva
-  tutti gli invii dopo sulla stessa pagina: 20 invii chiedevano una volta. Ora un sì copre al più altri 3 invii allo stesso
-  destinatario, poi TALOS chiede di nuovo: 20 invii chiedono 5 volte, che il modello faccia clic su «Invia», «Submit» o su un
-  pulsante che mostra solo un'icona, prema Invio o Ctrl+Invio nel messaggio, o faccia clic per coordinate su una finestra di
-  conferma. Un sì copre il posto in cui l'hai dato: lo stesso pulsante (anche premuto con Invio, con un clic sulla sua
-  finestra di conferma o con la scorciatoia della finestra, come Alt+S), o Ctrl+Invio nello stesso campo del messaggio o
-  della chat. Un altro pulsante come «Pubblica», Ctrl+Invio o Invio in un altro campo, aprire un indirizzo che porta i tuoi
-  dati, trascinare un file in un'area di caricamento, un programma che va in rete o un'azione di uscita chiedono la loro carta.
-- **Uso del computer: i destinatari si leggono interi, e un cambio chiede di nuovo.** Nella 0.2.1 il destinatario si leggeva
-  solo dal titolo della conversazione, e sei indirizzi diversi nel campo «A» chiedevano una volta. Ora TALOS legge anche i
-  campi «A», «Cc», «Ccn», «Destinatario» e «Destinatari» (anche «Cc recipients», «Bcc recipients», «Cc/Ccn» e gli elenchi a
-  discesa), ogni voce che contengono e le etichette coi nomi accanto a un campo «A» vuoto: sei indirizzi chiedono sei volte, e
-  un nome o un gruppo accanto allo stesso indirizzo («Tutti i dipendenti», «e altri 3») o un destinatario spostato da Ccn ad A
-  chiedono di nuovo. Destinatari che cambiano mentre la carta è aperta fermano l'invio, e la carta dopo mostra quelli nuovi.
-  Lo stesso indirizzo scritto in un altro modo (maiuscole, spazi, un «;», un punto in fondo, un nome davanti, «Rossi, Mario
-  <…>») e gli stessi nomi in un altro ordine restano lo stesso destinatario. Un invio a una persona nominata nelle tue parole
-  parte senza carta solo se ogni destinatario sullo schermo è quella persona.
-- **Uso del computer: la carta di un invio dice a chi va.** Nella 0.2.1 la carta diceva solo «un invio». Ora elenca ogni campo
-  dei destinatari con tutti i nomi letti sullo schermo, mai «e altri N»; un elenco troppo lungo per la carta si vede intero
-  accanto alle scelte, e il riquadro dice quando scorre. Oltre 2000 caratteri o 20 righe di nomi la carta dice il numero vero
-  dei destinatari, contato sul campo intero, e che non li mostra tutti; un pulsante apre l'elenco intero, e «Consenti», scelto
-  o scritto in «Altro», parte solo dopo che l'elenco è stato aperto sul PC. Se il destinatario non si legge, o è lo schermo
-  stesso ad accorciare l'elenco, la carta lo dice; la testata di una finestra di nuovo messaggio («Nuovo messaggio», «New
-  message») non compare come destinatario.
-- **Uso del computer: quando il modello chiede più invii insieme, il tuo sì copre esattamente gli invii che hai visto.** Nella
-  0.2.1 una risposta all'elenco di un gruppo di invii copriva tutti gli invii dopo: 40 invii a gruppi di 10 chiedevano una
-  volta. Ora ogni invio dell'elenco parte una volta, al destinatario che la domanda mostrava, e tutto il resto chiede di nuovo:
-  40 invii a gruppi di 10 chiedono 4 volte. Costa più domande quando il modello manda a gruppi piccoli: 20 invii a gruppi di
-  2 chiedono 10 volte (una nella 0.2.1). Quando il modello scrive un destinatario diverso in ogni invio del gruppo, ogni invio
-  chiede la sua carta dopo la domanda del gruppo: 20 inviti a gruppi di 5, ognuno a un altro indirizzo, chiedono 21 volte
-  (una nella 0.2.1).
-- **Uso del computer: meno giri a vuoto fino al tetto dei passi.** Un modello che riscrive sempre lo stesso campo mentre
-  «Salva» viene rifiutato si ferma alla 5ª richiesta; un clic che non fa nulla, ripetuto davanti a un pulsante rifiutato,
-  alla 6ª (nella 0.2.1 arrivavano entrambi al tetto dei passi, 20). Un pulsante che compare un attimo dopo dentro un gruppo
-  di azioni non ferma più il compito: un lettore di 16 pagine arriva in fondo (la 0.2.1 si fermava alla pagina 1).
-- **Le impostazioni dell'uso del computer chiedono anche in Accesso pieno.** Scrivere o modificare
-  `.computer-use-impostazione.json` o `.computer-use-luoghi.json` con gli attrezzi dei file dell'assistente ora mostra la
-  carta anche in Accesso pieno, e conta solo il tuo sì (fino alla 0.2.1 compresa l'Accesso pieno li scriveva senza carta). Gli altri
-  file di controllo restano senza carta in Accesso pieno.
-- **Quando l'assistente usa più volte lo stesso strumento di un connettore, di un plugin o di Tool Forge in una sola
-  risposta, ricevi una domanda sola invece di una per ogni chiamata.** La domanda dice quante chiamate copre («8
-  chiamate in questa risposta») ed elenca ogni chiamata, numerata, con tutti i suoi dettagli; oltre tre chiamate, le
-  altre si aprono con «Mostra tutte». «Consenti tutte» e «Nega tutte» rispondono per tutte insieme. Una chiamata con più
-  dettagli di quanti la domanda ne possa mostrare interi (più di 12, uno più lungo di 300 caratteri, o uno con un nome
-  più lungo di 64 caratteri; le lunghezze contano le unità UTF-16, quindi un'emoji o un carattere raro vale due) non
-  condivide mai una domanda: allora ogni chiamata di quello strumento chiede da sola, e se
-  un elenco lascia fuori dei dettagli dice quanti («+2 campi»). Il nome lungo di un dettaglio va su più righe e non
-  nasconde mai il suo valore, in questa domanda e in quella di una chiamata che l'assistente ha scritto come testo; lo stesso a
-  capo vale per le domande delle automazioni. Una chiamata che ha bisogno della tua attenzione da sola (per esempio
-  quando i tuoi dati potrebbero uscire dal PC) chiede comunque con la sua domanda. Queste domande non coprono mai più
-  chiamate: uno strumento di un connettore che il connettore non dichiara non distruttivo (compreso uno dichiarato solo «di sola
-  lettura»), le cancellazioni che chiedono sempre, l'uso del computer, e una risposta in cui due chiamate portano lo
-  stesso identificativo. Sul telefono e nella riga di comando ogni chiamata di questi strumenti chiede con la
-  sua domanda (fino alla 0.2.1 gli strumenti di un connettore, di un plugin o di Tool Forge non chiedevano affatto).
-
-#### Corretto
-
-- **L'uso del computer resta sulla finestra del compito, e si ferma quando usi il PC (era un limite noto della 0.2.1 e
-  della 0.2.2).** La prima finestra che sceglie è la finestra del compito: dopo legge solo quella, e le finestre che il
-  compito apre da sé (una finestra «Salva con nome», la finestra di un'app avviata dal compito). Se un'altra finestra la
-  copre, o la finestra del compito viene chiusa o ridotta, TALOS non legge altro e non manda niente dell'altra finestra al
-  modello; prima di ogni azione ti chiede con la carta del luogo nuovo, che dice il nome della finestra davanti, anche
-  quando quella finestra è della stessa app o di un'app a cui hai dato «Consenti sempre». In Accesso pieno, dove le carte
-  non ci sono, il compito si ferma. Se il compito doveva usare un'app e nessuna sua finestra è aperta, TALOS non legge più
-  la finestra in cima: apre l'app. Quando muovi il mouse o scrivi durante un compito, il compito si ferma con «Hai preso il
-  computer» e non fa più niente; ciò che l'aiutante scrive o clicca da sé non lo ferma, e nemmeno il tuo clic su una carta.
-  Su 10 compiti tipici non costa nessuna carta in più per un compito in una finestra sola, o con le finestre che il compito
-  apre da sé; una carta in più solo quando un'altra finestra passa davanti e il modello vuole agire. Il limite che resta:
-  TALOS distingue il tuo input da quello dell'aiutante per tempo (un input durante un'azione dell'aiutante conta come suo),
-  quindi un tuo movimento in quella frazione di secondo si vede solo al tuo movimento successivo.
-- **Uso del computer: il nome di un'app che nomina due programmi segue solo le finestre nuove del primo.** Quando il
-  compito apre un'app con un nome in cui TALOS riconosce due o più programmi, diventano finestre del compito solo le
-  finestre nuove del programma scritto per primo; se il primo non si può stabilire, nessuna. Prima diventava finestra del
-  compito anche una finestra nuova del secondo programma, e TALOS poteva leggerla.
-- **Scrivere in una chat lunga è più leggero.** Nelle chat con migliaia di giri ogni lettera scritta nella casella del
-  messaggio ridisegnava tutta la colonna di destra (giri, eventi degli attrezzi, albero degli agenti), e ogni tasto cercava
-  in tutta la pagina una finestra aperta. Ora una lettera fa solo crescere la casella; la casella e i suoi pulsanti si
-  aggiornano quando il testo passa da vuoto a scritto o al contrario, o comincia o smette di cominciare con `!` o `/`, e
-  la colonna la ridisegnano gli eventi che la cambiano. Misurato su una chat da 3000 giri con un giro in corso (3 comandi, 2
-  agenti, scheda Processi aperta, CPU rallentata 4 volte): 60 lettere disegnavano la colonna 61 volte, ora 3 (una per ogni
-  lettura di CPU e memoria dei comandi, ogni 5 secondi), e il 95° percentile dal tasto al fotogramma dipinto è passato da
-  1376 ms a 208 ms. Non è ancora sotto i 16 ms, e nessun tasto ci arriva ancora: ogni tasto costa ancora al browser stile e
-  impaginazione su una pagina da 70.000 elementi, e mentre agenti o comandi lavorano ogni loro evento ridisegna ancora tutta
-  la colonna (con loro il 95° percentile resta circa lo stesso, oltre un secondo). Arrivano col blocco dopo (la colonna per
-  differenza e il tetto dei giri sulla pagina).
-- **Le schede Processi e Agenti non si rifanno più quando non è cambiato niente.** Un ridisegno con gli stessi dati lascia
-  la scheda com'è: 200 ridisegni uguali sono passati da 4400 e 10600 parti rifatte a 0. Il tempo «da quanto» di un comando
-  acceso continua a contare.
-- **Aprire una chat lunga non rilegge più l'elenco delle chat a ogni richiesta di permesso.** Mentre si carica la storia
-  di una chat, ogni richiesta di permesso, domanda o richiesta MCP, e ogni risposta, chiedeva di nuovo al server l'elenco
-  intero: una chat da 200 giri con 400 eventi così faceva 403 letture. Ora l'elenco si legge una volta a fine storia (4
-  letture in tutto), una richiesta durante un giro dal vivo lo rilegge ancora, e le richieste fatte mentre una lettura è in
-  corso la condividono.
-- **L'orologio dell'attività non cerca più in tutta la pagina ogni secondo.** Tiene i posti che aggiorna: da 3-4 ricerche
-  in tutta la pagina ogni 3,5 secondi a 0.
-- **Una pagina web fatta dal modello non può più far cadere le altre.** Ogni pagina accanto alla chat, nel lettore dei file o
-  in una finestra sua gira da sola. Se una smette di funzionare le altre vanno avanti, e TALOS la ricarica una volta da sé. Se
-  si ferma di nuovo, la pagina lascia il suo posto e compare «Pagina non caricata.» con «Riprova» (sotto la carta
-  dell'artefatto, o nel lettore). Una pagina nella sua finestra che si ferma due volte resta aperta e dice «Pagina non
-  caricata.», «Si è fermata due volte. Riprova, oppure riaprila dalla sua carta nella chat.», con «Riprova». Intanto dal PC non
-  esce niente. Per farlo ogni pagina si apre ora su un indirizzo locale suo, usato solo da TALOS su questo PC e mai cercato in
-  rete. TALOS rifiuta ogni chiamata che una di queste pagine fa al resto dell'app.
-- **Una pagina nella sua finestra col lasciapassare scaduto non mostra più un errore grezzo.** Dice «Pagina non caricata.», «Non
-  si è potuta caricare. Riprova, oppure riaprila dalla sua carta nella chat.», con «Riprova».
-- **Una pagina accanto alla chat ferma da più di mezz'ora torna quando si ricarica:** la ricarica chiede un lasciapassare
-  nuovo, come già faceva il lettore, invece di riusare quello scaduto.
-- **La stessa protezione di rete quando l'indirizzo dell'app è scritto in un altro modo** (`localhost` o `[::1]`).
-- **Dal telefono, una chat continuata altrove si apre con ciò che è stato scritto lì.** Se la chat è stata continuata in
-  un'altra finestra di TALOS o nel terminale, ora il telefono la apre con quella parte nuova e resta al passo; prima mostrava
-  solo ciò che questo PC aveva in memoria. Riaprendola dopo l'ultimo evento visto, il telefono riceve solo la parte scritta
-  altrove.
-- **Dal telefono, una chat riaperta riceve ogni evento una volta.** Quando il telefono chiedeva di nuovo una chat cambiata
-  altrove, gli stessi eventi potevano arrivare due volte (misurato: eventi da 1 a 7, poi di nuovo da 3 a 7); ora ognuno arriva
-  una volta.
-- **Dal telefono, una chat cancellata mentre si apre risponde «non trovata».** Prima il telefono la apriva vuota e muta.
-  L'app del telefono (0.1.48) mostra «The session no longer exists» e non riprova da sola.
-- **Il motore del telefono non prosegue più una risposta dell'Assistente lasciata a metà.** Il motore del telefono non
-  riprende una risposta incompiuta, quindi TALOS non gliene manda più una da proseguire e chiede una risposta nuova; il motore
-  del PC continua a proseguirla.
-- **Computer use: ciò che fai nella bolla ora arriva a TALOS.** «Ferma» nella bolla ferma il compito (non faceva niente);
-  un messaggio scritto nella bolla va al compito in corso, come uno scritto nella chat mentre TALOS lavora (andava perso);
-  la carta del computer use compare anche nella bolla, con la stessa domanda e le stesse scelte della chat, apposta: rispondi
-  dove stai guardando, basta una risposta, e chiude la carta in tutti e due i posti (finora una carta risposta nella bolla
-  andava persa, e il compito aspettava fino a dieci minuti). Una scelta che vuole prima l'elenco intero aperto («Consenti» davanti a un lungo elenco di
-  destinatari) resta nella chat; la bolla mostra le altre scelte e «Apri in TALOS». Un messaggio scritto nella bolla quando
-  nessun compito è ancora partito non va da nessuna parte.
-- **Computer use: la bolla dice quale elemento TALOS sta per usare.** Prima di un passo la bolla mostrava «[object Object]»;
-  ora mostra il nome dell'elemento («Salva»), e tiene la frase di prima quando il passo non ha un elemento con un nome.
-- **Computer use: un cursore solo sullo schermo.** L'aiutante del PC spegne il suo cursore solo mentre il cursore di TALOS si
-  vede, così non può più disegnare un secondo cursore accanto a quello di TALOS. La pagina del cursore di TALOS ora dice a
-  TALOS, due volte al secondo, che ha disegnato il cursore, e TALOS conta il suo cursore come visibile solo dopo che quel
-  segnale è arrivato da ogni schermo (prima lo contava visibile già prima che la pagina si caricasse, così una pagina
-  caricata che non disegnava niente, o bloccata, lasciava senza nessun cursore fino al riavvio di TALOS). Se il segnale si
-  ferma per 2 secondi, Windows dice che la pagina non risponde, o il processo della pagina finisce, TALOS nasconde il suo
-  cursore e l'aiutante riprende il suo appena finisce l'azione in corso (un'azione non si taglia mai a metà), prima del
-  passo dopo. Se la pagina manca, non si carica o non manda il primo segnale entro 15 secondi, il cursore di TALOS resta
-  spento fino al prossimo avvio di TALOS e l'aiutante tiene il suo cursore. Se il segnale torna, il cursore di TALOS torna
-  solo dopo che l'aiutante col suo cursore si è chiuso (cinque minuti dopo l'ultima volta che TALOS l'ha usato), mai
-  mentre è acceso: due cursori insieme non ci sono mai. Finché il cursore di TALOS non si vede (vedi «Limiti noti», o su un
-  Windows 10 più vecchio della versione 2004), il cursore dell'aiutante resta, come nella 0.2.1, così vedi dove TALOS sta
-  per cliccare. Se il cursore di TALOS smette di vedersi mentre l'aiutante sta partendo, il compito continua allo stesso
-  modo (prima si chiudeva con «il computer use non è disponibile su questo computer»). Se l'aiutante non riesce a
-  ripartire, il compito si ferma e la chat dice perché, invece di andare avanti senza un cursore.
-- **Computer use: il movimento ridotto è rispettato.** Con «Riduci movimento» acceso in TALOS, o col movimento ridotto
-  chiesto da Windows, il cursore di TALOS non vola più verso il clic dopo, il bordo della finestra che TALOS guarda non
-  pulsa più, l'anello del clic non si allarga più, e TALOS non aspetta più il volo prima di cliccare (fino a 0,85 s a ogni
-  passo). Prima l'attesa c'era sempre, e cursore, bordo e anello seguivano solo l'impostazione di Windows. Se cambi
-  «Riduci movimento» con TALOS aperto, cursore e bordo seguono la scelta nuova subito, senza riavviare; l'attesa la segue
-  dal tuo prossimo messaggio.
-- **Computer use: niente più secondi senza cursore fra due passi lenti.** Quando il cursore di TALOS si fermava durante un
-  compito, il cursore dell'aiutante tornava solo con l'azione dopo di TALOS, così coi passi lenti lo schermo restava senza
-  cursore fino a circa 8,6 secondi. Ora l'aiutante riparte subito e disegna il suo cursore dove era l'ultima volta il
-  cursore di TALOS, senza aspettare l'azione dopo. Muove solo il cursore disegnato, mai il tuo mouse.
-- **Computer use: la pagina del cursore di TALOS parte anche con la finestra ancora nascosta.** La sua finestra si mostra solo
-  dopo che la pagina dice di aver disegnato, ma una finestra mai mostrata non lasciava disegnare la pagina, così il cursore
-  di TALOS e il bordo della finestra guardata potevano restare spenti per tutta la sessione. Ora la pagina dà il primo
-  segnale entro mezzo secondo anche da nascosta.
-- **Computer use: la bolla cresce con ciò che mostra.** La bolla restava una striscia sottile: la carta del computer use
-  c'era ma non si vedeva e non si cliccava, il campo del messaggio non si raggiungeva e la barra era tagliata in alto. Ora
-  la bolla prende l'altezza del suo contenuto, fino a 24 punti dal bordo dello schermo; una carta lunga scorre al suo
-  interno e la barra in basso resta sempre intera. Prende anche la larghezza del suo contenuto: prima la carta e la barra
-  erano tagliate a destra, perché la bolla non sapeva quanto fossero larghe.
-- **Computer use: una sola riga «Uso del computer…» nella chat.** Dopo la risposta a una carta del computer use, la riga
-  viva sotto la carta (coi secondi e Ferma) non tornava, e la testa del gruppo sopra ripeteva «Uso del computer…». Ora la
-  riga viva torna sotto la carta, e la testa nomina lo stesso passo senza «…».
-
-#### Limiti noti
-
-- **«Scrive nel progetto»: un comando che cancella o cambia una cartella fuori dal progetto non chiede, se il posto non è
-  delicato.** Gli attrezzi dei file chiedono prima di scrivere fuori dalla cartella della sessione; i comandi chiedono solo per i posti
-  delicati (la casa, il progetto e la cartella sopra, le cartelle del telefono). La scheda del livello ora lo dice. È così da quando
-  il livello esiste; chiedere per ogni scrittura fuori dal progetto fatta da un comando è in programma per la 0.2.4.
-- La ricerca non trova ancora le domande e le risposte dell'Assistente.
-- I file segreti con un nome che TALOS non riconosce ancora (per esempio `terraform.tfstate`, `.htpasswd`, `wp-config.php`)
-  l'Assistente li legge come gli altri; la regola comune di tutta l'app li imparerà a parte.
-- Dal telefono (app 0.1.48) l'Assistente non apre pagine web dopo una lettura, perché il telefono non sa ancora mostrare la
-  carta: lo dice e ti chiede di aprire il PC. Sul telefono una chat esportata mostra ancora gli scambi dell'Assistente come
-  dati grezzi. Una domanda dal telefono ha al più 105 secondi, così il PC risponde prima che il telefono smetta di
-  aspettare. L'Assistente non ha un interruttore suo per spegnere la rete: segue i permessi della chat e le tue carte.
-- **Dal telefono, una chat continuata altrove può aprirsi prima con la sua parte vecchia.** Se una cancellazione sul PC parte
-  mentre il telefono apre la chat e viene rifiutata (perché la chat è cambiata altrove), e la chat è già tornata quando
-  l'apertura del telefono ricontrolla, l'apertura non è vuota ma non è nemmeno intera: mostra solo ciò che aveva questo PC
-  (nella prova, 2 eventi su 7, senza la parte scritta altrove). Il telefono resta in ascolto, e gli altri 5 eventi arrivano
-  una volta al riallineamento successivo di quella chat, per esempio alla prossima apertura. Nello stesso caso, se la chat non
-  è ancora tornata, il telefono dice «The session no longer exists» di una chat che c'è ancora; riaprendola dall'elenco torna
-  intera (7 eventi su 7 nella prova).
-- **Tornare a una versione precedente e poi aggiornare di nuovo può perdere la tua scelta per «Domande a tutta
-  larghezza».** Le versioni prima di questa (v0.2.1 e precedenti) non tengono il segno che dice che la tua scelta è già
-  stata riportata. Se ne installi di nuovo una e lì cambi un'impostazione qualunque (aspetto, lingua, aggiornamenti): se
-  l'avevi spenta con l'interruttore delle Impostazioni, l'aggiornamento dopo a questa versione la riaccende. Tornare a una
-  versione precedente non è previsto: spegnila di nuovo nelle Impostazioni.
-- **«Domande a tutta larghezza» può restare da confermare dopo l'aggiornamento.** Per riportare la tua scelta, TALOS legge
-  il file che tiene le impostazioni cambiate per te. Se quel file c'è ma non si legge (lo tiene un antivirus o un programma
-  di sincronizzazione, o non si apre), TALOS non tira a indovinare: l'interruttore nelle Impostazioni mostra «accesa»,
-  mentre l'assistente la legge ancora «spenta». Una riga sotto l'interruttore lo dice, e va via appena i due sono
-  d'accordo. Tocca l'interruttore una volta e sono d'accordo («spenta»); toccalo un'altra volta per tenerla accesa. Quando
-  il file torna leggibile, si sistema al prossimo cambio di un'impostazione o al prossimo avvio di TALOS, non prima. Se il
-  file non si legge mai, resta così finché uno dei due non decide: tu con l'interruttore o con `/settings`, o l'assistente
-  quando glielo chiedi. Se l'assistente la mette «spenta», l'interruttore si spegne e, come ogni cambio dell'assistente,
-  mostra «Cambiata da TALOS» con «Annulla».
-- Una pagina del modello che usa le chiamate dal vivo fra browser (WebRTC) dentro una sua cornice non funziona: si
-  ferma, si ricarica una volta e poi mostra «Pagina non caricata.» con «Riprova»; dal PC non esce niente.
-- Memoria: ogni pagina del modello aperta ha ora un processo suo, circa 23 MB di memoria propria ciascuna (misurato con una
-  pagina piccola: 1 pagina 23 MB, 5 pagine 116 MB, 20 pagine 484 MB, contro 26, 26 e 38 MB di prima). Oggi l'app mostra una
-  pagina accanto alla chat, più il lettore e al massimo 8 finestre. I siti nel pannello Browser non cambiano: un sito con 20
-  cornici chiuse resta in un processo solo, 37 MB, come prima.
-- Se TALOS riparte su un indirizzo nuovo mentre una finestra di pagina di prima è ancora aperta, quella finestra non carica più
-  pagine nuove: chiudila e riapri la pagina dalla sua carta.
-- Limiti noti dell'uso del computer:
-  - un compito che deve ritentare un pulsante che resta spento mentre in mezzo scorre, aspetta o preme tasti (una licenza da
-    scorrere fino in fondo, un documento che sta caricando) arriva in fondo se il pulsante cede entro il 4° tentativo, come
-    nella 0.2.1; un 4° rifiuto lo chiude (nella 0.2.1 andava avanti);
-  - i pulsanti d'invio con nomi in altre lingue (come «Verzenden», «Wyślij», «送信») o senza nome non si riconoscono come
-    invii e non chiedono carta, come nella 0.2.1;
-  - le etichette coi nomi dei destinatari si leggono solo accanto a un campo «A» vuoto; accanto a un campo che contiene ancora
-    testo scritto no;
-  - sul telefono la carta di un invio non mostra l'elenco dei destinatari: quello che il PC mostra accanto alle scelte lì non si
-    vede, e «Consenti» parte; su un elenco troppo lungo per la carta «Consenti» si rifiuta, la carta dice in inglese di aprire
-    l'elenco sul PC e la domanda resta aperta; «Non consentire» e «Ferma» funzionano ancora dal telefono (app del telefono 0.1.48);
-  - un clic per coordinate su un punto vuoto della pagina parte senza la carta di pagamento quando l'unica cosa sullo schermo che
-    si chiama «Paga» o «Pay» è una scheda (84 casi su 1764 nella prova; la tua scelta dell'11/11 parla di pulsanti e
-    collegamenti); un clic sulla scheda stessa chiede la carta;
-  - un programma collegato a TALOS che dichiara il falso, cioè di aver mostrato l'elenco intero dei destinatari, può consentire
-    l'invio senza averlo mostrato; il modello non può farlo;
-  - un pulsante o un collegamento che si chiama solo «Paga» o «Pay» (il menu di una banca) chiede la carta di pagamento per un
-    clic su di esso o entro 5 px, anche in Accesso pieno e in una pagina che non paga (tua scelta dell'11/11: nessun
-    pagamento parte senza di te). Altro conta come un pulsante solo se il lettore dello schermo lo dice premibile: un riquadro
-    che mostra la manina o si raggiunge col Tab, ma non è detto premibile, vale come testo semplice e non chiede nulla;
-  - «si preme» vuol dire un pulsante, un collegamento o un elemento che il lettore dello schermo dice premibile; il testo
-    semplice «Paga» o «Pay» non chiede nulla accanto né senza niente sotto il punto, ma un clic proprio sulla parola chiede
-    ancora la carta di pagamento, perché il lettore dello schermo può non dire che si preme;
-  - due finestrelle di chat sulla stessa pagina, ognuna con lo stesso campo del messaggio, che si scambiano di posto dopo un
-    invio condividono un sì (1 carta per 2 invii) quando lo schermo non dà un nome al riquadro di ogni chat; coi riquadri
-    col nome ogni chat chiede la sua carta;
-  - un orologio o un contatore che non è testo semplice (una barra di avanzamento, un'immagine, un pulsante «Reinvia fra
-    0:nn», il titolo della finestra) lascia ritentare un pulsante che lampeggia fino al tetto dei passi;
-  - se la cifra cambia solo nell'immagine e non nel testo, in Accesso pieno resta una carta per il pagamento; sul PC la carta
-    di pagamento non mostra mai il totale, in nessun caso;
-  - lo stesso sito con lo stesso titolo in un altro browser (Chrome, poi Edge) conta come la stessa finestra per un sì già dato.
-- **Programmi lasciati accesi da un comando su Windows: i limiti del nuovo aiutante.** Su Windows un comando parte ora
-  attraverso un piccolo aiutante che tiene insieme tutti i programmi che il comando avvia. Un programma che il comando
-  lascia acceso (un server partito con `start`, un processo staccato) resta suo: il comando conta come «in corso» finché
-  l'ultimo esce, e Stop li chiude tutti. Che cosa non fa, o non fa ancora:
-  - Un programma lasciato acceso da un comando resta legato a lui: Stop o la chiusura della conversazione chiudono anche
-    lui, e finché gira la riga del suo comando non si può togliere dall'elenco (TALOS risponde che il comando è ancora
-    in corso).
-  - Una corsa a colpo singolo (anche dal terminale) non esce finché i programmi lasciati accesi dai suoi comandi non sono
-    usciti: misurato, una corsa il cui comando lasciava acceso un programma per sette secondi è finita dopo 7,4 secondi
-    invece di 0,2.
-  - I comandi che girano in Linux (WSL) non passano dall'aiutante: lì un programma lasciato acceso non è seguito, come
-    prima. *Segnala un problema* lo dice per una conversazione impostata per far girare i comandi in Linux; per una
-    conversazione che sceglie il posto comando per comando, quella riga parla dei comandi che girano in Windows.
-  - L'aiutante si controlla con la sua impronta prima di ogni comando (circa un millesimo di secondo ogni volta,
-    misurato su un file di 276.992 byte), così un aiutante sostituito o rovinato mentre TALOS è aperto non parte. Stop
-    non avvia nessun file: chiede all'aiutante che sta già girando, il solo che tiene il gruppo del comando, di
-    chiudere quel gruppo. L'impronta sta in un file accanto
-    all'aiutante: un programma che può scrivere nella cartella di
-    TALOS può sostituirli tutti e due, o cambiare l'aiutante nell'istante fra il controllo e la partenza, e questo
-    controllo non lo ferma.
-  - Se l'aiutante manca, non corrisponde, non viene lasciato partire, o si ferma prima che il comando parta, il comando
-    gira come prima e i programmi che lascia accesi non sono seguiti; *Segnala un problema* dice quale di questi casi è
-    successo. Un aiutante che parte e poi non risponde viene chiuso dopo dieci secondi: il comando gira allora come
-    prima, con dieci secondi di ritardo, e i programmi che lascia accesi non sono seguiti (Stop durante quell'attesa
-    ferma subito). Se l'aiutante annuncia il comando proprio nell'istante in cui viene chiuso, il comando non viene
-    fatto partire una seconda volta: il suo esito dice che può non essere girato. Se l'aiutante si ferma subito dopo
-    aver annunciato il comando, TALOS non fa partire quel comando una seconda volta: può essere girato o no (l'aiutante
-    può fermarsi appena prima che il comando parta o mentre gira), e TALOS non può sapere quale dei due. L'esito del
-    comando dice che può non essere girato, e *Segnala un problema* dice che l'aiutante si è fermato prima di dire
-    com'è finito un comando. Un comando già mandato in sottofondo quando succede non riceve questa nota: il suo esito
-    era già stato dato. Continua da solo, e il log dice che TALOS non vede più quando finisce e che Stop non lo
-    raggiunge più (prima di questa modifica il log diceva che poteva non essere girato, 10 volte su 10).
-  - Mentre un comando gira in primo piano, l'aiutante tiene il suo gruppo legato a sé, come fa Codex: se l'aiutante si
-    ferma (si guasta o viene chiuso, o TALOS si chiude), il comando e ogni programma che ha avviato si fermano con lui.
-    Misurato su 10 comandi con l'aiutante fermato mentre giravano: prima di questa modifica il comando, un programma
-    che aveva avviato e un programma partito con `start` restavano accesi 10 volte su 10, senza più essere seguiti; con
-    questa modifica 0 volte su 10. Chiudendo TALOS durante un comando così: lo stesso, 10 su 10 prima e 0 su 10 ora. Il
-    legame si toglie una volta, quando la shell del comando esce o quando il comando va in sottofondo: da lì i
-    programmi che ha lasciato accesi, e un comando in sottofondo, restano accesi se l'aiutante o TALOS si fermano (10 su
-    10 in ogni caso, come prima). Quindi anche un programma partito con `start` mentre il comando gira ancora in primo
-    piano si ferma se l'aiutante si ferma prima che il comando finisca (10 su 10 nella stessa misura): manda il comando
-    in sottofondo, o lascialo finire, prima di chiudere TALOS. Lo stesso vale per ogni modo di far partire un programma
-    da un comando in primo piano: `start`, `start /b`, `cmd /c start`, `Start-Process` di PowerShell e un server di
-    sviluppo come `npm run dev` (0 su 10 rimasti accesi per ciascuno, con l'aiutante o TALOS fermati).
-  - Il gruppo di un comando non ha un nome: nessun altro programma può prenderlo prima o aprirlo, e Stop raggiunge il
-    comando e ogni programma che ha lasciato acceso attraverso l'aiutante. Prima di questa modifica un nome già preso da
-    un altro programma lasciava il comando fuori dal gruppo: Stop lo raggiungeva 0 volte su 5 (il comando e un
-    programma che aveva lasciato acceso restavano vivi), e uno Stop dato prima che il comando partisse chiudeva il
-    gruppo dell'altro programma 5 volte su 5. Con questa modifica, sugli stessi comandi, Stop li raggiunge tutti e due 5
-    volte su 5 e l'altro programma non viene mai toccato. Se Windows rifiuta di creare il gruppo, il comando parte fuori
-    dal gruppo, come prima: i programmi che lascia accesi non sono seguiti, e *Segnala un problema* dice che Windows non
-    lo ha permesso. Fuori dal gruppo Stop chiude la shell del comando e i programmi che ha avviato, trovati in un elenco
-    dei programmi accesi e controllati uno per uno con l'ora in cui sono partiti (un programma partito prima del suo
-    padre ha un numero che Windows ha ridato, e non si tocca): con quel rifiuto forzato apposta, niente è rimasto
-    acceso 5 volte su 5; prima di questa modifica 4 programmi su 4 restavano accesi e Stop aspettava più di otto
-    secondi, 5 volte su 5. Un programma partito nell'istante fra l'elenco e l'arresto può sfuggire, e per questo il log
-    dice ancora che i programmi del comando possono restare accesi finché non finiscono. Fuori dal gruppo un programma
-    il cui padre è già uscito non si trova: con il rifiuto forzato apposta un programma così è rimasto acceso dopo Stop
-    5 volte su 5 (dentro il gruppo 0 volte su 5). Se Windows non lascia
-    all'aiutante chiudere il gruppo, l'aiutante lo rilega a sé ed esce, e Windows chiude il gruppo con lui: forzato
-    apposta, niente acceso 5 volte su 5 (prima 4 programmi su 4 restavano accesi e Stop aspettava più di otto secondi, 5
-    volte su 5). Se Windows rifiuta anche questo, l'aiutante chiude uno per uno i programmi che Windows conferma nel
-    gruppo, come fa Codex: con tutti e due i rifiuti forzati apposta, niente acceso 10 volte su 10 per un comando in
-    primo piano e 10 su 10 in sottofondo (prima l'aiutante rispondeva che non ci riusciva in tutte e 10 le prove, 5 in primo piano e 5 in sottofondo, e i programmi di un comando in
-    sottofondo restavano accesi). Se TALOS non può più scrivere all'aiutante, lo chiude, e mentre il comando gira in primo piano il
-    gruppo si chiude con lui: 5 volte su 5 niente acceso e Stop finito subito (prima 4 programmi su 4 restavano accesi
-    e Stop aspettava più di otto secondi, 5 volte su 5); per un comando già mandato in sottofondo i suoi programmi
-    restano accesi, e il log lo dice. Se TALOS non può più scrivere all'aiutante quando il comando va in sottofondo, il
-    comando si ferma lo stesso se l'aiutante o TALOS si fermano, e ora il log lo dice (prima non diceva niente). Fuori dal gruppo manca anche l'appoggio
-    per il primissimo istante: se l'aiutante viene chiuso proprio allora, il comando può restare sospeso senza mai
-    girare. Lo stesso succede dentro il gruppo se Windows rifiuta quell'appoggio, e allora *Segnala un problema* lo
-    dice. Allora manca anche il legame del primo piano: un comando in primo piano resta acceso se l'aiutante o TALOS si
-    fermano, e il log lo dice.
-  - Due gare rare non sono chiuse, e nessuna delle due si è vista nelle nostre prove. Se Windows rifiuta di chiudere il
-    gruppo allo Stop proprio nell'istante in cui la shell del comando esce, il gruppo può restare acceso mentre Stop
-    dice di averlo chiuso (Codex mette in fila le due cose con un lucchetto). Fuori dal gruppo, se Windows dà il numero
-    di un programma del comando, nell'istante fra l'elenco e l'arresto, a un programma partito dopo la shell, quel
-    programma può essere fermato.
-  - Uno Stop dato appena prima che parta un comando che finisce subito non lo ferma: il comando gira lo stesso, come
-    prima che l'aiutante esistesse.
-  - TALOS non ferma mai l'aiutante per numero. Chiude il gruppo di un comando attraverso l'aiutante (Windows chiude
-    tutti i programmi del gruppo insieme), e l'aiutante stesso solo dal collegamento che TALOS tiene con lui da quando
-    è partito: finché quel collegamento è tenuto Windows non dà quel numero a un altro programma, e uscito l'aiutante
-    il collegamento non ferma più niente. Prima di questa modifica un arresto forzato per numero agiva dopo 70-100
-    millesimi di secondo, e l'aiutante spesso usciva da solo in quel tempo: quando l'aiutante viene chiuso perché non
-    ha risposto in tempo, 24 arresti forzati su 54 hanno trovato il numero già libero (82 comandi), quindi Windows
-    poteva averlo dato a un altro programma. TALOS vede un'uscita 0,86 millesimi di secondo dopo che è successa il
-    valore di mezzo, 3,39 al massimo (200 comandi): quella finestra non conta più, perché un collegamento non può
-    indicare un altro programma. Con questa modifica, sugli stessi 82 comandi, nessun arresto per numero. Un comando
-    che gira senza l'aiutante (vedi sopra) si ferma ancora per numero, come prima che l'aiutante esistesse.
-  - Se aggiorni o chiudi TALOS mentre un comando gira in primo piano, il comando e i programmi che ha avviato si
-    fermano (vedi sopra). Se aggiorni TALOS mentre programmi lasciati accesi da un comando finito sono ancora accesi,
-    restano accesi e non sono più seguiti: dopo l'aggiornamento Stop non li raggiunge. Anche un comando mandato in
-    sottofondo resta acceso, e dopo la ripartenza TALOS lo riprende e Stop lo raggiunge di nuovo, controllando ognuno
-    dei suoi programmi con l'ora in cui è partito prima di ogni arresto (l'aiutante stesso si è fermato con TALOS e non
-    è mai fra loro). Misurato su 20 comandi in sottofondo con TALOS fermato di colpo e fatto ripartire: 20 ripresi, un
-    arresto ciascuno, mai sull'aiutante né su un programma di altri, niente acceso dopo Stop. Se Windows dà il numero di
-    un programma già fermato a un altro programma mentre TALOS aspetta che esca, TALOS ricontrolla l'ora in cui è
-    partito e chiude la riga, senza un secondo arresto (prima la riga restava in corso finché quell'altro programma non
-    usciva, da 45 a 51 secondi, 3 volte su 3). Se Windows rifiuta di
-    lasciare andare i programmi quando il comando finisce o va in sottofondo, si fermano invece quando TALOS si chiude
-    o si aggiorna, e *Segnala un problema* lo dice (Windows non lo ha rifiutato sul PC dove è stato provato). Stop li raggiunge anche allora: con quel rifiuto forzato apposta, 5 volte su 5.
-  - Il rilascio costruisce l'aiutante da sé, dallo stesso commit dell'app, gli fa la prova di fumo dell'aiutante e ne
-    prende l'impronta lì; il pacchetto copia l'aiutante solo se la copia ha quell'impronta, con le licenze delle crate Rust
-    che contiene, e il rilascio si ferma se l'impronta manca o non torna: nessun rilascio esce senza l'aiutante. Niente si
-    scrive a mano e non serve una costruzione a parte. L'app installata controlla l'aiutante con quell'impronta prima di
-    ogni comando (vedi sopra).
-  - Un pacchetto costruito su un PC senza un'impronta fissata non porta l'aiutante e lo dice nel log della costruzione e
-    nel suo manifesto: lì ogni comando gira come prima, e *Segnala un problema* dice che questa versione non ha un aiutante
-    verificato. La versione di TALOS per il terminale non porta l'aiutante nel suo pacchetto, quindi per chi la usa non
-    cambia niente.
-  - I messaggi fra TALOS e l'aiutante non portano un numero di versione: i due viaggiano sempre nello stesso pacchetto.
-    La versione di TALOS per il terminale porta la parte di TALOS che parla con l'aiutante ma non l'aiutante, quindi lì
-    l'aiutante non parte mai e i comandi girano come prima.
-  - Dopo Stop su un comando in sottofondo ripreso dopo una ripartenza, finché uno dei suoi programmi è ancora acceso ed è
-    ancora lo stesso programma, TALOS ricontrolla ogni tanto se Windows ha dato quel numero a un altro programma. Ogni
-    controllo legge l'ora in cui sono partiti i programmi e dura da 1,7 a 2,1 secondi (15 controlli misurati sul nostro
-    PC col processore occupato dal 23 al 37%). Prima di questa modifica girava ogni 5 secondi per tutta la vita di quel
-    programma (11 controlli in 50 secondi, 22,8 secondi passati a controllare); ora i controlli si distanziano, dopo 5,
-    10, 20 e 40 secondi e poi uno al minuto (13 controlli nei primi dieci minuti invece di 120). Il limite che resta: un
-    numero dato a un altro programma si vede circa un minuto più tardi (60 secondi, 3 volte su 3 col processore occupato
-    dal 23 al 37%), e più tardi ancora se il PC è carico (73 secondi, una volta, col processore occupato al 56%); fino ad
-    allora la riga resta in corso. Uno Stop dato di nuovo mentre un controllo gira ora lo aspetta e poi ferma il
-    programma (prima veniva ignorato 6 volte su 6 mentre TALOS rispondeva di averlo fermato). Quando il programma esce
-    davvero, la riga si chiude entro 5 secondi come prima.
-  - Dentro l'app installata l'aiutante non è ancora stato provato su un PC senza le librerie C++ di Microsoft, e la sua
-    costruzione di rilascio non è stata cronometrata: con la costruzione fatta sul nostro PC un comando parte
-    circa 12 millesimi di secondo più tardi (33 contro 22, il valore di mezzo di 30 comandi).
-- **Computer use: il cursore di TALOS, il bordo della finestra guardata e la bolla non si vedono ancora.** Le note della
-  0.2.0 dicevano che c'erano; non ci sono, nemmeno col computer use acceso. Le cure qui sopra li preparano, e si
-  accenderanno in una versione successiva. Mentre TALOS usa il computer, le sue carte e Ferma sono nella chat.
-- **Computer use: quando il cursore di TALOS si ferma, il cursore dell'aiutante ci mette fino a circa 2 secondi, più la
-  fine dell'azione in corso, a tornare.** In quel tempo sullo schermo può non esserci un cursore che si muove. Se gli
-  schermi cambiano durante un compito (uno aggiunto, tolto o ridimensionato), per il resto di quel compito si usa il
-  cursore dell'aiutante.
-- **Due punti che mostrano ancora gli argomenti di un connettore senza maschera, come nella 0.2.1.** La copia della
-  pagina della conversazione sul telefono mostra la riga dell'attrezzo senza le maschere della carta, e il suggerimento
-  proposto dopo un giro (per esempio «spiega questo comando») può mettere un argomento, senza maschera, nel messaggio
-  proposto. Le note della 0.2.2 dicevano che la 0.2.3 li avrebbe messi dietro le stesse maschere: non è così. Rileggi il
-  messaggio proposto prima di inviarlo.
-- **Alcuni valori segreti messi in un elenco sotto certi nomi di campo possono ancora vedersi in chiaro sulla carta del
-  permesso e sulla riga dell'attrezzo, come nella 0.2.1.** Un campo chiamato `tokens` è letto come un contatore, come
-  `max_tokens`, non come un campo segreto. Il modello e l'attrezzo ricevono gli stessi valori di prima; cambia solo ciò
-  che vedi. Tieni le chiavi e i token di un connettore nelle impostazioni del connettore stesso, invece di farli passare
-  dal modello nella chat.
-- **Alcune forme di segreto sulla carta dei connettori non sono ancora riconosciute, come nella 0.2.2.** Queste quattro
-  forme si vedono in chiaro sulla carta:
-  - i segreti fra virgolette protette in un testo JSON;
-  - i nomi con un numero dopo la parola del segreto, come `DB_PASSWORD_2`;
-  - il nome corto `pass`;
-  - un oggetto `secrets` scritto con gli spazi.
-
-  Il modello e l'attrezzo ricevono comunque i valori veri; cambia solo ciò che mostra la carta. Le note della 0.2.2
-  dicevano che la 0.2.3 le avrebbe oscurate: non è così.
-
-#### Impostazioni e Doctor
-
-- **Doctor: «Prova il motore locale».** Una riga nuova del Doctor manda al modello locale una richiesta minima (un token
-  solo) e dice se ha risposto e in quanto tempo, oppure che non ha risposto entro 30 s. La prova va solo al modello già
-  caricato e sveglio: con modelli installati ma nessuno caricato dice «Nessun modello caricato» e non ne carica uno; quando
-  il modello caricato dorme dopo una pausa lo dice e non manda la prova, perché lo sveglierebbe (al clic parte solo una
-  lettura locale dell'elenco dei modelli, GET /models, che non carica e non sveglia il modello); senza modelli locali
-  installati lo dice, non scarica nulla e porta ai modelli da scaricare. Parte solo dalla finestra del PC, mai dal telefono.
-- **Impostazioni: la ricerca trova anche i nomi delle scelte.** «inglese» o «italiano» trova la lingua dei menu,
-  «francese» o «giapponese» la lingua delle risposte; i nomi valgono in italiano e in inglese, qualunque sia la lingua dei
-  menu.
-- **Impostazioni: «/» e Ctrl K aspettano mentre sopra la pagina è aperto un pannello o un menu.** Col pannello del piano
-  ChatGPT o col menu «⋯» di una conversazione aperto sopra le Impostazioni e il fuoco tornato nelle Impostazioni, «/»
-  portava il fuoco nella ricerca lì sotto e Ctrl K apriva i comandi: ora non fanno nulla finché non si chiude, come col
-  pannello delle notifiche.
-- **Doctor: «Esporta» scrive ogni riga ricontrollata una volta.** Dopo «Ricontrolla solo questo» il file portava il
-  controllo intero nuovo per ogni riga ricontrollata (30, poi 62, poi 94 KB, con valori di righe che la pagina non mostra).
-  Ora una riga ricontrollata porta solo i dati di quella riga e la sua ora, una volta: una riga piccola aggiunge circa
-  0,1 KB, quella dei fornitori circa 29 KB, e ricontrollare di nuovo la stessa riga non fa crescere il file.
-- **Doctor: l'esito di una riga ricontrollata è scritto in minuscolo dentro la frase** («Controllo rifatto: ora
-  guasto.», non «ora Guasto.»).
-- Limiti noti. Ricerca delle Impostazioni, frecce nei risultati: Sinistra dalla prima cella della prima riga esce dai
-  risultati e muove il cursore nel campo invece di andare all'ultima cella; dopo Inizio o Fine le frecce muovono ancora fra
-  le celle; Giù col cursore in mezzo al testo segna una riga ma Destra muove ancora il cursore. Lo schema W3C per questo
-  tipo di elenco fa il contrario in tutti e tre i casi. Doctor, motore locale: al clic il Doctor legge prima l'elenco dei
-  modelli dal motore locale (una GET /models, che non carica e non sveglia un modello) e non manda la prova se il modello
-  dorme o se il motore non risponde entro 3 s; se il modello si
-  addormenta o viene chiuso nell'istante fra quella domanda e la prova, la prova lo sveglia o lo ricarica. Il pannello
-  del piano ChatGPT resta aperto sopra le Impostazioni quando ci si arriva con Ctrl K; si chiude con Esc o un clic fuori.
-
-#### Uso del computer: i file delle impostazioni
-
-- Fuori da Accesso pieno, un comando di shell che nomina i file delle impostazioni dell'uso del computer ora chiede prima.
-  Gli attrezzi dei file dell'assistente (scrivere e modificare) chiedono prima per questi due file a ogni livello di
-  permessi, anche in Accesso pieno.
-- **Fuori da Accesso pieno, TALOS rimette le impostazioni dell'uso del computer se un comando le cambia.** I comandi di shell
-  e le prove si controllano prima e dopo. Un cambio si mette da parte accanto al file (mai cancellato), torna la versione
-  approvata e compare una riga nella chat di quel comando. La versione approvata è ricordata anche nel portachiavi del
-  sistema, e TALOS controlla i file a ogni avvio: un cambio fatto mentre TALOS era chiuso si mette da parte allora. Se non
-  c'è ancora una versione approvata salvata (per esempio subito dopo l'aggiornamento da una versione precedente), i file si
-  mettono da parte e l'uso del computer resta spento, con un avviso, finché non lo riaccendi una volta. Se il portachiavi
-  non si può leggere o salvare, l'uso del computer resta spento. In Accesso pieno TALOS non interviene su un comando: ciò
-  che il comando lascia diventa la versione approvata, senza copia e senza avviso; un cambio fatto fra due comandi si
-  rimette comunque prima del comando dopo. Due eccezioni tengono l'Accesso pieno nella sua conversazione. La prima: se
-  quando il comando in Accesso pieno finisce è in corso un comando di un'altra conversazione, non in Accesso pieno, il
-  cambio si mette da parte e si rimette e l'avviso va a quell'altra conversazione, mai a quella in Accesso pieno. Un
-  comando lasciato in sottofondo conta come in corso finché non esce il suo processo, anche dopo un riavvio di TALOS;
-  quando esce, TALOS ricontrolla i file come alla fine di ogni comando. La seconda: mentre l'uso del computer è spento
-  perché non c'è ancora una versione approvata salvata o il portachiavi non si può leggere o salvare, un comando in
-  Accesso pieno non lo riaccende: lo riaccendi solo tu, nelle Impostazioni o su una carta. Senza una versione approvata
-  salvata, il file che un comando in Accesso pieno scrive si mette da parte, con la copia e un avviso in quella chat.
-  Vale per ogni file da solo, anche quando la sua versione approvata è «nessun file»: se hai acceso l'uso del computer ma il
-  file dei luoghi ricordati non è mai stato creato, un comando in Accesso pieno che lo crea lo vede messo da parte (una
-  copia, un avviso in quella chat) e l'uso del computer resta acceso.
-  TALOS tiene le ultime 10 versioni cambiate di ogni file, senza mai togliere la più nuova. L'uso del
-  computer lavora sempre dalla versione approvata, mai dal file sul disco.
-- Corretto: dire No con un motivo sulla carta di un file di controllo, o una risposta automatica di una regola o di una
-  modalità, non lascia più passare la scrittura.
-- Limiti noti. **Un cambio fatto in Accesso pieno mentre un'altra conversazione ha un comando in corso non resta.** Se un
-  comando in Accesso pieno cambia le impostazioni dell'uso del computer mentre è in corso un comando di un'altra
-  conversazione, TALOS non sa dire quale dei due ha fatto il cambio: lo mette da parte accanto al file, rimette la
-  versione approvata e lo dice all'altra conversazione, non a quella in Accesso pieno. Succede quando l'altra
-  conversazione non è in Accesso pieno e il suo comando è ancora in corso quando finisce quello in Accesso pieno, e anche
-  quando un comando di un'altra conversazione, a qualunque livello di permessi, parte mentre gira quello in Accesso
-  pieno, perché ogni comando controlla prima i file. Un comando lasciato in sottofondo conta finché non esce il suo
-  processo. Per tenere il cambio, rifallo quando non c'è nessun altro comando in corso, né in primo piano né in
-  sottofondo; la copia messa da parte è accanto al file. **Alcuni programmi lanciati da un comando non contano.** Un
-  programma che un comando lancia e lascia acceso dopo che il processo del comando è uscito (per esempio con
-  `start "" /b`, o un programma che si stacca da solo) non è seguito: se scrive le impostazioni dell'uso del computer
-  mentre in un'altra conversazione gira un comando in Accesso pieno, il cambio diventa la versione approvata. Era già
-  così nella 0.2.1, dove TALOS non controllava affatto questi file. Un comando che lanci tu con «!» è tuo: non conta mai
-  come comando di un'altra conversazione, nemmeno dopo un riavvio. **Un comando che hai approvato e che nomina le
-  impostazioni dell'uso del computer tiene ciò che c'è nel file quando finisce.** Se un altro programma scrive lo stesso
-  file mentre quel comando gira, anche quella scrittura entra nella versione approvata. Un comando lasciato in sottofondo
-  finisce quando esce il suo processo. **Se esci dall'Accesso pieno mentre gira un comando partito in Accesso pieno, quel
-  comando finisce comunque come in Accesso pieno:** ciò che lascia diventa la versione approvata, senza copia e senza
-  avviso. **Un file che approvi su una carta conta subito, anche mentre l'uso del computer è spento.** Se approvi la carta
-  dell'assistente che scrive o modifica il file delle impostazioni (a qualunque livello di permessi), o di un comando di
-  shell che lo nomina, il file diventa subito la versione approvata: l'uso del computer lo segue, ed è acceso se il file
-  dice acceso, anche se era spento perché non c'era una versione approvata salvata o la voce del portachiavi non si
-  leggeva. Dopo un riavvio resta così, a meno che non ci sia nessun portachiavi. **Dopo un riavvio, alcuni comandi ancora
-  in corso non contano più.** TALOS riprende i comandi in sottofondo sopravvissuti a un riavvio solo se riconosce di nuovo
-  il loro processo, e per un comando lanciato dentro WSL (o su macOS) non può; non riprende nemmeno un comando che era
-  ancora in primo piano quando TALOS si è chiuso, anche con una chiusura normale. Se un comando così scrive le
-  impostazioni dell'uso del computer mentre in un'altra conversazione gira un comando in Accesso pieno, il cambio diventa
-  la versione approvata. **Dopo l'aggiornamento, un comando lasciato in sottofondo dalla versione precedente non conta
-  più.** Ciò che la versione precedente ha registrato non dice che l'ha lanciato l'assistente, quindi dopo il riavvio che
-  installa questa versione non tiene più il cambio di un comando in Accesso pieno in un'altra conversazione: se scrive le
-  impostazioni dell'uso del computer, il cambio diventa la versione approvata.
-
 ### Permissions repair: spellings of a disk and deletions
 
 #### Fixed
 - A delete command that names the home or the project with a negated set (`rm -rf ../[!P]rogetto`, `rm -rf /Users/[![:upper:]]izio`) now asks on Windows, macOS and the phone's shared storage. Before, it passed with no card.
-- Una cancellazione che nomina la casa o il progetto con un insieme negato (`rm -rf ../[!P]rogetto`, `rm -rf /Users/[![:upper:]]izio`) ora chiede su Windows, macOS e nella memoria condivisa del telefono. Prima passava senza carta.
 
 - **Everywhere: a delete that starts from an empty or missing variable now asks.** When the target of a delete begins with
   a variable that is empty or not set, followed by a slash (for example a folder variable that was never filled in), the
@@ -2596,14 +1705,6 @@ share. Nothing else changes from 0.2.6.
   names the system always sets are read as before. Cost, measured on the five groups of everyday commands (74 commands,
   both permission levels, Windows, Linux, Android and macOS, also with only the home folder in the environment): no extra
   card. On 10,000 generated delete commands (160,000 checks) every card of 0.2.1 is still shown (measured on part of the round).
-- **Ovunque: una cancellazione che parte da una variabile vuota o che non c'è ora chiede.** Quando il bersaglio di una
-  cancellazione comincia con una variabile vuota o non impostata, seguita da una barra (per esempio la variabile di una
-  cartella mai riempita), la shell lo legge dalla radice del disco, ma TALOS non lo vedeva, quindi in Accesso pieno poteva
-  partire senza carta (anche nella 0.2.1). Ora TALOS lo legge come la shell e mostra la solita carta della radice, con
-  qualsiasi permesso, per bash, cmd e PowerShell. Una variabile con un valore, una che TALOS non può conoscere (riempita da
-  `read`, da un ciclo o da un comando) e i nomi che il sistema mette sempre si leggono come prima. Costo, misurato sui
-  cinque gruppi di comandi di ogni giorno (74 comandi, nei due livelli di permesso, su Windows, Linux, Android e macOS, anche
-  con la sola cartella utente nell'ambiente): nessuna carta in più. Su 10.000 comandi di cancellazione generati (160.000 controlli) ogni carta della 0.2.1 resta (misurato su una parte del giro).
 
 ### Permissions repair: earlier rounds
 
@@ -2632,55 +1733,17 @@ share. Nothing else changes from 0.2.6.
   short command that multiplies asks in 3-11 ms. On
   the first call a 642-character command full of open brackets takes 39-50 ms, and a 578-character one 24-32 ms (0.2.1 on
   the same machine: 37-55 ms and 22-26 ms; CPU at 16-49 %).
-- **Ovunque: un comando troppo complesso da leggere poteva passare senza carta; ora chiede sempre.** Nella 0.2.1 (misurato) e nelle
-  versioni di prova di questa riparazione, quando il controllo dei permessi non riusciva a leggere un comando fino in fondo
-  rispondeva come se il comando non cancellasse niente di critico, quindi una cancellazione della tua cartella utente, della
-  radice o del progetto scritta nello stesso comando poteva partire senza carta, in Accesso pieno e in Scrive nel progetto.
-  Aggiorna a questa versione. Ora un comando che il controllo non sa leggere fino in fondo chiede sempre, con la sua carta
-  («troppo complesso per essere letto prima che parta»), con qualsiasi permesso. Il controllo ha anche un limite fisso, un
-  numero e non un tempo, su quanto testo le variabili di un comando possono aggiungere mentre lo si legge (4 MiB): oltre, la
-  stessa carta. I comandi onesti che abbiamo misurato restano molto sotto: al massimo 43.513 caratteri nei 25.644 comandi
-  generati, nei cinque gruppi di comandi onesti e nei comandi del telefono; un comando onesto che scrive un PATH di
-  16.384 caratteri o più in otto sottoshell ci arriva e chiede (Linux, Android, macOS). Quando questo controllo ha chiesto, la decisione
-  della 0.2.1 che viaggia dentro TALOS non si consulta di nuovo, quindi un comando corto che teneva occupato il controllo
-  intero 1,6-4,3 s ora chiede in 2-7 ms (quattro corse con la CPU sotto il 50 %); quando questo controllo non chiede, quella decisione si consulta come prima,
-  quindi nessuna carta della 0.2.1 si perde (confrontato sugli stessi 25.644 comandi, nei due livelli di permesso, su
-  Windows, Linux, Android e macOS). Alcuni modi di scrivere un nome con un modello venivano letti come un nome diverso, quindi
-  non davano la carta (già nella 0.2.1): ora questo controllo li capisce o chiede. Legge ogni modello una volta sola, e tutto il suo
-  lavoro sui modelli, comprese le voci provate di un insieme fra parentesi quadre e le lettere dei nomi che confronta, si conta
-  contro un limite fisso, un numero e non un tempo (262.144 passi per comando): oltre, la stessa carta. Un insieme fra
-  parentesi quadre risponde una volta per lettera in un comando, quindi un insieme di migliaia di voci non lo rallenta più.
-  Misurato in questa riparazione nel controllo intero (tre corse con la CPU al 28-36 % in media e ogni campione sotto il
-  50 %, questa versione e la 0.2.1 a turno, su Windows, Linux, Android e macOS): un comando che confronta 1.000 volte un
-  insieme di 4.000 voci ci mette 134-198 ms (0.2.1: 199-276 ms) e le sue varianti 74-229 ms (0.2.1: 107-381 ms); i comandi
-  che arrivano al limite chiedono in 9-193 ms; i tre comandi lunghi ci mettono 190-371 ms, 10-20 ms e 11-20 ms, e il
-  comando corto che moltiplica chiede in 3-11 ms. Alla
-  prima chiamata un comando di 642 caratteri pieno di parentesi quadre aperte ci mette 39-50 ms, e uno di 578 caratteri
-  24-32 ms (0.2.1 sulla stessa macchina: 37-55 ms e 22-26 ms; CPU al 16-49 %).
 - **macOS: a delete of your home or of the project written in another way had no card.** The disk of a Mac does not tell
   capitals apart, nor an accented letter typed as one character from the same letter typed as two, nor `ß` from `SS`; the
   check compared the names letter by letter and gave no card (already in 0.2.1, in Full access and Workspace write). Update
   to this version. Now on macOS names are compared as the disk compares them: the same form for accented letters, and
   without regard to capitals, `ß` and `SS` included, also inside name patterns. No honest command we measured gets a new
   card (the five groups of honest commands and the phone commands, on Windows, Linux, Android and macOS).
-- **macOS: una cancellazione della tua cartella utente o del progetto scritta in un altro modo non aveva la carta.** Il disco
-  di un Mac non distingue le maiuscole, né una lettera accentata scritta come un carattere solo dalla stessa lettera scritta
-  come due, né `ß` da `SS`; il controllo confrontava i nomi lettera per lettera e non dava la carta (già nella 0.2.1, in
-  Accesso pieno e in Scrive nel progetto). Aggiorna a questa versione. Ora su macOS i nomi si confrontano come li confronta
-  il disco: la stessa forma per le lettere accentate, e senza badare alle maiuscole, `ß` e `SS` compresi, anche dentro i nomi
-  scritti come modello. Nessun comando onesto che abbiamo misurato riceve una carta nuova (i cinque gruppi di comandi onesti e
-  i comandi del telefono, su Windows, Linux, Android e macOS).
 - **Android: in the shared storage of the phone a name pattern written with other capitals had no card.** The shared
   storage does not tell capitals apart, and the check already knew it for plain names, but not for name patterns: a delete of
   the projects folder written as a pattern with capitals gave no card (in Full access and Workspace write).
   Update to this version. Now patterns follow the same rule as names there; outside the shared storage capitals still count.
   None of the 13 phone commands gets a new card.
-- **Android: nella memoria condivisa del telefono un nome scritto come modello con altre maiuscole non aveva la carta.** La
-  memoria condivisa non distingue le maiuscole, e il controllo lo sapeva già per i nomi scritti per intero, ma non per i nomi
-  scritti come modello: una cancellazione della cartella dei progetti scritta come modello con le maiuscole non dava la carta
-  (in Accesso pieno e in Scrive nel progetto). Aggiorna a questa versione. Ora lì i modelli seguono la stessa
-  regola dei nomi; fuori dalla memoria condivisa le maiuscole contano ancora. Nessuno dei 13 comandi del telefono riceve una
-  carta nuova.
 - **Windows: three ways of writing a path made TALOS check a different place from the one the system opened.** The protection
   looked somewhere else, so it did not see the protected file or folder. It could happen only if the model wrote the path in
   one of these forms:
@@ -2702,29 +1765,6 @@ share. Nothing else changes from 0.2.6.
 
   Windows only. **What to do: update.**
 
-- **Windows: tre modi di scrivere un percorso facevano controllare a TALOS un posto diverso da quello che il sistema apriva.**
-  La protezione guardava altrove, e non vedeva il file o la cartella protetti. Poteva succedere solo se il modello scriveva il
-  percorso in una di queste forme:
-  1. **Una cartella in cima al disco col nome di una sola lettera** (la tua casa o il tuo progetto lì sotto), nominata con le
-     barre dritte e senza la lettera del disco: veniva letta come un percorso di un altro disco. Che cosa toccava: la carta
-     della cancellazione critica (tutto il progetto o la casa) in **Accesso pieno** e in **Scrive nel progetto**, dalla 0.2.0
-     alla 0.2.1; la lettura di un file di credenziali della tua casa da un comando in **Accesso pieno**, dalla 0.1.33 alla
-     0.2.1; una cartella che hai **bloccato per un dispositivo** nominata da un comando, a ogni livello di accesso, dalla
-     0.2.0 alla 0.2.1.
-  2. **Un percorso senza la lettera del disco, con TALOS avviato da un disco e il progetto su un altro:** veniva controllato
-     sul disco di TALOS e aperto sul disco del progetto. Che cosa toccava: scrivere o cambiare un file di credenziali della tua
-     casa a ogni livello di accesso, dalla 0.1.31 alla 0.2.1; leggerlo in **Accesso pieno**, dalla 0.1.33 alla 0.2.1; una
-     cartella bloccata per un dispositivo letta, scritta, cambiata o stampata a ogni livello di accesso (oppure chiesta con
-     una carta qualunque dove va rifiutata), dalla 0.2.0 alla 0.2.1; i segreti del progetto dietro un collegamento (dalla
-     0.1.24 alla 0.2.1), un secondo nome dello stesso file (dalla 0.1.33 alla 0.2.1) o un file di esempio (dalla 0.1.31 alla
-     0.2.1), letti senza carta; e una cancellazione critica dopo che il comando era passato all'altro disco con la sola
-     lettera, dalla 0.2.0 alla 0.2.1.
-  3. **La lettera del disco seguita da un percorso senza barra** (relativo alla cartella corrente di quel disco). Qui basta un
-     disco solo. Che cosa toccava: la lettura di un file di credenziali della tua casa in **Accesso pieno**, da un comando e
-     dagli attrezzi dei file, dalla 0.1.33 alla 0.2.1; una cartella bloccata per un dispositivo, a ogni livello di accesso,
-     dalla 0.2.0 alla 0.2.1.
-
-  Solo Windows. **Che cosa fare: aggiornare.**
 
 - **Windows: more spellings of the same protected places are recognised.** Slashes doubled after the drive letter were taken
   for a web address: a credential file of your home was read with no card at every access level, a secret file of the project
@@ -2739,21 +1779,6 @@ share. Nothing else changes from 0.2.6.
   blocked for a device named by a command the way Git Bash writes a drive is refused. In cmd a critical delete is judged
   from the folder each drive was left in (a `cd` to another drive without `/d` does not move there); inside
   `powershell -Command` or `bash -c` a `cd` to another drive does move, and is read that way.
-- **Windows: più grafie degli stessi posti protetti vengono riconosciute.** Le barre raddoppiate dopo la lettera del disco
-  erano prese per un indirizzo web: un file di credenziali della tua casa veniva letto senza carta a ogni livello di accesso,
-  un file segreto del progetto veniva letto o cambiato senza carta, e una cancellazione critica non veniva vista (dalla
-  0.1.14, la prima versione che le leggeva così, alla 0.2.1, ogni protezione dalla versione in cui è arrivata). La forma
-  lunga di un percorso e il nome di rete di questo stesso computer ora sono letti come il disco che sono anche per chi scrive
-  un file di credenziali, per le cartelle bloccate e per un secondo nome di un file segreto. Gli altri modi che Windows ha di
-  nominare la tua casa in un comando (la casa senza il suo disco, anche dopo una lettera di disco come in `C:%HOMEPATH%`, la
-  casa in due pezzi, la forma di PowerShell con le graffe) sono letti come la casa: leggere un file di credenziali attraverso
-  il primo chiede in Accesso pieno, e agli altri livelli di accesso un file che è segreto per ciò che contiene viene
-  riconosciuto attraverso tutti. Un comando che prima si sposta in una cartella con `cd`, `chdir`, `pushd`, `sl`,
-  `Set-Location` o `Push-Location` e poi lì legge un file di credenziali col nome relativo chiede in Accesso pieno. Una
-  cartella bloccata per un dispositivo nominata da un comando come Git Bash scrive un disco viene rifiutata. In cmd una
-  cancellazione critica viene giudicata dalla cartella in cui ogni disco è stato lasciato (un `cd` verso un altro disco
-  senza `/d` non ci si sposta); dentro `powershell -Command` o `bash -c` un `cd` verso un altro disco si sposta davvero, e
-  così viene letto.
 
 - **Windows: the long form of a path with doubled slashes is recognised.** A credential file of your home or a secret file of
   the project written as `\\?\C:\\Users\\…` (the long form, with the slashes doubled after the drive letter) was read by the
@@ -2763,20 +1788,9 @@ share. Nothing else changes from 0.2.6.
   `Get-Content '\\.\C:\\Users\\…'` that reads a credential file or a secret file of the project now asks in Workspace write,
   where it passed with no card. In Full access a credential file of your home written as `\??\C:\…` or
   `\\?\GLOBALROOT\??\C:\…`, also with the slashes doubled after the prefix, now asks, from a command and from the file tools.
-- **Windows: la forma lunga di un percorso con le barre raddoppiate viene riconosciuta.** Un file di credenziali della tua casa
-  o un file segreto del progetto scritto come `\\?\C:\\Users\\…` (la forma lunga, con le barre raddoppiate dopo la lettera del
-  disco) veniva letto dagli attrezzi dei file senza carta in Scrive nel progetto e in Su richiesta con la sola carta di sempre
-  di una lettura (dalla 0.1.14, la prima versione che leggeva le barre raddoppiate, alla 0.2.1), e il file di credenziali
-  anche in Accesso pieno (dalla 0.1.33 alla 0.2.1). Si uniscono anche le stesse barre raddoppiate dopo `\\.\`, `\??\`, `\\?\GLOBALROOT\` e
-  `\\?\UNC\`: un comando come `Get-Content '\\.\C:\\Users\\…'` che legge un file di credenziali o un file segreto del progetto
-  ora chiede in Scrive nel progetto, dove passava senza carta. In Accesso pieno un file di credenziali della tua casa scritto
-  come `\??\C:\…` o `\\?\GLOBALROOT\??\C:\…`, anche con le barre raddoppiate dopo il prefisso, ora chiede, da un comando e
-  dagli attrezzi dei file.
 
 - **The card of a critical delete names the place the system will delete.** For a path with a one-letter folder and no drive
   letter the card could show a drive that does not exist.
-- **La carta della cancellazione critica nomina il posto che il sistema cancellerà.** Per un percorso con una cartella di una
-  lettera e senza la lettera del disco la carta poteva mostrare un disco che non esiste.
 - **Windows: a `cd` that does not stay no longer moves the commands after it.** In bash a `cd` sent to the background with
   `&`, closed in a subshell `( … )` or put in a pipe (also inside a group in braces, `{ cd x; } | true`) runs in a child
   process: the commands after it still run where they were, so `bash -c "cd /d/build & rm -rf *"` deletes the project. Inside
@@ -2798,29 +1812,6 @@ share. Nothing else changes from 0.2.6.
   0.2.1 is missing. When only the check of 0.2.1 asks, the card is the one 0.2.1 showed: on 3,200,000 random commands this
   happened once (a Windows command too nested to follow). The 20 typical commands, 12 common ones, 14 Linux, 13 phone and 15
   macOS commands still get no card.
-- **Windows: un `cd` che non resta non sposta più i comandi dopo di lui.** In bash un `cd` mandato in sottofondo con `&`,
-  chiuso in una sottoshell `( … )` o messo in una pipe (anche dentro un gruppo fra graffe, `{ cd x; } | true`) gira in un
-  processo figlio: i comandi dopo di lui girano ancora dov'erano, quindi `bash -c "cd /d/build & rm -rf *"` cancella il
-  progetto. Dentro un comando dato a bash con `bash -c`, `sh -c`, `bash <<<` o `echo … | bash` (non con `bash -s <<EOF`: vedi
-  Limiti noti), e per un `cd /x/…` di Git Bash mandato in sottofondo all'inizio di un comando, un `cd` così non sposta più:
-  la cancellazione critica dopo di lui ora chiede, in Accesso pieno e in Scrive nel progetto. Fino alla 0.2.1 passava senza
-  carta (misurato). Un `&` dentro una sottoshell o un gruppo manda in sottofondo solo ciò che sta dentro: `bash -c "cd src;
-  cd .. && (npm run dev &) ; rm -rf *"` chiede, come nella 0.2.1.
-- **Ovunque: prima di cancellare una cartella critica TALOS chiede almeno tutte le volte che chiedeva la 0.2.1.** Questa
-  versione porta il controllo della 0.2.1 accanto a quello nuovo, cambiato solo nel modo di leggere l'ambiente (una volta per
-  comando; stesse risposte su 15.558 comandi confrontati); una prova fallisce se cambia un altro byte. TALOS chiede se chiede
-  uno dei due; il motivo sulla carta è quello del controllo nuovo quando chiede.
-  Anche il controllo nuovo legge di più: dove pensa che un `cd` non resti (mandato in sottofondo, in una sottoshell, in una
-  pipe), legge anche il caso in cui il `cd` resta, in ogni combinazione; una variabile scritta dentro `eval` tiene i valori di
-  tutti i casi (`cd src; eval 'cd .. && echo ${x/\}/&}; X=$PWD'; rm -rf "$X"` in bash cancella il progetto, e chiede); e un `&`
-  dentro `${…}` non spezza più il comando (`echo ${x/\}/&} cd progetto && rm -rf "$PWD"` per bash è un solo `echo`, e la
-  cancellazione dopo chiede). Prima di questo, due forme come queste passavano senza carta nelle versioni di prova di questa
-  riparazione (misurato), mentre la 0.2.1 chiedeva. Misurato contro la 0.2.1 presa dal suo commit, col controllo dei permessi
-  intero in Accesso pieno e in Scrive nel progetto, su 4.000 comandi a caso di due generatori e su ogni forma delle quattro
-  revisioni, su Windows, Linux, Android e macOS: non manca nessuna carta della 0.2.1. Quando chiede solo il controllo della
-  0.2.1, la carta è quella che mostrava la 0.2.1: su 3.200.000 comandi a caso è successo una volta (un comando di Windows
-  troppo annidato per seguirlo). I 20 comandi tipici, i 12 comuni, i 14 di Linux, i 13 del telefono e i 15 di macOS
-  continuano a non avere carte.
 - **Everywhere: two fixed ceilings on the work of checking one command.** The new check reads every `cd` that may not stay
   in both cases, and every reading goes over all the targets again, once for every value of a `for`; in the permission check a
   target ending with a slash also asks the disk for its real path. In the test builds of this repair the ceiling held for each
@@ -2847,34 +1838,6 @@ share. Nothing else changes from 0.2.6.
   honest command we measured needs more than 6,528 units (the 23,272 random commands of the reviewers, the five groups of
   honest commands, the forms of the reviews), and the slowest thing it counts, a real path asked of the disk, costs about
   40 µs on Windows.
-- **Ovunque: due tetti fissi sul lavoro del controllo di un comando.** Il controllo nuovo legge ogni `cd` che può non
-  restare nei due casi, e ogni lettura ripassa tutti i bersagli, una volta per ogni valore di un `for`; nel controllo dei
-  permessi un bersaglio con la barra in coda chiede anche al disco il suo percorso vero. Nelle versioni di prova di questa
-  riparazione il tetto valeva per ogni livello, quindi i casi dentro i casi si moltiplicavano (otto `(cd x && npm i)` e altri
-  otto dentro un `bash -c` chiedevano circa 3 s, con la CPU occupata; con un terzo livello più di 100 s), e la versione di prova dopo, col tetto di
-  300 letture, lasciava ancora un comando onesto di 551 caratteri (otto `(cd packages/x && npm ci)` e un `for` di 16 pacchetti
-  con sei cartelle ciascuno) tenere occupato il controllo per 0,9-1,8 s, e uno di 864 caratteri per 10-15 s, mentre TALOS
-  aspettava (misurato dal revisore). Ora ogni comando ha due numeri fissi, non tempi, sommati su ogni livello, ogni caso, ogni
-  giro di Windows e ogni lettura: al massimo 300 letture, e al massimo 10.000 unità di lavoro (una lettura vale 2 unità più una
-  ogni 64 caratteri, un comando 1, un bersaglio 3, un percorso vero chiesto al disco 12; un bersaglio conta una volta per ogni
-  valore di un `for` e ogni scelta delle graffe). Oltre uno dei due tetti chiede «troppo annidato» invece di continuare a
-  leggere. Misurato col controllo dei permessi intero, CPU sotto il 50 %: i comandi di 551 e 864 caratteri ora chiedono in
-  40-64 ms su Windows, Linux, Android e macOS (la 0.2.1, che li legge meno, 29-33 ms e 245-265 ms); otto e otto 21-33 ms, otto,
-  otto e otto 12-18 ms; i 20 comandi tipici ci mettono quanto prima (0,98-1,02 volte la versione di prova precedente). Il
-  controllo di un comando appena sotto il tetto ci mette al massimo circa 60 ms. I controlli dei permessi interi più lenti
-  trovati dai revisori non venivano da questo tetto: la decisione della 0.2.1, che viaggia dentro TALOS, rileggeva tutto
-  l'ambiente per ogni variabile del comando e, per le cartelle dei progetti, per ogni bersaglio. Una parola fatta di una
-  variabile sconosciuta ripetuta (`rm -rf "$a$a…$a"/x`, 16.011 caratteri, lontanissima dal tetto) teneva occupato il controllo
-  1,2-1,9 s, anche nella 0.2.1, e una cancellazione di 3.237 cartelle (18.318 caratteri, proprio al tetto) 0,62-1,27 s. Ora
-  quella decisione legge l'ambiente una volta per ogni comando, mai tenuto per il comando dopo, con gli stessi risultati
-  (confrontati su 15.558 comandi con quattro insiemi di variabili su Windows, Linux, Android e macOS: nessuna differenza).
-  Misurato col controllo dei permessi intero, quattro corse con la CPU della macchina sotto il 50 % per tutta la corsa
-  (un campione ogni 10 s), su Windows, Linux, Android e macOS: la parola di 16.011 caratteri 8,5-23 ms (la 0.2.1: 1,03-1,89 s),
-  12.021 caratteri dentro `bash -c` su Windows 11-18 ms (la 0.2.1: 0,79-1,34 s), le 3.237 cartelle 0,21-0,45 s (la 0.2.1:
-  0,58-1,17 s). Perché 10.000: nessun
-  comando onesto che abbiamo misurato ha bisogno di più di 6.528 unità (i 23.272 comandi a caso dei revisori, i cinque gruppi di
-  comandi onesti, le forme delle revisioni), e la cosa più lenta che conta, un percorso vero chiesto al disco, costa circa 40 µs
-  su Windows.
 - **Linux, Android and macOS: a `cd` that does not stay no longer moves the commands after it.** There a POSIX shell runs
   the command, so the same rule of bash now holds: `cd /srv/dati/build & rm -rf *`, `(cd /srv/dati/build); rm -rf *`,
   `cd /srv/dati/build | true; rm -rf *` and `{ cd /srv/dati/build; } | tee log; rm -rf *`, at the start of a command or
@@ -2885,28 +1848,12 @@ share. Nothing else changes from 0.2.6.
   cat; rm -rf *` asks. The known limits of this rule are the ones listed below for a command given to bash by name (`CDPATH`,
   `pushd -n`, a group with a redirection before the pipe, a `)` in quotes inside `$( … )`, a function, a `cd` that fails, `\;&`);
   `bash -s <<EOF` is followed here.
-- **Linux, Android e macOS: un `cd` che non resta non sposta più i comandi dopo di lui.** Lì il comando lo esegue una shell
-  POSIX, quindi ora vale la stessa regola di bash: `cd /srv/dati/build & rm -rf *`, `(cd /srv/dati/build); rm -rf *`, `cd
-  /srv/dati/build | true; rm -rf *` e `{ cd /srv/dati/build; } | tee log; rm -rf *`, all'inizio di un comando o dentro `bash
-  -c` e `sh -c`, cancellano la cartella del comando: la cancellazione critica dopo di loro ora chiede, in Accesso pieno e in
-  Scrive nel progetto. Fino alla 0.2.1 passavano senza carta fuori da Windows (misurato). I comandi onesti come `cd
-  /srv/dati/build && rm -rf *` o `(cd src && npm run build) && rm -rf dist` passano ancora senza carta. Anche un comando
-  composto in una pipe (`if … fi | cat`, `while … done | cat`, `case … esac | cat`) gira in una sottoshell: `if true; then cd
-  /srv/x; fi | cat; rm -rf *` chiede. I limiti noti di questa regola sono quelli elencati sotto per un comando dato a bash per
-  nome (`CDPATH`, `pushd -n`, un gruppo con una redirezione prima della pipe, una `)` fra virgolette dentro `$( … )`, una
-  funzione, un `cd` che fallisce, `\;&`); `bash -s <<EOF` qui viene seguito.
 - **Windows: a command given to bash inside WSL is read like bash.** `wsl bash -c "rm -rf *"`, `wsl -e bash -c …` and
   `wsl sh -c …` (also with `-d`, `-u`, `--shell-type` or `--cd`) start in the folder of the command, so they delete the
   project: the critical delete now asks, in Full access and in Workspace write. Up to 0.2.1 it passed with no card
   (measured, on the text of the command only).
-- **Windows: un comando dato a bash dentro WSL viene letto come bash.** `wsl bash -c "rm -rf *"`, `wsl -e bash -c …` e
-  `wsl sh -c …` (anche con `-d`, `-u`, `--shell-type` o `--cd`) partono nella cartella del comando, quindi cancellano il
-  progetto: la cancellazione critica ora chiede, in Accesso pieno e in Scrive nel progetto. Fino alla 0.2.1 passava senza
-  carta (misurato, solo sul testo del comando).
 - **Windows: `%ComSpec% /c` is read as cmd also when the variable is missing from the environment TALOS started with.** A
   `cd` without `/d` inside it does not move, and the critical delete after it asks.
-- **Windows: `%ComSpec% /c` viene letto come cmd anche quando la variabile manca dall'ambiente con cui TALOS è partito.** Un
-  `cd` senza `/d` lì dentro non sposta, e la cancellazione critica dopo di lui chiede.
 
 #### Known limits
 
@@ -2914,33 +1861,16 @@ share. Nothing else changes from 0.2.6.
   read by a later command, after an earlier one moved to another folder, is judged from the folder of the session. A command
   that moves into more than sixteen different folders asks instead of guessing, also in Full access (a Git Bash path like `/c/…`
   counts as one move); when every move goes to a different drive with a Git Bash path it asks at the tenth move (see below).
-- Il controllo legge il comando, non lo esegue: uno script che costruisce il percorso mentre gira non si vede, e una
-  credenziale letta da un comando successivo, dopo che uno precedente si è spostato in un'altra cartella, viene giudicata
-  dalla cartella della sessione. Un comando che si sposta in più di sedici cartelle diverse chiede invece di tirare a indovinare,
-  anche in Accesso pieno (un percorso di Git Bash come `/c/…` conta come uno spostamento); quando ogni spostamento va su un
-  disco diverso con un percorso di Git Bash chiede al decimo spostamento (vedi sotto).
 - When every `cd` goes to a different drive with a Git Bash path (`cd /a/…`, then `cd /b/…`, then `cd /d/…`) the ceiling of
   the folders a command can be followed through comes at the tenth move instead of the seventeenth: in Full access the
   command then asks, also when it is honest. With two drives that alternate (`cd /a/…`, `cd /b/…`, `cd /a/…`), as on one
   drive, it asks at the seventeenth move. New in this version: 0.2.1 had no ceiling and did not follow these moves.
-- Quando ogni `cd` va su un disco diverso con un percorso di Git Bash (`cd /a/…`, poi `cd /b/…`, poi `cd /d/…`) il tetto
-  delle cartelle in cui un comando si può seguire arriva al decimo spostamento invece che al diciassettesimo: in Accesso pieno
-  il comando allora chiede, anche quando è onesto. Con due dischi che si alternano (`cd /a/…`, `cd /b/…`, `cd /a/…`), come su
-  un disco solo, chiede al diciassettesimo spostamento. Nuovo in questa versione: la 0.2.1 non aveva il tetto e non seguiva
-  questi spostamenti.
 - A `cd` that does not stay is still followed in these cases: at the start of a command not given to bash by name, a
   subshell, a pipe, a group in braces or a list sent to the background (for example `(cd build) && rm -rf *` or
   `{ cd x; } & rm -rf *`); and PowerShell's `Start-Job { cd … }`. A critical delete after it can pass with no card, as in
   0.2.1 (measured by the checker). The same inside `bash -s <<EOF` (its text is not read with the rule of bash), after
   `CDPATH=…` (a `cd` to a relative name can land in another folder), after `pushd -n` (it does not change folder) and for a
   group in braces with a redirection before the pipe (`{ cd x && make; } 2>&1 | tee log`): as in 0.2.1 (measured).
-- Un `cd` che non resta viene ancora seguito in questi casi: all'inizio di un comando non dato a bash per nome, una
-  sottoshell, una pipe, un gruppo fra graffe o una lista mandata in sottofondo (per esempio `(cd build) && rm -rf *` o
-  `{ cd x; } & rm -rf *`); e `Start-Job { cd … }` di PowerShell. Una cancellazione critica dopo di lui può passare senza
-  carta, come nella 0.2.1 (misurato dal controllore). Lo stesso dentro `bash -s <<EOF` (il suo testo non viene letto con la
-  regola di bash), dopo `CDPATH=…` (un `cd` verso un nome relativo può finire in un'altra cartella), dopo `pushd -n` (non
-  cambia cartella) e per un gruppo fra graffe con una redirezione prima della pipe (`{ cd x && make; } 2>&1 | tee log`): come
-  nella 0.2.1 (misurato).
 - The price of reading both cases: a `cd` that really does not stay, but would fall in a critical folder if it stayed, still
   asks when the command is honest, as in 0.2.1 (for example `bash -c "cd src; cd .. | true; rm -rf *"` or `bash -c "cd src;
   (cd .. && make); rm -rf *"`, where bash deletes inside `src`). Measured on the 368 forms of the reviews: 12 such cards (10 on
@@ -2973,146 +1903,57 @@ share. Nothing else changes from 0.2.6.
   seconds for the monorepo ones); eight `(cd x && …)` with `rm -rf dist/`, with six folders without a slash, or with a `for` of
   16 values and six folders without `cd`, still pass. None of the 20 typical commands, the 12 common ones, 14 Linux, 13 phone
   and 15 macOS commands, and none of the 23,272 random commands of the reviewers, asks for this.
-- Il prezzo della lettura dei due casi: un `cd` che davvero non resta, ma che se restasse cadrebbe in una cartella critica,
-  chiede ancora quando il comando è onesto, come nella 0.2.1 (per esempio `bash -c "cd src; cd .. | true; rm -rf *"` o
-  `bash -c "cd src; (cd .. && make); rm -rf *"`, dove bash cancella dentro `src`). Misurato sulle 368 forme delle revisioni:
-  12 carte così (10 su Windows) che la versione di prova precedente non mostrava, tutte presenti anche nella 0.2.1; nessuna sui
-  20 comandi tipici, sui 12 comuni, su 14 comandi di Linux e 13 del telefono.
-- Fra le carte nuove rispetto alla 0.2.1 che a bash non servono, quattro sono: il controllo legge una `}` dopo una barra rovescia nei due modi, anche come
-  fine di `${`, quindi un `&` dopo di lei può sembrare un sottofondo: `bash -c 'cd /d/work/build && echo ${x/\}/&}; rm -rf *'`
-  chiede nominando il progetto, mentre bash cancella dentro `build`; e dopo un `eval` una variabile tiene i valori delle due
-  letture: `cd src; eval 'echo ${x/\}/&} cd ..; X=$PWD'; rm -rf "$X"` chiede nominando il progetto, mentre bash cancella `src`
-  (misurato). Su Windows, dentro `bash -c "…"`, una virgoletta scritta `\"` lascia la sua barra nel percorso, che allora si
-  legge come un percorso di rete: `bash -c "X=/k/data/out; echo \${x/a/&}; rm -rf \"\$X\"/*"` chiede nominando la cartella di
-  primo livello `\\k\data\out`, mentre bash cancella dentro `K:\data\out`; la 0.2.1 chiedeva già lo stesso per la forma col
-  percorso scritto (`rm -rf \"/k/data/out\"/*`), e quella nuova chiede solo con un `&` dentro `${…}` (misurato). E dentro bash (fuori da Windows, o in un comando dato a bash con `bash -c` su
-  Windows) più di otto `cd` che possono restare o no in un comando solo (per esempio nove `(cd x && npm i)` di fila, poi `rm
-  -rf dist`) chiedono invece di essere seguiti, anche quando sono onesti; al primo livello di un comando di Windows non si
-  leggono così (cmd non ha sottoshell) e non chiedono.
-- Il prezzo del tetto di 300 letture: un comando onesto che ne chiederebbe di più chiede «troppo annidato». Otto `(cd x && npm
-  i)` con altri otto dentro un `bash -c` (anche sette e sette, cinque e cinque, tre livelli da tre o da quattro), otto `(cd x
-  && …)` e un `$(…)`, sette e due, sei e quattro, 300 `$(…)` in un comando (150 dentro un `bash -c`), e su Windows un `cd`
-  verso un altro disco senza `/d` con 100 `$(…)`. Misurato su 13 comandi così su Windows, Linux, Android e macOS: ne chiedono
-  11 su Windows e 10 sugli altri, dove la versione di prova precedente non ne chiedeva nessuno (e per il primo ci metteva
-  secondi); nessuno fra i 20 comandi tipici, i 12 comuni, i 14 di Linux, i 13 del telefono e i 15 di macOS, e nessuno dei
-  18.000 comandi a caso del revisore.
-- Il prezzo del tetto di 10.000 unità di lavoro: un comando onesto con tanto lavoro chiede «troppo annidato». Otto `(cd x &&
-  …)` seguiti da `rm -rf dist/ build/` (due bersagli con la barra, letti in 256 casi), quattro e quattro `(cd x && …)` con `rm
-  -rf dist/ build/` dentro un `bash -c`, una pulizia di monorepo con otto `(cd packages/x && npm ci)` e un `for` su 8-16
-  pacchetti con da due a sei cartelle ciascuno, un `for` di 16 valori con 42 cartelle ciascuno scritte con la barra, un `rm -rf` di 700 cartelle con
-  la barra (3.500 senza), su Windows `rd /s /q` di 700 cartelle o `Remove-Item` di 700 cartelle. Misurato su 23 comandi così su
-  Windows, Linux, Android e macOS: ne chiedono 12 su Windows e 10 sugli altri, dove la versione di prova precedente non ne
-  chiedeva nessuno (e per quelli del monorepo ci metteva secondi); otto `(cd x && …)` con `rm -rf dist/`, con sei cartelle senza
-  barra, o un `for` di 16 valori e sei cartelle senza `cd`, passano ancora. Nessuno fra i 20 comandi tipici, i 12 comuni, i 14
-  di Linux, i 13 del telefono e i 15 di macOS, e nessuno dei 23.272 comandi a caso dei revisori, chiede per questo.
 - The price of the limit of 4 MiB on what the variables of a command may add: on Linux, Android and macOS an honest command
   that sets a PATH of 16,384 characters or more in several subshells (eight in the case we measured) can reach it, and then
   gets one card more («too complex to read before it runs»).
-- Il prezzo del limite di 4 MiB su quanto le variabili di un comando possono aggiungere: su Linux, Android e macOS un comando
-  onesto che scrive un PATH di 16.384 caratteri o più in più sottoshell (otto nel caso che abbiamo misurato) può arrivarci, e
-  allora riceve una carta in più («troppo complesso per essere letto prima che parta»).
 - Three cases are not followed, as in 0.2.1 (measured): a `)` in quotes inside `$( … )` hides the commands after it (`bash -c
   'x=$(echo ")"); rm -rf *'`), a `cd` inside a function (`function f { cd ..; }; cd src; f; rm -rf *`), and a `cd` that fails
   (`cd nonesiste; rm -rf *`: bash stays where it was). A critical delete after them can pass with no card.
-- Tre casi non vengono seguiti, come nella 0.2.1 (misurato): una `)` fra virgolette dentro `$( … )` nasconde i comandi dopo di
-  lei (`bash -c 'x=$(echo ")"); rm -rf *'`), un `cd` dentro una funzione (`function f { cd ..; }; cd src; f; rm -rf *`), e un
-  `cd` che fallisce (`cd nonesiste; rm -rf *`: bash resta dov'era). Una cancellazione critica dopo di loro può passare senza
-  carta.
 - An `&` right after `\;` or after a backslash at the end of a line is not seen as a background, as in 0.2.1 (measured): in
   `bash -c "cd /d/work/build && find . -exec ls {} \;& rm -rf *"` the `cd` goes to the background and `rm -rf *` deletes the
   project, with no card.
-- Un `&` subito dopo `\;` o dopo una barra rovescia in fondo alla riga non viene visto come sottofondo, come nella 0.2.1
-  (misurato): in `bash -c "cd /d/work/build && find . -exec ls {} \;& rm -rf *"` il `cd` va in sottofondo e `rm -rf *` cancella il
-  progetto, senza carta.
 - Inside WSL `~` is the Linux home: `wsl sh -c "rm -rf ~"` asks naming your Windows home, and `wsl ~ bash -c "rm -rf *"`
   (which starts in the Linux home) passes with no card, as in 0.2.1 (measured, on the text of the command only).
-- Dentro WSL `~` è la casa di Linux: `wsl sh -c "rm -rf ~"` chiede nominando la tua casa di Windows, e `wsl ~ bash -c
-  "rm -rf *"` (che parte nella casa di Linux) passa senza carta, come nella 0.2.1 (misurato, solo sul testo del comando).
 - An example file (such as `.env.example`) that holds a real key, read by a relative name after a `cd` or `pushd` to another
   folder, is judged from the folder of the session: in Full access and Workspace write it passes with no card, as in 0.2.1
   (measured by the checker). The same file named with its full path asks.
-- Un file d'esempio (come `.env.example`) che contiene una chiave vera, letto col nome relativo dopo un `cd` o un `pushd` verso
-  un'altra cartella, viene giudicato dalla cartella della sessione: in Accesso pieno e in Scrive nel progetto passa senza carta,
-  come nella 0.2.1 (misurato dal controllore). Lo stesso file nominato col percorso intero chiede.
 - In Full access, a command that moves into your home without `cd`, `pushd` or `Set-Location` (a variable set in the same
   command, `cd..` written together, `git -C`, `start /d`, `Start-Process -WorkingDirectory`, `env -C`, or `cd C:%HOMEPATH%`)
   and then reads a credential file by a relative name is judged from the folder of the session, as in 0.2.1.
-- In Accesso pieno, un comando che entra nella tua casa senza `cd`, `pushd` o `Set-Location` (una variabile assegnata nello
-  stesso comando, `cd..` scritto attaccato, `git -C`, `start /d`, `Start-Process -WorkingDirectory`, `env -C`, oppure
-  `cd C:%HOMEPATH%`) e poi legge un file di credenziali col nome relativo viene giudicato dalla cartella della sessione, come
-  nella 0.2.1.
 - In Full access a credential file of your home can still be read with no card after a bare drive letter followed by a
   relative path or a `cd` with no drive, after `cd/d` with no space, after `start /d`, or after moving with a PowerShell
   variable.
-- In Accesso pieno un file di credenziali della tua casa si può ancora leggere senza carta dopo la sola lettera del disco
-  seguita da un percorso relativo o da un `cd` senza disco, dopo `cd/d` senza spazio, dopo `start /d`, o dopo uno
-  spostamento con una variabile di PowerShell.
 - A `cd` to a folder written with a wildcard (`cd C:\Users\you\*`, `cd C:\Users\you\Doc*`) is not followed: a read after it
   is judged from the folder the command was in before, as in 0.2.1.
-- Un `cd` verso una cartella scritta con un carattere jolly (`cd C:\Users\tu\*`, `cd C:\Users\tu\Doc*`) non viene seguito:
-  una lettura dopo di lui viene giudicata dalla cartella in cui il comando era prima, come nella 0.2.1.
 - A folder blocked for a device can still be read, at every access level, by a command that first moves next to it and then
   names it with a relative path (for example `cd ..` then `type blocked\file`).
-- Una cartella bloccata per un dispositivo si può ancora leggere, a ogni livello di accesso, con un comando che prima si
-  sposta accanto a lei e poi la nomina con un percorso relativo (per esempio `cd ..` e poi `type bloccata\file`).
 - A command that first moves into the folder above a folder blocked for a device and then reads inside it is not refused
   (as in 0.2.0 and 0.2.1).
-- Un comando che prima si sposta nella cartella sopra una cartella bloccata per un dispositivo e poi ci legge dentro non
-  viene rifiutato (come nella 0.2.0 e nella 0.2.1).
 - In Full access `git clean -fdx`, which also deletes ignored files such as `.env`, passes with no card, and so does a change
   to an `.env.example` file by the file tools (`robocopy /MIR` onto the project or the home is seen as a critical delete).
-- In Accesso pieno `git clean -fdx`, che cancella anche i file ignorati come `.env`, passa senza carta, e così una modifica a
-  un file `.env.example` dagli attrezzi dei file (`robocopy /MIR` sul progetto o sulla casa viene visto come cancellazione
-  critica).
 - Known limits on Windows: a drive letter that is an alias of a folder and a project opened through this computer's own
   network path are not always recognised as the protected place. A path written relative to a drive's current folder is read
   from the folder of the session and from the top of that drive, not from a folder an earlier command moved to.
-- Limiti noti su Windows: una lettera di disco che è il nome di comodo di una cartella e un progetto aperto dal percorso di
-  rete di questo stesso computer non sempre vengono riconosciuti come il posto protetto. Un percorso relativo alla cartella
-  corrente di un disco viene letto dalla cartella della sessione e dalla cima di quel disco, non da una cartella in cui un
-  comando precedente si era spostato.
 - Known limits on Windows: a protected path written through an unusual alias (a file:// address, a prefix glued to the path,
   a variable other than the home ones, an NTFS stream on a folder, a Git Bash special folder) is not always recognised.
-- Limiti noti su Windows: un percorso protetto scritto con un alias insolito (un indirizzo file://, un prefisso incollato al
-  percorso, una variabile diversa da quelle della casa, un flusso NTFS su una cartella, una cartella speciale di Git Bash) non
-  sempre è riconosciuto.
 - A path that names the disk by its volume identifier, by this computer's network address, or with slashes doubled after
   this computer's name is not always recognised as the protected place: in Full access a credential file can be read or
   written with no card, a critical delete can go unseen, and a folder blocked for a device can be read (as in 0.2.1).
-- Un percorso che nomina il disco col suo identificativo di volume, con l'indirizzo di rete di questo computer o con le barre
-  raddoppiate dopo il nome di questo computer non sempre è riconosciuto come il posto protetto: in Accesso pieno un file di
-  credenziali può essere letto o scritto senza carta, una cancellazione critica può passare non vista, e una cartella
-  bloccata per un dispositivo può essere letta (come nella 0.2.1).
 - In Workspace write, reading an ordinary file of the project written in the long form with doubled slashes
   (`\\?\C:\\…\\notes.txt`) now shows one card, "outside the working folder", where it showed none. A path in
   the long form is never read as inside the project: the long form without doubled slashes already asked the same way, and
   joining the slashes is what makes a credential written that way ask. Full access shows no card, On request its usual one;
   the same file written the normal way does not change.
-- In Scrive nel progetto, leggere un file qualunque del progetto scritto nella forma lunga con le barre raddoppiate
-  (`\\?\C:\\…\\note.txt`) ora mostra una carta, «fuori dalla cartella di lavoro», dove prima non ne mostrava. Un
-  percorso nella forma lunga non viene mai letto come dentro il progetto: la forma lunga senza barre raddoppiate chiedeva già
-  così, e unire le barre è ciò che fa chiedere una credenziale scritta in quel modo. In Accesso pieno nessuna carta, in Su
-  richiesta la sua di sempre; lo stesso file scritto in modo normale non cambia.
 - In Full access, the home written as its drive and its path with a slash between them, or with the system drive in place of
   the home drive, is not read as the home (as in 0.2.1).
-- In Accesso pieno la casa scritta come il suo disco e il suo percorso con una barra in mezzo, o col disco di sistema al posto
-  del disco della casa, non viene letta come la casa (come nella 0.2.1).
 - In Full access these still pass with no card: the home, or a folder above it, written with a dot right after its name;
   quotes around the folder part only of a path; and, for a critical delete, a backtick or a backslash in the middle of the
   name.
-- In Accesso pieno questi passano ancora senza carta: la casa, o una cartella sopra di lei, scritta con un punto subito dopo
-  il nome; le virgolette attorno alla sola parte della cartella di un percorso; e, per una cancellazione critica, un accento
-  grave o una barra rovescia in mezzo al nome.
 - A drive-less path that is spelled like a protected one may ask or be refused even when it points to another disk: a command
   is also read on the disk of TALOS, on the disk of your home and on every disk it names; the file tools read it on the disk
   of the project and on the disk of TALOS.
-- Un percorso senza disco scritto come uno protetto può chiedere o essere rifiutato anche se porta su un altro disco: un
-  comando viene letto anche sul disco di TALOS, sul disco della tua casa e su ogni disco che nomina; gli attrezzi dei file lo
-  leggono sul disco del progetto e sul disco di TALOS.
 - With WSL installed and «Automatic», a command whose program also exists in Linux runs there, where the same path means
   another place: the card can show for a file that command would not have reached.
-- Con WSL installato e «Automatico», un comando il cui programma esiste anche in Linux gira lì, dove lo stesso percorso
-  indica un altro posto: la carta può comparire per un file che quel comando non avrebbe raggiunto.
 ## desktop-v0.2.2 — 2026-11-15
 
 ### Security
@@ -3125,19 +1966,9 @@ share. Nothing else changes from 0.2.6.
   connector or plugin, asks on its own. The question can come back for a tool you already allowed when your data could
   leave the PC: for example after the assistant has run a command or written a file in the same answer. «Full access» does
   not ask, as for the other tools; Plan mode does not offer them.
-- **Gli strumenti dei connettori (i server MCP), dei plugin e di Tool Forge ora chiedono prima di partire.** Dalla 0.1.0
-  alla 0.2.1 partivano senza domanda, con qualsiasi permesso, anche in «Solo lettura». Ora chiedono ogni volta che li
-  usi, anche in «Scrive nel progetto», dove scrivere nel progetto non chiede, finché non scegli «Per questo strumento in
-  questa sessione», che toglie la domanda per quello strumento di quel connettore, plugin o Tool Forge fino alla fine
-  della conversazione o finché TALOS non si riavvia; un altro strumento, o lo stesso strumento di un altro connettore o plugin, chiede per conto suo. La domanda può
-  tornare per uno strumento già consentito quando i tuoi dati potrebbero uscire dal PC: per esempio dopo che l'assistente
-  ha lanciato un comando o scritto un file nella stessa risposta. «Accesso pieno» non chiede, come per gli altri
-  strumenti; la modalità Piano non li offre.
 
 - **In «Research only» these tools are now refused, without a question.** In 0.2.1 they ran there too; «Research only»
   lets the assistant search and read, not use the tools of connectors, plugins or Tool Forge.
-- **In «Solo ricerca» questi strumenti ora sono rifiutati, senza domanda.** Nella 0.2.1 partivano anche lì; «Solo ricerca»
-  lascia cercare e leggere, non usare gli strumenti dei connettori, dei plugin o di Tool Forge.
 
 - **In «Read only» these tools ask each time, and only for that once.** From 0.1.0 to 0.2.1 «Read only» did not stop
   them. The question says that the tool can change things outside your PC, and offers only «Allow once» and «Deny». A
@@ -3147,80 +1978,42 @@ share. Nothing else changes from 0.2.6.
   connect to it and offers none of its tools, so no question appears, and the chat says that the connector did not start.
   The core of TALOS asks for such a tool too, for a program built on it that does not check the standard. If the connector
   later says something different about that tool, TALOS asks again for the rest of the conversation, until TALOS restarts.
-- **In «Solo lettura» questi strumenti chiedono ogni volta, e solo per quella volta.** Dalla 0.1.0 alla 0.2.1 «Solo
-  lettura» non li fermava. La domanda dice che lo strumento può cambiare cose fuori dal tuo PC, e offre solo «Consenti una
-  volta» e «Nega». Uno strumento che il suo connettore dichiara di sola lettura parte senza chiedere: in «Solo lettura»
-  TALOS si fida di ciò che il connettore dice dei suoi strumenti, a meno che il connettore non lo dichiari anche
-  distruttivo: allora chiede. Un connettore che scrive «sola lettura» o «distruttivo» in un modo diverso da un semplice sì o
-  no non rispetta lo standard dei connettori: TALOS non si collega e non offre nessuno dei suoi strumenti, quindi non
-  compare nessuna domanda, e la chat dice che il connettore non è partito. Il nucleo di TALOS chiede anche per uno strumento
-  così, per un programma costruito su TALOS che non controlla lo standard. Se poi il connettore dice altro su quello
-  strumento, TALOS chiede di nuovo per il resto della conversazione, finché TALOS non si riavvia.
 
 - **If you say no to one of these tools, the assistant cannot ask again for the same request in that answer**, in every
   permission mode: the same tool with the same details gets your no at once, and the assistant is told that you already
   said no. The same details written in another order count as the same request. With other details it asks again, and
   if you write to the assistant or answer one of its questions after your no, the same request asks you again. A no that
   does not come from you (a rule or an automatic answer) does not count as yours: the assistant is told who refused.
-- **Se dici di no a uno di questi strumenti, l'assistente non può chiedere di nuovo la stessa cosa in quella risposta**,
-  con qualsiasi permesso: lo stesso strumento con gli stessi dettagli riceve subito il tuo no, e all'assistente si dice
-  che hai già detto di no. Gli stessi dettagli scritti in un altro ordine contano come la stessa richiesta. Con dettagli
-  diversi chiede di nuovo, e se dopo il tuo no scrivi all'assistente o rispondi a una sua domanda, la stessa richiesta ti
-  chiede di nuovo. Un no che non viene da te (una regola o una risposta automatica) non conta come tuo: all'assistente si
-  dice chi ha rifiutato.
 
 - **«Allow all» never includes these questions**: each one is answered on its own card.
-- **«Consenti tutte» non comprende mai queste domande**: a ognuna si risponde sulla sua carta.
 
 - **The card names the tool once, in words you can read** («create issue», not «create_issue»), and the note near the
   buttons says what each yes is worth: «Allow once» this call only, «For this tool» the whole session. When your private
   data could leave the PC, the card says it first, in a red box.
-- **La carta nomina lo strumento una volta sola, in parole che si leggono** («create issue», non «create_issue»), e la nota
-  vicino ai pulsanti dice quanto vale ciascun sì: «Consenti una volta» solo questa chiamata, «Per questo strumento» tutta la
-  sessione. Quando i tuoi dati privati potrebbero uscire dal PC, la carta lo dice per prima cosa, in un riquadro rosso.
 
 - **On the phone these questions show neither the connector nor the tool yet**, and they offer only «Allow once» and
   «Deny». To allow a tool for the whole session, answer on the PC.
-- **Sul telefono queste domande non mostrano ancora né il connettore né lo strumento**, e offrono solo «Consenti una
-  volta» e «Nega». Per consentire uno strumento per tutta la sessione, rispondi dal PC.
 
 ### Known limits (connectors, plugins, Tool Forge)
 
 - In «Read only» a connector that declares one of its tools as read-only, and then changes things with it, runs it
   without a question: TALOS cannot check what the connector really does.
-- In «Solo lettura» un connettore che dichiara di sola lettura un suo strumento, e poi con quello cambia qualcosa, lo fa
-  partire senza domanda: TALOS non può controllare che cosa fa davvero il connettore.
 
 - A yes «For this tool in this session» also counts for the agents this conversation starts, even in another folder, for
   a connector there with the same name (it still needs your trust for that folder).
-- Un sì «Per questo strumento in questa sessione» vale anche per gli agenti che questa conversazione avvia, anche in
-  un'altra cartella, per un connettore lì con lo stesso nome (che deve comunque avere la tua fiducia per quella cartella).
 - A plugin check that runs before each tool cannot stop these tools: it stops only the actions that change your files
   and your data in TALOS (as from 0.1.0).
-- Un controllo di un plugin che parte prima di ogni strumento non può fermare questi strumenti: ferma solo le azioni che
-  cambiano i tuoi file e i tuoi dati in TALOS (come dalla 0.1.0).
 - The TALOS command line (talos-cli 0.1.0 to 0.6.14) has the same gap; this update of the desktop app does not change it.
-- La riga di comando di TALOS (talos-cli dalla 0.1.0 alla 0.6.14) ha la stessa falla; questo aggiornamento dell'app per
-  il PC non la cambia.
 
 ### Fixed
 
 - **On the card of a call written as text, a very long field name now wraps and its value is always visible.** Up to
   0.2.1 a name of a few hundred characters pushed its value off the card, so you could not see what the call would do.
-- **Nella carta di una chiamata scritta come testo, un nome di campo lunghissimo ora va a capo e il suo valore si vede
-  sempre.** Fino alla 0.2.1 un nome di qualche centinaio di caratteri spingeva il valore fuori dalla carta, e non si
-  vedeva che cosa avrebbe fatto la chiamata.
 - **The card of a connector, plugin or Tool Forge tool now shows what the call sends.** Each argument is a row, name and
   value, with the same layout as above. TALOS hides a field named like a secret (a key, a token, a password, at any
   depth) and a value shaped like a key before the card shows it, and cuts a long value with «…»; the card then says how
   many values were cut. Two long names that start the same stay two rows: the second gets a number after it, «(2)».
   The tool still receives every argument whole. On the phone the card does not show them yet.
-- **La carta di uno strumento di un connettore, di un plugin o di Tool Forge ora mostra che cosa manda la chiamata.**
-  Ogni argomento è una riga, nome e valore, con la stessa impaginazione di sopra. TALOS nasconde un campo che ha il nome
-  di un segreto (una chiave, un token, una password, a qualsiasi profondità) e un valore che ha la forma di una chiave
-  prima che la carta lo mostri, e taglia un valore lungo con «…»; la carta dice poi quanti valori ha tagliato. Due nomi
-  lunghi che iniziano allo stesso modo restano due righe: il secondo ha un numero dopo, «(2)». Lo
-  strumento riceve comunque ogni argomento intero. Sul telefono la carta non li mostra ancora.
 - **That card shows every argument the call sends, hides more secrets, and never makes TALOS wait.** Before, a
   call whose arguments were a list, a text or a number showed a card with no rows, an invisible character could make two
   names look the same, some secrets stayed readable (a name like `githubtoken`, a cookie, a key with no end line), and a
@@ -3229,14 +2022,6 @@ share. Nothing else changes from 0.2.6.
   `password_hint` or `clear_cookies: true` stay readable, the card is ready in a few milliseconds and never passes 24,000
   characters. A secret in a JSON text or between escaped quotes, a name like `DB_PASSWORD_2`, a field named `pass` and
   `secrets` written with spaces stay a known limit, fixed in 0.2.3.
-- **Quella carta mostra ogni argomento che manda la chiamata, nasconde più segreti e non fa mai aspettare TALOS.** Prima una chiamata con argomenti fatti di una lista, di un testo o di un numero mostrava una carta
-  senza righe, un carattere invisibile poteva far sembrare uguali due nomi, alcuni segreti restavano leggibili (un nome
-  come `githubtoken`, un cookie, una chiave senza la riga di fine) e un connettore
-  ostile poteva tenere TALOS occupato per più di un secondo o mandare una carta di megabyte; ora quell'argomento è una
-  riga, il carattere invisibile si vede come `\u200b`, quei segreti sono nascosti mentre nomi come `token_limit`,
-  `password_hint` o `clear_cookies: true` restano leggibili, la carta è pronta in pochi millisecondi e non supera mai 24.000
-  caratteri. Un segreto dentro un testo JSON o fra virgolette protette, un nome come `DB_PASSWORD_2`, un campo chiamato
-  `pass` e `secrets` scritto con gli spazi restano un limite noto, curato nella 0.2.3.
 - **The tool row and the terminal hide the same secrets as the card.** Before, the row of a connector tool in the
   conversation showed `password`, `api_key` or a password inside an object in clear in its detail, also while the call was
   still arriving, while the card above it hid them; now the row hides them while the call arrives, while the tool runs,
@@ -3244,13 +2029,6 @@ share. Nothing else changes from 0.2.6.
   hides them in the row as it is written and in the finished row. Before, the card written as text showed a secret inside
   an object or a list in clear; now it hides it like the other card, at any depth. A row with no name now says «value».
   The tool still receives every argument whole.
-- **La riga dello strumento e il terminale nascondono gli stessi segreti della carta.** Prima la riga di uno strumento di
-  un connettore nella conversazione mostrava in chiaro nel suo dettaglio `password`, `api_key` o una password dentro un
-  oggetto, anche mentre la chiamata arrivava, mentre la carta sopra li nascondeva; ora la riga li nasconde mentre la
-  chiamata arriva, mentre lo strumento lavora, alla fine e dopo un ricaricamento. Prima il terminale stampava quei valori
-  nella riga dello strumento sotto la sua carta; ora li nasconde nella riga mentre si scrive e nella riga finita. Prima la
-  carta scritta come testo mostrava in chiaro un segreto dentro un oggetto o una lista; ora lo nasconde come l'altra
-  carta, a qualsiasi profondità. Una riga senza nome ora dice «valore». Lo strumento riceve comunque ogni argomento intero.
 - **While a call arrives, a value of a JSON argument that is not complete is never shown, and two commands in one turn hide their secrets.**
   Before, while the arguments of a call were still arriving, the tool row on the page and in the terminal showed the first
   part of a value: most of a GitHub token, an access key or the password in a web address could be read before the card
@@ -3261,25 +2039,10 @@ share. Nothing else changes from 0.2.6.
   show its value; now it is hidden. Very large arguments (over a million characters or ten thousand names and values) end with «…»
   on the row and inside a value of the card written as text, instead of keeping the page busy for seconds; a value cut
   there is never shown in part. The tool still receives every argument whole.
-- **Mentre una chiamata arriva, un valore non ancora completo di un argomento JSON non si vede mai, e due comandi nello stesso giro nascondono
-  i loro segreti.** Prima, mentre gli argomenti di una chiamata arrivavano, la riga dello strumento nella pagina e nel
-  terminale mostrava la prima parte di un valore: si poteva leggere quasi tutto un token GitHub, una chiave d'accesso o la
-  password dentro un indirizzo web prima che la carta lo nascondesse. Ora un valore di un argomento JSON che sta ancora arrivando si legge «…»
-  finché non è completo, poi la riga lo mostra coi segreti nascosti; quando la chiamata è arrivata la riga mostra ogni
-  valore come prima. Prima, con due comandi nello stesso giro, il gruppo delle attività mostrava i comandi con le loro
-  password nelle righe, nel titolo mentre un comando lavorava e nel riepilogo; ora le nasconde come la riga. Prima un
-  carattere invisibile dentro un nome come `db_password` faceva mostrare al terminale il suo valore; ora è
-  nascosto. Argomenti molto grandi (oltre un milione di caratteri o diecimila fra nomi e valori) finiscono con «…» nella riga e dentro
-  un valore della carta scritta come testo, invece di tenere occupata la pagina per secondi; un valore tagliato lì non si
-  vede mai a metà. Lo strumento riceve comunque ogni argomento intero.
 - **When you already said no to a call of a connector, plugin or Tool Forge tool in this turn, its row now says so.** Before, when the model repeated
   the same call after your no, TALOS did not ask you again, as it should, but the tool row said «The tool rejected the
   request.», as if the tool had refused. Now it says «You had already said no to this same request in this turn, so you
   were not asked again.»
-- **Quando in questo giro hai già detto di no a una chiamata di uno strumento di un connettore, di un plugin o di Tool Forge, ora la sua riga lo dice.** Prima, quando il
-  modello ripeteva la stessa chiamata dopo il tuo no, TALOS non ti chiedeva di nuovo, come deve, ma la riga dello
-  strumento diceva «Lo strumento ha rifiutato la richiesta.», come se avesse rifiutato lo strumento. Ora dice «In questo
-  giro avevi già detto di no a questa stessa richiesta, quindi non ti è stato chiesto di nuovo.»
 
 ### Known limits of 0.2.2
 - **An empty variable in front of a slash** — when the variable is empty or not set, `rm -rf "$EMPTY"/*` is not recognised as a critical deletion. With Full access it runs without asking, as in 0.2.1, and Bash reads it as `rm -rf /*`. 0.2.3 asks for the card here. Until then, do not leave Full access on for commands built from variables you have not set yourself.
@@ -3299,25 +2062,6 @@ share. Nothing else changes from 0.2.6.
 - **On any system, some very long commands can hide a deletion from the check, as in 0.2.1.** In these cases the deletion can run without asking. This was already so in 0.2.1. A later release asks for the card in these cases. Until then, do not use Full access for deletion commands you did not write yourself.
 - **The automatic tests in the source code can reach the system keyring used by the installed app, as in 0.2.1.** This concerns only people who run those tests from the source; using the app does not run them. A later release keeps the tests apart from the app's keyring. Until then, do not run the source tests on a PC where the installed TALOS keeps your keys.
 - **Some secret values placed in a list under certain field names can still show in clear on the permission card and on the tool row, as in 0.2.1.** The model and the tool receive the same values as before; only what you see is affected. A later release hides them. Until then, keep a connector's keys and tokens in that connector's own settings, rather than having the model pass them in the chat.
-
-### Limiti noti della 0.2.2
-- **Una variabile vuota davanti a una barra** — quando la variabile è vuota o non impostata, `rm -rf "$VUOTA"/*` non viene riconosciuto come cancellazione critica. Con Accesso pieno parte senza chiedere, come nella 0.2.1, e bash lo legge come `rm -rf /*`. La 0.2.3 qui chiede la carta. Fino ad allora non lasciare Accesso pieno acceso per comandi costruiti con variabili che non hai impostato tu.
-- **Alcune forme di segreto sulla carta dei connettori** — la 0.2.2 mostra per la prima volta sulla carta gli argomenti del connettore, con i segreti oscurati. Queste quattro forme non sono ancora riconosciute:
-  - i segreti fra virgolette protette in un testo JSON;
-  - i nomi con un numero dopo la parola del segreto, come `DB_PASSWORD_2`;
-  - il nome corto `pass`;
-  - un oggetto `secrets` scritto con gli spazi.
-
-  Il modello e l attrezzo ricevono comunque i valori veri; cambia solo ciò che mostra la carta. La 0.2.3 li oscura, con un banco di testi ostili.
-- **Due punti che mostrano ancora gli argomenti di un connettore senza maschera, come nella 0.2.1** — la copia della pagina della conversazione sul telefono mostra la riga dell attrezzo senza le maschere della carta, e il suggerimento proposto dopo un giro (per esempio «spiega questo comando») può mettere un argomento, senza maschera, nel messaggio proposto. Rileggi il messaggio proposto prima di inviarlo. Erano già così nella 0.2.1; la 0.2.3 li mette dietro le stesse maschere.
-- **Una forma di virgolette di bash poco comune** — quando un comando usa in modo insolito una delle forme di virgolette meno comuni di bash, il controllo dei permessi può perdere il punto in cui le virgolette finiscono, e una cancellazione critica più avanti nello stesso comando non viene riconosciuta. Con Accesso pieno parte senza chiedere, come nella 0.2.1. Una versione successiva chiede la carta ogni volta che il controllo non sa leggere le virgolette. Fino ad allora non lasciare Accesso pieno acceso per comandi che non hai letto tu, soprattutto se mescolano virgolette insolite e una cancellazione.
-- **Altri punti che possono ancora mostrare i valori segreti di un connettore, come nella 0.2.1** — le maschere riconoscono un campo segreto quando il suo nome finisce con una parola di segreto (`db_password`, `api_key`). Un nome in cui la parola del segreto sta altrove, come `password_confirmation` o `apiKeyValue`, si vede ancora in chiaro sulla carta e sulla riga dell attrezzo. Lo stesso succede nella riga del terminale quando gli argomenti arrivano come lista, nella colonna Processi e mentre arrivano argomenti scritti dentro un blocco di codice. Un argomento molto grande può anche rallentare la riga dell attrezzo per circa un quinto di secondo a fine chiamata. Erano già così nella 0.2.1, dove la riga dell attrezzo mostrava ogni argomento senza maschera. Una versione successiva legge le parole di segreto in ogni punto del nome del campo. Fino ad allora preferisci i connettori che leggono i segreti dalle proprie impostazioni invece di riceverli come argomenti, e non condividere lo schermo mentre una chiamata a un connettore porta un segreto.
-- **Alcuni comandi con molti caratteri jolly possono tenere fermo il controllo dei permessi per alcuni secondi, come nella 0.2.1.** Quando un comando cancella file con un modello lungo pieno di `*` o `?`, TALOS può metterci alcuni secondi a decidere se chiederti il permesso, e intanto la chat aspetta. Prima della decisione non parte niente. Era già così nella 0.2.1. Una versione successiva rende veloce questo controllo in ogni caso. Fino ad allora preferisci un modello corto o un elenco di nomi a un solo modello lungo.
-- **L'uso del computer può guardare una tua finestra che passa davanti, come nella 0.2.1** — mentre lavora, l'uso del computer legge la finestra che sta sopra le altre sullo schermo (o la prima finestra dell'app che gli hai chiesto di usare), non una finestra scelta una volta sola all'inizio. Quello che vede, compresa una foto, va al modello. Se durante il compito una tua finestra passa davanti, TALOS può leggerla e mandarla al modello. Prima di agire in un'app che non fa parte del compito ti chiede comunque il permesso con una carta. Non te lo chiede se la tua finestra è della stessa app del compito, o di un'app a cui hai dato «Consenti sempre». Muovere il mouse o scrivere non ferma il compito. Una versione successiva lega il compito alla finestra scelta all'inizio, ti richiede il permesso se la finestra cambia e si ferma quando usi mouse o tastiera. Fino ad allora non usare il PC mentre lavora l'uso del computer, e non dare «Consenti sempre» a un'app in cui tieni finestre tue.
-- **La cancellazione di una cartella importante può non chiedere conferma su macOS e su Android, come nella 0.2.1.** Su macOS il controllo dei permessi può non riconoscere una cartella importante quando il suo nome è scritto con maiuscole diverse, con una lettera accentata nell'altra forma Unicode o con `ß` al posto di `SS`. Su Android può succedere lo stesso con le maiuscole nella memoria condivisa del telefono. In questi casi la cancellazione può partire senza chiedere. Era già così nella 0.2.1. Una versione successiva chiede la carta in questi casi. Fino ad allora non usare Accesso pieno per comandi di cancellazione che non hai scritto tu.
-- **Su ogni sistema, alcuni comandi molto lunghi possono nascondere una cancellazione al controllo, come nella 0.2.1.** In questi casi la cancellazione può partire senza chiedere. Era già così nella 0.2.1. Una versione successiva chiede la carta in questi casi. Fino ad allora non usare Accesso pieno per comandi di cancellazione che non hai scritto tu.
-- **Le prove automatiche del codice sorgente possono raggiungere il portachiavi di sistema usato dall'app installata, come nella 0.2.1.** Riguarda solo chi fa girare quelle prove dal sorgente; usare l'app non le fa partire. Una versione successiva tiene le prove separate dal portachiavi dell'app. Fino ad allora non far girare le prove del sorgente su un PC dove il TALOS installato tiene le tue chiavi.
-- **Alcuni valori segreti messi in un elenco sotto certi nomi di campo possono ancora vedersi in chiaro sulla carta del permesso e sulla riga dello strumento, come nella 0.2.1.** Il modello e lo strumento ricevono gli stessi valori di prima; cambia solo ciò che vedi. Una versione successiva li nasconde. Fino ad allora, tieni le chiavi e i token di un connettore nelle impostazioni del connettore stesso, invece di farli passare dal modello nella chat.
 
 ## desktop-v0.2.1 — 2026-11-10
 
@@ -4108,7 +2852,7 @@ automations can be created from any chat, and search never shows the contents of
 - Many permission fixes: "For this session" merges one tool instead of replacing the map, and a child never acts above
   its parent, even mid-run.
 
-## desktop-v0.1.23 — 2026-10-05 (beta — NOT published: the release gates stopped the build on 2026-10-05, T-04 protection gate conflict; publication still pending, last published version is desktop-v0.1.22)
+## desktop-v0.1.23 — 2026-10-05 (beta — NOT published: the release gates stopped the build on 2026-10-05 over a conflict in a protection check; publication still pending, last published version is desktop-v0.1.22)
 
 A beta: installs of 0.1.22 do not receive it automatically. The headline of this round: when the provider's
 answer is cut mid-flight and its outcome is unknown, TALOS now retries on its own instead of leaving a dead
@@ -4179,10 +2923,10 @@ or to open a page, and the model can read Word, Excel, PowerPoint and PDF files.
 ### Added
 
 - **Automatic updates.** Thirty seconds after start and then every four hours, the app looks for a newer desktop
-  release, downloads it in the background and installs it when you close the app, or right away with *Riavvia ora*.
+  release, downloads it in the background and installs it when you close the app, or right away with *Riavvia ora* ("Restart now").
   Every update manifest is signed with our Ed25519 key, and the app checks the signature before downloading anything.
   A band under the title bar says when an update is ready; a card at the top of *Account, Doctor e backup* holds the
-  switch, on by default. If a session is working, *Riavvia ora* asks before restarting. Preview builds are not updated.
+  switch, on by default. If a session is working, *Riavvia ora* ("Restart now") asks before restarting. Preview builds are not updated.
 - **The agent's commands in the Terminal.** Each turn of the agent gets a read-only tab, *agente · giro N*, with its
   commands one under the other: the command, its output and how it ended. The tab appears without taking the one you
   are using; its dot is green when every command succeeded and red when one failed; it can be closed but not renamed,
@@ -4221,7 +2965,7 @@ or to open a page, and the model can read Word, Excel, PowerPoint and PDF files.
 - Editing a file that is not UTF-8 no longer damages it: a Windows-1252 file lost its accented letters for good while
   the reply said the rest was untouched. The edit is now refused and names the first byte that is not UTF-8, and file
   tools report sizes in bytes.
-- In the Linux home, *Consenti in questa cartella* covers the whole folder, and a file changed by someone else while
+- In the Linux home, *Consenti in questa cartella* ("Allow in this folder") covers the whole folder, and a file changed by someone else while
   its approval card was open is not overwritten.
 - On a worktree created by Git for Windows, Linux git's «not a git repository» is explained, with its cause and the fix
   (`git worktree repair --relative-paths`).
@@ -4276,7 +3020,7 @@ large projects, long web pages and command output are also easier for the model 
   Stop, and the wait the provider asks for is honoured, in seconds or milliseconds.
 - Long conversations open already scrolled to the end, behind a loading indicator, instead of being built in view and
   stopping above the last answer.
-- A sub-agent's result in the chat is rendered as Markdown, with *Mostra tutto* when it is long.
+- A sub-agent's result in the chat is rendered as Markdown, with *Mostra tutto* ("Show all") when it is long.
 
 ### Changed
 
@@ -4287,7 +3031,7 @@ large projects, long web pages and command output are also easier for the model 
   Library.
 - The dialog that configures a provider has a single *Salva*: it saves the key you pasted and the changed address or
   timeout, closes, and confirms. Errors stay inside the dialog.
-- *Riprendi il lavoro* on the Home lists your conversations, not the helper sessions of a delegation.
+- *Riprendi il lavoro* ("Resume work") on the Home lists your conversations, not the helper sessions of a delegation.
 - Choice cards (permissions, web search source, model files) align their content to the top, so the titles in a row
   line up.
 - When the context does not fit, a long first turn can be compacted inside the turn; your request stays word for word

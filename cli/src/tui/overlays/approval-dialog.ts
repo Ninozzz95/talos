@@ -5,6 +5,7 @@ import type {UserApprovalChoice} from '../approval.ts';
 import {compileRules,PATH_BOUNDARY_RULE,patternNamesOnlyAVerb} from '../../security/evaluate.ts';
 import {explainPermission,simulatePermission,type PermissionExplanation,type PermissionSegmentExplanation,type PermissionSimulation} from '../../security/permission-explanation.ts';
 import {mcpWithoutItsTool,opaqueSecretCommand,permissionActionToRule} from '../../security/persist.ts';
+import {segmentShellCommand} from '../../security/shell-segmentation.ts';
 import {displayWidth,splitGraphemes} from '../text-width.ts';
 import {sliceByHeights} from './scroll-window.ts';
 import type {PermissionAction,PermissionEffect,RuleSetInput} from '../../security/types.ts';
@@ -127,7 +128,10 @@ const exactCommandCard=(action:PermissionAction)=>action.tool==='Bash'&&action.s
   &&!action.sensitive&&!action.sensitivePath&&!action.homeCredential&&!action.networkRequested&&!action.network&&!opaqueSecretCommand(action);
 /* Owner 09/10/2026 («Sì, con la carta»): a change of OpenRouter's excluded providers is asked every time, so no «session» or «always». */
 const PROVIDER_CHANGES=new Set(['provider_exclude','provider_allow']);
+// A masked string must never decide whether a command on a secret is read-only.
+const commandChoices=new WeakMap<PermissionAction,ReadonlyArray<ApprovalChoiceRow>>();
 export function approvalChoicesFor(action:PermissionAction|null|undefined):ReadonlyArray<ApprovalChoiceRow>{
+  const decided=action&&commandChoices.get(action);if(decided)return decided;
   if(action?.operation==='research_start')return RESEARCH_CARD;
   /* decision 155: a critical deletion is answered once, every time */
   if(action?.criticalDelete)return NETWORK_ONCE;
@@ -248,6 +252,34 @@ export function explainApproval({rules,action,projectRoot,persists}:{rules:RuleS
   try{explanation=explainPermission(compileRules(rules),action,{projectRoot});}catch(error){return{explanationError:errorText(error)};}
   try{return{explanation,alwaysSimulation:simulateAllowAlways({rules,action,projectRoot,persists})};}
   catch(error){return{explanation,alwaysSimulation:{writes:null,refused:`cannot be previewed: ${errorText(error)}`}};}
+}
+
+/* Explain and simulate on the original first. Only the resulting copy crosses onApproval.
+   Split the already masked line for display so a PEM body or quoted value spanning lines
+   never loses its context. Never attach a verdict to a differently split command. */
+export function approvalForDisplay(pending:PendingTuiApproval,diagnostic:(text:string)=>string):PendingTuiApproval{
+  const raw=pending.action.command;
+  if(!raw)return pending;
+  const shown=field(pending.rawPayload,'command','comando')??'[redacted]';
+  if(raw===shown)return pending;
+  const action={...pending.action,command:shown};
+  commandChoices.set(action,approvalChoicesFor(pending.action));
+  const rule=(text:string)=>text===`Bash(${raw})`?`Bash(${shown})`:diagnostic(text);
+  let parts:ReturnType<typeof segmentShellCommand>=[];
+  try{parts=segmentShellCommand(shown);}catch{/* The full line is still on the card. */}
+  function explain(value:PermissionExplanation):PermissionExplanation{
+    const aligned=parts.length===value.segments.length&&parts.every((part,i)=>part.operatorBefore===value.segments[i]?.operatorBefore);
+    return{...value,reason:diagnostic(value.reason),...(value.rule?{rule:rule(value.rule)}:{}),
+      segments:value.segments.map((segment,i)=>({...segment,command:aligned?parts[i]!.command:'[redacted]',
+        reason:diagnostic(segment.reason),...(segment.rule?{rule:rule(segment.rule)}:{})}))};
+  }
+  const copy={...pending,action,reason:diagnostic(pending.reason)};
+  if(pending.rule)copy.rule=rule(pending.rule);
+  if(pending.explanation)copy.explanation=explain(pending.explanation);
+  if(pending.explanationError)copy.explanationError=diagnostic(pending.explanationError);
+  // A persistent rule would contain the literal. None of these cards can write one.
+  delete copy.alwaysSimulation;
+  return copy;
 }
 
 /* UI Phase 0 D17: the engine's `no rule matched` (security/evaluate.ts) is shown in words; every other reason as it is. */

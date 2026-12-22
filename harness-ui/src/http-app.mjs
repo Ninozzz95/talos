@@ -12,6 +12,8 @@ import { normalizzaReasoningPerModello } from './runtime-owner-adapter.mjs'; // 
 import { contestoDelProgetto as contestoDelProgettoReale } from './contesto-del-progetto.mjs'; // /goal G2c: il preambolo che vede l'agente
 import { creaFiltroGitignore as creaFiltroGitignoreReale } from './gitignore-elenco.mjs';
 import { comprimiDiffPerMessaggio, promptMessaggioCommit, pulisciMessaggioGenerato } from './messaggio-commit.mjs'; // F6-1 ✨, 26/09
+import { componiGiuria, scansioneProfonda, stimaScansione, TETTO_MASSIMO_TOKEN } from './kernel/scansione-profonda.mjs'; // A3 di TALOS Cyber, 16/12: la scansione profonda con la giuria
+import { creaRevisoreAlCommit } from './kernel/revisione-sicurezza.mjs'; // A2 di TALOS Cyber, 16/12: la revisione di sicurezza al commit
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'; // 08/9, BH-06: il nonce CSP del documento, nuovo a ogni risposta; F3 (24/09): il gettone di spegnimento a tempo costante
 import { listRunSummariesForSession, ordinaPerCreazione, readRunHistory, readRunState, removeRun } from './workflow/store.mjs';
 import { readResultBytes } from './workflow/result-store.mjs'; // F-014 (§1.6): l'output integrale di un passo, verificato
@@ -56,11 +58,16 @@ import { ID_CATALOGO_IN_UI, REGISTRO_FORNITORI } from './provider-registry.mjs';
 import { cartelleFrequenti as cartelleFrequentiReale } from './frequent-dirs.mjs';
 import { CustomTaskError, validaCartellaLibera } from './custom-task.mjs'; // automazioni a due porte (08/10/2026): la cartella si verifica alla creazione
 import { RUNTIME_BOOTSTRAP_SCHEMA, RUNTIME_RESOURCE_SCHEMA, parseBootstrapEnvelope } from './runtime-contract.mjs';
-import { codiciDiagnosticiRecenti, getDiagnosticProblem, paramsPubblici, toPublicProblem } from './public-problem.mjs';
+import { codiciDiagnosticiRecenti, getDiagnosticProblem, paramsPubblici, toPublicProblem, MESSAGES } from './public-problem.mjs';
 import { raccogliDiagnosticaSegnalazione } from './segnalazione-problema.mjs'; // «Segnala un problema» (owner 29/10/2026)
+import { ROTTA_PREPARA_SEGNALAZIONE, TETTO_CORPO_SEGNALAZIONE, preparaPerLaFinestra, validaCorpoSegnalazione } from './segnalazione-prepara.mjs'; // riga 86, cura 1, pezzo 2
+import { segretiDelPortachiavi, aggiungiValore } from './segnalazione-segreti-portachiavi.mjs'; // riga 86, giro 3: i valori che il portachiavi tiene davvero
+import { ROTTA_CONVERSAZIONE_SEGNALAZIONE, TETTO_CORPO_CONVERSAZIONE, validaCorpoConversazione, scriviConversazione } from './segnalazione-conversazione.mjs'; // riga 86, cura 3, pezzo 3
+import { valoriDelleChiaviConosciute } from './kernel/talosHarness.mjs';
+import { fuoriLineaDallAmbiente } from './config.mjs';
 import { createSseSession } from './http-lifecycle.mjs';
 import { eventoDiRichiesta } from './remoto/cartelle-dispositivi.mjs'; // R2.1 (24/10/2026): la carta del consenso spinta alla finestra
-import { allineaSessioneDaFuori, iscriviConRigiocata } from './iscrizione-sessione.mjs';
+import { allineaSessioneDaFuori, domandaPerLaCarta, iscriviConRigiocata } from './iscrizione-sessione.mjs';
 import { ROTTE_LUOGHI, PREFISSO_ROTTE_LUOGHI, creaRotteLuoghi } from './computer-use/luoghi-rotte.mjs'; // 03/11/2026: i luoghi di «Consenti sempre»
 import { COMPUTER_USE_ACCESO } from './computer-use/interruttore.mjs'; // decisioni 79-80: spento in questa release
 import { ROTTE_NOTIFICHE, creaRotteNotifiche } from './notifiche-rotte.mjs'; // contratto «notifiche» 31/10/2026: il registro del «visto» nel server
@@ -99,6 +106,8 @@ import { linguaDelTesto } from './lingua-del-testo.mjs'; // owner 28/10/2026 ser
 import { capacitaDichiarate } from './capacita-dei-client.mjs'; // R-34 parte 2: `pending` filtra la carta di una chiamata scritta come testo
 import { statoDelLanciatore } from './kernel/lanciatore-windows.mjs'; // decisione 374 R1 (§10.6): «nipoti seguiti: sì/no» nella diagnostica
 import { requireRicercaDelMessaggio } from './ricerca-due-porte.mjs'; // 01/11/2026: la ricerca a due porte, il campo `ricerca`
+import { creaServizioKali } from './kernel/servizio-kali.mjs'; // B5-UI 16/12/2026: la Console Kali
+import { creaRegistroKali } from './kernel/registro-kali.mjs'; // B5-UI: il registro firmato dei comandi di Kali
 import { TETTI_LATO } from './chat-a-lato.mjs'; // l'Assistente (12/11/2026): da un dispositivo la domanda si chiude prima dei 120 s della chiamata in processo
 
 /*
@@ -279,6 +288,9 @@ const API_ERROR_CODES = new Set([
   'MCP_INVALID',
   /* ⭐ 29/8 — FASE G: un plugin.json malformato, o un pluginId che non combacia nessuna cartella di .harness-ui-plugins/. */
   'PLUGIN_INVALID',
+  /* Riga 117 L2 (16/12/2026): una SKILL.md malformata, uno skillId che non c'è, o una skill che non si può verificare. */
+  'SKILL_INVALID',
+  'SKILL_CHANGED',
   /* ⭐ 30/8, QA visiva (Task 14) — DELETE su una sessione ancora viva (né conclusa né interrotta): un controller attivo potrebbe star lavorando davvero. */
   'SESSION_STILL_RUNNING',
   /* ⭐ 10/10/2026 — l'affitto fra processi: la sessione la tiene un altro processo di TALOS vivo, o è cambiata lì (409). */
@@ -352,7 +364,8 @@ const API_ERROR_CODES = new Set([
   'PAGE_ORIGIN_FORBIDDEN',
   'HOST_FORBIDDEN', 'ORIGIN_FORBIDDEN', // 0.1.25: la guardia dell'Host e delle scritture di tutto il server (guardia-origine.mjs)
   /* ⭐⭐⭐ 05/9, W1-01 — schede terminale per sessione (src/terminal-registry.mjs). Il tetto NON è burocrazia: su Windows ogni PTY porta con sé un processo conhost (node-pty#471). */
-  'TERMINAL_LIMIT_REACHED', 'TERMINAL_STORE_UNAVAILABLE',
+  'TERMINAL_LIMIT_REACHED', 'TERMINAL_STORE_UNAVAILABLE', 'KALI_CYBER_SPENTA',
+  'KALI_CARTA_NON_TROVATA', 'KALI_NOME_SITO_SBAGLIATO', 'KALI_GESTO_RICHIESTO', 'KALI_AMBITO_RIFIUTATO', 'KALI_NON_CONFIGURATA', 'KALI_CARTE_PIENE', 'KALI_CYBER_COLLEGAMENTO', 'KALI_CHIAVI_ROTTE', // B5-UI 16/12/2026: la Console Kali
   'BROWSER_PROXY_SOLO_LOCALE', 'BROWSER_PROXY_NON_HTML', 'BROWSER_PROXY_TROPPO_GRANDE', 'BROWSER_PROXY_IRRAGGIUNGIBILE', // Browser con annotazione 06/9
   /*
    * ⭐⭐⭐ 05/9, W1-05 — lo stato Git di una sessione (src/git-service.mjs),
@@ -365,7 +378,7 @@ const API_ERROR_CODES = new Set([
   'GIT_TIMEOUT', 'GIT_OUTPUT_TOO_LARGE',
   // ⭐ F6-1 (26/09): la scheda GitHub — diff, annulla, commit di ciò che è preparato
   'GIT_DIFF_AREA_INVALID', 'GIT_PATH_UNCHANGED', 'GIT_NOTHING_TO_DISCARD', 'GIT_CONFLICTS', 'GIT_NESTED_REPO',
-  'GIT_STAGED_CHANGED', 'GIT_NOTHING_STAGED', 'GIT_STAGED_OUTSIDE',
+  'GIT_STAGED_CHANGED', 'GIT_NOTHING_STAGED', 'GIT_STAGED_OUTSIDE', 'GIT_OVERRIDE_REFUSED',
   // ⭐ F6-1 passo 3 (26/09): ultimo commit, rami, messi da parte
   'GIT_HEAD_CHANGED', 'GIT_COMMIT_PUSHED', 'GIT_MERGE_COMMIT', 'GIT_COMMIT_OUTSIDE',
   'GIT_BRANCH_INVALID', 'GIT_BRANCH_EXISTS', 'GIT_BRANCH_NOT_FOUND', 'GIT_BRANCH_CURRENT', 'GIT_BRANCH_NOT_MERGED', 'GIT_SWITCH_BLOCKED',
@@ -527,6 +540,15 @@ const STATUS_BY_CODE = Object.freeze({
   BROWSER_PROXY_TROPPO_GRANDE: 413,
   BROWSER_PROXY_IRRAGGIUNGIBILE: 502,
   TERMINAL_STORE_UNAVAILABLE: 503,
+  KALI_CYBER_SPENTA: 403,
+  KALI_CARTA_NON_TROVATA: 404,
+  KALI_NOME_SITO_SBAGLIATO: 422,
+  KALI_GESTO_RICHIESTO: 403,
+  KALI_AMBITO_RIFIUTATO: 422,
+  KALI_NON_CONFIGURATA: 503,
+  KALI_CHIAVI_ROTTE: 503, // B5 giro 3: file delle chiavi del registro vuoto o rotto, mai riscritto
+  KALI_CYBER_COLLEGAMENTO: 409,
+  KALI_CARTE_PIENE: 429,
   /*
    * ⭐⭐⭐ 05/9, W1-05. La famiglia dei 409 è la stessa di SESSION_NOT_READY:
    * la richiesta è legittima, è lo STATO attuale a impedirla, e si risolve.
@@ -549,6 +571,7 @@ const STATUS_BY_CODE = Object.freeze({
   GIT_STAGED_CHANGED: 409,
   GIT_NOTHING_STAGED: 409,
   GIT_STAGED_OUTSIDE: 409,
+  GIT_OVERRIDE_REFUSED: 409,
   /* ⭐ F6-1 passo 3: stessi 409 — HEAD o la pila dei messi da parte cambiati sotto la scheda, un commit già inviato o di unione,
      un ramo che esiste già / non esiste / è quello corrente / non è unito, un cambio che sovrascriverebbe, niente da mettere da parte. */
   GIT_HEAD_CHANGED: 409,
@@ -709,6 +732,9 @@ const STATUS_BY_CODE = Object.freeze({
   MCP_INVALID: 422,
   /** ⭐ 29/8 — FASE G: stesso status di MCP_INVALID, stesso motivo (pluginId, o il file plugin.json stesso) non valido. */
   PLUGIN_INVALID: 422,
+  /** Riga 117 L2: stesso status di PLUGIN_INVALID, stesso motivo. */
+  SKILL_INVALID: 422,
+  SKILL_CHANGED: 409,
   /** ⭐ 30/8 — stesso status di SESSION_NOT_READY: la richiesta è legittima ma lo stato attuale (ancora in corso) la blocca. */
   SESSION_STILL_RUNNING: 409,
   WORKFLOW_RUN_NOT_FINISHED: 409,
@@ -941,6 +967,15 @@ export const MESSAGE_BY_CODE = Object.freeze({
   ORIGIN_FORBIDDEN: 'Changes can be made only from the TALOS window',
   TERMINAL_LIMIT_REACHED: 'You already have the maximum number of open terminals for this session: close one and try again',
   TERMINAL_STORE_UNAVAILABLE: 'Terminals are not available on this server',
+  KALI_CYBER_SPENTA: 'The Kali console opens only when the cyber features are turned on',
+  KALI_CARTA_NON_TROVATA: 'This request is no longer waiting: it was answered or it expired',
+  KALI_NOME_SITO_SBAGLIATO: 'The name you typed is not the name of the site',
+  KALI_GESTO_RICHIESTO: 'This answer counts only when you click in the TALOS window',
+  KALI_AMBITO_RIFIUTATO: 'The scope was not accepted',
+  KALI_NON_CONFIGURATA: 'Kali is not set up on this server',
+  KALI_CHIAVI_ROTTE: 'The key file of the Kali log is empty, damaged, unreadable or not restricted to your user. TALOS never replaces it, so the log stays verifiable: let only your user read the file .cyber/chiavi-ricevute.env, or restore it from a backup',
+  KALI_CYBER_COLLEGAMENTO: 'For safety the cyber features stay off: their switch or the .cyber folder is a link to somewhere else',
+  KALI_CARTE_PIENE: 'Too many requests are waiting: answer the open ones first',
   BROWSER_PROXY_SOLO_LOCALE: 'The annotation proxy only works for a dev server on your computer',
   BROWSER_PROXY_NON_HTML: 'Not an HTML page: open it in Text',
   BROWSER_PROXY_TROPPO_GRANDE: 'The page is over 5 MB',
@@ -965,6 +1000,7 @@ export const MESSAGE_BY_CODE = Object.freeze({
   GIT_STAGED_CHANGED: 'What is staged has changed: look again and retry',
   GIT_NOTHING_STAGED: 'There is nothing staged to commit',
   GIT_STAGED_OUTSIDE: 'There are staged files outside the session folder',
+  GIT_OVERRIDE_REFUSED: 'Nothing is waiting for this choice: commit again to see the card',
   GIT_HEAD_CHANGED: 'The last commit has changed: look again and retry',
   GIT_COMMIT_PUSHED: 'The last commit has already been pushed: it will not be rewritten',
   GIT_MERGE_COMMIT: 'The last commit is a merge: it cannot be undone from here',
@@ -1106,6 +1142,8 @@ export const MESSAGE_BY_CODE = Object.freeze({
   HOOK_INVALID: 'Invalid hook configuration',
   MCP_INVALID: 'Invalid MCP server configuration',
   PLUGIN_INVALID: 'Invalid plugin configuration',
+  SKILL_INVALID: 'Invalid skill',
+  SKILL_CHANGED: 'Skill changed after it was shown',
   SESSION_STILL_RUNNING: 'Session still running — stop it before deleting it',
   SESSION_LEASED: 'This chat is open in another TALOS window',
   SESSION_CHANGED_ELSEWHERE: 'This chat was changed in another TALOS window: open it again',
@@ -1233,7 +1271,7 @@ export const MESSAGE_BY_CODE = Object.freeze({
 
 const SECURITY_HEADERS = Object.freeze({
   'Cache-Control': 'no-store',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self' https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'", // K-I 06/9: `frame-src` è ciò che NOI incorniciamo (una pagina https; il dev server locale passa dal proxy, `intestazioniDocumentoConNonce`); `frame-ancestors 'none'` resta: nessuno incornicia TALOS
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'", // K-I 06/9: `frame-src` è ciò che NOI incorniciamo (cura 029 privacy (b), 17/12: `https:` lo aggiunge SOLO il documento dell'app, dove vive l'anteprima web; una pagina https; il dev server locale passa dal proxy, `intestazioniDocumentoConNonce`); `frame-ancestors 'none'` resta: nessuno incornicia TALOS
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -1298,7 +1336,7 @@ function intestazioniDocumentoConNonce(nonce, host) {
   const csp = SECURITY_HEADERS['Content-Security-Policy']
     .replace("script-src 'self'", () => `script-src 'self' 'nonce-${nonce}'`)
     .replace("style-src 'self'", () => `style-src 'self' 'nonce-${nonce}'`)
-    .replace("frame-src 'self'", () => `frame-src 'self'${proxy}`);
+    .replace("frame-src 'self'", () => `frame-src 'self' https:${proxy}`); // https: solo qui: l'anteprima web incornicia le pagine pubbliche in diretta (`sorgenteDellaCornice`)
   return { 'Content-Security-Policy': csp };
 }
 
@@ -2111,6 +2149,12 @@ const ROTTE_API = Object.freeze([
   /* G-B4 (UIG-1.22, 06/11/2026): the B3 block-version route, and folder-trust (missing since B2's head) — a wrong method answers 405 */
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/blocchi\/versione$/, metodi: ['POST'] },
   { schema: '/api/v1/folder-trust', metodi: ['GET', 'POST'] },
+  /* B5-UI (16/12/2026): la Console Kali (spenta di serie). */
+  /* Giro 3 (16/12/2026): la riga «Funzioni cyber» (GET e POST) mancava, e il guardiano dell'inventario la trovava rossa. */
+  { schema: '/api/v1/cyber/settings', metodi: ['GET', 'POST'] },
+  { schema: /^\/api\/v1\/cyber\/kali\/(stato|registro|registro\/esporta|carte|rifiuti)$/, metodi: ['GET'] }, // giro 2: «Esporta (firmato)»; giro 3: le carte dei rifiuti
+  { schema: /^\/api\/v1\/cyber\/kali\/(ambito|ambito\/prova|ambito\/controlla|installa|ferma)$/, metodi: ['POST'] },
+  { schema: /^\/api\/v1\/cyber\/kali\/carte\/([^/]+)\/(consenti|rifiuta)$/, metodi: ['POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/compaction-policy$/, metodi: ['GET'] },
   /* C1 (10/10/2026): l'ultima richiesta spedita al modello, per la scheda Contesto (prompt di sistema e messaggi grezzi). Sola lettura. */
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/last-request$/, metodi: ['GET'] },
@@ -2131,6 +2175,8 @@ const ROTTE_API = Object.freeze([
   /* C3 tappa 3 (09/10/2026): «Alza il tetto e riprendi» e la sua anteprima (la cifra detta prima). */
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/workflows\/([^/]+)\/(pause|resume|cancel|retry|raise-ceiling)$/, metodi: ['POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/workflows\/([^/]+)\/(retry-preview|ceiling-preview)$/, metodi: ['GET'] },
+  /* Funzione 029 (18/12/2026): «Chiudi subito» della carta dei flussi, la porta della persona di workflow_control close_now. */
+  { schema: /^\/api\/v1\/sessions\/([^/]+)\/workflows\/([^/]+)\/close-now$/, metodi: ['POST'] },
   /* C3 (09/10/2026): le azioni della persona su UN passo fallito. */
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/workflows\/([^/]+)\/steps\/([^/]+)\/(mark-done|set-aside|retry-other-model|resume-verify)$/, metodi: ['POST'] },
   /* F3-51d (25/09/2026): il flusso dal vivo di un run (SSE col cursore sulla sequenza del registro). */
@@ -2191,6 +2237,8 @@ const ROTTE_API = Object.freeze([
   { schema: '/api/v1/doctor/local-engine', metodi: ['POST'] },
   // «Segnala un problema» (owner 29/10/2026): la diagnostica della segnalazione, già ripulita nel server — sola lettura
   { schema: '/api/v1/diagnostica-segnalazione', metodi: ['GET'] },
+  { schema: '/api/v1/segnalazione/prepara', metodi: ['POST'] }, // riga 86, cura 1, pezzo 2
+  { schema: '/api/v1/segnalazione/conversazione', metodi: ['POST'] }, // riga 86, cura 3, pezzo 3: la chat in un file locale
   { schema: '/api/v1/workspace-info', metodi: ['GET'] },
   // Decisioni 173/189/196 (04/11/2026): la fiducia delle cartelle, GET legge e POST scrive; un altro verbo è 405, non 404
   { schema: '/api/v1/folder-trust', metodi: ['GET', 'POST'] },
@@ -2220,6 +2268,8 @@ const ROTTE_API = Object.freeze([
   { schema: '/api/v1/computer-use/settings', metodi: ['GET', 'POST'] },
   { schema: '/api/v1/code-mode-settings', metodi: ['GET', 'POST'] }, // CodeMode (decisione 265): «Unisci i passi in un piccolo programma»
   { schema: '/api/v1/follow-up-settings', metodi: ['GET', 'POST'] }, // riga 238 (0.2.7): «Proponi i prossimi messaggi»
+  { schema: '/api/v1/cache-prewarm', metodi: ['POST'] }, // VELOCITA V1.2 (riga 309): la persona comincia a scrivere
+  { schema: '/api/v1/cache-prewarm-settings', metodi: ['GET', 'POST'] }, // VELOCITA V1.2 (riga 309): «Preriscalda la cache», acceso di serie
   { schema: '/api/v1/public-catalog/settings', metodi: ['GET', 'POST'] }, // 0.2.2 (SignPath): «Catalogo pubblico dei modelli» // decisione 310 (06/11/2026): «Uso del computer (Anteprima)», spento di serie
   { schema: '/api/v1/assistant-settings', metodi: ['GET', 'POST'] }, // l'Assistente (11/11/2026): con che modello pensa
   { schema: '/api/v1/keep-awake-settings', metodi: ['GET', 'POST'] }, // 01/11/2026: «Tieni sveglio il PC»
@@ -2255,6 +2305,7 @@ const ROTTE_API = Object.freeze([
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/processes\/resources$/, metodi: ['GET'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/local-servers$/, metodi: ['GET'] }, // owner 27/10/2026: i server locali per la striscia del Browser
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/metrics$/, metodi: ['GET'] },
+  { schema: /^\/api\/v1\/sessions\/([^/]+)\/consumo$/, metodi: ['GET'] }, // 029 (owner 16/12): rapporto di consumo e consigli
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/git\/status$/, metodi: ['GET'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/git\/branch$/, metodi: ['GET'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/git\/diff$/, metodi: ['GET'] }, // F6-1, 26/09
@@ -2376,7 +2427,7 @@ const ROTTE_API = Object.freeze([
   { schema: /^\/api\/v1\/huggingface\/downloads\/([^/]+)\/(pause|resume|cancel)$/, metodi: ['POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/cancel$/, metodi: ['POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/terminals\/([^/]+)\/close$/, metodi: ['POST'] },
-  { schema: /^\/api\/v1\/sessions\/([^/]+)\/git\/(stage|unstage|commit|discard|commit-staged|amend|undo-commit|switch|branch-create|branch-rename|branch-delete|stash|stash-pop|stash-drop|hunk|commit-message|fetch|fetch-stop|pull|push)$/, metodi: ['POST'] },
+  { schema: /^\/api\/v1\/sessions\/([^/]+)\/git\/(stage|unstage|commit|discard|commit-staged|amend|undo-commit|switch|branch-create|branch-rename|branch-delete|stash|stash-pop|stash-drop|hunk|commit-message|security-deep|security-override|fetch|fetch-stop|pull|push)$/, metodi: ['POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/rename$/, metodi: ['POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/pin$/, metodi: ['POST'] }, // decisione 69 (03/11): la stella sul server
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/delete$/, metodi: ['POST'] },
@@ -2436,6 +2487,7 @@ const ROTTE_API = Object.freeze([
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/hooks\/([^/]+)\/trust$/, metodi: ['POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/tool-forge\/([^/]+)\/enable$/, metodi: ['POST'] },
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/mcp\/([^/]+)\/trust$/, metodi: ['POST'] },
+  { schema: /^\/api\/v1\/sessions\/([^/]+)\/skills\/([^/]+)\/trust$/, metodi: ['POST'] },
   /* R5.8 (18/10/2026): prova (e riconnessione) di un server MCP fidato, dal PC e dal telefono */
   { schema: /^\/api\/v1\/sessions\/([^/]+)\/mcp\/([^/]+)\/test$/, metodi: ['POST'] },
   /* R5.8 (owner 18/10/2026, «Ferma e libera tutto»): chiudere la sessione sul PC, distinto da eliminarla */
@@ -3250,7 +3302,7 @@ function requireApprovaBody(body) {
     /* E1 (decisione 121): 'strumento' = «Sì per questo strumento in questa conversazione»; il nome lo prende il registro dalla domanda */
     /* Compiti lunghi (owner 13/11/2026 04:35): 'risposta' = «per tutte le chiamate della carta», con un sì o con un no; 'strumento' con
        un no = «No a questo strumento fino al tuo prossimo messaggio». Quale carta li ammette lo decide il registro dalla domanda. */
-    || (conAmbito && (!['cartella', 'percorso', 'volta', 'strumento', 'risposta', 'comando'].includes(body.ambito) || (body.approvato !== true && body.ambito !== 'strumento' && body.ambito !== 'risposta')))
+    || (conAmbito && (!['cartella', 'percorso', 'volta', 'strumento', 'risposta', 'comando', 'flusso'].includes(body.ambito) || (body.approvato !== true && body.ambito !== 'strumento' && body.ambito !== 'risposta')))
     || (conRispostoDa && (typeof body.rispostoDa !== 'string' || body.rispostoDa.length === 0 || body.rispostoDa.length > 200))
   ) {
     const errore = new Error('Invalid body: expected {requestId, approvato} or {requestId, approvato: true, ambito: "cartella"|"percorso"|"volta"|"strumento"}, {requestId, approvato, ambito: "risposta"} or {requestId, approvato: false, ambito: "strumento"}, with an optional rispostoDa');
@@ -3269,7 +3321,7 @@ function requireApprovaBody(body) {
  *   security.rst; GHSA-9f65-56v6-gxw7 (lette il 23-24/09/2026, citate per esteso nella rotta dei Workflow).
  */
 const AZIONI_DELLA_PERSONA = new Set(['approve', 'question', 'settings', 'shell']);
-const FIDUCIE_DELLA_PERSONA = new Set(['hooks', 'mcp', 'plugins']);
+const FIDUCIE_DELLA_PERSONA = new Set(['hooks', 'mcp', 'plugins', 'skills']);
 
 function rifiutoOrigineApprovazione(req, { token }) {
   const origin = req.headers.origin;
@@ -3281,6 +3333,23 @@ function rifiutoOrigineApprovazione(req, { token }) {
   if (origin === undefined && fetchSite === undefined && !token) return 'non-browser-senza-gettone';
   if ((origin !== undefined && !originiAmmesse.has(origin))
     || (fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none')) return 'altra-finestra';
+  return null;
+}
+
+/*
+ * B5-UI (16/12/2026) — LA GUARDIA DEL GESTO della Console Kali, più stretta di `rifiutoOrigineApprovazione`: il sì a un comando
+ *   delicato vale solo da un clic nella finestra di TALOS. Origin PRESENTE e di loopback sulla porta del server, Sec-Fetch-Site
+ *   ESATTAMENTE same-origin, corpo JSON. Un programma senza questi campi si rifiuta anche col gettone del server (a differenza
+ *   delle carte della chat): il gesto è della persona, non di chi conosce il gettone.
+ */
+export function rifiutoGestoKali(req) {
+  const origin = req.headers.origin;
+  const porta = req.socket?.localPort;
+  const ammesse = Number.isSafeInteger(porta) && porta > 0
+    ? new Set(['127.0.0.1', 'localhost', '[::1]'].map((h) => `http://${h}:${porta}`)) : new Set();
+  if (typeof origin !== 'string' || !ammesse.has(origin)) return 'origine';
+  if (req.headers['sec-fetch-site'] !== 'same-origin') return 'sito';
+  if (!/^application\/json(?:;|$)/iu.test(String(req.headers['content-type'] ?? ''))) return 'tipo';
   return null;
 }
 
@@ -3655,9 +3724,11 @@ export function leggiRispostaMiglioramento(contenuto) {
 }
 
 export function createHttpApp({
+  agenteDesktop = null,
   /** ⛔ 16/09 — il tetto sul corpo delle richieste: 10 MiB di serie, vedi `MAX_REQUEST_BODY_BYTES`. Iniettabile per i test. */
   limiteCorpoByte = MAX_REQUEST_BODY_BYTES,
   staticHandler, sessionRegistry = null, workflowStore = null, contextService = null, listaTaskDisponibili = () => [],
+  cartellaSegnalazioni = null, // riga 86, cura 3: la conversazione in un file, solo al clic; null ⇒ la rotta risponde 404
   cartellaEsportazioni = null, // Context Manager dal dispositivo: le copie dell'esportazione, fuori dal progetto
   workflowStoreAltro = null, // owner 10/10/2026: l'archivio Workflow di un altro processo TALOS, solo da leggere
   // F3-51c (25/09/2026): orchestratore e scheduler dei Workflow — senza, Avvia e i controlli rispondono «non disponibile» (D22)
@@ -3691,6 +3762,10 @@ export function createHttpApp({
   /* 0.2.2 (SignPath): «Catalogo pubblico dei modelli» (`catalogo-pubblico.mjs`): la sua riga, e la scelta di un modello di OpenRouter dalle
      rotte delle sessioni (una scelta della persona riapre la lista spenta) */
   catalogoPubblico = null,
+  /* VELOCITA V1.2 (riga 309, 18/12/2026): `(modello) => Promise` di `preconnessione-fornitori.mjs`; senza, nessuna rete all apertura */
+  preconnessioneFornitori = null,
+  /* VELOCITA V1.2 (riga 309): `preriscaldo-cache.mjs`; senza, nessun preriscaldo */
+  preriscaldoCache = null, impostazionePreriscaldo = null,
   /* 01/11/2026, «Tieni sveglio il PC»: `{ leggi, scrivi }` (`impostazioni-pc-sveglio.mjs`) e se il server gira dentro l'app installata */
   impostazioniPcSveglio = null,
   nellAppInstallata = () => false,
@@ -3746,6 +3821,15 @@ export function createHttpApp({
    * una voce partendo da una stringa arrivata dal client.
    */
   terminalRegistry = null,
+  /** TALOS Cyber B4: vero solo quando la persona ha acceso le funzioni cyber; di serie spente (la Console Kali si rifiuta). */
+  funzioniCyberAccese = () => false,
+  /** B5-UI (16/12/2026): la Console Kali. `servizioKali` già fatto, oppure `kaliConfig` ({ percorsoRegistro, chiavi, casa, cartellaAmbiti,
+   *  risolviTxt, scarica }) e il servizio nasce qui col registro firmato (`creaRegistroKali`, aperto alla prima voce). Di serie: niente. */
+  servizioKali = null,
+  kaliConfig = null,
+  /** B5 giro 2 (16/12/2026): la riga «Funzioni cyber» di Impostazioni › Sicurezza e privacy (`kali-del-server.mjs` `impostazioneCyber`):
+     `{ leggi(): { acceso, motivo? }, scrivi({ acceso }) }`. Senza, la rotta `/api/v1/cyber/settings` risponde 503. */
+  impostazioneCyber = null,
   /*
    * ⭐⭐⭐ 07/9 — il BROWSER VIVO (`src/browser-sessione-viva.mjs`): un Chromium di sistema pilotato
    * dal server, per le pagine che l'iframe non può mostrare. Facoltativo come ogni altro store:
@@ -3762,6 +3846,8 @@ export function createHttpApp({
    * ⛔⛔ Non espone il push, e non può: quella porta non esiste nel servizio.
    */
   gitService = null,
+  /* A2 di TALOS Cyber: la chiave che firma le ricevute (config.firmaRicevute), per la ricevuta della revisione di sicurezza al commit. */
+  firmaRicevute = null,
   /* ⭐ F6-3 (27/09) — le PR con `gh` (`src/gh-service.mjs`): stato, installazione, collegamento, PR. Senza, le rotte GitHub rispondono 503. */
   ghService = null,
   // ⭐⭐⭐ 28/8 — owner, coda: "directory più usate (tipo desktop downloads)". Zero config esterna (solo os.homedir()) — il default reale basta, nessun cablaggio in server.mjs come serve invece per elencaCartelleProgetto (quella dipende da TALOS_HARNESS_UI_PROJECT_DIRS).
@@ -3780,6 +3866,10 @@ export function createHttpApp({
   hfImageProxyFn = null,
   runtimeBootstrapFn = null,
   providerStore = null,
+  portachiaviSegnalazione = null, // riga 86, giro 3: il portachiavi del server (piano ChatGPT, identità remota, ogni voce elencabile)
+  /* riga 86, giro 5 (giudice 17/12): portachiavi che non si è aperto all avvio ⇒ il server passa `async () => portachiavi | null`, un nuovo
+     tentativo a ogni segnalazione; null qui = nessun portachiavi di proposito (profilo di prova), la segnalazione resta com era */
+  riapriPortachiaviSegnalazione = null,
   /** ⭐ 03/9 — la sonda che chiede al provider se accetta la credenziale. Facoltativa: senza, la rotta di prova risponde «non configurata» invece di fingere un esito. */
   providerProbe = null,
   catalogoFornitoriFn = null, // P-E (12/09, Astra): catalogo pubblico models.dev dei diretti, con il solo controllo della presenza della chiave
@@ -4008,6 +4098,22 @@ export function createHttpApp({
     if (pezzi.length < 6 || pezzi[0] !== '' || pezzi[1] !== 'api' || pezzi[2] !== 'v1' || pezzi[3] !== 'pagine') return false;
     return lasciapassarePagine.etichetta(pezzi[4]) === etichetta;
   }
+
+  const kali = servizioKali ?? (kaliConfig ? creaServizioKali({
+    ...kaliConfig, funzioniCyberAccese,
+    /* B5 giro 3 (verifica-b5r2, difetto B): il portachiavi del server c'è sempre, ma le chiavi possono mancare (file vuoto, parziale, rotto).
+       Allora il registro NON si apre: 503 col motivo (`KALI_CHIAVI_ROTTE`), non un 500 da una chiave `undefined`. */
+    creaRegistro: kaliConfig.percorsoRegistro && kaliConfig.chiavi
+      ? () => {
+        const c = kaliConfig.chiavi;
+        if (!c.chiavePrivata || !c.chiavePubblica || !c.keyId) {
+          const motivo = typeof c.problema === 'function' ? c.problema() : null;
+          throw Object.assign(new Error('Kali log keys are not usable'), motivo ? { code: 'KALI_CHIAVI_ROTTE', reason: motivo } : { code: 'KALI_NON_CONFIGURATA' });
+        }
+        return creaRegistroKali({ percorso: kaliConfig.percorsoRegistro, chiavePrivata: c.chiavePrivata, chiavePubblica: c.chiavePubblica, keyId: c.keyId });
+      }
+      : null,
+  }) : null);
 
   async function handle(req, res) {
     if (req.aborted || res.destroyed) return;
@@ -4309,13 +4415,21 @@ export function createHttpApp({
     // ⛔ non una regex di rotta: il GUARDIANO dell'inventario (404 contro 405) le legge tutte come rotte, e questa è un cancello
     const PREFISSO_SESSIONI = '/api/v1/sessions/';
     /*
-     * ⛔ «Gettone sempre», modo prove del server vero (forma §1.2 e §3.3): le sette azioni che sono della persona. Col gettone il confine è il cookie e questo
+     * ⛔ «Gettone sempre», modo prove del server vero (forma §1.2 e §3.3): le otto azioni che sono della persona (anche la fiducia di una skill, REV-A 1 del 16/12). Col gettone il confine è il cookie e questo
      *   non conta; senza gettone un programma senza intestazioni non le raggiunge, un `Origin` finto sì: difesa in profondità, non il confine. Un punto solo, e
      *   non sette rotte da ricordare. Il ponte non passa di qui perché il modo prove non ha ponte con un dispositivo vero.
      */
+    /* Giro 3 (giudice R1): anche la fiducia della cartella è della persona, sotto lo stesso cancello. */
+    if (origineStrettaSenzaGettone && !token && method === 'POST' && !req[ORIGINE_REMOTA] && url.pathname === '/api/v1/folder-trust'
+      && rifiutoOrigineApprovazione(req, { token })) {
+      sendJson(res, 403, errorEnvelope('REMOTE_ORIGIN_FORBIDDEN', clock), method);
+      return;
+    }
     if (origineStrettaSenzaGettone && !token && method === 'POST' && !req[ORIGINE_REMOTA] && url.pathname.startsWith(PREFISSO_SESSIONI)) {
       const coda = url.pathname.slice(PREFISSO_SESSIONI.length).split('/').slice(1);
-      const dellaPersona = (coda.length === 1 && AZIONI_DELLA_PERSONA.has(coda[0])) || (coda.length === 3 && FIDUCIE_DELLA_PERSONA.has(coda[0]) && coda[2] === 'trust');
+      const dellaPersona = (coda.length === 1 && AZIONI_DELLA_PERSONA.has(coda[0])) || (coda.length === 3 && FIDUCIE_DELLA_PERSONA.has(coda[0]) && coda[2] === 'trust')
+        /* A2 giro 5 (O3): il gettone del «salva comunque» è un'azione della persona come l'approvazione */
+        || (coda.length === 2 && coda[0] === 'git' && coda[1] === 'security-override');
       if (dellaPersona && rifiutoOrigineApprovazione(req, { token })) {
         sendJson(res, 403, errorEnvelope('REMOTE_ORIGIN_FORBIDDEN', clock), method);
         return;
@@ -4528,6 +4642,45 @@ export function createHttpApp({
      *   `Idempotency-Replayed: true` (Hermes). Senza runtime (registro assente o recupero fallito) ⇒ 503 «non disponibile»:
      *   un run avviato che nessuno esegue sarebbe un avvio finto.
      */
+    /*
+     * Funzione 029 (18/12/2026, carta dei flussi): «Chiudi subito» — the person's door of workflow_control close_now on a PROGRAM
+     *   run of this conversation (session-registry.mjs `chiudiSubitoIlFlusso`, the same rule and the same per-run timer as the
+     *   model's). Program runs live in the registry, not in the Workflow store, so no store or runtime is needed. The same guard
+     *   as every Workflow command: exact JSON {commandId}, this window's Origin or the token. 200 with the count closed now
+     *   (0 = nothing left: idempotent); 409 while the run is still going (stop it first); 404 for a run that is not this
+     *   conversation's. Hermes run_agent.py:992 close → _close_active_children(soft=False).
+     */
+    const workflowCloseNowPath = method === 'POST' && sessionRegistry
+      && /^\/api\/v1\/sessions\/([^/]+)\/workflows\/([^/]+)\/close-now$/.exec(url.pathname);
+    if (workflowCloseNowPath) {
+      try {
+        requireNoQuery(url);
+        const contentType = typeof req.headers['content-type'] === 'string'
+          ? req.headers['content-type'].split(';', 1)[0].trim().toLowerCase() : '';
+        if (contentType !== 'application/json') throw Object.assign(new Error('A Workflow command requires application/json'), { code: 'QUERY_INVALID' });
+        const rifiutoOrigine = rifiutoOrigineApprovazione(req, { token });
+        if (rifiutoOrigine) {
+          throw Object.assign(new Error(rifiutoOrigine === 'non-browser-senza-gettone'
+            ? 'A Workflow command from a non-browser client requires the TALOS token'
+            : 'A Workflow command must originate from this TALOS window'), { code: 'WORKFLOW_COMMAND_ORIGIN_FORBIDDEN' });
+        }
+        const body = await leggiCorpoJsonCon(req, Math.min(limiteCorpoByte, 4_096));
+        if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 || typeof body.commandId !== 'string') {
+          throw Object.assign(new Error('Workflow command body is invalid'), { code: 'QUERY_INVALID' });
+        }
+        let sessionId, runId;
+        try { sessionId = decodeURIComponent(workflowCloseNowPath[1]); runId = decodeURIComponent(workflowCloseNowPath[2]); }
+        catch { sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method); return; }
+        const esito = sessionRegistry.chiudiSubitoIlFlusso?.(sessionId, runId);
+        if (esito === 'in-corso') { sendJson(res, 409, errorEnvelope('WORKFLOW_RUN_STATE_CONFLICT', clock), method); return; }
+        if (!Number.isSafeInteger(esito)) { sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method); return; }
+        sendJson(res, 200, successEnvelope({ runId, closed: esito }, clock), method, { 'Cache-Control': 'private, no-store' });
+      } catch (error) {
+        const normalized = normalizeError(error);
+        sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
+      }
+      return;
+    }
     const workflowStartPath = method === 'POST' && /^\/api\/v1\/workflows\/([^/]+)\/versions\/([^/]+)\/start$/.exec(url.pathname);
     const workflowControlPath = method === 'POST'
       && /^\/api\/v1\/sessions\/([^/]+)\/workflows\/([^/]+)\/(pause|resume|cancel|retry|raise-ceiling)$/.exec(url.pathname);
@@ -4584,6 +4737,19 @@ export function createHttpApp({
           } catch { sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method); return; }
           // di chi è il run: la sessione esiste e il run è suo — altrimenti 404, come le letture del grafo
           if (!sessionExistsFn(sessionId)) { sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method); return; }
+          /* Card 029 round 4 (live test 18/12, Stop answered 500): a PROGRAM run of this root is driven by its program, not by
+             the workflow runtime. Cancel goes the model's way (abort + the forced close armed once); any other control, or a run
+             already over, is a typed 409. A run the registry does not hold falls through (the catch below types it too). */
+          const delFlusso = workflowControlPath && typeof sessionRegistry?.controllaIlFlusso === 'function'
+            ? sessionRegistry.controllaIlFlusso(sessionId, runId, workflowControlPath[3]) : 'estranea';
+          if (delFlusso === 'annullata') {
+            sendJson(res, 202, successEnvelope({ runId, action: 'cancel', status: 'cancelled', deduplicated: false }, clock), method,
+              { 'Cache-Control': 'private, no-store' });
+            return;
+          }
+          if (delFlusso === 'programma' || delFlusso === 'finita') {
+            sendJson(res, 409, errorEnvelope('WORKFLOW_RUN_STATE_CONFLICT', clock), method); return;
+          }
           let run;
           try { run = await readRunState(workflowStore, { runId }); }
           catch (error) {
@@ -4607,7 +4773,9 @@ export function createHttpApp({
           'Cache-Control': 'private, no-store', ...(data.deduplicated ? { 'Idempotency-Replayed': 'true' } : {}),
         });
       } catch (error) {
-        const normalized = normalizeError(error);
+        // card 029 round 4: a program run the runtime refuses (e.g. after a restart) is a state conflict, never an INTERNAL_ERROR 500
+        const normalized = error?.code === 'WORKFLOW_PROGRAM_RUN_NOT_CONTROLLABLE'
+          ? { code: 'WORKFLOW_RUN_STATE_CONFLICT', statusCode: 409 } : normalizeError(error);
         sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
       }
       return;
@@ -5145,6 +5313,63 @@ export function createHttpApp({
        presenza accesa (`TALOS_PRESENZA_DA_APP=1`), dietro la guardia d'origine delle scritture; `presente` dev'essere un booleano,
        altrimenti 400 e lo stato resta com'era (Performance: un corpo sbagliato non accende la carta). */
     /* Solo POST: gli altri metodi cadono nell'inventario (ROTTE_API), che risponde 405 con Allow — come ogni altra rotta. */
+    /*
+     * Riga 86, cura 1, pezzo 2 (giudice 16/12): la segnalazione pubblica la prepara QUI il nucleo comune, coi valori delle chiavi della
+     *   persona (portachiavi in memoria, chiave della ricerca, ambiente), i nomi del PC e TALOS_OFFLINE. Dietro le guardie di tutte le
+     *   scritture (biscotto, Origin, tetto del corpo); il testo ricevuto non va su disco né nei registri (nessun `errore` nell inviluppo:
+     *   il messaggio di JSON.parse riporta un pezzo del corpo); la risposta non porta mai i valori (`preparaPerLaFinestra`).
+     */
+    if (url.pathname === ROTTA_PREPARA_SEGNALAZIONE && method === 'POST') {
+      try {
+        requireNoQuery(url);
+        const corpo = await leggiCorpoJson(req, TETTO_CORPO_SEGNALAZIONE);
+        let chiaveRicerca = null;
+        try { chiaveRicerca = searchSourceStore?.perKernel?.()?.ricercaWeb?.apiKey ?? null; } catch { chiaveRicerca = null; }
+        /* giro 5, M2 (giudice 17/12): portachiavi non aperto all avvio ⇒ un nuovo tentativo; ancora chiuso ⇒ niente diagnostica
+           (chat e registri) senza il confronto: codice fisso PROVIDER_STORE_UNAVAILABLE, mai solo un avviso nel registro */
+        let portachiavi = portachiaviSegnalazione;
+        if (!portachiavi && typeof riapriPortachiaviSegnalazione === 'function') {
+          try { portachiavi = (await riapriPortachiaviSegnalazione()) ?? null; } catch { portachiavi = null; }
+          if (!portachiavi && validaCorpoSegnalazione(corpo).diagnostica) throw Object.assign(new Error('Keychain not available for the report'), { code: 'PROVIDER_STORE_UNAVAILABLE' });
+        }
+        /* giro 3: ciò che il portachiavi tiene davvero; una lettura fallita lancia e la segnalazione non si prepara.
+           giro 5, M1: l ambiente passa dal nucleo (invariato); portachiavi, chiave della ricerca e segreti in memoria passano dal
+           filtro UNICO del lettore (`aggiungiValore`, ogni lunghezza non vuota), mai dalla soglia di 16 caratteri del nucleo */
+        const segretiNoti = await valoriDelleChiaviConosciute({ chiavi: [], ambiente: process.env, ospiteRottoChiude: false });
+        for (const v of portachiavi ? await segretiDelPortachiavi({ keyring: portachiavi }) : []) aggiungiValore(segretiNoti, v);
+        aggiungiValore(segretiNoti, chiaveRicerca);
+        let inMemoria = [];
+        /* giro 5-bis, F2 (giudice 17/12 15:07): segreti in memoria illeggibili ⇒ come il portachiavi mancante: con chat o registri si
+           rifiuta, stesso codice e messaggio fissi; senza diagnostica si va avanti come prima */
+        try { inMemoria = typeof providerStore?.segretiInMemoria === 'function' ? await providerStore.segretiInMemoria() : []; } catch {
+          if (validaCorpoSegnalazione(corpo).diagnostica) throw Object.assign(new Error('Keychain not available for the report'), { code: 'PROVIDER_STORE_UNAVAILABLE' });
+          inMemoria = [];
+        }
+        for (const v of Array.isArray(inMemoria) ? inMemoria : []) aggiungiValore(segretiNoti, v);
+        /* cura 3 (owner 17/12): niente conversazione nel corpo pubblico; dei codici d errore entrano solo quelli dell elenco MESSAGES */
+        const data = preparaPerLaFinestra(corpo, { segretiNoti, codiciNoti: Object.keys(MESSAGES), offline: fuoriLineaDallAmbiente(process.env.TALOS_OFFLINE) });
+        sendJson(res, 200, successEnvelope(data, clock), method, { 'Cache-Control': 'private, no-store' });
+      } catch (error) { const normalized = normalizeError(error); sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock), method); }
+      return;
+    }
+    /*
+     * Riga 86, cura 3, pezzo 3 (owner 17/12): la conversazione della sessione corrente in un file Markdown nello store dei dati di TALOS,
+     *   SOLO su richiesta della finestra (stesse guardie delle scritture: biscotto, Origin, tetto del corpo). Il testo non passa mai dalla
+     *   pagina pubblica: la risposta porta solo il percorso, la persona lo allega da sé.
+     */
+    if (url.pathname === ROTTA_CONVERSAZIONE_SEGNALAZIONE && method === 'POST') {
+      try {
+        requireNoQuery(url);
+        /* cura 029: solo dalla finestra; una richiesta senza Origin (anche col biscotto giusto) non scrive file */
+        if (req.headers.origin === undefined) throw Object.assign(new Error('The report file must come from the TALOS window'), { code: 'ORIGIN_FORBIDDEN' });
+        const { sessionId, lingua } = validaCorpoConversazione(await leggiCorpoJson(req, TETTO_CORPO_CONVERSAZIONE));
+        const esportato = cartellaSegnalazioni ? sessionRegistry?.esporta?.(sessionId) : null;
+        if (!esportato) { sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method); return; }
+        const { percorso, byte, troncata, messaggi, totali } = scriviConversazione({ cartella: cartellaSegnalazioni, esportato, lingua, adesso: new Date(clock()) });
+        sendJson(res, 200, successEnvelope({ percorso, byte, troncata, messaggi, totali }, clock), method, { 'Cache-Control': 'private, no-store' });
+      } catch (error) { const normalized = normalizeError(error); sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock), method); }
+      return;
+    }
     if (method === 'POST' && url.pathname === '/api/v1/presence') {
       if (!presenzaDaApp) { sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method); return; }
       try {
@@ -6846,6 +7071,10 @@ export function createHttpApp({
          */
         /* 0.2.2: il modello scelto per la sessione nuova; se è di OpenRouter, la sua lista si può leggere già per il primo giro */
         if (typeof modello === 'string') catalogoPubblico?.segnaSceltaDelModello(modello);
+        /* VELOCITA V1.2 (riga 309): il socket verso il fornitore si apre mentre la persona scrive; mai un errore per chi chiama */
+        if (typeof modello === 'string' && typeof preconnessioneFornitori === 'function') {
+          try { Promise.resolve(preconnessioneFornitori(modello)).catch(() => {}); } catch { /* costa zero se fallisce */ }
+        }
         const esito = sessionRegistry.avvia(taskId, opzioniSessione, origineDellaRichiesta(req));
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
@@ -7096,6 +7325,37 @@ export function createHttpApp({
       return;
     }
 
+    if (method === 'POST' && (url.pathname === '/api/v1/cache-prewarm' || url.pathname === '/api/v1/cache-prewarm-settings')) {
+      /* VELOCITA V1.2 (riga 309): `cache-prewarm` lo chiama l interfaccia quando la persona comincia a scrivere ({ sessionId, modello? });
+         risponde subito con l esito, mai un errore del fornitore. `cache-prewarm-settings` e l interruttore, acceso di serie. */
+      try {
+        requireNoQuery(url);
+        if (req[ORIGINE_REMOTA] || rifiutoOrigineApprovazione(req, { token })) { sendJson(res, 403, errorEnvelope('REMOTE_ORIGIN_FORBIDDEN', clock), method); return; }
+        const body = await leggiCorpoJson(req, 4 * 1024);
+        if (url.pathname === '/api/v1/cache-prewarm-settings') {
+          if (!impostazionePreriscaldo) { const error = new Error('Chat settings not configured'); error.code = 'CHAT_SETTINGS_UNAVAILABLE'; throw error; }
+          if (Object.keys(body || {}).length !== 1 || typeof body.acceso !== 'boolean') { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
+          sendJson(res, 200, successEnvelope(await impostazionePreriscaldo.scrivi({ acceso: body.acceso }), clock), method);
+          return;
+        }
+        const sessione = typeof body?.sessionId === 'string' && body.sessionId.length <= 200 ? body.sessionId : null;
+        const modelloChiesto = typeof body?.modello === 'string' && body.modello.length <= 300 ? body.modello : null;
+        if (!sessione) { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
+        /* giudice 18/12: la sessione deve esistere in QUESTO server (il gettone del server e la guardia d origine dicono chi chiama);
+           il tetto di uno ogni 4 minuti e mezzo sta in `preriscalda`, deciso prima di ogni attesa: 100 chiamate, un preriscaldo */
+        if (!sessionRegistry || typeof sessionRegistry.esiste !== 'function' || !sessionRegistry.esiste(sessione)) {
+          sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method);
+          return;
+        }
+        const esitoPreriscaldo = preriscaldoCache ? await preriscaldoCache.preriscalda({ sessione, modello: modelloChiesto }) : 'spento';
+        sendJson(res, 200, successEnvelope({ esito: esitoPreriscaldo }, clock), method);
+      } catch (error) {
+        const normalized = normalizeError(error);
+        sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
+      }
+      return;
+    }
+
     if (method === 'POST' && url.pathname === '/api/v1/follow-up-settings') {
       /* Riga 238 (0.2.7) — Impostazioni → Chat, «Proponi i prossimi messaggi»: un campo solo, sì o no; spento di serie. Vale dal giro dopo.
          Passa dalla guardia d'origine della finestra come CodeMode; il codice d'errore è quello delle altre impostazioni della Chat. */
@@ -7234,7 +7494,11 @@ export function createHttpApp({
           sendJson(res, 200, successEnvelope({ cartella: esito.cartella, fidata: esito.fidata, cambiate: esito.cambiate, soloPerLaConversazione: true }, clock), method);
           return;
         }
+        const prima = fiduciaCartelle.stato(risolta.cartella);
         const ora = await fiduciaCartelle.imposta(risolta.cartella, fidata, { soloSeMaiChiesta });
+        /* Riga 117 L2 (giudice 16/12 21:03): UNA fiducia, quella del progetto. Il sì su questa carta fissa anche l'impronta delle
+           skill che il progetto ha adesso; un byte cambiato dopo ⇒ quella skill si richiede. Mai un errore per la carta. */
+        if (prima !== true && ora === true) await sessionRegistry.fidaSkillDellaCartella?.(risolta.cartella);
         const { cambiate = [] } = sessionRegistry.riapplicaFiducia?.() ?? {};
         sendJson(res, 200, successEnvelope({ cartella: risolta.cartella, fidata: ora, cambiate }, clock), method);
       } catch (error) {
@@ -7457,6 +7721,77 @@ export function createHttpApp({
      *   quali esistono (dopo un riavvio nessuno: il client ne crea uno nuovo). Stesse regole della rotta qui sotto: niente query,
      *   corpo vuoto.
      */
+    /*
+     * B5-UI (16/12/2026) — LA CONSOLE KALI (bozzetto approvato, variante B). Rotte sottili sul servizio (`kernel/servizio-kali.mjs`).
+     * ⛔ Spente di serie: con le funzioni cyber spente ogni rotta risponde KALI_CYBER_SPENTA, tranne `stato` ({ acceso: false }).
+     * ⛔ Ogni POST passa la guardia del gesto (`rifiutoGestoKali`). Nessuna risposta contiene il gettone della seconda conferma.
+     */
+    if (url.pathname === '/api/v1/cyber/settings' && (method === 'GET' || method === 'POST')) {
+      /* B5 giro 2 (16/12/2026) — Impostazioni › Sicurezza e privacy, «Funzioni cyber»: un campo solo, sì o no, spento di serie. Il gettone
+         lo chiede la guardia comune; la scrittura passa anche dal gesto della finestra (Origin della stessa porta, Sec-Fetch-Site
+         same-origin, JSON) e mai da un'origine remota: accendere la Console Kali si fa solo dal PC. */
+      try {
+        requireNoQuery(url);
+        if (!impostazioneCyber) { const error = new Error('Cyber settings not configured'); error.code = 'KALI_NON_CONFIGURATA'; throw error; }
+        if (method === 'GET') { sendJson(res, 200, successEnvelope(impostazioneCyber.leggi(), clock), method); return; }
+        if (req[ORIGINE_REMOTA] || rifiutoOrigineApprovazione(req, { token })) { sendJson(res, 403, errorEnvelope('REMOTE_ORIGIN_FORBIDDEN', clock), method); return; }
+        if (rifiutoGestoKali(req)) { const error = new Error('A click in the TALOS window is required'); error.code = 'KALI_GESTO_RICHIESTO'; throw error; }
+        const body = await leggiCorpoJson(req, 4 * 1024);
+        const keys = body && typeof body === 'object' && !Array.isArray(body) ? Object.keys(body) : [];
+        if (keys.length !== 1 || typeof body.acceso !== 'boolean') { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
+        let dati;
+        try { dati = impostazioneCyber.scrivi({ acceso: body.acceso }); }
+        catch (errore) { if (errore?.code === 'KALI_CYBER_COLLEGAMENTO') { sendJson(res, 409, errorEnvelope('KALI_CYBER_COLLEGAMENTO', clock), method); return; } throw errore; }
+        sendJson(res, 200, successEnvelope(dati, clock), method);
+      } catch (error) {
+        const normalized = normalizeError(error);
+        sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
+      }
+      return;
+    }
+
+    if (url.pathname.startsWith('/api/v1/cyber/kali/')) {
+      const via = url.pathname.slice('/api/v1/cyber/kali/'.length);
+      const carta = /^carte\/([^/]+)\/(consenti|rifiuta)$/u.exec(via);
+      const getNoti = new Set(['stato', 'registro', 'registro/esporta', 'carte', 'rifiuti']); // giro 2: «Esporta (firmato)» del bozzetto B
+      const postNoti = new Set(['ambito', 'ambito/prova', 'ambito/controlla', 'installa', 'ferma']);
+      if ((method === 'GET' && getNoti.has(via)) || (method === 'POST' && (postNoti.has(via) || carta))) {
+        try {
+          requireNoQuery(url);
+          if (via === 'stato' && funzioniCyberAccese() !== true) {
+            /* B5 giro 2: spente per un collegamento o un file troppo grande ⇒ lo stato dice il motivo (la Console lo spiega). */
+            const motivo = typeof funzioniCyberAccese.motivo === 'function' ? funzioniCyberAccese.motivo() : null;
+            sendJson(res, 200, successEnvelope(motivo ? { acceso: false, motivo } : { acceso: false }, clock), method); return;
+          }
+          /* B5 cablaggio: accese ma senza servizio, lo stato lo DICE (200) invece di rompere la Console; le altre rotte restano 503. */
+          if (via === 'stato' && !kali) { sendJson(res, 200, successEnvelope({ acceso: true, disponibile: false, mancano: ['servizio'] }, clock), method); return; }
+          /* Console Kali giro 5 (K4): «Ferma tutto» (POST ferma, col gesto) resta aperto a funzioni spente: spegnerle non ferma Kali */
+          if (funzioniCyberAccese() !== true && !(method === 'POST' && via === 'ferma')) { const error = new Error('Cyber features off'); error.code = 'KALI_CYBER_SPENTA'; throw error; }
+          if (!kali) { const error = new Error('Kali not configured'); error.code = 'KALI_NON_CONFIGURATA'; throw error; }
+          let dati;
+          if (method === 'GET') {
+            dati = via === 'stato' ? await kali.stato() : via === 'registro' ? kali.leggiRegistro() : via === 'registro/esporta' ? await kali.esportaRegistro() : via === 'rifiuti' ? kali.elencaRifiuti() : kali.elencaCarte();
+          } else {
+            if (rifiutoGestoKali(req)) { const error = new Error('A click in the TALOS window is required'); error.code = 'KALI_GESTO_RICHIESTO'; throw error; }
+            const corpo = await leggiCorpoJson(req);
+            const body = corpo && typeof corpo === 'object' && !Array.isArray(corpo) ? corpo : {};
+            if (carta && carta[2] === 'consenti') dati = await kali.consenti(carta[1], { nomeSito: typeof body.nomeSito === 'string' ? body.nomeSito : null });
+            else if (carta) dati = await kali.rifiuta(carta[1]);
+            else if (via === 'ambito/prova') dati = kali.provaProprieta({ dominio: body.dominio });
+            else if (via === 'ambito/controlla') dati = await kali.controllaProva({ dominio: body.dominio, metodo: body.metodo });
+            else if (via === 'ambito') dati = await kali.attivaAmbito(body);
+            else if (via === 'installa') dati = await kali.installa();
+            else dati = await kali.fermaTutto();
+          }
+          sendJson(res, 200, successEnvelope(dati, clock), method);
+        } catch (error) {
+          const normalized = normalizeError(error);
+          sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
+        }
+        return;
+      }
+    }
+
     if ((method === 'GET' || method === 'POST') && url.pathname === '/api/v1/terminals') {
       try {
         requireNoQuery(url);
@@ -7464,8 +7799,12 @@ export function createHttpApp({
         if (method === 'GET') { sendJson(res, 200, successEnvelope(terminalRegistry.elencaStandalone(), clock), method); return; }
         const body = await leggiCorpoJson(req);
         const keys = body && typeof body === 'object' && !Array.isArray(body) ? Object.keys(body) : [];
-        if (keys.length !== 0) { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
-        const esito = terminalRegistry.creaStandalone();
+        /* ⛔⛔ TALOS Cyber B4 (16/12/2026, PIANO-CYBER-B-KALI.md «B4»): l'unico corpo ammesso oltre a quello vuoto è {tipo:'kali'}, la
+           Console Kali, e solo con le funzioni cyber accese (`funzioniCyberAccese`, di serie spente). Ogni altra chiave o valore: rifiutato. */
+        const kali = keys.length === 1 && keys[0] === 'tipo' && body.tipo === 'kali';
+        if (keys.length !== 0 && !kali) { const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error; }
+        if (kali && funzioniCyberAccese() !== true) { const error = new Error('Cyber features off'); error.code = 'KALI_CYBER_SPENTA'; throw error; }
+        const esito = kali ? terminalRegistry.creaStandalone({ tipo: 'kali' }) : terminalRegistry.creaStandalone();
         if ('erroreAvvio' in esito) { throw erroreDelRegistro(esito); }
         sendJson(res, 200, successEnvelope(esito, clock), method);
       } catch (error) {
@@ -7547,7 +7886,7 @@ export function createHttpApp({
      *   preparato, `gitService.annulla`) e `commit-staged` (commit di ciò che è preparato, con l'impronta che la scheda ha visto,
      *   `gitService.commitPreparato`). Il push resta fuori fino a F6-2, dove l'owner ha deciso come si riscrive.
      */
-    if (method === 'POST' && /^\/api\/v1\/sessions\/([^/]+)\/git\/(stage|unstage|commit|discard|commit-staged|amend|undo-commit|switch|branch-create|branch-rename|branch-delete|stash|stash-pop|stash-drop|hunk|commit-message|fetch|fetch-stop|pull|push|init)$/.test(url.pathname)) {
+    if (method === 'POST' && /^\/api\/v1\/sessions\/([^/]+)\/git\/(stage|unstage|commit|discard|commit-staged|amend|undo-commit|switch|branch-create|branch-rename|branch-delete|stash|stash-pop|stash-drop|hunk|commit-message|security-deep|security-override|fetch|fetch-stop|pull|push|init)$/.test(url.pathname)) {
       try {
         requireNoQuery(url);
         if (!gitService) { const error = new Error('Git not available'); error.code = 'GIT_STORE_UNAVAILABLE'; throw error; }
@@ -7555,12 +7894,17 @@ export function createHttpApp({
         const parti = url.pathname.split('/');
         const sessionId = decodeURIComponent(parti[4]);
         const azione = parti[6];
+        /* A2 giro 5 (O3/O4): senza il gettone del server (modo prove) nessuna intestazione prova che chiede la carta vera
+           (Origin e Sec-Fetch-Site si scrivono da programma): il «salva comunque» lì non si dà mai, il blocco resta */
+        if (azione === 'security-override' && !token) { sendJson(res, 403, errorEnvelope('REMOTE_ORIGIN_FORBIDDEN', clock), method); return; }
         /* ⛔ AL CONTRARIO — solo le chiavi previste da QUESTA azione: un corpo che ne porta altre è rifiutato, mai ignorato in silenzio (un `messaggio` su uno stage vorrebbe dire che chi chiama ha capito un'altra cosa). */
         const AMMESSE = {
-          commit: ['percorsi', 'messaggio'],
-          'commit-staged': ['messaggio', 'impronta'],
+          commit: ['percorsi', 'messaggio', 'salvaComunque'],
+          'commit-staged': ['messaggio', 'impronta', 'salvaComunque'],
           // ⭐ F6-1 passo 3 — ogni azione che riscrive o sceglie porta ciò che la scheda HA VISTO (commit, impronta, indice+commit)
-          amend: ['messaggio', 'impronta', 'commit'],
+          amend: ['messaggio', 'impronta', 'commit', 'salvaComunque'],
+          // Giro 4 di A2: il gettone «salva comunque», chiesto SOLO dalla carta della persona col clic (l'impronta del rifiuto)
+          'security-override': ['impronta'],
           'undo-commit': ['commit'],
           switch: ['ramo'],
           'branch-create': ['ramo'],
@@ -7573,6 +7917,8 @@ export function createHttpApp({
           hunk: ['percorso', 'area', 'indice', 'impronta', 'azione'],
           // ⭐ F6-1 ✨: la prima riga che la persona ha già scritto (facoltativa) e la lingua dell'interfaccia
           'commit-message': ['bozza', 'lingua'],
+          // A3 di TALOS Cyber (16/12): la giuria scelta (3 modelli `fonte:id`, vuoto = di serie), il tetto di token, e la conferma dopo la stima
+          'security-deep': ['modelli', 'tettoToken', 'conferma'],
           // ⭐ F6-2 (27/09): il remoto è l'unica scelta che arriva dalla scheda (conferma, punto 22); scarica e ferma non portano niente
           fetch: ['remoto'],
           'fetch-stop': [],
@@ -7586,11 +7932,19 @@ export function createHttpApp({
         if (chiavi === null || chiavi.some((k) => !ammesse.includes(k))) {
           const error = new Error('Invalid body'); error.code = 'QUERY_INVALID'; throw error;
         }
+        const revisoreSicurezza = () => (typeof sessionRegistry?.chiediAllaSessione === 'function'
+          ? creaRevisoreAlCommit({ chiediAlModello: (prompt, opzioni) => sessionRegistry.chiediAllaSessione(sessionId, prompt, { signal: opzioni?.signal }), firma: firmaRicevute ?? null })
+          : null);
         const PORTE = {
-          commit: () => gitService.commit({ sessionId, percorsi: body.percorsi, messaggio: body.messaggio }),
-          'commit-staged': () => gitService.commitPreparato({ sessionId, messaggio: body.messaggio, impronta: body.impronta }),
+          /* A2 di TALOS Cyber: prima del commit UN revisore di sicurezza col modello della sessione; avvisa in `revisioneSicurezza`.
+             Giro 3 (owner 15/12): blocca SOLO un segreto provato dalle regole locali; `salvaComunque` = l'hash del diff che la persona ha visto. */
+          commit: () => gitService.commit({ sessionId, percorsi: body.percorsi, messaggio: body.messaggio, revisore: revisoreSicurezza(), salvaComunque: typeof body.salvaComunque === 'string' ? body.salvaComunque : null }),
+          'commit-staged': () => gitService.commitPreparato({ sessionId, messaggio: body.messaggio, impronta: body.impronta, revisore: revisoreSicurezza(), salvaComunque: typeof body.salvaComunque === 'string' ? body.salvaComunque : null }),
           discard: () => gitService.annulla({ sessionId, percorsi: body.percorsi }),
-          amend: () => gitService.modificaUltimoCommit({ sessionId, messaggio: body.messaggio, impronta: body.impronta, commit: body.commit }),
+          amend: () => gitService.modificaUltimoCommit({ sessionId, messaggio: body.messaggio, impronta: body.impronta, commit: body.commit, salvaComunque: typeof body.salvaComunque === 'string' ? body.salvaComunque : null }),
+          /* Giro 4 di A2 (N1, N2): questa porta la apre solo la scheda, dopo il clic su «salva comunque» (il modello non chiama le rotte
+             della scheda); il gettone vale 2 minuti, una volta, per l'impronta fermata in questo processo. */
+          'security-override': () => gitService.gettoneDellaPersona({ sessionId, impronta: body.impronta, origine: 'carta-interfaccia' }),
           'undo-commit': () => gitService.annullaUltimoCommit({ sessionId, commit: body.commit }),
           switch: () => gitService.cambiaRamo({ sessionId, ramo: body.ramo }),
           'branch-create': () => gitService.creaRamo({ sessionId, ramo: body.ramo }),
@@ -7618,6 +7972,36 @@ export function createHttpApp({
            *   git, la richiesta la compone `messaggio-commit.mjs` (puro), il modello lo chiama il registro per la strada della
            *   compattazione. Qui si mettono solo in fila: nessuna delle tre sa delle altre.
            */
+          /*
+           * A3 di TALOS Cyber (16/12): la SCANSIONE PROFONDA a richiesta, con la giuria di 3 verificatori indipendenti (kernel
+           *   `scansione-profonda.mjs`). Senza `conferma: true` torna SOLO la stima (nessuna chiamata): la persona vede quanto costa,
+           *   circa 3 volte, prima di partire (decisione dell'owner 15/12). Con la conferma il tetto di token è obbligatorio.
+           */
+          'security-deep': async () => {
+            if (typeof sessionRegistry?.chiediAllaSessione !== 'function') return { erroreAvvio: 'The model is not available on this server', code: 'MODEL_CALL_FAILED' };
+            const modelli = body.modelli ?? [];
+            if (!Array.isArray(modelli) || modelli.length > 3 || modelli.some((m) => typeof m !== 'string' || m.length > 240)) return { erroreAvvio: 'Invalid body', code: 'QUERY_INVALID' };
+            if (body.conferma !== undefined && typeof body.conferma !== 'boolean') return { erroreAvvio: 'Invalid body', code: 'QUERY_INVALID' };
+            const d = await gitService.diffPerMessaggio({ sessionId });
+            if ('erroreAvvio' in d) return d;
+            const giuria = componiGiuria({ modelloSessione: sessionRegistry.modelloPerRete?.(sessionId) ?? null, scelti: modelli });
+            const stima = stimaScansione({ diff: d.testo, giuria });
+            if (body.conferma !== true) return { fase: 'stima', stima, giuria: giuria.modelli, avvisi: giuria.avvisi };
+            if (!Number.isSafeInteger(body.tettoToken) || body.tettoToken <= 0 || body.tettoToken > TETTO_MASSIMO_TOKEN) return { erroreAvvio: 'The token cap must be declared before the scan', code: 'QUERY_INVALID' };
+            if (giuria.modelli.some((m) => !m)) return { erroreAvvio: 'I do not know which model this session uses, so I am not calling it.', code: 'SESSION_MODEL_UNKNOWN' };
+            /* A5 (giro 4): il segnale della scansione arriva alla chiamata (il tetto superato o la richiesta chiusa la fermano davvero) */
+            const finita = new AbortController();
+            res.once?.('close', () => { if (!res.writableEnded) finita.abort(); });
+            const chiedi = (modello) => (prompt, opzioni = {}) => sessionRegistry.chiediAllaSessione(sessionId, prompt, { modello, maxOutputTokens: opzioni.maxOutputTokens, ...(opzioni.signal ? { signal: opzioni.signal } : {}) });
+            const esito = await scansioneProfonda({
+              diff: d.testo,
+              scopritori: [...new Set(giuria.modelli)].map((modello) => ({ modello, chiedi: chiedi(modello) })),
+              verificatori: giuria.modelli.map((modello) => ({ modello, chiedi: chiedi(modello) })),
+              tettoToken: body.tettoToken,
+              signal: finita.signal,
+            });
+            return { fase: 'esito', stima, ...esito };
+          },
           'commit-message': async () => {
             if (typeof sessionRegistry?.chiediAllaSessione !== 'function') return { erroreAvvio: 'The model is not available on this server', code: 'MODEL_CALL_FAILED' };
             if (body.bozza !== undefined && typeof body.bozza !== 'string') return { erroreAvvio: 'Invalid body', code: 'QUERY_INVALID' };
@@ -7948,7 +8332,10 @@ export function createHttpApp({
           if (riconosciuta) richiesta.linguaDelMessaggio = riconosciuta;
         }
         if (typeof richiesta.modello === 'string') catalogoPubblico?.segnaSceltaDelModello(richiesta.modello); // 0.2.2, come POST /sessions
-        const esito = sessionRegistry.avviaLibero(richiesta, origineDellaRichiesta(req));
+        if (typeof richiesta.modello === 'string' && typeof preconnessioneFornitori === 'function') { // VELOCITA V1.2, come POST /sessions
+          try { Promise.resolve(preconnessioneFornitori(richiesta.modello)).catch(() => {}); } catch { /* costa zero se fallisce */ }
+        }
+        const esito = sessionRegistry.avviaLibero({ ...richiesta, autore: 'persona' }, origineDellaRichiesta(req)); // riga 86 cura 1: il primo messaggio e della persona
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
         }
@@ -8843,7 +9230,7 @@ export function createHttpApp({
         const allegatiDellInvio = await allegatiLegabili(sessionRegistry, sessionId, bollaDelClient);
         /* owner 27/10/2026: chi manda il messaggio (un dispositivo, o il PC) — solo col messaggio della persona */
         const paginaBrowser = nuovoMessaggioUtente ? requirePaginaBrowser(body, req) : undefined; // decisione 201
-        const opzioniDelMessaggio = nuovoMessaggioUtente ? { ...(body.contestoModifica ? { contestoModifica: body.contestoModifica } : {}), ...(bolla ? { bolla } : {}), linguaDelMessaggio, ...(paginaBrowser !== undefined ? { paginaBrowser } : {}), ...(body?.allegaSeTroppoGrande === true ? { allegaSeTroppoGrande: true } : {}), dispositivoDelGiro: typeof req[ORIGINE_REMOTA]?.dispositivoId === 'string' ? req[ORIGINE_REMOTA].dispositivoId : null } : null;
+        const opzioniDelMessaggio = nuovoMessaggioUtente ? { autore: 'persona', ...(body.contestoModifica ? { contestoModifica: body.contestoModifica } : {}), ...(bolla ? { bolla } : {}), linguaDelMessaggio, ...(paginaBrowser !== undefined ? { paginaBrowser } : {}), ...(body?.allegaSeTroppoGrande === true ? { allegaSeTroppoGrande: true } : {}), dispositivoDelGiro: typeof req[ORIGINE_REMOTA]?.dispositivoId === 'string' ? req[ORIGINE_REMOTA].dispositivoId : null } : null;
         const esito = sessionRegistry.resume(sessionId, nuovoMessaggioUtente, immagini, ...(opzioniDelMessaggio || ripresaDopo ? [{ ...(opzioniDelMessaggio ?? {}), ...(ripresaDopo ? { ripresaDopo } : {}) }] : []));
         if ('erroreAvvio' in esito) {
           throw erroreDelRegistro(esito);
@@ -9762,7 +10149,7 @@ export function createHttpApp({
         /* il filtro della carta `semprePersona` sta nel registro (`domandaInAttesa`), lo stesso per l'HTTP e per chi legge in processo;
            qui una seconda guardia, nel caso un registro vecchio non lo facesse */
         const visibile = esito?.azione?.semprePersona === true && !capacitaDichiarate(url.searchParams.get('capacita')).has('chiamata-dal-testo') ? null : esito;
-        sendJson(res, 200, successEnvelope({ pending: visibile ?? null }, clock), method, { 'Cache-Control': 'private, no-store' });
+        sendJson(res, 200, successEnvelope({ pending: domandaPerLaCarta(visibile) ?? null }, clock), method, { 'Cache-Control': 'private, no-store' });
       } catch (error) {
         const normalized = normalizeError(error);
         sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
@@ -9888,6 +10275,38 @@ export function createHttpApp({
       return;
     }
 
+    /* Riga 117 L2 — il sì su UNA skill dalla sua riga in Estensioni: come la rotta MCP qui sotto, l'impronta si rilegge dal disco. */
+    const skillTrustMatch = method === 'POST' && sessionRegistry
+      && /^\/api\/v1\/sessions\/([^/]+)\/skills\/([^/]+)\/trust$/.exec(url.pathname);
+    if (skillTrustMatch) {
+      try {
+        requireNoQuery(url);
+        let sessionId;
+        let skillId;
+        try {
+          sessionId = decodeURIComponent(skillTrustMatch[1]);
+          skillId = decodeURIComponent(skillTrustMatch[2]);
+        } catch {
+          sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method);
+          return;
+        }
+        /* Giro 3 (giudice R2): il sì vale solo per l'impronta che la carta ha mostrato; senza, niente fiducia. */
+        const corpoFiducia = await leggiCorpoJson(req);
+        const chiavi = corpoFiducia && typeof corpoFiducia === 'object' && !Array.isArray(corpoFiducia) ? Object.keys(corpoFiducia) : null;
+        if (!chiavi || chiavi.length !== 1 || chiavi[0] !== 'impronta' || typeof corpoFiducia.impronta !== 'string' || !/^[0-9a-f]{64}$/.test(corpoFiducia.impronta)) {
+          sendJson(res, 400, errorEnvelope('QUERY_INVALID', clock), method);
+          return;
+        }
+        const esito = await sessionRegistry.fidaSkill(sessionId, skillId, { impronta: corpoFiducia.impronta });
+        if ('erroreAvvio' in esito) throw erroreDelRegistro(esito);
+        if (req.aborted || res.destroyed) return;
+        sendJson(res, 200, successEnvelope({ ok: true }, clock), method);
+      } catch (error) {
+        const normalized = normalizeError(error);
+        sendJson(res, normalized.statusCode, errorEnvelope(normalized.code, clock, { errore: error }), method);
+      }
+      return;
+    }
     const mcpTrustMatch = method === 'POST' && sessionRegistry
       && /^\/api\/v1\/sessions\/([^/]+)\/mcp\/([^/]+)\/trust$/.exec(url.pathname);
     if (mcpTrustMatch) {
@@ -10450,6 +10869,10 @@ export function createHttpApp({
         requireNoQuery(url);
         if (!providerStore || typeof providerStore.listPublic !== 'function') { const error = new Error('Provider keychain not configured'); error.code = 'PROVIDER_STORE_UNAVAILABLE'; throw error; }
         data = { items: providerStore.listPublic() };
+        const statoEsterno = !req[ORIGINE_REMOTA] && agenteDesktop?.stato();
+        if (statoEsterno) data.claudeCodeEsterno = statoEsterno;
+        const accesso = statoEsterno === 'installato' && agenteDesktop.accesso?.();
+        if (accesso) data.accessoAgenteDesktop = accesso;
       } else if (/^\/api\/v1\/providers\/([^/]+)\/runtime$/.test(url.pathname)) {
         requireNoQuery(url);
         if (!providerStore || typeof providerStore.getRuntime !== 'function') { const error = new Error('Provider keychain not configured'); error.code = 'PROVIDER_STORE_UNAVAILABLE'; throw error; }
@@ -10529,6 +10952,11 @@ export function createHttpApp({
         requireNoQuery(url);
         if (!impostazioneCodeMode) { const error = new Error('Code mode settings not configured'); error.code = 'CODE_MODE_SETTINGS_UNAVAILABLE'; throw error; }
         data = await impostazioneCodeMode.leggi();
+      } else if (url.pathname === '/api/v1/cache-prewarm-settings') {
+        /* VELOCITA V1.2 (riga 309): «Preriscalda la cache», acceso di serie. */
+        requireNoQuery(url);
+        if (!impostazionePreriscaldo) { const error = new Error('Chat settings not configured'); error.code = 'CHAT_SETTINGS_UNAVAILABLE'; throw error; }
+        data = await impostazionePreriscaldo.leggi();
       } else if (url.pathname === '/api/v1/follow-up-settings') {
         /* Riga 238 (0.2.7) — Impostazioni → Chat, «Proponi i prossimi messaggi». */
         requireNoQuery(url);
@@ -10671,6 +11099,8 @@ export function createHttpApp({
         // sola lettura, DERIVATE dagli eventi già persistiti, ⛔ nessuna scrittura
         // nuova sul disco e nessun collettore esterno da montare.
         const metricsMatch = sessionRegistry && /^\/api\/v1\/sessions\/([^/]+)\/metrics$/.exec(url.pathname);
+        // 029 (owner 16/12, fase 1a): il rapporto di consumo della sessione coi consigli — sola lettura, stessa protezione di /metrics
+        const consumoMatch = sessionRegistry && /^\/api\/v1\/sessions\/([^/]+)\/consumo$/.exec(url.pathname);
         // ⭐⭐⭐ W1-01 (05/9) — le SCHEDE TERMINALE di una sessione. Stesso principio
         // esatto di processesMatch qui sopra (sola lettura, per-sessione), con una
         // differenza che conta: ⛔ elenca SOLO le schede di QUESTA sessione, mai
@@ -10807,7 +11237,13 @@ export function createHttpApp({
           });
           data = { ...esitoCornice, via: scelta.via, percheVia: scelta.perche };
         } else if (gitStatusMatch || gitBranchMatch || gitElenchiMatch) {
-          requireNoQuery(url);
+          /* CURA-029 B (LISTA riga 91): la lettura LEGGERA dello stato (il conto del pannello all'apertura di una chat,
+             frontend/src/legacy/app.js) chiede `?leggera=1`, e solo lei: una cartella che non è un repository è un esito
+             normale, non un conflitto, e un 409 lì sporcava la console del browser a ogni chat fuori da git. Risponde 200 con
+             `{ repository: false, code: 'GIT_NOT_A_REPOSITORY' }`, mai voci vuote (si leggerebbero «tutto committato»). Senza
+             `leggera=1` la rotta resta 409 come prima (la scheda Git offre «Inizializza»); ogni altra chiave resta QUERY_INVALID. */
+          const leggera = Boolean(gitStatusMatch) && url.searchParams.get('leggera') === '1' && [...url.searchParams.keys()].length === 1;
+          if (!leggera) requireNoQuery(url);
           const trovato = gitStatusMatch ?? gitBranchMatch ?? gitElenchiMatch;
           let sessionId;
           try {
@@ -10826,10 +11262,11 @@ export function createHttpApp({
                   : elenco === 'remotes' ? await gitService.remoti({ sessionId })
                     : elenco === 'sync' ? await gitService.sincronizzazione({ sessionId })
                       : await gitService.ramo({ sessionId });
-          if ('erroreAvvio' in esito) {
+          if (leggera && 'erroreAvvio' in esito && esito.code === 'GIT_NOT_A_REPOSITORY') {
+            data = { repository: false, code: 'GIT_NOT_A_REPOSITORY' };
+          } else if ('erroreAvvio' in esito) {
             throw erroreDelRegistro(esito);
-          }
-          data = esito;
+          } else data = esito;
         } else if (gitDiffMatch) {
           /* ⛔ Solo `percorso` e `area`, ognuna una volta sola: una chiave in più o ripetuta è una domanda sbagliata (QUERY_INVALID),
              mai una parte ignorata. Il percorso lo convalida il servizio (GIT_PATH_INVALID), in un posto solo. */
@@ -11089,6 +11526,21 @@ export function createHttpApp({
            * trovato e curato in `elencaFigli` (06/9). Il campo si dichiara, non si deduce.
            */
           data = { registrato: esito.registrato, motivo: esito.motivo, giri: esito.giri, cache: esito.cache, cacheSessione: esito.cacheSessione ?? null, primoToken: esito.primoToken, chiusura: esito.chiusura, interrotta: esito.interrotta === true, ragionamentiMs: esito.ragionamentiMs ?? {}, ragionamentiInCorsoDaMs: esito.ragionamentiInCorsoDaMs ?? {}, etaEvento: esito.etaEvento ?? null }; // ⭐ 13/09 sera: quanto ha ragionato, anche dopo un riavvio; ATTESA-DA-CAPO 08/10: e l'età dell'evento chiesto
+        } else if (consumoMatch && typeof sessionRegistry.rapportoConsumo === 'function') {
+          requireNoQuery(url); // cura 1a: nessuna domanda accettata, come /metrics senza `eta`
+          let sessionId;
+          try {
+            sessionId = decodeURIComponent(consumoMatch[1]);
+          } catch {
+            sendJson(res, 404, errorEnvelope('NOT_FOUND', clock), method);
+            return;
+          }
+          const esito = sessionRegistry.rapportoConsumo(sessionId);
+          if ('erroreAvvio' in esito) {
+            throw erroreDelRegistro(esito);
+          }
+          const { ok: _ok, ...rapporto } = esito;
+          data = rapporto;
         } else if (skillsMatch) {
           requireNoQuery(url);
           let sessionId;
@@ -11102,7 +11554,8 @@ export function createHttpApp({
           if ('erroreAvvio' in esito) {
             throw erroreDelRegistro(esito);
           }
-          data = { skills: esito.skills, errore: esito.errore };
+          // Riga 117 L1: le skill rotte o in conflitto arrivano in `falliti`, con la frase per la persona; le altre restano.
+          data = { skills: esito.skills, falliti: Array.isArray(esito.falliti) ? esito.falliti : [], errore: esito.errore };
         } else if (libraryMatch) {
           requireNoQuery(url);
           let sessionId;
@@ -11502,9 +11955,12 @@ export function createHttpApp({
     }
   }
 
-  return function httpApp(req, res) {
+  const httpApp = function httpApp(req, res) {
     handle(req, res).catch(() => {
       sendJson(res, 500, errorEnvelope('INTERNAL_ERROR', clock), req.method || 'GET');
     });
   };
+  /* B5-UI: il servizio della Console Kali per il kernel (le carte nascono da qui, mai da una rotta). */
+  Object.defineProperty(httpApp, 'servizioKali', { value: kali, enumerable: false });
+  return httpApp;
 }

@@ -26,9 +26,13 @@ import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { setTimeout as dormi } from 'node:timers/promises';
-import { creaLettoreScheda, creaMemoriaScheda, liberaDellaSolaScheda } from '../src/attesa-scheda.mjs';
-import { creaEmulatore, creaLettoreSse } from '../src/attrezzi-emulati.mjs';
-import { classificaRisposta, codiciAltrui, esitiDelVerdetto, esitoSoloMescolamento, giudizio, pressioneDiMemoria, promozioneDiSerie, regolaCambi, regolaCopiaInRam, regolaEmulati, regolaEsperti, regolaHip, regolaMescolamento, regolaMtp, regolaNonPeggiore, regolaPosti, regolaScheda, regolaTenuta, rinominaRiuscita, verdettoBraccio } from './banco-regole.mjs';
+import { creaLettoreScheda, creaMemoriaScheda, liberaDellaSolaScheda, nomiDispositivi } from '../src/attesa-scheda.mjs';
+import { MOTORE_FISSATO } from '../src/motore-fissato.mjs';
+import { eseguiCura, leggiFinestreKv } from './banco-cure-locali.mjs';
+import { leggiPassoBanco } from './banco-chiamate.mjs';
+import { measureRenderedToolTokens } from '../src/local-resume-prefix.mjs';
+import { creaEmulatore } from '../src/attrezzi-emulati.mjs';
+import { MAX_RICOPIA, argomentiDelCompito, tagliataAlLimite, classificaRisposta, codiciAltrui, esitiDelVerdetto, esitoSoloMescolamento, giudizio, pressioneDiMemoria, promozioneDiSerie, regolaCambi, regolaCopiaInRam, regolaEmulati, regolaEsperti, regolaHip, regolaMescolamento, regolaMtp, regolaNonPeggiore, regolaPosti, regolaScheda, regolaTenuta, rinominaRiuscita, verdettoBraccio } from './banco-regole.mjs';
 import { readGgufHeader } from '../src/gguf-header.mjs';
 import { cartellaScratch } from '../src/scratch.mjs'; // SCRATCH-CANCELLO-01: the bench's throwaway folders under the TALOS scratch root, never in TEMP
 import { createLlamaRouterSupervisor } from '../src/llama-router-supervisor.mjs';
@@ -49,7 +53,9 @@ const CARICAMENTO = arg('caricamento'); // `none`: without the copy of the model
 const SECONDO_MODELLO = arg('secondo-modello'); // only for the change of model, when one family is measured with one version
 const RIFERIMENTO_SCHEDA = arg('riferimento-scheda'); // a file per card and driver: `{ "letturaTs": n }`. Written by the first valid run, read by the next
 if (!Number.isInteger(RIPETIZIONI) || RIPETIZIONI < 3) { console.error('--ripetizioni: almeno 3, la regola è pass^3'); process.exit(2); }
-if (!VECCHIO || !NUOVO || !CPU || !MODELLI.length || !USCITA) { console.error('servono --vecchio --nuovo --cpu --modelli --uscita'); process.exit(2); }
+const CURA = process.argv.includes('--cura') ? Number(arg('cura')) : null;
+if (CURA !== null && ![3,4,5].includes(CURA)) { console.error('--cura 3, 4 o 5'); process.exit(2); }
+if (!NUOVO || !MODELLI.length || !USCITA || (!CURA && (!VECCHIO || !CPU))) { console.error('servono --nuovo --modelli --uscita e, senza --cura, --vecchio --cpu'); process.exit(2); }
 
 const lancia = promisify(execFile);
 const QUI = new URL('..', import.meta.url);
@@ -57,7 +63,6 @@ const QUI = new URL('..', import.meta.url);
 const SCRATCH = readFileSync(new URL('src/scratch.mjs', QUI), 'utf8');
 const FILE_DA_RICOPIARE = SCRATCH.slice(Math.max(0, SCRATCH.indexOf('export function cartellaScratch') - 3000), SCRATCH.indexOf('export function cartellaScratch') + 3000);
 if (!/\bcartellaScratch\b/u.test(FILE_DA_RICOPIARE)) { console.error('il pezzo da ricopiare non contiene il nome da cambiare'); process.exit(2); }
-const MAX_RICOPIA = 4000; // the piece is about 2.000 words, as JSON more, and the thinking comes first: at 2.400 the copy of 01/11 stopped at the limit on both engines
 const PROMPT_LUNGO = readFileSync(new URL('src/llama-server-supervisor.mjs', QUI), 'utf8').slice(0, 15000);
 const ATTREZZO = { type: 'function', function: { name: 'get_time', description: 'Get the current time in a city.', parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] } } };
 const scrivi = (riga) => { appendFileSync(USCITA, `${JSON.stringify(riga)}\n`); console.log(JSON.stringify(riga).slice(0, 400)); };
@@ -119,7 +124,7 @@ async function chat(sup, corpo) {
   if (!r.ok) throw new Error(`HTTP ${r.status} ${JSON.stringify(j).slice(0, 200)}`);
   const t = j.timings ?? {};
   const m = j.choices?.[0]?.message ?? {};
-  return { misura: { ms: Math.round(performance.now() - t0), promptN: t.prompt_n, cacheN: t.cache_n, promptTs: Math.round(t.prompt_per_second ?? 0), genN: t.predicted_n, genTs: +(t.predicted_per_second ?? 0).toFixed(1), bozze: t.draft_n, bozzeOk: t.draft_n_accepted }, messaggio: m };
+  return { misura: { ms: Math.round(performance.now() - t0), promptN: t.prompt_n, cacheN: t.cache_n, promptTs: Math.round(t.prompt_per_second ?? 0), finishReason: j.choices?.[0]?.finish_reason, genN: t.predicted_n ?? j.usage?.completion_tokens, genTs: +(t.predicted_per_second ?? 0).toFixed(1), bozze: t.draft_n, bozzeOk: t.draft_n_accepted }, messaggio: m };
 }
 
 /**
@@ -179,8 +184,7 @@ async function controlli(sup) {
     const m = (await chat(sup, { max_tokens: 1024, messages: [domanda], tools: [ATTREZZO] })).messaggio;
     const c = m.tool_calls?.[0];
     if (!c) throw new Error(`nessuna chiamata: ${String(m.content ?? '').slice(0, 100)}`);
-    if (c.function?.name !== 'get_time') throw new Error(`nome ${c.function?.name}`);
-    JSON.parse(c.function?.arguments || '{}');
+    if (!argomentiDelCompito(m.tool_calls, 'get_time')) throw new Error('atteso get_time per Roma');
     chiamata = { messaggio: m, id: c.id };
     return c.function.arguments;
   }));
@@ -197,15 +201,13 @@ async function controlli(sup) {
   /* Regressions from the list of 01/11: an agent offers dozens of tools, and a call that comes after the thinking must not stay inside it */
   righe.push(await controlla('molti-attrezzi', async () => {
     const m = (await chat(sup, { max_tokens: 1024, messages: [domanda], tools: [...MOLTI_ATTREZZI, ATTREZZO] })).messaggio;
-    const c = m.tool_calls?.[0];
-    if (c?.function?.name !== 'get_time') throw new Error(`tra ${MOLTI_ATTREZZI.length + 1} attrezzi: ${c?.function?.name ?? `nessuna chiamata, ${String(m.content ?? '').slice(0, 80)}`}`);
-    JSON.parse(c.function.arguments || '{}');
+    if (!argomentiDelCompito(m.tool_calls, 'get_time')) throw new Error('atteso get_time per Roma');
     return null;
   }));
   righe.push(await controlla('ragiona-poi-attrezzo', async () => {
     if (!/<think>|reasoning|thinking/iu.test(String(props.chat_template))) return 'n/a';
     const m = (await chat(sup, { max_tokens: 2048, messages: [{ role: 'user', content: 'Think step by step about which tool fits, then find out what time it is in Rome.' }], tools: [ATTREZZO] })).messaggio;
-    if (m.tool_calls?.[0]?.function?.name !== 'get_time') throw new Error(`nessuna chiamata: ${String(m.content ?? '').slice(0, 100)}`);
+    if (!argomentiDelCompito(m.tool_calls, 'get_time')) throw new Error('atteso get_time per Roma');
     if (/<tool_call|"name"\s*:\s*"get_time"/u.test(`${m.content ?? ''}${m.reasoning_content ?? ''}`)) throw new Error('la chiamata è rimasta anche nel testo o nel ragionamento');
     return null;
   }));
@@ -311,11 +313,11 @@ async function corsa({ etichetta, dir, modello, speculativa, router, misura = tr
       riga.primoSegnoCaldo = (await primaParola(sup, agente, { cachePrompt: true }), await primaParola(sup, agente, { cachePrompt: true })); // the first fills the cache, the second is the turn after
       riga.prosa = (await chat(sup, { max_tokens: 600, messages: [{ role: 'user', content: 'Explain in about 250 words how a hash map handles collisions.' }] })).misura;
       const copia = await chat(sup, { max_tokens: MAX_RICOPIA, messages: [{ role: 'user', content: `Rewrite this whole file, renaming the function cartellaScratch to scratchFolder everywhere. Output only the file.\n\n${FILE_DA_RICOPIARE}` }] });
-      riga.ricopia = { ...copia.misura, rinomina: rinominaRiuscita(copia.messaggio.content) };
+      riga.ricopia = { ...copia.misura, tagliata: tagliataAlLimite(copia.misura), rinomina: !copia.messaggio.tool_calls?.length && rinominaRiuscita(copia.messaggio.content, FILE_DA_RICOPIARE, copia.misura) };
       const { righe, build, effettiva } = await controlli(sup);
       riga.build = build;
       riga.effettiva = effettiva;
-      riga.tutteOk = righe.every((c) => c.esito === 'ok' || c.esito === 'n/a');
+      riga.tutteOk = riga.ricopia.rinomina && righe.every((c) => c.esito === 'ok' || c.esito === 'n/a');
       riga.saltate = righe.filter((c) => c.esito === 'n/a').map((c) => c.controllo);
       riga.controlli = righe.map((c) => (c.esito === 'ok' ? c.controllo : `${c.controllo}=${c.esito}${c.motivo ? `(${c.motivo})` : ''}`));
     } else {
@@ -475,6 +477,59 @@ async function tweakFoto({ dir, modello, cartellaFoto }) {
   scrivi(riga);
 }
 
+// Use the authenticated production supervisor, including the same fingerprints, fit and release wait.
+async function bancoLocale({ dir, modello, cura }) {
+  const build = await buildDi(dir);
+  const [numero, commit] = build.split(' ');
+  if (Number(numero) !== MOTORE_FISSATO.build || !/^[a-f0-9]{7,40}$/u.test(commit) || !MOTORE_FISSATO.commit.startsWith(commit)) {
+    throw new Error('Il banco delle cure richiede la build fissata, trovata ' + build);
+  }
+  const binaryPath = join(dir,'llama-server.exe');
+  const { stdout } = await lancia(binaryPath,['--list-devices'],{windowsHide:true,timeout:20_000});
+  const dispositivi = nomiDispositivi(stdout);
+  if (dispositivi.length !== 1 || liberaDellaSolaScheda(stdout) === null) throw new Error('Serve una scheda con memoria libera misurabile');
+  const anticipo = arg('anticipo','predefinito');
+  const { finestre, kv } = leggiFinestreKv(arg('finestre', null), arg('kv', null)); // giudice 15/12: calibrazione della cura 3
+  if (!['predefinito','alternativo','spento','auto'].includes(anticipo)) throw new Error('Profilo di anticipo sconosciuto');
+  const cartella = cartellaScratch('banco-cure-');
+  let attivo;
+  const chiudi = conChiusura(async () => { await attivo?.stop(); await attivo?.attendiUscita(); });
+  const guardia = await sorveglia(() => { void attivo?.stop().catch(() => {}); });
+  const controlla = async (duranteMisura = false) => {
+    if (guardia.stato.fermato || (!duranteMisura && await impegnabileGb() < SOGLIA_IMPEGNABILE_GB)) throw new Error('Memoria impegnabile sotto la soglia');
+  };
+  const misura = async () => {
+    const { stdout: valori } = await lancia('powershell.exe', ['-NoProfile','-NonInteractive','-Command',
+      '$g = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory; ($g | Measure-Object -Property DedicatedUsage -Sum).Sum; ($g | Measure-Object -Property SharedUsage -Sum).Sum'],
+      { windowsHide:true, timeout:20_000 });
+    const [dedicata, condivisa] = valori.trim().split(/\s+/u).map(Number);
+    if (!Number.isFinite(condivisa)) throw new Error('Contatori della scheda non disponibili');
+    return { dedicataMiB: dedicata / 2**20, condivisaMiB: condivisa / 2**20, ...await memoriaGb() };
+  };
+  const crea = op => {
+    const sup = createLlamaServerSupervisor({ binaryPath, gpuLayers:99, motore:{variante:'vulkan',dispositivi},
+      scheda:schedaDi(dir), caricamento:CARICAMENTO, cartellaFoto:cartella, avvisoStrati:true, healthTimeoutMs:600_000, ...op });
+    attivo = sup;
+    return sup;
+  };
+  try {
+    scrivi({ etichetta:'inizio-cura', cura, modello:basename(modello), build, dispositivi, anticipo, caricamento:CARICAMENTO });
+    const ok = await eseguiCura({ cura, modello, crea, cartella, anticipo, ripetizioni:RIPETIZIONI, controlla, misura, finestre, kv,
+      originale:FILE_DA_RICOPIARE, scrivi:r => {
+        segnaPressione(r,guardia);
+        if (r.firmaVerificata && (r.sottoPressione || guardia.stato.fermato)) r.firmaVerificata = null;
+        scrivi(r);
+      } });
+    return ok && !guardia.stato.sottoPressione && !guardia.stato.fermato;
+  } finally {
+    guardia.fine();
+    await chiudi();
+    rmSync(cartella,{recursive:true,force:true});
+  }
+}
+
+// Historical --tweak/--solo-foto diagnostic across builds and arbitrary windows.
+// It cannot approve migration. Only --cura 3 compares complete results and releases a fingerprint.
 async function tweakCrescita({ dir, modello, cartellaFoto }) {
   const riga = { etichetta: 'crescita', modello: basename(modello) };
   const file = 'foto-conversazione.bin';
@@ -505,17 +560,20 @@ async function tweakCrescita({ dir, modello, cartellaFoto }) {
 }
 
 async function tweakAttrezzi({ dir, modello, cartellaFoto }) {
+  const esiti = [];
   const domanda = [{ role: 'user', content: 'Read src/scratch.mjs, then write it back renaming cartellaScratch to scratchFolder everywhere.' },
     { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{"path":"src/scratch.mjs"}' } }] },
     { role: 'tool', tool_call_id: 'c1', content: FILE_DA_RICOPIARE }];
   const LEVE = { spenta: { senzaSpeculativa: true }, serie: { aggiunte: ['--spec-ngram-mod-n-match', '24', '--spec-ngram-mod-n-min', '48', '--spec-ngram-mod-n-max', '64'] }, stretta: { aggiunte: ['--spec-ngram-mod-n-match', '16', '--spec-ngram-mod-n-min', '16', '--spec-ngram-mod-n-max', '256'] } };
   for (const caso of ['spenta', 'serie', 'stretta', 'stretta', 'serie', 'spenta']) {
     const riga = { etichetta: 'attrezzi', modello: basename(modello), caso };
+    let s;
     try {
-      const s = await apriDiretto({ dir, modello, cartellaFoto, ...LEVE[caso] });
+      s = await apriDiretto({ dir, modello, cartellaFoto, ...LEVE[caso] });
       /* the engine's own default temperature: the product sends none */
+      const corpo = { max_tokens: MAX_RICOPIA, messages: domanda, tools: attrezziAgente };
       const r = await s.request('/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(ATTESA_MS),
-        body: JSON.stringify({ max_tokens: MAX_RICOPIA, messages: domanda, tools: attrezziAgente }) });
+        body: JSON.stringify(corpo) });
       const j = await r.json();
       const m = j.choices?.[0]?.message ?? {};
       const t = j.timings ?? {};
@@ -525,11 +583,15 @@ async function tweakAttrezzi({ dir, modello, cartellaFoto }) {
       riga.bozzeOk = t.draft_n_accepted;
       const c = m.tool_calls?.[0];
       riga.chiamata = c?.function?.name ?? null;
-      riga.rinomina = rinominaRiuscita(c?.function?.arguments);
-      await s.chiudi();
+      riga.tagliata = tagliataAlLimite({ genN: t.predicted_n ?? j.usage?.completion_tokens, finishReason: j.choices?.[0]?.finish_reason });
+      riga.rinomina = r.ok && !riga.tagliata && Boolean(argomentiDelCompito(m.tool_calls, 'write_file', FILE_DA_RICOPIARE));
+      riga.toolTokens = await measureRenderedToolTokens(s, corpo);
     } catch (e) { riga.errore = String(e?.message ?? e).slice(0, 300); }
+    finally { await s?.chiudi(); }
+    esiti.push(riga.errore ? 'non misurato' : riga.rinomina ? 'passa' : 'non passa');
     scrivi(riga);
   }
+  return giudizio(esiti);
 }
 
 /**
@@ -808,28 +870,12 @@ async function tweakCopiaInRam({ dir, modello, cartellaFoto }) {
  * dopo una chiamata, che deve valere il pezzo nuovo e non tutta la storia.
  */
 async function tweakEmulati({ dir, modello, cartellaFoto }) {
-  const leggiFlusso = async (risposta) => {
-    const leggi = creaLettoreSse();
-    const t0 = performance.now();
-    const esito = { primoMs: null, testo: '', chiamata: null, timings: null, usage: null };
-    for await (const pezzo of risposta.body) {
-      for (const v of leggi(Buffer.from(pezzo).toString('utf8'))) {
-        const d = v.choices?.[0]?.delta ?? {};
-        if (esito.primoMs === null && (d.content || d.reasoning_content || d.tool_calls)) esito.primoMs = Math.round(performance.now() - t0);
-        esito.testo += d.content ?? '';
-        if (d.tool_calls?.[0]) esito.chiamata = d.tool_calls[0];
-        if (v.timings) esito.timings = v.timings;
-        if (v.usage) esito.usage = v.usage;
-      }
-    }
-    return esito;
-  };
   const corpoDi = (messaggi) => ({ model: basename(modello), stream: true, max_tokens: MAX_RICOPIA, temperature: 0, messages: messaggi, tools: attrezziAgente });
   const COMPITI = {
-    legge: { messaggi: [{ role: 'user', content: 'Read src/scratch.mjs, then write it back renaming cartellaScratch to scratchFolder everywhere.' }], riuscito: (e) => e.chiamata?.function?.name === 'read_file', esito: FILE_DA_RICOPIARE,
-      finale: (e) => e.chiamata?.function?.name === 'write_file' && rinominaRiuscita(e.chiamata.function.arguments) },
-    chiama: { messaggi: [{ role: 'user', content: 'What time is it in Rome? Use the tool.' }], riuscito: (e) => e.chiamata?.function?.name === 'get_time' && /Rome|Roma/u.test(String(e.chiamata.function.arguments)) },
-    'non-chiama': { messaggi: [{ role: 'user', content: 'What is 17 times 23? Answer with the number only, no tools.' }], riuscito: (e) => !e.chiamata && /391/u.test(e.testo) },
+    legge: { messaggi: [{ role: 'user', content: 'Read src/scratch.mjs, then write it back renaming cartellaScratch to scratchFolder everywhere.' }], riuscito: (e) => Boolean(argomentiDelCompito([e.chiamata], 'read_file')), esito: FILE_DA_RICOPIARE,
+      finale: (e) => Boolean(argomentiDelCompito([e.chiamata], 'write_file', FILE_DA_RICOPIARE)) },
+    chiama: { messaggi: [{ role: 'user', content: 'What time is it in Rome? Use the tool.' }], riuscito: (e) => Boolean(argomentiDelCompito([e.chiamata], 'get_time')) },
+    'non-chiama': { messaggi: [{ role: 'user', content: 'What is 17 times 23? Answer with the number only, no tools.' }], riuscito: (e) => !e.chiamata && e.testo.trim() === '391' },
   };
   const righe = [];
   for (const caso of ['chat', 'libero', 'emulata', 'emulata', 'libero', 'chat', 'chat', 'libero', 'emulata']) {
@@ -844,17 +890,19 @@ async function tweakEmulati({ dir, modello, cartellaFoto }) {
       for (const [compito, c] of Object.entries(COMPITI)) {
         const riga = { etichetta: 'emulati', modello: basename(modello), caso, compito, nonEmulabile };
         try {
-          const r = caso === 'chat'
-            ? await s.request('/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(ATTESA_MS), body: JSON.stringify({ ...corpoDi(c.messaggi), tools: undefined }) })
-            : await emulatore.genera(corpoDi(c.messaggi), { signal: AbortSignal.timeout(ATTESA_MS) });
-          if (!r) throw new Error('la porta ha risposto null');
-          const e = await leggiFlusso(r);
+          const passo = messaggi => leggiPassoBanco(() => caso === 'chat'
+            ? s.request('/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(ATTESA_MS), body: JSON.stringify(corpoDi(messaggi)) })
+            : emulatore.genera(corpoDi(messaggi), { signal: AbortSignal.timeout(ATTESA_MS) }));
+          const e = await passo(c.messaggi);
           riga.primoMs = e.primoMs;
-          riga.riuscito = c.riuscito(e);
-          if (c.esito && e.chiamata) {
+          riga.tagliata = e.tagliata;
+          riga.riuscito = e.valido && c.riuscito(e);
+          if (c.esito && riga.riuscito) {
             const storia = [...c.messaggi, { role: 'assistant', content: '', tool_calls: [e.chiamata] }, { role: 'tool', tool_call_id: e.chiamata.id, content: c.esito }];
-            const e2 = await leggiFlusso(await emulatore.genera(corpoDi(storia), { signal: AbortSignal.timeout(ATTESA_MS) }));
-            riga.riuscito = riga.riuscito && c.finale(e2);
+            riga.riuscito = false;
+            const e2 = await passo(storia);
+            riga.tagliata = e2.tagliata;
+            riga.riuscito = e2.valido && c.finale(e2);
             riga.primoMsDopo = e2.primoMs;
             riga.promptDopo = e2.timings?.prompt_n;
             riga.promptTotale = e2.usage?.prompt_tokens;
@@ -891,7 +939,18 @@ function verdetto({ scheda, mescolamento, tenute, cambioDiModello }) {
   return esito;
 }
 
+if (CURA) {
+  let codice = 0;
+  for (const modello of MODELLI) {
+    try { if (!await bancoLocale({ dir: NUOVO, modello, cura: CURA })) codice = 5; }
+    catch (e) { scrivi({etichetta:'errore-cura', cura:CURA, modello:basename(modello), errore:String(e?.message ?? e).slice(0,200)}); codice = 6; break; }
+  }
+  scrivi({ etichetta:'fine-cura', cura:CURA, codice });
+  process.exit(codice);
+}
+
 if (process.argv.includes('--tweak')) {
+  const esiti = [];
   const cartellaFoto = cartellaScratch('banco-foto-');
   scrivi({ etichetta: 'inizio-tweak', quando: new Date().toISOString(), nuovo: await buildDi(NUOVO), modelli: MODELLI.map((m) => basename(m)) });
   for (const modello of MODELLI) {
@@ -902,7 +961,7 @@ if (process.argv.includes('--tweak')) {
     /* 01/11/2026 (Performance, notte): `--solo-foto` misura solo il salvataggio e la rimessa della scheda (foto del prefisso e conversazione a
        mezza finestra) per la soglia di 1 s al 95° percentile; gli altri passaggi non girano */
     if (process.argv.includes('--solo-foto')) continue;
-    await tweakAttrezzi(m);
+    const attrezzi = await tweakAttrezzi(m);
     await tweakRiordino(m);
     const posti = await tweakPosti(m);
     const mtp = await tweakMtp(m);
@@ -910,12 +969,18 @@ if (process.argv.includes('--tweak')) {
     const esperti = await tweakEsperti(m);
     const emulati = await tweakEmulati(m);
     const copiaInRam = await tweakCopiaInRam(m);
-    scrivi({ etichetta: 'regole', modello: basename(modello), posti: regolaPosti(posti), mtp: regolaMtp(mtp), hip: regolaHip(hip), esperti: regolaEsperti(esperti), emulati: regolaEmulati(emulati), copiaInRam: regolaCopiaInRam(copiaInRam) });
+    const regole = { posti: regolaPosti(posti), mtp: regolaMtp(mtp), hip: regolaHip(hip), esperti: regolaEsperti(esperti), emulati: regolaEmulati(emulati), copiaInRam: regolaCopiaInRam(copiaInRam) };
+    scrivi({ etichetta: 'regole', modello: basename(modello), attrezzi, ...regole });
+    esiti.push(attrezzi, regole.posti.esito, regole.emulati.esito, regole.copiaInRam.esito);
+    if (mtp.length) esiti.push(regole.mtp.esito);
+    if (hip.length) esiti.push(regole.hip.esito);
   }
   rmSync(cartellaFoto, { recursive: true, force: true });
-  scrivi({ etichetta: 'fine-tweak', quando: new Date().toISOString() });
-  console.log('EXIT=0');
-  process.exit(0);
+  const esito = giudizio(esiti);
+  const codice = (process.argv.includes('--solo-foto') || esito === 'passa') ? 0 : esito === 'non passa' ? 5 : 6;
+  scrivi({ etichetta: 'fine-tweak', quando: new Date().toISOString(), esito });
+  console.log('EXIT=' + codice);
+  process.exit(codice);
 }
 
 scrivi({ etichetta: 'inizio', quando: new Date().toISOString(), vecchio: await buildDi(VECCHIO), nuovo: await buildDi(NUOVO), modelli: MODELLI.map((m) => basename(m)) });

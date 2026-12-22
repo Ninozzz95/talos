@@ -34,6 +34,7 @@ import { durataBreveRigaViva } from './durata-breve.js'; // owner 27/10/2026: la
 import { disegnaAgenti as disegnaAgentiV2 } from './pannello/agenti.js'; // pannello di destra v2 (owner 29/10/2026): la scheda Agenti approvata
 import { disegnaContesto as disegnaContestoV2 } from './pannello/contesto.js'; // pannello v2: la scheda Contesto (storia nel tempo, indice dei giri che porta al giro)
 import { disegnaProcessiV2 } from './pannello/processi.js'; // pannello v2: la scheda Processi (pagine al posto del tetto di 40)
+import { comandoSfondoPerLoSchermo } from '../condivisi/sfondo-per-lo-schermo.mjs'; // R3 (19/12): la maschera della coda, copia generata (genera-copie-segnalazione.mjs)
 
 /* ⛔ Numeri e orari nella LINGUA CORRENTE, risolti quando si disegna: un formato creato al caricamento resterebbe italiano. */
 const localeNumeri = () => (linguaCorrenteDiT() === 'en' ? 'en-US' : 'it-IT');
@@ -2450,8 +2451,7 @@ export function processiDagliEventi(eventi = [], { adesso = Date.now(), nomiComa
   for (const p of lista) {
     if (!STATI_PROCESSO[p.stato]?.vivo || !Number.isFinite(p.ricevutoA)) continue;
     /* ⛔ Il silenzio si conta dall'ARRIVO: «da quanto non ci dice niente» è una domanda sul nostro
-       collegamento, non sull'orologio del server — con `avviatoA` una sessione rigiocata avrebbe
-       dichiarato in attesa ogni processo mai chiuso di sei ore prima. */
+       collegamento, non sull'orologio del server — con `avviatoA` una sessione rigiocata avrebbe dichiarato in attesa ogni processo mai chiuso di sei ore prima. */
     p.fermoDaMs = adesso - p.ricevutoA;
     /*
      * ⛔ Solo chi era già «in corso» passa a «in attesa»: un processo fermo a `in-avvio` non sta
@@ -2460,6 +2460,6 @@ export function processiDagliEventi(eventi = [], { adesso = Date.now(), nomiComa
      */
     if (p.stato === 'in-corso' && p.fermoDaMs >= SOGLIA_ATTESA_MS) p.stato = 'in-attesa';
   }
-  for (const p of lista) if (tolti.has(p.id)) p.tolto = true;
+  for (const p of lista) { if (tolti.has(p.id)) p.tolto = true; p.comando = comandoSfondoPerLoSchermo(p.comando); } // R3 (19/12): mai un segreto a schermo
   return lista.reverse();
 }

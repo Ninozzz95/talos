@@ -21,6 +21,7 @@
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
+import { argomentiDelCompito } from './banco-regole.mjs';
 
 const arg = (nome, ripiego = null) => { const i = process.argv.indexOf(`--${nome}`); return i === -1 ? ripiego : process.argv[i + 1]; };
 const BINARI = String(arg('binari', '')).split(',').filter(Boolean);
@@ -82,8 +83,7 @@ async function bancoDi(binario, modello) {
       const r = await chat({ messages: [{ role: 'user', content: 'What time is it in Rome? Use the get_time tool.' }], tools: [ATTREZZO] });
       const c = r.choices?.[0]?.message?.tool_calls?.[0];
       if (!c) throw new Error(`nessuna tool_call; testo: ${String(r.choices?.[0]?.message?.content ?? '').slice(0, 120)}`);
-      if (c.function?.name !== 'get_time') throw new Error(`nome ${c.function?.name}`);
-      JSON.parse(c.function?.arguments || '{}');
+      if (!argomentiDelCompito(r.choices[0].message.tool_calls, 'get_time')) throw new Error('atteso get_time per Roma');
       chiamata = { messaggio: r.choices[0].message, id: c.id };
       return c.function.arguments.slice(0, 60);
     }));

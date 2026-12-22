@@ -349,7 +349,7 @@ test('S5-4 (ciclo): ogni pulsante a scritture miste ha la sua carta; il sì copr
   assert.deepEqual(carte[0].strane, [4]);
   assert.equal(carte[1].testo, S5_NOME_2);
   assert.deepEqual(p.eseguite, [S5_NOME_1, S5_NOME_2]);
-  assert.equal(fine.esito, 'riuscito');
+  assert.equal(fine.outcome, 'unverified');
 });
 
 test('S5-5 (ciclo): due «no» fermano il compito; nessuna risposta lo ferma', async () => {
@@ -386,7 +386,7 @@ test('C5 (revisione cloud PR19): con pcNormale il sì a un\'azione non valutabil
   const carte = domande.filter((q) => q.motivo === 'conferma' && q.prova === 'combinazione-malformata');
   assert.equal(carte.length, 2, `una carta per azione: ${JSON.stringify(domande)}`);
   assert.equal(eseguite.length, 2);
-  assert.equal(fine.esito, 'riuscito');
+  assert.equal(fine.outcome, 'unverified');
 });
 
 test('S5-6 (ciclo): due pulsanti a scritture miste nello stesso lotto non entrano nella domanda unica del gruppo', async () => {
@@ -395,7 +395,7 @@ test('S5-6 (ciclo): due pulsanti a scritture miste nello stesso lotto non entran
   assert.equal(p.domande.filter((q) => q.motivo === 'conferme').length, 0, `niente domanda unica: ${JSON.stringify(p.domande)}`);
   assert.equal(p.domande.filter((q) => q.tipo === 'scritture-miste').length, 2);
   assert.deepEqual(p.eseguite, [S5_NOME_1, S5_NOME_2]);
-  assert.equal(fine.esito, 'riuscito');
+  assert.equal(fine.outcome, 'unverified');
 });
 
 test('S5-7 (ciclo): se dopo il sì il pulsante dice altro, non si preme', async () => {
@@ -446,7 +446,7 @@ test('S5-9 (guardia A + S-5): sul sito in guardia la carta del pulsante illeggib
   assert.equal(p.domande[0].tipo, 'scritture-miste');
   assert.deepEqual(p.domande[0].guardia, { sito: 'unicredit.it', perche: 'ingresso', rinnovo: 'ogni-5-minuti-di-azioni' });
   assert.deepEqual(p.eseguite, [S5_NOME_1]);
-  assert.equal(fine.esito, 'riuscito');
+  assert.equal(fine.outcome, 'unverified');
 });
 
 test('S5-9b (rovescio): col «no» il pulsante non si preme e non parte una seconda carta della guardia', async () => {

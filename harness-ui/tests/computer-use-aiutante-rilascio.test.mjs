@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { porteDelComputerUse } from '../src/computer-use/interruttore.mjs';
 import { IMPRONTA_AIUTANTE_PC, NON_DISPONIBILE, percorsoAiutantePredefinito } from '../src/computer-use/aiutante-mcp.mjs';
-import { creaOspiteComputerUse } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse } from './freno-finto-029.mjs';
 import { VARIABILI_DEL_SERVER_DICHIARATE_INNOCUE } from '../src/ambiente-solo-server.mjs';
 import { creaAvvioFiglio, risolviPercorsi } from '../desktop/runtime.mjs';
 import { copiaAiutantePc } from '../desktop/scripts/prepara-pacchetto.mjs';
@@ -59,10 +59,10 @@ test('RIL-02 (S2 b): il testo dice che non c\'è niente da accendere, e l\'attre
   const sessione = { testoDellaPersona: 'apri il blocco note', chiediModello: async () => { throw new Error('mai'); }, chiediDomanda: async () => null, emetti: () => {}, fermato: () => null };
   const opz = { fase: 'esegui', toolCallId: 'x', livelloAccesso: 'accesso-pieno', sessione };
   const senza = await creaOspiteComputerUse({ aiutante: null, registroLuoghi: null })('computer_use', { task: 'open Notepad' }, opz);
-  assert.deepEqual(senza, { ok: false, testo: NON_DISPONIBILE });
+  assert.deepEqual(senza, { ok: false, outcome: 'blocked', testo: NON_DISPONIBILE });
   const nonParte = { apri: async () => ({ ok: false, motivo: 'impronta' }), chiama: async () => { throw new Error('mai'); }, compito: () => () => {} };
   const rotto = await creaOspiteComputerUse({ aiutante: nonParte, registroLuoghi: null })('computer_use', { task: 'open Notepad' }, opz);
-  assert.deepEqual(rotto, { ok: false, testo: NON_DISPONIBILE });
+  assert.deepEqual(rotto, { ok: false, outcome: 'blocked', testo: NON_DISPONIBILE });
 });
 
 test('RIL-03: l\'impronta del binario di rilascio è fissata per commit, e il commento non nomina un file che non esiste', () => {

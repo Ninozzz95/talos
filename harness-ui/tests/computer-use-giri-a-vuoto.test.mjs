@@ -19,7 +19,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { eseguiCompito, EVENTI, SUGGERIMENTI, LIMITI_PREDEFINITI } from '../src/computer-use/ciclo.mjs';
 import { POLITICHE } from '../src/computer-use/protezioni.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE, fraseFinale } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE, fraseFinale } from './freno-finto-029.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
@@ -92,7 +92,7 @@ test('GAV-2 (point 5, the other way round): what does NOT take that road: keys w
   // «keys» with no ref that do not confirm go to the window (attrezzo.mjs): they start
   const tasti = porte({ risposte: [{ azioni: [{ tipo: 'tasti', combinazione: 'ctrl+a' }] }] });
   const a = await corsa(tasti);
-  assert.deepEqual([a.r.esito, tasti.eseguite, a.nonTrovati], ['riuscito', ['tasti'], 0]);
+  assert.deepEqual([a.r.outcome, tasti.eseguite, a.nonTrovati], ['unverified', ['tasti'], 0]);
   // a captcha on the screen comes first, as for «press»: the person is asked to solve it, the miss is not told as «element not found»
   let risolto = false;
   const robot = porte({ risposte: [{ azioni: [{ tipo: 'scrivi', ref: 'e9', testo: 'ciao' }] }],
@@ -104,7 +104,7 @@ test('GAV-2 (point 5, the other way round): what does NOT take that road: keys w
   for (const nome of POLITICHE_PC) {
     const p = porte({ risposte: [{ azioni: [{ tipo: 'scrivi', ref: 'c1', testo: 'Mario' }, { tipo: 'tasti', ref: 'c1', combinazione: 'tab' }] }] });
     const { r, nonTrovati } = await corsa(p, POLITICHE[nome]);
-    assert.deepEqual([r.esito, p.eseguite, p.domande.length, nonTrovati], ['riuscito', ['scrivi', 'tasti'], 0, 0], nome);
+    assert.deepEqual([r.outcome, p.eseguite, p.domande.length, nonTrovati], ['unverified', ['scrivi', 'tasti'], 0, 0], nome);
   }
 });
 
@@ -133,7 +133,7 @@ function posta({ ritardo, persone = 5 }) {
 test('GAV-3 (N1, Performance): an element that is only LATE is not «missing»: five recipients, five late suggestions, the task ends well', async () => {
   const { st, p } = posta({ ritardo: 1 });
   const { r, nonTrovati } = await corsa(p);
-  assert.deepEqual([r.esito, r.motivo, st.fatti], ['riuscito', 'completato', 5], JSON.stringify(r.storia.slice(-4)));
+  assert.deepEqual([r.outcome, r.motivo, st.fatti], ['unverified', 'non-verificato', 5], JSON.stringify(r.storia.slice(-4)));
   assert.equal(nonTrovati, 5, 'each miss is still told to the model with its hint');
   assert.ok(r.passi <= LIMITI_PREDEFINITI.passi);
 });
@@ -190,11 +190,11 @@ test('GAV-5 (N2, Performance S8 and S9): a press that fails on a REAL element, w
   let n = 0;
   const alterno = porte({ risposte: Array.from({ length: 12 }, () => ({ azioni: [VERO] })), agisci: () => (n++ % 2 ? { esito: 'confermata' } : { esito: 'rifiutata', motivo: 'altro' }) });
   const a = await corsa(alterno);
-  assert.deepEqual([a.r.esito, a.r.motivo, alterno.eseguite.length], ['riuscito', 'completato', 12]);
+  assert.deepEqual([a.r.outcome, a.r.motivo, alterno.eseguite.length], ['unverified', 'non-verificato', 12]);
   // failures on DIFFERENT elements do not add up: b1, c1, b1, c1 with blind clicks in between ⇒ two each, the task goes on
   const diversi = porte({ risposte: Array.from({ length: 8 }, (_, k) => ({ azioni: [k % 2 ? { tipo: 'premi', ref: k % 4 === 1 ? 'b1' : 'c1' } : BUIO] })), agisci: rotto, guarda: siMuove });
   const b = await corsa(diversi);
-  assert.deepEqual([b.r.esito, b.r.motivo, b.r.passi], ['riuscito', 'completato', 9]);
+  assert.deepEqual([b.r.outcome, b.r.motivo, b.r.passi], ['unverified', 'non-verificato', 9]);
   // two failures in a row still close first, as before
   const fila = porte({ risposte: SEMPRE(() => [VERO]), agisci: rotto });
   assert.deepEqual([(await corsa(fila)).r.motivo, fila.richieste], ['errori-di-fila', 2]);
@@ -388,8 +388,8 @@ const politicaNegozio = (els, st, m, prompt) => {
 
 test('GAV-11 (N1 through the real host, the reviewer\'s scenes): L1, a mail to five people with late suggestions, and L3, a shop with «Load more», end well again (round 2 closed them at steps 11 and 5)', async () => {
   const l1 = await lunga(POSTA, politicaPosta);
-  assert.deepEqual([l1.esito, l1.motivo, l1.fatto], ['riuscito', 'completato', true], JSON.stringify(l1));
+  assert.deepEqual([l1.esito, l1.motivo, l1.fatto], ['non-riuscito', 'non-verificato', true], JSON.stringify(l1));
   const l3 = await lunga(NEGOZIO, politicaNegozio);
-  assert.deepEqual([l3.esito, l3.motivo, l3.fatto], ['riuscito', 'completato', true], JSON.stringify(l3));
+  assert.deepEqual([l3.esito, l3.motivo, l3.fatto], ['non-riuscito', 'non-verificato', true], JSON.stringify(l3));
   console.log(`# GAV-11 L1 ${l1.passi} steps, ${l1.richieste} requests; L3 ${l3.passi} steps, ${l3.richieste} requests`);
 });

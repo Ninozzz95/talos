@@ -51,6 +51,7 @@
 | `/hooks [list\|dry-run\|history\|trust\|untrust\|quarantine\|release] [hook-id] [args...]` | What runs on which event |
 | `/plugins [list\|install\|remove\|trust\|untrust\|quarantine\|release] [plugin-id] [args...]` | Installed and available plugins |
 | `/doctor [args...]` | Check the installation |
+| `/bug [title]` | Report a problem on GitHub: you read it all, nothing is sent by TALOS |
 | `/memory [args...]` | What TALOS remembers about you and the project |
 | `/notes [args...]` | Your notes, in Markdown |
 | `/tasks [args...]` | Tasks of this project |

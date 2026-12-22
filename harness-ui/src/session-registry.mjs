@@ -1,11 +1,14 @@
 import { approvabileFuori, datoDellAzione } from './approvabile-fuori.mjs';
+import { letturaDelComandoDubbia } from './forme-di-segreto.mjs'; // giro 3: nel dubbio niente sì per la sessione
+import { processiPerLoSchermo } from './processi-per-lo-schermo.mjs'; // R3 (19/12): la rotta dei Processi coi comandi coperti
+import { annuncioSfondoPerLoSchermo, comandoSfondoPerLoSchermo, consegnaSfondoPerLoSchermo, testiVeriDalGiornale, testoVeroDellaConsegna, voceDiCodaPerLoSchermo } from './sfondo-per-lo-schermo.mjs'; // cura 0.2.9: il comando in sottofondo a schermo, coperto
 import { aggiornaCampiGalaxy, campiGalaxyDellaRiga, storiaGalaxy } from './galaxy-campi-elenco.mjs'; // Galaxy V2 L2: campi facoltativi dell'elenco
 import { validaRichiestaElicitazione, validaRispostaElicitazione } from './mcp-elicitation-contract.mjs';
 import { creaTimelineAgenti } from './agent-timeline.mjs';
 import { copiaDellaRichiesta, ripartizioneDellaRichiesta } from './richiesta-del-giro.mjs'; // C1 (10/10): la scheda Contesto
 import { creaRegistroLetture } from './letture-prima-di-sovrascrivere.mjs'; // T25/B09
 import { delegaLimitata } from './delegation-contract.mjs';
-import { costruisciCatalogoAgenti, idDegliAgenti, risolviAgenteChiesto } from './catalogo-agenti.mjs';
+import { costruisciCatalogoAgenti, idDegliAgenti, risolviAgenteChiesto } from './catalogo-agenti.mjs'; import { modelliPerLaConversazione, motivoDelPiano } from './modelli-utilizzabili.mjs';
 import { attrezziDelProfilo, caricaProfiliAgenti } from './profili-agenti.mjs'; // G1 A2b: agents/*.md
 import { creaWorktreeFiglie } from './worktree-figlia.mjs'; // G1 A2b: a worktree per child in modifica
 import { attivitaDellaVoce, contatoriAttivitaDellaVoce } from './attivita-figlia.mjs';
@@ -23,7 +26,9 @@ import { ContrattoPianoError, PERMESSI_DOPO_IL_PIANO, esitoPianoPerIlModello, im
 export const EVENTO_RICHIESTA_DEL_GIRO = 'talos.contesto-richiesta';
 /* Riga dei risultati accorciati (owner 01/11/2026, FE-049): durevole, col solo numero, prima di `RunFinished`. Non va al modello: su tre forme di testo le risposte mute restavano */
 import { EVENTO_PASSI, passiDaEventi, riassuntoPassi, statoPassiVuoto, testoPassiDopoCompattazione } from './passi-del-giro.mjs'; // FE-008
-import { eModelloLocale, modelloConChiamateParallele } from './kernel/chiamata-nel-testo.mjs'; // FE-008, FE-010
+import { eModelloLocale, modelloConChiamateParallele, nomeDelModelloChiesto } from './kernel/chiamata-nel-testo.mjs'; // FE-008, FE-010
+import { SKILL_DEI_MEZZI } from './kernel/strumenti-da-soli.mjs'; // riga 117 giro 3: la skill del progetto che copre quella di TALOS lo dice
+const TETTO_TESTO_CARTA = 8000; // riga 117 giro 3: caratteri del testo della skill mostrati nella carta (il totale si dice)
 import { TETTI_LATO, fotografiaPerALato, messaggiALato, messaggiDelFilo, validaDomandaALato, validaFiloALato } from './chat-a-lato.mjs'; // FE-010
 import { INDIRIZZO_MASSIMO_SULLA_CARTA, attrezziPerAltroModello, cicloDellAssistente, haIlPonte, riassuntoCompatto, trascrittoDaEventi } from './kernel/assistente-lato.mjs'; // l'Assistente (11/11/2026)
 import { fileGiaLettiDallAgente, percorsoPerLAssistente, portePerLAssistente } from './assistente-porte.mjs'; // l'Assistente (11/11/2026)
@@ -44,6 +49,7 @@ export const ATTESA_SILENZIO_PRIMA_MS = 45_000;
 export const ATTESA_SILENZIO_RIPETI_MS = 60_000;
 import { AgentDialogueError, validateAgentAnswer, validateAgentQuestion } from './agent-dialogue-contract.mjs';
 import { cacheSessioneDaEventi, giriFermatiDaEventi } from './usage-cache.mjs';
+import { rapportoConsumo as calcolaRapportoConsumo, righeRapportoConsumo } from './rapporto-consumo.mjs'; // 029 (owner 16/12): rapporto di consumo
 import { contextUsageFromEvents } from '../../context-engine/src/usage.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { recuperaCodaInterrotta, leggiRecuperoMessaggio, messaggioDaRecupero, storiaDaArchivioDopoInterruzione } from './session-tail-recovery.mjs';
@@ -76,13 +82,14 @@ import { argomentiVuoti } from './argomenti-vuoti.mjs';
 import { randomUUID } from 'node:crypto';
 import { provaUnServerMcp } from './mcp-session.mjs'; // R5.8 (18/10/2026): prova e riconnessione di un server MCP
 import { canonicalHash } from './workflow/canonical-json.mjs'; // G02-6: la firma di un avvio idempotente (RFC 8785)
+import { CAMPO_FLUSSI_SEMPRE } from './workflow/flussi-sempre.mjs'; // G1 flows L2 d3: the program «always» key list
 import { testoFinestraAllargata } from './finestra-che-cresce.mjs'; // L1 1.3 (A-3): la riga della finestra allargata a fine giro
 import { realpath, copyFile as copiaFileDelRamoReale, lstat as lstatDelRamo, mkdir as mkdirDelRamo, readdir as readdirDelRamo, rm as rmDelRamo } from 'node:fs/promises'; // M8: la copia del fork, file per file
 import { constants as costantiDelFs, existsSync, lstatSync, realpathSync } from 'node:fs'; // G3-REV-17: la chiave di una cartella è il suo percorso vero
 import { join, parse as parsePath, resolve as resolvePath, sep as sepPath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { segnalaFileCambiati } from './contesto-del-progetto.mjs'; // P-13 (10/09): l'elenco si rifà quando i file cambiano davvero
+import { segnalaFileCambiati, ripreparaContesto } from './contesto-del-progetto.mjs'; // P-13 (10/09): l'elenco si rifà quando i file cambiano davvero
 /*
  * ⭐ F3, onda 2 di F2 (24/09/2026) — la compattazione in BACKGROUND del registro usa la catena PURA dell'adapter
  *   desktop (rapporto F1 §6): stesso `dividi → richiesta → valuta → indice → proiezione → record`, stesso
@@ -100,7 +107,7 @@ import { CARATTERI_MINIMI_PER_ALLEGARE, CODICE_RICHIESTA_TROPPO_GRANDE, indiceRi
 // fatti freschi fuso nella proiezione della compattazione in background (e passato al riassuntore manuale).
 import * as ricaricaPostCompact from './kernel/ricarica-post-compact.mjs';
 import { CAPACITA_SEGUITI, capacitaDichiarate, eventoVisibileCon } from './capacita-dei-client.mjs'; // R-34 parte 2: la carta di una chiamata scritta come testo; riga 238: `talos.seguiti`
-import { stimaTokenConversazione, INTESTAZIONE_SFONDO, ATTREZZI_OPENAI, MARCATORE_CACHE_UN_ORA, MARCATORE_CACHE_CINQUE_MINUTI, CARTA_SEMPRE, percorsoDiFile } from './kernel/talosHarness.mjs';
+import { stimaTokenConversazione, INTESTAZIONE_SFONDO, ATTREZZI_OPENAI, MARCATORE_CACHE_UN_ORA, MARCATORE_CACHE_CINQUE_MINUTI, CARTA_SEMPRE, percorsoDiFile, ATTREZZI_FLUSSI } from './kernel/talosHarness.mjs';
 import {
   avviaSessione as avviaSessioneReale,
   compattaSessione as compattaSessioneReale,
@@ -175,7 +182,7 @@ import {
   statoTrustMcp as statoTrustMcpReale,
   verificaTrustMcp as verificaTrustMcpReale,
 } from './mcp-registry.mjs';
-import { caricaSkill as caricaSkillReale, SkillRegistryError } from './skill-registry.mjs';
+import { caricaSkill as caricaSkillReale, SkillRegistryError, statoFiduciaSkill, fidaSkill, fidaSkillDelProgetto, percorsoSkill } from './skill-registry.mjs';
 import { ATTREZZI_CON_PERMESSO_PER_ATTREZZO, permessiPerAttrezzoRichiestaValido } from './config.mjs';
 import { FILE_DI_CONTROLLO, bloccataDa, chiaveDelConsensoDi, comandoNominaUnaBloccata, comandoToccaIGanciDiGit, eGancioOConfigurazioneDiGit, ePercorsoDiControllo, eUnFileSegreto, motivoDaChiedere as motivoDaChiederePerLaProva, senzaStreamNtfs } from './path-policy.mjs';
 import { COPIE_PER_FILE, EVENTO_FILE_COMPUTER_USE_RIPRISTINATI } from './computer-use/file-approvati.mjs';
@@ -246,7 +253,7 @@ import { chiaveDellaCartaDiFuori } from './kernel/talosHarness.mjs'; // P018 (11
 import { NOTA_RIPRENDI_DOPO_ERRORE, NOTA_RIPRENDI_DOPO_INTERRUZIONE } from './kernel/talosHarness.mjs'; // decisioni 198-199
 import { passoDaRiprendere, STATO_INIZIALE_DA_RIPRENDERE } from './da-riprendere.mjs'; // decisioni 198-199: c'è qualcosa da riprendere?
 import { normalizzaBozzaSegnalazione } from './segnalazione-problema.mjs'; // «Segnala un problema» (owner 29/10/2026)
-import { avvolgiDati, testoDelRisultatoFiglio } from './kernel/confine-dati.mjs'; // F-027, estensione (owner 03/10/2026): il resoconto della figlia è dato
+import { avvolgiDati, testoDelRisultatoFiglio, testoDellEsitoWorkflow } from './kernel/confine-dati.mjs'; // F-027, estensione (owner 03/10/2026): il resoconto della figlia è dato
 import { taglioPrimaDelGiro } from './taglio-del-giro.mjs'; // fork «prima del giro», lane CLI, owner 03/10/2026
 import { runWithProcessOutput } from './process-output-session.mjs';
 import { creaLettoreUscita, creaSorveglianteServerLocali } from './server-locali.mjs'; // owner 27/10/2026: i server locali nel Browser
@@ -271,6 +278,8 @@ import { conConfutazione as obiettivoConConfutazione, conGiudizio as obiettivoCo
 import { creaOspiteObiettivo } from './obiettivo/per-il-modello.mjs'; // /goal G6: la seconda porta
 import { GIRI_DEL_CONFUTATORE, SMENTITE_MASSIME, consegnaDelConfutatore, esitoDelConfutatore, testoDellaSmentita } from './obiettivo/confutatore.mjs'; // /goal G5
 import { dentroDi as cartellaDentroDi } from './automation-sicurezza.mjs';
+import { invocazioniDiGitInLettura, scrittureDelComando, soloLetture } from './kernel/scritture-della-shell.mjs'; // cura 029: il sì della 46 copre la critica generica solo se il comando non cancella e scrive solo nel progetto
+import { segmentiDiPrimoLivello } from './kernel/pavimento-comandi.mjs'; // cura 029, giro 2: fuori da git ogni pezzo è una lettura
 /* ⛔ BC-76: la fonte di un motore locale si CHIEDE al registro dei fornitori, non si scrive qui. */
 import { ID_MOTORI_LOCALI_OPENAI, idPerWire } from './provider-registry.mjs';
 
@@ -2375,6 +2384,17 @@ function famigliaDelPrimoToken(tipo) {
 function eRifiutoDelModello(evento, codice) {
   return codice === 'rifiuto-del-modello' || (codice === 'PROVIDER_EMPTY_RESPONSE' && evento?.classe === 'rifiuto-del-modello');
 }
+/* A1 TALOS Cyber (15/12/2026): la categoria dell'ultimo rifiuto, solo se è una parola; nel riassunto solo quando c'è (additiva) */
+function categoriaRifiutoNelRiassunto(eventi) {
+  const ordinati = Array.isArray(eventi) ? eventi : [];
+  for (let i = ordinati.length - 1; i >= 0; i -= 1) {
+    const e = ordinati[i];
+    if (e?.type !== 'RunError') continue;
+    const c = eRifiutoDelModello(e, e.code) && typeof e.categoriaRifiuto === 'string' && /^[a-z][a-z_]{0,39}$/u.test(e.categoriaRifiuto) ? e.categoriaRifiuto : null;
+    return c ? { categoriaRifiuto: c } : {};
+  }
+  return {};
+}
 
 /**
  * ⛔ Il MOTIVO DI CHIUSURA, normalizzato — e il codice GREZZO accanto.
@@ -2472,9 +2492,44 @@ function usagePerEsecuzione(ordinati) {
  *   eventi `consumo-fornitore` (ciò che il fornitore ha dichiarato); un evento rigiocato con lo stesso `_sequenza` conta una volta.
  *   ⛔ `token` è `null` se nessuna chiamata ha riportato un consumo; `costoUsd` è `null` se anche una sola chiamata non ha
  *   dichiarato il costo: mai un totale parziale, mai uno «0 $» inventato (la disciplina di `knownCostUsd`).
+ * Cure C4 (judge re-read L2, 17/12/2026): with `prezzo` (`{ in, out }` per million, the model's list price) a call whose provider
+ *   declared no cost is priced from its tokens (dollariDaUsage: Hermes agent/usage_pricing.py:801 estimate_usage_cost, reported cost
+ *   first, else the route's price; pi packages/ai/src/models.ts:1307 rates / 1e6 x tokens). A call with neither stays «without
+ *   cost», and the total is still `null`.
  * @returns {null | {token: {ingresso: number, uscita: number} | null, costoUsd: number | null}} `null` = nessuna chiamata
  */
-export function consumoDellaFigliaInCloud(eventi) {
+/** Cure C4: calls without a known cost (no declared cost, no list price) after which a program's child stops (see the registry). */
+export const CHIAMATE_SENZA_COSTO_MAX_DEL_FIGLIO = 50;
+/** Cure 029 (c), before the flows are turned on: model calls after which ANY child of a program stops, with or without a spend
+ *  estimate (Hermes hermes_cli/config_defaults.py:1308 delegation.max_iterations 250, raised from 50 in config_migrations.py:952
+ *  because 50 «truncated substantial delegated work»; pi packages/durable/CHANGELOG.md:240 maxTurns inherited by task children).
+ *  No wall-clock cap: Hermes agent/subagents/config.py:26 dropped it (it killed legitimate slow work) and Codex accepts
+ *  job_max_runtime_seconds only as a no-op (codex-rs/core/src/config/config_tests.rs:10385). */
+export const CHIAMATE_MAX_DEL_FIGLIO_DEL_PROGRAMMA = 250;
+/** Cure C5 (judge re-read of C4, MEDIO 1, 17/12/2026): the cost of ONE `consumo-fornitore` call. A declared cost above 0 is
+ *  taken as it is. A declared 0 is not believed alone (a router with the person's own key declares 0 for every call): with
+ *  tokens and a list price the higher of the two counts, else the call is «without cost» (`null`), like an undeclared one
+ *  (Hermes agent/usage_pricing.py:801 estimate_usage_cost: a reported cost first, else the route's price, else `unknown`).
+ *  Cure C5b (judge 17/12/2026 22:47): that rule is for the children of a workflow program only (`delProgramma`). Any other
+ *  child keeps the rule before C5: a declared cost >= 0 is taken as it is, so a real free model (OpenRouter `:free`, whose
+ *  usage accounting declares cost 0) stays 0 and nothing changes with the flows switch off. */
+function costoDiUnaChiamata(valore, prezzo, delProgramma = false) {
+  const dichiarato = Number.isFinite(valore?.costoDichiarato) ? valore.costoDichiarato : valore?.usage?.cost;
+  if (Number.isFinite(dichiarato) && dichiarato > 0) return dichiarato;
+  const usage = valore?.usage && typeof valore.usage === 'object' ? valore.usage : null;
+  if (delProgramma !== true) {
+    if (Number.isFinite(dichiarato) && dichiarato >= 0) return dichiarato;
+    const daiToken = usage && prezzo ? dollariDaUsage(usage, prezzo) : null;
+    return Number.isFinite(daiToken) && daiToken >= 0 ? daiToken : null;
+  }
+  // usage.cost is left out: dollariDaUsage would hand the declared 0 back instead of pricing the tokens
+  const calcolato = usage && prezzo ? dollariDaUsage({ ...usage, cost: undefined }, prezzo) : null;
+  // the higher of a declared 0 and the priced tokens is the priced tokens (never below 0)
+  return Number.isFinite(calcolato) && calcolato >= 0 ? calcolato : null;
+}
+/** Cure C5 (R2 bound): after the Stop, how long the children of a program run get to close before they are closed by force. */
+export const ATTESA_CHIUSURA_FIGLI_DOPO_STOP_MS = 30_000;
+export function consumoDellaFigliaInCloud(eventi, prezzo = null, { delProgramma = false } = {}) {
   if (!Array.isArray(eventi)) return null;
   const viste = new Set();
   let chiamate = 0;
@@ -2498,8 +2553,8 @@ export function consumoDellaFigliaInCloud(eventi) {
       ingresso += intero(usage.prompt_tokens);
       uscita += intero(usage.completion_tokens);
     }
-    const dichiarato = Number.isFinite(valore.costoDichiarato) ? valore.costoDichiarato : usage?.cost;
-    if (Number.isFinite(dichiarato) && dichiarato >= 0) costo += dichiarato;
+    const calcolato = costoDiUnaChiamata(valore, prezzo, delProgramma); // cure C5b: a declared 0 is doubted for a program child only
+    if (Number.isFinite(calcolato) && calcolato >= 0) costo += calcolato;
     else costoCompleto = false;
   }
   if (chiamate === 0) return null;
@@ -2790,7 +2845,9 @@ export function metricheDaEventi(eventi, { istanti = null, adesso = null } = {})
  * non la estende: come prima. Sul desktop viene DOPO il lavoro del giro fallito (25/09, `lavoroDelGiro`), che copre gia'
  * il caso quando il kernel porta `messaggiDelGiro` con l'errore.
  */
-export function messaggiDopoUnGiroFallito({ primaDelGiro, archiviati }) {
+export function messaggiDopoUnGiroFallito({ primaDelGiro, archiviati, turnoRifiutato = false }) {
+  /* A1 giro 2 (R13-2): dopo un turno RIFIUTATO l'archivio non restituisce la richiesta rifiutata: resta la storia di prima */
+  if (turnoRifiutato === true && Array.isArray(primaDelGiro)) return primaDelGiro;
   /* il primo giro di una sessione non ha una cronologia di prima: l'archivio, se c'e', e' tutta la storia che esiste */
   if (!Array.isArray(primaDelGiro)) return Array.isArray(archiviati) && archiviati.length > 0 ? archiviati : primaDelGiro;
   if (!Array.isArray(archiviati) || archiviati.length <= primaDelGiro.length) return primaDelGiro;
@@ -2953,12 +3010,15 @@ export function createSessionRegistry({
   /* Decisione 44 (03/11): `true` solo per un ospite che lo chiede (il telefono, condizione del Mobile, finché il Codice locale non è provato sul Pad) */
   promuoviDalTesto = false,
   avviaSessioneFn = avviaSessioneReale,
+  agenteDesktop = null,
   /*
    * P-13 (10/09): qui resta SOLO l'invalidazione. L'elenco lo costruisce `agent-service.mjs`, fra
    * RunStarted e talosLavora — dentro `avviaESegui` non si può, e non è un'opinione: un tick di
    * ritardo lì fa cadere 148 test, perché chi chiama conta su RunStarted già nel buffer.
    */
   segnalaFileCambiatiFn = segnalaFileCambiati,
+  /* Riga 51 (17/12/2026): a fine giro il preambolo buttato da `WorkspaceChanged` si riprepara mentre la persona legge, così il clic dopo non lancia git. Iniettabile per le prove. */
+  ripreparaContestoFn = ripreparaContesto,
   /*
    * Contratto «notifiche» (31/10/2026, bozza 2): gli scrittori del registro delle notifiche del PC (`notifiche-scrittori.mjs`). Due ganci,
    *   facoltativi: senza, il registro è quello di prima. `evento(info, evento)` per ogni evento che resta nella storia (mai gli effimeri),
@@ -3039,6 +3099,9 @@ export function createSessionRegistry({
      giro ucciso dai suoi scambi veri (vedi `ripristina`). Opzionale: senza, come prima. */
   contextArchiveFn = null,
   workflowPlanProposeFn = null,
+  /* G1 flows L2 d3 (17/12/2026): the program host of workflow_run — `{ workflowDataRoot, store?, stimaPerAgenteUsdFn?(model),
+     eseguiProgrammaFn? }`. Without it no session gets onFlussoFn and the two flow tools stay hidden (CLI, mobile). */
+  flussiDelProgramma = null,
   /* ⭐ C3b (owner 09/10/2026 sera) — l'avvio DA SOLO di un Workflow proposto, con la Coordinazione accesa: il server approva e
      avvia con la stessa porta della persona (`src/workflow/avvio-da-solo.mjs`). Qui si decide SE; senza la funzione (CLI, mobile)
      o senza `coordinazione`, la proposta resta una proposta. */
@@ -3356,6 +3419,11 @@ export function createSessionRegistry({
    * nome per evitare confusione a chi legge.
    */
   caricaSkillRegistroFn = caricaSkillReale,
+  /* Riga 117 L2 (16/12/2026): il registro delle impronte fidate delle skill, uno per progetto (giudice 16/12 21:03). */
+  cartellaTrustSkill = fileURLToPath(new URL('../.skill-trust/', import.meta.url)),
+  statoFiduciaSkillFn = statoFiduciaSkill,
+  fidaSkillFn = fidaSkill,
+  fidaSkillDelProgettoFn = fidaSkillDelProgetto,
   /*
    * ⭐⭐⭐ 29/8 — FASE N, il pannello Capability hub: stesso pattern
    * iniettabile di caricaSkillRegistroFn appena sopra, stesso motivo —
@@ -4217,6 +4285,18 @@ export function createSessionRegistry({
       return Number.isFinite(valore) && valore > 0 ? Math.floor(valore) : null;
     } catch { return null; }
   };
+  // Keep the initial local tool budget across resumes. A smaller actual window can still tighten it.
+  // Only a number is retained. The kernel rebuilds the permitted catalog on every turn.
+  const finestraAttrezziLocale = (voce, modello) => {
+    if (!String(modello ?? '').startsWith('local:')) return null;
+    const attuale = leggiFinestraToken(modello);
+    if (!attrezziDifferiti) return attuale;
+    const prima = voce.profiloAttrezziLocale;
+    const finestra = prima?.modello === modello ? Math.min(prima.finestra, attuale ?? prima.finestra)
+      : attuale ?? 16_384; // FINESTRA_PRUDENTE in llama-server-supervisor.mjs
+    voce.profiloAttrezziLocale = { modello, finestra };
+    return finestra;
+  };
   /** Il limite d'uscita del modello, sincrono; `null` = ignoto (vale 32.000 e la cintura). */
   const leggiLimiteUscita = (modelloPerRete) => {
     if (typeof limiteUscitaFn !== 'function' || typeof modelloPerRete !== 'string' || !modelloPerRete) return null;
@@ -4610,6 +4690,31 @@ export function createSessionRegistry({
       rigaDellaFigliaInCloud(sessioni.get(parentId), { version: 2, fase: 'partito', childId, agente, etichetta });
     },
     onFiglioConclusoFn: async ({ parentId, childId, risultato }) => {
+      /* G1 flows L2 d3: a child of a workflow program hands its end to the program host first (attendiConclusione) */
+      const fineAttesa = fineDeiFigliDelProgramma.get(childId);
+      if (fineAttesa) fineDeiFigliDelProgramma.delete(childId);
+      if (figliDelProgramma.has(childId)) {
+        /* cure B2: the first end wins. A child closed by force that ends for real later keeps the forced end, and its end
+           line is not written twice (the program and the root's journal already have it); as Hermes
+           agent/auxiliary_stream_watchdog.py:105, where an attempt already settled (`self._done`) never acts again */
+        if (finiDeiFigliDelProgramma.has(childId)) {
+          fineAttesa?.(finiDeiFigliDelProgramma.get(childId));
+          cancelAgentDialogueForSession(childId, 'child-completed');
+          return;
+        }
+        // G1 flows L2 d4: a program's child delivers to the program only, never as a message in the root's queue
+        const fine = fineDelFiglioPerIlProgramma(risultato, childId);
+        finiDeiFigliDelProgramma.set(childId, fine);
+        fineAttesa?.(fine);
+        cancelAgentDialogueForSession(childId, 'child-completed');
+        const delProgramma = sessioni.get(childId);
+        if (delProgramma) annunciaAgenteAgliAntenati(delProgramma, 'completed', { kind: 'lifecycle',
+          status: risultato?.esito === 'concluso' ? 'completed' : 'failed',
+          label: risultato?.esito === 'concluso' ? 'Agent finished' : 'Agent did not finish', toolName: null });
+        scordaLaChiusuraForzataSeChiusi(figliDelProgramma.get(childId)); // cure B1: the run's last open child clears the timer
+        return;
+      }
+      if (fineAttesa) fineAttesa(fineDelFiglioPerIlProgramma(risultato, childId));
       await rinfrescaValoriNotiDelTaglio(); // 0.2.8 Coord 2: i valori noti letti ADESSO, per il taglio del risultato lungo
       /* Cura G1 A1: alla fine, la stessa riga con token e costo dichiarati dal fornitore; mai bloccare la consegna del risultato */
       try {
@@ -5057,9 +5162,21 @@ export function createSessionRegistry({
       questionPendingCount: voce?.domandaPendente ? 1 : 0,
       ultimoEsito: m.ultimoGiro ? ultimoEsitoDaEventi([m.ultimoGiro]) : null,
       motivoChiusura: m.ultimoGiro ? motivoChiusuraDaEventi([m.ultimoGiro]) : null,
+      ...categoriaRifiutoNelRiassunto(m.ultimoGiro ? [m.ultimoGiro] : []),
       usageSessione: m.consumo === null ? null : structuredClone(m.consumo),
       servizio: m.servizio ? { ...m.servizio } : null, // spesa dei riassunti (owner 30/10 sera): da aggiungere a usageSessione così com'è
       operazioneCorrente: operazioneCorrenteDaEventi(voce),
+      /* cure 029 (flow card): a program child says, only in addition, its run, its spend cap, what it spent and whether it went over
+         (false | 'spesa' | 'senza-costo' | 'chiamate'), so no client rebuilds them from the journal (Hermes agent/iteration_budget.py:1) */
+      ...(voce?.tettoDiSpesaDelProgramma?.runId ? { programma: {
+        runId: voce.tettoDiSpesaDelProgramma.runId,
+        tettoUsd: voce.tettoDiSpesaDelProgramma.tettoUsd,
+        spesoUsd: voce.tettoDiSpesaDelProgramma.spesoUsd,
+        superato: voce.tettoDiSpesaDelProgramma.superato || false,
+        /* card 029 round 4 (live 18/12, «0,00 $ di —»): the run's approved top, its most agents and its start, so the card shows
+           cap and time from the server, also rebuilt after a reload */
+        ...(voce.tettoDiSpesaDelProgramma.delRun ?? {}),
+      } } : {}),
     };
   }
 
@@ -5471,7 +5588,11 @@ export function createSessionRegistry({
     if (!padre || chiuso || typeof runId !== 'string' || !UUID_LEGAME.test(runId)
       || typeof testo !== 'string' || testo.trim() === '') return false;
     if (typeof chiave === 'string' && padre.codaMessaggi.some((item) => item?.chiaveEsito === chiave)) return true;
+    /* G1 flows L2 d5: an outcome already delivered stays delivered after its message left the queue (agents 0.20.1 detached
+       notify: «idempotent per run + status»). In memory: a server restart forgets it, as the store watcher's own key does. */
+    if (typeof chiave === 'string' && padre.esitiWorkflowDetti?.has(chiave)) return true;
     padre.codaMessaggi.push({ id: randomUUID(), testo, origine: 'workflow', runId, ...(typeof chiave === 'string' ? { chiaveEsito: chiave } : {}) });
+    if (typeof chiave === 'string') (padre.esitiWorkflowDetti ??= new Set()).add(chiave);
     const salvato = annunciaCoda(padre);
     if (!salvato && eRifiutoDellAffitto(padre.erroreUltimaCoda)) { aspettaLAffitto(padre, 'workflow'); return true; } // review Y1: aspetta, non «disco»
     if (!salvato) {
@@ -5551,7 +5672,7 @@ export function createSessionRegistry({
         continue;
       }
       if (evento?.type === 'QueuedMessageDelivered' && eOrigineAsincrona(evento.origine) && typeof evento.testo === 'string') {
-        aggiungi('user', evento.testo);
+        aggiungi('user', testoVeroDellaConsegna(evento, voce.testiVeriDellaCoda)); // cura 0.2.9: l'evento porta la nota coperta
         continue;
       }
       if (evento?.type === 'RunRedirectApplied' && typeof evento.codaId === 'string' && typeof evento.testo === 'string') {
@@ -5815,8 +5936,7 @@ export function createSessionRegistry({
 
   /** Quello che si mostra: niente riferimenti alle immagini, solo quante sono. */
   function statoCodaDi(voce) {
-    const voci = (voce?.codaMessaggi ?? []).map(voceDiCoda).map(({ id, testo, immagini, origine, childId, runId, toolCallId, sfondo, requestId, dialogueKind, bolla }) => ({
-      id, testo, immagini: immagini.length,
+    const voci = (voce?.codaMessaggi ?? []).map(voceDiCoda).map(voceDiCodaPerLoSchermo).map(({ id, testo, immagini, origine, childId, runId, toolCallId, sfondo, requestId, dialogueKind, bolla }) => ({ id, testo, immagini: immagini.length,
       ...(bolla ? { bolla } : {}), // C09: il banner della coda mostra la frase della persona, non i file incollati per il modello
       ...(origine ? { origine } : {}),
       ...(childId ? { childId } : {}),
@@ -7818,6 +7938,7 @@ export function createSessionRegistry({
    *   (`consegnaEvento`, RunStarted). Un guasto non dice niente alla persona: è un di più.
    */
   function avviaSeguiti(voce, risultato, { nonDellaPersona = false } = {}) {
+    if (agenteDesktop && voce.modello === agenteDesktop.modello) return;
     if (typeof seguitiAccesiFn !== 'function') return;
     let acceso = false;
     try { acceso = seguitiAccesiFn() === true; } catch { acceso = false; }
@@ -8352,7 +8473,7 @@ export function createSessionRegistry({
       const esito = errore ? 'fallito' : Number.isSafeInteger(codice) ? (codice === 0 ? 'riuscito' : 'fallito') : 'terminato';
       const dallaPersona = voce.fermatiDallaPersona?.delete(toolCallId) === true; // C06 (a): segnato da `fermaComando`
       accodaUscitaSfondo(voce, { toolCallId, esito, codice: Number.isSafeInteger(codice) ? codice : null, segnale: typeof segnale === 'string' ? segnale : null, comando, file, dallaPersona, giaDettoAlModello: giaDettoAlModello === true });
-      const comandoPulito = fattiUscitaSfondo({ comando }).comando;
+      const comandoPulito = comandoSfondoPerLoSchermo(fattiUscitaSfondo({ comando }).comando); // cura 0.2.9: va al giornale e agli schermi
       void broadcast(voce, {
         type: 'CUSTOM',
         name: 'talos.processo-sfondo',
@@ -8748,8 +8869,15 @@ export function createSessionRegistry({
        o tetto d'uscita tagliato dal credito, limite del piano ChatGPT) ⇒ a fine giro niente seguiti: la spesa è al suo tetto */
     if (evento.type === 'CUSTOM' && evento.name === 'talos.provider-retry' && (evento.value?.httpStatus === 402
       || ['credito', 'budget-occupato', 'limite-del-piano'].includes(evento.value?.motivo))) voce.rifiutoDiSpesaNelGiro = true;
+    // cure C2 (judge re-read L2, ALTO 2): a program's child pays its declared cost against its own spend cap
+    if (voce.tettoDiSpesaDelProgramma && !voce.tettoDiSpesaDelProgramma.superato) {
+      contaNelTetto(voce.tettoDiSpesaDelProgramma, evento); // cure C4: declared, else tokens x list price, else a call without cost
+      controllaTettoDelFiglio(voce);
+    }
     let chiudeUnGiro = false; // notifiche: solo la fine di un giro APERTO è una «fine» (un avviso su una chat ferma no)
     if ((evento.type === 'RunFinished' || evento.type === 'RunError') && voce.giroAperto) { voce.fineGiroAlle = new Date(evento.timestamp).toISOString(); voce.giroAperto = false; chiudeUnGiro = true; }
+    /* Riga 51: giro chiuso ⇒ il preambolo buttato si riprepara ORA, in sottofondo, e il clic dopo lo trova pronto. Mai fermare il registro. */
+    if (chiudeUnGiro && voce.cartella) { try { ripreparaContestoFn?.(voce.cartella)?.catch?.(() => {}); } catch { /* ripreparazione facoltativa */ } }
     aggiornaCampiGalaxy(voce, evento, { effimero, adessoMs: () => ricevutoAdesso?.getTime() ?? clock().getTime() }); // Galaxy V2 L2, mai dagli eventi a ogni lettura
     /* F3 (24/09): un evento `durableSync` con la coda in volo si accoda in ordine (mai più il leapfrog di J3); `scrittaInCoda` è la promessa. */
     let scrittaInCoda = null;
@@ -9065,8 +9193,16 @@ export function createSessionRegistry({
        pulsante scriveva un'impostazione che il PC rifiuta: il sì valeva una volta senza dirlo. Finché il telefono non disegna server e
        strumento, lì restano «una volta» e «No». Il PC tiene il suo «Per questo strumento» (`ambito: 'strumento'`, più sotto in
        `rispondiApprovazione`), tranne sulla carta di «Solo lettura» (`soloUnaVolta`). */
+    /* G1 flows L2 d3 (17/12/2026): a program's «always» is kept by `consensiSessione.flussiSempre` (ambito 'flusso' in
+       rispondiApprovazione). Cure C1 (judge re-read L2, MEDIO 3): the client's «For this session» still sends a tool permission,
+       not ambito 'flusso', so the card of workflow_run hides that button too (rule F15) until the client sends the flow scope. */
     if (azione?.tipo && azione.tipo !== CHIAVE_COORDINAZIONE && !ATTREZZI_CON_PERMESSO_PER_ATTREZZO.has(azione.tipo)) {
       azione = { ...azione, sempreNonBasta: true };
+    }
+    /* Giro 4 (MEDIO): la carta di un comando che la carta non legge tutto è «solo questa volta» sulla DOMANDA in attesa, così ogni client
+       (CLI, PC, telefono) la vede e il registro la rispetta, non solo la copia della carta (iscrizione-sessione.mjs domandaPerLaCarta). */
+    if ((azione?.tipo === 'shell' || azione?.tipo === 'prova') && letturaDelComandoDubbia(azione.comando, azione.shellDellaCarta)) {
+      azione = { ...azione, soloUnaVolta: true, sempreNonBasta: true };
     }
     /* C2-R4-bis (08/10/2026): la politica che ha deciso questa domanda, fotografata ADESSO — la legge solo il perché della carta. */
     const politica = politicaPerIlPerche(voce, livelloAvvio);
@@ -9495,7 +9631,7 @@ export function createSessionRegistry({
     const visti = new Set();
     for (let corrente = voce; corrente && !visti.has(corrente); corrente = corrente.padreId ? sessioni.get(corrente.padreId) : null) {
       visti.add(corrente);
-      anelli.push({ livello: livelloDiUnAnello(corrente.permessi), scelte: corrente.permessiPerAttrezzo });
+      anelli.push({ livello: livelloDiUnAnello(corrente.permessi), scelte: corrente.permessiPerAttrezzo, modello: corrente.modello });
     }
     return anelli;
   }
@@ -9595,7 +9731,7 @@ export function createSessionRegistry({
   async function catalogoAgentiDellaVoce(voce) {
     let modelli = null;
     if (typeof modelliDisponibiliFn === 'function') {
-      try { modelli = await modelliDisponibiliFn(); } catch { modelli = null; }
+      try { modelli = await modelliPerLaConversazione(modelliDisponibiliFn, anelliDellaCatena(voce).map((anello) => anello.modello)); } catch { modelli = null; }
     }
     /* Cura G1 A1: senza la chiave di OpenRouter nessun agente di OpenRouter (partirebbe e si fermerebbe con PROVIDER_KEY_MISSING).
        Una lettura del portachiavi che si rompe vale «nessuna chiave»: si nasconde, mai si offre un agente che non parte. */
@@ -9638,12 +9774,12 @@ export function createSessionRegistry({
    * `fallbackConsent`). Ogni no ha la frase che dice al modello cosa fare.
    */
   async function verificaModelloChiesto(padre, modello) {
-    const nome = typeof modello === 'string' ? modello.trim() : '';
+    const nome = nomeDelModelloChiesto(modello);
     if (typeof modelliDisponibiliFn !== 'function') {
       return { ok: false, motivo: 'this app cannot choose a model for a sub-task here: omit modello, and the child uses your model.' };
     }
-    let disponibili = null;
-    try { disponibili = await modelliDisponibiliFn(); } catch { disponibili = null; }
+    const catena = anelliDellaCatena(padre).map((anello) => anello.modello); const delPiano = motivoDelPiano(nome, catena); let disponibili = null;
+    if (delPiano) return { ok: false, motivo: delPiano }; try { disponibili = await modelliPerLaConversazione(modelliDisponibiliFn, catena); } catch { disponibili = null; }
     if (!Array.isArray(disponibili)) {
       return { ok: false, motivo: 'the list of models this app can use is not available right now: omit modello, and the child uses your model.' };
     }
@@ -9996,6 +10132,412 @@ export function createSessionRegistry({
     const children = dirette.map((v) => controllo(parent, { childId: v.sessionId }))
     const fatte = children.filter((esito) => esito?.[campo] === true)
     return { fatte, esito: { childId: 'all', [campo]: fatte.length, children } }
+  }
+  /*
+   * G1 flows L2 d3 (17/12/2026, contract AVVISO L2 §2; judge decision L2 conditions 2 and 5): the program host of workflow_run,
+   *   built by the ROOT session. Its children start through the session's own onDelega (catalog, model check, Stop, solo cap,
+   *   the 4th argument that gives the local turn on the REAL model), and keep their own cards: the program's «always» covers
+   *   the launch only (as Hermes, where the code sandbox thread inherits the turn's approval routing for every tool call,
+   *   `tools/code_execution_tool.py:625-626`; Mistral subagent approvals: each subagent call has its own decision). The run is
+   *   started and NOT awaited: the tool answers its id at once, the run goes on in the workflow store with the fingerprint
+   *   and the dry-run estimate in its run_created.
+   */
+  const fineDeiFigliDelProgramma = new Map();
+  /* G1 flows L2 d4: the children a program started (childId -> runId) hand their end to the program, never to the root's
+     queue (OpenClaw subagents/operations: a finished result routes to its requester, here the program); the ends already seen
+     are kept, so a late attendiConclusione (the record's resume after a crash) answers at once. */
+  const figliDelProgramma = new Map();
+  const finiDeiFigliDelProgramma = new Map();
+  /** The end of a child this server already knows as ended (its session is still here), in the shape the host reads. */
+  function fineGiaNota(childId) {
+    const snapshot = subagentOrchestrator.snapshotFiglio(childId);
+    const stato = statoFiglioPerModello(snapshot);
+    if (stato === 'running' || stato === 'paused' || stato === 'unknown') return null;
+    if (stato === 'finished') return { esito: 'succeeded', testo: typeof snapshot?.riassuntoDelega === 'string' ? snapshot.riassuntoDelega : null };
+    return { esito: 'failed', motivo: stato };
+  }
+  /** esitoDelFiglio of the program record (programma-registro.mjs FINITO_BENE / FINITO_SENZA_VALORE); null for an unknown child. */
+  function esitoDelFiglioDelProgramma(childId) {
+    /* the end the program already received wins: the record's `conclusa` is set only when the child's session closes, after
+       the delivery (subagent-orchestrator.mjs, esitoDelega then onFiglioConclusoFn), so the record alone still says running */
+    const consegnata = finiDeiFigliDelProgramma.get(childId);
+    if (consegnata) return consegnata.esito === 'succeeded' ? 'succeeded' : 'failed';
+    const stato = statoFiglioPerModello(subagentOrchestrator.snapshotFiglio(childId));
+    if (stato === 'running' || stato === 'paused') return 'in-corso';
+    if (stato === 'finished') return 'succeeded';
+    if (stato === 'stopped') return 'cancelled';
+    if (stato === 'interrupted') return 'interrupted';
+    return stato === 'unknown' ? null : 'failed';
+  }
+  /* The person's Stop and the deletion of the root end its program runs: the run's signal aborts, the host stops the children
+     it started (Hermes run_agent.py:1019 _close_active_children; Codex agent/control.rs:345 interrupt_agent), and the program
+     record ends the store run cancelled. */
+  function fermaIFlussiDellaRadice(voce) {
+    let fermati = 0;
+    for (const corsa of voce?.flussiInCorso?.values?.() ?? []) {
+      if (corsa.stato !== 'avviato' || corsa.controllo.signal.aborted) continue;
+      corsa.stato = 'fermato';
+      corsa.controllo.abort('user'); // the reason eseguiProgramma reads to end the store run cancelled
+      fermati += 1;
+      /* cure C5 (R2 bound): a child that has not closed within the grace is closed by force, so a stuck child never keeps the
+         root taken until the server restarts (pm2 signals-clean-restart: SIGINT, then SIGKILL after kill_timeout; Codex
+         core/src/thread_manager.rs:1840 shutdown_all_threads_bounded; Hermes run_agent.py:1019 _close_active_children) */
+      armaLaChiusuraForzata(corsa.runId);
+    }
+    return fermati;
+  }
+  /* cure B1 (judge re-read C5): the forced-close timer of a stopped run (runId -> timer), cleared as soon as the run's last open
+     child closes, so a run whose children closed in time leaves no timer behind (Hermes agent/plugin_session_fork.py:567 arms a
+     threading.Timer for the fork's timeout and :584 cancels it in `finally` as soon as the fork has ended) */
+  const chiusureForzateInAttesa = new Map();
+  function armaLaChiusuraForzata(runId) {
+    if (chiusureForzateInAttesa.has(runId)) return;
+    const grazia = Number.isFinite(flussiDelProgramma?.attesaChiusuraFigliMs) && flussiDelProgramma.attesaChiusuraFigliMs >= 0
+      ? flussiDelProgramma.attesaChiusuraFigliMs : ATTESA_CHIUSURA_FIGLI_DOPO_STOP_MS;
+    const timer = setTimeout(() => {
+      chiusureForzateInAttesa.delete(runId);
+      try { chiudiDiForzaIFigliDellaCorsa(runId, grazia); } catch { /* best effort: never throw from a timer */ }
+    }, grazia);
+    timer?.unref?.();
+    chiusureForzateInAttesa.set(runId, timer);
+  }
+  function scordaLaChiusuraForzataSeChiusi(runId) {
+    const timer = chiusureForzateInAttesa.get(runId);
+    if (timer === undefined || figliApertiDellaCorsa(runId) > 0) return;
+    chiusureForzateInAttesa.delete(runId);
+    clearTimeout(timer);
+  }
+  /* cure C5 (R2 bound): the children of a stopped run still open after the grace end failed with RunError `stop-timeout` in
+     their own journal (durable, so a restart reads them as ended) and hand that end to the program; the root's place frees */
+  /* cure 029 (flow card): its own code, carried also on the root's end line (operation.code), so a client tells a child closed
+     by force from one that failed by itself without guessing from the clock (status stays 'failed' for the older clients) */
+  const CODICE_CHIUSURA_FORZATA_DEL_FIGLIO = 'WORKFLOW_CHILD_FORCED_CLOSE';
+  function chiudiDiForzaIFigliDellaCorsa(runId, grazia) {
+    let chiusi = 0;
+    for (const [childId, corsaDelFiglio] of figliDelProgramma) {
+      if (corsaDelFiglio !== runId || finiDeiFigliDelProgramma.has(childId)) continue;
+      const figlia = sessioni.get(childId);
+      if (!figlia || figlia.conclusa === true) continue;
+      chiusi += 1;
+      const motivo = grazia === null
+        ? 'stop-timeout: the agent was still closing after the Stop and was closed by force at once (close now)'
+        : `stop-timeout: the agent did not close within ${Math.round(grazia / 1000)} s of the Stop, so it was closed by force`;
+      const fine = { esito: 'failed', codice: CODICE_CHIUSURA_FORZATA_DEL_FIGLIO, motivo };
+      finiDeiFigliDelProgramma.set(childId, fine);
+      const attesa = fineDeiFigliDelProgramma.get(childId);
+      if (attesa) { fineDeiFigliDelProgramma.delete(childId); attesa(fine); }
+      try { figlia.controller?.abort?.('stop-timeout'); } catch { /* already aborted */ }
+      try { broadcast(figlia, { type: 'RunError', code: 'stop-timeout', message: motivo }, { durableSync: true }); } catch { /* the end above already frees the root */ }
+      /* cure B2: the forced end is the child's ONE end line in the root's journal; a later real end is ignored (onFiglioConclusoFn) */
+      try { annunciaAgenteAgliAntenati(figlia, 'completed', { kind: 'lifecycle', status: 'failed', label: 'Agent did not finish', toolName: null, code: CODICE_CHIUSURA_FORZATA_DEL_FIGLIO }); } catch { /* the end is already handed over */ }
+    }
+    return chiusi;
+  }
+  /* cure 029 (flow card, «Close now»): the grace's forced close, done now, on the SAME per-run timer: the timer is cleared and its
+     work runs at once, so the grace can never close the children a second time. Only a program run of this root (the cancel's
+     ownership check), only once it is stopped; a run with nothing left open changes nothing (Hermes run_agent.py:992 close →
+     _close_active_children(soft=False), idempotent; Codex core/src/thread_manager.rs:1840 shutdown_all_threads_bounded). */
+  /* One rule for both doors (the model's close_now, the person's «Close now» route): 'estranea' | 'in-corso' | the count closed. */
+  function chiudiSubitoLaCorsa(voce, runId) {
+    const corsa = voce?.flussiInCorso?.get?.(runId);
+    if (!corsa) return 'estranea';
+    if (corsa.stato === 'avviato' && !corsa.controllo.signal.aborted) return 'in-corso';
+    const timer = chiusureForzateInAttesa.get(runId);
+    if (timer !== undefined) { chiusureForzateInAttesa.delete(runId); clearTimeout(timer); }
+    return chiudiDiForzaIFigliDellaCorsa(runId, null);
+  }
+  function chiudiSubitoIlFlussoDellaRadice(voce, runId) {
+    const chiusi = chiudiSubitoLaCorsa(voce, runId);
+    if (chiusi === 'estranea') return `run ${runId} is not a program run of this conversation. Nothing was changed.`;
+    if (chiusi === 'in-corso') {
+      return `run ${runId} is still running: stop it first (azione "cancel"), then close_now closes at once the agents still closing. Nothing was changed.`;
+    }
+    if (chiusi === 0) return `run ${runId} has nothing left to close: nothing was changed.`;
+    return `close_now accepted on run ${runId}: ${chiusi} agent${chiusi === 1 ? '' : 's'} still closing ${chiusi === 1 ? 'was' : 'were'} closed by force (work in flight lost).`;
+  }
+  /* Cure C3 (judge re-read L2, BASSO 6): workflow_control cancel on a program run of this root goes the root Stop's way (abort
+     'user': run cancelled, children stopped; Hermes run_agent.py:1019, Codex agent/control.rs:345), never to the workflow
+     runtime, which does not drive program runs (workflow-orchestrator.mjs load). null = not a program run of this root. */
+  /* card 029 round 4: one rule for both doors (the model's workflow_control cancel, the person's cancel route): 'estranea' |
+     'finita' (with the state) | 'annullata' */
+  function annullaLaCorsa(voce, runId) {
+    const corsa = voce?.flussiInCorso?.get?.(runId);
+    if (!corsa) return { esito: 'estranea' };
+    if (corsa.stato !== 'avviato' || corsa.controllo.signal.aborted) return { esito: 'finita', stato: corsa.stato };
+    corsa.stato = 'fermato';
+    corsa.controllo.abort('user');
+    /* cure 029 (b): a cancel goes the Stop's way to the end, so a stuck child is closed by force after the grace as well (the same
+       per-run timer of cure B1, armed once; Hermes run_agent.py:1019 _close_active_children on every interrupt path) */
+    armaLaChiusuraForzata(runId);
+    return { esito: 'annullata' };
+  }
+  function annullaIlFlussoDellaRadice(voce, runId) {
+    const { esito, stato } = annullaLaCorsa(voce, runId);
+    if (esito === 'estranea') return null;
+    if (esito === 'finita') return `run ${runId} is already over (${stato}): nothing was changed.`;
+    return `cancel accepted on run ${runId}. Run status: cancelled. The program and the child agents it started are stopped.`;
+  }
+  /* G1 flows L2 d5: workflow_run does not wait for the program, so the root hears its end here, through the channel of a
+     Workflow outcome (accodaEsitoWorkflow: queue + wake), once per run and state (agents 0.20.1 detached notify, «idempotent per
+     run + status»; Hermes cronjob_tools.py:1147 «outcome re-enters the conversation when done — do not wait or poll»).
+     The store watcher (esito-al-padre.mjs) keeps skipping program runs, so the end is said once. A run the person stopped
+     with the root Stop says nothing (the Stop row already tells the screen, and a message would restart the turn the person
+     just stopped); a run stopped for another reason (a dying process) stays open for the resume, so nothing is said either. */
+  const VALORE_DEL_FLUSSO_MAX = 600;
+  function diciLaFineDelFlusso(voce, voceDellaCorsa, richiesta, fine, errore) {
+    if (voceDellaCorsa.stato === 'fermato' || voceDellaCorsa.controllo.signal.aborted) return;
+    if (!errore && fine?.outcome === 'stopped') return;
+    const riuscito = !errore && fine?.outcome === 'ok';
+    const stato = riuscito ? 'succeeded' : 'failed';
+    const { runId } = voceDellaCorsa;
+    let dettaglio;
+    if (riuscito) {
+      let valore;
+      try { valore = typeof fine.value === 'string' ? fine.value : JSON.stringify(fine.value ?? null); } catch { valore = String(fine.value); }
+      const caratteri = Array.from(valore ?? '');
+      dettaglio = { nodeId: 'program-value', etichetta: 'value of the program', stato,
+        riassunto: caratteri.length > VALORE_DEL_FLUSSO_MAX ? `${caratteri.slice(0, VALORE_DEL_FLUSSO_MAX - 1).join('').trimEnd()}…` : caratteri.join('') };
+    } else {
+      const guasto = errore ?? fine?.error ?? null;
+      const codice = typeof guasto?.code === 'string' ? guasto.code : (typeof fine?.outcome === 'string' ? fine.outcome : 'error');
+      // cure C1 (BASSO 9): cut by code points, never inside a surrogate pair
+      const messaggio = Array.from(String(guasto?.message ?? guasto ?? 'the program ended without a value')).slice(0, VALORE_DEL_FLUSSO_MAX).join('');
+      dettaglio = { nodeId: 'reason', etichetta: 'why it failed', stato, riassunto: `${codice}: ${messaggio}` };
+    }
+    /* G1 flows L2 (e) part 2: the value kept as the run's final result (programma-registro.mjs NODO_DEL_VALORE) is read whole
+       with workflow_output on the same run id (Claude Code CHANGELOG.md:10049, a finished background task is read from its
+       output file, not from the notice) */
+    const salvato = riuscito && typeof fine?.risultato?.nodeId === 'string' ? fine.risultato : null;
+    const nota = [`The workflow program run is over (${stato})${riuscito
+      ? `: its value is above, at most ${VALORE_DEL_FLUSSO_MAX} characters` : ': the reason is above'}.`,
+    ...(salvato ? [`Read its whole value with workflow_output(${JSON.stringify(runId)}, ${JSON.stringify(salvato.nodeId)})${salvato.troncato
+      ? ' (it was over the store limit: only its start is kept, with a mark)' : ''}.`] : []),
+    `List its agent calls with workflow_status(${JSON.stringify(runId)}) and read a call's full output with workflow_output(${JSON.stringify(runId)}, nodeId).`,
+    'Tell the person the outcome in a few lines.'].join(' ');
+    const testo = testoDellEsitoWorkflow({ runId, titolo: typeof richiesta?.nome === 'string' ? richiesta.nome : '', stato, passi: [dettaglio], nota });
+    accodaEsitoWorkflow({ sessionId: voce.sessionId, runId, testo, chiave: `${runId}:${stato}` });
+  }
+  /** The orchestrator's end of a child, in the shape programma-host.mjs reads (valoreDi): concluso ⇒ succeeded with its text. */
+  /* Cure C2 (judge re-read L2, ALTO 2): the end carries the child's REAL cost, the sum the provider declared on its
+     `consumo-fornitore` events (consumoDellaFigliaInCloud: null when even one call did not declare it, never a partial total),
+     so the sandbox pays what was spent; without it the sandbox falls back on the estimate and counts it apart
+     (recinto.mjs usage.estimatedCalls). A child stopped at its own spend cap ends failed with a fixed code and the reason. */
+  const CODICE_TETTO_DEL_FIGLIO = 'WORKFLOW_CHILD_SPEND_CAP';
+  /* Cure C4 (judge re-read 22:26, ALTO 2 part 2): a child whose calls have no known cost (no declared cost, no list price: a local
+     model, a provider without a price) cannot be counted against its spend cap, so it stops after CHIAMATE_SENZA_COSTO_MAX_DEL_FIGLIO
+     such calls (Hermes agent/iteration_budget.py:4, a subagent's delegation.max_iterations defaults to 50), with its own code. */
+  const CODICE_SENZA_COSTO_DEL_FIGLIO = 'WORKFLOW_CHILD_UNPRICED_CAP';
+  /* Cure 029 (c): ANY child of a program stops after CHIAMATE_MAX_DEL_FIGLIO_DEL_PROGRAMMA model calls, with or without a spend
+     estimate (a share that is not a positive number leaves it with no spend cap: this one still holds), with its own code. */
+  const CODICE_CHIAMATE_DEL_FIGLIO = 'WORKFLOW_CHILD_CALL_CAP';
+  const fineDelFiglioPerIlProgramma = (risultato, childId = null) => {
+    const figlia = typeof childId === 'string' ? sessioni.get(childId) : null;
+    const tetto = figlia?.tettoDiSpesaDelProgramma;
+    const costo = figlia ? consumoDellaFigliaInCloud(figlia.eventi, tetto?.prezzo ?? null, { delProgramma: true })?.costoUsd : null;
+    const conCosto = typeof costo === 'number' && Number.isFinite(costo) ? { costUsd: costo } : {};
+    if (tetto?.superato === 'senza-costo') {
+      return { esito: 'failed', codice: CODICE_SENZA_COSTO_DEL_FIGLIO, ...conCosto,
+        motivo: `stopped after ${CHIAMATE_SENZA_COSTO_MAX_DEL_FIGLIO} model calls without a known cost (the provider declared none and the model has no list price), so its spend could not be counted against its cap of ${tetto.tettoUsd.toFixed(4)} USD` };
+    }
+    if (tetto?.superato === 'chiamate') {
+      return { esito: 'failed', codice: CODICE_CHIAMATE_DEL_FIGLIO, ...conCosto,
+        motivo: `stopped after ${CHIAMATE_MAX_DEL_FIGLIO_DEL_PROGRAMMA} model calls, the most one agent of a program may make${tetto.tettoUsd === null ? ' (it had no spend cap)' : ''}` };
+    }
+    if (tetto?.superato) {
+      return { esito: 'failed', codice: CODICE_TETTO_DEL_FIGLIO, ...conCosto,
+        motivo: `stopped at its spend cap of ${tetto.tettoUsd.toFixed(4)} USD (the run's cap shared among its most agents): ${tetto.spesoUsd.toFixed(4)} USD declared by the provider or priced from its tokens` };
+    }
+    return risultato?.esito === 'concluso'
+      ? { esito: 'succeeded', testo: typeof risultato.riassunto === 'string' ? risultato.riassunto : null, ...conCosto }
+      : { esito: 'failed', motivo: typeof risultato?.motivo === 'string' ? risultato.motivo : null, ...conCosto };
+  };
+  /* Cure C2 (ALTO 2): the cap of ONE child of a program = the run's cap / its most agents (Hermes agent/iteration_budget.py:1,
+     a per-agent budget). It counts the cost the provider declares, event by event, from the spend already declared when the
+     cap is set; past it the child is stopped like a model Stop, and its end tells the program why. */
+  /* Cure C4: the cost of ONE call = the one the provider declared, else its tokens x the model's list price (dollariDaUsage, the
+     same rule as the side chat); `null` = a call without cost, `undefined` = not a model call */
+  function costoDellaChiamata(evento, prezzo) {
+    if (evento?.type !== 'CUSTOM' || evento.name !== 'consumo-fornitore') return undefined;
+    // cure C5/C5b: only a program child's cap counts here, so a declared 0 = tokens x price, else without cost
+    return costoDiUnaChiamata(evento.value ?? {}, prezzo, true);
+  }
+  function contaNelTetto(tetto, evento) {
+    const costo = costoDellaChiamata(evento, tetto.prezzo);
+    if (costo === undefined) return;
+    tetto.chiamate += 1; // cure 029 (c): every model call counts, priced or not
+    if (costo === null) tetto.senzaCosto += 1;
+    else tetto.spesoUsd += costo;
+  }
+  function controllaTettoDelFiglio(figlia) {
+    const tetto = figlia?.tettoDiSpesaDelProgramma;
+    if (!tetto || tetto.superato) return;
+    const conTetto = tetto.tettoUsd !== null;
+    if (conTetto && tetto.spesoUsd > tetto.tettoUsd + 1e-12) tetto.superato = 'spesa';
+    else if (conTetto && tetto.senzaCosto >= CHIAMATE_SENZA_COSTO_MAX_DEL_FIGLIO) tetto.superato = 'senza-costo';
+    else if (tetto.chiamate >= CHIAMATE_MAX_DEL_FIGLIO_DEL_PROGRAMMA) tetto.superato = 'chiamate';
+    else return;
+    setImmediate(() => { try { registryApi.ferma(figlia.sessionId, { daChi: 'modello' }); } catch { /* already ended */ } });
+  }
+  function ricontaIlTettoDelFiglio(figlia) {
+    const tetto = figlia.tettoDiSpesaDelProgramma;
+    tetto.spesoUsd = 0;
+    tetto.senzaCosto = 0;
+    tetto.chiamate = 0;
+    for (const evento of Array.isArray(figlia.eventi) ? figlia.eventi : []) contaNelTetto(tetto, evento);
+    controllaTettoDelFiglio(figlia);
+  }
+  function mettiIlTettoAlFiglio(childId, tettoUsd, modelloDiRiserva = null, runId = null, delRun = null) {
+    const figlia = sessioni.get(childId);
+    if (!figlia) return;
+    /* cure 029 (c): a share that is not a positive number gives no spend cap (tettoUsd null), never no cap: the call cap stays */
+    const conSpesa = typeof tettoUsd === 'number' && Number.isFinite(tettoUsd) && tettoUsd > 0;
+    const tetto = { runId, tettoUsd: conSpesa ? tettoUsd : null, spesoUsd: 0, senzaCosto: 0, chiamate: 0, prezzo: null, superato: false, delRun };
+    figlia.tettoDiSpesaDelProgramma = tetto;
+    ricontaIlTettoDelFiglio(figlia);
+    /* cure C4: the list price of the child's model is read once (prezzoDelModelloEntro, capped at 300 ms), then every call so far
+       is counted again with it; until it arrives an undeclared call counts as one without cost */
+    const modello = typeof figlia.modello === 'string' && figlia.modello ? figlia.modello : modelloDiRiserva;
+    prezzoDelModelloEntro(prezzoDelModelloFn, modello).then((prezzo) => {
+      if (!prezzo || tetto.superato || figlia.tettoDiSpesaDelProgramma !== tetto) return;
+      tetto.prezzo = prezzo;
+      ricontaIlTettoDelFiglio(figlia);
+    }, () => { /* an unknown price leaves the calls without cost */ });
+  }
+  function idDelFlusso(nome, impronta) {
+    const base = String(nome ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '').slice(0, 48);
+    return `flusso-${base ? `${base}-` : ''}${String(impronta ?? '').slice(0, 12) || randomUUID().slice(0, 8)}`;
+  }
+  /* Cure C1 (judge re-read L2, MEDIO 4b): at most ONE program run going per root. A second workflow_run is refused at the
+     preview (no dry run, no card) and again at the start (two calls of one turn), with a fixed code; a run that ended or that
+     the person stopped frees the place (Hermes tools/delegate_task_tool.py:98, a cap on concurrent children). */
+  const CODICE_FLUSSO_GIA_IN_CORSO = 'WORKFLOW_RUN_ALREADY_RUNNING';
+  /* cure C4 (R2): the children of a run that have not closed yet (no end delivered to the program, session not concluded) */
+  function figliApertiDellaCorsa(runId) {
+    let aperti = 0;
+    for (const [childId, corsaDelFiglio] of figliDelProgramma) {
+      if (corsaDelFiglio !== runId || finiDeiFigliDelProgramma.has(childId)) continue;
+      const figlia = sessioni.get(childId);
+      if (figlia && figlia.conclusa !== true) aperti += 1;
+    }
+    return aperti;
+  }
+  function flussoGiaInCorso(voce) {
+    for (const corsa of voce?.flussiInCorso?.values?.() ?? []) {
+      if (corsa.stato === 'avviato' && !corsa.controllo.signal.aborted) {
+        return { ok: false, codice: CODICE_FLUSSO_GIA_IN_CORSO,
+          messaggio: `workflow_run is refused [${CODICE_FLUSSO_GIA_IN_CORSO}]: this conversation allows one program run at a time and run ${corsa.runId} is still going. Wait for its outcome (it arrives by itself) or stop it, then try again. Nothing was started.` };
+      }
+      /* cure C4 (R2): a stopped run keeps its place until its old children have closed (Hermes run_agent.py:1019
+         _close_active_children closes them before the parent goes on), so two runs never spend side by side */
+      const aperti = figliApertiDellaCorsa(corsa.runId);
+      if (aperti > 0) {
+        return { ok: false, codice: CODICE_FLUSSO_GIA_IN_CORSO,
+          messaggio: `workflow_run is refused [${CODICE_FLUSSO_GIA_IN_CORSO}]: this conversation allows one program run at a time and run ${corsa.runId} is over but ${aperti} of its agents are still closing. Try again in a moment. Nothing was started.` };
+      }
+    }
+    return null;
+  }
+  async function flussoDellaRadice(voce, richiesta, delega) {
+    if (richiesta?.fase === 'anteprima' || richiesta?.fase === 'avvio') {
+      const occupato = flussoGiaInCorso(voce);
+      if (occupato) return occupato;
+    }
+    if (richiesta?.fase === 'anteprima') {
+      /* cure C2 (judge re-read L2, BASSO 7): one agent is priced at the DEAREST model it may run on: the parent's and every
+         model the program names in its text (`model: "…"`). A model chosen at run time (a variable, a profile) is unknown here:
+         the estimate stays an estimate, and the per-child spend cap (above) still stops a dearer child at its share. */
+      let stimaPerAgenteUsd = null;
+      const modelliNominati = new Set([voce.modello]);
+      /* cure C4 (R1): the real options of agent() are `modello` and `agente` (workflow/programma-host.mjs OPZIONI); an `agente`
+         is priced at the model the live catalog resolves for it, the same way onDelega picks it (a profile's model, or a catalog
+         agent's id); one that does not resolve, or runs on TALOS, keeps the parent's price as the estimate */
+      const testoDelProgramma = String(richiesta.programma ?? '');
+      for (const trovato of testoDelProgramma.matchAll(/\bmodello\s*:\s*(['"`])([^'"`\n]{1,160})\1/gu)) modelliNominati.add(trovato[2]);
+      const agentiNominati = [...testoDelProgramma.matchAll(/\bagente\s*:\s*(['"`])([^'"`\n]{1,160})\1/gu)].map((trovato) => trovato[2]);
+      if (agentiNominati.length > 0) {
+        try {
+          const catalogo = await catalogoAgentiDellaVoce(voce);
+          const profili = profiliDellaVoce(voce, catalogo);
+          for (const nome of agentiNominati) {
+            const profilo = profili.find((p) => p.nome === nome) ?? null;
+            if (profilo && !profilo.modello) continue;
+            const scelta = risolviAgenteChiesto(catalogo, profilo ? profilo.modello : nome);
+            if (scelta.ok && scelta.agente && scelta.agente.tipo !== 'talos') modelliNominati.add(scelta.agente.id);
+          }
+        } catch { /* a catalog that does not answer leaves the parent's price */ }
+      }
+      for (const modello of modelliNominati) {
+        try {
+          const valore = typeof flussiDelProgramma.stimaPerAgenteUsdFn === 'function' ? await flussiDelProgramma.stimaPerAgenteUsdFn(modello) : null;
+          if (typeof valore === 'number' && Number.isFinite(valore) && valore > 0 && valore > (stimaPerAgenteUsd ?? 0)) stimaPerAgenteUsd = valore;
+        } catch { /* an unknown price leaves the others, or the kernel's own default */ }
+      }
+      return { ok: true, avvio: true, ...(stimaPerAgenteUsd !== null ? { stimaPerAgenteUsd } : {}) };
+    }
+    if (richiesta?.fase !== 'avvio' || typeof richiesta.programma !== 'string' || richiesta.programma === '') {
+      return { ok: false, messaggio: 'the program host knows only the phases «anteprima» and «avvio» with a program text.' };
+    }
+    const { creaHostDelegato } = await import('./workflow/programma-host.mjs');
+    const esegui = typeof flussiDelProgramma.eseguiProgrammaFn === 'function'
+      ? flussiDelProgramma.eseguiProgrammaFn : (await import('./workflow/esegui-programma.mjs')).eseguiProgramma;
+    const attendiConclusione = (childId) => {
+      const gia = finiDeiFigliDelProgramma.get(childId) ?? fineGiaNota(childId);
+      return gia ? Promise.resolve(gia) : new Promise((resolve) => { fineDeiFigliDelProgramma.set(childId, resolve); });
+    };
+    const fermaFiglio = async (childId) => {
+      if (registryApi.ferma(childId, { daChi: 'modello' }) !== true) throw new Error(`the child ${childId} was not running`);
+    };
+    const runId = randomUUID();
+    const avviataAlle = Date.now(); // card 029 round 4: the card's time runs from the program's start, also after a reload
+    /* cure C2 (ALTO 2): each child gets its spend cap (the run's cap / its most agents) through the 4th argument of onDelega,
+       and it is set on the child as soon as its id is known, counting what it already declared */
+    const delegaDelProgramma = async (task, cartellaFiglio, opzioni, dalProgramma = {}) => {
+      const tettoUsd = caps.estimateUsd;
+      const avvio = await delega(task, cartellaFiglio, opzioni, { ...(dalProgramma ?? {}), tettoUsd });
+      if (avvio?.esito === 'avviato' && typeof avvio.childId === 'string') {
+        figliDelProgramma.set(avvio.childId, runId);
+        mettiIlTettoAlFiglio(avvio.childId, tettoUsd, voce.modello, runId, { tettoRunUsd: caps.maxUsd, agentiMax: agentiMassimi, avviataAlle });
+        /* cure B1: a child that joins a run already stopped (its start was in flight at the Stop) arms the forced close again,
+           since the timer may have been cleared when the run's other children closed */
+        if (voceDellaCorsa.stato === 'fermato') armaLaChiusuraForzata(runId);
+      }
+      return avvio;
+    };
+    const host = creaHostDelegato({ delega: delegaDelProgramma, attendiConclusione, esitoDelFiglio: esitoDelFiglioDelProgramma, fermaFiglio,
+      cartella: voce.cartella, modelloDelPadre: () => voce.modello });
+    /* G1 flows L2 d4: the sandbox refuses a run without caps (recinto.mjs validateCaps): the spend cap is the top of the cost the
+       person approved on the card, and one call is estimated as that top shared among the most agents the dry run counted */
+    const costoMassimo = richiesta?.stima?.costoStimato?.maxUsd;
+    if (typeof costoMassimo !== 'number' || !Number.isFinite(costoMassimo) || costoMassimo <= 0) {
+      return { ok: false, messaggio: 'the program has no approved cost estimate, so it has no spend cap: run its dry run again.' };
+    }
+    const agentiMassimi = Number.isSafeInteger(richiesta.stima.agentiMax) && richiesta.stima.agentiMax > 0 ? richiesta.stima.agentiMax : 1;
+    const caps = { maxUsd: costoMassimo, estimateUsd: costoMassimo / agentiMassimi };
+    const controllo = new AbortController();
+    const corse = (voce.flussiInCorso ??= new Map());
+    const voceDellaCorsa = { runId, stato: 'avviato', controllo };
+    corse.set(runId, voceDellaCorsa);
+    try {
+      const corsa = Promise.resolve(esegui({
+        source: richiesta.programma, args: richiesta.argomenti ?? null, workflowDataRoot: flussiDelProgramma.workflowDataRoot,
+        workflowId: idDelFlusso(richiesta.nome, richiesta.impronta), runId, host, caps, signal: controllo.signal, registro: true,
+        ...(flussiDelProgramma.store ? { store: flussiDelProgramma.store } : {}), rootSessionId: voce.sessionId,
+        ...(typeof richiesta.impronta === 'string' ? { impronta: richiesta.impronta } : {}),
+        ...(richiesta.stima && typeof richiesta.stima === 'object' ? { stima: richiesta.stima } : {}),
+      }));
+      corsa.then((fine) => {
+        if (voceDellaCorsa.stato !== 'fermato') voceDellaCorsa.stato = 'finito';
+        diciLaFineDelFlusso(voce, voceDellaCorsa, richiesta, fine, null);
+      }, (errore) => {
+        if (voceDellaCorsa.stato !== 'fermato') voceDellaCorsa.stato = 'fallito';
+        voceDellaCorsa.errore = typeof errore?.code === 'string' ? errore.code : String(errore?.message ?? errore);
+        diciLaFineDelFlusso(voce, voceDellaCorsa, richiesta, null, errore);
+      });
+    } catch (errore) {
+      corse.delete(runId);
+      return { ok: false, messaggio: `the program could not start: ${String(errore?.message ?? errore)}` };
+    }
+    return { ok: true, runId, stato: 'avviato' };
   }
   function stopChild(parent, input) {
     if (input?.childId === 'all') {
@@ -10771,14 +11313,153 @@ function fileDelComputerUseNominati(comando, custoditi) {
      tre, quindi nessun segno di carta forzata: wslRoot, fuoriDalProgetto, segreto… arrivano alla persona), solo per lo STESSO comando,
      una volta sola. Il sì vale dalla carta del cancello fino alla prossima chiamata: la shell non corre in parallelo, e ogni
      `pre_tool_call` lo azzera; se qualcosa lo azzera prima del tempo la persona vede una carta in più, mai una in meno. */
-  const CHIAVI_DELLA_CARTA_ORDINARIA_DELLA_SHELL = new Set(['tipo', 'toolCallId', 'comando', 'sempreNonBasta', 'comandoEsatto', 'gitEsegue']); // rete sicura 0.2.6: il segno toglie solo un pulsante; 0.2.7: `git -c core.fsmonitor=P status` ha la carta della 46 E quella di git del nucleo, il sì della prima (solo la persona) vale per la seconda
+  const CHIAVI_DELLA_CARTA_ORDINARIA_DELLA_SHELL = new Set(['tipo', 'toolCallId', 'comando', 'sempreNonBasta', 'comandoEsatto', 'gitEsegue', 'shellDellaCarta']); // giro 4: ogni carta di comando porta la shell vera, solo per leggerla // rete sicura 0.2.6: il segno toglie solo un pulsante; 0.2.7: `git -c core.fsmonitor=P status` ha la carta della 46 E quella di git del nucleo, il sì della prima (solo la persona) vale per la seconda
   function consumaSiDelCancelloShell(voce, azione) {
     const comando = voce.siDelCancelloShell;
     if (typeof comando !== 'string' || azione?.tipo !== 'shell' || typeof azione.toolCallId !== 'string' || azione.comando !== comando) return false;
     // ⛔ Giro 2 (revisore del ponte): `Reflect.ownKeys`, non `Object.keys`, che non vede le chiavi simbolo come CARTA_SEMPRE.
-    if (!Reflect.ownKeys(azione).every((chiave) => CHIAVI_DELLA_CARTA_ORDINARIA_DELLA_SHELL.has(chiave))) return false;
+    if (!Reflect.ownKeys(azione).every((chiave) => CHIAVI_DELLA_CARTA_ORDINARIA_DELLA_SHELL.has(chiave) || (chiave === 'cancellazioneCritica' && soloLaCriticaDelPavimento(voce, azione)))) return false;
     voce.siDelCancelloShell = null;
+    voce.siDelCancelloShellDaiGanci = false;
     return true;
+  }
+  /* ⛔ Cura 029 (regola 0.2.4 B3, un comando una carta): da 94eec37c9 la domanda del pavimento (riga 196) è la carta critica GENERICA
+     «troppo-complesso» (`percorso: null`). Dopo il sì della persona alla carta della 46 per lo STESSO comando quella carta non dice niente
+     di nuovo, come `gitEsegue`: il sì la copre. Solo se è la generica e basta (una critica con un percorso o un'altra ragione arriva alla
+     persona) e solo se il comando, letto qui da capo, non cancella niente e scrive solo dentro il progetto: il pavimento chiede anche su una
+     scrittura fuori (365ae73e8) con la stessa carta, e quella resta. Un lettore che lancia o non legge tutto ⇒ nessuna copertura. */
+  const CHIAVI_DELLA_CRITICA_GENERICA = new Set(['percorso', 'perche', 'frase', 'fraseChiave', 'fraseParams']);
+  const SCRITTURE_SENZA_CANCELLAZIONE = new Set(['redirezione', 'git']);
+  function soloLaCriticaDelPavimento(voce, azione) {
+    const critica = azione.cancellazioneCritica;
+    if (critica === null || typeof critica !== 'object' || critica.perche !== 'troppo-complesso' || critica.percorso !== null) return false;
+    if (!Reflect.ownKeys(critica).every((chiave) => CHIAVI_DELLA_CRITICA_GENERICA.has(chiave))) return false;
+    if (voce.siDelCancelloShellDaiGanci !== true) return false; // giro 2 (MEDIO): solo il sì della carta della 46, mai quello del computer use
+    const cartella = voce.cartella;
+    if (typeof cartella !== 'string' || cartella === '') return false;
+    try {
+      if (!ogniAltroPezzoLegge(azione.comando, cartella)) return false;
+      const letto = scrittureDelComando(azione.comando, { cartella });
+      if (!Array.isArray(letto?.bersagli) || (letto.illeggibili ?? []).length > 0 || (letto.globali ?? []).length > 0) return false;
+      if (!(letto.operandi ?? []).every((o) => typeof o?.percorso === 'string')) return false;
+      const deposito = join(cartella, '.git');
+      return letto.bersagli.every((b) => typeof b?.percorso === 'string' && SCRITTURE_SENZA_CANCELLAZIONE.has(b.come) && b.percorso !== cartella && cartellaDentroDi(b.percorso, cartella)
+        && (b.come === 'git' || (b.percorso !== deposito && !cartellaDentroDi(b.percorso, deposito)))); // giro 2: nei ganci o nella configurazione scrive solo git
+    } catch {
+      return false;
+    }
+  }
+  /* ⛔ Cura 029, giro 2 (rilettura avversaria ROSSO): `scrittureDelComando` vede dove un comando scrive, non cosa esegue: dopo i ganci,
+     `node -e …`, `python -c …`, `curl … | sh`, `Start-Process`, `../x.exe`, `npm install`, `reg add`, `schtasks` passavano coperti. Ora
+     ogni pezzo del comando è git (la carta della 46 parla di lui) o una lettura dell'elenco chiuso di `soloLetture`; tutto il resto, o un
+     testo che le shell potrebbero leggere in modo diverso, tiene la seconda carta. Fallisce chiuso: una carta in più, mai una in meno.
+     I segni vietati: gli apici semplici e la barra rovescia (cmd non li conosce), le espansioni di ogni shell (`$`, `%`, `!`, backtick,
+     `^`), commenti, `;`, gruppi, blocchi, `@` e gli a capo; le virgolette doppie solo a coppie. Così posix, cmd e PowerShell tagliano
+     il testo negli stessi pezzi, e ogni pezzo che non è git si rilegge da solo con le regole di ogni shell (`soloLetture`). */
+  /* giro 4 (rilettura del giro 3, MEDIO 1): ogni spazio che `\s` di JS conosce oltre a spazio, tab e a capo (\v, \f, NBSP, U+1680,
+     U+2000-U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF), più U+0085, U+180E e U+200B: bash e Windows non ci tagliano, e
+     `-c core.hooksPath=.githooks<U+2003>commit zz` faceva leggere `commit` dove git esegue l'alias `zz`. */
+  const SEGNI_CHE_LE_SHELL_LEGGONO_DIVERSI = /['\\`$%^!#;(){}@\r\n\v\f\u0085\u00A0\u1680\u180E\u2000-\u200B\u2028\u2029\u202F\u205F\u3000\uFEFF\u2013-\u2015\u2018-\u201E]/u; // giro 3: trattini e virgolette Unicode, che PowerShell legge come `-` e come virgolette
+  const FRA_I_PEZZI = /^[\s&|]*$/u;
+  const CAMBIA_CARTELLA = /^(?:cd|chdir|pushd|popd|set-location|sl|push-location|pop-location)$|^(?:cd|chdir)[.\\/]/iu;
+  /* ⛔ Cura 029, giro 3 (rilettura avversaria ROSSO del giro 2): un pezzo git conta solo se è (a) una lettura pura per il nucleo
+     (`invocazioniDiGitInLettura`: non null, senza `ignoto` né `alias`) o (b) il pezzo dei ganci di cui parla la carta della 46
+     (`comandoToccaIGanciDiGit` vero su quel pezzo da solo), con un sotto-comando di git dell'elenco chiuso qui sotto e senza le forme che
+     eseguono subito un programma o portano git in un altro deposito. Prima ogni pezzo git passava: `git submodule foreach …`,
+     `git rebase --exec …`, `git bisect run …`, `git difftool -x …`, `git filter-branch …`, `git --exec-path=…`, `git -C ..` dopo i ganci
+     erano coperti. Un alias della configurazione può eseguire qualunque cosa: fuori dall'elenco ⇒ seconda carta. Le opzioni lunghe si
+     guardano anche abbreviate (git accetta un prefisso unico). Fallisce chiuso: una carta in più, mai una in meno. */
+  const SOTTOCOMANDI_DEL_PEZZO_DEI_GANCI = new Set(['config', 'commit', 'add', 'status', 'log', 'diff', 'show', 'merge', 'pull', 'push', 'fetch', 'checkout', 'switch', 'reset', 'restore', 'stash', 'tag', 'branch', 'init', 'am', 'cherry-pick', 'revert', 'rev-parse']);
+  const GIT_OPZIONI_CHE_ESEGUONO_O_VANNO_ALTROVE = ['--exec', '--exec-path', '--extcmd', '--tool', '--git-dir', '--work-tree', '--bare', '--upload-pack', '--receive-pack', '--open-files-in-pager', '--sendmail-cmd', '--to-cmd', '--cc-cmd', '--config-env', '--separate-git-dir', '--template'];
+  const GIT_GLOBALI_SENZA_VALORE = new Set(['--no-pager', '-P', '--no-replace-objects', '--literal-pathspecs', '--glob-pathspecs', '--noglob-pathspecs', '--icase-pathspecs', '--no-optional-locks', '--no-advice']);
+  /* Le brevi che eseguono o vanno altrove (`rebase -x`, `difftool -x`, `grep -O`, `clone -u`, `git -C`) stanno in sotto-comandi fuori
+     elenco o davanti al sotto-comando, dove solo `-c` e le globali qui sopra passano. */
+  /* ⛔ Cura 029, giro 4 (rilettura del giro 3, MEDIO 2): un `-c` di git cambia ciò che git esegue (`core.pager`, `core.editor`,
+     `core.sshCommand`, `diff.external`, `gpg.program`, `credential.helper`, `core.fsmonitor`, `include.path`, `protocol.ext.allow`,
+     `alias.*`, `core.hooksPath` fuori dal progetto). Elenco CHIUSO di chiavi ammesse, sezione e nome senza maiuscole come fa git;
+     ogni altra chiave, o un `-c` senza `=`, tiene la seconda carta. Vale per il pezzo dei ganci e per le letture pure dopo di lui. */
+  const CHIAVI_DI_GIT_C_INNOCUE = new Set(['user.name', 'user.email', 'core.quotepath', 'init.defaultbranch']);
+  function cartellaDeiGanciNelProgetto(valore) {
+    if (valore === '' || /^[\\/]/u.test(valore) || /[~$%:]/u.test(valore)) return false; // assoluta, disco (`C:`), casa, espansioni
+    return valore.split(/[\\/]/u).every((s) => s === '' || s === '.' || !/^[. ]+$/u.test(s)); // niente `..` (né `...`, `.. ` che Windows accorcia)
+  }
+  function chiaveDiGitCAmmessa(coppia) {
+    const testo = typeof coppia === 'string' ? coppia : '';
+    const uguale = testo.indexOf('=');
+    if (uguale <= 0) return false;
+    const chiave = testo.slice(0, uguale).toLowerCase();
+    const valore = testo.slice(uguale + 1);
+    if (chiave === 'core.hookspath') return cartellaDeiGanciNelProgetto(valore);
+    if (chiave === 'commit.gpgsign') return valore === 'false';
+    return CHIAVI_DI_GIT_C_INNOCUE.has(chiave) || /^(?:color|advice)\.[^.\s][^\s]*$/u.test(chiave);
+  }
+  /* ⛔ Cura 029, giro finale (buco vecchio, MEDIO): `git config <chiave> <valore>` scrive per sempre ciò che `-c` cambia per un comando
+     (`core.fsmonitor`, `core.pager`, `core.sshCommand`, `include.path`, `core.hooksPath` fuori): la chiave passa lo stesso elenco chiuso.
+     Sola lettura resta a una carta; `--file`, `--edit`, `--global`, `--system` (anche abbreviate, `-e`, `-f`) seconda carta sempre. */
+  const CONFIG_IN_LETTURA = new Set(['--get', '--get-all', '--get-regexp', '-l', '--list']);
+  const configOpzioneForte = (o) => /^-[^-]*[ef]/u.test(o) || (o.split('=')[0].length > 2 && ['--file', '--edit', '--global', '--system'].some((x) => x.startsWith(o.split('=')[0])));
+  function configDiGitAmmesso(resto) {
+    const opzioni = resto.filter((p) => p.startsWith('-'));
+    if (opzioni.some(configOpzioneForte)) return false;
+    if (opzioni.length > 0 && opzioni.every((o) => CONFIG_IN_LETTURA.has(o))) return true;
+    const parole = resto.filter((p) => !p.startsWith('-'));
+    return parole.length > 0 && chiaveDiGitCAmmessa(parole[0].includes('=') ? parole[0] : `${parole[0]}=${parole[1] ?? ''}`);
+  }
+  function pezzoDeiGanciSenzaEsecuzione(pezzo, cartella) {
+    if (!comandoToccaIGanciDiGit(cartella, pezzo)) return false;
+    const parole = (pezzo.match(/(?:"[^"]*"|[^ \t\n"])+/gu) ?? []).map((p) => p.replaceAll('"', '')); // le virgolette doppie tengono insieme una parola; giro 4: si taglia solo dove tagliano bash e Windows
+    let sotto = null;
+    const resto = [];
+    for (let i = 1; i < parole.length; i += 1) {
+      const parola = parole[i];
+      const nome = parola.split('=')[0].toLowerCase();
+      if (nome.startsWith('--') && nome.length > 2 && GIT_OPZIONI_CHE_ESEGUONO_O_VANNO_ALTROVE.some((o) => o.startsWith(nome))) return false;
+      if (sotto !== null) { resto.push(parola); continue; }
+      if (parola === '-c') {
+        i += 1;
+        if (!chiaveDiGitCAmmessa(parole[i])) return false;
+        continue;
+      }
+      if (parola.startsWith('-')) {
+        if (GIT_GLOBALI_SENZA_VALORE.has(parola)) continue;
+        return false; // una globale fuori elenco (`--namespace commit alias`) sposta il sotto-comando: come Hermes, chi non si sa mettere esegue
+      }
+      sotto = parola; // senza minuscole: `Commit` non è il comando interno, e `alias.commit` della configurazione vale anche per lui
+    }
+    return sotto !== null && SOTTOCOMANDI_DEL_PEZZO_DEI_GANCI.has(sotto) && (sotto !== 'config' || configDiGitAmmesso(resto)); // giro finale
+  }
+  function letturaPuraDiGit(pezzo) {
+    const viste = invocazioniDiGitInLettura(pezzo);
+    return Array.isArray(viste) && viste.length > 0 && viste.every((v) => v !== null && typeof v === 'object' && v.ignoto !== true && !v.alias
+      && opzioniDiGitCAmmesse(v.opzioni));
+  }
+  function opzioniDiGitCAmmesse(opzioni) {
+    if (opzioni === undefined) return true;
+    if (!Array.isArray(opzioni) || opzioni.length % 2 !== 0) return false;
+    for (let i = 0; i < opzioni.length; i += 2) if (opzioni[i] !== '-c' || !chiaveDiGitCAmmessa(opzioni[i + 1])) return false; // giro 4: stesso elenco chiuso
+    return true;
+  }
+  function ogniAltroPezzoLegge(comando, cartella) {
+    const testo = String(comando ?? '');
+    if (testo.trim() === '' || testo.length > 4096 || SEGNI_CHE_LE_SHELL_LEGGONO_DIVERSI.test(testo) || testo.split('"').length % 2 === 0) return false;
+    let cursore = 0;
+    let pezzi = 0;
+    for (const pezzo of segmentiDiPrimoLivello(testo)) {
+      const dove = testo.indexOf(pezzo, cursore);
+      if (dove < 0 || !FRA_I_PEZZI.test(testo.slice(cursore, dove))) return false;
+      cursore = dove + pezzo.length;
+      if (pezzo.trim() === '') continue;
+      pezzi += 1;
+      const nome = pezzo.trim().split(/[ \t]+/u)[0].toLowerCase().replace(/\.exe$/u, '');
+      if (nome === 'git') {
+        if (/[<>]/u.test(pezzo)) return false;
+        const configForte = /[ \t]config(?:[ \t]|$)/u.test(pezzo) && pezzo.split(/[ \t]+/u).some(configOpzioneForte); // giro finale: `git config -e` apre l editor
+        if ((letturaPuraDiGit(pezzo) && !configForte) || pezzoDeiGanciSenzaEsecuzione(pezzo, cartella)) continue;
+        return false;
+      }
+      if (CAMBIA_CARTELLA.test(nome) || !soloLetture(pezzo)) return false;
+    }
+    return pezzi > 0 && FRA_I_PEZZI.test(testo.slice(cursore));
   }
   /* ⛔ Decisione 373, giro 3 (revisore «carta e ponte», W1-13): in «On request» `scrivi`/`file_edit` su un file di controllo costavano DUE
      carte, quella del cancello per percorso e poi quella ordinaria del kernel, che offriva anche «Per questa sessione». Stesso ponte della
@@ -10841,6 +11522,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
     }
     if (!approvato) return { consentito: false, motivo: `${motivo}: the person did not approve it. Nothing was run.` };
     voce.siDelCancelloShell = comando;
+    voce.siDelCancelloShellDaiGanci = true; // cura 029, giro 2: il sì viene dalla carta della 46
     return { consentito: true };
   }
 
@@ -10881,6 +11563,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
     }
     if (approvato) {
       voce.siDelCancelloShell = comando;
+      voce.siDelCancelloShellDaiGanci = false; // cura 029, giro 2: questo sì non copre la carta del pavimento
       return { consentito: true };
     }
     return {
@@ -11119,7 +11802,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
   function costruisciCancelloFileDiControllo(voce) {
     return async (evento) => {
       if (evento?.tipo === 'pre_tool_call') {
-        voce.siDelCancelloShell = null; voce.siDelCancelloPercorso = null; voce.custodeDopo = null;
+        voce.siDelCancelloShell = null; voce.siDelCancelloShellDaiGanci = false; voce.siDelCancelloPercorso = null; voce.custodeDopo = null;
         voce.fermabiliPrimaDelCustode = null;
         liberaDalCustode(voce); // un comando senza il suo «dopo» non resta in corso (giro 6: un suo processo vivo in sottofondo sì)
         scaricaAvvisoFileComputerUse(voce); // giro 3 (A4): l'avviso tenuto di un comando senza il suo «dopo» esce adesso
@@ -11260,26 +11943,21 @@ function fileDelComputerUseNominati(comando, custoditi) {
    * appena fatta. `cartellaGiaScelta:true` disattiva l'allargamento: la
    * cartella scelta a piacere resta ESATTA, sempre, indipendentemente dal
    * permesso — mai un secondo allargamento sopra una scelta già precisa.
+   * 04/9 (W0-08): lo stesso per i task del catalogo (`avvia()`).
    *
-   * ⛔⛔⛔ 04/9 — W0-08, TERZA situazione trovata dal vivo, distinta dalle
-   * due sopra: `avvia()` (un task del CATALOGO) non passava MAI
-   * `cartellaGiaScelta`, quindi ricadeva sul ramo (a) — "parto stretto, mi
-   * allargo" — anche se non c'è NESSUNO stretto da cui allargarsi: la
-   * cartella di un task del corpus è sempre la copia usa-e-getta di
-   * `task-catalog.mjs`, non una sotto-cartella di un progetto più ampio
-   * scelto dall'owner. Il permesso decideva quindi il workspace anche lì
-   * dove non ha senso — misurato, non teorico: la corruzione del 31/8 e il
-   * lag del 2/9 avevano entrambi una sessione con l'intero albero di C:\
-   * dentro. `avvia()` ora passa `cartellaGiaScelta:true` sempre: stesso
-   * effetto del caso (b) ma per un motivo diverso ("non c'è niente da
-   * allargare", non "la persona ha scelto esattamente questo") — un solo
-   * flag, due ragioni, vedi la doc di `avvia()` per il dettaglio. Il caso
-   * (a) resta l'UNICO che allarga davvero: `avviaLibero({cartellaId})`,
-   * l'allowlist.
+   * ⛔⛔⛔ 19/12 (cura 0.2.9, giudice, diagnosi M8): anche il caso (a) è
+   * chiuso. Dall'elenco in «Accesso pieno» la sessione lavorava sulla
+   * radice del disco mentre la carta della fiducia aveva chiesto e
+   * approvato solo il progetto (la fiducia si legge sulla cartella di
+   * partenza, `cartellaFiduciaDi`). Il permesso decide cosa TALOS fa
+   * DENTRO la cartella, mai QUALE: come Codex (`DangerFullAccess` non
+   * sposta la cwd, `protocol.rs:1441`) e Hermes (la cwd è quella
+   * configurata, `terminal_tool.py:850`). Chi vuole il disco intero lo
+   * sceglie come cartella e la carta 3-bis lo nomina. Vale anche per le
+   * conversazioni salvate prima con `cartellaGiaScelta:false`.
    */
-  function cartellaEffettivaPerPermessi(cartellaBase, permessi, cartellaGiaScelta = false) {
-    if (cartellaGiaScelta) return cartellaBase;
-    return permessi === 'Full access' ? parsePath(cartellaBase).root : cartellaBase;
+  function cartellaEffettivaPerPermessi(cartellaBase) {
+    return cartellaBase;
   }
 
   /**
@@ -11305,6 +11983,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
        voce nuova, per il timbro dei blocchi vivi. Una ripresa o un reindirizzo non lo passano: il timbro resta quello della nascita. */
     dispositivoDellaNascita = null,
     giroNonDellaPersona = false, // 0.6.5, terza revisione: il giro riparte per un messaggio che la persona non ha scritto ora
+    ripresaSenzaMessaggio = false, // cura 029, riga 308, pezzo 4: «Riprendi» puro (niente avviso, delega, coda, risposta); lo legge solo l'agente sul PC
     /* owner 15/10/2026 (difesa in profondità): il testo che la persona ha SCRITTO per questo giro, l'unico che può adottare un file.
        Assente ⇒ nessuno (ogni strada della persona lo passa in positivo: avvio, ripresa, correzione, voce di coda sua). */
     testoDellaPersona = null,
@@ -11420,7 +12099,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
     const prontezzaInterna = prontezzaDelega?.token === tokenProntezzaDelega
       && prontezzaDelega.sessionId === sessionId && voceEsistente
       && prontezzaDelega.modello === modelloEffettivo && prontezzaDelega.provider === providerEffettivo;
-    const chiaveEffettiva = prontezzaInterna ? prontezzaDelega.chiave : (typeof chiaveFn === 'function' ? chiaveFn() : chiave);
+    const giroEsterno = agenteDesktop && modelloEffettivo === agenteDesktop.modello;
+    const chiaveEffettiva = giroEsterno ? null : prontezzaInterna ? prontezzaDelega.chiave : (typeof chiaveFn === 'function' ? chiaveFn() : chiave);
     if (!senzaGiro && providerEffettivo === 'local' && (!runtimeIdEffettivo || !modelIdEffettivo || !localRuntimes?.[runtimeIdEffettivo])) { // senza giro non si chiama nessun modello
       return rifiuto('RUNTIME_NOT_AVAILABLE', 'local-runtime-or-model-unavailable', 'Local runtime or model not available');
     }
@@ -12022,9 +12702,10 @@ function fileDelComputerUseNominati(comando, custoditi) {
       const { id: codaId, testo, immagini, origine, childId, runId, bolla, autore, allegaSeTroppoGrande: allegaQuesta, dispositivo: dispositivoDellaVoce } = voceDiCoda(item);
       if (dispositivoDellaVoce) voce.dispositivoDelGiro = dispositivoDellaVoce; // owner 27/10/2026: segna, mai toglie, a giro in corso
       const registrato = broadcast(voce, {
-        ...queuedMessageDelivered({ testo }),
+        ...queuedMessageDelivered({ testo: consegnaSfondoPerLoSchermo(voce, voceDiCoda(item), scriviRigaSyncOInCoda) }), // cura 0.2.9: il comando coperto
         ...(immagini?.length ? { immagini } : {}),
         ...(bolla ? { bolla } : {}), // C09: la rigiocata disegna la bolla della persona, non il testo per il modello
+        ...(autore === 'persona' && !origine ? { autore: 'persona' } : {}), // riga 86 cura 1: la prova POSITIVA che il testo e della persona (estratto)
         ...(codaId ? { codaId } : {}),
         ...(origine ? { origine } : {}),
         ...(childId ? { childId } : {}),
@@ -12409,7 +13090,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* L1 (owner 20/10/2026, «11 essenziali + ponte anche sul PC quando gli attrezzi non entrano»): la finestra del motore locale del
          PC (`local:`), la stessa che usa la compattazione (`finestraTokenFn` ⇒ motore pronto · finestra vista · prudente 16.384). Il
          kernel decide da lei quanti attrezzi mettere davanti; per ogni altra fonte niente, e la richiesta resta quella di prima. */
-      finestraPerGliAttrezzi: String(modelloEffettivo ?? '').startsWith('local:') ? leggiFinestraToken(modelloEffettivo) : null,
+      finestraPerGliAttrezzi: finestraAttrezziLocale(voce, modelloEffettivo),
       strumentiEstesi: [...strumentiEstesi.filter(nome => (nome!=='process_output' || typeof processOutputStoreFn==='function')
         && (nome!=='local_page' || typeof apriPaginaLocaleFn==='function')
         && (nome!=='browser_page' || typeof leggiPaginaBrowserFn==='function')
@@ -12419,7 +13100,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
         // computer use (04/11/2026): solo con l'ospite di questa voce, e fuori da STRUMENTI_ESTESI_PREDEFINITI
         ...(typeof ospitiDelComputerUse.onComputerUseFn === 'function' && !strumentiEstesi.includes(NOME_COMPUTER_USE) ? [NOME_COMPUTER_USE] : []),
         /* CodeMode (decisione 265): l'opzione della persona, letta a ogni giro; mai ai passi di un workflow (il kernel non lo dà ai modelli locali) */
-        ...(!voce.legameWorkflow && codeModeAccesoDa(codeModeAccesoFn) && !strumentiEstesi.includes('run_script') ? ['run_script'] : [])],
+        ...(!voce.legameWorkflow && codeModeAccesoDa(codeModeAccesoFn) && !strumentiEstesi.includes('run_script') ? ['run_script'] : []),
+        /* card 029 round 4 (18/12/2026, live test BLOCKER): the two flow tools only where onFlussoFn is given below (root, switch on), at
+           the END of the list like computer use, so the tools before them keep their place (stable cache prefix); off ⇒ nothing changes */
+        ...(flussiDelProgramma && typeof flussiDelProgramma === 'object' && !voce.padreId && !voce.legameWorkflow
+          ? ATTREZZI_FLUSSI.filter((nome) => !strumentiEstesi.includes(nome)) : [])],
       ...(typeof ricercaWebFn === 'function' ? ricercaWebFn() : { ricercaWeb }), firma, immagine, baseImmaginiFn, persistGeneratedImageFn, removeGeneratedImageFn,
       guardaImmagineFn, vedeImmaginiFn, // owner 27/10/2026, view_image
       segretiConosciutiFn, // blocco 6, giro 2: le chiavi per valore (foto del web)
@@ -12524,6 +13209,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
           agentRole: voce.padreId ? 'child' : 'root',
         })), // C3b: con la Coordinazione accesa parte da solo
       } : {}),
+      /* G1 flows L2 d3 (17/12/2026, contract AVVISO L2 §2): only the ROOT runs workflow programs; their children go through this
+         session's own onDelega (read when called: the same port as delega_sottotask, with its 4th argument) */
+      ...(flussiDelProgramma && typeof flussiDelProgramma === 'object' && !voce.padreId && !voce.legameWorkflow ? {
+        onFlussoFn: (richiesta) => flussoDellaRadice(voce, richiesta, (...argomenti) => cloudOptions.onDelega(...argomenti)),
+      } : {}),
       /*
        * ⛔ 06/9: sempre un OGGETTO, mai `null` — se il kernel ricevesse `null` non ci sarebbe
        * niente da mutare, e un permesso cambiato a metà giro non lo raggiungerebbe (vedi
@@ -12540,7 +13230,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
       // F-022 (owner 01/10): senza modalità decide l'orchestratore — i permessi del padre, o sola lettura se il padre lo è
       /* C2b: il modello chiesto dalla persona si verifica QUI (async, fra i disponibili); l'orchestratore riceve un nome già
          ammesso. `avvio` ('da-solo' | 'consentito') lo decide il kernel con `coordinazioneFn` e va sulla figlia. */
-      onDelega: async (taskFiglio, cartellaFiglio, opzioniDelega = {}) => {
+      /* G1 flows L2 (17/12): an optional 4th argument from the program host (programma-host.mjs creaHostDelegato) — `signal`
+         stops a start still in progress, `modelloRisolto(model)` is told the model the child REALLY runs on, after the Stop
+         check and before the child starts, so a child the program declared cloud that lands on the local engine waits for
+         the one local turn. A call with three arguments (the kernel's delega_sottotask) is unchanged. */
+      onDelega: async (taskFiglio, cartellaFiglio, opzioniDelega = {}, dalProgramma = null) => {
         /* G1 A2a: a group member that does not start (any refusal below, or a throw) releases its place in the group, so the
            others are never held back (Hermes `tools/delegate_task_tool.py:139-182`: one call, results back together) */
         /* G1 A2a round 2 (judge v3765): `gruppoId` is the kernel's key for ONE call; `gruppo` is only its label */
@@ -12549,14 +13243,14 @@ function fileDelComputerUseNominati(comando, custoditi) {
         const lasciaIlPosto = () => { if (membro) subagentOrchestrator.segnaMembroMancato(membro); };
         let esitoDelega;
         try {
-          esitoDelega = await avviaLaDelega(opzioniDelega ?? {});
+          esitoDelega = await avviaLaDelega(opzioniDelega ?? {}, dalProgramma ?? {});
         } catch (rotto) {
           lasciaIlPosto();
           throw rotto;
         }
         if (esitoDelega?.esito !== 'avviato') lasciaIlPosto();
         return esitoDelega;
-        async function avviaLaDelega({ modalita, modello, avvio, allegati, agente, contesto, formaRisultato, sforzo, fork, storia, isolamento, gruppoInModifica }) {
+        async function avviaLaDelega({ modalita, modello, avvio, allegati, agente, contesto, formaRisultato, sforzo, fork, storia, isolamento, gruppoInModifica }, { signal: segnaleDelProgramma, modelloRisolto } = {}) {
         /* ⛔ R2 (nota 2): il posto nel tetto si prende QUI, prima del primo `await`; se la figlia poi non parte, si rende. */
         let prenotata = null;
         if (avvio === 'da-solo') {
@@ -12598,9 +13292,19 @@ function fileDelComputerUseNominati(comando, custoditi) {
           }
           /* revisione avversaria del blocco 20 (R3): uno Stop (anche «Ferma tutto») arrivato durante l'attesa qui sopra non deve far nascere
              DOPO una figlia che nessuno fermerà */
-          if (voce.controller?.signal?.aborted) {
+          if (voce.controller?.signal?.aborted || segnaleDelProgramma?.aborted) {
             rendi();
             return { esito: 'rifiutato', codice: 'DELEGATION_STOPPED', ritentabile: false, motivo: 'the run was stopped while the agent was being started: no agent was started.' };
+          }
+          if (typeof modelloRisolto === 'function') {
+            /* the model the orchestrator will start the child on: the agent's or the checked one, else the parent's child model
+               (subagent-orchestrator.mjs avviaDelega, `modelloPerLaFigliaFn`) */
+            const daPadre = modelloChiesto ? null : (figlioDefault ? modelloDellaFigliaConDefault(voce, figlioDefault) : modelloDellaFiglia(voce));
+            await modelloRisolto(modelloChiesto ?? (daPadre?.ok ? daPadre.modello ?? null : null));
+            if (voce.controller?.signal?.aborted || segnaleDelProgramma?.aborted) {
+              rendi();
+              return { esito: 'rifiutato', codice: 'DELEGATION_STOPPED', ritentabile: false, motivo: 'the run was stopped while the agent was being started: no agent was started.' };
+            }
           }
           risultato = await subagentOrchestrator.delegaSottoTask({
             sessionPadreId: sessionId, task: taskFiglio, cartella: cartellaFiglio, modalita,
@@ -12700,6 +13404,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* 196: in una cartella non fidata le due cartelle della fiducia non si passano, e `agent-service` non collega né server MCP né
          plugin del progetto (il suo `if (cartellaTrustMcp && …)`). Letta a ogni giro, insieme al livello: un cambio solo del prefisso. */
       ...(strumentiDellaCartellaSpenti(voce) ? {} : { cartellaTrustMcp }),
+      /* Riga 117 L2: le skill delle cartelle nuove si offrono solo con l'impronta fidata (in una cartella col «No» non si leggono affatto). */
+      ...(strumentiDellaCartellaSpenti(voce) ? {} : { cartellaTrustSkill }),
       /* ⛔ 02/10/2026 — elicitation MCP: solo con una persona (senza interfaccia la capacità non si dichiara, Gemini #22249) */
       ...(nessunoDavanti(voce) ? {} : { onElicitazioneMcp: (richiesta) => richiediElicitazioneMcp(voce, richiesta) }),
       // ⭐⭐⭐ FASE G (29/8) — stesso principio di cartellaTrustMcp appena sopra: agent-service.mjs legge .harness-ui-plugins/ SOLO se il workspace lo dichiara, zero I/O altrimenti.
@@ -12718,7 +13424,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
        * Il contesto nasce qui dal legame persistito e dalla sessione corrente, mai dagli argomenti
        * del modello; status e control restano negati anche dal callback. */
       ...(typeof workflowPerIlModelloFn === 'function' ? {
-        onWorkflowFn: (nome, argomenti) => workflowPerIlModelloFn(nome, argomenti,
+        onWorkflowFn: async (nome, argomenti) => (!voce.legameWorkflow && nome === 'workflow_control' && argomenti?.azione === 'cancel'
+          && annullaIlFlussoDellaRadice(voce, String(argomenti?.runId ?? '')))
+          /* cure 029: close_now exists only for program runs of this root; the workflow runtime never sees it */
+          || (!voce.legameWorkflow && nome === 'workflow_control' && argomenti?.azione === 'close_now'
+            && chiudiSubitoIlFlussoDellaRadice(voce, String(argomenti?.runId ?? ''))) || workflowPerIlModelloFn(nome, argomenti,
           voce.legameWorkflow
             ? { workflowStep: { ...voce.legameWorkflow, sessionId } }
             : { rootSessionId: sessionId }),
@@ -13060,6 +13770,14 @@ function fileDelComputerUseNominati(comando, custoditi) {
         : avviaIlGiroOra(opzioniGrezze);
     };
     const avviaIlGiroOra = (opzioniGrezze) => {
+      // Solo l'ospite desktop fornisce questo adattatore. La carta resta del registro e decade insieme al processo.
+      if (giroEsterno) return agenteDesktop.avvia({ ...opzioniGrezze, eventi: voce.eventi, ripresaSenzaMessaggio: ripresaSenzaMessaggio === true,
+        nonFidata: strumentiDellaCartellaSpenti(voce),
+        nessunoDavanti: Boolean(opzioniGrezze.nessunoDavanti || voce.legameWorkflow || dispositivoDelGiroDi(voce)),
+        chiudiCarta: () => {
+          if (voce.controller === controller && voce.approvazionePendente?.azione?.tipo === 'abbonamento') negaApprovazionePendente(voce);
+        },
+      });
       const opzioni = senzaAttrezziPerIlConfutatore(voce, conCompattazione(opzioniGrezze));
       return typeof contextHooksFn === 'function' && giroConIlMotore(sessionId, voce)
         ? Promise.resolve().then(async () => {
@@ -13205,7 +13923,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
          divergere al giro dopo: il motore metteva da parte l'archivio e ripagava i riassunti (`ceerr`). Allora la storia la TIENE
          (`archiviataDalMotore`): il kernel, nei giri dopo, al suo posto mostra una nota (`richiesteNonInviate`, dal giornale). */
       const tenutaNelMotore = risultato?.codiceErrore === CODICE_RICHIESTA_TROPPO_GRANDE && risultato?.archiviataDalMotore === true;
-      const primaDelGiroAccettata = risultato?.codiceErrore === CODICE_RICHIESTA_TROPPO_GRANDE && Array.isArray(messaggiPrimaDelGiro) && !tenutaNelMotore
+      /* A1 cyber: anche un turno RIFIUTATO dal modello lascia fuori la sua richiesta (Anthropic: dopo un rifiuto si azzera il contesto) */
+      const turnoRifiutato = risultato?.turnoRifiutato === true && Array.isArray(messaggiPrimaDelGiro);
+      const primaDelGiroAccettata = (risultato?.codiceErrore === CODICE_RICHIESTA_TROPPO_GRANDE && Array.isArray(messaggiPrimaDelGiro) && !tenutaNelMotore) || turnoRifiutato
         ? senzaLaRichiestaNuova(messaggiPrimaDelGiro) : messaggiPrimaDelGiro;
       const lavoroDelGiro = !Array.isArray(messaggiRestituiti) && Array.isArray(risultato?.messaggiDelGiro)
         && (!Array.isArray(primaDelGiroAccettata) || prefissoPersistito(primaDelGiroAccettata, risultato.messaggiDelGiro) >= 0)
@@ -13220,7 +13940,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
            desktop non espongono `archivedMessages` (motore del contesto solo nelle prove, `server.mjs:538`): qui, come prima. */
         let archiviati = null;
         try { archiviati = typeof hookDelContesto?.archivedMessages === 'function' ? hookDelContesto.archivedMessages() : null; } catch { archiviati = null; }
-        const dopo = messaggiDopoUnGiroFallito({ primaDelGiro: Array.isArray(messaggiPrimaDelGiro) ? messaggiPrimaDelGiro : null, archiviati });
+        const dopo = messaggiDopoUnGiroFallito({ primaDelGiro: turnoRifiutato ? primaDelGiroAccettata : Array.isArray(messaggiPrimaDelGiro) ? messaggiPrimaDelGiro : null, archiviati, turnoRifiutato });
         if (Array.isArray(dopo)) voce.messaggiFinali = dopo;
       }
       voce.messaggiPendente = null;
@@ -14496,14 +15216,14 @@ function fileDelComputerUseNominati(comando, custoditi) {
           ...eventi.filter((evento) => evento?.type === 'RunRedirectApplied').map((evento) => evento.codaId),
           ...lettura.consegneCoda,
         ].filter((idCoda) => typeof idCoda === 'string' && idCoda !== ''));
+        const testiVeriDellaCoda = testiVeriDalGiornale(record); // cura 0.2.9: le note vere dei sottofondi consegnati (mai eventi)
         const aggiungiConsegneDelegaDurevoli = (messaggi, indiceBase) => {
           if (!Array.isArray(messaggi)) return messaggi;
           const aggiornati = [...messaggi];
           for (const { evento, indice } of consegneDelegaDurevoli) {
             if (indice <= indiceBase) continue;
-            if (!aggiornati.some((messaggio) => messaggio?.role === 'user' && messaggio.content === evento.testo)) {
-              aggiornati.push({ role: 'user', content: evento.testo });
-            }
+            const vero = testoVeroDellaConsegna(evento, testiVeriDellaCoda);
+            if (!aggiornati.some((messaggio) => messaggio?.role === 'user' && messaggio.content === vero)) aggiornati.push({ role: 'user', content: vero });
           }
           return aggiornati;
         };
@@ -14626,9 +15346,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
           && pienoNonConcesso(typeof intestazione.cartellaFiducia === 'string' ? intestazione.cartellaFiducia : intestazione.cartella,
             { senzaIstruzioniDelProgetto: senzaIstruzioniPer(intestazione.cartella, intestazione) });
         const permessiRipristinati = pienoTrattenuto ? 'On request' : impostazioni.permessi;
-        /* L2 (controllore del 3-ter): una figlia nata dove lavorava la madre allargata ha la radice del disco nell'intestazione; trattenuta,
-           torna nella cartella di fiducia (la stessa della madre ripristinata), anche come partenza perché un rialzo non la riallarghi. */
-        const strettaDellaFiglia = pienoTrattenuto && typeof intestazione.cartellaFiducia === 'string' ? intestazione.cartellaFiducia : null;
+        /* L2 (3-ter) e cura 0.2.9 giro 2: una figlia salvata prima del 19/12 ha la radice nell'intestazione (nata dove lavorava la madre allargata) e il
+           progetto come fiducia; trattenuta o NO torna nel progetto, anche come partenza (fork, rialzo). Il disco intero della carta 3-bis non ha mai le due diverse. */
+        const strettaDellaFiglia = typeof intestazione.cartellaFiducia === 'string' && (pienoTrattenuto || intestazione.cartella === parsePath(intestazione.cartellaFiducia).root) ? intestazione.cartellaFiducia : null;
         const cartellaRipristinata = strettaDellaFiglia ?? cartellaEffettivaPerPermessi(intestazione.cartella, permessiRipristinati, intestazione.cartellaGiaScelta);
         /*
          * ⛔ 17/09 — la lapide deve togliere il messaggio anche da ciò che il MODELLO riceve, non
@@ -14746,7 +15466,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
           verdettoDelega: intestazione.padreId ? (verdettoDelegaDaEventi(eventi, { task: intestazione.task })?.verdetto ?? null) : null,
           riassuntoDelega: intestazione.padreId ? riassuntoDelegaDaEventi(eventi) : null, // 0.1.23: il resoconto sopravvive al riavvio
           evidenzaDelega: intestazione.padreId ? analizzaEvidenzaDelega(eventi) : null,
-          codaMessaggi: codaRipristinataEffettiva, codaInPausa: codaRipristinataEffettiva.length > 0, sessionId, controller: new AbortController(),
+          codaMessaggi: codaRipristinataEffettiva, codaInPausa: codaRipristinataEffettiva.length > 0, sessionId, controller: new AbortController(), testiVeriDellaCoda,
           ...(fermateRipristinate.length ? { noteSfondoFermate: fermateRipristinate } : {}),
           conclusa, ripristinata: true, interrotta: !conclusa,
           prossimaSequenza: ultimaSequenza, versioneGiro,
@@ -15461,6 +16181,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
      */
     avviaLibero({
       cartellaId, cartellaLibera, workspaceLaunchId, consegna, comandoProva, immagini = [], bolla = null,
+      autore = null, // riga 86 cura 1: 'persona' SOLO dalla rotta HTTP del primo messaggio; mai dai giri interni (piano approvato, deleghe)
       dispositivoDelGiro = null, // owner 27/10/2026: chi apre la sessione da un dispositivo (vedi `dispositivoDelGiroDi`)
       modello: modelloScelto = null, modelloPlanner: modelloPlannerScelto = null, reasoning: reasoningScelto = null, fasciaVeloce: fasciaVeloceScelta = false, mobile = false, fallbackProviders = [],
       permessi: permessiScelto = null, permessiPerAttrezzo: permessiPerAttrezzoScelto = null, modalitaOperativa: modalitaOperativaScelta = null,
@@ -15542,6 +16263,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       if (bollaPrima || frase) {
         preparato.task = { ...preparato.task, ...(bollaPrima ? { bolla: bollaPrima } : {}), ...(frase ? { consegnaCorta: titoloBreve(frase) } : {}) };
       }
+      if (autore === 'persona') preparato.task = { ...preparato.task, autore: 'persona' }; // riga 86 cura 1
       const risultato = avviaESegui({
         testoDellaPersona: consegnaNonDellaPersona === true || ferma === true ? null : consegna, // owner 15/10/2026
         ...(ferma === true ? { senzaGiro: { storia: [], verificaPronto: true } } : {}), // /goal G6: nessun giro adesso, ma la chiave c'è
@@ -15560,8 +16282,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
         paginaBrowser, // decisione 201: per questo giro
         ...(ricerca && typeof ricerca.question === 'string' && ferma !== true ? { ricercaDelMessaggio: { question: ricerca.question, depth: ricerca.depth } } : {}), // ricerca a due porte
         permessiRichiesti: permessiScelto, permessiPerAttrezzoRichiesti: permessiPerAttrezzoScelto, modalitaOperativaRichiesta: modalitaOperativaScelta,
-        // ⭐⭐⭐ 03/9 — cartellaLibera/workspaceLaunchId: la persona ha scelto ESATTAMENTE questa cartella, mai un invito ad allargarla oltre — cartellaId (allowlist) resta l'unico caso che allarga.
-        // ⭐ 12/09 (BC-14): questa riga è ORA l'unico confine dell'ambito, e vale per tutti e quattro i permessi — prima la frase qui sopra diceva «"Full access" è il cancello obbligato per poterla scegliere», cancello che non esiste più.
+        // 03/9: cartellaLibera/workspaceLaunchId sono la scelta ESATTA della persona. Dal 19/12 nessuna cartella si allarga più (nemmeno
+        // dall'elenco): il flag resta nell'intestazione come storia, vedi `cartellaEffettivaPerPermessi`.
         cartellaGiaScelta: Boolean(cartellaLibera) || Boolean(workspaceLaunchId),
         operationId, operationSignature, // G02-6
         origineRichiesta, // ⭐ D-11
@@ -16248,7 +16970,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
       paginaBrowser = undefined, // decisione 201: la pagina del Browser che il messaggio nuovo riporta (`undefined` = il campo non c'è)
       rigiocata = false, // riga 238, secondo giro: «Riprova» rifà un giro già fatto, niente proposte di seguito alla fine
       /* Decisione 116 C (owner 04/11/2026): perché si riprende, dopo la scheda «Accedi e riprendi» o «Riprova» (`separaRipresaDopo`, http-app) */
-      ripresaDopo = null } = {}) {
+      ripresaDopo = null,
+      autore = null } = {}) { // riga 86 cura 1: 'persona' SOLO dalla rotta HTTP del messaggio scritto
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
       if (chiuso) return rifiutoPerChiusura(); // F3 (24/09): il fence dello spegnimento, prima di ogni altro controllo
@@ -16475,6 +17198,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       const taskAnnunciato = nuovoMessaggioUtente
         ? {
             consegna: nuovoMessaggioUtente, progetto: voce.task?.progetto, seguito: true,
+            ...(!notificaDelega && !notificaObiettivo && !consegnaCoda?.origine && ((autore === 'persona' && !consegnaCoda) || consegnaCoda?.autore === 'persona') ? { autore: 'persona' } : {}), // riga 86 cura 1
             ...(voce.task && Object.hasOwn(voce.task, 'contrattoDelega') ? { contrattoDelega: voce.task.contrattoDelega } : {}),
             ...(immagini.length ? { immagini } : {}),
             ...(bollaPerLaConsegna(bolla, nuovoMessaggioUtente) ? { bolla: bollaPerLaConsegna(bolla, nuovoMessaggioUtente) } : {}), // C09: solo per lo schermo (RunStarted.input), il modello legge `consegna`
@@ -16512,8 +17236,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
         /* 0.6.5, terza revisione: una domanda o una risposta di un agente (agent-dialogue), una delega, un passo, lo sfondo, o una
            ripresa senza un messaggio nuovo della persona: il giro non ha un messaggio della persona, quindi niente eccezione */
         giroNonDellaPersona: !haNuovoMessaggio || Boolean(notificaDelega) || Boolean(notificaObiettivo) || Boolean(consegnaCoda?.origine), // desktop: anche l'avviso del /goal
+        ripresaSenzaMessaggio: soloRipresa, // cura 029, riga 308, pezzo 4
         testoDellaPersona: consegnaCoda ? (consegnaCoda.autore === 'persona' ? nuovoMessaggioUtente : null) : nuovoMessaggioUtente, // owner 15/10/2026
-        sessionId, taskId: voce.taskId, cartella: voce.cartella, task: taskAnnunciato,
+        sessionId, taskId: voce.taskId, cartella: voce.cartella, task: annuncioSfondoPerLoSchermo(taskAnnunciato), // R4 (19/12): il modello legge `messaggiIniziali`
         comandoProva: voce.comandoProva, messaggiIniziali,
         forkDa: voce.forkDa, voceEsistente: voce,
         versioneGiroRichiesta: prossimaVersioneGiro,
@@ -16568,6 +17293,14 @@ function fileDelComputerUseNominati(comando, custoditi) {
      *   di sistema (P2 di Performance), mai in un giro già partito (P1), mai con un risveglio, una delega o la risposta a una domanda.
      *   ⛔ Solo in memoria: un riavvio del server prima del prossimo messaggio la perde (dichiarato). Al più 20 note, le più nuove.
      */
+    /** VELOCITA V1.2 (riga 309): una spesa fuori dal giro (il preriscaldo della cache) nel consumo della sessione, come `consumo-di-servizio`. */
+    annotaConsumoDiServizio(sessionId, valore) {
+      const voce = sessioni.get(sessionId);
+      if (!voce || voce.eliminata || !valore || typeof valore !== 'object') return false;
+      Promise.resolve(broadcast(voce, { type: 'CUSTOM', name: 'consumo-di-servizio', value: valore }, { durable: true })).catch(() => {});
+      return true;
+    },
+
     annotaCambioDellaPersona(sessionId, testo) {
       const voce = sessioni.get(sessionId);
       if (!voce || typeof testo !== 'string' || !testo.trim()) return false;
@@ -16687,26 +17420,45 @@ function fileDelComputerUseNominati(comando, custoditi) {
      * ⛔ Costa una chiamata vera: parte solo dal clic della persona. Non tocca la conversazione né il registro.
      * @returns {Promise<{testo:string, modello:string}|{erroreAvvio:string, code:string}>}
      */
-    async chiediAllaSessione(sessionId, prompt) {
+    async chiediAllaSessione(sessionId, prompt, opzioni = {}) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
-      const perRete = modelloDiSessionePerRete(voce);
+      /* A3 di TALOS Cyber (16/12): un verificatore della giuria può essere un ALTRO modello scelto dalla persona, anche locale. Solo nella
+         forma `fonte:id` (un id nudo non diventa OpenRouter, vedi `modelloDiSessionePerRete`), e con un tetto d'uscita facoltativo. */
+      const scelto = typeof opzioni?.modello === 'string' ? opzioni.modello.trim() : null;
+      if (scelto !== null && !/^[a-z][a-z0-9_-]*:\S{1,200}$/u.test(scelto)) return rifiuto('SESSION_MODEL_UNKNOWN', 'model-unknown-query', 'I do not know which model this session uses, so I am not calling it.');
+      const perRete = scelto ?? modelloDiSessionePerRete(voce);
       if (perRete === null) return rifiuto('SESSION_MODEL_UNKNOWN', 'model-unknown-query', 'I do not know which model this session uses, so I am not calling it.');
+      const tettoUscita = Number.isSafeInteger(opzioni?.maxOutputTokens) && opzioni.maxOutputTokens > 0 ? opzioni.maxOutputTokens : null;
       try {
+        /* A5 di TALOS Cyber (giro 4): l'uso VERO della chiamata torna a chi chiede, così il tetto della scansione conta i token reali */
+        let usoVero = null;
         const testo = await chiediAlModelloUnaVoltaFn({
           modello: perRete,
           chiave: typeof chiaveFn === 'function' ? chiaveFn() : chiave,
           prompt: String(prompt ?? ''),
+          ...(tettoUscita !== null ? { maxOutputTokens: tettoUscita } : {}),
           /* spesa di servizio, parte 2 C: la domanda della persona (il suo clic, la aspetta: in primo piano) */
-          onSpesa: ({ usage, esito, durataMs, tentativi }) => spesaDiServizio(voce, { scopo: 'domanda', modello: perRete, usage, esito, durataMs, tentativi, inPrimoPiano: true }),
+          onSpesa: ({ usage, esito, durataMs, tentativi }) => { if (usage && typeof usage === 'object') usoVero = usage; return spesaDiServizio(voce, { scopo: 'domanda', modello: perRete, usage, esito, durataMs, tentativi, inPrimoPiano: true }); },
           ...(typeof fetchModelloFn === 'function' ? { fetchDiRete: fetchModelloFn() } : {}),
+          /* A2 di TALOS Cyber, giro 2: il tetto dei 90 s della revisione al commit ferma DAVVERO la chiamata */
+          ...(opzioni?.signal ? { segnaleStop: opzioni.signal } : {}),
         });
-        return { testo: String(testo ?? ''), modello: perRete };
+        return { testo: String(testo ?? ''), modello: perRete, ...(usoVero ? { usage: usoVero } : {}) };
       } catch (errore) {
+        /* A2 di TALOS Cyber: un rifiuto del modello (A1) resta riconoscibile, così la revisione di sicurezza dice «non fatta: rifiuto» e mai «0 difetti». */
+        if (errore?.classe === 'rifiuto-del-modello') {
+          return { ...rifiuto('MODEL_CALL_FAILED', 'model-call-failed', 'The model did not respond: {detail}', { detail: String(errore.message ?? '').slice(0, 300) }), classe: errore.classe, categoria: errore.categoria ?? null };
+        }
         return (errore?.message ?? null) !== null
           ? rifiuto('MODEL_CALL_FAILED', 'model-call-failed', 'The model did not respond: {detail}', { detail: String(errore.message).slice(0, 300) })
           : rifiuto('MODEL_CALL_FAILED', 'model-call-failed-unknown', 'The model did not respond: unknown error');
       }
+    },
+
+    /** A3 di TALOS Cyber (16/12): il modello della sessione nella forma di rete (`fonte:id`), il primo posto di serie della giuria. */
+    modelloPerRete(sessionId) {
+      return modelloDiSessionePerRete(sessioni.get(sessionId)) ?? null;
     },
 
     /**
@@ -17182,8 +17934,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
      * `elenca*` qui sopra: `{erroreAvvio, code}` per una sessione che non
      * esiste, `{ok:true, …}` altrimenti.
      *
-     * ⛔ `registrato:false` + `processi:null` quando la sessione esiste ma
-     * non ha ancora un solo evento: «non registrato» e «nessun processo» sono
+     * ⛔ `registrato:false` + `processi:null` quando la sessione esiste ma non ha ancora un solo evento: «non registrato» e «nessun processo» sono
      * due fatti diversi e non si dicono con la stessa parola.
      *
      * ⛔⛔⛔ Nessuna azione, mai: `guardia.interviene` è `false` per contratto.
@@ -17206,7 +17957,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
        * finché non lo diceva qui l'interfaccia non aveva NIENTE con cui dire il vero. Stesso
        * difetto già trovato e curato in `elencaFigli` (subagent-orchestrator, 06/9).
        */
-      return { ok: true, registrato: ledger.registrato, processi: ledger.processi, motivo: ledger.motivo, guardia, interrotta: voce.interrotta === true };
+      return processiPerLoSchermo({ ok: true, registrato: ledger.registrato, processi: ledger.processi, motivo: ledger.motivo, guardia, interrotta: voce.interrotta === true });
     },
 
     /**
@@ -17254,6 +18005,26 @@ function fileDelComputerUseNominati(comando, custoditi) {
       const ms = interrotta || etaDi === null ? null : etaDellEvento(etaDi, { istanti: voce.istantiEvento ?? null, adesso: clock().getTime() });
       const etaEvento = ms === null ? null : { sequenza: etaDi, ms };
       return { ok: true, ...metriche, chiusura, interrotta, cacheSessione: cacheSessioneDaEventi(voce.eventi), ragionamentiMs, ragionamentiInCorsoDaMs, etaEvento };
+    },
+
+    /**
+     * 029 (owner 16/12, fase 1a) — il RAPPORTO di consumo della sessione coi CONSIGLI a regole (solo numeri e impronte, mai contenuti).
+     * Figli = i sotto-agenti di questa sessione, coi loro eventi; la finestra del modello serve al consiglio sul contesto.
+     */
+    rapportoConsumo(sessionId) {
+      const voce = sessioni.get(sessionId);
+      if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
+      let figli = [];
+      try {
+        figli = (subagentOrchestrator?.elencaFigli?.(sessionId) ?? []).map((figlio) => {
+          const voceFiglia = sessioni.get(figlio.sessionId);
+          return { id: figlio.sessionId, eventi: voceFiglia?.eventi ?? [], istanti: voceFiglia?.istantiEvento ?? null };
+        });
+      } catch { figli = []; }
+      let finestraToken = null;
+      try { finestraToken = finestraConRifiuto(voce, modelloDiSessionePerRete(voce)); } catch { finestraToken = null; }
+      const rapporto = calcolaRapportoConsumo(voce.eventi, { figli, istanti: voce.istantiEvento ?? null, finestraToken: Number.isFinite(finestraToken) ? finestraToken : null });
+      return { ok: true, ...rapporto, righe: righeRapportoConsumo(rapporto) };
     },
 
     /**
@@ -17348,8 +18119,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
     /**
      * ⭐⭐⭐ 29/8 — FASE F. Stesso ruolo di elencaServerMcp per il
      * pannello Capability hub — le skill dichiarate dal progetto di
-     * questa sessione. Più semplice: nessun `fidato` da calcolare,
-     * le skill non hanno un gate di fiducia (vedi skill-registry.mjs).
+     * questa sessione. Riga 117 L2: ogni skill porta `fidato` (e, se
+     * non lo è, `motivo`/`frase`/`fraseChiave`), come i server MCP.
      * `null` se la sessione non esiste; una skill malformata torna
      * `{skills:null, errore}`, stesso principio "gli stati sono tre"
      * di elencaHooks/elencaServerMcp.
@@ -17358,13 +18129,65 @@ function fileDelComputerUseNominati(comando, custoditi) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
       let skills;
+      let errori;
       try {
-        ({ skills } = await caricaSkillRegistroFn({ cartella: voce.cartella }));
+        ({ skills, errori = [] } = await caricaSkillRegistroFn({ cartella: voce.cartella, cartellaTrust: cartellaTrustSkill }));
       } catch (errore) {
         if (errore instanceof SkillRegistryError) return { ok: true, skills: null, errore: errore.message };
         throw errore;
       }
-      return { ok: true, skills: skills.map((s) => ({ id: s.id, name: s.name, description: s.description })), errore: null };
+      // Riga 117 L1: una skill rotta o in conflitto non spegne più l'elenco: va in `falliti` con la sua frase (come i plugin).
+      const falliti = errori.map((e) => ({ skillId: e.id, codice: e.codice, frase: e.frase, fraseChiave: e.fraseChiave, fraseParams: e.fraseParams }));
+      const elenco = [];
+      for (const s of skills) {
+        let stato;
+        try { stato = await statoFiduciaSkillFn({ cartellaTrust: cartellaTrustSkill, skill: s }); } catch { stato = { fidato: false }; }
+        const percorso = percorsoSkill(s);
+        /* Giro 3 (giudice R2): la skill da approvare porta l'impronta che la carta mostra (il sì vale solo per quella) e il testo che
+           andrà al modello, tagliato a TETTO_TESTO_CARTA caratteri col totale detto; più `allowed-tools` e l'ombra su una skill di TALOS. */
+        const corpo = typeof s.corpo === 'string' ? s.corpo : '';
+        elenco.push({ id: s.id, name: s.name, description: s.description, ...(percorso ? { percorso } : {}), fidato: stato.fidato === true,
+          impronta: typeof s.hash === 'string' ? s.hash : null,
+          ...(stato.fidato === true ? {} : { motivo: stato.motivo ?? null, frase: stato.frase ?? null, fraseChiave: stato.fraseChiave ?? null,
+            testo: corpo.slice(0, TETTO_TESTO_CARTA), testoTotale: corpo.length,
+            ...(typeof s.strumentiChiesti === 'string' ? { strumentiChiesti: s.strumentiChiesti } : {}),
+            ...(s.name === SKILL_DEI_MEZZI.name ? { copreIntegrata: true } : {}) }) });
+      }
+      return { ok: true, skills: elenco, falliti, errore: null };
+    },
+
+    /**
+     * Riga 117 L2 — il sì su UNA skill dalla sua riga in Estensioni o dalla carta in chat. Rilegge la skill dal disco AL MOMENTO;
+     * giro 3 (giudice R2): il sì vale solo per l'impronta MOSTRATA (`impronta`, dall'elenco): se il disco ora dice altro, niente
+     * fiducia e `SKILL_CHANGED` (la carta se ne fa una nuova). Si fissa l'impronta riletta, che è quella mostrata.
+     * @returns {{ok:true}|{erroreAvvio:string, code:string}}
+     */
+    async fidaSkill(sessionId, skillId, { impronta } = {}) {
+      const voce = sessioni.get(sessionId);
+      if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
+      let skills;
+      let errori;
+      try {
+        ({ skills, errori = [] } = await caricaSkillRegistroFn({ cartella: voce.cartella, cartellaTrust: cartellaTrustSkill }));
+      } catch (errore) {
+        if (errore instanceof SkillRegistryError) return { erroreAvvio: errore.message, code: 'SKILL_INVALID' };
+        throw errore;
+      }
+      const s = skills.find((x) => x.id === skillId);
+      const rotta = s ? null : errori.find((e) => e.id === skillId);
+      if (rotta) return { erroreAvvio: rotta.frase, code: 'SKILL_INVALID' };
+      if (!s) return rifiuto('NOT_FOUND', 'skill-not-found', 'Skill "{skillId}" not found', { skillId: String(skillId) });
+      if (typeof s.hash === 'string' && s.hash !== impronta) return { erroreAvvio: 'This skill changed after it was shown, so it was not trusted. Look at it again.', code: 'SKILL_CHANGED' };
+      if (!(await fidaSkillFn({ cartellaTrust: cartellaTrustSkill, skill: s }))) return { erroreAvvio: 'This skill cannot be checked, so it cannot be trusted.', code: 'SKILL_INVALID' };
+      return { ok: true };
+    },
+
+    /**
+     * Riga 117 L2 — il sì sulla carta della cartella (quella che esiste già) fissa anche le impronte delle skill attuali
+     * del progetto: una sola fiducia, quella del progetto (giudice 16/12 21:03). Non lancia mai: torna quante ne ha fissate.
+     */
+    async fidaSkillDellaCartella(cartella) {
+      try { return (await fidaSkillDelProgettoFn({ cartella, cartellaTrust: cartellaTrustSkill })).fidate; } catch { return 0; }
     },
 
     /**
@@ -18294,6 +19117,10 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* ⛔ Decisione 373, giro 2 (revisore del ponte): un sì è SOLO `true`, letto qui una volta. Prima il declassamento guardava
          `approvato === true` e la risoluzione la sola verità: un 1 o un «yes» col motivo «regola» saltava il primo e apriva la carta. */
       const si = approvato === true;
+      if (pendente.azione?.tipo === 'abbonamento' && (confermatoDa?.tipo !== 'finestra-pc' || ambito !== undefined || motivo !== undefined)) {
+        return rifiuto('APPROVAL_ANSWER_FORBIDDEN', 'permission-answer-only-in-window',
+          'Answer this request once in the desktop window.');
+      }
       /*
        * ⛔⛔ Automazioni a due porte (owner 08/10/2026 notte) — «Modifica» sulla carta di crea o modifica: la persona ha corretto
        *   la bozza nel foglio e l'ha salvata LEI dall'interfaccia. La carta si chiude con un no, e il perché per il modello lo
@@ -18378,8 +19205,10 @@ function fileDelComputerUseNominati(comando, custoditi) {
          (`chiaveDellaCartaDiFuori`). Mai sulla carta di «Solo lettura» (`soloUnaVolta`): lì si consente solo una volta. */
       const strumentoMcp = pendente.azione?.soloUnaVolta !== true && !MOTIVI_DEL_SI_SENZA_PERSONA.includes(motivo)
         ? chiaveDellaCartaDiFuori(pendente.azione) : null;
+      /* Giro 4 (MEDIO): sulla carta di un comando letto nel dubbio vale solo il sì di questa volta: nessun ambito (comando, percorso, cartella…) */
       const ambitoValido = ambito === undefined
-        || (!pendente.azione?.cancellazioneCritica && ((ambito === 'cartella' && si && typeof chiaveCartella === 'string' && chiaveCartella)
+        || (!pendente.azione?.cancellazioneCritica && (ambito === 'volta' || !((pendente.azione?.tipo === 'shell' || pendente.azione?.tipo === 'prova')
+          && letturaDelComandoDubbia(pendente.azione?.comando, pendente.azione?.shellDellaCarta))) && ((ambito === 'cartella' && si && typeof chiaveCartella === 'string' && chiaveCartella)
         || (ambito === 'percorso' && si && typeof percorsoSegreto === 'string' && percorsoSegreto)
         || (ambito === 'comando' && si && motivo === undefined && typeof pendente.azione?.comandoEsatto === 'string') // owner 04/12 (v3185): la riga esatta la porta la DOMANDA, solo dal sì della persona
         /* Decisione 41 (owner 02/11/2026): «Solo questa volta» esiste solo sulla carta di root; il kernel non ricorda quel sì. */
@@ -18394,7 +19223,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
         /* Compiti lunghi, B: «No a questo strumento fino al tuo prossimo messaggio» — un no, solo sulla carta di uno strumento di fuori
            (connettore, plugin, Tool Forge; anche in «Solo lettura»), solo dalla persona. Lo strumento lo porta la DOMANDA. Come il sì
            è solo `true`, questo no è solo `false`: un 0 o un «no» non chiude la carta con un no allo strumento (porto sulla 0.2.3). */
-        || (ambito === 'strumento' && approvato === false && motivo === undefined && Boolean(chiaveDellaCartaDiFuori(pendente.azione)))));
+        || (ambito === 'strumento' && approvato === false && motivo === undefined && Boolean(chiaveDellaCartaDiFuori(pendente.azione)))
+        /* G1 flows L2 d3 (17/12/2026; judge condition 1): «always» for a workflow program, only from the person, only on a card
+           whose QUESTION carries the key (fingerprint, folder, caps: the kernel writes it, never the client) */
+        || (ambito === 'flusso' && si && motivo === undefined && pendente.azione?.tipo === 'workflow_run'
+          && typeof pendente.azione?.sempreFlusso === 'string' && pendente.azione.sempreFlusso !== '')));
       if (!ambitoValido) {
         return rifiuto('QUERY_INVALID', 'permission-request-no-folder', 'This request has no folder to allow for the session');
       }
@@ -18408,6 +19241,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         const elenco = (consensi.segretiConsentiti ??= []);
         if (!elenco.includes(percorsoSegreto)) elenco.push(percorsoSegreto);
       }
+      if (ambito === 'flusso') { const elenco = ((voce.consensiSessione ??= {})[CAMPO_FLUSSI_SEMPRE] ??= []); if (!elenco.includes(pendente.azione.sempreFlusso)) elenco.push(pendente.azione.sempreFlusso); }
       if (ambito === 'comando') { const elenco = ((voce.consensiSessione ??= {}).comandiEsatti ??= []); if (!elenco.includes(pendente.azione.comandoEsatto)) elenco.push(pendente.azione.comandoEsatto); }
       if (ambito === 'strumento' && si) { // compiti lunghi, B: il no allo strumento non scrive niente per la sessione
         const consensi = (voce.consensiSessione ??= {});
@@ -18445,7 +19279,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         : ambito === 'strumento' && approvato === false ? { approvato: false, noAlloStrumento: true }
           : si ? (ambito === 'volta' ? { approvato: true, soloQuestaVolta: true } : domandaModificata === undefined ? true : { approvato: true, domandaModificata: domandaModificata.trim().replace(/\s+/gu, ' ') }) : motivoDelNo ? { approvato: false, motivo: motivoDelNo } : false);
       broadcast(voce, approvalResolved({
-        requestId, approvato: si, ...(ambito === 'cartella' || ambito === 'percorso' || ambito === 'volta' || ambito === 'strumento' || ambito === 'risposta' || ambito === 'comando' ? { ambito } : {}),
+        requestId, approvato: si, ...(ambito === 'cartella' || ambito === 'percorso' || ambito === 'volta' || ambito === 'strumento' || ambito === 'risposta' || ambito === 'comando' || ambito === 'flusso' ? { ambito } : {}),
         // Blocco 20 (CLI): una regola o la modalità hanno detto sì: il registro delle notifiche non lo racconta come un gesto della persona
         ...(si && MOTIVI_DEL_SI_SENZA_PERSONA.includes(motivo) ? { motivo } : {}),
         // automazioni a due porte (08/10/2026): la carta dice «modificata da te», non «negata» (il perché per il modello resta qui sopra)
@@ -19255,6 +20089,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       if (figlie === 'tutte') return registryApi.fermaTutto(sessionId, { redirectId: redirectIdInVolo, daChi }).fermata;
       const voce = sessioni.get(sessionId);
       if (!voce) return false;
+      if (!redirectIdInVolo) fermaIFlussiDellaRadice(voce); // G1 flows L2 d4: a redirect keeps the program runs going
       ricordaRedirectAnnullato(voce, redirectIdInVolo);
       if (voce.reindirizzamentoPendente) {
         const redirectAnnullato = voce.reindirizzamentoPendente;
@@ -19328,6 +20163,26 @@ function fileDelComputerUseNominati(comando, custoditi) {
      *   (`process.kill`, `tools/process_registry.py:2262`), Codex (`command/exec/terminate`, `app-server/src/command_exec.rs:355`)
      *   e Claude Code (`TaskStop`). ⇒ 'fermato' | 'sessione-assente' | 'non-in-corso'.
      */
+    /* Funzione 029, the card's «Close now» (the person's door of workflow_control close_now): 'sessione-assente' | 'estranea' |
+       'in-corso' | the number of agents closed by force now (0 = nothing left to close). Hermes run_agent.py:992. */
+    chiudiSubitoIlFlusso(sessionId, runId) {
+      const voce = sessioni.get(sessionId);
+      if (!voce || voce.legameWorkflow) return 'sessione-assente';
+      return chiudiSubitoLaCorsa(voce, String(runId ?? ''));
+    },
+    /* Card 029 round 4, the card's Stop (the person's door of workflow_control cancel on a program run): the workflow runtime
+       does not drive program runs (WORKFLOW_PROGRAM_RUN_NOT_CONTROLLABLE, which the route turned into a 500). With azione other
+       than 'cancel' nothing changes: 'programma' says the run is this root's, so the route refuses it typed.
+       ⇒ 'sessione-assente' | 'estranea' | 'programma' | 'finita' | 'annullata'. Hermes run_agent.py:1019. */
+    controllaIlFlusso(sessionId, runId, azione) {
+      const voce = sessioni.get(sessionId);
+      if (!voce || voce.legameWorkflow) return 'sessione-assente';
+      const id = String(runId ?? '');
+      if (!voce.flussiInCorso?.has?.(id)) return 'estranea';
+      if (azione !== 'cancel') return 'programma';
+      return annullaLaCorsa(voce, id).esito;
+    },
+
     fermaComando(sessionId, toolCallId) {
       const voce = sessioni.get(sessionId);
       if (!voce) return 'sessione-assente';
@@ -19547,6 +20402,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
       if (voce.scrittureImpostazioniComandi?.size) return rifiuto('SESSION_NOT_READY', 'settings-being-saved', 'The command settings are being saved: try again in a moment.');
+      fermaIFlussiDellaRadice(voce); // G1 flows L2 d4: a deleted root leaves no program run going
       const dalVivo = !voce.conclusa && !voce.interrotta;
       if (dalVivo) {
         return rifiuto('SESSION_STILL_RUNNING', 'running-stop-before-delete', 'Session still running — stop it before deleting it');
@@ -19882,6 +20738,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
           // ⛔ 07/9 — il TERZO esito: «fermata» non e ne un errore ne una fine pulita (vedi
           //    `motivoChiusuraDaEventi`). `null` finche il giro e in corso: mai un motivo inventato.
           motivoChiusura: motivoChiusuraDaEventi(voce.eventi),
+          ...categoriaRifiutoNelRiassunto(voce.eventi),
           /* Decisioni 198-199: il ▶ «Riprendi» acceso solo con qualcosa da riprendere; il telefono lo legge da `sessions.list` */
           daRiprendere: cosaCeDaRiprendere(voce),
           // ⭐⭐⭐ 30/8 — piano "Board — da campagne TALOS-BANCO a cruscotto

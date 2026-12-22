@@ -13,6 +13,7 @@
  */
 
 import { creaReplayCoalescente } from './sse-replay-coalescente.mjs';
+import { letturaDelComandoDubbia, oscuraFormeDiSegreto, testoInerte } from './forme-di-segreto.mjs';
 import { capacitaDichiarate, eventoVisibileCon } from './capacita-dei-client.mjs'; // riga 238: `talos.seguiti` solo a chi lo dichiara
 
 /*
@@ -40,8 +41,32 @@ export function allineaSessioneDaFuori(sessionRegistry, sessionId, { scrivere })
   })();
 }
 
+/* Solo sulla copia per la persona (PC e R4). Il registro e la politica della CLI usano
+   il comando originale. Il sì per la riga esatta fa riferimento al requestId. */
+export function domandaPerLaCarta(domanda) {
+  const a = domanda?.azione;
+  if ((a?.tipo !== 'shell' && a?.tipo !== 'prova') || typeof a.comando !== 'string') return domanda;
+  const comando = testoInerte(oscuraFormeDiSegreto(a.comando, { soloLaChiave: true, shell: a.shellDellaCarta }));
+  if (comando === a.comando) return domanda;
+  const azione = { ...a, comando };
+  if (letturaDelComandoDubbia(a.comando, a.shellDellaCarta)) {
+    // Forma prudente: la carta non legge tutto il comando, quindi solo il sì di questa volta (niente sessione, niente regola).
+    azione.soloUnaVolta = true;
+    azione.sempreNonBasta = true;
+    delete azione.comandoEsatto;
+    return { ...domanda, azione };
+  }
+  if (typeof a.comandoEsatto === 'string') {
+    // Il nucleo confronta la coppia cartella + LF + comando senza gli spazi finali.
+    const riga = a.comando.replace(/[ \t]+$/u, '');
+    const cartella = a.comandoEsatto.endsWith(riga) ? a.comandoEsatto.slice(0, -riga.length) : '';
+    azione.comandoEsatto = cartella + comando.replace(/[ \t]+$/u, '');
+  }
+  return { ...domanda, azione };
+}
+
 export function iscriviConRigiocata({ sessionRegistry, sessionId, daSequenza = 0, manda, capacita = null }) {
-  const replay = creaReplayCoalescente((evento) => { manda(evento); });
+  const replay = creaReplayCoalescente((evento) => { manda(evento.type === 'ApprovalRequested' ? domandaPerLaCarta(evento) : evento); });
   const disiscrivi = sessionRegistry.iscriviti(sessionId, replay.ascoltatore, daSequenza, { capacita }); // R-34 parte 2: le capacità del client
   replay.fineReplay();
   manda({ type: 'CUSTOM', name: 'talos.fine-rigiocata', value: null });

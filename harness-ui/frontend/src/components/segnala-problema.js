@@ -20,56 +20,34 @@
 import { t, linguaCorrenteDiT } from './lingua.js';
 import { apriModale } from './modale-td.js';
 import { sembraChiave, sembraChiaveOPercorso, togliChiaviDalTesto } from './segnala-forme.js'; // revisione D (F3): l'avviso, mai la riscrittura
+/* Riga 86, lotto N0: indirizzo, modello, tetto, etichette e accorciamento dal NUCLEO COMUNE con CLI e telefono (una forma sola). */
+import * as nucleo from '../../../src/segnalazione-comune.mjs';
 
-export const INDIRIZZO_NUOVA_SEGNALAZIONE = 'https://github.com/Ninozzz95/talos/issues/new';
-export const MODELLO_GITHUB = 'desktop.yml';
-/* Il limite di GitHub non è documentato (solo il 414): ~6.000 caratteri codificati stanno larghi sotto gli 8 KB delle righe di richiesta
-   più comuni, e sono il tetto chiesto dal brief del 29/10. */
-export const TETTO_INDIRIZZO = 6000;
-export const TIPI = Object.freeze(['bug', 'wrong_answer', 'idea']);
+export const INDIRIZZO_NUOVA_SEGNALAZIONE = nucleo.INDIRIZZO_NUOVA_SEGNALAZIONE;
+export const MODELLO_GITHUB = nucleo.modelloDelProdotto('desktop');
+/* Il limite di GitHub non è documentato (solo il 414): ~6.000 caratteri codificati, il tetto del nucleo. */
+export const TETTO_INDIRIZZO = nucleo.TETTO_INDIRIZZO;
+export const TIPI = nucleo.TIPI_DI_SEGNALAZIONE;
 /* Fisse e in inglese: sono per chi legge le segnalazioni sul repo, non per la persona (il tipo a schermo è nella sua lingua). */
-export const ETICHETTE_DEL_TIPO = Object.freeze({ bug: '[Bug]', wrong_answer: '[Wrong answer]', idea: '[Idea]' });
-/* Sotto questa lunghezza una descrizione non dice più niente: se per farci stare la diagnostica bisognerebbe accorciarla di più, esce la
-   diagnostica (la persona la incolla), non la descrizione. */
-const DESCRIZIONE_UTILE = 600;
-
-const titoloCompleto = (tipo, titolo) => `${ETICHETTE_DEL_TIPO[tipo] ?? ETICHETTE_DEL_TIPO.bug} ${String(titolo ?? '').trim()}`;
-/** I primi `n` caratteri VERI (punti di codice): una coppia di surrogati non si spezza. */
-const primi = (caratteri, n) => (n >= caratteri.length ? caratteri.join('') : `${caratteri.slice(0, n).join('')}…`);
+export const ETICHETTE_DEL_TIPO = nucleo.ETICHETTE_DEL_TIPO;
+const titoloCompleto = nucleo.titoloCompleto;
 
 /**
  * L'indirizzo di GitHub per la segnalazione. `diagnostica` null ⇒ il campo non c'è (casella tolta). Il tetto vale sull'indirizzo intero
  *   CODIFICATO: prima si accorcia la descrizione (il meno possibile), e se per tenere la diagnostica bisognerebbe ridurla sotto una
- *   lunghezza utile, esce la diagnostica.
+ *   lunghezza utile, esce la diagnostica (`indirizzoAccorciato` del nucleo).
  * @returns {{url:string, tagliata:boolean, diagnosticaFuori:boolean}}
  */
 export function indirizzoSegnalazione({ tipo, titolo, descrizione = '', diagnostica = null, tetto = TETTO_INDIRIZZO } = {}) {
-  const costruisci = (desc, diag) => {
-    const q = new URLSearchParams({ template: MODELLO_GITHUB, title: titoloCompleto(tipo, titolo), cosa: desc });
-    if (typeof diag === 'string' && diag) q.set('diagnostica', diag);
-    return `${INDIRIZZO_NUOVA_SEGNALAZIONE}?${q}`;
-  };
-  const caratteri = Array.from(String(descrizione ?? ''));
-  const intero = costruisci(caratteri.join(''), diagnostica);
-  if (intero.length <= tetto) return { url: intero, tagliata: false, diagnosticaFuori: false };
-  /* il più lungo che entra, con la ricerca binaria sul numero di caratteri */
-  const piuLungo = (diag) => {
-    let basso = 0;
-    let alto = caratteri.length;
-    if (costruisci(primi(caratteri, 0), diag).length > tetto) return -1;
-    while (basso < alto) {
-      const mezzo = Math.ceil((basso + alto) / 2);
-      if (costruisci(primi(caratteri, mezzo), diag).length <= tetto) basso = mezzo; else alto = mezzo - 1;
-    }
-    return basso;
-  };
-  const conDiagnostica = typeof diagnostica === 'string' && diagnostica ? piuLungo(diagnostica) : -1;
-  if (conDiagnostica >= Math.min(DESCRIZIONE_UTILE, caratteri.length) && conDiagnostica >= 0) {
-    return { url: costruisci(primi(caratteri, conDiagnostica), diagnostica), tagliata: conDiagnostica < caratteri.length, diagnosticaFuori: false };
-  }
-  const senza = piuLungo(null);
-  const diagnosticaFuori = typeof diagnostica === 'string' && diagnostica !== '';
-  return { url: costruisci(primi(caratteri, Math.max(0, senza)), null), tagliata: senza < caratteri.length, diagnosticaFuori };
+  const r = nucleo.indirizzoAccorciato({ prodotto: 'desktop', title: titoloCompleto(tipo, titolo), descrizione, diagnostica, tetto });
+  return { url: r.url, tagliata: r.tagliata, diagnosticaFuori: r.diagnosticaFuori };
+}
+
+/** Il ricontrollo dell'ospite (FORMA §6): si apre solo l'indirizzo del repo con un modello dell'elenco. */
+export function apriSeAmmesso(url, apri) {
+  if (!nucleo.indirizzoAmmesso(url)) return false;
+  apri(url);
+  return true;
 }
 
 /* Registro owner riga 65 (11/11 13:08 e 13:50): con una chiave «Apri su GitHub» non apre; «Togli per me», premuto dalla persona, la
@@ -142,6 +120,8 @@ function nodo(doc, tag, classe, testo) {
   return n;
 }
 const tipoValido = (k) => (TIPI.includes(k) ? k : 'bug');
+const CAMPI_A_SCHERMO = Object.freeze({ titolo: 'segnala.field.title', descrizione: 'segnala.field.description', diagnostica: 'segnala.diag.heading' });
+const nomeDelCampo = (campo) => t(CAMPI_A_SCHERMO[campo] ?? 'segnala.field.description').replace(/:$/u, '');
 
 /**
  * La carta della bozza in chat (seconda porta). `scartata` ⇒ al posto dei pulsanti la riga che lo dice (anche rigiocando la storia).
@@ -179,9 +159,19 @@ export function creaCartaBozza(doc, bozza, { onRivedi, onScarta, scartata = fals
 
 /**
  * La finestra della segnalazione.
- * @param {{leggiDiagnostica:(sessionId:string|null)=>Promise<object>, apriIndirizzo:(url:string)=>void, copia:(testo:string)=>Promise<void>, document?:Document}} deps
+ * @param {{leggiDiagnostica:(sessionId:string|null)=>Promise<object>, apriIndirizzo:(url:string)=>void, copia:(testo:string)=>Promise<void>,
+ *   salvaFile?:(nome:string,testo:string)=>void, document?:Document}} deps
+ *   `salvaFile` salva il file .md della segnalazione quando non entra in un link o TALOS è fuori linea.
+ * Riga 86, cura 3 (owner 17/12): la pagina pubblica porta SOLO la lista chiusa e la descrizione, con l avviso «sarà pubblica» e
+ *   l anteprima completa (identica al corpo che parte). La chat non entra MAI nella pagina: `salvaConversazione(sessionId)`
+ *   (POST /api/v1/segnalazione/conversazione) la scrive in un file nello store e rende il percorso, che la persona copia e allega da sé.
  */
-export function creaSegnalaProblema({ leggiDiagnostica, apriIndirizzo, copia, document: doc = globalThis.document } = {}) {
+/*
+ * Riga 86, cura 1, pezzo 2 (giudice 16/12): `preparaSulServer(ingresso)` (POST /api/v1/segnalazione/prepara) prepara TUTTA la segnalazione
+ *   coi valori delle chiavi della persona e TALOS_OFFLINE, che la finestra non conosce. La finestra non costruisce più l indirizzo: mostra,
+ *   copia, salva e apre SOLO ciò che torna. Mentre il server prepara non si invia; se non risponde non si invia niente (chiuso).
+ */
+export function creaSegnalaProblema({ leggiDiagnostica, apriIndirizzo, copia, salvaFile, preparaSulServer, salvaConversazione, document: doc = globalThis.document } = {}) {
   return {
     /** `bozza` (dalla carta) ⇒ compilata; senza ⇒ vuota, dal menu. */
     async apri({ bozza = null, sessionId = null } = {}) {
@@ -224,7 +214,22 @@ export function creaSegnalaProblema({ leggiDiagnostica, apriIndirizzo, copia, do
       descrizione.maxLength = 4000;
       descrizione.value = String(bozza?.description ?? '');
       descrizione.dataset.segnalaDescrizione = '';
-      campoDescrizione.append(nodo(doc, 'span', 'talos-field__label', t('segnala.field.description')), descrizione);
+      /* cura 3: l avviso sopra la descrizione; nessuna frase promette che i segreti si nascondano da soli */
+      const avvisoPubblico = nodo(doc, 'p', 'talos-inspector__hint talos-segnala__pubblica', t('segnala.publicWarning'));
+      avvisoPubblico.dataset.segnalaPubblica = '';
+      /* cura 029 (VERIFICA-4 §2): titolo e descrizione scritti dal MODELLO (report_problem) non partono finche la persona non li
+       *   rilegge: la riga lo dice, e «Apri»/«Copia» restano spenti finche non cambia il testo o spunta «L ho riletta» */
+      let daRileggere = Boolean(bozza && (String(bozza.title ?? '') || String(bozza.description ?? '')));
+      const rigaBozza = nodo(doc, 'p', 'talos-inspector__hint talos-segnala__bozza-modello', t('segnala.modelDraft'));
+      rigaBozza.dataset.segnalaBozzaModello = '';
+      const riletta = nodo(doc, 'input', 'talos-checkbox');
+      riletta.type = 'checkbox';
+      riletta.dataset.segnalaRiletta = '';
+      const rigaRiletta = nodo(doc, 'label', 'talos-segnala__allega');
+      rigaRiletta.append(riletta, doc.createTextNode(t('segnala.modelDraftRead')));
+      rigaBozza.hidden = rigaRiletta.hidden = !daRileggere;
+      const letta = () => { daRileggere = false; rigaBozza.hidden = rigaRiletta.hidden = true; };
+      campoDescrizione.append(nodo(doc, 'span', 'talos-field__label', t('segnala.field.description')), rigaBozza, rigaRiletta, avvisoPubblico, descrizione);
 
       /* la diagnostica: sempre visibile per intero (owner), togliibile con la casella */
       const blocco = nodo(doc, 'section', 'talos-segnala__diagnostica');
@@ -243,6 +248,59 @@ export function creaSegnalaProblema({ leggiDiagnostica, apriIndirizzo, copia, do
         allega = casella.checked;
         blocco.dataset.tolta = allega ? 'no' : 'si';
         aggiorna();
+      });
+
+      /* l anteprima COMPLETA, sempre visibile: è byte per byte il corpo che parte (`anteprima` del server = corpo dell indirizzo) */
+      const bloccoAnteprima = nodo(doc, 'section', 'talos-segnala__diagnostica');
+      bloccoAnteprima.append(nodo(doc, 'span', 'talos-field__label', t('segnala.excerpt.preview')));
+      const anteprima = nodo(doc, 'pre', 'talos-segnala__righe');
+      anteprima.dataset.segnalaAnteprima = '';
+      anteprima.setAttribute('aria-label', t('segnala.excerpt.preview'));
+      bloccoAnteprima.append(anteprima);
+
+      /* cura 3, pezzo 3: la conversazione in un file locale, solo al clic; qui solo il percorso da copiare */
+      const bloccoConversazione = nodo(doc, 'section', 'talos-segnala__conversazione');
+      bloccoConversazione.dataset.segnalaConversazione = '';
+      bloccoConversazione.hidden = typeof salvaConversazione !== 'function' || typeof sessionId !== 'string' || sessionId === '';
+      const salvaConvBtn = nodo(doc, 'button', 'talos-button talos-button--secondary talos-button--sm', t('segnala.conversation.save'));
+      salvaConvBtn.type = 'button';
+      salvaConvBtn.dataset.segnalaSalvaConversazione = '';
+      const notaConv = nodo(doc, 'p', 'td-subtle talos-segnala__nota-conversazione');
+      notaConv.setAttribute('aria-live', 'polite');
+      notaConv.hidden = true;
+      const percorsoConv = nodo(doc, 'input', 'talos-field__input talos-segnala__percorso');
+      percorsoConv.type = 'text';
+      percorsoConv.readOnly = true;
+      percorsoConv.dataset.segnalaPercorso = '';
+      percorsoConv.setAttribute('aria-label', t('segnala.conversation.path'));
+      percorsoConv.hidden = true;
+      const copiaPercorsoBtn = nodo(doc, 'button', 'talos-button talos-button--secondary talos-button--sm', t('segnala.conversation.copyPath'));
+      copiaPercorsoBtn.type = 'button';
+      copiaPercorsoBtn.dataset.segnalaCopiaPercorso = '';
+      copiaPercorsoBtn.hidden = true;
+      bloccoConversazione.append(salvaConvBtn, notaConv, percorsoConv, copiaPercorsoBtn);
+      salvaConvBtn.addEventListener('click', async () => {
+        salvaConvBtn.disabled = true;
+        notaConv.hidden = false;
+        notaConv.textContent = t('segnala.conversation.saving');
+        try {
+          const r = await salvaConversazione(sessionId);
+          if (typeof r?.percorso !== 'string' || r.percorso === '') throw new Error('no path');
+          percorsoConv.value = r.percorso;
+          percorsoConv.hidden = false;
+          copiaPercorsoBtn.hidden = false;
+          notaConv.textContent = [t('segnala.conversation.saved'),
+            r.troncata ? t('segnala.conversation.cut', { n: r.messaggi, totali: r.totali }) : null].filter(Boolean).join(' ');
+        } catch {
+          percorsoConv.value = '';
+          percorsoConv.hidden = true;
+          copiaPercorsoBtn.hidden = true;
+          notaConv.textContent = t('segnala.conversation.failed');
+        } finally { salvaConvBtn.disabled = false; }
+      });
+      copiaPercorsoBtn.addEventListener('click', async () => {
+        try { await copia(percorsoConv.value); notaConv.textContent = t('segnala.copied'); }
+        catch { percorsoConv.select?.(); notaConv.textContent = t('segnala.copyFailed'); }
       });
 
       const privacy = nodo(doc, 'p', 'td-subtle talos-segnala__privacy', t('segnala.privacy'));
@@ -273,19 +331,49 @@ export function creaSegnalaProblema({ leggiDiagnostica, apriIndirizzo, copia, do
       piede.append(esito, copiaBtn, apriBtn);
 
       const dati = () => ({ tipo, titolo: titolo.value, descrizione: descrizione.value.trim(), diagnostica: allega ? diagnostica : null });
-      /* il taglio si dice PRIMA di aprire (nota (b) della CLI): a ogni cambio si ricalcola l'indirizzo */
-      function aggiorna() {
-        const r = indirizzoSegnalazione(dati());
-        const frasi = [r.tagliata ? t('segnala.cut') : null, r.diagnosticaFuori ? t('segnala.diagOut') : null].filter(Boolean);
+      const bloccata = (p) => t('segnala.excerpt.blocked', { campo: nomeDelCampo(p.campo ?? 'descrizione') });
+      /* pezzo 2: l ultima risposta del server per i campi di ORA; `giro` scarta le risposte di campi già cambiati */
+      let pronta = null;
+      let nonPreparata = false;
+      let giro = 0;
+      function mostra() {
+        const p = pronta;
+        const frasi = nonPreparata ? [t('segnala.serverUnavailable')] : !p ? [] : [
+          p.avvisi.includes('offline') ? t('segnala.offlineBefore') : null,
+          p.avvisi.includes('troppo-lunga') ? t('segnala.excerpt.tooLongBefore') : null, p.avvisi.includes('tagliata') ? t('segnala.cut') : null,
+          p.avvisi.includes('diagnostica-fuori') ? t('segnala.diagOut') : null].filter(Boolean);
         avviso.textContent = frasi.join(' ');
         avviso.hidden = frasi.length === 0;
+        anteprima.textContent = nonPreparata ? t('segnala.serverUnavailable') : !p ? t('segnala.preparing') : (p.anteprima ?? bloccata(p));
+        apriBtn.disabled = !p || daRileggere;
+        copiaBtn.disabled = !p || daRileggere;
+      }
+      function prepara() {
+        const mio = ++giro;
+        pronta = null;
+        nonPreparata = false;
+        const d = dati();
+        const ingresso = { tipo: d.tipo, titolo: d.titolo, descrizione: d.descrizione, diagnostica: d.diagnostica ?? null };
+        mostra();
+        return Promise.resolve()
+          .then(() => { if (typeof preparaSulServer !== 'function') throw new Error('no server'); return preparaSulServer(ingresso); })
+          .then((p) => {
+            if (mio !== giro) return;
+            if (!p || typeof p.stato !== 'string' || !Array.isArray(p.avvisi)) throw new Error('bad answer');
+            pronta = p;
+            mostra();
+          })
+          .catch(() => { if (mio !== giro) return; nonPreparata = true; mostra(); });
+      }
+      function aggiorna() {
         const d = dati();
         avvisoPrivato.hidden = ![d.titolo, d.descrizione, d.diagnostica].some(sembraChiaveOPercorso);
         togliBtn.hidden = !chiaveNeiDati(d);
-        return r;
+        return prepara();
       }
-      titolo.addEventListener('input', aggiorna);
-      descrizione.addEventListener('input', aggiorna);
+      titolo.addEventListener('input', () => { letta(); return aggiorna(); });
+      descrizione.addEventListener('input', () => { letta(); return aggiorna(); });
+      riletta.addEventListener('change', () => { if (riletta.checked) { letta(); mostra(); } });
       togliBtn.addEventListener('click', () => {
         titolo.value = togliLeChiavi(titolo.value);
         descrizione.value = togliLeChiavi(descrizione.value);
@@ -294,18 +382,40 @@ export function creaSegnalaProblema({ leggiDiagnostica, apriIndirizzo, copia, do
         aggiorna();
       });
 
+      /* ciò che non è pronto non parte: in preparazione, server muto o bloccata */
+      const nonInviabile = () => {
+        if (daRileggere) { esito.textContent = t('segnala.modelDraft'); return true; }
+        if (nonPreparata) { esito.textContent = t('segnala.serverUnavailable'); return true; }
+        if (!pronta) { esito.textContent = t('segnala.preparing'); return true; }
+        if (pronta.stato === 'bloccata') { esito.textContent = bloccata(pronta); return true; }
+        return false;
+      };
       copiaBtn.addEventListener('click', async () => {
-        try { await copia(testoDaCopiare(dati())); esito.textContent = t('segnala.copied'); }
+        if (nonInviabile()) return;
+        try { await copia(pronta.file.testo); esito.textContent = t('segnala.copied'); }
         catch { esito.textContent = t('segnala.copyFailed'); }
       });
       apriBtn.addEventListener('click', () => {
         if (!titolo.value.trim()) { esito.textContent = t('segnala.needTitle'); titolo.focus(); return; }
         if (chiaveNeiDati(dati())) { esito.textContent = t('segnala.keyBlocked'); return; }
-        apriIndirizzo(aggiorna().url);
+        if (nonInviabile()) return;
+        const p = pronta;
+        if (p.stato === 'fuori-linea') {
+          if (typeof salvaFile === 'function') salvaFile(p.file.nome, p.file.testo);
+          esito.textContent = t('segnala.offline');
+          return;
+        }
+        if (p.stato === 'ripiego-file') {
+          if (typeof salvaFile === 'function') salvaFile(p.file.nome, p.file.testo);
+          if (p.url) apriSeAmmesso(p.url, apriIndirizzo);
+          esito.textContent = t('segnala.excerpt.tooLong');
+          return;
+        }
+        if (p.stato !== 'pronta' || !apriSeAmmesso(p.url, apriIndirizzo)) { esito.textContent = t('segnala.serverUnavailable'); return; }
         esito.textContent = t('segnala.opened');
       });
 
-      const aperta = apriModale(t('segnala.title'), [origine, campoTipo, campoTitolo, campoDescrizione, blocco, privacy, avviso, avvisoPrivato, togliBtn, piede], { document: doc });
+      const aperta = apriModale(t('segnala.title'), [origine, campoTipo, campoTitolo, campoDescrizione, blocco, bloccoAnteprima, privacy, avviso, avvisoPrivato, togliBtn, bloccoConversazione, piede], { document: doc });
       aperta?.dialogo?.setAttribute('data-segnala-problema', bozza ? 'chat' : 'menu');
       (bozza ? apriBtn : titolo).focus?.({ preventScroll: true });
       aggiorna();

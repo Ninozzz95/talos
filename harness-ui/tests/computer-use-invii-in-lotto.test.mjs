@@ -134,7 +134,7 @@ test('B4 (X6): choosing another size in the same list is progress, like another 
       el('ag', 'pulsante', 'Aggiungi'), el('x', 'testo', st.prove ? 'Taglia esaurita' : '')] }),
     agisci: (a, b) => { if (a.tipo === 'scegli') { st.taglia = a.valore; return { esito: 'non-verificabile' }; } if (b?.ref === 'ag') { st.prove += 1; if (st.prove < 4) return { esito: 'rifiutata', motivo: 'altro' }; st.ok = true; } return { esito: 'non-verificabile' }; } });
   const r = await eseguiCompito({ testoDellaPersona: 'aggiungi le scarpe nella prima taglia disponibile', politica: PIENO, porte: p.porte });
-  assert.deepEqual([r.esito, st.ok], ['riuscito', true]);
+  assert.deepEqual([r.outcome, st.ok], ['unverified', true]);
 });
 
 test('B4 (X9): a reader that writes a note on every page, then [Next, Next], «Next» back one capture later: all 16 pages (the texts count for «Next», the element just pressed)', async () => {
@@ -144,7 +144,7 @@ test('B4 (X9): a reader that writes a note on every page, then [Next, Next], «N
       ...(q.catture > st.via ? [el('av', 'pulsante', 'Avanti')] : [])] }),
     agisci: (azione, b, q) => { if (azione.tipo === 'premi') { st.pag += 1; st.via = q.catture + 1; } return { esito: 'non-verificabile' }; } });
   const r = await eseguiCompito({ testoDellaPersona: 'leggi il libro', politica: PIENO, porte: p.porte });
-  assert.deepEqual([r.esito, r.motivo, st.pag], ['riuscito', 'completato', 16]);
+  assert.deepEqual([r.outcome, r.motivo, st.pag], ['unverified', 'non-verificato', 16]);
 });
 
 test('B4 (the remembered yes keeps its reason outside sends): a yes to type a code does not cover a card number in the next field', async () => {

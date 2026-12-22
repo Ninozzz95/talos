@@ -45,17 +45,21 @@ test('TEL-02 il segno è facoltativo: un record senza segno vale «non sul telef
   assert.doesNotThrow(() => registro.verificaRegistro());
 });
 
+// Riga 286 (02/12): i fornitori nati DOPO la fotografia (f2f769298) non sono un cambio del segno: si tolgono prima del confronto.
+const NATI_DOPO = new Set(['tencent']);
+const senzaNatiDopo = (elenco) => elenco.filter((voce) => !NATI_DOPO.has(typeof voce === 'string' ? voce : voce?.id));
+
 test('TEL-03 il PC non cambia: gli elenchi del registro e FONTI_MODELLO sono quelli di prima del segno', () => {
   for (const [nome, prima] of Object.entries(PRIMA.elenchi)) {
     const ora = nome === 'FONTI_MODELLO' ? FONTI_MODELLO : registro[nome];
-    assert.deepEqual([...ora], prima, nome);
+    assert.deepEqual(senzaNatiDopo([...ora]), prima, nome);
   }
 });
 
 test('TEL-04 il PC e la CLI non cambiano: GET /api/v1/providers (listPublic) è byte per byte quello di prima, senza il segno', () => {
   const keyring = { get() { return null; }, set() {}, remove() {} };
   const ora = createProviderCredentialStore({ env: {}, keyring }).listPublic();
-  assert.equal(JSON.stringify(ora), JSON.stringify(PRIMA.listPublic));
+  assert.equal(JSON.stringify(senzaNatiDopo(ora)), JSON.stringify(PRIMA.listPublic));
   assert.equal(ora.some((riga) => 'telefono' in riga), false);
 });
 

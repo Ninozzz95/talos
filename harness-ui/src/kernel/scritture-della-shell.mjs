@@ -29,6 +29,7 @@
  * ⛔ NON È UN ISOLAMENTO: un programma che scrive da sé (`node script.mjs`, `python -c "open(…)"`, `make`) non si vede. È la rete del
  *   testo, come acceptEdits di Claude Code; il confine vero è la sandbox del sistema (Codex, Cursor). Detto anche nella scheda.
  */
+import { statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { __lettoreDeiComandi as L } from './cancellazioni-critiche.mjs'
 import { portaInRete, senzaFornitore } from './file-namespace-contract.mjs' // riga 199 (0.2.5): la rete si riconosce dal testo
@@ -290,13 +291,14 @@ function parametriPs(argomenti) {
  * `pushd`, `Set-Location`; `null` se non si sa) e le sue parole, più `risolvi` che dà il percorso assoluto di una parola da lì. Lo usa la
  * vista degli allegati (`vista-allegati-shell.mjs`) per misurare sul disco ogni posto che il comando raggiunge. Senza `osserva` niente cambia.
  */
-export function scrittureDelComando(comando, { cartella, home = homedir(), piattaforma = process.platform, ambiente = process.env, osserva = null } = {}) {
+export function scrittureDelComando(comando, { cartella, home = homedir(), piattaforma = process.platform, ambiente = process.env, osserva = null, letture = false } = {}) {
   const esito = { bersagli: [], illeggibili: [], globali: [], chiaviDiGit: [], operandi: [] }
   const testo = String(comando ?? '')
   if (testo.trim() === '' || typeof cartella !== 'string' || cartella === '') return esito
   try {
     const ctx = contesto({ cartella, home: typeof home === 'string' ? home : '', piattaforma, ambiente, progettiCritici: [] })
     ctx.osserva = typeof osserva === 'function' ? osserva : null
+    ctx.letture = letture === true // decisione owner 17/12 16:41: in «Scrive nel progetto» anche gli operandi di una lettura si misurano
     ctx.conto = { letture: 0, lavoro: 0, espansi: 0, glob: 0 }
     ctx.perDisco = new Map()
     ctx.legate = legateNelTesto(testo)
@@ -351,12 +353,12 @@ function leggiTestoCon(testo, ctx, dove, profondita, esito, apici) {
   const daParte = []
   let daRiprendere = 0
   let precedente = null
-  const comandi = comandiSemplici(senzaDuplicazioni(senzaCorpi), apici ?? !ctx.windows)
+  const comandi = conIlPuntoEVirgolaDiCmd(comandiSemplici(senzaDuplicazioni(senzaCorpi), apici ?? !ctx.windows), ctx)
   const conIlSistema = ctx.windows && comandi.some((c) => DEL_SISTEMA_WINDOWS.has(nomeDelComando(c[0]?.testo ?? '')))
   /* Riga 8, giro 3: in cmd `&` separa due comandi che girano UNO DOPO L ALTRO e le parentesi non aprono una sottoshell: un `cd` vale per
      tutto ciò che segue (misurato il 07/12/2026: `cd .. & cd` stampa la madre). La regola di bash resta per bash e PowerShell. */
   const comeCmd = ctx.windows && !((ctx.dentroPowerShell ?? 0) > 0) && apici !== 'posix'
-  for (const comando of comandi) {
+  for (const [indice, comando] of comandi.entries()) {
     ctx.comeIlSistema = false
     if ((ctx.comandiLetti += 1) > TETTO_COMANDI) { esito.illeggibili.push({ scritto: testo.slice(0, 120), come: 'troppo-complesso' }); return }
     /* la regola di bash: la cartella messa da parte prima di una sottoshell o di una lista in sottofondo torna dopo di lei */
@@ -366,17 +368,22 @@ function leggiTestoCon(testo, ctx, dove, profondita, esito, apici) {
       daRiprendere = comando.ripristinaDopo ?? 0
     }
     if (ctx.windows) dividiCdAttaccato(comando) // riga 8, giro 3 (giudice v3315 c): `cd..`, `chdir..`, `pushd..`, `cd\`, `cd=..` sono un cd
+    /* giro 4 della cura (rilettura avversaria, punto 2): PowerShell prende — – ― ‒ in testa per il trattino di un parametro
+       (`Remove-Item —LiteralPath:C:\x`): la parola si legge col trattino vero, la lunghezza non cambia */
+    if (ctx.windows || (ctx.dentroPowerShell ?? 0) > 0) for (const w of comando) if (TRATTINO_DI_POWERSHELL.test(w.testo)) w.testo = w.testo.replace(TRATTINO_DI_POWERSHELL, '-')
     for (const w of comando) for (const dentro of sostituzioniDi(w.testo)) leggiTesto(dentro, ctx, cartella, profondita + 1, esito)
     for (const w of comando) if (w.gruppo !== undefined) leggiTesto(w.gruppo, ctx, cartella, profondita + 1, esito)
     if (comando.some((w) => w.testo.includes('=')) || /^(?:for|do|read|set|export)$/iu.test(comando[0]?.testo ?? '')) ctx.versione += 1
     ricordaAssegnazioni(comando, ctx, cartella)
     ricordaMktemp(comando, ctx)
     ctx.diPowerShell = (ctx.dentroPowerShell ?? 0) > 0 || DI_POWERSHELL.has(nomeDelComando(comando[0]?.testo ?? '')) || VERBO_NOME_PS.test(nomeDelComando(comando[0]?.testo ?? ''))
+    /* giro 4: gli elenchi con la virgola solo nei comandi di PowerShell e di cmd; per cat, cp, grep di POSIX la virgola è un carattere del nome */
+    ctx.elenchi = ctx.diPowerShell || (ctx.windows && (ELENCHI_DI_WINDOWS.has(nomeDelComando(comando[0]?.testo ?? '')) || /^[a-z]+-[a-z]+$/u.test(nomeDelComando(comando[0]?.testo ?? '')) || comando.some((w) => STILE_PS.test(w.testo))))
     const { parole: senzaRedirezioni, bersagli: redirezioni } = staccaRedirezioni(comando)
     for (const r of redirezioni) aggiungi(r, { come: 'redirezione' }, ctx, cartella, esito)
     const tolti = senzaInvolucri(senzaRedirezioni, ctx, cartella)
     if (tolti.testo !== undefined) { leggiTesto(tolti.testo, ctx, tolti.cartella, profondita + 1, esito); precedente = null; continue }
-    const parole = tolti.parole
+    const parole = argomentiComeCmd(tolti.parole, ctx) // giro 6: `copy a,b`, `del a=b` sono due argomenti per cmd
     const qui = tolti.cartella
     const sopra = precedente
     precedente = parole
@@ -392,6 +399,9 @@ function leggiTestoCon(testo, ctx, dove, profondita, esito, apici) {
       const verso = argomentoDelCd(parole, ctx)
       const prima = cartella
       cartella = CALCOLATO.test(String(verso ?? '')) ? null : cartellaDopo(verso, ctx, cartella) // giro 7: `cd "${PWD%/*}"`, `cd (Split-Path $PWD)`
+      /* giro 3 della cura (revisione ROSSO, punto 5): `cd`, `Set-Location`, `sl`, `chdir` senza cartella (o con sole opzioni) portano nella
+         casa in bash e in PowerShell 7, e restano qui in cmd: dove gira il comando dopo non si sa, e una lettura chiede (non verificata) */
+      if (ctx.letture === true && (verso === null || verso === undefined)) cartella = null
       /* giro unico (C-R1, A-R2): come 4.1 per il bersaglio, una cartella `\\<altro>\C$\…` (o lunga) dopo `cd` è sulla rete, non `C:` */
       const cdInRete = ctx.windows && cartella && !portaInRete(cartella, WIN) && /^(?:[\\/]{2}|[$%])/u.test(senzaFornitore(String(verso ?? ''))) ? portaInRete(L.espanso(verso, ctx, prima) ?? '', WIN) : null
       if (cdInRete) cartella = cdInRete.breve
@@ -405,7 +415,8 @@ function leggiTestoCon(testo, ctx, dove, profondita, esito, apici) {
     }
     ctx.comeIlSistema = ctx.windows && (DEL_SISTEMA_WINDOWS.has(nome) || argomenti.some((a) => STILE_PS.test(a)))
     leggiComando(nome, parole, argomenti, { ctx, qui, profondita, esito, comando, sopra })
-    operandiDelComando(nome, parole, ctx, qui, testo, esito, apici === 'cmd', comando)
+    ctx.tuboVersoInterprete = nelTuboVersoUnInterprete(comandi, indice)
+    try { operandiDelComando(nome, parole, ctx, qui, testo, esito, apici === 'cmd', comando) } finally { ctx.tuboVersoInterprete = false }
     ctx.comeIlSistema = false
   }
 }
@@ -445,11 +456,154 @@ function ricordaAmbientePython(parole, ctx, qui) {
  * Un bersaglio scritto: i dispositivi e la temporanea per nome non contano; il resto diventa un percorso assoluto, o illeggibile. Un glob
  * si giudica sulla cartella prima del primo pezzo con jolly, e sulla madre se il pezzo può prendere `..` (`.*`, `.?`, `[.]…`).
  */
+const TRATTINO_DI_POWERSHELL = /^[\u2012-\u2015]/u
+/* i cmdlet e gli alias di PowerShell che leggono, e i comandi di cmd: dividono gli argomenti sulle virgole (findstr /D: sui punti e virgola) */
+const ELENCHI_DI_WINDOWS = new Set([...DI_CMD, 'type', 'gc', 'gci', 'dir', 'sls', 'select-string', 'findstr', 'more', 'get-content', 'get-childitem',
+  'get-item', 'gi', 'test-path', 'resolve-path', 'rvpa', 'import-csv', 'ipcsv', 'get-filehash', 'format-hex', 'fhx', 'pushd', 'popd'])
+/* giro 6 della cura (rilettura avversaria, punti 2 e 3): i comandi interni di cmd dividono gli argomenti su `,` `;` `=` e tab (misurato:
+   `copy f1,f3` crea f3, `del d1=d2` cancella i due file). La parola si divide PRIMA di sapere chi è la sorgente e chi la destinazione:
+   `copy package.json,A\y` scrive A\y. E per cmd il `;` non chiude il comando: `copy x;A\y` si legge anche intero. */
+const ARGOMENTI_DI_CMD = new Set(['copy', 'move', 'del', 'erase', 'rd', 'rmdir', 'ren', 'rename', 'md', 'mkdir', 'type', 'mklink', 'dir'])
+const SEPARATORI_DI_CMD = /[,;=\t]/u
+function argomentiComeCmd(parole, ctx) {
+  if (!ctx.windows || parole.length < 2 || !ARGOMENTI_DI_CMD.has(nomeDelComando(parole[0].testo)) || !parole.slice(1).some((w) => SEPARATORI_DI_CMD.test(w.testo))) return parole
+  return [parole[0], ...parole.slice(1).flatMap((w) => w.testo.split(SEPARATORI_DI_CMD).filter((p) => p !== '').map((p) => ({ ...w, testo: p })))]
+}
+/* cmd non chiude un comando sul `;`: un comando interno chiuso col `;` (`puntoEVirgola`) si legge ANCHE unito ai pezzi che seguono */
+function conIlPuntoEVirgolaDiCmd(comandi, ctx) {
+  if (!ctx.windows || (ctx.dentroPowerShell ?? 0) > 0) return comandi
+  const fuori = []
+  comandi.forEach((c, i) => {
+    if (c.puntoEVirgola === true && i + 1 < comandi.length && ARGOMENTI_DI_CMD.has(nomeDelComando(c[0]?.testo ?? ''))) {
+      const unito = c.map((w) => ({ ...w }))
+      for (let j = i + 1; j < comandi.length; j += 1) { unito.push(...comandi[j].map((w) => ({ ...w }))); if (comandi[j].puntoEVirgola !== true) break }
+      if (c.dopoPipe) unito.dopoPipe = true
+      fuori.push(unito)
+    }
+    fuori.push(c)
+  })
+  return fuori
+}
+/* i soli lettori puri: un pezzo di un elenco diviso sulle virgole è `soloLetto` solo in questi (in una copia può essere la destinazione) */
+const LETTORI_PURI = new Set(['type', 'gc', 'get-content', 'findstr', 'sls', 'select-string', 'dir', 'gci', 'get-childitem', 'more', 'test-path',
+  'resolve-path', 'rvpa', 'get-filehash', 'format-hex', 'fhx', 'import-csv', 'ipcsv'])
+/* punto 5: un interprete che legge il tubo esegue il contenuto letto prima (`cat A/x | bash`): quegli operandi non sono letture */
+/* giro 7 (rilettura del giro 6, punto 3): anche busybox (ogni applet), npx, pnpx, bunx, sqlite3 (`.shell`), osascript */
+/* giro finale (rilettura del giro 7, punto 3): anche tclsh, Rscript, dc, ed, m4, at, batch, ssh, jshell, uvx, julia, psql, expect,
+   duckdb, pythonw e i loro vicini (ash, wish, R, ex, crontab, parallel, gdb, mysql, groovy...) */
+const INTERPRETI_DEL_TUBO = /^(?:bash|sh|zsh|dash|ksh|mksh|ash|yash|posh|fish|csh|tcsh|elvish|xonsh|nu|node|nodejs|deno|bun|python[\d.]*w?|py|pyw|pypy[\d.]*|perl|ruby|irb|php|lua|luajit|pwsh|powershell|cmd|iex|invoke-expression|xargs|parallel|source|\.|wsl|busybox|npx|pnpx|bunx|uvx|sqlite3|duckdb|psql|mysql|sqlcmd|osascript|tclsh[\d.]*|wish[\d.]*|expect|rscript|r|julia|jshell|groovy|scala|guile|dc|ed|ex|m4|at|batch|crontab|ssh|gdb|cscript|wscript|mshta)$/u
+/* giro finale (punto 3, forma generale): dietro un involucro noto si guarda il comando che c'è dopo, opzioni e valori compresi
+   (`sudo -u root bash`, `strace -f -o log bash`, `ionice -c 3 sh`): ogni parola che è un interprete basta */
+const INVOLUCRI_DEL_TUBO = /^(?:&|sudo|doas|su|runuser|pkexec|gosu|env|command|exec|builtin|nohup|time|nice|ionice|chrt|taskset|numactl|stdbuf|unbuffer|timeout|setsid|strace|ltrace|valgrind|firejail|unshare|nsenter|chroot|flock|xvfb-run|systemd-run|fakeroot|eatmydata|torsocks|proxychains\d*|caffeinate|script)$/u
+/* i gestori di pacchetti che lanciano un programma: `npm exec`, `npm x`, `pnpm --silent dlx`, `yarn dlx`, `bun x`, `pnpm exec` */
+const GESTORI_CHE_LANCIANO = /^(?:npm|pnpm|yarn|bun)$/u
+/* awk col programma preso dallo stdin (`awk -f -`, `-f /dev/stdin`): il programma è il testo letto da A, e `system()` lancia comandi.
+   `awk '{print}'` resta una lettura: il programma è nel comando, non in A. Giro finale (punto 4): gawk prende anche le opzioni lunghe
+   abbreviate (`--fil -`, `--fi -`, `--exe -`); `make -f -` e `--makefile=-` sono la stessa cosa per make */
+const AWK = /^(?:awk|gawk|mawk|nawk|make|gmake)$/u
+const DALLO_STDIN = '(?:-|/dev/stdin|/dev/fd/0|/proc/self/fd/0)'
+const OPZIONE_DEL_PROGRAMMA = '(?:-[fEi]|--f(?:i(?:l(?:e)?)?)?|--e(?:x(?:e(?:c)?)?)?|--in(?:c(?:l(?:u(?:d(?:e)?)?)?)?)?|--makefile)'
+function programmaDalloStdin(argomenti) {
+  return argomenti.some((a, k) => (new RegExp(`^${OPZIONE_DEL_PROGRAMMA}$`, 'u').test(a) && new RegExp(`^${DALLO_STDIN}$`, 'u').test(argomenti[k + 1] ?? ''))
+    || new RegExp(`^${OPZIONE_DEL_PROGRAMMA}=?${DALLO_STDIN}$`, 'u').test(a))
+}
+/* giro finale (punto 3): sed col comando `e` (`sed e`, `sed -n 1e`, `/x/e`) o col segno `e` di una sostituzione (`s/a/b/e`) lancia
+   come comando il testo letto; `sed -f -` prende il programma dallo stdin. `sed 's/a/b/'` e `sed -e 's/e/E/g'` restano letture */
+const SED = /^(?:sed|gsed)$/u
+const COMANDO_E_DI_SED = /(?:^|[;\n{}])\s*(?:(?:[\d$]+|\/(?:\\.|[^/])*\/)(?:\s*,\s*(?:[\d$]+|\/(?:\\.|[^/])*\/))?)?\s*!?\s*e(?=\s|;|\}|$)/u
+const SOSTITUZIONE_DI_SED = /s([^\\\n\w\s])(?:\\.|(?!\1)[^\\])*\1(?:\\.|(?!\1)[^\\])*\1([A-Za-z\d]*)/gu
+function sedCheLancia(argomenti) {
+  if (programmaDalloStdin(argomenti)) return true
+  const programmi = []
+  argomenti.forEach((a, k) => {
+    if (/^(?:-e|--expression)$/u.test(a)) programmi.push(argomenti[k + 1] ?? '')
+    else if (/^(?:-e.|--expression=)/u.test(a)) programmi.push(a.replace(/^(?:-e|--expression=)/u, ''))
+  })
+  if (programmi.length === 0) programmi.push(argomenti.find((a, k) => !a.startsWith('-') && !/^(?:-[fl]|--(?:file|line-length))$/u.test(argomenti[k - 1] ?? '')) ?? '')
+  return programmi.some((p) => COMANDO_E_DI_SED.test(p) || [...p.matchAll(SOSTITUZIONE_DI_SED)].some((m) => m[2].includes('e')))
+}
+/* giro 7 (punto 2): un elenco ricorsivo (`gci -Recurse A | gc`, `dir /s A | …`) dato a un comando che non è un filtro di testo legge
+   ogni file sotto A, i segreti compresi, e segue i collegamenti: nessuna lettura. `ls -R A` da solo stampa i nomi e resta una lettura */
+const ELENCHI = /^(?:gci|get-childitem|dir|ls|tree)$/u
+const FILTRI_DI_TESTO = /^(?:grep|egrep|fgrep|findstr|head|tail|wc|sort|uniq|cut|tr|less|more|measure-object|measure|sort-object|format-table|ft|format-list|fl|out-string|out-host|oh)$/u
+const OPZIONE_RICORSIVA_PS = /^-(?:r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?|de(?:p(?:t(?:h)?)?)?)(?::[\s\S]*)?$/iu
+/* giro finale (rilettura del giro 7, punto 2): anche un elenco NON ricorsivo (`gci A | gc`, `Get-ChildItem A | Select-String K`,
+   `ls A | xargs cat`) dato a un comando che non è un filtro di testo legge i file di A, A/.env compreso. `select Name` senza graffe
+   passa solo i nomi */
+const SCELTA_DEI_NOMI = /^(?:select-object|select|where-object|where|\?)$/u
+/* il nome di un comando come lo vede la shell: `b\ash` è `bash` per POSIX; `$SHELL`, `${SHELL}`, `$(…)` non si sanno */
+const nomiDelComando = (parola) => [nomeDelComando(parola), nomeDelComando(parola.replace(/\\(?=[^\\/])/gu, ''))]
+const nomeIgnoto = (parola) => /^[$`]/u.test(parola)
+function nelTuboVersoUnInterprete(comandi, i) {
+  const elenco = ELENCHI.test(nomeDelComando(comandi[i]?.[0]?.testo ?? ''))
+  for (let j = i + 1; j < comandi.length && comandi[j].dopoPipe === true; j += 1) {
+    const parole = comandi[j].map((w) => w.testo)
+    const primo = nomeDelComando(parole[0] ?? '')
+    if (elenco && !FILTRI_DI_TESTO.test(primo) && !(SCELTA_DEI_NOMI.test(primo) && !parole.some((p) => /[{}]/u.test(p)))) return true
+    let dietroUnInvolucro = false
+    for (let k = 0; k < parole.length; k += 1) {
+      const nomi = nomiDelComando(parole[k])
+      if (nomi.some((n) => INTERPRETI_DEL_TUBO.test(n))) return true
+      if (nomeIgnoto(parole[k]) && (k === 0 || !/^-/u.test(parole[k - 1]))) return true
+      const n = nomi[0]
+      if (GESTORI_CHE_LANCIANO.test(n) && /^(?:dlx|exec|x)$/u.test(parole.slice(k + 1).find((p) => !p.startsWith('-')) ?? '')) return true
+      if (AWK.test(n) && programmaDalloStdin(parole.slice(k + 1))) return true
+      if (SED.test(n) && sedCheLancia(parole.slice(k + 1))) return true
+      if (INVOLUCRI_DEL_TUBO.test(n)) { dietroUnInvolucro = true; continue }
+      if (!dietroUnInvolucro && !/^-|^[A-Za-z_]\w*=/u.test(parole[k]) && !/^\d+$/u.test(parole[k])) break
+    }
+  }
+  return false
+}
+/*
+ * Giro 7 (rilettura del giro 6, punti 1 e 2): una copia o una ricerca RICORSIVA da A non è mai una lettura coperta dalla chiave di A,
+ * con o senza -L: legge ogni file sotto A (anche `A/.env`, che il cancello non vede per nome) e, con -L, --follow o su Windows, segue i
+ * collegamenti che da A portano fuori. rg cerca in tutta una cartella: è ricorsivo se un percorso non è un file (o se manca: la
+ * cartella dove gira). Restano letture `cat A/x`, `type A\x`, `rg foo A\x.md`, `findstr foo A\*.md` (il jolly di findstr senza /s
+ * resta in A).
+ */
+const SOSTITUZIONE_DI_PROCESSO = /[<>]\(/u
+function unFile(p, ctx, qui) {
+  if (qui === null || /[*?[\]{}$%`~]/u.test(p)) return false
+  try { return statSync(ctx.p.resolve(qui, p)).isFile() } catch { return false }
+}
+function letturaRicorsiva(nome, parole, ctx, qui) {
+  const n = String(nome).toLowerCase().replace(/\.exe$/u, '')
+  const argomenti = parole.slice(1).map((w) => w.testo)
+  if (/^[ef]?grep$/u.test(n)) {
+    return argomenti.some((a, k) => /^-[A-Za-z]*[rR]/u.test(a) || /^--(?:recursive|dereference-recursive|directories=recurse)$/u.test(a)
+      || /^-drecurse$/u.test(a) || (/^(?:-d|--directories)$/u.test(a) && argomenti[k + 1] === 'recurse'))
+  }
+  if (n === 'rg') {
+    if (argomenti.some((a) => /^-[A-Za-z]*L/u.test(a) || a === '--follow')) return true
+    const modelli = indiciDelModello(nome, parole, ctx.windows)
+    const percorsi = parole.filter((w, k) => k > 0 && !modelli.has(k) && !w.testo.startsWith('-')).map((w) => w.testo)
+    return percorsi.length === 0 || !percorsi.every((p) => unFile(p, ctx, qui))
+  }
+  /* giro finale (rilettura del giro 7, punto 1): `diff -r A .` legge ogni file sotto A (A/.env compreso) e segue i collegamenti;
+     `git diff --no-index A B` fa lo stesso quando un percorso è una cartella. `diff a.txt b.txt` e `git diff` restano letture */
+  if (n === 'diff') return argomenti.some((a) => /^-[A-Za-z]*[rR]/u.test(a) || a === '--recursive')
+  if (n === 'git' && argomenti.includes('--no-index')) {
+    return !argomenti.filter((a, k) => k > 0 && !a.startsWith('-')).every((p) => unFile(p, ctx, qui))
+  }
+  if (n === 'findstr') return argomenti.some((a) => /^[/-]s$/iu.test(a))
+  if (n === 'cp') return argomenti.some((a) => /^-[A-Za-z]*[rRa]/u.test(a) || /^--(?:recursive|archive)$/u.test(a))
+  if (/^(?:copy-item|cpi|copy|sls|select-string)$/u.test(n)) return argomenti.some((a) => OPZIONE_RICORSIVA_PS.test(a) && !/^-de/iu.test(a))
+  return false
+}
 function aggiungi(scritto, { cartella = false, come }, ctx, qui, esito) {
   if (scritto === null || scritto === undefined || scritto === '') { esito.illeggibili.push({ scritto: '?', come }); return }
   const s = String(scritto)
+  /* giro 4 della cura (rilettura avversaria, punti 1 e 5): su Windows ogni elemento di un elenco è un posto. PowerShell divide gli argomenti
+     sulle virgole (`Remove-Item src,C:\x`, `Get-Content a,C:\x`), cmd sulle virgole e sui punti e virgola, findstr `/D:a;C:\x` sui punti
+     e virgola. Si misura la parola intera E ogni pezzo: una carta in più, mai una in meno. */
+  if (ctx.elenchi === true && /[,;]/u.test(s)) {
+    const primaPezzo = ctx.pezzoDiElenco
+    ctx.pezzoDiElenco = true // giro 6: il pezzo lo sa, e non è `soloLetto` fuori dai lettori puri
+    try { for (const pezzo of s.split(/[,;]/u)) if (pezzo !== '') aggiungi(pezzo, { cartella, come }, ctx, qui, esito) } finally { ctx.pezzoDiElenco = primaPezzo }
+  }
   /* lo stesso bersaglio scritto più volte dallo stesso posto si legge una volta (`rm -rf ../$a ../$a …`: mille parole, un posto) */
-  const chiave = `${qui}\u0000${s}\u0000${cartella}\u0000${ctx.comeIlSistema === true}\u0000${ctx.versione}\u0000${ctx.diPowerShell === true}`
+  const chiave = `${qui}\u0000${s}\u0000${cartella}\u0000${ctx.comeIlSistema === true}\u0000${ctx.versione}\u0000${ctx.diPowerShell === true}\u0000${ctx.soloLetto === true}`
   if (ctx.visti.has(chiave)) return
   ctx.visti.add(chiave)
   if (DISPOSITIVO.test(s)) return
@@ -503,7 +657,7 @@ function aggiungi(scritto, { cartella = false, come }, ctx, qui, esito) {
     suCartella = true
     if (/^[.[?]/u.test(s.split(/[\\/]/u).pop())) assoluto = ctx.p.dirname(assoluto)
   }
-  esito.bersagli.push({ percorso: assoluto, scritto: s, cartella: suCartella, come })
+  esito.bersagli.push({ percorso: assoluto, scritto: s, cartella: suCartella, come, ...(ctx.pezzoDiElenco === true && come === 'operando' ? { pezzoDiElenco: true } : {}) })
 }
 const globale = (esito, comando, come) => { esito.globali.push({ comando, come }) }
 /* ⛔⛔ 0.2.6, chiusura (giudice v3151): la CLASSE (certutil, `sort -o`, `uniq a FUORI`). Si approva da solo solo ciò che il lettore capisce per
@@ -525,12 +679,26 @@ const programmaNoto = (p, dopo, windows) => !/[$`%]|^[([]|::|\w\(/u.test(p) || (
 function operandiDelComando(nome, parole, ctx, qui, testo, esito, cmd, comando) {
   const nonSo = (scritto) => { esito.operandi.push({ scritto: scritto.slice(0, 120), come: 'operando' }) }
   if (/^(?:eval|iex|invoke-expression|xargs)$/u.test(nome) || /(?:^|[;|{\n]|&&)\s*[&.]\s*\(/u.test(testo) || parole.some((w, i) => conTesto(w, i, parole))) return nonSo(testo)
-  if (SHELL_POSIX.has(nome) || SHELL_POWERSHELL.has(nome) || /^(?:cmd|echo|printf|write-output|write-host|for|foreach|while|until|if|elseif|switch)$/u.test(nome) || GRAFFA.test(testo) || unComandoCheLegge(comando, ctx.windows)) return
+  if (SHELL_POSIX.has(nome) || SHELL_POWERSHELL.has(nome) || /^(?:cmd|echo|printf|write-output|write-host|for|foreach|while|until|if|elseif|switch)$/u.test(nome) || GRAFFA.test(testo) || (ctx.letture !== true && unComandoCheLegge(comando, ctx.windows))) return
   if (!programmaNoto(parole[0].testo, parole[1]?.testo, ctx.windows)) nonSo(parole[0].testo)
   const visti = ctx.visti
   const gia = new Set(esito.bersagli.map((b) => b.scritto))
   const dove = { bersagli: esito.operandi, illeggibili: esito.operandi }
   ctx.visti = (ctx.vistiOperandi ??= new Set()) // un operando già letto non nasconde un bersaglio vero dopo (lo stesso testo)
+  /* giro 4 della cura (rilettura avversaria, punto 3): un operando di un comando che, tolte le redirezioni, solo legge (o di una copia
+     senza collegamenti, che scrive solo la destinazione, misurata a parte) è `soloLetto`: la carta può offrire la chiave di LETTURA. Un
+     programma che gira (`node A/x`), un collegamento (`cp -l`) o un comando ignoto no. Lo stesso testo letto da un programma dopo è un
+     operando a parte (`soloLetto` è nella chiave di `aggiungi`): `cat A/x; node A/x` non si copre con la lettura. */
+  const { parole: nude } = staccaRedirezioni(comando)
+  const prima = ctx.soloLetto
+  /* giro 6 (punto 5): se un interprete più avanti nel tubo legge lo stdin (`cat A/x | bash`), il contenuto letto gira: nessuna lettura */
+  /* giro 7: una lettura ricorsiva, o un testo con una sostituzione di processo (`bash <(cat A/x)`), non è mai una lettura; il segno
+     `maiLettura` lo dice anche al cancello, che altrimenti darebbe la carta di lettura al comando intero (`letturaMaiCoperta`) */
+  const maiLettura = ctx.letture === true && (ctx.tuboVersoInterprete === true || SOSTITUZIONE_DI_PROCESSO.test(ctx.testo ?? '')
+    || letturaRicorsiva(nome, parole, ctx, qui))
+  ctx.soloLetto = ctx.letture === true && !maiLettura
+    && (unComandoCheLegge(Object.assign([...nude], { sfondo: comando.sfondo }), ctx.windows) || copiaSenzaCollegamenti(nome, parole))
+  const n0 = esito.operandi.length
   try {
     if (qui === null || ctx.p.resolve(qui) !== ctx.p.resolve(ctx.cartella)) { // dopo un cd: dove gira
       const n = esito.operandi.length
@@ -540,7 +708,14 @@ function operandiDelComando(nome, parole, ctx, qui, testo, esito, cmd, comando) 
       const leggeSoltanto = unComandoCheLegge(Object.assign([...senzaRedirezioni], { sfondo: comando.sfondo }), ctx.windows)
       for (let k = n; k < esito.operandi.length; k += 1) Object.assign(esito.operandi[k], { daDoveGira: true, ...(leggeSoltanto ? { leggeSoltanto: true } : {}) })
     }
+    const modelli = ctx.letture === true ? indiciDelModello(nome, parole, ctx.windows) : new Set()
     parole.forEach(({ testo: p }, i) => {
+      if (modelli.has(i)) return // il modello di grep, rg, findstr, Select-String è un testo da cercare, non un percorso
+      /* giro 3 della cura (revisione ROSSO, punto 6): dove gira bash (wsl, la CLI su Linux e Mac, Git Bash) `\.` vale `.`: `.\./.\./x` sale
+         di due cartelle, che il lettore di Windows legge `././././x`. Se la parola letta da bash sale, il posto non si sa: la carta. */
+      if (ctx.letture === true && i > 0 && saleConLeBarreDiBash(p, testo)) return nonSo(p)
+      /* punto 7: `git show HEAD:../x`, `git cat-file -p HEAD:../x` leggono la storia del repo sopra il progetto */
+      if (ctx.letture === true && i > 0 && /^git(?:\.exe)?$/u.test(nome) && /^(?![A-Za-z]:[\\/])[^\s:]*:/u.test(p) && p.slice(p.indexOf(':') + 1).split(/[\\/]/u).includes('..')) return nonSo(p)
       const lunga = /^(?:--[^\s=:]+|-[A-Za-z][\w-]*)[=:]([\s\S]+)$/u.exec(p)?.[1] ?? (ctx.windows ? /^\/[A-Za-z]+:([\s\S]+)$/u.exec(p)?.[1] : undefined)
       const corte = lunga === undefined && /^-[A-Za-z]/u.test(p) ? Array.from({ length: /^-[A-Za-z]+/u.exec(p)[0].length - 1 }, (_, k) => p.slice(k + 2)) : []
       const valori = i === 0 ? [] : lunga !== undefined ? [lunga] : p.startsWith('-') || (ctx.windows && /^\/[\w?-]+$/u.test(p)) ? corte : [p]
@@ -552,7 +727,123 @@ function operandiDelComando(nome, parole, ctx, qui, testo, esito, cmd, comando) 
         aggiungi(t.replace(NUMERI, '_'), { come: 'operando' }, ctx, qui, dove)
       }
     })
-  } finally { ctx.visti = visti }
+    /* giro 6 (punto 2): un pezzo di un elenco diviso sulle virgole è `soloLetto` solo in un lettore puro (in una copia è la destinazione) */
+    if (ctx.soloLetto) for (let k = n0; k < esito.operandi.length; k += 1) if (esito.operandi[k].pezzoDiElenco !== true || LETTORI_PURI.has(nome)) esito.operandi[k].soloLetto = true
+    if (maiLettura) esito.maiLettura = true
+  } finally { ctx.visti = visti; ctx.soloLetto = prima }
+}
+/* giro 7: vero se una parte del comando legge in modo ricorsivo, dà quel che legge a un interprete o ha una sostituzione di processo.
+   Il cancello allora non dà la carta di lettura al comando intero: decide ogni operando (`soloLetto`) */
+export function letturaMaiCoperta(comando, { cartella, piattaforma = process.platform } = {}) {
+  try { return scrittureDelComando(comando, { cartella, piattaforma, letture: true }).maiLettura === true } catch { return true }
+}
+/* le copie che scrivono SOLO la destinazione: niente collegamenti (`cp -l`, `cp -s`, `cp -a`, `copy /l`), niente sessioni remote */
+function copiaSenzaCollegamenti(nome, parole) {
+  const argomenti = parole.slice(1).map((w) => w.testo)
+  /* giro 6 (punto 4): GNU `cp -r`/`-R`/`--recursive` copia i collegamenti come collegamenti (BSD e macOS lo stesso con -R): una copia
+     ricorsiva è senza collegamenti solo con -L o --dereference (e niente -P, -d, -a, -H, che non sono nell elenco) */
+  if (nome === 'cp') {
+    const opzioni = argomenti.filter((a) => a.startsWith('-') && a !== '-')
+    if (!opzioni.every((a) => /^-[rRfivnuL]+$|^--(?:recursive|force|interactive|verbose|no-clobber|update|dereference)$/u.test(a))) return false
+    /* giro 7 (rilettura del giro 6, punto 1): con -L o --dereference la copia ricorsiva segue i collegamenti che da A portano fuori e
+       si porta dietro `A/.env`: una copia ricorsiva non è mai senza collegamenti */
+    return !opzioni.some((a) => /^-[^-]*[rR]|^--recursive$/u.test(a))
+  }
+  if (nome === 'copy') return argomenti.every((a) => !/^\/l$/iu.test(a))
+  if (nome === 'copy-item' || nome === 'cpi') return argomenti.every((a) => !/^-(?:tos|froms)/iu.test(a))
+  return false
+}
+
+/*
+ * Decisione owner 17/12/2026 16:41 (letture fuori dal progetto): il primo argomento non opzione di grep, egrep, fgrep, rg, findstr e
+ * Select-String è il MODELLO da cercare (`grep -r "/api/" src`), non un percorso: non si misura. Con -e, --regexp, -f, --file,
+ * -Pattern il modello è il valore che segue (si salta quello), e ogni argomento libero resta un percorso da misurare.
+ */
+/*
+ * Giro 3 della cura (revisione avversaria ROSSO, punti 2 e 3). Le regole vere dei programmi, e nel dubbio la parola è un percorso:
+ * - grep e rg rimescolano le opzioni (getopt, clap): un -e/-f/--regexp/--file PRIMA di `--`, in qualunque punto, dice che non c è un modello
+ *   libero; dopo `--` ogni parola è libera (`-e` lì è un file). Le lettere corte si leggono una per una (`-rf X`: X è il FILE dei modelli,
+ *   da misurare; `-ie X`: X è il modello). Solo le opzioni che PRENDONO di sicuro un valore lo prendono (grep 3.11 e rg 14 --help): un
+ *   opzione ignota non ne prende, così il modello vero, se c è, si misura come un percorso (una carta in più, mai una in meno).
+ * - findstr: gli interruttori (`/X` o `-X`) non prendono MAI la parola dopo; solo /C:, /G:, /F:, /D:, /A: hanno un valore, attaccato coi due
+ *   punti. Con /C: o /G: non c è un modello libero.
+ * - Select-String: -Pattern (anche abbreviato, `-Pat`, o `-Pattern:x`) è il modello; i parametri col valore lo prendono; la prima parola
+ *   libera è il modello solo senza -Pattern.
+ */
+const CERCATORI = /^(?:grep|egrep|fgrep|rg|findstr|select-string|sls)(?:\.exe)?$/u
+const CORTE_COL_VALORE = { grep: 'ABCDdefm', rg: 'ABCEMTdefgjmrt' }
+const LUNGHE_COL_VALORE = /^--(?:include|exclude|exclude-dir|exclude-from|glob|iglob|type|type-not|type-add|max-count|context|after-context|before-context|max-depth|label|directories|devices|encoding|replace|threads|max-columns|pre|pre-glob|sort|sortr|max-filesize|ignore-file|path-separator|engine|binary-files|group-separator)$/u
+/* le opzioni lunghe di GNU grep 3.11 e di rg 14 (`--help`), per leggere i prefissi come getopt */
+const LUNGHE_DI_GREP = ('after-context basic-regexp before-context binary binary-files byte-offset color colour context count devices directories '
+  + 'exclude exclude-dir exclude-from extended-regexp file files-with-matches files-without-match fixed-strings help ignore-case no-ignore-case '
+  + 'include initial-tab invert-match label line-buffered line-number line-regexp max-count no-filename no-messages null null-data only-matching '
+  + 'perl-regexp quiet recursive dereference-recursive regexp silent text version with-filename word-regexp files glob iglob type type-not '
+  + 'type-add max-depth encoding replace threads max-columns pre pre-glob sort sortr max-filesize ignore-file path-separator engine '
+  + 'group-separator').split(' ').map((o) => `--${o}`)
+const PARAMETRI_PS_COL_VALORE = ['path', 'literalpath', 'encoding', 'context', 'include', 'exclude', 'inputobject', 'culture']
+function indiciDelModello(nome, parole, windows) {
+  const salta = new Set()
+  const n = String(nome).toLowerCase().replace(/\.exe$/u, '')
+  if (!CERCATORI.test(n)) return salta
+  const liberi = []
+  let modelloDato = false
+  if (n === 'findstr') {
+    for (let i = 1; i < parole.length; i += 1) {
+      const p = parole[i].testo
+      if (p.length > 1 && (p.startsWith('-') || (windows && p.startsWith('/')))) { if (/^[/-][cg]:/iu.test(p)) modelloDato = true; continue }
+      liberi.push(i)
+    }
+  } else if (n === 'select-string' || n === 'sls') {
+    for (let i = 1; i < parole.length; i += 1) {
+      const p = parole[i].testo
+      const m = /^-([A-Za-z]+)(:[\s\S]*)?$/u.exec(p)
+      if (!m) { liberi.push(i); continue }
+      const nm = m[1].toLowerCase()
+      if (nm.length >= 3 && 'pattern'.startsWith(nm)) { modelloDato = true; if (m[2] !== undefined) salta.add(i); else { salta.add(i + 1); i += 1 } continue }
+      if (m[2] === undefined && PARAMETRI_PS_COL_VALORE.some((v) => v.startsWith(nm))) i += 1
+    }
+  } else {
+    const corte = CORTE_COL_VALORE[n === 'rg' ? 'rg' : 'grep']
+    let dopo = false
+    for (let i = 1; i < parole.length; i += 1) {
+      const p = parole[i].testo
+      if (dopo || p === '-' || !p.startsWith('-')) { liberi.push(i); continue }
+      if (p === '--') { dopo = true; continue }
+      if (p.startsWith('--')) {
+        const uguale = p.indexOf('=')
+        const scritta = uguale < 0 ? p : p.slice(0, uguale)
+        /* giro 4 della cura (rilettura avversaria, punto 4): getopt prende ogni prefisso univoco di un opzione lunga (`--fil X` è
+           `--file X`, `--rege=X` è `--regexp=X`). Un prefisso di più opzioni fra cui --regexp o --file: nessun modello libero, ogni
+           parola si misura (getopt rifiuta l ambiguità, la carta in più non costa) */
+        const candidate = LUNGHE_DI_GREP.filter((o) => o.startsWith(scritta))
+        const lunga = LUNGHE_DI_GREP.includes(scritta) || candidate.length !== 1 ? scritta : candidate[0]
+        if (lunga === scritta && candidate.length > 1 && candidate.some((o) => o === '--regexp' || o === '--file')) { modelloDato = true; continue }
+        if (lunga === '--regexp') { modelloDato = true; if (uguale < 0) { salta.add(i + 1); i += 1 } else salta.add(i) }
+        else if (lunga === '--file') { modelloDato = true; if (uguale < 0) i += 1 }
+        else if (lunga === '--files') modelloDato = true // `rg --files ~`: nessun modello, ogni parola libera è una cartella da elencare
+        else if (uguale < 0 && LUNGHE_COL_VALORE.test(lunga)) i += 1
+        continue
+      }
+      for (let k = 1; k < p.length; k += 1) {
+        const c = p[k]
+        if (!corte.includes(c)) continue
+        const resto = p.slice(k + 1)
+        if (c === 'e') { modelloDato = true; if (resto === '') { salta.add(i + 1); i += 1 } else salta.add(i) } // `-ve X` o `-vX`: il modello
+        else if (c === 'f') { modelloDato = true; if (resto === '') i += 1 } // il FILE dei modelli: si misura
+        else if (resto === '') i += 1
+        break
+      }
+    }
+  }
+  if (!modelloDato && liberi.length) salta.add(liberi[0])
+  return salta
+}
+
+/* Punto 6: la parola come la legge bash (fuori dagli apici semplici `\X` vale `X`) sale con `..`, e il testo non la scrive già così */
+function saleConLeBarreDiBash(p, testo) {
+  if (!p.includes('\\') || (testo.includes(`'${p}'`) && testo.split(p).length === testo.split(`'${p}'`).length)) return false
+  const diBash = p.replace(/\\([\s\S])/gu, (_, c) => c)
+  return diBash !== p && diBash.split('/').includes('..')
 }
 
 function leggiComando(nome, parole, argomenti, { ctx, qui, profondita, esito, comando, sopra }) {
@@ -973,6 +1264,9 @@ const SOLA_LETTURA = {
   realpath: S('emLPqsz', '', 'canonicalize-existing canonicalize-missing logical physical quiet strip no-symlinks zero relative-to= relative-base='),
   'get-content': LEGGI_PS, gc: LEGGI_PS, 'select-string': CERCA_PS, sls: CERCA_PS, 'get-childitem': FIGLI_PS, gci: FIGLI_PS,
   'measure-object': S('', '', '', '', 'line word character sum average maximum minimum property ignorewhitespace'), 'set-location': S('', '', '', '', 'path literalpath'), sl: S('', '', '', '', 'path literalpath'),
+  /* giro 4 della cura (rilettura avversaria, punto 3): `… | Select-Object -First 3` e `pushd A && dir` solo leggono */
+  'select-object': S('', '', '', '', 'first last skip skiplast index unique property excludeproperty expandproperty'),
+  pushd: S('', '', '', ''), popd: S(''), 'push-location': S('', '', '', '', 'path literalpath stackname'), 'pop-location': S('', '', '', '', 'stackname'),
   sort: S('bdfghiMnRrsuVcCz', 'ktS', 'ignore-leading-blanks dictionary-order ignore-case general-numeric-sort ignore-nonprinting month-sort human-numeric-sort numeric-sort random-sort reverse version-sort check stable unique zero-terminated key= field-separator= buffer-size=', '/r'),
   uniq: S('cdDiuz', 'fsw', 'count repeated all-repeated ignore-case unique zero-terminated skip-fields= skip-chars= check-chars='),
   find: S('', '', '', '/i /v /c /n /off /offline', 'name iname path ipath type maxdepth mindepth size mtime mmin newer empty print print0 not o a and or regex iregex wholename readable l h p'),

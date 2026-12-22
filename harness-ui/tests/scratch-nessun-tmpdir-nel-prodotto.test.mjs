@@ -33,6 +33,17 @@ const DEBITO_DICHIARATO = new Map([
      Chiedono solo DOV'È, per riconoscere che un comando scrive lì e non chiedere la carta. */
   ['src/kernel/scritture-della-shell.mjs', 'legge dov è la temporanea, non ci scrive: serve a riconoscere un comando che scrive nella TEMP'],
   ['src/kernel/talosHarness.mjs', 'legge dov è la temporanea, non ci scrive: l elenco delle cartelle temporanee esenti dalla carta'],
+  /* 22/12/2026, 0.2.9: read one by one. */
+  ['src/abbonamento-claude.mjs', 'only asks where the system TEMP is, to expand %TEMP% in a path; creates nothing'],
+  ['src/git-invio-accesso.mjs', 'neutral folder for git, created empty and removed in `finally`; nothing is written in it'],
+]);
+/* `src/git-service.mjs` is declared use by use, never as a whole file: a new one there is red. Each entry is text of the line that uses it. */
+const USI_DICHIARATI = new Map([
+  ['src/git-service.mjs', new Map([
+    ["mkdtemp(join(tmpdir(), 'talos-invio-'))", 'the pre-push script of one send: folder 0700, no secret in it, removed in `finally`'],
+    ["mkdtemp(join(tmpdir(), 'talos-controllo-'))", 'neutral folder for git, created empty and removed in `finally`; nothing is written in it'],
+    ['join(tmpdir(), `talos-nessun-gancio-${nonce}`)', 'a path that must NOT exist (no hooks folder): never created'],
+  ])],
 ]);
 
 const RADICE = fileURLToPath(new URL('..', import.meta.url));
@@ -71,9 +82,18 @@ export function trovaTmpdir(radice = RADICE) {
   return colpe;
 }
 
-test('SCRATCH-CANCELLO-01 — nessun tmpdir() nel codice di prodotto fuori da src/scratch.mjs (salvo il debito dichiarato)', () => {
+/** The source text of a finding (`file:line`). */
+const testoDellaRiga = (colpa) => {
+  const [, nome, riga] = /^(.*):(\d+)$/u.exec(colpa);
+  return readFileSync(join(RADICE, nome), 'utf8').split('\n')[Number(riga) - 1];
+};
+
+test('SCRATCH-CANCELLO-01— nessun tmpdir() nel codice di prodotto fuori da src/scratch.mjs (salvo il debito dichiarato)', () => {
   const colpe = trovaTmpdir();
-  const nonDichiarate = [...colpe.entries()].filter(([nome]) => !DEBITO_DICHIARATO.has(nome)).flatMap(([, righe]) => righe);
+  const nonDichiarate = [...colpe.entries()].filter(([nome]) => !DEBITO_DICHIARATO.has(nome)).flatMap(([nome, righe]) => {
+    const usi = USI_DICHIARATI.get(nome);
+    return usi ? righe.filter((riga) => ![...usi.keys()].some((uso) => testoDellaRiga(riga).includes(uso))) : righe;
+  });
   assert.deepEqual(nonDichiarate, [], `temporanei nella TEMP di sistema: passa da src/scratch.mjs (cartellaScratch/cartellaScratchAttesa):\n${nonDichiarate.join('\n')}`);
 });
 
@@ -81,6 +101,10 @@ test('SCRATCH-CANCELLO-02 — il registro del debito può solo scendere: una voc
   const colpe = trovaTmpdir();
   const pagate = [...DEBITO_DICHIARATO.keys()].filter((nome) => !colpe.has(nome));
   assert.deepEqual(pagate, [], `queste voci del debito non usano più tmpdir(): toglile da DEBITO_DICHIARATO: ${pagate.join(', ')}`);
+  for (const [nome, usi] of USI_DICHIARATI) for (const uso of usi.keys()) {
+    const quante = (colpe.get(nome) ?? []).filter((riga) => testoDellaRiga(riga).includes(uso)).length;
+    assert.equal(quante, 1, `${nome}: «${uso}» is declared once and found ${quante} times`);
+  }
 });
 
 test('SCRATCH-CANCELLO-03 — il cancello morde: vede un tmpdir() vero e ignora quello nei commenti', () => {

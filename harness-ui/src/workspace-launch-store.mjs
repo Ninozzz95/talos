@@ -3,11 +3,11 @@ import {
   constants,
   mkdirSync,
   readFileSync,
-  realpathSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { percorsoVero } from './vero-percorso.mjs'; // cura 029: the 8.3 short names expanded, never invented
 import { basename, dirname, isAbsolute } from 'node:path';
 
 const DEFAULT_TTL_MS = 15 * 60_000;
@@ -71,7 +71,7 @@ function resolveWorkspace(percorso) {
   }
   let reale;
   try {
-    reale = realpathSync(percorso);
+    reale = percorsoVero(percorso);
     if (!statSync(reale).isDirectory()) throw new Error('not-directory');
     accessSync(reale, constants.R_OK | constants.W_OK);
   } catch {

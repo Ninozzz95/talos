@@ -16,6 +16,10 @@ import { spawn } from 'node:child_process';
 const RIGA_SCHEDA = /^\s*\S+:\s.*\((\d+) MiB, (\d+) MiB free\)\s*$/gmu;
 const TETTO_TESTO = 64 * 1024;
 
+export function nomiDispositivi(stdout) {
+  return [...stdout.matchAll(/^\s{2,}(\S+\d*):\s*(.+?)\s*$/gmu)].map(m => m[2].replace(/\s+\(\d+ MiB,.*\)$/u, ''));
+}
+
 /** Condizione del Desktop: si confronta sempre la stessa scheda. Con più d'una non sappiamo quale usa il motore, quindi nessun numero. */
 export function liberaDellaSolaScheda(testo) {
   const trovate = [...String(testo ?? '').matchAll(RIGA_SCHEDA)];
@@ -104,6 +108,7 @@ export function creaAttesaScheda({ leggiLibera, ogniMs = 250, tettoMs = 5_000, q
  */
 export function creaMemoriaScheda({ leggi, attesa = creaAttesaScheda({ leggiLibera: leggi }) } = {}) {
   let liberaPrima = null;
+  let perScelte = null;
   let liberaAperto = null;
   let lettura = null;
   let liberando = false;
@@ -129,6 +134,7 @@ export function creaMemoriaScheda({ leggi, attesa = creaAttesaScheda({ leggiLibe
       if (esito.esito === 'annullata') { liberaPrima = misure.liberaPrima; liberaAperto = base; return esito; }
     }
     liberaPrima = esito?.liberaMiB ?? letta ?? await leggiSenzaErrori({ signal });
+    perScelte = liberaPrima;
     return esito;
   }
 
@@ -146,9 +152,16 @@ export function creaMemoriaScheda({ leggi, attesa = creaAttesaScheda({ leggiLibe
   /** Il motore è caduto sul processore, o il router passa al motore di oggi: non c'è memoria della scheda da aspettare. */
   function dimentica() {
     lettura?.ferma.abort();
+    perScelte = null;
     liberaPrima = null;
     liberaAperto = null;
   }
 
-  return Object.freeze({ primaDiAprire, aperto, dimentica, liberando: () => liberando, ultima: () => ultima });
+  // With another model still loaded the router needs a fresh budget, without losing the recovery baseline.
+  async function aggiornaMiB({ signal }) {
+    if (lettura) await lettura.fatta;
+    perScelte = await leggiSenzaErrori({ signal });
+  }
+  return Object.freeze({ primaDiAprire, aperto, dimentica, aggiornaMiB, liberaMiB: () => perScelte,
+    liberando: () => liberando, ultima: () => ultima });
 }

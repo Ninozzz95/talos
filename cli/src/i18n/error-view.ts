@@ -25,7 +25,7 @@ export type StopPoint={kind:'answering'}|{kind:'approval';tool:string}|{kind:'to
 export type DescribeOptions={stopPoint?:StopPoint;screen?:boolean};
 
 /* `providerClass`: the English class a v2 error carries (protocol/v2/events.ts v2Error), read when the kernel's own `classe` is absent */
-type Facts={code:string;raw:string|null;hint:string|null;classe:string|null;providerClass:ProviderClass|null;stato:number|null;provider:string|null;retryAfterMs:number|null;resetsAt:number|null};
+type Facts={code:string;raw:string|null;hint:string|null;classe:string|null;providerClass:ProviderClass|null;stato:number|null;provider:string|null;retryAfterMs:number|null;resetsAt:number|null;categoria:string|null};
 
 function field(value:unknown,key:string):unknown{try{return value&&typeof value==='object'?(value as any)[key]:undefined;}catch{return undefined;}}
 function text(value:unknown):string|null{return typeof value==='string'&&value.trim().length>0?value:null;}
@@ -44,6 +44,8 @@ function facts(error:unknown):Facts{
     code:code||'INTERNAL_ERROR',raw,
     hint:text(field(envelope,'hint'))??text(field(source,'hint')),
     classe:text(either('classe')),
+    /* A1 TALOS Cyber: the refusal category travels as one word (`categoria` on the kernel error, `categoriaRifiuto` on the event) */
+    categoria:text(either('categoria'))??text(either('categoriaRifiuto')),
     providerClass:([field(source,'providerClass'),field(details,'providerClass'),field(source,'classe'),field(details,'classe')].find(value=>ENGLISH_CLASSES.has(String(value))) as ProviderClass|undefined)??null,
     stato:finite(field(source,'stato'))??finite(field(source,'status'))??finite(field(details,'stato'))??finite(field(details,'status')),
     provider:text(field(source,'provider')),
@@ -83,6 +85,8 @@ const FAMILY_WHERE:Record<Family,MessageId|null>={
 };
 function providerWhere(provider:string|null){return provider?t('error.where.providerTest',{id:provider}):t('error.where.providerList');}
 
+/** The kernel's low-credit sentence for an OpenRouter in-flight refusal, English or Italian (CURA-029, row 84). */
+const LOW_CREDIT_SENTENCE=/^(?:Your OpenRouter credit is too low for this request|Il credito OpenRouter è troppo basso per questa richiesta)/u;
 function providerClass(f:Facts):ProviderClass|null{
   if(TRANSPORT_CODES[f.code])return TRANSPORT_CODES[f.code]!;
   if(f.code!=='PROVIDER_REQUEST_ERROR'&&!f.code.startsWith('PROVIDER_HTTP'))return null;
@@ -233,8 +237,14 @@ function describe(error:unknown,options:DescribeOptions):ErrorView{
   /* OWN-01 (09/10/2026): the exhausted uncertain outcome whose cause is a provider that never started answering says so. */
   const noFirst=code==='PROVIDER_OUTCOME_UNKNOWN_ESAURITO'&&f.raw?/^The provider did not start answering within the time limit, even after (\d+) automatic resends?\./u.exec(f.raw):null;
   if(noFirst)return{...base({what:t('error.code.PROVIDER_NO_FIRST_RESPONSE.what',{count:Number(noFirst[1])}),todo:t('error.code.PROVIDER_NO_FIRST_RESPONSE.todo'),where:providerWhere(f.provider)}),detail:null};
+  if(code==='PROVIDER_EMPTY_RESPONSE'&&f.classe==='rifiuto-del-modello'&&f.categoria==='cyber')return{...base({what:t('error.modelRefusedCyber.what'),todo:t('error.modelRefusedCyber.todo'),where:null}),detail:null};
   if(code==='PROVIDER_EMPTY_RESPONSE'&&f.classe==='rifiuto-del-modello')return{...base({what:t('error.modelRefused.what'),todo:refusalTodo(options),where:null}),detail:null};
   if(code==='PROVIDER_KEY_MISSING'&&f.provider)return{...base({what:missingKeyText(f.provider),todo:null,where:t('error.where.providerList')}),detail:null};
+  /* CURA-029 (LISTA 0.2.8 row 84, 16/12): the shared kernel keeps PROVIDER_BUDGET_OCCUPIED for an OpenRouter refusal
+     (`in_flight_budget_exhausted`) but says «credit too low» when no other TALOS request was open to that provider: waiting frees
+     nothing then. The sentence (EN or IT) is the kernel's own, so it decides; the busy-budget words stay for requests in flight.
+     Hermes separates the two the same way for the words it shows (hermes-agent-2026-12-02/agent/error_classifier.py:1464-1479). */
+  if(code==='PROVIDER_BUDGET_OCCUPIED'&&f.raw&&LOW_CREDIT_SENTENCE.test(f.raw.trim()))return base({what:t('error.code.PROVIDER_BUDGET_OCCUPIED.whatLowCredit'),todo:t('error.code.PROVIDER_BUDGET_OCCUPIED.todoLowCredit'),where:providerWhere(f.provider)});
   const cls=providerClass(f);
   if(cls){const parts=describeProvider(cls,f,cls==='context'?contextFullOf(error):null);return{...base({...parts,where:providerWhere(f.provider)}),detail:f.stato?`HTTP ${f.stato}`:null};}
   const own=mapped(`error.code.${code}.what`);

@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync, mkdtempSync} from 'node:fs';
+import {existsSync, mkdtempSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve, relative, isAbsolute} from 'node:path';
 import {talosLavora} from '../src/kernel/talosHarness.mjs';
@@ -15,7 +15,9 @@ import {rimuoviCartellaDiProva} from './aiuto/rimuovi-cartella-di-prova.mjs';
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'talos-g02-broker-'));
   t.after(() => {const p = relative(resolve(tmpdir()), resolve(root)); assert.ok(p && !p.startsWith('..') && !isAbsolute(p)); rimuoviCartellaDiProva(root);});
-  return {root, marker: join(root, 'ran-on-host.txt'), command: `"${process.execPath}" -e "require('fs').writeFileSync('ran-on-host.txt','x')"`};
+  // A script on disk, not `node -e`: the kernel refuses inline code as too complex when nobody can approve, and the executor would never be reached.
+  writeFileSync(join(root, 'write.mjs'), "import {writeFileSync} from 'node:fs';\nwriteFileSync(process.argv[2], 'x');\n");
+  return {root, marker: join(root, 'ran-on-host.txt'), command: `"${process.execPath}" write.mjs ran-on-host.txt`};
 }
 function provider(command, seen) {
   let calls = 0;

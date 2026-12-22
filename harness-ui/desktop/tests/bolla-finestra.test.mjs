@@ -76,7 +76,7 @@ test('BOLLA-GUSCIO-01 spenta di serie: senza l opzione niente finestra, niente s
 test('BOLLA-GUSCIO-02 la finestra: senza cornice, trasparente, sopra, fuori dalle catture, stessa sessione, nessun ponte, misura dalla pagina', async () => {
   const o = opzioniFinestraBolla({ x: 1, y: 2, width: 3, height: 4 });
   assert.deepEqual([o.frame, o.transparent, o.skipTaskbar, o.alwaysOnTop, o.show, o.resizable], [false, true, true, true, false, false]);
-  assert.deepEqual(o.webPreferences, { contextIsolation: true, nodeIntegration: false, sandbox: true, enablePreferredSizeMode: true });
+  assert.deepEqual(o.webPreferences, { contextIsolation: true, nodeIntegration: false, sandbox: true, enablePreferredSizeMode: true, spellcheck: false });
   assert.equal('partition' in o.webPreferences, false, 'senza partition cookie e BroadcastChannel non si vedono');
   assert.equal('preload' in o.webPreferences, false, 'niente ipc: la forma lo esclude');
   const f = finti();

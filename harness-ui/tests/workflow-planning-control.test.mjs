@@ -208,3 +208,15 @@ test('WF-DRAFT-PROPOSAL-MODEL-AVAILABLE: un modello per passo passa solo se il c
   const esito = await proposeWorkflowFromTool(store, draftInput({ toolCallId: 'call_model_si', draft: conModello }), { availableModelIdsFn: async () => ['z-ai/glm-5.3-flash', 'openai/gpt-5.5-mini'] });
   assert.equal(esito.status, 'proposed');
 });
+
+test('WF-DRAFT-PROPOSAL-PLAN-KEY: on the ChatGPT plan a step cannot name a model the OpenAI API key would pay; on the key it can', async (t) => {
+  const { store } = await harness(t);
+  const aChiave = bozza(); aChiave.nodes[2].model = 'openai:gpt-5.5';
+  const viste = [];
+  const deps = { availableModelIdsFn: async (opzioni) => { viste.push(opzioni); return ['chatgpt:gpt-5.5', 'openai:gpt-5.5']; } };
+  await assert.rejects(proposeWorkflowFromTool(store, { ...draftInput({ toolCallId: 'call_plan', draft: aChiave }), sessionModel: 'chatgpt:gpt-5.5' }, deps),
+    (errore) => errore.code === 'WORKFLOW_DRAFT_MODEL_UNAVAILABLE');
+  const conLaChiave = await proposeWorkflowFromTool(store, { ...draftInput({ toolCallId: 'call_key', draft: aChiave }), sessionModel: 'openai:gpt-5.5' }, deps);
+  assert.equal(conLaChiave.status, 'proposed');
+  assert.deepEqual(viste, [{ fornitoriEsclusi: ['openai'] }, { fornitoriEsclusi: [] }]);
+});

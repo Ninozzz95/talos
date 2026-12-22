@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {capabilitySheet,sheetStep,type SheetState} from '../../src/tui/panel/commands.ts';
-import {capabilityTools,toolTokens,type CapabilityData} from '../../src/tui/panel/capability-page.ts';
+import {capabilitySkills,capabilityTools,toolTokens,type CapabilityData} from '../../src/tui/panel/capability-page.ts';
+import {readFileSync} from 'node:fs';
 import {asPage,pageRows} from '../../src/tui/panel/page.ts';
 import {panelKey} from '../../src/tui/panel/sheet.ts';
 
@@ -43,4 +44,26 @@ test('connectors, plugins and hooks say their trust, and each key is the center\
   assert.equal(press(asPage(capabilitySheet(DATA)),'t').action,null,'a tool offers no action');
   assert.equal(press(asPage(capabilitySheet({...DATA,hooks:[]},{tab:4})),'d').action,null);
   assert.match(all(pageRows(asPage(capabilitySheet({...DATA,hooks:[]},{tab:4})).panel,120,24)),/No hooks configured\./u);
+});
+
+/* B1 of row 117 (16/12/2026): the Skills tab reads what the kernel offers the model, never the raw load (REV-B 1 and 5) */
+test('B1: trusted skills are rows, untrusted ones carry the to-trust badge, and each registry error is said',()=>{
+  const loaded={skills:[{id:'lint',name:'lint-guide',description:'Lints',corpo:'BODY'}],
+    nonFidate:[{id:'new',name:'new-skill',description:'Fresh',motivo:'mai-fidata'},{id:'lint',name:'lint-guide',description:'dup'}],
+    errori:[{id:'broken',codice:'SKILL_INVALID',frase:'The skill broken has no name.'},{id:'x',codice:'SKILL_CONFLICT'}]};
+  const {skills,errors}=capabilitySkills(loaded,'this project');
+  assert.deepEqual(skills.map(skill=>[skill.id,skill.trusted]),[['lint',true],['new',false]]);
+  assert.equal(JSON.stringify(skills).includes('BODY'),false,'no body travels to the page');
+  assert.deepEqual(errors,['The skill broken has no name.','SKILL_CONFLICT']);
+  const page=asPage(capabilitySheet({...DATA,skills},{tab:1,selectedId:'new'}));
+  assert.match(all(pageRows(page.panel,120,24)),/new-skill.*To trust/u);
+  assert.doesNotMatch(all(pageRows(page.panel,120,24)),/lint-guide.*To trust/u);
+  assert.deepEqual(capabilitySkills(null,'x'),{skills:[],errors:[]});
+  assert.deepEqual(capabilitySkills({errori:[{id:'mute'}]},'x').errors,['SKILL_REGISTRY_INVALID'],'an error without words still says something');
+});
+
+test('B1: the terminal app never loads skills with the raw caricaSkill',()=>{
+  const source=readFileSync(new URL('../../src/tui/app.ts',import.meta.url),'utf8');
+  assert.doesNotMatch(source,/\.caricaSkill\(/u);
+  assert.match(source,/skillDaOffrire\(\{cartella:projectRoot,cartellaTrust:/u);
 });

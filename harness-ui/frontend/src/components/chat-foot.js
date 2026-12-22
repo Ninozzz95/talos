@@ -310,6 +310,7 @@ export function registraNomiDelCatalogo(coppie) {
 export function nomeModelloUmano(id) {
   if (typeof id !== 'string' || !id.trim()) return '';
   const grezzo = id.trim();
+  if (grezzo === 'esterno:abbonamento-claude') return t('modelli.abbonamento.nome');
   if (!/^local:/i.test(grezzo)) {
     const dalCatalogo = NOMI_DAL_CATALOGO.get(grezzo);
     if (dalCatalogo) return dalCatalogo;

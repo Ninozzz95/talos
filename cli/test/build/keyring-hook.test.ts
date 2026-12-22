@@ -40,18 +40,18 @@ test('KEYRING-HOOK-1 (judge v1534): detached, no test process carries the trip w
   assert.equal(realpathSync(folder),realpathSync(tmpdir()),'the fakes folder must be this run\'s private temp, nothing wider');
 });
 
-test('KEYRING-HOOK-2: the copy is byte-identical to branch k (a47b37a9b); once k is on the line, to the line\'s file',()=>{
+test('KEYRING-HOOK-2: the copy is byte-identical to the pinned commit (9ce0bfdf6); once k is on the line, to the line\'s file',()=>{
   for(const [name,expected] of Object.entries(IMPRONTE_DI_K)){
     const copy=join(dirname(GANCIO_COPIA),name);
-    assert.equal(sha(copy),expected,`${name}: the terminal's copy differs from k a47b37a9b; copy k's file again, never edit it here`);
+    assert.equal(sha(copy),expected,`${name}: the terminal's copy differs from 9ce0bfdf6; copy the line's file again, never edit it here`);
     const onLine=join(dirname(GANCIO_DELLA_LINEA),name);
     if(existsSync(onLine))assert.equal(sha(copy),sha(onLine),`${name}: the line now has k's file and the copy differs from it`);
   }
   if(existsSync(GANCIO_DELLA_LINEA))assert.equal(gancioInUso(),GANCIO_DELLA_LINEA,'k is on the line: the test commands must load its file');
   else assert.equal(gancioInUso(),GANCIO_COPIA);
-  const git=spawnSync('git',['-C',RADICE_LINEA,'cat-file','-e','a47b37a9b^{commit}'],{encoding:'utf8',windowsHide:true});
+  const git=spawnSync('git',['-C',RADICE_LINEA,'cat-file','-e','9ce0bfdf6^{commit}'],{encoding:'utf8',windowsHide:true});
   if(git.status===0)for(const [name,expected] of Object.entries(IMPRONTE_DI_K)){
-    const show=spawnSync('git',['-C',RADICE_LINEA,'show',`a47b37a9b:harness-ui/desktop/tests/${name}`],{windowsHide:true,maxBuffer:1<<24});
+    const show=spawnSync('git',['-C',RADICE_LINEA,'show',`9ce0bfdf6:harness-ui/desktop/tests/${name}`],{windowsHide:true,maxBuffer:1<<24});
     assert.equal(createHash('sha256').update(show.stdout).digest('hex'),expected,`${name}: the pinned fingerprint is not k's`);
   }
 });

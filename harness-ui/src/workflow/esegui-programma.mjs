@@ -15,14 +15,19 @@
  * Date made every record fail). Two runs of this process asking the same key at once share ONE live call (the second waits
  * for the first; if the first fails, the second goes live itself): before, both paid.
  */
+import { randomUUID } from 'node:crypto';
+
 import { createKeyedJournal, safeDiagnosticMessage } from './giornale-chiave.mjs';
 import { jsonStabile } from './json-stabile.mjs';
+
+import { LIMITI_DEL_SERVER, apriRegistroDelProgramma, depositoNelloStore } from './programma-registro.mjs';
 import { WorkflowProgramError, eseguiNelRecinto } from './recinto.mjs';
+import { createWorkflowStore } from './store.mjs';
 
 /** Live calls in flight in this process, by data root + workflow + key. */
 const inFlight = new Map();
 
-export async function eseguiProgramma({ source, args, workflowDataRoot, workflowId, runId, host, caps, spend, signal, onEvent, maxResultBytes } = {}) {
+export async function eseguiProgramma({ source, args, workflowDataRoot, workflowId, runId, host, caps, spend, signal, onEvent, maxResultBytes, registro = false, store, rootSessionId, impronta, stima } = {}) {
   if (!host || typeof host.agent !== 'function') {
     throw new WorkflowProgramError('WORKFLOW_PROGRAM_INVALID_HOST', 'host.agent(prompt, options, ctx) is required');
   }
@@ -32,10 +37,54 @@ export async function eseguiProgramma({ source, args, workflowDataRoot, workflow
   const counts = { replayed: 0, live: 0, recordFailures: 0, shared: 0 };
   const extraDiagnostics = [];
 
+  // G1 flows L1 (16/12): with `registro: true` (only true: cure 7), every live call is an agent-session Activity of a run of
+  // kind «programma»; the value goes to the keyed journal INSIDE the Activity, before it is completed. Without it the path is
+  // the old one. The record holds the run's lock until the run ends (cure 2 of 16/12).
+  // Flussi L1 passo 2: the record is a run of kind «programma» of the workflow store (the server's own store when it passes
+  // one; otherwise one opened here on the same data root and closed at the end).
+  // A store already owned (another resume opened it first) is the same answer as a run already open: busy, never opened twice.
+  const storeMio = registro === true && !store
+    ? await createWorkflowStore({ workflowDataRoot, resultLimits: LIMITI_DEL_SERVER }).catch((error) => {
+      if (error?.code !== 'WORKFLOW_STORE_OWNED') throw error;
+      throw new WorkflowProgramError('WORKFLOW_PROGRAM_RUN_BUSY', 'the workflow store of this data root is held by another opener; this program run was not opened twice');
+    })
+    : null;
+  let record = null;
+  try {
+    record = registro === true
+      ? await apriRegistroDelProgramma({
+        workflowDataRoot, workflowId, runId, esitoDelFiglio: host.esitoDelFiglio, rispostaDelFiglio: host.rispostaDelFiglio, fermaFiglio: host.fermaFiglio,
+        deposito: depositoNelloStore({ store: store ?? storeMio, workflowDataRoot, workflowId, runId, rootSessionId: rootSessionId ?? randomUUID(), impronta, stima }), // G1 flows L2 d3: optional, into run_created
+      })
+      : null;
+  } catch (error) {
+    await storeMio?.close();
+    throw error;
+  }
+
+  // Cure 7 of 16/12: options and prompt are checked, and the record chooses the node (an uncertain call is refused), BEFORE
+  // the spend is reserved: a refused call costs nothing.
   const live = async (prompt, options, ctx, key) => {
-    await ctx.reserve();
-    const result = await host.agent(prompt, options, { signal: ctx.signal, key, index: ctx.index, phase: ctx.phase, label: ctx.label });
+    if (typeof host.controllaChiamata === 'function') host.controllaChiamata(prompt, options);
+    const call = (extra = {}) => callHost(prompt, options, ctx, key, extra);
+    if (!record) {
+      await ctx.reserve();
+      return call();
+    }
+    return record.esegui({
+      key, index: ctx.index, label: ctx.label, phase: ctx.phase, signal: ctx.signal, chiama: call,
+      servi: (risposta) => fissa(risposta, key), prenota: () => ctx.reserve(),
+    });
+  };
+
+  const callHost = async (prompt, options, ctx, key, extra) => {
+    const result = await host.agent(prompt, options, { signal: ctx.signal, key, index: ctx.index, phase: ctx.phase, label: ctx.label, ...extra });
     counts.live += 1;
+    return fissa(result, key);
+  };
+
+  /** Stable JSON of a host answer (a live call or the adopted answer of a child that ended well), recorded under its key. */
+  const fissa = async (result, key) => {
     const costUsd = typeof result?.costUsd === 'number' ? result.costUsd : undefined;
     let value;
     // A value JSON cannot hold fails the call, and the call still cost what the host reported.
@@ -78,6 +127,27 @@ export async function eseguiProgramma({ source, args, workflowDataRoot, workflow
     }
   };
 
-  const outcome = await eseguiNelRecinto({ source, args, agent, spend, caps, signal, onEvent });
-  return { ...outcome, usage: { ...outcome.usage, journal: { ...counts, repaired: journal.valuesRepaired } }, diagnostics: [...journal.diagnostics, ...extraDiagnostics] };
+  let outcome;
+  let risultato = null;
+  try {
+    outcome = await eseguiNelRecinto({ source, args, agent, spend, caps, signal, onEvent });
+    // the program ended with its value: the store run ends too (a doubtful call keeps it open for the next opening)
+    // G1 flows L2 (e) part 2: the value becomes the run's final result; a value the store could not keep is said, never hidden
+    if (outcome.outcome === 'ok') {
+      const fine = await record?.finisci(outcome.value);
+      if (fine?.risultato) risultato = fine.risultato;
+      if (fine?.guasto) extraDiagnostics.push({ code: 'WORKFLOW_PROGRAM_VALUE_NOT_RECORDED', key: null, message: String(fine.guasto?.message ?? fine.guasto), safeMessage: 'The value of the program was not kept in the run record.' });
+    }
+    // G1 flows L2 d4: a run the PERSON stopped (abort reason 'user', session-registry fermaIFlussiDellaRadice) ends cancelled in
+    // the store; any other abort (a dying process, a server closing) leaves the run open for the resume to reconcile.
+    // A failure to write the cancel is said, never hidden.
+    else if (outcome.outcome === 'stopped' && signal?.aborted && signal.reason === 'user') {
+      try { await record?.annulla(); } catch (error) {
+        extraDiagnostics.push({ code: 'WORKFLOW_PROGRAM_CANCEL_NOT_RECORDED', key: null, message: String(error?.message ?? error), safeMessage: 'The stop was not written in the run record.' });
+      }
+    }
+  } finally {
+    try { await record?.chiudi(); } finally { await storeMio?.close(); }
+  }
+  return { ...outcome, ...(risultato ? { risultato } : {}), usage: { ...outcome.usage, journal: { ...counts, repaired: journal.valuesRepaired } }, diagnostics: [...journal.diagnostics, ...extraDiagnostics] };
 }

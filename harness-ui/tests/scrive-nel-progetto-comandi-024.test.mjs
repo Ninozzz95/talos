@@ -190,7 +190,12 @@ test('B3-06 dove non si sa: chiede «non so dove», senza cartella da consentire
   assert.ok(codificato.domande[0].cancellazioneCritica || codificato.domande[0].fuoriDalProgetto?.verificato === false);
   assert.deepEqual(scrittureDelComando('powershell -EncodedCommand !!!', { cartella: progetto }).illeggibili.map((x) => x.scritto), ['-EncodedCommand']);
   /* AL CONTRARIO: un comando illeggibile che non scrive non chiede (rumore) */
-  for (const c of ['cd "$(boh)" && ls', 'echo "$(date)"', 'find . -name x | grep y']) assert.equal((await cancello(c, { cartella: progetto })).domande.length, 0, c);
+  /* Decisione owner 17/12/2026 16:41 (letture fuori dal progetto): `cd "$(boh)" && ls` legge in una cartella che non si sa: non letto con
+     certezza, quindi chiede (la carta «leggere fuori», non verificata) */
+  const cdIgnoto = (await cancello('cd "$(boh)" && ls', { cartella: progetto })).domande;
+  assert.equal(cdIgnoto.length, 1);
+  assert.equal(cdIgnoto[0].fuoriDalProgetto?.verificato, false);
+  for (const c of ['echo "$(date)"', 'find . -name x | grep y']) assert.equal((await cancello(c, { cartella: progetto })).domande.length, 0, c);
   /* 0.2.6 giro 7 (giudice v3156): gli argomenti di xargs vengono dallo stdin, anche opzioni che scrivono (`-o../x`): chiede, anche con grep */
   assert.equal((await cancello('find . -name x | xargs grep y', { cartella: progetto })).domande.length, 1);
 });
@@ -247,10 +252,17 @@ test('B3-09 FILO: dal modello alla carta e al no che torna al modello; il comand
   const no = await giro({ risposta: false });
   assert.equal(no.domande.length, 1);
   assert.equal(no.domande[0].tipo, 'shell');
-  assert.equal(no.domande[0].fuoriDalProgetto.cartella, join(mancante, 'sotto'));
-  assert.match(no.esito, /^REFUSED\..*outside the session folder.*was not run/s);
+  /* Nel giro vero il pavimento (riga 196, giro 17-ter, commit 365ae73e8) legge PRIMA del cancello: una redirezione fuori dall insieme chiuso
+     dei bersagli interni è una domanda (pavimento-comandi.mjs:3172, `controlloDelComando`); il giro la passa come `daChiedere`
+     (talosHarness.mjs, ramo `nome === 'shell'` di talosLavora) e il cancello ne fa la carta «troppo complesso» (`incompleto`), che vince sul
+     fuori: una carta sola (B3-07). Il cancello senza pavimento dà ancora la carta del fuori, con la cartella: si prova qui sotto. */
+  assert.equal(no.domande[0].cancellazioneCritica?.perche, 'troppo-complesso');
+  assert.match(no.esito, /^DECLINED\..*was not run/s);
+  const diretto = await cancello('echo x > ../fuori/manca/sotto/segno.txt', { cartella: progetto });
+  assert.equal(diretto.domande[0].fuoriDalProgetto.cartella, join(mancante, 'sotto'));
   const nessuno = await giro({});
-  assert.match(nessuno.esito, /^REFUSED\..*outside the session folder.*no active approval channel/s);
+  /* senza canale: il rifiuto dice perché (la carta che vince è «troppo complesso», vedi sopra), che manca chi risponde e che non è partito */
+  assert.match(nessuno.esito, /^REFUSED\. the tool "shell" requires approval \(.*too complex to read first.*\), but this session has no active approval channel\. The command was not run\./s);
   assert.equal(existsSync(mancante), false);
 });
 

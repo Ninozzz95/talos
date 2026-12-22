@@ -10,7 +10,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as attrezzo from '../src/computer-use/attrezzo.mjs';
+import * as attrezzo from './freno-finto-029.mjs';
 import { NOME_COMPUTER_USE } from '../src/kernel/talosHarness.mjs';
 
 const { creaOspiteComputerUse } = attrezzo;

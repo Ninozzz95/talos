@@ -77,6 +77,11 @@ function banco(t, opzioni = {}, cartellaStore = mkdtempSync(join(tmpdir(), 'talo
   return { registro, corse, radice, cartellaStore }
 }
 const pausa = () => new Promise((r) => { setTimeout(r, 80) })
+/* Waits for `promessa` at most `ms`, then clears the timer: a ceiling left armed kept the test process alive about 8 s after the last test. */
+const entro = (promessa, ms) => {
+  let timer
+  return Promise.race([promessa, new Promise((r) => { timer = setTimeout(r, ms) })]).finally(() => clearTimeout(timer))
+}
 
 test('R3-A-F1 — 173: a trust source that starts failing after the start counts as «not trusted» on the next turn', async (t) => {
   let rotta = false
@@ -199,7 +204,7 @@ test('R3-B5 ROSSA (MEDIUM) — an automatic yes (a rule) opens the critical-dele
   const viste = []
   const { sessionId } = registro.avviaLibero({ cartellaLibera: radice, consegna: 'x', permessi: 'Workspace write' })
   registro.iscriviti(sessionId, (e) => { if (e.type !== 'ApprovalRequested') return; viste.push(e.azione?.cancellazioneCritica?.perche ?? 'carta'); registro.rispondiApprovazione(sessionId, e.requestId, true, { motivo: 'regola' }) })
-  await Promise.race([terminato, new Promise((r) => { setTimeout(r, 8000) })])
+  await entro(terminato, 8000)
   assert.deepEqual(viste, ['progetto'], 'premise: the critical card was asked')
   assert.equal(existsSync(segno), true, 'an automatic yes must not open the critical card: only the person can')
 })
@@ -227,6 +232,6 @@ test('R3-B6 ROSSA (MEDIUM) — a folder answered «No» still offers its project
       talosLavoraFn: (i) => { offerte = i.skillsDisponibili ?? null; return talosLavora({ ...i, fetchDiRete }) } }) } finally { fine() } } })
   t.after(() => registro.chiudi())
   registro.avviaLibero({ cartellaLibera: radice, consegna: 'x', permessi: 'On request' })
-  await Promise.race([terminato, new Promise((r) => { setTimeout(r, 8000) })])
+  await entro(terminato, 8000)
   assert.equal(offerte, null, `project skills offered in a folder answered «No» (loaded ${skillLette} time(s))`)
 })

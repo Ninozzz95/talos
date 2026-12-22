@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, lstat, open, readFile, writeFile } from 'node:fs/promis
 import { isAbsolute, join } from 'node:path';
 import { cpus, totalmem, platform, release } from 'node:os';
 import { observeResponse } from './local-resume-observer.mjs';
-import { compareRequestBodies } from './local-resume-prefix.mjs';
+import { compareRequestBodies, measureRenderedToolTokens } from './local-resume-prefix.mjs';
 
 const MiB = 1024 * 1024;
 export const RESUME_LIMITS = Object.freeze({ bodyBytes: 4 * MiB, previousBytes: 16 * MiB, previousEntries: 4, queuedBytes: 8 * MiB, diskBytes: 128 * MiB, requests: 256, milestones: 32 });
@@ -121,6 +121,12 @@ export function createResumeRecorder({ sink, secret = randomBytes(32), sessionId
         const callMs = now(), scope = context();
         let snapshot = null;
         try { if (chat) snapshot = requestSnapshot(options, id, route); } catch { snapshot = { capture: 'observer-failed' }; }
+        // Extra preflights only for the explicitly selected diagnostic session. Count the final wire body.
+        if (path === '/v1/chat/completions' && route === 'owner-transport' && snapshot?.bodyKey
+            && sessionId && sessionId === storage.getStore()?.sessionId) {
+          const counts = await measureRenderedToolTokens(supervisor, JSON.parse(options.body), options.signal);
+          if (counts) snapshot.toolTokens = counts;
+        }
         const sendMs = now();
         record({ type: 'request-start', ...scope, requestId: id, route, endpoint: path, callMs, sendMs, snapshotMs: sendMs - callMs, runtime: snapshotStatus(supervisor), snapshot });
         let response;

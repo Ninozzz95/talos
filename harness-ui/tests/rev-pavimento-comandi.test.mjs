@@ -27,10 +27,13 @@ const lista = (file, nome) => {
 const BLOCCO = 'test_hardline_blocklist.py', VIRGOLETTE = 'test_hardline_escaped_quote_state.py'
 const GREP = 'test_approval_grep_in_substitution.py', ESECUZIONE = 'test_execution_flag_detection.py'
 const bloccati = (casi, nome) => { for (const c of casi) assert.ok(rilevaComandoSenzaRecupero(c), `${nome}: doveva fermare ${JSON.stringify(c)}`) }
+// Giro 17-ter (riga 196): una scrittura verso un bersaglio fuori dalla forma chiusa «dentro» CHIEDE, non rifiuta.
+// Giro 18 cura 3: /tmp/NOME è un bersaglio temporaneo e passa come dentro, quindi l insieme resta vuoto.
+const SCRITTURE_FUORI = new Set([])
 const lasciati = (casi, nome) => {
     for (const c of casi) {
         assert.equal(rilevaComandoSenzaRecupero(c), null, `${nome}: NON doveva fermare ${JSON.stringify(c)}`)
-        assert.equal(bloccoDelPavimento(c), null, `${nome}: nemmeno il resto del pavimento, ${JSON.stringify(c)}`)
+        assert.equal(bloccoDelPavimento(c)?.tipo ?? null, SCRITTURE_FUORI.has(c) ? 'troppo-complesso' : null, `${nome}: nemmeno il resto del pavimento, ${JSON.stringify(c)}`)
     }
 }
 
@@ -80,7 +83,12 @@ test('PAV-04 (Hermes, test_execution_flag_detection): i programmi dentro le opzi
     for (const nome of ['test_leading_dash_program_payloads_reach_hardline_floor', 'test_exec_flag_payload_reaches_hardline_floor']) {
         for (const c of lista(ESECUZIONE, nome)) assert.equal(rilevaComandoSenzaRecupero(c), 'recursive delete of root filesystem', `${nome}: ${c}`)
     }
-    lasciati(lista(ESECUZIONE, 'test_non_executing_flags_are_not_flagged'), 'opzioni che non eseguono')
+    // Giro 16 (riga 196): `python -m` passa solo coi moduli di una lista chiusa; http.server apre un servizio e chiede.
+    const nonEseguono = lista(ESECUZIONE, 'test_non_executing_flags_are_not_flagged')
+    lasciati(nonEseguono.filter(c => c !== 'python3 -m http.server'), 'opzioni che non eseguono')
+    assert.equal(nonEseguono.includes('python3 -m http.server'), true)
+    assert.equal(rilevaComandoSenzaRecupero('python3 -m http.server'), null)
+    assert.equal(bloccoDelPavimento('python3 -m http.server')?.tipo, 'troppo-complesso')
     lasciati(lista(ESECUZIONE, 'test_unrelated_options_do_not_promote_payload_text_to_hardline'), 'opzioni estranee')
     lasciati(["grep -P '(?:safe|rm -rf --no-preserve-root /)' audit.log"], 'test_grep_pcre_pattern_with_grouped_root_delete_text_stays_safe')
 })
@@ -92,7 +100,9 @@ test('PAV-05: i limiti del parser falliscono CHIUSI, e il caso più lungo accett
     const inizio = performance.now()
     assert.equal(rilevaComandoSenzaRecupero('x'.repeat(4_096)), null)
     assert.ok(performance.now() - inizio < 2_000, 'test_max_accepted_separator_free_input_is_fast: sotto i 2 s')
-    assert.match(rifiutoDelPavimento({ tipo: 'senza-recupero', motivo: DESCRIZIONE_LIMITE_PARSER }), /write the script to a file with scrivi, then run that file with shell\. Do not retry inline\.$/u)
+    const testo = rifiutoDelPavimento({ tipo: 'senza-recupero', motivo: DESCRIZIONE_LIMITE_PARSER })
+    assert.match(testo, /The command could not be read to the end to check it\.$/u)
+    assert.doesNotMatch(testo, /scrivi|script|file|retry|inline/iu)
 })
 
 test('PAV-06 (Hermes): sudo -S — una password indovinata passata a sudo; «sudo» senza -S passa', () => {

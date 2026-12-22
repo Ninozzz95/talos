@@ -538,7 +538,22 @@ test('BC49: inventario e campi TALOS-BANCO invariati, eccetto le esenzioni dichi
       assert.match(spazioAllegati.description, /^Read-only: how much space the attached files of TALOS use/u);
       assert.deepEqual((spazioAllegati.parameters ?? spazioAllegati.input_schema).properties, {});
     }
-    const copia = structuredClone(attrezzi).filter((t) => !['allegati_spazio', 'list_children', 'process_output', 'file_edit', 'ask_user_question', 'present_plan', 'workflow_plan_propose', ...Object.keys(runTools), ...Object.keys(dialogueTools), ...Object.keys(lettureSezioni), ...Object.keys(attrezziAutomazioni)].includes((t.function ?? t).name));
+    /* 17/12/2026 (f29a503fc, G1 flussi L2) — `workflow_run` e `workflow_guide` sono due attrezzi estesi NUOVI e intenzionali, gli ultimi due
+     * della lista. Si fissa la loro forma, poi si tolgono dalla copia: l'impronta estesa resta 105dd078…, prova misurata che nessun altro
+     * attrezzo è cambiato. */
+    const flussi = { workflow_run: [['argomenti', 'nome', 'programma'], ['programma']], workflow_guide: [['argomento'], []] };
+    for (const [name, [fields, required]] of Object.entries(flussi)) {
+      const tool = attrezzi.map((entry) => entry.function ?? entry).find((entry) => entry.name === name);
+      if (attrezzi === ATTREZZI_OPENAI) assert.equal(tool, undefined, `${name} non deve entrare nel banco base`);
+      else {
+        assert.ok(tool, `${name} deve essere esteso`);
+        const schema = tool.parameters ?? tool.input_schema;
+        assert.deepEqual(Object.keys(schema.properties).sort(), fields, name);
+        assert.deepEqual([...(schema.required ?? [])].sort(), required, name);
+      }
+    }
+    if (attrezzi !== ATTREZZI_OPENAI) assert.deepEqual(attrezzi.slice(-2).map((entry) => (entry.function ?? entry).name), Object.keys(flussi), 'i flussi restano in fondo alla lista');
+    const copia = structuredClone(attrezzi).filter((t) => !['allegati_spazio', ...Object.keys(flussi), 'list_children', 'process_output', 'file_edit', 'ask_user_question', 'present_plan', 'workflow_plan_propose', ...Object.keys(runTools), ...Object.keys(dialogueTools), ...Object.keys(lettureSezioni), ...Object.keys(attrezziAutomazioni)].includes((t.function ?? t).name));
     /* C5: al posto dei due attrezzi accorpati si rimette la definizione storica, e le scritture tornano a nominare il nome vecchio
      * — DOPO aver asserito che oggi nominano quello nuovo (sopra la spiegazione intera). */
     for (let i = 0; i < copia.length; i += 1) {

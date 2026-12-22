@@ -1566,11 +1566,15 @@ test('VSR-75 (giro 12, mutante P4): un pacchetto d\'errore senza codice col pref
   assert.equal(passati[0].tipoDelFornitore, 'provider_error');
   assert.equal(passati[0].messaggioDelFornitore, undefined);
   assert.equal(passati[0].ragionamentoNelFlusso, undefined, 'niente ragionamento prima del pacchetto');
+  // cura 0.2.9: il testo del fornitore esce solo coperto e corto nel dettaglio, e arriva fino all errore finale del giro
+  assert.match(passati[0].dettaglioDelFornitore, /provider_error · Upstream error/u);
+  assert.equal(b.esito.errore?.dettaglioDelFornitore, passati[0].dettaglioDelFornitore);
   // un tipo che non è un nome corto non passa
   const c = await conAdattatoreVero('openrouter:z-ai/glm-4.7', [{ provider: 'zai', model: 'glm-4.7' }], [pienoNelFlussoOR({ code: 502, message: 'x', metadata: { error_type: 'sk-or-v1 leaked key here' } }), risposta('fatto')], { contextHooks: guscioA });
   assert.equal(c.esito.errore?.code, 'PROVIDER_OUTCOME_UNKNOWN');
   assert.equal(passati.length, 2);
   assert.equal(passati[1].tipoDelFornitore, undefined);
+  assert.equal(String(passati[1].dettaglioDelFornitore).includes('leaked'), false);
 });
 
 /* Giro 12 (BASSO del revisore delle prove, mutante P16): finestra piena col prefill, la ripartenza senza dà un 413: anche lui è piena, la
@@ -1765,7 +1769,9 @@ test('VSR-80 (giro 13): metadata.raw di OpenRouter si legge uguale nel flusso e 
   assert.match(String(messaggio), /maximum context length is 8192/u);
   assert.doesNotMatch(String(messaggio), /\(context_length_exceeded\)/u);
   // al contrario (mutante N12): un 429 HTTP che porta il tipo della finestra piena resta traffico, il messaggio non prende il marcatore
-  const traffico = () => new Response(JSON.stringify({ error: { message: 'Rate limit exceeded', metadata: { error_type: 'context_length_exceeded' } } }), { status: 429, headers: { 'content-type': 'application/json' } });
+  /* 17/12 (prove veloci 4i): il 429 chiede `retry-after-ms: 2`, oltre il tetto di 1 ms della prova, e i tentativi si chiudono subito; senza
+     l'intestazione la scala vera dormiva 166 s (500 ms raddoppiati fino a 32 s). Il marcatore si decide sul corpo e sullo stato, uguali. */
+  const traffico = () => new Response(JSON.stringify({ error: { message: 'Rate limit exceeded', metadata: { error_type: 'context_length_exceeded' } } }), { status: 429, headers: { 'content-type': 'application/json', 'retry-after-ms': '2' } });
   let visto = null;
   const guscio429 = { prepare: async ({ messages }) => ({ messages }), infer: async (_o, invia) => { try { return await invia(); } catch (e) { visto = e; throw e; } } };
   await rifiuta(lavora(rete(...Array.from({ length: 12 }, () => traffico)), { attesaRitentaMassimaMs: 1, contextHooks: guscio429 }).esito);

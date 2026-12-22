@@ -228,9 +228,9 @@ test('stage 7.17 /help: Enter opens the command under the cursor; / searches the
   assert.equal(product.find(row=>row.name==='notes')?.group,'Work');
   /* 0.6.15: /remote is new in this version too (T4); row 31 (11ca58907, 11/12/2026): /finestra, the working window, is new too —
      the commit marked it new and this test was not updated (CI of PR 124) */
-  assert.deepEqual(product.filter(row=>row.fresh).map(row=>row.name),['finestra','transcript','remote']);
+  assert.deepEqual(product.filter(row=>row.fresh).map(row=>row.name),['finestra','transcript','bug','remote']);
   const body=helpSheet(product,{version:'0.5'}).panel.tabs[0]!.body;
-  assert.deepEqual(body.kind==='list'?body.items.filter(item=>item.badge).map(item=>[item.label,item.badge,item.badgeRoles]):[],[['/finestra','new','pill'],['/transcript','new','pill'],['/remote','new','pill']]);
+  assert.deepEqual(body.kind==='list'?body.items.filter(item=>item.badge).map(item=>[item.label,item.badge,item.badgeRoles]):[],[['/finestra','new','pill'],['/transcript','new','pill'],['/bug','new','pill'],['/remote','new','pill']]);
 });
 
 /* stage 7.19 (mockup tasks; owner 03/10: the mockup's sheet in front, what the board has more in the detail beside it) */

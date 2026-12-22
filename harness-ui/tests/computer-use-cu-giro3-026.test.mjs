@@ -12,7 +12,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { programmiDelPiano } from '../src/computer-use/programmi-del-piano.mjs';
 import { eseguiCompito } from '../src/computer-use/ciclo.mjs';
 import { POLITICHE } from '../src/computer-use/protezioni.mjs';

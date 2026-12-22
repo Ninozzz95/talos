@@ -230,7 +230,7 @@ test('⛔⛔⛔ PIN — le rotte del remoto (F6-2, 27/09) sono QUATTRO POST e DU
   /* ⛔ E il pin sul SORGENTE: le rotte git dichiarate, quelle e basta. Il push parte solo dalla scheda, dopo la conferma con remoto e
      ramo (owner, punto 2); la rotta accetta il solo `remoto` — mai un `forza`, mai un ramo diverso da quello corrente. */
   const sorgente = readFileSync(join(QUI, '..', 'src', 'http-app.mjs'), 'utf8');
-  assert.ok(sorgente.includes('\\/git\\/(stage|unstage|commit|discard|commit-staged|amend|undo-commit|switch|branch-create|branch-rename|branch-delete|stash|stash-pop|stash-drop|hunk|commit-message|fetch|fetch-stop|pull|push|init)$'), 'le POST git non sono più dichiarate come previsto');
+  assert.ok(sorgente.includes('\\/git\\/(stage|unstage|commit|discard|commit-staged|amend|undo-commit|switch|branch-create|branch-rename|branch-delete|stash|stash-pop|stash-drop|hunk|commit-message|security-deep|security-override|fetch|fetch-stop|pull|push|init)$'), 'le POST git non sono più dichiarate come previsto');
   assert.ok(sorgente.includes('\\/git\\/(log|branches|stashes|remotes|sync)$'), 'le GET degli elenchi non sono più dichiarate come previsto');
   assert.ok(sorgente.includes('\\/git\\/status$'), 'la GET status non è più dichiarata come previsto');
   assert.ok(sorgente.includes('\\/git\\/branch$'), 'la GET branch non è più dichiarata come previsto');
@@ -257,8 +257,14 @@ test('F6-2 — GET /git/remotes e /git/sync, POST fetch/pull/push/fetch-stop: co
   assert.equal((await fetch(`${url}/api/v1/sessions/s1/git/push`, posta({ remoto: 'origin', forza: true }))).status, 400);
   assert.equal((await fetch(`${url}/api/v1/sessions/s1/git/pull`, posta({ remoto: 'origin' }))).status, 400);
   assert.equal((await fetch(`${url}/api/v1/sessions/s1/git/fetch`, posta({ ramo: 'main' }))).status, 400);
-  // pubblica il ramo sul remoto scelto
+  // senza ciò che la carta ha mostrato (`visto`) l'invio non parte, e il remoto resta vuoto
   r = await fetch(`${url}/api/v1/sessions/s1/git/push`, posta({ remoto: 'origin' }));
+  assert.equal(r.status >= 400 && r.status < 600, true); assert.equal((await r.json()).error.code, 'GIT_PUSH_REJECTED');
+  assert.equal(execFileSync('git', ['--git-dir', remoto, 'for-each-ref'], { encoding: 'utf8' }), '', 'niente è arrivato al remoto');
+  // pubblica il ramo sul remoto scelto, con ciò che la lettura dà alla carta
+  sync = await (await fetch(`${url}/api/v1/sessions/s1/git/sync`)).json();
+  const visto = { ramo: sync.data.ramo, remoto: 'origin', urlInvio: sync.data.indirizziVisti.origin, destinazione: sync.data.destinazione, commit: sync.data.commitVisto };
+  r = await fetch(`${url}/api/v1/sessions/s1/git/push`, posta({ remoto: 'origin', visto }));
   assert.equal(r.status, 200);
   const inviato = (await r.json()).data;
   assert.deepEqual([inviato.pubblicato, inviato.remoto, inviato.ramo, inviato.esiti[0].flag], [true, 'origin', g('branch', '--show-current').trim(), '*']);

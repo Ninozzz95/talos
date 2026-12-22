@@ -112,6 +112,9 @@ test('IDX-06 «Dimentica questo computer» dal telefono: revocato come «dal tel
   manda({ t: 'pair.hello', gettone, nome: 'Pad' });
   await finche(async () => (await r.stato()).attese.length > 0, { messaggio: 'l\'accoppiamento non è arrivato in attesa' });
   await r.conferma((await r.stato()).attese[0].id);
+  /* 17/12 (prove veloci 4i): come il telefono vero, letto `pair.ok` chiude il suo lato; prima il PC aspettava i 15 s del suo tetto */
+  await finche(() => ricevuti.some((m) => m.t === 'pair.ok'), { messaggio: 'nessun pair.ok' });
+  fine = true; while (attesi.length) attesi.shift()(null);
   await fattoPair;
   fine = false; ricevuti.length = 0;
   const lavoro = conn(ALPN_LAVORO);
@@ -200,6 +203,8 @@ async function accoppiaEChiedi(b, r, op) {
   await r.conferma((await r.stato()).attese[0].id);
   await finche(() => ricevuti.some((m) => m.t === 'pair.ok'));
   const ok = ricevuti.find((m) => m.t === 'pair.ok');
+  /* 17/12 (prove veloci 4i): come il telefono vero, letto `pair.ok` chiude il suo lato; prima il PC aspettava i 15 s del suo tetto */
+  fine = true; while (attesi.length) attesi.shift()(null);
   await fattoPair;
   fine = false; ricevuti.length = 0;
   const fatto = b.gestisci(conn(ALPN_LAVORO));

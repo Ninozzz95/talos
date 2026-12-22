@@ -1,4 +1,5 @@
 import { t, tn, linguaCorrenteDiT } from './lingua.js';
+import { indicazioneAccesso } from './abbonamento-claude.js';
 /* Numeri e date nella lingua dell'interfaccia (come fanno gli altri componenti): italiano → it-IT, inglese → en-US. */
 const localeUI = () => (linguaCorrenteDiT() === 'en' ? 'en-US' : 'it-IT');
 /*
@@ -106,6 +107,7 @@ export const PROVIDER_DIRETTI = Object.freeze([
   Object.freeze({ id: 'kimi', etichetta: 'Kimi', soloSeCollegato: true }),
   Object.freeze({ id: 'minimax', etichetta: 'MiniMax', soloSeCollegato: true }),
   Object.freeze({ id: 'qwen', etichetta: 'Qwen', soloSeCollegato: true }),
+  Object.freeze({ id: 'tencent', etichetta: 'Tencent Hy', soloSeCollegato: true }), // riga 286, 18/12/2026
   // P-J — porte distinte, nomi umani; nessuna disponibilità senza collegamento.
   Object.freeze({ id: 'zai-anthropic', get etichetta() { return t('modelli.sources.zaiAnthropicPort'); }, soloSeCollegato: true }),
   Object.freeze({ id: 'minimax-anthropic', get etichetta() { return t('modelli.sources.minimaxAnthropicPort'); }, soloSeCollegato: true }),
@@ -148,7 +150,7 @@ export function fornitoriConCatalogo(elenco = [], { pianoChatgpt = null } = {}) 
  *   in `errori`; se torna `null`, quella lettura vale vuota.
  * @returns {Promise<{perFornitore: Record<string, Array|null>, errori: Record<string, string>}>}
  */
-export async function leggiCataloghiDiretti(leggi) {
+export async function leggiCataloghiDiretti(leggi, { selettoreChat = false } = {}) {
   const dati = await leggi('/api/v1/providers');
   /* ⛔ 12/09, P-C: LM Studio gira su questo computer e non chiede nessuna chiave. */
   /* 11/10/2026: il piano ChatGPT non sta fra le chiavi; il suo stato si legge a parte (un guasto qui non porta giù gli altri) */
@@ -165,6 +167,16 @@ export async function leggiCataloghiDiretti(leggi) {
     }
     catch (e) { perFornitore[id] = []; errori[id] = `${etichetta}: ${e.message}`; }
   }));
+  // Solo la chat principale può aprire il processo. Nessuna sonda ACP per l'abbonamento.
+  if (selettoreChat && dati?.claudeCodeEsterno === 'installato') {
+    perFornitore.esterno = [{ id: 'esterno:abbonamento-claude', provider: 'esterno',
+      nome: t('modelli.abbonamento.nome'), descrizione: t('modelli.abbonamento.esegue'),
+      accesso: indicazioneAccesso(dati.accessoAgenteDesktop),
+      capacita: { toolCall: true, reasoning: true } }, ...(perFornitore.esterno ?? [])];
+  } else if (selettoreChat && dati?.claudeCodeEsterno === 'assente') {
+    perFornitore.esterno ??= [];
+    return { perFornitore, errori, guidaAbbonamento: t('modelli.abbonamento.installa') };
+  }
   return { perFornitore, errori };
 }
 
@@ -239,7 +251,7 @@ export function eFonteDiretta(fonte) {
  * @param {Cataloghi} cataloghi
  * @returns {Array<{id:string, etichetta:string, conto:number|null, collegato:boolean}>}
  */
-export function fontiDelSelettore({ openrouter = null, locali = null, diretti = null } = {}) {
+export function fontiDelSelettore({ openrouter = null, locali = null, diretti = null, guidaAbbonamento = null } = {}) {
   /* 0.2.2 (SignPath): con il catalogo pubblico spento la lista è quella incorporata per scelta, non «di riserva» per un guasto */
   const etichetta = (nome, modelli) => !modelli?.some(m => m.catalogo?.fonte === 'riserva') ? nome
     : modelli.some(m => m.catalogo?.catalogoPubblicoSpento === true) ? t('modelli.sources.builtInList', { name: nome })
@@ -251,12 +263,13 @@ export function fontiDelSelettore({ openrouter = null, locali = null, diretti = 
   for (const provider of PROVIDER_DIRETTI) {
     const elenco = diretti ? diretti[provider.id] : null;
     // P-L-bis: app.js rappresenta anche gli errori HTTP con []; serve la destinazione reale.
-    if (provider.id === 'esterno' && !elenco?.some(m => m.id === 'esterno:predefinito')) continue;
+    if (provider.id === 'esterno' && !guidaAbbonamento && !elenco?.some(m => m.id === 'esterno:predefinito' || m.id === 'esterno:abbonamento-claude')) continue;
     // P-D: Z.AI diventa disponibile dopo il caricamento con una chiave presente.
     if (provider.soloSeCollegato && !Array.isArray(elenco)) continue;
     fonti.push({
       id: provider.id,
-      etichetta: etichetta(provider.etichetta, elenco),
+      etichetta: provider.id === 'esterno' && elenco?.length === 1 && elenco[0].id === 'esterno:abbonamento-claude'
+        ? t('modelli.abbonamento.nome') : etichetta(provider.etichetta, elenco),
       conto: contaOppureNull(elenco),
       // `collegato` è falso solo quando SAPPIAMO che la chiave manca: prima di leggere non si accusa.
       collegato: !diretti || Array.isArray(elenco),

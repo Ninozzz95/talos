@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { creaAiutanteMcp } from '../src/computer-use/aiutante-mcp.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
 import { processoAiutanteInMemoria } from './fixtures/processo-aiutante-in-memoria.mjs';
 import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
@@ -149,8 +149,8 @@ test('SEGNO-RIF-06 il compito regge il riavvio: lo stato sta nel server, il pass
   // il segno smette di vedersi mentre il modello pensa: nessuna chiamata all'aiutante in volo, quindi si chiude subito
   const s = sessione([SCRIVI, SCRIVI, { done: { success: true, note: 'typed' } }], (n) => { if (n === 0) segnoSpento(c); });
   const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s);
-  assert.equal(r.ok, true, r.testo);
-  assert.match(r.testo, /^Task NOT verified[^\n]* Computer use finished: succeeded/u);
+  assert.equal(r.outcome, 'unverified', r.testo);
+  assert.match(r.testo, /^Task NOT verified[^\n]*Check before retrying/u);
   assert.deepEqual(c.avvii, [['mcp', '--no-overlay'], ['mcp']], 'riaperto una volta, col cursore dell\'aiutante');
   assert.equal(c.processi[0].ricevute.filter((x) => x.nome === 'type_text').length, 0, 'nessuna azione dopo il segno spento sul vecchio aiutante');
   const scritte = c.processi[1].ricevute.filter((x) => x.nome === 'type_text');
@@ -188,7 +188,7 @@ test('SEGNO-RIF-08 compito intero, il segno si spegne MENTRE la scrittura è in 
   const risposte = contaRisposte(c.a);
   const s = sessione([SCRIVI, { done: { success: true, note: 'typed' } }]);
   const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s);
-  assert.equal(r.ok, true, r.testo);
+  assert.equal(r.outcome, 'unverified', r.testo);
   assert.deepEqual(risposte.filter((x) => x.nome === 'type_text'), [{ nome: 'type_text', ok: true, errore: null }], 'la scrittura in volo ha la sua risposta, non «closed»');
   assert.equal(c.processi[0].ricevute.filter((x) => x.nome === 'type_text').length, 1);
   assert.equal(c.processi[0].chiuso, true, 'finita la scrittura, il vecchio aiutante si chiude');
@@ -229,7 +229,7 @@ test('SEGNO-RIF-10 compito intero col segno che resta acceso, detto di nuovo a m
   const c = cliente();
   const s = sessione([SCRIVI, { done: { success: true, note: 'typed' } }], () => { c.a.segnoCambiato?.(); });
   const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s);
-  assert.equal(r.ok, true, r.testo);
+  assert.equal(r.outcome, 'unverified', r.testo);
   assert.deepEqual(c.avvii, [['mcp', '--no-overlay']]);
   assert.equal(c.processi[0].chiuso, false);
   c.a.chiudi();
@@ -239,7 +239,7 @@ test('SEGNO-RIF-09 compito intero con l\'aiutante partito già col suo cursore: 
   const c = cliente({ segnoAcceso: false });
   const s = sessione([SCRIVI, { done: { success: true, note: 'typed' } }], (n) => { if (n === 0) segnoSpento(c); });
   const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s);
-  assert.equal(r.ok, true, r.testo);
+  assert.equal(r.outcome, 'unverified', r.testo);
   assert.deepEqual(c.avvii, [['mcp']], 'un solo avvio: nessun riavvio inutile');
   assert.equal(c.processi[0].chiuso, false);
   assert.deepEqual(c.righe, []);

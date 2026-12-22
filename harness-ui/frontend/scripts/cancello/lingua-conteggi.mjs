@@ -45,8 +45,28 @@ export function chiamateDelDizionario(sorgente, file = 'sorgente.js') {
   const sf = ts.createSourceFile(file, sorgente, ts.ScriptTarget.Latest, true, tipoDiScript(file));
   const chiavi = [];
   let vecchie = 0;
+  /* 18/12/2026: un aiuto col prefisso (`const tr = (k, p) => t('computer.send.' + k, p)`, i sette file del computer use) passa
+     chiavi CORTE: il cancello le leggeva come chiavi intere («grant.again» mancante) o come frasi vecchie («hidden»). Ora il prefisso
+     si legge dalla dichiarazione e la chiave si controlla intera (`computer.send.hidden`), come la vede t(). */
+  const prefissi = new Map();
+  const aiuti = (nodo) => {
+    const f = ts.isVariableDeclaration(nodo) && ts.isIdentifier(nodo.name) && nodo.initializer;
+    const corpo = f && ts.isArrowFunction(f) && f.parameters[0] && ts.isIdentifier(f.parameters[0].name) ? f.body : null;
+    const arg = corpo && ts.isCallExpression(corpo) && ts.isIdentifier(corpo.expression) && corpo.expression.text === 't' ? corpo.arguments[0] : null;
+    if (arg && ts.isBinaryExpression(arg) && arg.operatorToken.kind === ts.SyntaxKind.PlusToken && ts.isStringLiteralLike(arg.left)
+      && ts.isIdentifier(arg.right) && arg.right.text === f.parameters[0].name.text) prefissi.set(nodo.name.text, arg.left.text);
+    ts.forEachChild(nodo, aiuti);
+  };
+  aiuti(sf);
   const visita = (nodo) => {
-    if (ts.isCallExpression(nodo) && ts.isIdentifier(nodo.expression) && CHIAMATE_DEL_DIZIONARIO.has(nodo.expression.text)) {
+    const prefisso = ts.isCallExpression(nodo) && ts.isIdentifier(nodo.expression) ? prefissi.get(nodo.expression.text) : undefined;
+    if (prefisso !== undefined) {
+      const a = nodo.arguments[0];
+      if (a && ts.isStringLiteralLike(a)) {
+        if (FORMA_DELLA_CHIAVE.test(prefisso + a.text)) chiavi.push(prefisso + a.text);
+        else if (eTestoDaTradurre(a.text)) vecchie += 1;
+      }
+    } else if (ts.isCallExpression(nodo) && ts.isIdentifier(nodo.expression) && CHIAMATE_DEL_DIZIONARIO.has(nodo.expression.text)) {
       const argomenti = nodo.expression.text === 'tn' ? nodo.arguments.slice(0, 2) : nodo.arguments.slice(0, 1);
       for (const a of argomenti) {
         if (!a || !ts.isStringLiteralLike(a)) continue;

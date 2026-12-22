@@ -54,6 +54,10 @@ createInterface({ input: process.stdin }).on('line', linea => {
     if (modo === 'malformato') { process.stdout.write('non-json\n'); return; }
     if (modo === 'forma-invalida') { process.stdout.write('{"jsonrpc":"9.9","result":false}\n'); return; }
     if (modo === 'errore') { scrivi({ id: m.id, error: { code: -32603, message: 'segreto-finto-pl' } }); return; }
+    // A1 cyber: il rifiuto con la categoria in _meta (forma da confermare con A0), prima di ogni testo
+    // A1 giro 2: una categoria sporca (maiuscola e spazio di larghezza zero) non deve passare per «cyber»
+    if (modo === 'refusal-sporca') { scrivi({ id: m.id, result: { stopReason: 'refusal', _meta: { stopDetails: { type: 'refusal', category: 'Cyber\u200b' } } } }); return; }
+    if (modo === 'refusal-cyber') { scrivi({ id: m.id, result: { stopReason: 'refusal', _meta: { stopDetails: { type: 'refusal', category: 'cyber' } } } }); return; }
     aggiorna({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: modo === 'segreti' ? 'segreto-' : 'Prima ' } });
     if (modo === 'muore') { process.exit(7); }
     if (modo === 'stop' || modo === 'ignora-stop') return;

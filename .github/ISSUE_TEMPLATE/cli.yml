@@ -1,0 +1,53 @@
+name: TALOS CLI
+description: A problem, a wrong answer or an idea about the TALOS command line (CLI)
+title: "[Bug] "
+labels: [cli]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time.
+
+        The fastest way to fill this in is from the CLI: **/bug** writes the title, what happened and the diagnostics for you;
+        you read them and send. If your version does not have /bug yet, fill it in by hand.
+
+        ⛔ This issue is public. Do not paste paths of your folders, message text, API keys or the name of anyone.
+        The diagnostics TALOS writes contain none of these: only versions, codes and on/off switches.
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you saw on screen. For a wrong answer, what you asked and what the model said.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected instead
+      description: If you already said it above, you can leave this empty.
+    validations:
+      required: false
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: |
+        Written by TALOS: version, system, model and provider, the code of the last error. If the address was too long for it,
+        paste it here from the file the CLI saved.
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: excerpt
+    attributes:
+      label: Chat excerpt
+      description: |
+        Only if you ticked it in the CLI: the last 6 messages of the chat, your text and the model's text, never tool results,
+        with keys already masked. Read it before sending: this issue is public.
+      render: text
+    validations:
+      required: false

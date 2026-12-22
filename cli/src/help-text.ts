@@ -1,0 +1,4 @@
+/* VELOCITY V1 (18/12/2026): the `talos --help` text, shared by the full program (main.ts) and the program entry's quick answer
+   (entry.ts), so the two can never drift. It imports only the version. */
+import {CLI_VERSION} from './version.ts';
+export function help(){return `TALOS CLI ${CLI_VERSION}\nUsage:\n  talos [prompt...]\n  talos -p "prompt" [--json|--output-format stream-json]\n  talos --resume <id|last> [-p "prompt"]\n  talos --fork <id> [-p "prompt"]\n  talos <project|config|provider|model|session|mcp|hook|plugin|command|memory|notes|tasks|library|research|automation|forge|checkpoint|doctor|logs|diagnostic|update|init> ...\n\nGlobal options:\n  --project PATH  --model PROVIDER:MODEL  --permission-mode MODE\n  --protocol v1|v2  --resume ID  --fork ID  --timeout SECONDS  --verbose  --no-color\n  --attach-if-too-large  with -p: a message too large for the model is sent as an attachment\n`;}

@@ -72,3 +72,27 @@ test('CTX-WINDOW-CONTA — una chat che chiede la finestra ogni 10 s: riuscita 3
   await giri(fallita, 60, 10_000, giu);
   assert.equal(tentativi, 10, 'fallita: un tentativo al minuto in 10 minuti, non uno per richiesta');
 });
+
+/*
+ * CTX-WINDOW-OFFLINE (cura 029 privacy (a), 17/12/2026): `TALOS_OFFLINE` è l interruttore unico «niente rete se non serve»
+ *   (config.mjs `fuoriLineaDallAmbiente`, desktop/aggiornamenti.mjs); fino a oggi la lettura degli endpoint di openrouter.ai lo
+ *   ignorava (PRIVACY.md lo dichiarava come eccezione). Con TALOS_OFFLINE acceso: zero richieste, la finestra resta ignota (null)
+ *   e decide la catena di ripiego. Con TALOS_OFFLINE spento (vuoto, 0, off, false, no) la lettura resta com era.
+ */
+test('CTX-WINDOW-OFFLINE — con TALOS_OFFLINE acceso nessuna richiesta a openrouter.ai, spento la lettura resta', async () => {
+  for (const v of ['1', 'on', 'true', 'yes', 'sì', 'qualcosa']) {
+    let chiamate = 0;
+    const source = createCompactionWindowSource({ env: { TALOS_OFFLINE: v }, fetchFn: async () => { chiamate += 1; return ok(body([131072])); } });
+    assert.equal(source.get('z-ai/glm-5.3-flash'), null, v);
+    assert.equal(source.getUscita('z-ai/glm-5.3-flash'), null, v);
+    assert.equal(await source.refresh('z-ai/glm-5.3-flash'), null, v);
+    for (let k = 0; k < 5; k += 1) await new Promise((r) => setImmediate(r));
+    assert.equal(chiamate, 0, `TALOS_OFFLINE=${v}: nessuna richiesta di rete`);
+  }
+  for (const v of ['', '0', 'off', 'false', 'no']) {
+    let chiamate = 0;
+    const source = createCompactionWindowSource({ env: { TALOS_OFFLINE: v }, fetchFn: async () => { chiamate += 1; return ok(body([131072])); } });
+    assert.equal(await source.refresh('z-ai/glm-5.3-flash'), 131072, v);
+    assert.equal(chiamate, 1, `TALOS_OFFLINE=${v}: la lettura resta`);
+  }
+});

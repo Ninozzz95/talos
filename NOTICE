@@ -3,13 +3,13 @@ Copyright 2026 Antonino Rizzo
 
 Licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only); see LICENSE
 
-Questa licenza si applica al progetto TALOS in tutto il monorepo, desktop e
-mobile. Le opere di terze parti conservano le rispettive licenze e attribuzioni.
+This licence applies to the TALOS project across the whole monorepo, desktop and
+mobile. Third-party works keep their own licences and attributions.
 
-Avvisi e provenienza delle terze parti:
-- THIRD_PARTY_NOTICES.md (monorepo e attribuzioni APK conservate);
-- harness-ui/THIRD_PARTY_NOTICES.md (desktop e adapter dei provider);
-- context-engine/THIRD_PARTY_NOTICES.md (motore di contesto).
+Third-party notices and provenance:
+- THIRD_PARTY_NOTICES.md (monorepo and the APK attributions kept);
+- harness-ui/THIRD_PARTY_NOTICES.md (desktop and provider adapters);
+- context-engine/THIRD_PARTY_NOTICES.md (context engine).
 
-Questo NOTICE è un avviso informativo di copyright e attribuzione, conservato
-per chiarezza; non aggiunge condizioni al testo della licenza.
+This NOTICE is an informative copyright and attribution notice, kept for
+clarity; it adds no conditions to the text of the licence.

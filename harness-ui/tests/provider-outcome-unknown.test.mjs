@@ -110,7 +110,8 @@ test('PROVIDER-UNKNOWN-RESEARCH: il codice prevale su un messaggio che contiene 
 
 const frame = packet => `data: ${JSON.stringify(packet)}\n\n`;
 const textFrame = frame({ choices: [{ delta: { content: 'Testo già ricevuto.' } }] });
-const errorFrame = frame({ error: { code: 502, message: 'private-fixture-do-not-expose', metadata: { error_type: 'provider_unavailable' } }, choices: [{ delta: {}, finish_reason: 'error' }] });
+const SEGRETO_FINTO = ['sk', 'or', 'v1', 'a1b2c3d4'.repeat(8)].join('-');
+const errorFrame = frame({ error: { code: 502, message: 'private-fixture-do-not-expose ' + SEGRETO_FINTO, metadata: { error_type: 'provider_unavailable' } }, choices: [{ delta: {}, finish_reason: 'error' }] });
 for (const [name, body] of [
   ['EOF', textFrame],
   ['ERROR', textFrame + errorFrame + 'data: [DONE]\n\n'],
@@ -123,7 +124,11 @@ for (const [name, body] of [
   await assert.rejects(b.run({ onDelta: () => {}, accettaVuota: true }), e => {
     unknown(e);
     assert.equal(e.parziale.content, name === 'ERROR-NO-TEXT' ? '' : 'Testo già ricevuto.');
-    assert.equal(JSON.stringify(e).includes('private-fixture'), false);
+    /* eb017f793 (19/12): le parole del fornitore arrivano SOLO in `dettaglioDelFornitore` («Dettagli tecnici»), coi segreti coperti */
+    const { dettaglioDelFornitore, ...resto } = JSON.parse(JSON.stringify(e));
+    assert.equal(/private-fixture|a1b2c3d4/u.test(JSON.stringify([resto, e.message])), false);
+    assert.equal(String(dettaglioDelFornitore).includes('private-fixture-do-not-expose'), name.startsWith('ERROR') && name !== 'ERROR-THEN-STOP');
+    assert.equal(String(dettaglioDelFornitore).includes('a1b2c3d4'), false, 'un segreto nelle parole del fornitore non esce');
     return true;
   });
   noReplay(b);

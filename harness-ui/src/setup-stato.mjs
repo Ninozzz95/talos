@@ -20,7 +20,7 @@
  *   Come Hermes (`hermes_cli/auth.py:2079-2083`, `configured = bool(api_key) or actual_local_noauth`). Prima chi usava solo
  *   Ollama risultava «non pronto» per sempre. Un indirizzo salvato per un provider che VUOLE la chiave non basta.
  */
-export function statoPrimoAvvio({ providerStore = null, localeConfigurato = false, introDisattivato = false, cartelleProgetto = 0 } = {}) {
+export function statoPrimoAvvio({ providerStore = null, localeConfigurato = false, introDisattivato = false, cartelleProgetto = 0, claudeCodeEsterno } = {}) {
   let conChiave = [];
   let conIndirizzo = [];
   let agenteEsterno = false;
@@ -36,6 +36,7 @@ export function statoPrimoAvvio({ providerStore = null, localeConfigurato = fals
       conChiave = []; conIndirizzo = []; agenteEsterno = false;
     }
   }
+  agenteEsterno ||= claudeCodeEsterno === 'installato';
   const locale = localeConfigurato === true;
   const pronto = conChiave.length > 0 || conIndirizzo.length > 0 || agenteEsterno || locale;
   return Object.freeze({

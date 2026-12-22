@@ -35,14 +35,14 @@ async function portaLibera() {
   }
 }
 
-async function giraMain() {
+async function giraMain({ salvata, manuale } = {}) {
   const prove = process.env.TALOS_PROVE_DIR || join(root, '.prove');
   mkdirSync(prove, { recursive: true });
   const cartella = mkdtempSync(join(prove, 'main-collegamenti-'));
   const dati = join(cartella, 'dati');
   mkdirSync(dati, { recursive: true });
   /* la porta del servizio finto la sceglie la prova (mai una di quelle dell'owner) e la scrive dove la cerca `scegliPortaPersistente` */
-  writeFileSync(join(dati, 'desktop-origin.json'), JSON.stringify({ version: 1, port: await portaLibera() }));
+  writeFileSync(join(dati, 'desktop-origin.json'), JSON.stringify({ version: 1, port: salvata ?? await portaLibera() }));
   const uscita = join(cartella, 'rapporto.json');
   /* come `preparaRuntime`: nessuna chiave e nessuna variabile di TALOS arriva; il profilo è tutto nella cartella della prova */
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/KEY|TOKEN|SECRET|PASSWORD|TALOS_|NODE_OPTIONS|ELECTRON_RUN_AS_NODE|^PROVA_/iu.test(k)));
@@ -50,6 +50,7 @@ async function giraMain() {
     TALOS_DESKTOP_HARNESS_DIR: servizio.replace(/[\\/]$/u, ''), TALOS_HARNESS_UI_KEYRING: 'memoria', PROVA_USCITA: uscita,
     /* round k (11/11): the explicit test mark the product guard reads, as every rebuilt child env of the tests (MARK-REBUILD) */
     TALOS_PROVA_ISOLATA: '1' });
+  if (manuale) env.TALOS_HARNESS_UI_PORT = String(manuale);
   const figlio = spawn(process.execPath, ['--import', registra.href, join(desktop, 'main.mjs')], { cwd: desktop, env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
   let errori = '';
   figlio.stderr.on('data', (d) => { errori = (errori + String(d)).slice(-3000); });
@@ -58,9 +59,42 @@ async function giraMain() {
   clearTimeout(tetto);
   let rapporto = null;
   try { rapporto = JSON.parse(readFileSync(uscita, 'utf8')); } catch { rapporto = null; }
+  const porta = JSON.parse(readFileSync(join(dati, 'desktop-origin.json'), 'utf8')).port;
+  const registro = readFileSync(join(dati, 'registro.log'), 'utf8');
   if (process.env.TALOS_PROVE_TIENI !== '1') { try { rmSync(cartella, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* un file ancora aperto */ } }
-  return { rapporto, errori };
+  return { rapporto, errori, porta, registro };
 }
+
+test('MAIN-029 un socket già in ascolto non riceve richieste, il figlio parte sulla nuova origine e il registro lo dice', async t => {
+  let contatti = 0;
+  const occupata = createServer(socket => { contatti++; socket.destroy(); });
+  occupata.listen(0, '127.0.0.1');
+  await once(occupata, 'listening');
+  t.after(() => occupata.close());
+  const salvata = occupata.address().port;
+  const { rapporto, registro, porta } = await giraMain({ salvata });
+  assert.equal(rapporto?.fine, 'copione');
+  assert.ok(porta !== salvata && porta < 49152 && porta !== 4174);
+  assert.equal(new URL(rapporto.indirizzi[0]).port, String(porta));
+  assert.equal(rapporto.copiaVerificata, true);
+  assert.equal(registro.split('porta ' + salvata + ' non disponibile (già in uso): uso ' + porta).length, 2);
+  assert.doesNotMatch(registro, /Stato: (crash|arreso)/u);
+  assert.equal(contatti, 0);
+});
+
+test('MAIN-029-MANUALE un errore chiaro senza cinque riavvii né cambio del profilo', async t => {
+  const occupata = createServer();
+  occupata.listen(0, '127.0.0.1');
+  await once(occupata, 'listening');
+  t.after(() => occupata.close());
+  const salvata = await portaLibera();
+  const { rapporto, registro, porta } = await giraMain({ salvata, manuale: occupata.address().port });
+  assert.equal(rapporto?.fine, 'dialogo');
+  assert.match(rapporto.dettaglio, /TALOS_HARNESS_UI_PORT/u);
+  assert.equal(registro.match(/Stato: avvio /gu)?.length, 1);
+  assert.doesNotMatch(registro, /Servizio locale avviato/u);
+  assert.equal(porta, salvata);
+});
 
 test('ART-GUSCIO-30 (giro 4, C2) main.mjs VERO, fatto girare: un processo per pagina resa chiesto prima di «ready», e l anteprima caduta detta al documento dell app', { timeout: 60000 }, async () => {
   const { rapporto: r, errori } = await giraMain();
@@ -74,6 +108,8 @@ test('ART-GUSCIO-30 (giro 4, C2) main.mjs VERO, fatto girare: un processo per pa
   assert.equal(isolamento[0].primaDiReady, true, 'Chromium legge le funzioni solo prima di «ready»');
   /* C02: la sorveglianza c è sulla principale, e funziona: il processo dell anteprima cade ⇒ UN avviso, alla cornice principale, col percorso */
   assert.equal(r.finestre, 1, 'una finestra: la principale');
+  /* cura 029 privacy (b), 17/12/2026: il correttore di Chromium spento nella principale (scarica dizionari dalla rete di Google) */
+  assert.equal(r.preferenze[0]?.spellcheck, false, `correttore acceso nella principale: ${JSON.stringify(r.preferenze[0])}`);
   assert.ok(r.ascoltiCornici >= 1, 'qualcuno ascolta le cornici della principale');
   assert.deepEqual(r.avvisi, [{ dove: 'cornice-principale', percorso: true }], `oggi l anteprima caduta non si dice: ${JSON.stringify(r.copioni.map((c) => c.copione.slice(0, 60)))}`);
 });

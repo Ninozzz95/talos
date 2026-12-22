@@ -791,7 +791,7 @@ test('PROT-38: finestra irreversibile aperta + clic per coordinate senza element
       agisci: async (azione) => { eseguite.push(azione.tipo); return { esito: 'non-verificabile' }; },
       bersaglio: () => null, chiediPersona: async (q) => { domande.push(q.protezione); return 'si'; },
       attendi: async () => {}, emetti: () => {}, adesso: () => { t += 10; return t; } } });
-    assert.deepEqual([r.esito, domande, eseguite], ['riuscito', ['cancellazione'], ['clic']]);
+    assert.deepEqual([r.outcome, domande, eseguite], ['unverified', ['cancellazione'], ['clic']]);
   }
   // 0 carte in più dove la finestra irreversibile non c'è: finestra che si può annullare, testo fuori da una modale, schermo vuoto
   const salva = { elementi: [{ ref: 's', ruolo: 'finestra', nome: 'Salvare le modifiche a Senza titolo?', modale: true }] };

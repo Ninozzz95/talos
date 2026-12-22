@@ -17,7 +17,8 @@
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { percorsoVero } from './vero-percorso.mjs'; // cura 029: the 8.3 short names expanded, never invented
 import path from 'node:path';
 
 import { ambienteSenzaVariabiliDelServer } from './ambiente-solo-server.mjs';
@@ -76,7 +77,7 @@ function dentro(radice, percorso) {
   return relativo === '' || (!relativo.startsWith('..') && !path.isAbsolute(relativo));
 }
 function veroPercorso(p) {
-  try { return realpathSync(p); } catch { return path.resolve(p); }
+  try { return percorsoVero(p); } catch { return path.resolve(p); }
 }
 
 /** Is `cartella` inside the repository whose root is `radice` (the real paths, so a short name or a link compare right)? */

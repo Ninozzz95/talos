@@ -57,7 +57,7 @@ test('GA-01: banca sul PC, solo lettura e scorrimento per tre giri: nessuna cart
   const giro = { azioni: [scorri(), scorri()] };
   const p = porte({ risposte: [giro, giro, giro, { fine: { riuscito: true } }] });
   const r = await eseguiCompito({ testoDellaPersona: 'guarda il saldo', politica: PIENO, porte: p.porte, guardia: ACCESA });
-  assert.equal(r.esito, 'riuscito', r.storia?.join(' | '));
+  assert.equal(r.outcome, 'unverified', r.storia?.join(' | '));
   assert.equal(domandeGuardia(p).length, 0, p.ordine.join(','));
   assert.equal(p.eseguite.length, 6, 'leggere non taglia il lotto');
 });
@@ -65,7 +65,7 @@ test('GA-01: banca sul PC, solo lettura e scorrimento per tre giri: nessuna cart
 test('GA-02: la prima «scrivi» sul sito sensibile chiede PRIMA di agire, e la carta dice che torna ogni 5 minuti di azioni', async () => {
   const p = porte({ risposte: [{ azioni: [scorri(), scrivi()] }, { azioni: [scrivi()] }, { fine: { riuscito: true } }] });
   const r = await eseguiCompito({ testoDellaPersona: 'compila la causale', politica: PIENO, porte: p.porte, guardia: ACCESA });
-  assert.equal(r.esito, 'riuscito', r.storia?.join(' | '));
+  assert.equal(r.outcome, 'unverified', r.storia?.join(' | '));
   assert.equal(p.ordine[0], 'azione', `lo scorrimento parte senza carta: ${p.ordine.join(',')}`);
   const iCarta = p.ordine.indexOf('domanda:guardia');
   const iScrivi = p.eseguite.findIndex((e) => e.tipo === 'scrivi');
@@ -91,7 +91,7 @@ test('GA-03: dopo il sì, il passaggio dalla pagina SPID e il ritorno non chiedo
   const p = porte({ risposte: [{ azioni: [premi()] }, { azioni: [premi()] }, { azioni: [premi()] }, { fine: { riuscito: true } }],
     guarda: (fatte) => schermi[Math.min(fatte, 2)] });
   const r = await eseguiCompito({ testoDellaPersona: 'scarica il cedolino', politica: PIENO, porte: p.porte, guardia: ACCESA });
-  assert.equal(r.esito, 'riuscito', r.storia?.join(' | '));
+  assert.equal(r.outcome, 'unverified', r.storia?.join(' | '));
   assert.equal(domandeGuardia(p).length, 1, p.ordine.join(','));
   assert.equal(p.eseguite.length, 3);
 });
@@ -100,7 +100,7 @@ test('GA-04: sì, poi 6 minuti di sola lettura senza carte; alla prima azione ch
   const p = porte({ risposte: [{ azioni: [premi()] }, { azioni: [scorri()] }, { azioni: [scorri()] }, { azioni: [premi()] }, { fine: { riuscito: true } }] });
   conSalti(p, { 2: 6 * MIN });
   const r = await eseguiCompito({ testoDellaPersona: 'x', politica: PIENO, porte: p.porte, guardia: ACCESA, limiti: { millisecondi: 60 * MIN } });
-  assert.equal(r.esito, 'riuscito', r.storia?.join(' | '));
+  assert.equal(r.outcome, 'unverified', r.storia?.join(' | '));
   assert.deepEqual(p.ordine, ['domanda:guardia', 'azione', 'azione', 'azione', 'domanda:guardia', 'azione']);
   assert.deepEqual(domandeGuardia(p).map((q) => q.perche), ['ingresso', 'tempo']);
 });
@@ -117,7 +117,7 @@ test('GA-05: la mano alla persona chiusa con «fatto» rinnova il sì: l\'azione
   // 4 minuti dopo il primo sì arriva la verifica della banca; altri 2 minuti dopo «fatto» (6 dal primo sì, 2 da «fatto»)
   conSalti(p, { 2: 4 * MIN, 3: 2 * MIN });
   const r = await eseguiCompito({ testoDellaPersona: 'x', politica: PIENO, porte: p.porte, guardia: ACCESA, limiti: { millisecondi: 60 * MIN } });
-  assert.equal(r.esito, 'riuscito', r.storia?.join(' | '));
+  assert.equal(r.outcome, 'unverified', r.storia?.join(' | '));
   assert.ok(p.domande.some((q) => q.motivo === 'verifica-banca'), p.ordine.join(','));
   assert.deepEqual(domandeGuardia(p).map((q) => q.perche), ['ingresso'], p.ordine.join(','));
   assert.equal(p.eseguite.length, 2);
@@ -127,7 +127,7 @@ test('GA-06: guardia da chiedere e protezione «invio» sulla stessa azione: UNA
   const el = [...ELEMENTI, { ref: 'inv', ruolo: 'pulsante', nome: 'Invia' }];
   const p = porte({ risposte: [{ azioni: [premi('inv')] }, { fine: { riuscito: true } }], guarda: () => banca({ elementi: el }) });
   const r = await eseguiCompito({ testoDellaPersona: 'x', politica: NORMALE, porte: p.porte, guardia: ACCESA, limiti: { millisecondi: 60 * MIN } });
-  assert.equal(r.esito, 'riuscito', r.storia?.join(' | '));
+  assert.equal(r.outcome, 'unverified', r.storia?.join(' | '));
   assert.deepEqual(p.ordine, ['domanda:conferma', 'azione']);
   const [q] = p.domande;
   assert.equal(q.protezione, 'invio');
@@ -165,7 +165,7 @@ const NEGOZIO = { testoDellaPersona: 'compra le cuffie', piano: { domini: ['nego
 test('GA-08: PC, cassa: il sì alla carta della cassa vale come conferma del pagamento; importo cambiato ⇒ di nuovo la carta', async () => {
   const p = porte({ risposte: [{ azioni: [scrivi('cp', 'BENVENUTO')] }, { azioni: [premi('paga')] }, { fine: { riuscito: true } }], guarda: () => cassa() });
   const r = await eseguiCompito({ ...NEGOZIO, porte: p.porte });
-  assert.equal(r.esito, 'riuscito', r.storia?.join(' | '));
+  assert.equal(r.outcome, 'unverified', r.storia?.join(' | '));
   assert.equal(p.domande.length, 1, `una carta sola: ${p.ordine.join(',')}`);
   assert.equal(p.ordine[0].startsWith('domanda:'), true);
   assert.equal(p.eseguite.filter((e) => e.bersaglio === 'Paga ora').length, 1);
@@ -204,7 +204,7 @@ test('GA-09: nell\'app della banca sul telefono si scorre senza carta; il tocco 
   const app = (over = {}) => ({ frenoArmato: true, elementi: ELEMENTI, app: 'com.unicredit', ...over });
   const p = porte({ risposte: [{ azioni: [scorri()] }, { azioni: [premi('t1')] }, { fine: { riuscito: true } }], guarda: () => app() });
   const r = await eseguiCompito({ testoDellaPersona: 'guarda il saldo', politica: TELEFONO, porte: p.porte, guardia: ACCESA });
-  assert.equal(r.esito, 'riuscito', r.storia?.join(' | '));
+  assert.equal(r.outcome, 'unverified', r.storia?.join(' | '));
   assert.deepEqual(p.ordine, ['azione', 'domanda:guardia', 'azione']);
   assert.equal(domandeGuardia(p)[0].genere, 'app');
 });

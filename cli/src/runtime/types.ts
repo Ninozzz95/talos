@@ -96,6 +96,8 @@ export interface CliRuntime{modelCheckpoints?:RuntimeModelCheckpoints|undefined;
   /** C12d: stop one; the kernel's answer: `stopped`, or `not-running` when it had already finished. */
   stopProcess?(sessionId:string,toolCallId:string):Promise<'stopped'|'not-running'|'unknown'>;
   /** The Context Manager's «Request sent»: the last request as the kernel keeps it in memory (images left out, tools counted); null before the first. */
+  /** 029 (16/12/2026): the consumption report of a session as text lines, from the kernel's rapporto-consumo.mjs (numbers and fingerprints only, never content); absent or null = not available. */
+  consumptionReport?(sessionId:string):Promise<readonly string[]|null>;
   requestSent?(sessionId:string):Promise<{at:string|null;model:string|null;messages:readonly unknown[];tools:number}|null>;
   /** C7b: memory and disk of this computer, read with no process and no engine */
   machineCapacity?():Promise<unknown>;

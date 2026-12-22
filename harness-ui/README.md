@@ -132,8 +132,8 @@ The rest of the variables (receipt signing, images) are documented in the
 header comment of `src/config.mjs`, not duplicated here to avoid a second copy
 that drifts out of sync.
 
-**Web search** is configured from Settings → Agent tools ("Origine della
-ricerca web"), as on the phone: Tavily, Brave, a SearXNG instance of yours, a
+**Web search** is configured from Settings → Agent tools ("Web search
+source"), as on the phone: Tavily, Brave, a SearXNG instance of yours, a
 custom endpoint — key in the OS keyring, address in `.search-source.json`
 next to the server — plus **DuckDuckGo without a key**, the default when
 nothing is configured (it reads DuckDuckGo's public results page, not an
@@ -169,8 +169,10 @@ powershell -NoProfile -ExecutionPolicy Bypass `
   -File harness-ui/scripts/windows/register-open-with-talos.ps1
 ```
 
-Explorer then offers **Apri cartella con TALOS** for a selected directory and
-**Apri questa cartella in TALOS** for a directory background. On Windows 11,
+Explorer then offers **Apri cartella con TALOS** ("Open folder with TALOS") for a
+selected directory and **Apri questa cartella in TALOS** ("Open this folder in
+TALOS") for a directory background; the development script registers these two
+labels in Italian. On Windows 11,
 this development-only legacy verb can appear under **Show more options**. The
 command opens a new-session draft with that directory selected; it does not
 silently grant `Full access`. Remove both commands with the same script and
@@ -178,8 +180,7 @@ silently grant `Full access`. Remove both commands with the same script and
 
 The final installer must own a stable executable and the modern Windows 11
 `IExplorerCommand` integration. It must not register a path into a source
-checkout. See
-`.claude/DOSSIER-RICERCA-OPEN-WITH-TALOS-WINDOWS-2026-09-01.md`.
+checkout.
 
 ## Local API
 

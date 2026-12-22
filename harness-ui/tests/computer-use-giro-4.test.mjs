@@ -22,7 +22,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { eseguiCompito, EVENTI } from '../src/computer-use/ciclo.mjs';
 import { POLITICHE, valutaAzione, improntaDeiDialoghi } from '../src/computer-use/protezioni.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 const { pcNormale: NORMALE, pcAccessoPieno: PIENO } = POLITICHE;
@@ -69,11 +69,12 @@ test('G4-1 (F1, nucleus): the strongest button of the modal windows comes first:
   assert.deepEqual([elimina.protezione, elimina.motivo], ['cancellazione', 'dialogo']);
 });
 
-test('G4-2 (F1, cycle): three blind clicks in front of the purchase: a payment card at every click in Normal, the total and the spending limit on the card, never a remembered yes', async () => {
+test('G4-2 (F1, cycle) a blind purchase over the cap is blocked on the first attempt', async () => {
   const p = porte({ risposte: ripeti(3, BUIO), guarda: () => ACQUISTO() });
   const r = await corsa(p, NORMALE, { testoDellaPersona: 'compra le cuffie e paga, spendi al massimo 50 €' });
-  assert.deepEqual([r.esito, carte(p).length, p.eseguite.length], ['riuscito', 3, 3]);
-  assert.deepEqual(carte(p).map((q) => q.protezione), ['pagamento', 'pagamento', 'pagamento']);
+  assert.deepEqual([r.outcome, carte(p).length, p.eseguite.length], ['blocked', 1, 0]);
+  assert.equal(carte(p)[0].protezione, 'pagamento');
+  assert.equal(carte(p)[0].bloccato, true);
   // the spending limit is read: the card carries the total and the limit, and a blind click never counts as money spent
   assert.deepEqual([carte(p)[0].totale, carte(p)[0].tetto], [{ importo: 499, valuta: 'EUR' }, { importo: 50, valuta: 'EUR' }]);
   assert.deepEqual(r.spese, []);
@@ -124,22 +125,20 @@ const ACQUISTO_OSPITE = { app: 'store', titolo: 'Conferma acquisto', righe: [osp
   ospEl(1, 'Button', 'Paga ora', 1, { x: 560, y: 440, w: 100, h: 30 }), ospEl(2, 'Button', 'Annulla', 1, { x: 680, y: 440, w: 100, h: 30 })] };
 const BUIO_OSPITE = { type: 'click', x: 10, y: 10 };
 
-test('G4-3 (F1 through the real host): the reviewer\'s purchase window, 3 blind clicks: payment cards, never «deletion»; Normal one per click, Full access one for the same payment', async () => {
-  const normale = await viaOspite(ACQUISTO_OSPITE, [[BUIO_OSPITE], [BUIO_OSPITE], [BUIO_OSPITE]], 'scrittura-progetto');
-  // fourth round part 2 (technique 3): the third identical blind click on the same unchanged screen, after two without effect, is blocked
-  assert.deepEqual([normale.carte.length, normale.clic], [3, 2], JSON.stringify(normale));
-  assert.ok(normale.carte.every((c) => /a payment/u.test(c) && !/deletion/u.test(c)), JSON.stringify(normale.carte));
-  assert.ok(!normale.segni.includes('cancellazione'), JSON.stringify(normale.segni));
-  const pieno = await viaOspite(ACQUISTO_OSPITE, [[BUIO_OSPITE], [BUIO_OSPITE], [BUIO_OSPITE]], 'accesso-pieno');
-  assert.deepEqual([pieno.carte.length, pieno.clic], [1, 2], JSON.stringify(pieno));
-  assert.match(pieno.carte[0], /a payment/u);
+test('G4-3 (F1 through the real host) a store purchase with no identifiable items, shipping or method is never authorized', async () => {
+  for (const livello of ['scrittura-progetto', 'accesso-pieno']) {
+    const g = await viaOspite(ACQUISTO_OSPITE, [[BUIO_OSPITE], [BUIO_OSPITE], [BUIO_OSPITE]], livello);
+    assert.deepEqual([g.carte.length, g.clic], [1, 0], JSON.stringify(g));
+    assert.match(g.carte[0], /Purchase blocked/u);
+    assert.ok(g.segni.includes('pagamento') && !g.segni.includes('cancellazione'));
+  }
 });
 
 // ------------------------------------------------ point 6: one card for the same payment in Full access ------------------------------------------------
 test('G4-4 (point 6, decision 159, judge N1): Full access, the same payment clicked three times = ONE card; another amount or another recipient = a new card', async () => {
   const stesso = porte({ risposte: ripeti(3, BUIO), guarda: () => ACQUISTO() });
   const rs = await corsa(stesso, PIENO);
-  assert.deepEqual([carte(stesso).length, stesso.eseguite.length, rs.esito], [1, 3, 'riuscito']);
+  assert.deepEqual([carte(stesso).length, stesso.eseguite.length, rs.outcome], [1, 3, 'unverified']);
   // a spinner or a video in the page changes only the PICTURE at every capture: still the same payment, one card (mutant N1-g)
   const animata = porte({ risposte: ripeti(3, BUIO), guarda: (q) => ACQUISTO({ impronta: `fotogramma ${q.catture}` }) });
   await corsa(animata, PIENO);
@@ -240,7 +239,7 @@ async function salva({ campiVisibili }) {
 test('G4-7 (8c): the healthy 19-step task with «Save» refused three times NOT in a row ends well, whether the fields show their value or not', async () => {
   for (const campiVisibili of [true, false]) {
     const { r, stato } = await salva({ campiVisibili });
-    assert.deepEqual([r.esito, r.motivo, stato.salvato], ['riuscito', 'completato', true], `${campiVisibili}: ${JSON.stringify(r.storia.slice(-4))}`);
+    assert.deepEqual([r.outcome, r.motivo, stato.salvato], ['unverified', 'non-verificato', true], `${campiVisibili}: ${JSON.stringify(r.storia.slice(-4))}`);
   }
   // the other way round: what is NOT progress. The same write done again, a scroll, a blind click in between: the third failure closes.
   // Cure of the reviewer's RED (N2, 11/11): this holds where only the TITLE moves; when the texts of the elements change (a licence
@@ -324,17 +323,17 @@ test('G4-12 (K-G1, K-G2, K-G3): the count of «did not respond» is per action A
   // K-G1: blind clicks that fail, with a scroll that works in between, are not «the same element»
   const g1 = porte({ risposte: alterna([BUIO, BUIO, BUIO]), guarda: () => ({ ...base, elementi: [el('l', 'voce', 'Riga')] }), agisci: rotto((a) => a.tipo === 'clic') });
   const r1 = await corsa(g1, PIENO);
-  assert.deepEqual([r1.esito, r1.motivo], ['riuscito', 'completato'], JSON.stringify(r1.storia));
+  assert.deepEqual([r1.outcome, r1.motivo], ['unverified', 'non-verificato'], JSON.stringify(r1.storia));
   // K-G2: the same ref with another name (the helper numbered the tree again) is another element
   const E1 = { tipo: 'premi', ref: 'e1' };
   const g2 = porte({ risposte: alterna([E1, E1, E1]), guarda: (q) => ({ ...base, elementi: [el('e1', 'pulsante', q.richieste === 2 ? 'Invia' : 'Salva') /* the capture before the 3rd request */] }), agisci: rotto((a) => a.tipo === 'premi') });
   const r2 = await corsa(g2, PIENO);
-  assert.deepEqual([r2.esito, r2.motivo], ['riuscito', 'completato'], JSON.stringify(r2.storia));
+  assert.deepEqual([r2.outcome, r2.motivo], ['unverified', 'non-verificato'], JSON.stringify(r2.storia));
   // K-G3: another kind of action on the same element is another action
   const g3 = porte({ risposte: alterna([{ tipo: 'premi', ref: 'c1' }, { tipo: 'scrivi', ref: 'c1', testo: 'a' }, { tipo: 'premi', ref: 'c1' }]),
     guarda: () => ({ ...base, elementi: [el('c1', 'campo', 'Nome')] }), agisci: rotto((a) => a.tipo === 'premi' || a.tipo === 'scrivi') });
   const r3 = await corsa(g3, PIENO);
-  assert.deepEqual([r3.esito, r3.motivo], ['riuscito', 'completato'], JSON.stringify(r3.storia));
+  assert.deepEqual([r3.outcome, r3.motivo], ['unverified', 'non-verificato'], JSON.stringify(r3.storia));
   // control: the same action on the same element three times closes, as in round 3
   const tre = porte({ risposte: alterna([E1, E1, E1]), guarda: () => ({ ...base, elementi: [el('e1', 'pulsante', 'Salva')] }), agisci: rotto((a) => a.tipo === 'premi') });
   assert.equal((await corsa(tre, PIENO)).motivo, 'elemento-non-risponde');

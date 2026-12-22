@@ -6,13 +6,14 @@
  * Il servizio locale è quello finto di `./servizio/server.mjs` (la prova lo indica con `TALOS_DESKTOP_HARNESS_DIR`).
  */
 import { EventEmitter } from 'node:events';
+import { runInNewContext } from 'node:vm';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const USCITA = process.env.PROVA_USCITA;
 const CAP = 'C'.repeat(43);
 const rapporto = { switch: [], primaDiReady: null, pronta: false, finestre: 0, avvisi: [], copioni: [], dialoghi: [], errori: [], ascoltiCornici: null, fine: null,
-  indirizzi: [], gettoneAllaFine: null };
+  indirizzi: [], gettoneAllaFine: null, preferenze: [] };
 const scrivi = () => { if (USCITA) writeFileSync(USCITA, JSON.stringify(rapporto, null, 1)); };
 let finito = false;
 function fine(come) {
@@ -81,6 +82,7 @@ export class BrowserWindow extends EventEmitter {
   constructor(opzioni = {}) {
     super();
     rapporto.finestre += 1;
+    rapporto.preferenze.push(opzioni.webPreferences ?? null); // cura 029 privacy (b): il correttore spento si legge da qui
     this.opzioni = opzioni;
     this.webContents = new WebContents();
     if (!principale && opzioni.titleBarStyle === 'hidden') principale = this;
@@ -117,6 +119,7 @@ function copione(finestra) {
 }
 
 class Sessione {
+  flushStorageData() { rapporto.copiaVerificata = true; }
   webRequest = { onHeadersReceived: nulla, onBeforeRequest: nulla };
   setPermissionRequestHandler = nulla; setPermissionCheckHandler = nulla; on = nulla; setProxy = async () => {};
 }
@@ -126,7 +129,21 @@ export const session = {
   fromPartition(nome) { if (!sessioni.has(nome)) sessioni.set(nome, new Sessione()); return sessioni.get(nome); },
 };
 
-export const dialog = { showMessageBox: async (opzioni) => { rapporto.dialoghi.push(opzioni?.message ?? ''); fine('dialogo'); return { response: 2 }; }, showErrorBox: nulla };
+export class WebContentsView {
+  constructor({ webPreferences }) {
+    if (webPreferences.session !== session.defaultSession) throw new Error('Partizione errata');
+    let contesto;
+    this.webContents = {
+      async loadURL(url, { baseURLForDataURL }) {
+        if (!url.startsWith('data:text/html,')) throw new Error('Richiesta di rete vietata');
+        contesto = { self: { origin: new URL(baseURLForDataURL).origin }, localStorage: { length: 0 } };
+      },
+      async executeJavaScript(s) { return runInNewContext(s, contesto); },
+      close: nulla,
+    };
+  }
+}
+export const dialog = { showMessageBox: async (opzioni) => { rapporto.dialoghi.push(opzioni?.message ?? ''); rapporto.dettaglio = opzioni.detail; fine('dialogo'); return { response: 2 }; }, showErrorBox: nulla };
 export const globalShortcut = { register: () => true, unregister: nulla, unregisterAll: nulla, isRegistered: () => false };
 export const Menu = { buildFromTemplate: () => ({ popup: nulla, items: [] }), setApplicationMenu: nulla, getApplicationMenu: () => null };
 export const net = { fetch: (...a) => globalThis.fetch(...a) };

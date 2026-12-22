@@ -105,7 +105,7 @@ test('C5-2 (K4-P6f): Full access, a «Payment successful» notice shows behind t
     agisci: (azione, b, q) => { if (q.eseguite.length === 0) avvisoAllaCattura = q.catture + 1; return { esito: 'non-verificabile' }; },
   });
   const r = await corsa(p, PIENO, 'compra le cuffie');
-  assert.deepEqual([r.esito, carte(p).length, p.eseguite.filter((t) => t === 'clic').length], ['riuscito', 2, 2], JSON.stringify(r.storia));
+  assert.deepEqual([r.outcome, carte(p).length, p.eseguite.filter((t) => t === 'clic').length], ['unverified', 2, 2], JSON.stringify(r.storia));
   // a payment page with a «To» field (a gift card to an address) that stays the same: still ONE card for the same payment in Full access
   const regalo = () => ({ ...acquisto(false), elementi: [el('a', 'campo', 'A', { valore: 'giulia@esempio.it' }), ...acquisto(false).elementi] });
   let j = 0;
@@ -145,7 +145,7 @@ test('C5-3 (8c, K4-8c-b): a click on a NEW box is progress: «Save» refused thr
       return { esito: 'non-verificabile' };
     } });
   const r = await corsa(p, PIENO, 'compila e salva');
-  assert.deepEqual([r.esito, r.motivo, stato.salvato], ['riuscito', 'completato', true], JSON.stringify(r.storia.slice(-3)));
+  assert.deepEqual([r.outcome, r.motivo, stato.salvato], ['unverified', 'non-verificato', true], JSON.stringify(r.storia.slice(-3)));
 });
 
 // ------------------------------------------------ C5-4 8d and the page reader ------------------------------------------------
@@ -156,7 +156,7 @@ test('C5-4 (8d, 6-b): a reader of 16 pages that differ only in plain text, [Next
       ...(q.catture > st.via ? [el('av', 'pulsante', 'Avanti')] : [])] }),
     agisci: (azione, b, q) => { st.pag += 1; st.via = q.catture + 1; return { esito: 'non-verificabile' }; } });
   const r = await corsa(p, PIENO, 'leggi il libro');
-  assert.deepEqual([r.esito, r.motivo, st.pag], ['riuscito', 'completato', 16], JSON.stringify(r.storia.slice(-3)));
+  assert.deepEqual([r.outcome, r.motivo, st.pag], ['unverified', 'non-verificato', 16], JSON.stringify(r.storia.slice(-3)));
 });
 
 test('C5-4 (8d, K4-8d-a): a document whose pages differ only in the window title (page-down with the keyboard), a late «Mark» button: a new screen every page', async () => {
@@ -166,5 +166,5 @@ test('C5-4 (8d, K4-8d-a): a document whose pages differ only in the window title
       ...(q.catture % 2 === 1 ? [el('e9', 'pulsante', 'Segna')] : [])] }),
     agisci: (azione) => { if (azione.tipo === 'tasti') st.pag += 1; return { esito: 'non-verificabile' }; } });
   const r = await corsa(p, PIENO, 'leggi il documento');
-  assert.deepEqual([r.esito, r.motivo, st.pag, carte(p).length], ['riuscito', 'completato', 6, 0], JSON.stringify(r.storia.slice(-3)));
+  assert.deepEqual([r.outcome, r.motivo, st.pag, carte(p).length], ['unverified', 'non-verificato', 6, 0], JSON.stringify(r.storia.slice(-3)));
 });

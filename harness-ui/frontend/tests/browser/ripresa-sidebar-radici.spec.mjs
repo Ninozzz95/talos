@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { fornitoreCollegato } from './fixtures/fornitore-collegato.mjs';
 
 test('RIPRESA-SIDEBAR-SOLO-PADRI — ricerca, refresh, selezione e catalogo completo', async ({ page }) => {
   const row=(id,padreId=null)=>({sessionId:id,padreId,nome:id,taskId:'workspace',modello:'local:prova',conclusa:true,avviataAlle:'2026-09-19T10:00:00Z'});
@@ -44,6 +45,7 @@ test('RIPRESA-SIDEBAR-SOLO-PADRI — ricerca, refresh, selezione e catalogo comp
 
 
 test('RIPRESA-SIDEBAR-PENDENTE — ricerca conservata con zero sessioni salvate', async ({ page }) => {
+  await fornitoreCollegato(page); // un fornitore collegato: senza, il tasto dice «Scegli un modello» (voluto, unità AM-20)
   const launchId='B'.repeat(32);
   await page.route(u=>u.pathname==='/api/v1/sessions',r=>r.fulfill({json:{ok:true,data:{items:[]}}}));
   await page.route(`**/api/v1/workspace-launches/${launchId}`,r=>r.fulfill({json:{ok:true,data:{id:launchId,nome:'Progetto filtro',scadeAlle:'2026-09-19T23:59:59Z'}}}));

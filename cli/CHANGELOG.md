@@ -5,6 +5,11 @@ Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions
 `src/version.ts`, and in the `talos-cli-vX.Y.Z` tag. The package is published on npm as
 [`talos-code`](https://www.npmjs.com/package/talos-code); the command is `talos`.
 
+## Unreleased
+
+### Security
+- **Other Windows spellings of a path get the same decision as in the PC app.** A path written with `\\?\`, `\\.\`, `Volume{GUID}`, an 8.3 short name, `::$DATA`, a trailing dot or `~` is now judged like its plain form; outside Full access the CLI still says no to every write outside the project, where the PC app shows a card.
+
 ## talos-cli-v0.7.3 — 2026-12-12
 
 A point release on top of 0.7.2, with the core of the TALOS PC app 0.2.7: security fixes in the core that the PC app,
@@ -182,45 +187,24 @@ The CLI 0.7.1 with the core of the TALOS PC app 0.2.6.
   edits, a command such as `touch out.txt`, `mkdir out` or `npm run build` now shows its card, as in the PC app 0.2.6 with «always»
   on the shell. A command that only reads still runs without a card, and a rule you wrote for that exact command still
   answers it.
-  In italiano: una regola che consente ogni comando della shell non fa più partire da solo un comando che scrive. Con
-  `Bash(*)` in «Ask before edits», un comando come `touch out.txt`, `mkdir out` o `npm run build` ora mostra la sua carta, come
-  nell'app per PC 0.2.6 con «sempre» sulla shell. Un comando che legge soltanto parte ancora senza carta, e una regola
-  scritta per quel comando esatto risponde ancora.
 - **The card of a shell command that writes offers «Always for this exact command», as in the PC app 0.2.6.** Its
   choices are Allow once, Always for this exact command and Deny ([1], [2], [3]; Deny stays highlighted). After [2], that same
   line (spaces at the end aside) in that same folder runs with no card until the end of the session; a line that differs
   by one character, or the same line in another folder, asks again. Nothing is written in the settings: no `Bash(*)` rule
   and no prefix. With nobody in front (`-p`, automations) nothing changes, and the git settings' card keeps only Allow
   once and Deny.
-  In italiano: la carta di un comando della shell che scrive offre «Sempre per questo comando esatto», come nell'app per
-  PC 0.2.6. Le scelte sono «Consenti una volta», «Sempre per questo comando esatto» e «Nega» ([1], [2], [3]; «Nega» resta
-  evidenziato). Dopo [2], la stessa riga (spazi in fondo a parte) nella stessa cartella parte senza carta fino alla fine
-  della sessione; una riga diversa anche di un carattere, o la stessa riga in un'altra cartella, chiede di nuovo. Niente
-  viene scritto nelle impostazioni: nessuna regola `Bash(*)` e nessun prefisso. Senza nessuno davanti (`-p`, automazioni)
-  non cambia niente, e la carta delle impostazioni git resta con «Consenti una volta» e «Nega».
 - **A git command that the folder's git settings would make run a program asks you, in every mode.** When the project's
   git configuration sets `core.fsmonitor`, `diff.external`, a textconv, a pager or a filter, a read such as `git status`
   shows a card with Allow once and Deny, also in Full access and in Plan; no rule answers it, and with nobody in front it
   is refused.
-  In italiano: un comando git che le impostazioni git della cartella farebbero eseguire come programma ti chiede
-  conferma, in ogni modalità. Quando la configurazione git del progetto imposta `core.fsmonitor`, `diff.external`, un
-  textconv, un pager o un filtro, una lettura come `git status` mostra una carta con «Consenti una volta» e «Nega», anche
-  in Accesso pieno e in Piano; nessuna regola risponde, e senza nessuno davanti è rifiutato.
 - **In Full access that git card asks also when the command has a form the CLI cannot split.** A git read such as
   `git status > NUL`, `git status 2>NUL` or `(git status)` in a folder whose git settings run a program ran on its own in
   Full access; now it shows the card, and with nobody in front it is refused.
-  In italiano: in Accesso pieno quella carta git chiede anche quando il comando ha una forma che la CLI non sa dividere.
-  Una lettura git come `git status > NUL`, `git status 2>NUL` o `(git status)` in una cartella le cui impostazioni git
-  eseguono un programma partiva da sola in Accesso pieno; ora mostra la carta, e senza nessuno davanti è rifiutata.
 
 ### Fixed
 - **The CLI names in English the new reasons of the PC 0.2.6 core.** A receipt of a shell command refused because it named
   an app that Windows kept behind during computer use now reads `foreground-app-asks` in `--protocol v2`, and the cards
   of a command that writes and of the git settings no longer show raw Italian keys (`comandoEsatto`, `gitEsegue`).
-  In italiano: la CLI dice in inglese i motivi nuovi del nucleo del PC 0.2.6. La ricevuta di un comando della shell
-  rifiutato perché nominava un'app che Windows ha tenuto dietro durante l'uso del computer ora dice `foreground-app-asks`
-  in `--protocol v2`, e le carte di un comando che scrive e delle impostazioni git non mostrano più chiavi italiane
-  grezze (`comandoEsatto`, `gitEsegue`).
 
 ### Changed
 - **Retired OpenAI models now run on their replacements.** OpenAI shuts these models down on 11 December 2026. A
@@ -248,16 +232,10 @@ The CLI 0.7.1 with the core of the TALOS PC app 0.2.6.
   detected yet: a "for this session" answer to it still holds.**
 - **A rule for one program, such as `Bash(npm:*)`, still answers every command of that program that writes.** It is wider
   than the PC's «this exact command only»; `Bash(*)` no longer answers a command that writes.
-  In italiano: una regola per un programma, come `Bash(npm:*)`, risponde ancora a ogni comando di quel programma che
-  scrive. È più larga del «solo questo comando esatto» del PC; `Bash(*)` non risponde più a un comando che scrive.
 - **«Always for this exact command» is forgotten when TALOS restarts, and the line itself is what it remembers.** If that
   line runs a script or a file, the file can be changed first and the same line then runs the new content. Until the end
   of the session that line in that folder runs without the CLI's rules being asked again, also after a rule that denies it
   is added or the mode changes to Don't ask.
-  In italiano: «Sempre per questo comando esatto» si dimentica al riavvio di TALOS, e ricorda la riga in sé. Se quella riga
-  lancia uno script o un file, il file può essere cambiato prima e la stessa riga lancia poi il contenuto nuovo. Fino alla
-  fine della sessione quella riga in quella cartella parte senza che le regole della CLI siano interrogate di nuovo, anche
-  dopo l'aggiunta di una regola che la nega o il passaggio alla modalità «Don't ask».
 - **The card for git hooks and git settings reads the command line.** A program or script that changes them by itself,
   without naming them on the line (for example `node script.mjs`), is not caught by that card.
 - **ChatGPT plan: OpenAI removed GPT-5, GPT-5 Pro and o3 from the ChatGPT plan earlier this year.** A session saved with
@@ -270,63 +248,46 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
 
 ### Security
 - **Deleting an important folder asks you in more cases, also in Full access.**
-  In italiano: cancellare una cartella importante ti chiede conferma in più casi, anche in Accesso pieno.
 
 ### Fixed
 - **A conversation written by two TALOS processes no longer gets two events with the same number.** When a computer woke
   up from sleep while another TALOS had taken the conversation, both could write with the same order numbers. Now every
   write checks that it still holds the conversation; a conversation already saved with two events under the same number is
   read in order, and its file is never rewritten.
-  In italiano: una conversazione scritta da due processi TALOS non riceve più due eventi con lo stesso numero. Quando un
-  computer si risvegliava mentre un altro TALOS aveva preso la conversazione, tutti e due potevano scrivere con gli stessi
-  numeri d'ordine. Ora ogni scrittura controlla di avere ancora la conversazione; una conversazione già salvata con due eventi
-  sotto lo stesso numero si legge in ordine, e il suo file non si riscrive mai.
 - **A line that arrives while another TALOS holds the conversation is kept and added later.** It waits in a file next to
   the conversation, written only by appending, and is added at the end when the conversation is free, also after a restart.
-  In italiano: una riga che arriva mentre un altro TALOS tiene la conversazione si conserva e si aggiunge dopo. Aspetta in un
-  file accanto alla conversazione, scritto solo in aggiunta, e si aggiunge in fondo quando la conversazione è libera, anche
-  dopo un riavvio.
 
 ## talos-cli-v0.7.0 — 2026-11-24
 
 ### Added
 - **A Projects page.** `/projects` (and the folder shown in the footer, now clickable) opens the list of the folders you have
   worked in: for each one, when you last used it, how many sessions it holds, and the model requests and tokens they used.
-  In italiano: una pagina Progetti. `/projects` (e la cartella nel piede, ora cliccabile) apre l'elenco delle cartelle in cui hai lavorato: per ognuna quando l'hai usata l'ultima volta, quante sessioni ha, e le richieste al modello e i token che hanno usato.
 - **New session: filters for where to start.** The page that starts a session has four filters (all, recent folders, quick
   folders, disks); an empty filter says so in one line.
-  In italiano: Nuova sessione ha quattro filtri per scegliere da dove partire (tutte, cartelle recenti, cartelle rapide, dischi); un filtro vuoto lo dice in una riga.
 - **«No to this tool until your next message» on a connector's, plugin's or Tool Forge's card** (key 6), as on the PC: the
   other calls of that tool in the same turn are refused without a card, another tool still asks, and your next message brings
   the card back. It is only a no: nothing is saved, and if TALOS cannot take it, the card's answer is a plain Deny. In our
   measure, ten refused calls of one tool asked ten times with Deny and once with 6.
-  In italiano: «No a questo strumento fino al tuo prossimo messaggio» sulla carta di un connettore, di un plugin o di Tool Forge (tasto 6), come sul PC: le altre chiamate di quello strumento nello stesso giro sono rifiutate senza carta, un altro strumento chiede ancora, e il tuo prossimo messaggio riporta la carta. È solo un no: non si salva niente, e se TALOS non può prenderlo la risposta della carta è un Nega semplice. Nella nostra misura, dieci chiamate rifiutate dello stesso strumento hanno chiesto dieci volte con Nega e una volta con 6.
 - **One card for the same calls of one answer** (key 7), as on the PC: when the model calls the same connector, plugin or Tool
   Forge tool several times in one answer, and TALOS lets that tool share a card, the first card lists up to 20 of the calls with
   what each one sends, says how many more it covers, and offers «Allow all the same calls of this answer». The other calls of
   that answer then run without a card, and each of their rows says «you allowed all N calls»; a call TALOS marks for a closer
   look still asks on its own card, and its row keeps that card's answer. A plain «Allow once» covers its call only, and nothing
   is saved.
-  In italiano: una carta sola per le chiamate uguali di una risposta (tasto 7), come sul PC: quando il modello chiama più volte nella stessa risposta lo stesso strumento di un connettore, di un plugin o di Tool Forge, e TALOS lascia che quello strumento condivida una carta, la prima carta elenca fino a 20 chiamate con ciò che ognuna manda, dice quante altre ne copre e offre «Consenti tutte le chiamate uguali di questa risposta». Le altre chiamate di quella risposta partono poi senza carta, e la riga di ognuna dice «hai consentito tutte e N le chiamate»; una chiamata che TALOS segna per un controllo in più chiede ancora sulla sua carta, e la sua riga tiene la risposta di quella carta. Un semplice «Consenti una volta» vale solo per la sua chiamata, e non si salva niente.
 
 ### Changed
 - **Home (Alt+H) is grouped as in the design:** «Start a job», «Pick up your work», «Organize your work», in place of the row of
   filters.
-  In italiano: la Home (Alt+H) è divisa in gruppi come nel disegno («Start a job», «Pick up your work», «Organize your work») al posto della riga dei filtri.
 - **The card that asks whether to trust a folder** draws its title in the top border and the folder as code. It turns on after
   one second and says so, so that a key pressed by mistake does not answer it; Enter alone still answers No.
-  In italiano: la carta che chiede se fidarsi di una cartella ha il titolo nel bordo alto e la cartella scritta come codice. Si attiva dopo un secondo e lo dice, così un tasto premuto per sbaglio non risponde; Invio da solo risponde ancora No.
 - **Disks page:** the notice on a disk whose job has not started yet is yellow, and in plain mode the key row no longer shows a
   key that does nothing there.
-  In italiano: pagina dei dischetti: l'avviso su un dischetto il cui lavoro non è ancora partito è giallo, e in modo plain la riga dei tasti non mostra più un tasto che lì non fa niente.
 - **A model that stops "for the context" is sent on without a notice:** TALOS compacts by itself, so it asks the model once to
   continue and no longer says «The model stopped early…» for that case; the other continuations still say why. In `talos -p` the
   text is the resumed answer when it brings text, in place of the one that stopped; when the resumed answer brings no text (empty,
   or reasoning only), the text stays the answer that stopped.
-  In italiano: un modello che si ferma «per il contesto» viene fatto ripartire senza avviso: TALOS compatta da solo, quindi chiede una volta al modello di continuare e non dice più «The model stopped early…» per questo caso; le altre riprese dicono ancora perché. In `talos -p` il testo è la risposta ripresa quando porta testo, al posto di quella che si era fermata; quando la risposta ripresa non porta testo (vuota, o solo ragionamento), il testo resta la risposta che si era fermata.
 - **Requests to Gemini carry `store: false`, already since 0.6.18, whose notes did not say it.** From `talos -p`, from a
   prompt typed on the interactive screen and from a request without streaming such as the conversation summary.
-  In italiano: le richieste a Gemini portano `store: false`, già dalla 0.6.18, le cui note non lo dicevano: da `talos -p`, da un prompt scritto nello schermo interattivo e da una richiesta senza streaming come il riassunto della conversazione.
 
 ### Security
 - **Write and Edit on a TALOS control file always ask you, once each time; so does a command that names a computer use settings file.**
@@ -334,7 +295,6 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
   MCP, instructions, memory) and accepts only a yes from a person there. Before, an allow rule, a «for this session», accept-edits
   or Full access answered the card by itself, the core turned that yes into a no, and you were never asked. Now the card says why,
   offers only «Allow once» and «Deny», keeps no rule, and with nobody to ask (`-p`, never ask) it is refused saying why.
-  In italiano: Scrivi e Modifica su un file di controllo di TALOS chiedono sempre a te, una volta ogni volta, e così un comando che nomina un file delle impostazioni dell'uso del computer; prima una regola, «per questa sessione», accept-edits o l'Accesso completo rispondevano da soli, il nucleo trasformava quel sì in un no e nessuno ti chiedeva niente.
 - **Where the core says «always» is not enough, the card offers only «Allow once» or «Deny».** That is the ordinary card of a write
   to a TALOS control file, the card that starts an agent, and an agent's card in Default, Plan and Auto modes. Before, the card
   offered «for this session» and «always», kept them, and the next card was answered by that grant or rule. Now nothing is kept
@@ -346,17 +306,14 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
   agent's card stops answering the agents' cards, which ask again with two choices; it still answers the same command on your
   own session's card, as a «for this session» always did there. On every card with two choices [2] is Deny, as the row shows,
   and the full review no longer prints a «[3] always» line nor the core's raw `sempreNonBasta` key.
-  In italiano: dove il nucleo dice che «sempre» non basta (la scrittura ordinaria di un file di controllo, l'avvio di un agente, la carta di un agente nei modi Default, Plan e Auto) la carta offre solo «Consenti una volta» o «Nega» e non tiene niente; in Accept edits e Accesso completo la carta di un agente ha tre scelte, «una volta», «per questa sessione» e «Nega», tranne quando ha un altro motivo per chiedere una volta sola; passando a Default il «per questa sessione» dato a un agente smette di rispondere alle carte degli agenti, non a quella della tua sessione.
 - **A «for this session» yes belongs to the conversation that gave it.** Before, «Allow for this session» on a card answered the
   same card in every conversation of the process, without asking: after `/clear` and in any conversation opened with `/resume`
   (0.6.18 did the same). Now a new conversation asks again, and so does another conversation opened with `/resume`; back on the
   first one with `/resume`, its yes is there again. Its delegated agents share it, as before. A card you answer
   after moving to another conversation counts in the conversation that asked it.
-  In italiano: un «sì per questa sessione» vale nella conversazione che l'ha dato. Prima «Consenti per questa sessione» rispondeva da solo alla stessa carta in ogni conversazione del processo, dopo `/clear` e in ogni conversazione aperta con `/resume` (anche la 0.6.18); ora una conversazione nuova chiede di nuovo, e così un'altra aperta con `/resume`; tornando con `/resume` alla prima, il suo sì c'è ancora. I suoi agenti delegati lo condividono, come prima. Una carta a cui rispondi dopo essere passato a un'altra conversazione vale in quella che l'ha chiesta.
 - **`/clear` no longer carries Full access into the new conversation.** The new conversation starts in «Ask before edits», as
   `/resume` and `/fork` already did, and Full access asks its confirmation again there, as for any new session. Before, the
   first message of the new conversation ran in Full access, never confirmed for it (0.6.18 did the same).
-  In italiano: `/clear` non porta più l'Accesso pieno nella conversazione nuova. Parte in «Chiedi prima delle modifiche», come già facevano `/resume` e `/fork`, e l'Accesso pieno chiede di nuovo la conferma, come per ogni sessione nuova; prima il primo messaggio della conversazione nuova girava in Accesso pieno senza conferma (anche la 0.6.18).
 - **«Always» on an MCP card holds for that server's one tool, never for the whole server.** Before, a card that named only the
   server offered «always» and wrote `Mcp(<server>:*)`, a rule for every tool of that server, with a «wildcard» warning in the full
   review. Now such a card offers only «Allow once» and «Deny», and no rule or «for this session» is kept from it, whatever answer
@@ -364,27 +321,22 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
   of a server, whatever the server is called. A card that names its server and its tool keeps its five choices and writes
   `Mcp(<server>:<tool>)` as before; a `Mcp(<server>:*)` rule you write yourself in your configuration (`talos config set`, or the
   file) still holds.
-  In italiano: «sempre» su una carta MCP vale per quel solo strumento del server, mai per tutto il server; una carta che nomina solo il server prima offriva «sempre» e scriveva `Mcp(<server>:*)`, ora offre solo «Consenti una volta» e «Nega» e non tiene né regole né «per questa sessione»; lo stesso vale per una carta il cui server o strumento non ha un nome semplice: una carta non scrive mai una regola per tutti gli strumenti di un server, comunque si chiami il server. Con server e strumento nominati la carta tiene le sue cinque scelte e scrive `Mcp(<server>:<tool>)` come prima, e una regola `Mcp(<server>:*)` scritta da te nella configurazione (`talos config set`, o il file) continua a valere.
 - **A credential check now resolves short Windows path names the same way as the rest of the security code.**
-  In italiano: **Un controllo delle credenziali ora legge i nomi brevi dei percorsi di Windows come il resto del codice di sicurezza.**
 
 ### Fixed
 - **After `/clear`, `/resume` or `/fork` nothing of the conversation before stays on screen.** The footer's tokens and context,
   the usage tab, the delegated agents, the line of how the last turn ended and a retry notice start empty. Before, they stayed
   until the next turn. Back on a conversation, its agents still at work are counted in the footer again.
-  In italiano: dopo `/clear`, `/resume` o `/fork` a schermo non resta niente della conversazione di prima: token e contesto nel piede, la scheda dell'uso, gli agenti delegati, la riga di com'è finito l'ultimo giro e l'avviso di un nuovo tentativo partono vuoti; prima restavano fino al giro seguente. Tornando a una conversazione, i suoi agenti ancora al lavoro ricompaiono nel piede.
 - **A plan approved «in a clean conversation» no longer brings the conversation before along.** The new conversation starts
   as empty as after `/clear`: the plan card, «Done in», the agents at work and the tokens of the conversation before are gone
   from the view (the agents keep working in the conversation before, only out of sight). A permission card still waiting
   stays on screen and answers the conversation it came from. A plan approved in the same conversation keeps its view as
   before.
-  In italiano: un piano approvato «in una conversazione pulita» non si porta più dietro la conversazione di prima. La conversazione nuova parte vuota come dopo `/clear`: la carta del piano, «Done in», gli agenti al lavoro e i token della conversazione di prima spariscono dalla vista (gli agenti continuano a lavorare nella conversazione di prima, solo fuori vista). Una carta dei permessi ancora in attesa resta a schermo e risponde alla conversazione da cui viene. Un piano approvato nella stessa conversazione tiene la sua vista come prima.
 
 ### Known limits
 - **After «No to this tool until your next message»** the call you answered says «denied», but the later calls of that tool in the
   same turn, refused without a card, say «failed» with the core's «REFUSED…» sentence: the core gives those results no field the
   terminal could read as a refusal. They did not run.
-  In italiano: dopo «No a questo strumento fino al tuo prossimo messaggio» la chiamata a cui hai risposto dice «denied», ma le chiamate dopo di quello strumento nello stesso giro, rifiutate senza carta, dicono «failed» con la frase «REFUSED…» del nucleo: il nucleo non dà a quei risultati un campo che il terminale possa leggere come rifiuto. Non sono partite.
 
 ## talos-cli-v0.6.18 — 2026-11-21
 
@@ -400,52 +352,22 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
   them, also with a dot at the end of a name, which Windows drops there. A home folder on a share is still checked as before on its
   own computer. `\\localhost\C$\…` (also `127.0.0.1`, `::1` and this computer's exact name) is read as your own disk as well as
   written, so a key reached that way now asks, in Full access too.
-  In italiano: un percorso di rete non si apre più per controllare se è una delle tue chiavi di accesso. Prima di decidere, TALOS
-  confronta ogni percorso di un comando o di una chiamata di strumento con le credenziali di accesso di questo computer (`~/.ssh`,
-  `~/.npmrc`, `~/.aws`…). Per un percorso su un altro computer quel controllo lo apriva, quindi Windows contattava quel computer con
-  le tue credenziali prima di ogni carta, in ogni modalità (così dalla 0.6.8). Ora il computer si legge dal testo e il percorso non
-  si apre mai; carte e decisioni restano come nella 0.6.17, tranne i due casi qui sotto: quello della voce «Changed» e la
-  condivisione di questo stesso computer. Riconosciuti: una condivisione scritta con barre rovesciate, barre dritte o tutte e due;
-  un indirizzo WebDAV (`@SSL`, una porta); una variabile che ne contiene uno (`%LOGONSERVER%`); e la stessa condivisione attraverso i
-  nomi dei dispositivi di Windows: UNC dopo il prefisso `.` o `?`, anche dietro i nomi GLOBAL e GLOBALROOT/DosDevices, e i
-  redirettori di rete (Mup, i redirettori della condivisione file di Windows e di WebDAV, i dischi di Desktop remoto), con o senza un
-  computer dopo, anche con un punto alla fine di un nome, che Windows lì toglie. Una cartella di casa su una condivisione si
-  controlla come prima sul suo computer. `\\localhost\C$\…` (anche `127.0.0.1`, `::1` e il nome esatto di questo computer) vale come
-  il tuo disco oltre che come è scritto, quindi una chiave raggiunta così ora chiede, anche in Accesso pieno.
 - **In Full access, the file tools (read, write, edit, list, search) now ask first before a shared folder on another computer
   when Windows is set to follow links from a share back to this computer, or when TALOS cannot tell.** In Full access, a shell
   command that spells out a shared folder on another computer now asks first in the same cases. With `-p`, where nobody can answer,
   they are refused. When that Windows setting is off, nothing changes. A share of this computer (`localhost`, `127.0.0.1`, `::1`, its
   own name) and the WSL folders are unchanged. For the shell, TALOS reads only what the command spells out (see «Known limits»).
-  In italiano: in Accesso pieno, gli strumenti dei file (lettura, scrittura, modifica, elenco, ricerca) ora chiedono prima di
-  aprire una cartella condivisa di un altro computer, quando Windows è impostato per seguire i collegamenti da una condivisione verso
-  questo computer o quando TALOS non riesce a saperlo. In Accesso pieno, un comando della shell che scrive per esteso una cartella
-  condivisa di un altro computer ora chiede prima negli stessi casi. Con `-p`, dove nessuno può rispondere, sono rifiutati. Quando
-  quell'impostazione di Windows è spenta non cambia niente. Una condivisione di questo computer (`localhost`, `127.0.0.1`, `::1`, il
-  suo nome) e le cartelle di WSL restano come prima. Per la shell TALOS legge solo ciò che il comando scrive per esteso (vedi
-  «Known limits»).
 
 ### Changed
 - **The core packaged with the terminal is now the one of TALOS Desktop 0.2.4.** More ways of writing the delete of a whole
   drive, a top folder, your user folder or the project are read, so a few more of them ask (for example one written with
   `$'…'` quotes). `view_image` can also look at an image from a web address already in the conversation; like the web reader,
   it does not ask. More names of secret fields are hidden in the row of a tool.
-  In italiano: il nucleo che accompagna il terminale ora è quello di TALOS Desktop 0.2.4. Sono letti più modi di scrivere la
-  cancellazione di un disco intero, di una cartella principale, della tua cartella utente o del progetto, quindi qualcuna in più
-  chiede (per esempio una scritta con gli apici `$'…'`). `view_image` può anche guardare un'immagine da un indirizzo web già
-  presente nella conversazione; come il lettore del web, non chiede. Nella riga di uno strumento sono nascosti più nomi di campi
-  segreti.
 - **A link on another computer's share that leads back to your home is no longer followed.** In 0.6.17 the credential check opened
   the share and, by following such a link, could find one of your keys behind a network path; since the share is no longer opened,
   that link is not seen. This needs a symbolic link on that computer's share and the Windows setting that lets a link on another
   computer point to this one (with it off, neither 0.6.17 nor this version reaches the key). With that setting on, Full access asks
   first and `-p` refuses, within «Known limits»; auto mode decides as for any other command.
-  In italiano: un collegamento sulla condivisione di un altro computer che riporta alla tua casa non si segue più. Nella 0.6.17 il
-  controllo delle credenziali apriva la condivisione e, seguendo quel collegamento, poteva trovare una tua chiave dietro un percorso
-  di rete; ora che la condivisione non si apre, quel collegamento non si vede. Serve un collegamento simbolico sulla condivisione di
-  quel computer e l'impostazione di Windows che permette a un collegamento su un altro computer di puntare a questo (spenta, né la
-  0.6.17 né questa versione raggiungono la chiave). Con quell'impostazione accesa, l'Accesso pieno chiede prima e `-p` rifiuta, nei
-  limiti dei «Known limits»; il modo auto decide come per ogni altro comando.
 
 ### Fixed
 - **In «Read only» (plan mode) a saved rule or a yes for the session no longer runs a tool that works outside TALOS.** Measured
@@ -457,16 +379,6 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
   read-only is under Known limits). A session started in «Read only» already refused it, with the core's own words. A plugin's
   tool and a Tool Forge tool are refused too (checked on the permission engine). In «ask before edits» the saved rule runs the MCP tool as before, on the screen, with `-p`
   and in an automation (measured).
-  In italiano: in «Sola lettura» (modo piano) una regola salvata o un sì per la sessione non fanno più partire uno strumento che
-  lavora fuori da TALOS. Misurato sulla 0.6.17 con uno strumento MCP di prova e una regola «sempre» salvata
-  (`Mcp(github:create_pr)`): passando a «Sola lettura» mentre il modello lavorava (Shift+Tab durante un giro) lo strumento partiva
-  senza chiedere, e così in un'automazione con `--mode plan` lanciata con `talos automation run`. Ora, negli stessi due giri, lo
-  strumento non parte e nessuna carta compare: la riga dice «Not run: denied by the permission mode: plan mode allows only
-  read-only actions.» e il modello dell'automazione legge `PLAN_MODE_READ_ONLY`. Senza la regola il passaggio mostrava una carta in
-  quel giro; ora lo strumento è rifiutato allo stesso modo (misurato; uno strumento che il suo server dichiara di sola lettura è
-  nei limiti noti). Una sessione avviata in «Sola lettura» lo rifiutava già, con le parole del nucleo. Anche lo strumento di un
-  plugin e quello di Tool Forge sono rifiutati (verificato sul motore dei permessi). In «chiedi prima delle modifiche» la regola salvata fa partire lo strumento MCP come prima,
-  sullo schermo, con `-p` e in un'automazione (misurato).
 - **«Allow for this session» on a plugin's tool covers that one tool of that plugin.** Measured on 0.6.17 with two test plugins:
   the yes given to `uno` of plugin `alfa` also ran `due` of plugin `beta` without a card. Now `due` of `beta` and `altro` of `alfa`
   each show their own card, and `uno` of `alfa` runs again without one (measured). «Always allow» on a plugin's tool still writes
@@ -475,60 +387,27 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
   Two names that differ only in capitals are two plugins or two tools. The cost is one more card the first time each further
   plugin or Tool Forge tool is used in a session: over 20 typical tasks, 5 cards became 9 in our count on the permission engine
   and 6 became 11 in a reviewer's, with no card shown twice for the same tool.
-  In italiano: «Consenti per questa sessione» sullo strumento di un plugin vale per quello strumento di quel plugin. Misurato sulla
-  0.6.17 con due plugin di prova: il sì dato a `uno` del plugin `alfa` faceva partire senza carta anche `due` del plugin `beta`.
-  Ora `due` di `beta` e `altro` di `alfa` mostrano ognuno la sua carta, e `uno` di `alfa` riparte senza (misurato). «Consenti sempre»
-  sullo strumento di un plugin continua a non scrivere nessuna regola e risponde solo per quello strumento in questa sessione. La
-  carta ora nomina il plugin e lo strumento (`plugin alfa, tool uno`). Per uno strumento di Tool Forge, in «chiedi prima delle
-  modifiche», la carta nomina lo strumento e il sì vale per quello strumento soltanto (misurato da un revisore). Due nomi che
-  differiscono solo per le maiuscole sono due plugin o due strumenti. Il costo è una carta in più la prima volta che in una
-  sessione si usa ogni altro strumento di un plugin o di Tool Forge: su 20 compiti tipici, 5 carte sono diventate 9 nel nostro
-  conteggio sul motore dei permessi e 6 sono diventate 11 in quello di un revisore, e nessuna carta compare due volte per lo
-  stesso strumento.
 - **The core's «only once» card** (the card it shows in «Read only» for a tool that works outside TALOS) is answered by the
   person, once: a saved rule, a yes for the session and the mode no longer answer it, with nobody in front (`-p`, «don't ask»,
   automations) it is refused, and the card offers «Allow once» and «Deny» only (checked on the permission engine and the card).
-  In italiano: la carta «solo una volta» del nucleo (quella che mostra in «Sola lettura» per uno strumento che lavora fuori da
-  TALOS) la risponde la persona, una volta: una regola salvata, un sì per la sessione e il modo non la rispondono più, senza nessuno
-  davanti (`-p`, «non chiedere», automazioni) è rifiutata, e la carta offre solo «Consenti una volta» e «Nega» (verificato sul motore
-  dei permessi e sulla carta).
 
 ### Known limits
 - **An MCP tool that its server declares read-only**, after a switch to «Read only» while the model is working, runs in that same
   turn without a card, also without a rule. With «Read only» chosen before the turn it is refused. This comes from the core and
   is not changed here. Measured with a test MCP tool on the installed 0.6.17 package, and by a reviewer with this change.
-  In italiano: uno strumento MCP che il suo server dichiara di sola lettura, dopo un passaggio a «Sola lettura» mentre il modello
-  lavora, parte in quello stesso giro senza carta, anche senza regola. Con «Sola lettura» scelta prima del giro è rifiutato. Viene
-  dal nucleo e qui non cambia. Misurato con uno strumento MCP di prova sul pacchetto 0.6.17 installato, e da un revisore con
-  questa modifica.
 - **Not measured live: Tool Forge in «Read only».**
-  In italiano: non misurato dal vivo: Tool Forge in «Sola lettura».
 - **Write and Edit toward another computer** can still be opened before the card by the core packaged with this version, while it
   checks whether the file is a control file; this is the same with the core of Desktop 0.2.4 packaged here (measured). A link inside the project
   that leads to a share is still followed before the card, because only its name is written in the command. A network file system
   reached through another driver name of Windows' device namespace is not recognised and is opened as in 0.6.17.
-  In italiano: Scrivi e Modifica verso un altro computer possono ancora essere aperti prima della carta dal nucleo che accompagna
-  questa versione, mentre controlla se il file è un file di controllo; è uguale col nucleo del Desktop 0.2.4 che accompagna questa
-  versione (misurato). Un
-  collegamento dentro il progetto che porta a una condivisione si segue ancora prima della carta, perché nel comando c'è solo il suo
-  nome. Un file system di rete raggiunto con un altro nome di driver dei dispositivi di Windows non è riconosciuto e si apre come
-  nella 0.6.17.
 - **For the shell, TALOS reads only the command as written.** It does not see a share reached through a drive letter connected to
   it, a path kept in a variable or put together by the command, a path joined to an option without a space, a share written as a
   file address, a path inside a word too long to read, a command that first moves into a network folder and then uses relative
   paths, a script or program that opens the share by itself, or a network folder mounted inside WSL. A very long command may not
   be read to the end. It guards against a command written out in full, it is not a fence: for a fence, use a mode that asks, or
   the sandbox.
-  In italiano: per la shell TALOS legge solo il comando come è scritto. Non vede una condivisione raggiunta con una lettera di disco
-  collegata a essa, un percorso tenuto in una variabile o costruito dal comando, un percorso attaccato a un'opzione senza spazio, una
-  condivisione scritta come indirizzo di tipo file, un percorso dentro una parola troppo lunga da leggere, un comando che prima entra
-  in una cartella di rete e poi usa percorsi relativi, uno script o un programma che apre da sé la condivisione, o una cartella di
-  rete montata dentro WSL. Un comando molto lungo può non essere letto fino in fondo. Fa da difesa per il comando scritto per
-  esteso, non da recinto: per un recinto si usa un modo che chiede, o la sandbox.
 - **A project opened directly from a network folder** asks once for the session in Full access when that Windows setting is on or
   unknown, not before each file of the project.
-  In italiano: un progetto aperto direttamente da una cartella di rete chiede una volta per la sessione in Accesso pieno quando
-  quell'impostazione di Windows è accesa o non si sa, non prima di ogni file del progetto.
 
 ## talos-cli-v0.6.17 — 2026-11-19
 
@@ -552,12 +431,6 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
     ends in `.` or `..` (`cp -r tmp/a/. docs`) asks too: it brings a folder's content, whose names the command does not show.
   Everyday commands inside the project (`mkdir -p src/x`, `cp -r src/lib dist/lib`, `rm -rf dist`, `mv old.txt new.txt`…) still
   go without asking, and the other modes decide as before.
-  In italiano: in «accetta le modifiche» un comando di file (cp, mv, rm, rmdir, mkdir, touch) parte da solo solo se resta davvero
-  nel progetto; ora chiede con `~` e le variabili (`rm -rf ~/qualcosa`), coi glob e con ciò che la shell legge in altro modo, nelle
-  cartelle dove già chiede una modifica (`.github`, `.vscode`, `.idea`, `.husky`), attraverso un collegamento che porta fuori, con
-  `--target-directory=`/`-t`, con un a capo nel comando, e quando scrive, sposta o cancella un file di controllo di TALOS
-  (`CLAUDE.md`, `.talos/`, `.claude/`…, letti con la regola del nucleo; una copia che lo legge soltanto parte ancora), e quando la
-  sorgente di una copia o di uno spostamento finisce in `.` o `..`; i comandi di tutti i giorni nel progetto partono da soli come prima.
 - **On Windows, a command that cmd.exe reads differently from TALOS asks.** There every command runs through cmd.exe, which reads
   single quotes, `\"`, `%VAR%`, `!VAR!` and, after its built-in commands, the separators `, ; =` its own way: `mkdir 'x&mkdir y'`
   runs a second command, `mkdir x,..\escaped` makes a folder outside the project. TALOS now recognizes these forms: `, ; =` and
@@ -572,89 +445,43 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
   for its verb such a command still asks on Windows, as it did. On every system, `!` in a file command's path
   now asks in «accept edits», and a path that crosses a link and then `..` (`rm -rf link/../x`) is judged from where the link leads,
   as a POSIX shell walks it (on Windows, which drops `link/..` before looking, this asks a little more than needed).
-  In italiano: su Windows ogni comando passa da cmd.exe, che legge a modo suo le virgolette semplici, `\"`, `%VAR%`, `!VAR!` e, dopo
-  i suoi comandi interni, `, ; =`. TALOS ora riconosce queste forme: `, ; =` e gli apici nel comando che comincia col nome semplice
-  `mkdir`, `md`, `rmdir`, `rd`, `del`, `erase`, `copy`, `move`, `ren`, `rename`, `type`, `dir` o `mklink`, anche con una redirezione
-  prima o dentro (`2>&1 dir x,..\..\outside`, `dir x 2>&1 ,..\..\outside`); in tutta la riga se un suo comando comincia con `if`,
-  `for`, `call`, `cmd`, `start` o con una redirezione; `%VAR%` se esiste una variabile con quel nome, o in tutta la riga se la riga imposta o
-  rilegge le variabili (`set`, `call`, `cmd`…); `!VAR!` sempre. Un comando così chiede in «accetta le modifiche», e né una regola che
-  consente il suo verbo né il permesso di serie dei comandi di sola lettura lo coprono più; chiede dove TALOS chiede, è rifiutato dove
-  nessuno può rispondere (`-p`, «non chiedere»), in Accesso pieno parte come prima. C'era già nella 0.6.16. Gli altri comandi della
-  stessa riga si leggono come prima, e le percentuali che non nominano una variabile sono giudicate come nella 0.6.16: con una
-  regola allow per il suo verbo un comando così su Windows chiede ancora, come prima. Su ogni sistema `!` nel percorso chiede in
-  «accetta le modifiche», e `collegamento/../x` si giudica da dove porta il collegamento, come lo percorre una shell POSIX (su Windows
-  chiede un po' più del necessario).
 
 ### Known limits
 - **Write and Edit on a TALOS control file** (`CLAUDE.md`, `.talos/hooks.json`, `.claude/settings.json`…): in «accept edits» and in
   Full access the core refuses the write without showing a card, so nothing is written and nobody is asked; in «ask before edits»
   the person is asked, as in 0.6.16.
-  In italiano: Scrivi e Modifica su un file di controllo di TALOS: in «accetta le modifiche» e in Accesso pieno il nucleo rifiuta la
-  scrittura senza mostrare una carta, quindi niente viene scritto e nessuno viene chiesto; in «chiedi prima delle modifiche» si
-  chiede alla persona, come nella 0.6.16.
 - **In Full access a shell command toward a control file** (a copy, a redirection)
   runs without a card, as in 0.6.16 and as in TALOS Desktop.
-  In italiano: in Accesso pieno un comando della shell verso un file di controllo (una copia, una redirezione) parte senza carta,
-  come nella 0.6.16 e come in TALOS Desktop.
 - **On Windows, a critical deletion written after an apostrophe and an `&` on the same line**: a command that deletes a whole
   drive or folder, written that way, is not seen by the core's reader, so the critical-deletion card does not appear. In Full
   access the command runs without a card; in the other modes it is refused as a command TALOS cannot split. It was already so
   in 0.6.16.
-  In italiano: su Windows, una cancellazione critica scritta dopo un apostrofo e un `&` sulla stessa riga: un comando che cancella
-  un disco o una cartella intera, scritto così, non è visto dal lettore del nucleo, quindi la carta della cancellazione critica non
-  compare. In Accesso pieno il comando parte senza carta, negli altri modi è rifiutato come comando che TALOS non sa dividere.
-  C'era già nella 0.6.16.
 - **On Windows, the card for a command cmd.exe reads differently** (`git commit -m "Wow!Great!"`) still offers «Always allow», but
   the saved rule does not cover that command next time: it asks again, and with `-p` it is refused.
-  In italiano: su Windows la carta di un comando che cmd.exe legge diversamente (`git commit -m "Wow!Great!"`) offre ancora «Consenti
-  sempre», ma la regola salvata non lo copre la volta dopo: chiede di nuovo, e con `-p` è rifiutato.
 - **On Windows, single quotes around a blank in an external command** (`node script.js 'two words'`): what the program gets
   depends on the program. The Git for Windows tools read single quotes themselves (one word, as TALOS reads it); a native program
   such as `node` gets two words (`'two` and `words'`), while TALOS reads one. On the permission check, an allow rule for the
   program (`Bash(node:*)`) says yes, also with `-p`; without a rule it asks, and so does «accept edits».
-  In italiano: su Windows, apici semplici attorno a uno spazio in un comando esterno (`node script.js 'two words'`): che cosa
-  riceve il programma dipende dal programma. Gli strumenti di Git per Windows leggono gli apici da sé (una parola, come la legge
-  TALOS); un programma nativo come `node` riceve due parole (`'two` e `words'`), mentre TALOS ne legge una. Nel controllo dei
-  permessi una regola che consente il programma (`Bash(node:*)`) dice sì, anche con `-p`; senza regola chiede, e così «accetta le
-  modifiche».
 - **A folder of a control path written with a trailing dot or space**: in «accept edits» a file command toward it goes by
   itself, as in 0.6.16.
-  In italiano: una cartella del percorso di un file di controllo scritta con un punto o uno spazio finale: in «accetta le
-  modifiche» un comando di file verso di lei parte da solo, come nella 0.6.16.
 - **Switching to «Read only» while the model is working** (Shift+Tab during a turn): a saved «always» rule for an MCP tool
   (`Mcp(github:create_pr)`) still lets that tool run without asking in that same turn. Without the rule, the card asks. A tool that
   its server declares read-only is different: after the switch it runs in that same turn without a card, also without the rule. When
   the session starts in «Read only», the tool does not run. Measured with a test MCP tool.
-  In italiano: passando a «Sola lettura» mentre il modello lavora (Shift+Tab durante un giro), una regola «sempre» salvata per uno
-  strumento MCP (`Mcp(github:create_pr)`) fa ancora partire quello strumento senza chiedere, nello stesso giro. Senza la regola la carta
-  chiede. Uno strumento che il suo server dichiara di sola lettura è diverso: dopo il cambio parte in quello stesso giro senza carta,
-  anche senza la regola. Con la sessione avviata in «Sola lettura» lo strumento non parte. Misurato con uno strumento MCP di prova.
 - **An automation run with `--mode plan`** (`talos automation add … --mode plan`, then `talos automation run`): a saved «always» rule
   for an MCP tool lets that tool run. Without the rule, it is refused (`PERMISSION_REQUIRED`). Measured with a test MCP tool and
   `automation run`; the scheduled runner (`serve`) was not measured.
-  In italiano: un'automazione con `--mode plan` (`talos automation add … --mode plan`, poi `talos automation run`): una regola «sempre»
-  salvata per uno strumento MCP fa partire quello strumento. Senza la regola è rifiutato (`PERMISSION_REQUIRED`). Misurato con uno
-  strumento MCP di prova e `automation run`; l'avvio pianificato (`serve`) non è stato misurato.
 - **«Allow for this session» given to one plugin's tool** also lets the tools of another plugin run without a card in the same session.
   «Allow once» does not: the other plugin's tool shows its own card. Measured in «ask before edits» with two test plugins.
-  In italiano: «Consenti per questa sessione» dato allo strumento di un plugin fa partire senza carta anche gli strumenti di un altro
-  plugin, nella stessa sessione. «Consenti una volta» no: lo strumento dell'altro plugin mostra la sua carta. Misurato in «chiedi prima
-  delle modifiche» con due plugin di prova.
 - To keep an MCP tool from running in «Read only» or in a `--mode plan` automation, remove its saved «always» rule (`Mcp(…)` in
   `permissions.allow`). Without the rule, the card asks, or the call is refused when nobody is there. This does not cover a tool
   that its server declares read-only, after a switch during a turn.
-  In italiano: perché uno strumento MCP non parta in «Sola lettura» o in un'automazione `--mode plan`, togli la sua regola «sempre»
-  salvata (`Mcp(…)` in `permissions.allow`). Senza la regola la carta chiede, o la chiamata è rifiutata se non c'è nessuno. Questo non
-  vale per uno strumento che il suo server dichiara di sola lettura, dopo un cambio a giro avviato.
 - For a plugin's tool, answer «Allow once» instead of «Allow for this session»: then every other plugin's tool still asks.
-  In italiano: allo strumento di un plugin rispondi «Consenti una volta» invece di «Consenti per questa sessione»: così ogni strumento
-  degli altri plugin chiede ancora.
 
 ## talos-cli-v0.6.16 — 2026-11-18
 
 ### Changed
-- The CLI carries the core of TALOS Desktop 0.2.3 (bb6d3799a), the same as the phone 0.1.49.
-- La CLI porta il nucleo di TALOS Desktop 0.2.3 (bb6d3799a), lo stesso del telefono 0.1.49.
+- The CLI carries the core of TALOS Desktop 0.2.3, the same as the phone 0.1.49.
 
 ### Security
 - **The permissions repair of TALOS Desktop 0.2.3 is in the CLI.** The engine that checks a shell command before it runs is the
@@ -681,11 +508,6 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
 - **The CLI says the new reason in English.** `--protocol v2` reports `criticalDelete.why: "tooComplex"` (not the engine's Italian
   word), and a card that arrives without the engine's sentence says «This command is too complex to read before it runs, and it
   may delete something.»; the error page of `CRITICAL_DELETE_NEEDS_PERSON` lists it too.
-- **La riparazione dei permessi di TALOS Desktop 0.2.3 è nella CLI.** Il controllo che legge un comando prima che parta è lo stesso
-  file del desktop. Un comando troppo complesso da leggere ora chiede sempre, anche in Full access; chiede una cancellazione che
-  parte da una variabile vuota o che non c'è, o che nomina la tua cartella utente o il progetto con un insieme negato; su Windows
-  più grafie dello stesso disco arrivano allo stesso posto protetto; su macOS e nella memoria condivisa del telefono un nome scritto
-  con altre maiuscole chiede. `--protocol v2` dice il motivo nuovo in inglese (`tooComplex`).
 
 ### Known limits (EN)
 - **The tool row can show some argument values in clear when the arguments arrive as a list**, instead of as named fields, as in
@@ -707,29 +529,6 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
 - **Two shortcuts pressed within a few milliseconds of each other can count as one, as in 0.6.14.** For example a quick double Ctrl+A may open the first panel only. Press the second shortcut again. A later release reads every key on its own.
 - **Starting TALOS CLI takes about 50 milliseconds longer than in 0.6.14 (about 480 instead of 430 on our test PC).** Nothing else changes. A later release makes start faster.
 
-### Limiti noti (IT)
-- **La riga dello strumento può mostrare in chiaro alcuni valori degli argomenti quando gli argomenti arrivano come lista**, invece che
-  come campi con un nome, come nella 0.6.14. La carta non cambia. Una versione successiva legge una lista come i campi con un nome.
-- **Una forma di virgolette di bash poco comune** — quando un comando usa in modo insolito una delle forme di virgolette meno comuni di
-  bash, il controllo dei permessi può perdere il punto in cui le virgolette finiscono, e una cancellazione critica più avanti nello
-  stesso comando non viene riconosciuta. Con «Full access» parte senza chiedere, come nella 0.6.14. Una versione successiva chiede la
-  carta ogni volta che il controllo non sa leggere le virgolette. Fino ad allora non lasciare «Full access» acceso per comandi che non
-  hai letto tu.
-- **Alcuni comandi con molti caratteri jolly possono tenere fermo il controllo dei permessi per alcuni secondi, come nella 0.6.14.**
-  TALOS può metterci alcuni secondi a decidere se chiederti il permesso, e intanto la conversazione aspetta. Prima della decisione non
-  parte niente. Una versione successiva rende veloce questo controllo in ogni caso. Fino ad allora preferisci un modello corto o un
-  elenco di nomi a un solo modello lungo.
-- **Alcuni nomi di segreto sulla carta dei connettori, come nella 0.6.14** — la carta oscura un campo quando il suo nome finisce con una
-  parola di segreto (`db_password`, `api_key`); un nome in cui la parola del segreto sta altrove, o uno cortissimo come `pass`, può
-  vedersi in chiaro sulla carta. La riga dello strumento ne nasconde di più. Il modello e lo strumento ricevono comunque i valori veri.
-  Fino a una versione successiva preferisci i connettori che leggono i segreti dalle proprie impostazioni invece di riceverli come
-  argomenti.
-- **Un dispositivo servito da questo terminale legge l'elenco pubblico dei modelli come «non raggiungibile» quando l'elenco è spento**,
-  invece che «spento». In nessuno dei due casi parte una richiesta verso openrouter.ai.
-- **Al primo avvio, subito dopo «Yes, trust this folder», la casella può comparire per pochi millisecondi senza le due righe del piede (modo dei permessi e modello).** Arrivano subito dopo. Non si perde niente e niente funziona in modo diverso. Una versione successiva disegna il primo schermo intero.
-- **Due scorciatoie premute a pochi millisecondi l'una dall'altra possono contare come una sola, come nella 0.6.14.** Per esempio un doppio Ctrl+A molto rapido può aprire solo il primo pannello. Premi di nuovo la seconda scorciatoia. Una versione successiva legge ogni tasto per conto suo.
-- **L'avvio di TALOS CLI richiede circa 50 millisecondi in più rispetto alla 0.6.14 (circa 480 invece di 430 sul nostro PC di prova).** Nient'altro cambia. Una versione successiva rende l'avvio più veloce.
-
 ## talos-cli-v0.6.15 — 2026-11-16
 
 ### Security
@@ -737,40 +536,21 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
   every permission mode. Now a card asks each time in «Ask before edits» and in «Accept edits», also for a tool its connector declares
   read-only, and «Allow once» is worth that call only. «Full access» does not ask, as for the other tools. This comes from the engine of
   TALOS Desktop 0.2.2.
-- **Gli strumenti dei connettori (i server MCP), dei plugin e di Tool Forge ora chiedono prima di partire.** Fino alla 0.6.14 partivano
-  senza domanda in ogni modalità dei permessi. Ora una carta chiede ogni volta in «Ask before edits» e in «Accept edits», anche per uno
-  strumento che il suo connettore dichiara di sola lettura, e «Allow once» vale solo per quella chiamata. «Full access» non chiede, come
-  per gli altri strumenti. Viene dal motore di TALOS Desktop 0.2.2.
 - **Deleting an important folder is yours in every mode.** Deleting a top-level folder, your user folder, the project or one of its
   parents asks every time, also in «Full access»; TALOS refuses your home folder (`rm -rf ~`), the root of a disk and the system
   folders outright, as in 0.6.14. A deletion TALOS cannot read whole asks too, with the reason.
-- **Cancellare una cartella importante resta una tua scelta in ogni modalità.** Cancellare una cartella in cima, la tua cartella
-  utente, il progetto o una delle cartelle che lo contengono chiede ogni volta, anche in «Full access»; TALOS rifiuta senza chiedere
-  la tua cartella personale (`rm -rf ~`), la radice di un disco e le cartelle di sistema, come nella 0.6.14. Chiede anche una
-  cancellazione che TALOS non riesce a leggere per intero, e dice perché.
 - **This computer's credentials still ask in «Full access»**, like `~/.ssh`, and so does the key of TALOS's sign-in links. A tool call
   that a local model wrote as text is answered only by you, never by a rule or a mode.
-- **Le credenziali di questo computer chiedono anche in «Full access»**, come `~/.ssh`, e così la chiave dei link d'accesso di TALOS.
-  A una chiamata che un modello locale ha scritto come testo rispondi solo tu, mai una regola o una modalità.
 - **A new folder asks whether you trust it.** The card offers Yes, Yes and the folder above, Only this time and No (the default). No opens
   TALOS without anything of that folder, and `/trust` asks again. `talos -p` does not run in a folder nobody decided, a folder above
   your home folder is never saved as trusted, and the trust is read again at every message you send. In a folder you did not trust,
   «Full access» works as «Ask before edits» and one line says so.
-- **Una cartella nuova chiede se ti fidi.** La carta offre Sì, Sì e la cartella sopra, Solo questa volta e No (la scelta di serie). No
-  apre TALOS senza niente di quella cartella, e `/trust` chiede di nuovo. `talos -p` non parte in una cartella che nessuno ha deciso,
-  una cartella sopra la tua cartella di casa non si salva mai come fidata, e la fiducia si rilegge a ogni messaggio che mandi. In una
-  cartella di cui non ti fidi, «Full access» lavora come «Ask before edits» e una riga lo dice.
 - **Git is safe by default where TALOS starts it on its own** (checkpoints, `/undo`, `/diff`, the count in the footer): the settings a
   copied folder brings cannot run programs there.
-- **Git è sicuro di serie dove TALOS lo avvia da solo** (punti di ripristino, `/undo`, `/diff`, il conto nel piè di pagina): le
-  impostazioni che porta una cartella copiata non possono far partire programmi.
 
 ### Privacy
 - **The public model list is off by default.** TALOS asks openrouter.ai for its list only after you give OpenRouter a key or choose an
   OpenRouter model, or turn the list on; a variable of the environment turns it off for good. Until then the built-in list is shown.
-- **L'elenco pubblico dei modelli è spento di serie.** TALOS chiede l'elenco a openrouter.ai solo dopo che hai dato una chiave a
-  OpenRouter, hai scelto un modello di OpenRouter o hai acceso l'elenco; una variabile dell'ambiente lo spegne del tutto. Fino ad allora
-  si vede l'elenco incorporato.
 
 ### Added
 - **Remote control from the terminal.** `talos remote` pairs a device with a QR code; `talos remote list`, `revoke`, `relay` and `folders`
@@ -779,95 +559,48 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
   it, a device's change of model, reasoning or mode shows at once, a device asks for a folder with a card, and the activity line says
   when a notification was sent to your device. A window opened as administrator can be controlled, with a fixed warning. The component
   remote control needs is downloaded from npm the first time and kept only if its fingerprint is the expected one.
-- **Controllo remoto dal terminale.** `talos remote` collega un dispositivo con un codice QR; `talos remote list`, `revoke`, `relay` e
-  `folders` gestiscono i dispositivi e le cartelle in cui ognuno può lavorare. Dentro TALOS, `/remote` mostra il collegamento in una
-  carta sopra la conversazione. Una finestra ospita i dispositivi; le altre dicono quale, e prendono il suo posto quando si chiude. Un
-  messaggio mandato da un dispositivo dice quale dispositivo l'ha mandato, un cambio di modello, ragionamento o modalità fatto dal
-  dispositivo si vede subito, un dispositivo chiede una cartella con una carta, e la riga delle attività dice quando una notifica è stata
-  mandata al tuo dispositivo. Una finestra aperta come amministratore si può controllare, con un avviso fisso. Il componente che serve al
-  controllo remoto si scarica da npm la prima volta e si tiene solo se la sua impronta è quella attesa.
 - **A new look for the interactive screen.** The Home is the first screen; a bar on the left, a panel on the right with the Context and
   Agents cards, and tabs in the header. Long commands open as pages: Review, Notes, Tasks, Library, Memory, Help, Research, Forge,
   Automations, Capability, Models, Conversations and Board, Context Manager, usage, Agents (list and timeline), Devices, Doctor,
   Processes and Settings, plus the shelf of your conversations. The element under the pointer lights up, queued messages sit in a band
   above the prompt, and a permission card takes the prompt's place and always fits the window.
-- **Un aspetto nuovo per lo schermo interattivo.** La Home è il primo schermo; una barra a sinistra, un pannello a destra con le carte
-  Contesto e Agenti, e le schede in alto. I comandi lunghi si aprono come pagine: Revisione, Note, Attività, Libreria, Memoria, Aiuto,
-  Ricerca, Forge, Automazioni, Capacità, Modelli, Conversazioni e Bacheca, Gestione del contesto, uso, Agenti (elenco e linea del tempo),
-  Dispositivi, Doctor, Processi e Impostazioni, più lo scaffale delle tue conversazioni. L'elemento sotto il puntatore si illumina, i
-  messaggi in coda stanno in una fascia sopra il prompt, e una carta dei permessi prende il posto del prompt e sta sempre nella finestra.
 - **The card of a connector, plugin or Tool Forge tool shows what the call sends.** Under «What it sends:» every argument is a row,
   `name: value`, and an object or a list opens under its name, indented; a very long name gets its own row and its value goes on the row
   under it, so the value is never folded away. TALOS masks a field named like a secret (a key, a token, a password, at any depth) and a
   value shaped like a key before the card shows it, and cuts a long value with «…»; the card then says how many values were cut. Two long
   names that start the same stay two rows, and the second shows its number first. The tool still receives every argument whole. The full
   review (`v`) names the server or plugin and the tool in words, never the arguments as raw JSON.
-- **La carta di uno strumento di un connettore, di un plugin o di Tool Forge mostra che cosa manda la chiamata.** Sotto «What it sends:»
-  ogni argomento è una riga, `nome: valore`, e un oggetto o una lista si apre sotto il suo nome, rientrato; un nome lunghissimo ha una
-  riga sua e il valore va nella riga sotto, così non si nasconde mai. TALOS oscura un campo che ha il nome di un segreto (una chiave, un
-  token, una password, a ogni profondità) e un valore che ha la forma di una chiave prima che la carta lo mostri, e taglia un valore lungo
-  con «…»; la carta dice quanti valori ha tagliato. Due nomi lunghi che iniziano allo stesso modo restano due righe, e il secondo mostra
-  prima il suo numero. Lo strumento riceve comunque ogni argomento intero. La revisione completa (`v`) nomina in parole il server o il
-  plugin e lo strumento, mai gli argomenti come JSON grezzo.
 - **`/retry` asks again in a branch**, instead of sending your last message a second time in the same conversation; when there is
   nothing to retry, it says so.
-- **`/retry` richiede in un ramo**, invece di mandare una seconda volta il tuo ultimo messaggio nella stessa conversazione; quando non
-  c'è niente da riprovare, lo dice.
 - **The model can read the guide of TALOS CLI and look at an image** you point it to. The research card lets you change the question
   before it starts, and it is yours to answer in every mode.
-- **Il modello può leggere la guida di TALOS CLI e guardare un'immagine** che gli indichi. La carta della ricerca ti lascia cambiare la
-  domanda prima di partire, e rispondi tu in ogni modalità.
 
 ### Changed
 - **The engine is the one of TALOS Desktop 0.2.2.**
-- **Il motore è quello di TALOS Desktop 0.2.2.**
 - **A turn never waits for a summary**: over the limit it goes on with a quick summary while the model's own is written behind it. A
   local model with a single slot still waits.
-- **Un giro non aspetta mai un riassunto**: oltre il limite prosegue con un riassunto rapido mentre quello del modello si scrive dietro.
-  Un modello locale con un solo posto aspetta ancora.
 - **Each permission mode has one name everywhere**, and «Full access» says yes without asking as Claude Code's bypass mode does, except
   for the cards above. A yes given by a rule, a mode or the automatic check says who gave it.
-- **Ogni modalità dei permessi ha un solo nome dappertutto**, e «Full access» dice sì senza chiedere come la modalità di bypass di
-  Claude Code, tranne per le carte qui sopra. Un sì dato da una regola, da una modalità o dal controllo automatico dice chi l'ha dato.
 - **A shell that asked for the network also reaches this computer's own local servers**; without the network both stay closed.
-- **Una shell che ha chiesto la rete raggiunge anche i server locali di questo computer**; senza rete restano chiusi tutti e due.
 - **When the model asks you to sign in to ChatGPT, TALOS gives you the command to run**, instead of a card the terminal cannot show.
-- **Quando il modello ti chiede di accedere a ChatGPT, TALOS ti dà il comando da lanciare**, invece di una carta che il terminale non
-  può mostrare.
 
 ### Fixed
 - **The tool row hides the same secrets as the card.** Before, the row of a connector tool under its card printed `password`,
   `api_key` or a password inside an object in clear, also while the call was still arriving; now the row hides them as it is written and
   in the finished row. The tool still receives every argument whole.
-- **La riga dello strumento nasconde gli stessi segreti della carta.** Prima la riga dello strumento di un connettore sotto la sua carta
-  stampava in chiaro `password`, `api_key` o una password dentro un oggetto, anche mentre la chiamata arrivava; ora la riga li nasconde
-  mentre si scrive e nella riga finita. Lo strumento riceve comunque ogni argomento intero.
 - **While a call arrives, a value of a JSON argument that is not complete is never shown.** Before, the tool row showed the first part
   of a value still arriving, so most of a GitHub token, an access key or the password in a web address could be read in the row and in
   its title; now that value reads «…» until it is complete, then it is shown with its secrets hidden. Before, an invisible character
   inside a name such as `db_password` left its value readable on the row and on the card; now it is hidden.
-- **Mentre una chiamata arriva, un valore non ancora completo di un argomento JSON non si vede mai.** Prima la riga mostrava la prima
-  parte di un valore che stava ancora arrivando, e si leggeva quasi tutto un token GitHub, una chiave d'accesso o la password dentro un
-  indirizzo web; ora quel valore si legge «…» finché non è completo, poi si vede coi segreti nascosti. Prima un carattere invisibile
-  dentro un nome come `db_password` lasciava leggibile il suo valore nella riga e sulla carta; ora è nascosto.
 - **While a call arrives, the tool row keeps what it already shows**, instead of going blank each time the name of the next value
   arrives.
-- **Mentre una chiamata arriva, la riga dello strumento tiene ciò che mostra già**, invece di svuotarsi ogni volta che arriva il nome del
-  valore dopo.
 - **TALOS stops the conversations still at work when it exits**, `/resume` and `/fork` list conversations and not delegated agents, a
   stopped sub-agent reads stopped and a lost tool reads interrupted.
-- **TALOS ferma le conversazioni ancora al lavoro quando esce**, `/resume` e `/fork` elencano le conversazioni e non gli agenti
-  delegati, un sotto-agente fermato si legge fermato e uno strumento perso si legge interrotto.
 - **Compaction says what happened**: a `/compact` that freed nothing is an outcome, not a failure; four failures have their own words;
   the emergency line says the threshold that acted, live and after `--resume`.
-- **La compattazione dice che cosa è successo**: un `/compact` che non ha liberato niente è un esito, non un errore; quattro errori
-  hanno le loro parole; la riga d'emergenza dice la soglia che ha agito, dal vivo e dopo `--resume`.
 - **`talos doctor`, providers, sessions and remote control do not stop on a folder's trust**, and the doctor and its diagnostic bundle
   read no settings of a folder you do not trust now. Notices and tool details no longer cut words in the middle, and a number of error
   codes now have words.
-- **`talos doctor`, i fornitori, le sessioni e il controllo remoto non si fermano sulla fiducia di una cartella**, e il doctor e il suo
-  pacchetto diagnostico non leggono impostazioni di una cartella di cui ora non ti fidi. Gli avvisi e i dettagli degli strumenti non
-  tagliano più le parole a metà, e diversi codici d'errore ora hanno parole.
 
 ### Known limits (EN)
 - **The tool row can show some argument values in clear when the arguments arrive as a list**, instead of as named fields, as in
@@ -897,38 +630,6 @@ The CLI 0.7.0 with the core of the TALOS PC app 0.2.5.
 - **On first start, right after «Yes, trust this folder», the input box can appear for a few milliseconds without the two footer rows (permission mode and model).** They appear immediately after. Nothing is lost and nothing runs differently. A later release draws the first screen whole.
 - **Two shortcuts pressed within a few milliseconds of each other can count as one, as in 0.6.14.** For example a quick double Ctrl+A may open the first panel only. Press the second shortcut again. A later release reads every key on its own.
 - **Starting TALOS CLI takes about 50 milliseconds longer than in 0.6.14 (about 480 instead of 430 on our test PC).** Nothing else changes. A later release makes start faster.
-
-### Limiti noti (IT)
-- **La riga dello strumento può mostrare in chiaro alcuni valori degli argomenti quando gli argomenti arrivano come lista**, invece che
-  come campi con un nome, come nella 0.6.14. La carta non cambia. Una versione successiva legge una lista come i campi con un nome.
-- **Una variabile vuota davanti a una barra** — una cancellazione costruita con una variabile vuota o non impostata può non essere
-  riconosciuta come cancellazione critica. Con «Full access» parte senza chiedere, come nella 0.6.14. Una versione successiva qui chiede
-  la carta. Fino ad allora non lasciare «Full access» acceso per comandi costruiti con variabili che non hai impostato tu.
-- **Una forma di virgolette di bash poco comune** — quando un comando usa in modo insolito una delle forme di virgolette meno comuni di
-  bash, il controllo dei permessi può perdere il punto in cui le virgolette finiscono, e una cancellazione critica più avanti nello
-  stesso comando non viene riconosciuta. Con «Full access» parte senza chiedere, come nella 0.6.14. Una versione successiva chiede la
-  carta ogni volta che il controllo non sa leggere le virgolette. Fino ad allora non lasciare «Full access» acceso per comandi che non
-  hai letto tu.
-- **Alcuni comandi con molti caratteri jolly possono tenere fermo il controllo dei permessi per alcuni secondi, come nella 0.6.14.**
-  TALOS può metterci alcuni secondi a decidere se chiederti il permesso, e intanto la conversazione aspetta. Prima della decisione non
-  parte niente. Una versione successiva rende veloce questo controllo in ogni caso. Fino ad allora preferisci un modello corto o un
-  elenco di nomi a un solo modello lungo.
-- **La cancellazione di una cartella importante può non chiedere conferma su macOS e su Android, come nella 0.6.14**, quando il suo nome
-  è scritto in una forma insolita. In questi casi la cancellazione può partire senza chiedere. Una versione successiva chiede la carta in
-  questi casi. Fino ad allora non usare «Full access» per comandi di cancellazione che non hai scritto tu.
-- **Su ogni sistema, alcuni comandi molto lunghi possono nascondere una cancellazione al controllo, come nella 0.6.14.** In questi casi
-  la cancellazione può partire senza chiedere. Una versione successiva chiede la carta in questi casi. Fino ad allora non usare «Full
-  access» per comandi di cancellazione che non hai scritto tu.
-- **Alcuni nomi di segreto sulla carta dei connettori, come nella 0.6.14** — la carta oscura un campo quando il suo nome finisce con una
-  parola di segreto (`db_password`, `api_key`); un nome in cui la parola del segreto sta altrove, o uno cortissimo come `pass`, può
-  vedersi in chiaro sulla carta. La riga dello strumento ne nasconde di più. Il modello e lo strumento ricevono comunque i valori veri.
-  Fino a una versione successiva preferisci i connettori che leggono i segreti dalle proprie impostazioni invece di riceverli come
-  argomenti.
-- **Un dispositivo servito da questo terminale legge l'elenco pubblico dei modelli come «non raggiungibile» quando l'elenco è spento**,
-  invece che «spento». In nessuno dei due casi parte una richiesta verso openrouter.ai.
-- **Al primo avvio, subito dopo «Yes, trust this folder», la casella può comparire per pochi millisecondi senza le due righe del piede (modo dei permessi e modello).** Arrivano subito dopo. Non si perde niente e niente funziona in modo diverso. Una versione successiva disegna il primo schermo intero.
-- **Due scorciatoie premute a pochi millisecondi l'una dall'altra possono contare come una sola, come nella 0.6.14.** Per esempio un doppio Ctrl+A molto rapido può aprire solo il primo pannello. Premi di nuovo la seconda scorciatoia. Una versione successiva legge ogni tasto per conto suo.
-- **L'avvio di TALOS CLI richiede circa 50 millisecondi in più rispetto alla 0.6.14 (circa 480 invece di 430 sul nostro PC di prova).** Nient'altro cambia. Una versione successiva rende l'avvio più veloce.
 
 ## talos-cli-v0.6.14 — 2026-10-25
 
@@ -1816,8 +1517,8 @@ An urgent release after the owner's stress test of 0.5.1: long sessions with Z.A
   model and persists on the kernel's settings channel (`aggiornaImpostazioni{modello}` — admitted key, durable
   record); `forka` inherits the source session's model (like Codex's `side.rs` fork), with an explicit override
   applying to the child only; the TUI's `/model` on a live session goes through the same channel between turns
-  (precedence flag > saved model > default: RICERCA-5x5x5x5-CAMBIO-MODELLO-RESUME-2026-10-05).
-- **`talos update` recognises an npm install on every platform (audit R7).** The check parsed the package path with the
+  (precedence: flag > saved model > default).
+- **`talos update` recognises an npm install on every platform.** The check parsed the package path with the
   host's own path rules, so on POSIX a Windows layout (`...\npm\node_modules\talos-code`) was not recognised as an
   npm install. Both layouts now parse everywhere; the running build's own package root decides the real answer.
 - **The boot shows one light loading line while the runtime prepares (owner request, 05/10).** A stalled start or
@@ -1825,8 +1526,8 @@ An urgent release after the owner's stress test of 0.5.1: long sessions with Z.A
   `starting` word, the elapsed clock — appears when the boot's own frames are over and the runtime is still not ready
   (a healthy boot never shows it), animates on the shared 120 ms frame, and dies with the boot region; with reduced
   motion it is a static bullet with a 1 Hz clock. It ticks on its own state: the rest of
-  the tree never re-renders for it (RICERCA-5x5x5x5-TUI-LOADING-RESUME-2026-10-05).
-- **The checkpoint store no longer grows unbounded (audit F-023).** Records were kept for ever and every record
+  the tree never re-renders for it.
+- **The checkpoint store no longer grows unbounded.** Records were kept for ever and every record
   pinned its blobs, so the store grew with every unique file the workspace ever saw (measured live: 22 records
   pinning all 2,894 blobs, 287 MB and rising). The 256 MB limit was a per-capture budget, not a store cap.
   - New `talos checkpoint prune [--keep N] [--days D] [--dry-run]`: keeps the newest N records per workspace (an
@@ -1835,7 +1536,7 @@ An urgent release after the owner's stress test of 0.5.1: long sessions with Z.A
     re-reads). A blob written in the last hour is never collected.
   - With no one running anything: once a workspace journal passes 100 records, a background prune brings it back to
     50 and never blocks the command (`TALOS_CHECKPOINT_AUTO_PRUNE=0` disables).
-- **`active-runs` no longer fills up with markers of dead processes (audit F-022/RIF-1).** Every CLI process wrote a
+- **`active-runs` no longer fills up with markers of dead processes.** Every CLI process wrote a
   `<pid>.json` marker and only removed it on a clean exit: a closed console window (SIGHUP) or a second Ctrl+C left it
   behind, and nothing swept the folder — 30 markers declared live runs, 28 were dead (oldest 16 days).
   - At startup, before registering its own marker, TALOS reconciles the folder: markers that are unparsable, name a
@@ -1879,7 +1580,7 @@ A fix release. In a project with a large file, TALOS could no longer change anyt
   - If the copy cannot be made at all, the turn goes on without `/undo` and says so, instead of refusing the tool.
 
 ### Verification
-- Checked on commits `e942fa2d2` (this version) and `dfa6c24d3` (a test made independent of the capture order):
+- Checked on the release commit and on a follow-up that made a test independent of the capture order:
   - typecheck and build pass;
   - unit: 2,687 tests, 2,683 pass, 4 skipped, 0 fail;
   - acceptance on the built CLI in a real pseudo-terminal: 346 of 346;
@@ -1938,7 +1639,7 @@ The commands not changed yet keep the panels they had; they move to sheets in 0.
 - `/undo` at 80 columns no longer ends on a broken key, and `/queue` and `/export` keep "esc close".
 
 ### Verification
-- Checked on commits `e5317e228` (this version) and `e7fd9cea9` (a test that compared the Settings sheet to the old row of keys):
+- Checked on the release commit and on a follow-up that fixed a test comparing the Settings sheet to the old row of keys:
   - typecheck and build pass;
   - unit: 2,682 tests, 2,678 pass, 4 skipped, 0 fail;
   - acceptance on the built CLI in a real pseudo-terminal: 346 of 346;
@@ -2006,7 +1707,7 @@ It also starts faster and installs smaller.
 - Typing echo has not been measured yet; that is the next stage.
 
 ### Verification
-- Checked on commit `c9173f2b1`, gate g-q17:
+- Checked on the release commit, at the release quality gate:
   - typecheck and build pass;
   - unit: 2,338 tests, 2,334 pass, 4 skipped, 0 fail;
   - acceptance on the built CLI in a real pseudo-terminal: 323 of 323, including s40 (questions), s41 (plan), s42 (MCP

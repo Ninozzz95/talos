@@ -27,6 +27,8 @@ const SLASH_COMMAND_META=[
   {name:'shelf',usage:''},
   {name:'panel',usage:t('screen.slash.panelUsage')},
   {name:'diff',usage:''},
+  /* TALOS Cyber A2 (16/12): the security review of the changes, as one turn (Claude Code /security-review, CHANGELOG.md:2849). */
+  {name:'security',usage:''},
   {name:'status',usage:''},
   /* ASYNC step 3 (owner 01/10): the delegated agents, live; stop or watch one (Codex /subagents, Claude Code agent panel). */
   {name:'agents',usage:'[stop|show] [n|id|all]'},
@@ -59,6 +61,8 @@ const SLASH_COMMAND_META=[
   {name:'hooks',usage:'[list|dry-run|history|trust|untrust|quarantine|release] [hook-id] [args...]'},
   {name:'plugins',usage:'[list|install|remove|trust|untrust|quarantine|release] [plugin-id] [args...]'},
   {name:'doctor',usage:'[args...]'},
+  /* Row 86, lot L5: report a problem on GitHub, the same report as the PC (alias /feedback, Claude Code and Gemini CLI /bug) */
+  {name:'bug',usage:'[title]'},
   {name:'memory',usage:'[args...]'},
   {name:'notes',usage:'[args...]'},
   {name:'tasks',usage:'[args...]'},
@@ -93,16 +97,16 @@ export const SLASH_GROUPS:ReadonlyArray<SlashCommandGroup>=['session','turn','vi
 const GROUP_OF:Readonly<Record<SlashCommandName,SlashCommandGroup>>={
   resume:'session',fork:'session',rename:'session',export:'session',undo:'session',history:'session',clear:'session',compact:'session',exit:'session',
   provider:'turn',setup:'turn',model:'turn',effort:'turn',finestra:'turn',busy:'turn',queue:'turn',agents:'turn',retry:'turn',plan:'turn',permissions:'turn',trust:'turn',
-  capability:'extensions',models:'view',board:'view',zen:'view',essential:'view',full:'view',sidebar:'view',home:'view',new:'view',shelf:'view',panel:'view',help:'view',status:'view',context:'view',transcript:'view',usage:'view',diff:'view',copy:'view',theme:'view',config:'view',redraw:'view',
+  capability:'extensions',models:'view',board:'view',zen:'view',essential:'view',full:'view',sidebar:'view',home:'view',new:'view',shelf:'view',panel:'view',help:'view',status:'view',context:'view',transcript:'view',usage:'view',diff:'view',security:'view',copy:'view',theme:'view',config:'view',redraw:'view',
   memory:'work',notes:'work',tasks:'work',library:'work',research:'work',projects:'work',automations:'work',forge:'work',
-  mcp:'extensions',hooks:'extensions',plugins:'extensions',doctor:'extensions',remote:'extensions',devices:'extensions',processes:'work',
+  mcp:'extensions',hooks:'extensions',plugins:'extensions',doctor:'extensions',bug:'extensions',remote:'extensions',devices:'extensions',processes:'work',
 };
 export function slashCommandGroup(name:SlashCommandName):SlashCommandGroup{return GROUP_OF[name];}
 /* stage 7.17: the commands new in this version carry the mockup's «new» pill in /help */
-const NEW_COMMANDS:ReadonlySet<SlashCommandName>=new Set(['transcript','remote','finestra'] as SlashCommandName[]);
+const NEW_COMMANDS:ReadonlySet<SlashCommandName>=new Set(['transcript','remote','finestra','bug'] as SlashCommandName[]);
 /* stage 7.17: the approved mockup's order of the commands (its COMMANDS, /tui and /whatsnew not in this version yet) */
 const HELP_ORDER:readonly SlashCommandName[]=['resume','fork','rename','export','undo','history','clear','compact','exit','provider','setup','model','effort','busy','queue','agents','retry','plan','permissions',
-  'help','status','context','usage','diff','copy','theme','config','trust','redraw','transcript','memory','notes','tasks','library','research','projects','automations','forge','mcp','hooks','plugins','doctor','remote'];
+  'help','status','context','usage','diff','security','copy','theme','config','trust','redraw','transcript','memory','notes','tasks','library','research','projects','automations','forge','mcp','hooks','plugins','doctor','bug','remote'];
 const helpRank=(name:SlashCommandName)=>{const at=HELP_ORDER.indexOf(name);return at<0?HELP_ORDER.length:at;};
 /** Stage 8 C3 (mockup palette): the mockup's presentation rank, for views that draw the catalogue themselves. */
 export function slashCommandHelpRank(name:SlashCommandName):number{return helpRank(name);}
@@ -120,7 +124,7 @@ export function slashCommandHelp():string{
 
 function distance(a:string,b:string){const d=Array.from({length:a.length+1},()=>Array<number>(b.length+1).fill(0));for(let i=0;i<=a.length;i++)d[i]![0]=i;for(let j=0;j<=b.length;j++)d[0]![j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i]![j]=Math.min(d[i-1]![j]!+1,d[i]![j-1]!+1,d[i-1]![j-1]!+(a[i-1]===b[j-1]?0:1));return d[a.length]![b.length]!;}
 /* R5b D3 (Q-R5-13): other names for a command (Claude Code's /rewind aliases); the parsed name is the command's own. */
-const SLASH_ALIASES:Readonly<Record<string,SlashCommandName>>=Object.freeze({rewind:'undo',checkpoint:'undo',subagents:'agents',rc:'remote',/* row 31: the English word for /finestra */window:'finestra',/* the page is called Settings (tester R8) */settings:'config'});
+const SLASH_ALIASES:Readonly<Record<string,SlashCommandName>>=Object.freeze({rewind:'undo',checkpoint:'undo',subagents:'agents',rc:'remote',/* row 86: the other name of /bug */feedback:'bug',/* row 31: the English word for /finestra */window:'finestra',/* the page is called Settings (tester R8) */settings:'config'});
 export function parseSlashCommand(text:string){const parts=text.trim().replace(/^\//u,'').split(/\s+/u).filter(Boolean);const typed=parts.shift()??'';const name=SLASH_ALIASES[typed]??typed;const known=SLASH_COMMANDS.some(x=>x.name===name);const suggestions=known?[]:SLASH_COMMANDS.map(x=>({n:x.name,d:distance(name,x.name)})).filter(x=>x.d<=Math.max(2,Math.floor(name.length/3))).sort((a,b)=>a.d-b.d||a.n.localeCompare(b.n)).slice(0,3).map(x=>x.n);return{name,args:parts,suggestions};}
 
 export function completeSlashCommand(text:string):string[]{if(!text.startsWith('/'))return[];const raw=text.slice(1);if(/\s/u.test(raw))return[];return SLASH_COMMANDS.map(x=>'/'+x.name).filter(x=>x.startsWith('/'+raw)).sort((a,b)=>a.localeCompare(b));}

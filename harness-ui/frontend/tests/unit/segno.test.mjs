@@ -216,7 +216,7 @@ test('SEG-11 la pagina è servita e costruita: ingresso, stile trasparente, nien
   assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\.anello,\.guarda\{animation:none\}\}/u);
   assert.match(css, /\.segno\.reduce-motion \.anello,\.segno\.reduce-motion \.guarda\{animation:none\}/u, 'giro 4: anche col solo «Riduci movimento» di TALOS');
   const ingresso = leggi('../../src/segno.js');
-  assert.match(ingresso, /e\.source === window && e\.origin === location\.origin/u, 'il ripiego solo dalla pagina stessa (executeJavaScript del guscio)');
+  assert.match(ingresso, /addEventListener\('message', e => \{\s*if \(e\.source !== window \|\| e\.origin !== location\.origin\) return;/u, 'il ripiego solo dalla pagina stessa (executeJavaScript del guscio)');
 });
 
 test('SEG-12 lo stesso annuncio due volte (due pagine principali aperte) non rompe la curva', () => {

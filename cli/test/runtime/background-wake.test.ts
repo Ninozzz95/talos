@@ -6,14 +6,18 @@
  * notified automatically when it finishes»); Cline background-terminal; Hermes `notify_on_complete`; zcode `<task-notification>`.
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import {dummyKey,hermetic} from '../provider/first-run-fixture.ts';
 import {composeWithFake,runTurn,startScriptedProvider,textOf,type ChatRequest} from './r5a-r-fixture.ts';
 
-const COMMAND=`node -e "setTimeout(function(){console.log('finished-bg')},3000)"`;
+const COMMAND='node finished-bg.js';
+const writeJob=(project:string)=>fs.writeFileSync(path.join(project,'finished-bg.js'),"setTimeout(function(){console.log('finished-bg')},3000)\n");
 const endedNote=(request:ChatRequest)=>JSON.stringify(request.body.messages??[]).includes('finished-bg')||/background/iu.test(request.lastUser);
 
 test('a command moved to the background wakes the conversation when it ends',{timeout:180_000},async()=>hermetic(async h=>{
+  writeJob(h.project);
   const key=dummyKey('deepseek');
   const fake=await startScriptedProvider({goodKey:key,respond:(request)=>{
     if(request.lastUser.includes('start the slow job')&&request.toolResults===0)return{kind:'tool',name:/^shell$/u,args:[{pattern:/^(command|comando)$/u,value:COMMAND},{pattern:/^timeout$/u,value:'1000'}]};
@@ -32,12 +36,13 @@ test('a command moved to the background wakes the conversation when it ends',{ti
     assert.ok(fake.requests.length>before,'a new request: the conversation woke by itself');
     const woke=fake.requests[before]!;
     const told=JSON.stringify(woke.body.messages??[]);
-    assert.match(told,/node -e/u,`the model is told which command ended: ${textOf(woke.body.messages?.at(-1)?.content).slice(0,300)}`);
+    assert.match(told,/finished-bg/u,`the model is told which command ended: ${textOf(woke.body.messages?.at(-1)?.content).slice(0,300)}`);
     await context.registry.attendiAssestamento(sessionId);
   }finally{await context.runtime.close?.();await fake.close();}
 }));
 
 test('a command the person stopped does not wake the conversation',{timeout:180_000},async()=>hermetic(async h=>{
+  writeJob(h.project);
   const key=dummyKey('deepseek');
   const fake=await startScriptedProvider({goodKey:key,respond:(request)=>{
     if(request.lastUser.includes('start the slow job')&&request.toolResults===0)return{kind:'tool',name:/^shell$/u,args:[{pattern:/^(command|comando)$/u,value:COMMAND},{pattern:/^timeout$/u,value:'1000'}]};

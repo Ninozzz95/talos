@@ -1,6 +1,7 @@
 import { createServer } from 'node:net';
-import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { randomInt, randomUUID } from 'node:crypto';
+import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { execFile, spawnSync } from 'node:child_process';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -169,23 +170,26 @@ export function consegnaSegreti(proc, avvio) {
 }
 
 // Il backend rifiuta listen(0). La prenotazione viene rilasciata prima dello spawn.
-// Il primo avvio assegna una porta per profilo; i successivi la riusano per mantenere l'origine Chromium.
-// Una collisione fallisce esplicitamente e conserva i dati, senza spostare l'origine in silenzio.
-export async function scegliPortaEffimera() {
-  const port = await new Promise((resolvePort, reject) => {
-    const server = createServer();
+// Stesso indirizzo IPv4 del figlio. Una connect non rileverebbe le riserve di Windows.
+function provaLegame(porta) {
+  return new Promise((resolvePort, reject) => {
+    const server = createServer(socket => socket.destroy());
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(porta, '127.0.0.1', () => {
       const port = server.address().port;
       server.close(errore => errore ? reject(errore) : resolvePort(port));
     });
   });
+}
+
+export async function scegliPortaEffimera() {
+  const port = await provaLegame(0);
   if (!portaValida(port)) throw new Error('Il sistema non ha assegnato una porta consentita.');
   return port;
 }
 
 // The pre-0.1.19 shell recorded its loopback port, but did not pin the Chromium origin.
-// Reuse the last startup of this profile; never copy or rewrite historical storage areas.
+// Only the latest startup of this profile can identify the source of preferences.
 function ultimaPortaDalRegistro(file) {
   let ultima = null;
   for (const nome of [file + '.precedente', file]) {
@@ -207,22 +211,123 @@ function ultimaPortaDalRegistro(file) {
   return ultima?.port;
 }
 
-/** Keep the Chromium origin stable for this desktop profile across full process restarts. */
-export async function scegliPortaPersistente(file) {
-  const read = () => {
-    const stat = lstatSync(file);
-    if (!stat.isFile() || stat.size > 256) throw new Error('File origine Desktop non valido.');
-    let record;
-    try { record = JSON.parse(readFileSync(file, 'utf8')); }
-    catch { throw new Error('File origine Desktop non valido.'); }
-    if (record?.version !== 1 || !portaValida(record.port)) throw new Error('Porta origine Desktop non valida.');
-    return record.port;
-  };
-  try { return read(); }
-  catch (error) { if (error?.code !== 'ENOENT') throw error; }
-  const port = ultimaPortaDalRegistro(join(dirname(file), 'registro.log')) ?? await scegliPortaEffimera();
-  try { writeFileSync(file, JSON.stringify({ version: 1, port }), { flag: 'wx', mode: 0o600, flush: true }); }
-  catch (error) { if (error?.code === 'EEXIST') return read(); throw error; }
+function leggiOrigine(file) {
+  let stat;
+  try { stat = lstatSync(file); }
+  catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
+  if (!stat.isFile() || stat.size > 256) throw new Error('File origine Desktop non valido.');
+  let record;
+  try { record = JSON.parse(readFileSync(file, 'utf8')); }
+  catch { throw new Error('File origine Desktop non valido.'); }
+  if (record?.version !== 1 || !portaValida(record.port)) throw new Error('Porta origine Desktop non valida.');
+  return record.port;
+}
+
+function salvaOrigine(file, port, precedente) {
+  // Il guscio ha il lock del profilo. Mai troncare il pin corrente, neppure se il disco è pieno.
+  const temporaneo = file + '.' + randomUUID() + '.tmp';
+  try {
+    writeFileSync(temporaneo, JSON.stringify({ version: 1, port }), { flag: 'wx', mode: 0o600, flush: true });
+    if (leggiOrigine(file) !== precedente) throw new Error('Origine Desktop cambiata durante l’avvio.');
+    renameSync(temporaneo, file);
+  } catch (errore) {
+    if (errore.code !== 'EEXIST') {
+      try { unlinkSync(temporaneo); } catch { /* non creato o già rimosso */ }
+    }
+    throw errore;
+  }
+}
+
+function esclusioniWindows() {
+  const radice = process.env.SystemRoot;
+  if (process.platform !== 'win32' || !radice || !isAbsolute(radice)) return '';
+  return new Promise(resolve => {
+    execFile(join(radice, 'System32', 'netsh.exe'), ['interface', 'ipv4', 'show', 'excludedportrange', 'protocol=tcp'],
+      { windowsHide: true, shell: false, timeout: 1500, maxBuffer: 128 * 1024, encoding: 'utf8' },
+      (errore, testo) => resolve(errore ? '' : testo));
+  });
+}
+
+async function porteEscluse(leggi) {
+  const escluse = new Uint8Array(65536);
+  let testo;
+  try { testo = await leggi(); } catch { return escluse; }
+  for (const riga of testo.split('\n')) {
+    const estremi = /^\s*(\d{1,5})\s+(\d{1,5})\s*\*?\s*$/u.exec(riga);
+    if (!estremi) continue;
+    const da = Number(estremi[1]), a = Number(estremi[2]);
+    if (da > 0 && da <= a && a <= 65535) escluse.fill(1, da, a + 1);
+  }
+  return escluse;
+}
+
+// VS Code ritenta solo questi due errori di listen (src/vs/base/node/ports.ts:177).
+const conflitto = errore => errore?.code === 'EADDRINUSE' || errore?.code === 'EACCES';
+
+async function sostituta(vecchia, escluse, tenta, inizio = randomInt(38000, 39000)) {
+  // Dopo ogni legame fallito salta un blocco anche quando netsh non è disponibile.
+  // Le esclusioni note non consumano tentativi. Nessuna porta nella fascia dinamica 49152–65535.
+  const ampiezza = 11000;
+  const passo = Math.ceil(ampiezza / 32);
+  for (let i = 0; i < ampiezza;) {
+    const port = 38000 + (inizio - 38000 + i) % ampiezza;
+    if (port === vecchia || escluse[port]) { i++; continue; }
+    try { await tenta(port); return port; }
+    catch (errore) {
+      if (!conflitto(errore)) throw errore;
+      i += passo;
+    }
+  }
+  throw new Error('Nessuna porta locale disponibile per TALOS. Controlla le porte occupate o riservate dal sistema.');
+}
+
+function erroreManuale(motivo) {
+  return Object.assign(new Error(motivo + ' Cambia o rimuovi TALOS_HARNESS_UI_PORT e riapri TALOS.'), { code: 'PORTA_MANUALE' });
+}
+
+// https://fetch.spec.whatwg.org/#port-blocking (solo >= 1024). Anche la salute del figlio passa da fetch.
+const vietateHTTP = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+
+/*
+ * Porta per profilo (Hermes https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/desktop.md).
+ * La scelta esplicita vincola il listener e merita una diagnosi, come in DeepSeek Harness
+ * https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/host/webserver/README.md#L70
+ * Anche Claude Code (https://code.claude.com/docs/en/mcp#use-a-fixed-callback-port) e Codex
+ * (https://github.com/openai/codex/blob/main/codex-rs/core/src/config/mod.rs) distinguono il callback fissato.
+ * I callback su loopback, anche di pi (https://github.com/earendil-works/pi/blob/main/packages/ai/README.md#L1720),
+ * sono transitori. Qui l'origine custodisce le preferenze e va copiata prima di cambiare il pin.
+ */
+export async function scegliPortaPersistente(file, {
+  portaManuale, tentaLegameFn = provaLegame, leggiEsclusioni = esclusioniWindows, inizio, migra, registro,
+} = {}) {
+  const manuale = portaManuale !== undefined && portaManuale !== '';
+  if (manuale && (!/^\d+$/u.test(portaManuale) || !portaValida(Number(portaManuale)))) {
+    throw erroreManuale('Porta Desktop non valida. Sono ammesse le porte da 1024 a 65535, esclusa la 4174.');
+  }
+  if (manuale && vietateHTTP.has(Number(portaManuale))) throw erroreManuale('Porta ' + Number(portaManuale) + ' bloccata dal browser.');
+  const pin = leggiOrigine(file);
+  const vecchia = pin ?? ultimaPortaDalRegistro(join(dirname(file), 'registro.log'));
+  let port = manuale ? Number(portaManuale) : vecchia;
+  let motivo = 'scelta con TALOS_HARNESS_UI_PORT';
+  if (port === undefined) port = await scegliPortaEffimera();
+  else {
+    try { await tentaLegameFn(port); }
+    catch (errore) {
+      if (!conflitto(errore)) throw errore;
+      motivo = errore.code === 'EACCES' ? 'accesso negato, possibile riserva del sistema' : 'già in uso';
+      if (manuale) throw erroreManuale('Porta ' + port + ' non disponibile (' + motivo + ').');
+      const escluse = await porteEscluse(leggiEsclusioni);
+      if (escluse[vecchia]) motivo = 'riservata da Windows';
+      port = await sostituta(vecchia, escluse, tentaLegameFn, inizio);
+    }
+  }
+  const cambio = vecchia !== undefined && port !== vecchia;
+  if (cambio) {
+    if (!migra || !registro) throw new Error('Cambio porta interrotto per conservare le preferenze Desktop.');
+    await migra(vecchia, port);
+  }
+  if (port !== pin) salvaOrigine(file, port, pin);
+  if (cambio) registro('porta ' + vecchia + (manuale ? '' : ' non disponibile') + ' (' + motivo + '): uso ' + port);
   return port;
 }
 

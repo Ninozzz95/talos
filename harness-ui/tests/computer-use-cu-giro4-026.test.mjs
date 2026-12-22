@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { eseguiCompito } from '../src/computer-use/ciclo.mjs';
 import { programmiDelPiano, righeDeiProgrammi, sottosistemaGrafico, browserRegistrati } from '../src/computer-use/programmi-del-piano.mjs';
 import { validaDomandeUtente, LIMITI_DOMANDA_UTENTE } from '../src/user-question-contract.mjs';

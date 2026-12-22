@@ -198,7 +198,7 @@ export async function eseguiNelRecinto({ source, args = null, agent, spend, caps
   const limits = validateCaps(caps, spend);
   if (typeof agent !== 'function') throw new WorkflowProgramError('WORKFLOW_PROGRAM_INVALID_HOST', 'an agent(prompt, options, ctx) host function is required');
   const usage = {
-    agents: 0, replayed: 0, live: 0, costUsd: 0, cpuMs: 0, interruptCause: null, resultBytes: 0, heapBytes: 0, unsettled: 0, cleanup: null,
+    agents: 0, replayed: 0, live: 0, costUsd: 0, estimatedCalls: 0, estimatedUsd: 0, cpuMs: 0, interruptCause: null, resultBytes: 0, heapBytes: 0, unsettled: 0, cleanup: null,
   };
   const logs = [];
   const snapshot = () => ({ ...usage });
@@ -305,9 +305,14 @@ export async function eseguiNelRecinto({ source, args = null, agent, spend, caps
     if (reservation) {
       // A failed call may still have cost money: its reported cost counts, else the estimate.
       const reported = failed ? failed?.costUsd : result?.costUsd;
-      const actualUsd = typeof reported === 'number' && Number.isFinite(reported) && reported >= 0 ? reported : reservation.estimateUsd;
+      /* cure C2 (judge re-read L2, ALTO 2): the cost the provider declared is what the run pays (pi-subagent
+         COST-ACCOUNTING.md: «does not estimate prices»); a call without it falls back on the estimate, counted apart in
+         usage.estimatedCalls / usage.estimatedUsd so the spend is never shown as measured when it was guessed */
+      const misurato = typeof reported === 'number' && Number.isFinite(reported) && reported >= 0;
+      const actualUsd = misurato ? reported : reservation.estimateUsd;
       try { limits.spend.settle(reservation, { actualUsd }); } catch { /* the controller keeps its own record */ }
       usage.costUsd += actualUsd;
+      if (!misurato) { usage.estimatedCalls += 1; usage.estimatedUsd += actualUsd; }
     }
     startNext();
     if (!failed) {

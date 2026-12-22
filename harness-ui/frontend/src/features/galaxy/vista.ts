@@ -10,13 +10,13 @@
  * il nome del corpo col fuoco si misura per primo e si scansa); Codex elenca gli agenti per stato (`agents_overview_view.rs:75-80`).
  */
 import { RaccoltaSonda, SOGLIA_SONDA_MS, decidiAutomatico, disegnoDaUsare, type Automatico, type Composizione, type Disegno } from './capacita.ts';
-import { CicloGalaxy, densitaTela, fpsDelDisegno } from './ciclo.ts';
+import { CicloGalaxy, densitaTela, fpsDelDisegno, seguiMotoRidotto } from './ciclo.ts';
 import { DisegnoMinimal, TAVOLOZZE, livelloDi, type Bersaglio, type Penna } from './disegno-minimal.ts';
 import { DisegnoRich } from './disegno-rich.ts';
 import { ZOOM, centra, type Area, type Camera } from './disposizione.ts';
 import { el, ico, segnoEl } from './dom.ts';
 import type { ImpostazioniGalaxy } from './impostazioni.ts';
-import type { CorpoGalaxy, Ingressi, SessioneElenco, SistemaGalaxy } from './modello.ts';
+import type { CorpoGalaxy, Ingressi, ModelloGalaxy, SessioneElenco, SistemaGalaxy } from './modello.ts';
 import { PilaEsc } from './pila.ts';
 import { Mappa, bersaglioIn, cerca, esistevaAllora, passaFiltro, riassuntoSistema, statiAllora, type Lettura, type StoriaGalaxy } from './scena.ts';
 import { FILTRI, nelFiltro, type Filtro, type StatoGalaxy } from './stati.ts';
@@ -57,6 +57,35 @@ export interface Voce { readonly k: string; readonly t: string | Node; readonly 
 const FILTRO_CHIAVE: Readonly<Record<Filtro, string>> = Object.freeze({ tutte: 'fAll', serve: 'fServe', lavoro: 'fWorking', errore: 'fErrors', fermi: 'fStopped', nuove: 'fNew', finite: 'fDone' });
 const SEGNO_FILTRO: Readonly<Partial<Record<Filtro, StatoGalaxy>>> = Object.freeze({ serve: 'serve', lavoro: 'lavoro', errore: 'errore', fermi: 'pausa', nuove: 'nuova', finite: 'finita' });
 const MIN_MS = 60_000;
+/** Il posto della scheda di passaggio (bozzetto `mostraPassa` :3400-3406): a destra e sotto il corpo, non oltre W-310 e H-90, come nel bozzetto.
+ *  Difetto 900x600 (revisione 16-17/12): a misura fissa copriva le barre dei comandi e, alta, usciva sotto. Si sposta SOLO quando non c'è spazio:
+ *  dentro [8, W-8] in largo e fra le barre (`area()`) in alto; alta al massimo quanto l'area, poi scorre dentro (galaxy.css `.gx-passa`).
+ *  Prova dal vivo 18/12, difetto 3: a destra il bordo è quello dell'area (A.x1), che si ferma prima della coda «Ti serve» o del pannello: a 900x600
+ *  la scheda copriva la coda e il suo bottone. Come il tooltip della mappa di Hermes, tenuto dentro il riquadro libero (`render.ts:631-632`). */
+export function postoPassa(x: number, y: number, w: number, h: number, W: number, H: number, A: Area): { left: number; top: number; alta: number } {
+  const alta = Math.max(0, A.y1 - A.y0); const hh = Math.min(h, alta);
+  return { left: Math.max(8, Math.min(Math.min(W - 8, A.x1) - w, W - 310, x + 16)), top: Math.max(A.y0, Math.min(A.y1 - hh, H - 90, y + 14)), alta };
+}
+
+/** La scheda di passaggio va via quando sotto il puntatore non c'è più il suo corpo (prova dal vivo 18/12, difetto 2: clic su un sole, Esc, «0»
+ *  e la camera si sposta col puntatore fermo; la scheda restava sul cielo vuoto). Hermes ripesca il corpo sotto il puntatore a ogni mossa
+ *  (`star-map.tsx:836-846`); qui anche dopo ogni fotogramma, perché la camera si muove pure senza mossa del puntatore. */
+/** Giro 3 (giudice 18/12 12:33): la chiave di ciò che la vista mostra dopo una lettura dell'elenco. Col movimento ridotto e sessioni vive il
+ *  ciclo si svegliava a ogni lettura (ogni 2 s) anche con gli stessi dati: dal vivo 1,7 fotogrammi e 0,7 disegni al secondo a vista ferma.
+ *  Dentro: sistemi, corpi, stati, motivi, token, lune, titoli, le comete al minuto, il minuto dell'orologio (le scritte «da 14 min») e il posto
+ *  (area e misure: la disposizione le legge). Fuori la riga grezza e l'ordine: le azioni leggono la riga al clic. Come il ciclo di Hermes che si
+ *  ferma quando niente cambia (`budgeted-loop.ts:14-17`) e si risveglia solo dagli abbonati del negozio (`star-map.tsx:211-213`). */
+export function chiaveDellaLettura(m: ModelloGalaxy | null, adesso: number, posto: unknown): string {
+  return JSON.stringify([Math.floor(adesso / 60_000), posto, m], (k, v: unknown) => (k === 'sessione' || k === 'ordine' ? undefined : k === 'tra' && typeof v === 'number' ? Math.floor(v / 60_000) : v));
+}
+/** Cosa fa una lettura: niente con la stessa chiave; con una chiave nuova la vista e UN disegno, col cielo fisso solo se cambia la firma dei dati (G1). */
+export function decidiLettura(prima: { readonly chiave: string; readonly firma: string }, ora: { readonly chiave: string; readonly firma: string }): { rendi: boolean; fondo: boolean } {
+  const rendi = ora.chiave !== prima.chiave; return { rendi, fondo: rendi && ora.firma !== prima.firma };
+}
+
+export function passaDaTogliere(passaDi: string, sotto: { readonly k: string; readonly id: string } | null): boolean {
+  return !sotto || !passaDi || `${sotto.k}:${sotto.id}` !== passaDi;
+}
 
 export class SchermataGalaxy {
   readonly doc: Document; readonly radice: HTMLElement; readonly porte: Porte; readonly mappa = new Mappa(); readonly pila: PilaEsc;
@@ -78,6 +107,7 @@ export class SchermataGalaxy {
   /** L10-A (A1): l'ultimo fotogramma ha disegnato il nome del corpo col fuoco (solo i pianeti ne hanno uno) */ private nomeFuocoAVista = false;
   /** L10-A (A4): le comete dell'ultimo fotogramma (automazioni in arrivo), per nome e frase */ private comete = new Map<string, { readonly nome: string; readonly frase: string }>();
   /** L10-A (A3): quale corpo dice la scheda di Sbircia e quando è stata scritta (si rifà al cambio o ogni secondo, non a ogni fotogramma) */ private passaDi = ''; private passaAlle = 0;
+  /** difetto 2 del 18/12: l'ultimo posto del puntatore sulla tela (null quando è fuori), per ripescare il corpo della scheda dopo ogni disegno */ private puntatore: [number, number] | null = null;
 
   constructor(doc: Document, radice: HTMLElement, porte: Porte) {
     this.doc = doc; this.radice = radice; this.porte = porte; this.pila = new PilaEsc(() => porte.finestraSopra());
@@ -189,7 +219,7 @@ export class SchermataGalaxy {
         stella: idDi('stella', fuoco), scelto: idDi('pianeta', sel), passa, zone: this.zone() }, fondo, [g(this.tele[1]!), g(this.tele[2]!)]);
       g(this.tele[3]!).clearRect(0, 0, this.W * this.dpr, this.H * this.dpr); this.bersagli = esito.bersagli; nomeFuoco = esito.nomeFuoco;
     }
-    this.otto.dopoDisegno(); this.scriviFuoco(fuoco, nomeFuoco);
+    this.otto.dopoDisegno(); this.scriviFuoco(fuoco, nomeFuoco); this.seguiPassa();
   }
   private adesso(): number { return (this.doc.defaultView ?? globalThis).performance.now(); }
   private ricordaComete(comete: readonly { readonly id: string; readonly nome: string; readonly frase: string }[]): void {
@@ -234,25 +264,36 @@ export class SchermataGalaxy {
   /* ---------- i dati ---------- */
   /** Una lettura nuova dell'elenco (l'app la chiama a ogni lettura, ogni 2 s se qualcosa lavora, ogni 15 s se no). */
   aggiorna(): void {
-    this.S.errore = null; const r = this.radice.getBoundingClientRect();
+    this.S.errore = null;
+    /* revisione L10 (R7): a vista chiusa niente posti, niente misura della radice e niente ridisegno, solo il modello per la bolla della barra;
+       il resto si rifà una volta all'apertura (mostra) */
+    if (!this.visibile) {
+      this.mappa.soloModello(this.porte.lettura(), this.porte.ingressi, Date.now()); this.daRifare = true;
+      if (this.S.sel?.k === 'pianeta' && !this.mappa.corpo(this.S.sel.id)) this.S.sel = null;
+      return;
+    }
+    this.daRifare = false; const r = this.radice.getBoundingClientRect();
     this.mappa.leggi(this.porte.lettura(), this.porte.ingressi, Date.now(), this.area(), Math.max(1, r.width || this.W), Math.max(1, r.height || this.H));
     if (this.S.sel?.k === 'pianeta' && !this.mappa.corpo(this.S.sel.id)) this.S.sel = null;
-    if (this.visibile) this.rendiTutto();
     /* G1: il cielo fisso si rifà quando i dati cambiano (stati, token, sistemi), non a ogni lettura (ogni 2 s se qualcosa lavora): il bozzetto
-       lo rifà solo se la sua firma cambia (:705); la firma dei due disegni copre anche il resto (soli, orbite, camera, tema) */
-    const firma = this.firmaDati(); this.ridisegna(firma !== this.ultimaFirmaDati); this.ultimaFirmaDati = firma;
+       lo rifà solo se la sua firma cambia (:705); la firma dei due disegni copre anche il resto (soli, orbite, camera, tema).
+       Giro 3: con la stessa chiave (decidiLettura) niente DOM e niente disegno, così col movimento ridotto il ciclo dorme anche fra le letture. */
+    const ora = { chiave: chiaveDellaLettura(this.mappa.modello, Date.now(), [this.area(), this.W, this.H]), firma: this.firmaDati() };
+    const d = decidiLettura({ chiave: this.ultimaChiave, firma: this.ultimaFirmaDati }, ora); this.ultimaChiave = ora.chiave; this.ultimaFirmaDati = ora.firma;
+    if (!d.rendi) return;
+    this.rendiTutto(); this.ridisegna(d.fondo);
   }
-  private ultimaFirmaDati = '';
+  private ultimaFirmaDati = ''; private ultimaChiave = ''; private daRifare = false;
   private firmaDati(): string {
     return (this.mappa.modello?.sistemi ?? []).map((s) => `${s.chiave}:${s.corpi.map((c) => `${c.id}/${this.mappa.statoDi(c)}/${c.token ?? ''}`).join(',')}`).join(';');
   }
   /** L'elenco non risponde: niente falsa calma (bozzetto, aggancio B5). */
-  erroreElenco(dalle: string): void { this.S.errore = dalle; if (this.visibile) this.rendiTutto(); }
+  erroreElenco(dalle: string): void { this.S.errore = dalle; this.ultimaChiave = ''; if (this.visibile) this.rendiTutto(); }
   contaServe(): number { return this.mappa.modello?.tiServe.length ?? 0; }
 
   /** La vista entra a schermo. */
   mostra(): void {
-    this.visibile = true; this.avviaSonda(); this.misura(); this.pannello.nuovaApertura(); this.rendiTutto();
+    this.visibile = true; this.avviaSonda(); this.misura(); if (this.daRifare) this.aggiorna(); this.pannello.nuovaApertura(); this.rendiTutto();
     if (this.mappa.haDati) this.vola(this.mappa.camera, true);
     this.ciclo.impostaNascosta(false); this.doc.defaultView?.requestAnimationFrame(() => this.tela.focus({ preventScroll: true }));
   }
@@ -287,7 +328,7 @@ export class SchermataGalaxy {
     input.value = valore;
     const cercaBox = this.h('div', { class: 'gx-cerca', role: 'search' }, this.ico('cerca'), input, this.h('kbd', { text: '/' }), ris);
     const scambio = this.h('div', { class: 'gx-scambio gx-vetro', role: 'radiogroup', 'aria-label': this.T('viewGroup') },
-      ...(['mappa', 'elenco'] as const).map((v) => this.h('button', { type: 'button', role: 'radio', 'data-gx': `v-${v}`, 'aria-checked': String(this.S.vista === v), onclick: () => this.cambiaVista(v) },
+      ...(['mappa', 'elenco'] as const).map((v) => this.h('button', { type: 'button', role: 'radio', 'data-gx': `v-${v}`, title: this.T(v === 'mappa' ? 'map' : 'list'), 'aria-checked': String(this.S.vista === v), onclick: () => this.cambiaVista(v) },
         this.ico(v === 'mappa' ? 'galaxy' : 'elenco'), this.h('span', { text: this.T(v === 'mappa' ? 'map' : 'list') }))));
     const mov = this.h('button', { class: 'gx-tondo', type: 'button', 'data-gx': 'movimento', 'aria-pressed': String(this.S.movFermo), title: this.T('keyP'), onclick: () => this.fermaMovimento() },
       this.ico(this.S.movFermo ? 'play' : 'pausa'), this.h('span', { text: this.T(this.S.movFermo ? 'resumeMotion' : 'pauseMotion') }));
@@ -345,14 +386,14 @@ export class SchermataGalaxy {
     const daX = (e: PointerEvent): void => { const r = cur.getBoundingClientRect(); const k = Math.max(0, Math.min(1, (e.clientX - r.left - 12) / Math.max(1, r.width - 24))); metti(Math.round(60 - k * 60)); };
     cur.addEventListener('pointerdown', (e) => { cur.setPointerCapture?.(e.pointerId); cur.focus(); daX(e); const mv = (ev: PointerEvent): void => daX(ev); const fine = (): void => { cur.removeEventListener('pointermove', mv); cur.removeEventListener('pointerup', fine); }; cur.addEventListener('pointermove', mv); cur.addEventListener('pointerup', fine); });
     const ind = this.h('div', { class: 'gx-indietro gx-vetro' },
-      this.h('button', { class: 'gx-tondo', type: 'button', 'data-gx': 'replay', onclick: () => { if (this.S.replay) this.S.replay = false; else { this.S.replay = true; if (this.S.indietro <= 0) this.S.indietro = 60; this.dopoIndietro(); } this.ciclo.sveglia(); this.rendiGiu(); } },
+      this.h('button', { class: 'gx-tondo', type: 'button', 'data-gx': 'replay', title: this.T(this.S.replay ? 'pause' : 'replay'), onclick: () => { if (this.S.replay) this.S.replay = false; else { this.S.replay = true; if (this.S.indietro <= 0) this.S.indietro = 60; this.dopoIndietro(); } this.ciclo.sveglia(); this.rendiGiu(); } },
         this.ico(this.S.replay ? 'pausa' : 'play'), this.h('span', { text: this.T(this.S.replay ? 'pause' : 'replay') })), this.h('label', { text: this.T('lookBack') }), cur, out);
     const zoom = this.h('div', { class: 'gx-zoom gx-vetro', role: 'group', 'aria-label': 'Zoom' },
       this.h('button', { type: 'button', 'data-gx': 'z-meno', 'aria-label': this.T('zoomOut'), onclick: () => this.zoomDi(1 / 1.4) }, '−'),
       this.h('span', { class: 'gx-livello', text: this.T(liv === 'galassia' ? 'zGalaxy' : liv === 'progetto' ? 'zProject' : 'zSession') }),
       this.h('button', { type: 'button', 'data-gx': 'z-piu', 'aria-label': this.T('zoomIn'), onclick: () => this.zoomDi(1.4) }, '+'));
     const tondo = (k: string, icona: string, testo: string, f: () => void, premuto?: boolean): HTMLButtonElement =>
-      this.h('button', { class: 'gx-tondo', type: 'button', 'data-gx': k, 'aria-pressed': premuto === undefined ? null : String(premuto), onclick: f }, this.ico(icona), this.h('span', { text: testo }));
+      this.h('button', { class: 'gx-tondo', type: 'button', 'data-gx': k, title: testo, 'aria-pressed': premuto === undefined ? null : String(premuto), onclick: f }, this.ico(icona), this.h('span', { text: testo }));
     this.rifai(this.giu, [ind, zoom, tondo('tutto', 'tutto', this.T('wholeGalaxy'), () => this.tuttaLaGalassia()),
       tondo('legenda', 'info', this.T('howToRead'), () => this.apriFoglio('legenda'), this.S.foglio === 'legenda'),
       tondo('tasti', 'tastiera', this.T('keys'), () => this.apriFoglio('tasti'), this.S.foglio === 'tasti'), this.otto.angolo()]);
@@ -514,15 +555,21 @@ export class SchermataGalaxy {
     if (typeof globalThis.ResizeObserver === 'function') { const ro = new globalThis.ResizeObserver(() => { if (this.visibile) this.misura(); }); ro.observe(this.radice); this.ro = ro; }
     this.doc.addEventListener('visibilitychange', () => { if (this.doc.hidden) this.sonda?.azzera(); /* L8: una pagina nascosta non misura il PC */ this.ciclo.impostaNascosta(this.doc.hidden || !this.visibile); }, sig);
     vista.addEventListener('blur', () => this.ciclo.impostaFuoco(false), sig); vista.addEventListener('focus', () => this.ciclo.impostaFuoco(true), sig);
+    /* cura 17/12 (prova da utente, difetto 8): il moto ridotto del sistema o «Riduci movimento» di TALOS arriva al ciclo all'avvio e a ogni cambio */
+    seguiMotoRidotto(() => this.calma, (m) => { this.ciclo.impostaMovimento(m); this.radice.classList.toggle('gx-ridotto', m === 'ridotto'); }, [
+      (f) => vista.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change', f, sig),
+      (f) => { const MO = (vista as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver; const corpo = this.doc.body; if (!MO || !corpo) return;
+        const mo = new MO(f); mo.observe(corpo, { attributes: true, attributeFilter: ['class'] }); this.via.signal.addEventListener('abort', () => mo.disconnect()); },
+    ]);
     const t = this.tela; const pos = (e: MouseEvent): [number, number] => { const r = t.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     t.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; this.trascina = { x: e.clientX, y: e.clientY, cam: this.mappa.camera, mosso: false }; t.setPointerCapture?.(e.pointerId); }, sig);
     t.addEventListener('pointermove', (e) => {
       const d = this.trascina;
       if (d && (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 4 || d.mosso)) { d.mosso = true; this.mappa.camera = { ...d.cam, x: d.cam.x - (e.clientX - d.x) / d.cam.z, y: d.cam.y - (e.clientY - d.y) / d.cam.z }; this.otto.mossa(); this.ridisegna(true); return; }
-      const [x, y] = pos(e); const b = bersaglioIn(this.bersagli, x, y); const id = b ? b.id : null; t.style.cursor = b ? 'pointer' : 'grab';
+      const [x, y] = pos(e); this.puntatore = [x, y]; const b = bersaglioIn(this.bersagli, x, y); const id = b ? b.id : null; t.style.cursor = b ? 'pointer' : 'grab';
       if (id !== this.S.sopra) { this.S.sopra = id; this.ridisegna(); } if (!this.S.sbircia) this.mostraPassa(b, x, y); /* Sbircia accesa: la scheda è del fuoco */
     }, sig);
-    t.addEventListener('pointerleave', () => { if (!this.S.sbircia) this.passa.hidden = true; if (this.S.sopra) { this.S.sopra = null; this.ridisegna(); } }, sig);
+    t.addEventListener('pointerleave', () => { this.puntatore = null; if (!this.S.sbircia) this.passa.hidden = true; if (this.S.sopra) { this.S.sopra = null; this.ridisegna(); } }, sig);
     t.addEventListener('pointerup', (e) => { const d = this.trascina; this.trascina = null; if (d?.mosso) return; const [x, y] = pos(e); this.clic(bersaglioIn(this.bersagli, x, y)); }, sig);
     t.addEventListener('wheel', (e) => { e.preventDefault(); const [x, y] = pos(e); this.zoomDi(e.deltaY < 0 ? 1.12 : 1 / 1.12, x, y); }, { ...sig, passive: false });
     t.addEventListener('contextmenu', (e) => { e.preventDefault(); const [x, y] = pos(e); this.menuSu(bersaglioIn(this.bersagli, x, y), x, y); }, sig);
@@ -537,10 +584,22 @@ export class SchermataGalaxy {
     }, sig);
     this.doc.addEventListener('pointerdown', (e) => { const m = this.radice.querySelector('.gx-menu'); if (m && !m.contains(e.target as Node)) this.chiudiMenu(false); }, { ...sig, capture: true });
   }
+  /** Difetto 2 del 18/12: la scheda del passaggio è del corpo SOTTO il puntatore; se la camera lo ha portato via (clic, Esc, «0», zoom da tasti), via anche lei. */
+  private seguiPassa(): void {
+    if (this.S.sbircia || this.passa.hidden) return;
+    const p = this.puntatore; const sotto = p ? bersaglioIn(this.bersagli, p[0], p[1]) : null;
+    if (passaDaTogliere(this.passaDi, sotto)) { this.passa.hidden = true; this.passaDi = ''; }
+  }
   /** La scheda di passaggio (bozzetto `mostraPassa` :3400-3406): il pianeta col suo stato, il sole coi conti, la cintura, la cometa. */
   private mostraPassa(b: Bersaglio | null, x: number, y: number): void {
     if (!b || !this.scriviPassa(b)) { this.passa.hidden = true; this.passaDi = ''; return; }
-    this.passa.hidden = false; this.passa.style.left = `${Math.max(8, Math.min(this.W - 310, x + 16))}px`; this.passa.style.top = `${Math.max(8, Math.min(this.H - 90, y + 14))}px`;
+    this.passa.hidden = false; this.mettiPassa(x, y);
+  }
+  /** Mette la scheda al suo posto (postoPassa): misura la scheda vera e la tiene dentro l area fra le barre. */
+  private mettiPassa(x: number, y: number): void {
+    const p = this.passa; const P = postoPassa(x, y, p.offsetWidth, p.offsetHeight, this.W, this.H, this.area());
+    const l = `${P.left}px`, t = `${P.top}px`, a = Number.isFinite(P.alta) ? `${Math.round(P.alta)}px` : '';
+    if (p.style.left !== l) p.style.left = l; if (p.style.top !== t) p.style.top = t; if (p.style.maxHeight !== a) p.style.maxHeight = a;
   }
   private scriviPassa(b: Bersaglio): boolean {
     const T = this.T.bind(this); let pezzi: Node[] | null = null;
@@ -573,8 +632,7 @@ export class SchermataGalaxy {
   private mostraSbircia(): void {
     const f = this.fuocoOra(); if (!f || !Number.isFinite(f.x) || !Number.isFinite(f.y)) { this.passa.hidden = true; return; }
     if (this.passaDi !== `${f.k}:${f.id}` || Date.now() - this.passaAlle > 1000) { this.mostraPassa(f, f.x, f.y); return; }
-    const l = `${Math.max(8, Math.min(this.W - 310, f.x + 16))}px`, t = `${Math.max(8, Math.min(this.H - 90, f.y + 14))}px`;
-    if (this.passa.style.left !== l) this.passa.style.left = l; if (this.passa.style.top !== t) this.passa.style.top = t; this.passa.hidden = false;
+    this.passa.hidden = false; this.mettiPassa(f.x, f.y);
   }
   private clic(b: Bersaglio | null): void {
     this.tela.focus({ preventScroll: true });

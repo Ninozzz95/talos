@@ -46,6 +46,11 @@ export function creaCicloDiVita({
       return stato;
     } catch (errore) {
       if (mia !== generazione) return stato;
+      // Solo un intervento della persona può cambiare una porta imposta nell'ambiente.
+      if (errore?.code === 'PORTA_MANUALE') {
+        vaiA('arreso', { errore: errore.message, riavvii: riavviiConsecutivi });
+        return stato;
+      }
       return guasto(null, { motivo: 'avvio-fallito', errore: errore?.message ?? String(errore) });
     }
   }

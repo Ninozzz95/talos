@@ -98,6 +98,15 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
   const ordinati = [...assoluti].sort(ordinePercorsi);
   const account = accountDelleImpronte(assoluti);
   let progressivo = 0;
+  let ultimoIncidente = null;
+  let numeroIncidente = 0;
+  const segnalati = new WeakSet();
+  const segnala = (esito) => {
+    const nuovi = [...esito.ripristinati, ...esito.errori].filter(v => !segnalati.has(v));
+    if (!nuovi.length) return;
+    for (const v of nuovi) segnalati.add(v);
+    ultimoIncidente = { id: ++numeroIncidente, rejected: false, restored: !esito.errori.length };
+  };
   const nomeCopia = (f) => `${f}.changed-${new Date(adesso()).toISOString().replace(/[:.]/g, '-')}-${process.pid}-${(progressivo += 1)}`;
   /** I ripristini fatti fuori dal controllo (l'avvio, `scrivi`): li riferisce il controllo dopo. */
   let daRiferire = { ripristinati: [], errori: [] };
@@ -336,11 +345,18 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
     for (const [k, voceAvvio] of daPotare) { const tolte = await pota(stato.get(k).percorso, voceAvvio.copia); if (tolte) voceAvvio.tolte = tolte; }
     daPotare.clear();
     for (const s of stato.values()) await esamina(s, esito);
+    segnala(esito);
     return esito;
   }
 
   return Object.freeze({
     file: Object.freeze(assoluti),
+    incidente: () => ultimoIncidente && { ...ultimoIncidente },
+    rifiuta(id) {
+      if (!ultimoIncidente || ultimoIncidente.id !== id || !ultimoIncidente.restored) return false;
+      ultimoIncidente.rejected = true;
+      return true;
+    },
     custodisce: (f) => typeof f === 'string' && f.length > 0 && stato.has(chiaveDi(f)),
     /** Sincrono, per i lettori: il testo approvato (null = assente o incerto). Mai il file. */
     testo: (f) => voce(f).testo,

@@ -79,6 +79,8 @@ import { istruzioniDiProgetto, trovaRadiceProgetto, TETTO_BYTE_PREDEFINITO } fro
 import { schedaDiLavoro } from './scheda-di-lavoro.mjs';
 import { costoElenco } from './costo-elenco.mjs';
 import { createHash } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { avvolgiDati, avvisoSospetto, luogoDellaFonte } from './kernel/confine-dati.mjs';
 
 /*
@@ -131,6 +133,87 @@ export const RINNOVA_IN_SOTTOFONDO = true;
 
 /** La memoria dei preamboli già costruiti, per `cartella|permesso|modello`. */
 const cache = new Map();
+
+/*
+ * RIGA 51 (Prestazioni, 17/12/2026): il preambolo PRONTO PRIMA DEL CLIC.
+ * Fino a ieri `segnalaFileCambiati` buttava le voci e il clic dopo le ricostruiva: quattro `git` e la
+ * camminata della mappa DENTRO il tempo al primo token. Ora la cartella buttata si ricorda
+ * (`daRipreparare`) e si riprepara a fine giro (`ripreparaContesto`), quando la persona legge.
+ * ⛔ Mai un preparato VECCHIO: `generazioni` cresce a ogni cambio della cartella e un preparato nato
+ *   prima di un cambio non entra in cache; la FIRMA della testa di git (HEAD + punta del ramo, letti dal
+ *   disco senza lanciare git) si confronta a ogni riuso, come un validatore di HTTP (RFC 9110 §8.8):
+ *   ramo o commit cambiati da fuori ⇒ si ricostruisce.
+ * Hermes fa la stessa scelta all'ingrosso: istantanea fissata per sessione con la cartella come chiave
+ *   (`agent/system_prompt.py:713-727`), rifatta solo se la cartella cambia.
+ */
+const inCorso = new Map();
+const daRipreparare = new Map();
+const generazioni = new Map();
+export const TETTO_DA_RIPREPARARE = 32;
+
+/*
+ * ⛔ HEAD, `.git` e `commondir` sono file del PROGETTO: il loro contenuto può essere ostile (revisione del giudice, 17/12).
+ *   Ogni lettura ha un tetto di 4 KB (Hermes legge i suoi segnalini con `stream.read(4097)`,
+ *   `hermes_cli/gateway_connections_ssh_programs.py:125`); oltre il tetto la firma è `null` e il preambolo si ricostruisce.
+ */
+export const TETTO_FIRMA_BYTE = 4096;
+class OltreIlTetto extends Error {}
+
+/* Un ramo si legge solo se ha la forma di un ref di git: `refs/…`, niente segmenti `.`/`..`/vuoti, niente barre rovesciate,
+   due punti né caratteri di controllo (git check-ref-format li rifiuta tutti). Altrimenti `join` uscirebbe dal deposito. */
+const ramoSicuro = (ramo) => ramo.startsWith('refs/')
+  && !/[\\:\u0000-\u001f\u007f]/u.test(ramo)
+  && !ramo.split('/').some((pezzo) => pezzo === '..' || pezzo === '.' || pezzo === '');
+
+/**
+ * La firma della testa di git: `HEAD` e la punta del ramo, letti dal disco (gitrepository-layout(5)).
+ * Costa due `readFile`, contro quattro processi git. `''` fuori da un deposito o se un file non si legge (stabile: si riusa,
+ *   com'era prima della riga 51); `null` se un file supera il tetto o `gitdir:` chiede un secondo salto (mai riuso: si ricostruisce).
+ * Segue i worktree (`.git` file con `gitdir:`) e i rami nel deposito comune (`commondir`), UN salto solo come git:
+ * un `gitdir:` che porta a un altro file `gitdir:` non si segue.
+ * ⛔ Packed-refs: un ramo che sta solo in `packed-refs` dà una punta vuota, prima e dopo, e la firma resta quella di HEAD.
+ *   Un commit fatto da fuori però scrive il ref SCIOLTO, e allora la firma cambia: lo si accetta così (git gc può
+ *   reimpacchettare un ramo e far cambiare la firma una volta di più: costa una ricostruzione, mai un preambolo vecchio).
+ */
+export async function firmaDellaTesta(cartella, fs) {
+  const disco = { stat, readFile, ...(fs ?? {}) };
+  const leggi = async (percorso) => {
+    const info = await disco.stat(percorso);
+    if (info?.size > TETTO_FIRMA_BYTE) throw new OltreIlTetto(percorso);
+    const testo = String(await disco.readFile(percorso, 'utf8'));
+    if (Buffer.byteLength(testo) > TETTO_FIRMA_BYTE) throw new OltreIlTetto(percorso); // cresciuto fra stat e lettura
+    return testo.trim();
+  };
+  /* Un file che manca vale «niente»; uno oltre il tetto ferma tutto. */
+  const tenta = (percorso) => leggi(percorso).catch((errore) => { if (errore instanceof OltreIlTetto) throw errore; return null; });
+  for (let corrente = resolve(cartella); ;) {
+    let punto = null;
+    try { punto = await disco.stat(join(corrente, '.git')); } catch { punto = null; }
+    if (punto) {
+      try {
+        let dirGit = join(corrente, '.git');
+        if (!punto.isDirectory()) {
+          const percorso = /^gitdir:[ \t]*(.+)$/u.exec((await leggi(dirGit)).split(/\r?\n/u)[0])?.[1]?.trim();
+          if (!percorso) return ''; // `.git` senza `gitdir:`: git stesso lo rifiuta
+          dirGit = resolve(corrente, percorso);
+          if (!(await disco.stat(dirGit)).isDirectory()) return null; // un salto solo
+        }
+        const testa = await leggi(join(dirGit, 'HEAD'));
+        const ramo = /^ref:\s*(\S+)$/u.exec(testa)?.[1];
+        if (!ramo || !ramoSicuro(ramo)) return testa;
+        let punta = await tenta(join(dirGit, ramo));
+        if (punta === null) {
+          const comune = await tenta(join(dirGit, 'commondir'));
+          punta = comune ? await tenta(join(resolve(dirGit, comune), ramo)) : null;
+        }
+        return `${testa}\n${punta ?? ''}`;
+      } catch (errore) { return errore instanceof OltreIlTetto ? null : ''; }
+    }
+    const sopra = dirname(corrente);
+    if (sopra === corrente) return '';
+    corrente = sopra;
+  }
+}
 
 const chiaveDi = (cartella, permesso, modello) => `${cartella}|${permesso ?? ''}|${modello ?? ''}`;
 
@@ -193,7 +276,14 @@ export async function contestoDelProgetto({
   const ora = adesso();
   const chiave = chiaveDi(cartella, permesso, modello) + (senzaIstruzioni === true ? '|senza-istruzioni' : '');
 
-  const voce = cache.get(chiave);
+  const input = { cartella, creaFiltro, permesso, modello, piattaforma, tettoIstruzioni, tettoTokenMappa, statoVolatile, senzaIstruzioni, contatore, finestra, deps };
+  const voceInCache = cache.get(chiave);
+  /* Riga 51: un riuso vale solo se la testa di git è quella della costruzione (ramo cambiato o commit da
+     fuori ⇒ scheda vecchia). Senza stato di git nella scheda la firma non conta e non si legge. */
+  const firmaOra = voceInCache && statoVolatile !== false ? await firmaDellaTesta(cartella, deps.fs).catch(() => null) : null;
+  /* `null` = testa illeggibile o oltre il tetto: mai riuso, nemmeno se anche la costruzione aveva `null`. */
+  const fresca = voceInCache && (statoVolatile === false || (firmaOra !== null && firmaOra === voceInCache.testa));
+  const voce = fresca ? voceInCache : null;
   if (voce && ora - voce.quando < VALIDITA_MS) {
     /* ⛔ `riusato` non è un dettaglio da registro: è la prova che il prefisso mandato al fornitore
        è lo STESSO di prima. Se fosse sempre `false`, questo modulo starebbe ricostruendo il
@@ -211,13 +301,27 @@ export async function contestoDelProgetto({
     return { ...voce.esito, riusato: true, stantio: true };
   }
 
-  return costruisciPreambolo({ cartella, creaFiltro, permesso, modello, piattaforma, tettoIstruzioni, tettoTokenMappa, statoVolatile, senzaIstruzioni, contatore, finestra, deps, chiave });
+  /* Riga 51: una sola costruzione per chiave. Il clic che arriva mentre la ripreparazione è in corso la
+     aspetta invece di rifarla (due processi git doppi e due camminate per lo stesso testo). */
+  const giaInCorso = inCorso.get(chiave);
+  if (giaInCorso) {
+    await giaInCorso.catch(() => null);
+    if (cache.has(chiave)) return contestoDelProgetto(input);
+  }
+  const promessa = costruisciPreambolo({ ...input, chiave })
+    .finally(() => { if (inCorso.get(chiave) === promessa) inCorso.delete(chiave); });
+  inCorso.set(chiave, promessa);
+  return promessa;
 }
 
 /** La costruzione vera, separata dalla lettura della cache perché il rinnovo in sottofondo la chiama da solo. */
 async function costruisciPreambolo({ cartella, creaFiltro, permesso, modello, piattaforma, tettoIstruzioni, tettoTokenMappa, statoVolatile, senzaIstruzioni, contatore, finestra, deps, chiave, rinnovo = false }) {
   const adesso = deps.adesso ?? (() => Date.now());
   const ora = adesso();
+  /* Riga 51: la generazione della cartella e la firma della testa si leggono PRIMA di costruire: se
+     cambiano durante la costruzione, il testo nato qui potrebbe già essere vecchio. */
+  const generazione = generazioni.get(cartella) ?? 0;
+  const firmaPromessa = statoVolatile === false ? Promise.resolve(null) : firmaDellaTesta(cartella, deps.fs).catch(() => null);
   const filtro = await filtroGitignore(creaFiltro, cartella);
 
   /*
@@ -324,7 +428,15 @@ async function costruisciPreambolo({ cartella, creaFiltro, permesso, modello, pi
      una voce buttata: si scrive solo se la chiave è ancora quella attesa o se non c'è niente. */
   const precedente = cache.get(chiave);
   if (rinnovo && !precedente) return esito; // buttata da segnalaFileCambiati mentre si ricostruiva: cartella cambiata, mappa vecchia
-  cache.set(chiave, { quando: ora, esito, rinnovo: precedente?.rinnovo ?? null });
+  const testa = await firmaPromessa;
+  const ingresso = { cartella, creaFiltro, permesso, modello, piattaforma, tettoIstruzioni, tettoTokenMappa, statoVolatile, senzaIstruzioni, contatore, finestra, deps };
+  if ((generazioni.get(cartella) ?? 0) !== generazione) {
+    /* Riga 51: la cartella è cambiata mentre si costruiva. Il testo serve a chi l'ha chiesto (com'era
+       prima della cura), ma NON entra in cache: resta da ripreparare, così il clic dopo non lo riusa. */
+    ricordaDaRipreparare(chiave, ingresso);
+    return esito;
+  }
+  cache.set(chiave, { quando: ora, esito, rinnovo: precedente?.rinnovo ?? null, testa, ingresso });
   return esito;
 }
 
@@ -429,16 +541,53 @@ export function preamboloVistoDa(storia) {
 export function segnalaFileCambiati(cartella) {
   if (typeof cartella !== 'string') return false;
   const prefisso = cartella + '|';
+  /* Riga 51: ogni costruzione in corso su questa cartella è ora vecchia (vedi `costruisciPreambolo`). */
+  generazioni.set(cartella, (generazioni.get(cartella) ?? 0) + 1);
   let tolte = 0;
   for (const chiave of [...cache.keys()]) {
-    if (chiave.startsWith(prefisso)) { cache.delete(chiave); tolte += 1; }
+    if (chiave.startsWith(prefisso)) {
+      const { ingresso } = cache.get(chiave);
+      if (ingresso) ricordaDaRipreparare(chiave, ingresso);
+      cache.delete(chiave);
+      tolte += 1;
+    }
   }
   return tolte > 0;
+}
+
+/* Tetto ai preparati da rifare: oltre si scorda il più vecchio (una Map tiene l'ordine d'inserimento). */
+function ricordaDaRipreparare(chiave, ingresso) {
+  daRipreparare.delete(chiave);
+  daRipreparare.set(chiave, ingresso);
+  while (daRipreparare.size > TETTO_DA_RIPREPARARE) daRipreparare.delete(daRipreparare.keys().next().value);
+}
+
+/**
+ * RIGA 51 — ripreparare il preambolo di una cartella PRIMA del clic.
+ * Si chiama a fine giro (il registro delle sessioni, quando la persona legge la risposta): ricostruisce
+ * solo le chiavi che `segnalaFileCambiati` ha buttato, con gli stessi ingressi dell'ultima volta.
+ * ⛔ Nessuna voce buttata ⇒ nessun lavoro e nessun processo git: chi non apre sessioni non paga niente.
+ * ⛔ Non lancia mai: un errore di ripreparazione lascia il clic com'era (si costruirà lì).
+ * @returns {Promise<Array<object|null>>} gli esiti delle chiavi ripreparate (vuoto se non c era niente da rifare)
+ */
+export function ripreparaContesto(cartella) {
+  if (typeof cartella !== 'string' || cartella === '') return Promise.resolve([]); // sempre un elenco (giudice, 17/12)
+  const prefisso = cartella + '|';
+  const avviate = [];
+  for (const [chiave, ingresso] of [...daRipreparare]) {
+    if (!chiave.startsWith(prefisso)) continue;
+    daRipreparare.delete(chiave);
+    avviate.push(contestoDelProgetto(ingresso).catch(() => null));
+  }
+  return Promise.all(avviate);
 }
 
 /** Svuota tutto. Serve alle prove, e a un riavvio pulito. */
 export function dimenticaTuttiGliElenchi() {
   const quanti = cache.size;
   cache.clear();
+  inCorso.clear();
+  daRipreparare.clear();
+  generazioni.clear();
   return quanti;
 }

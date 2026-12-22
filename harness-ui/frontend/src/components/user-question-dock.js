@@ -1,4 +1,5 @@
 import { t, tn } from './lingua.js';
+import { collegaConsenso } from './computer-use/esperienza.js';
 /* Ask Question is a tool result surface, not a new view or modal. */
 
 /*
@@ -187,6 +188,7 @@ export function mountUserQuestionDock({ root, composer, question, onSubmit, annu
   let stage = 'answer';
   let corrente = 0;
   let busy = false;
+  let consensoPc = null;
   let resolved = false;
   let destroyed = false;
   let avvisoRipresa = '';
@@ -533,6 +535,7 @@ export function mountUserQuestionDock({ root, composer, question, onSubmit, annu
     if (destroyed) return;
     if (resolved && next.stage !== 'resolved') return;
     if (next.stage === 'resolved') {
+      consensoPc?.risolta();
       resolved = true;
       stage = 'resolved';
       fermaConto?.();
@@ -682,6 +685,7 @@ export function mountUserQuestionDock({ root, composer, question, onSubmit, annu
   root.append(card);
   root.hidden = false;
   render();
+  consensoPc = collegaConsenso({ card, question });
   if (Number.isFinite(scadenzaMs) && scadenzaMs > 0) {
     const aggiornaConto = () => {
       if (resolved || destroyed) { fermaConto?.(); fermaConto = null; return; }
@@ -719,6 +723,7 @@ export function mountUserQuestionDock({ root, composer, question, onSubmit, annu
     destroy: () => {
       if (destroyed) return;
       destroyed = true;
+      consensoPc?.distruggi();
       fermaConto?.();
       fermaConto = null;
       card.remove();

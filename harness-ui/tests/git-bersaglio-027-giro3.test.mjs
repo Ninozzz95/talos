@@ -7,9 +7,9 @@
  *   Le tabelle BASE le ha misurate la sonda del revisore (sonda-livelli.mjs, sonda-firma-numero.mjs) su una copia di 7165b06c4.
  * ⛔ NESSUNA PROVA ESEGUE IL COMANDO DEL MODELLO: git si lancia solo per creare i depositi; i programmi di prova escono e basta.
  */
-import test from 'node:test';
+import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, cpSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,17 +25,12 @@ const nomeDel = ([livello, permessi]) => `${livello}${permessi ? '+sempre' : ''}
 const GANCI_DI_HUSKY = ['applypatch-msg', 'commit-msg', 'post-applypatch', 'post-checkout', 'post-commit', 'post-merge', 'post-rewrite', 'pre-applypatch',
   'pre-auto-gc', 'pre-commit', 'pre-merge-commit', 'pre-push', 'pre-rebase', 'prepare-commit-msg'];
 
-function depositi(t) {
+function costruisci() {
   const r = realpathSync.native(mkdtempSync(join(tmpdir(), 'talos-git-giro3-'))).replace(/\\/gu, '/');
   const casa = `${r}/casa`;
   mkdirSync(casa, { recursive: true });
-  const era = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
-  Object.assign(process.env, { HOME: casa, USERPROFILE: casa, GIT_CONFIG_NOSYSTEM: '1' });
+  Object.assign(process.env, { HOME: casa, USERPROFILE: casa, GIT_CONFIG_NOSYSTEM: '1' }); // per tutto il file: il after del describe lo rimette
   writeFileSync(`${casa}/.gitconfig`, '[user]\n\tname = x\n\temail = x@x\n');
-  t.after(() => {
-    for (const [k, v] of Object.entries(era)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
-    return rimuoviCartellaDiProva(r);
-  });
   const git = (cwd, ...a) => { const e = spawnSync('git', a, { cwd, windowsHide: true, encoding: 'utf8' }); assert.equal(e.status, 0, `git ${a.join(' ')}: ${e.stderr}`); return e.stdout; };
   const crea = (d, chiavi = []) => {
     mkdirSync(d, { recursive: true }); git(d, 'init', '-q', '.'); writeFileSync(`${d}/a.txt`, 'x\n'); git(d, 'add', 'a.txt'); git(d, 'commit', '-qm', 'a');
@@ -76,7 +71,35 @@ function depositi(t) {
   d.gancioExe = crea(`${r}/gancio-exe`); copyFileSync(process.execPath, `${d.gancioExe}/.git/hooks/post-index-change.exe`);
   d.gancioBat = crea(`${r}/gancio-bat`); writeFileSync(`${d.gancioBat}/.git/hooks/post-index-change.bat`, '@exit 0\r\n');
   d.fsm = crea(`${r}/fsm`, [['core.fsmonitor', 'P']]);
-  return d;
+  return { r, casa, d };
+}
+
+/* Il mondo si costruisce UNA volta per file (before) e ogni prova ne riceve una copia sua (cpSync, coi tempi dei file).
+   I percorsi assoluti dello stampo dentro i metadati di git (.git/config, worktrees/<nome>/gitdir, il file .git di una copia di lavoro,
+   .git/modules/<nome>/config) si puntano sulla copia; i file del deposito (anche .gitmodules, che è nella storia) restano com'erano.
+   HOME/USERPROFILE/GIT_CONFIG_NOSYSTEM sono dello stampo per tutto il file: l'ambiente è uno solo per il processo. */
+let stampo = null;
+const prove = [];
+function prova(...a) { prove.push(a); }
+function ripunta(cartella, da, a, dentroGit = false) {
+  for (const voce of readdirSync(cartella, { withFileTypes: true })) {
+    const p = `${cartella}/${voce.name}`;
+    const git = dentroGit || voce.name === '.git';
+    if (voce.isDirectory()) { if (!(dentroGit && (voce.name === 'objects' || voce.name === 'hooks'))) ripunta(p, da, a, git); continue; }
+    if (!git || voce.name === 'index') continue;
+    const testo = readFileSync(p, 'utf8');
+    if (!testo.includes(da)) continue;
+    const fd = openSync(p, 'r+'); // r+: git nasconde il file .git di una copia di lavoro e Windows non riapre in «w» un file nascosto (EPERM)
+    try { const b = Buffer.from(testo.split(da).join(a)); ftruncateSync(fd, 0); writeSync(fd, b, 0, b.length, 0); } finally { closeSync(fd); }
+  }
+}
+function depositi(t) {
+  assert.ok(stampo, 'lo stampo si costruisce nel before');
+  const r = realpathSync.native(mkdtempSync(join(tmpdir(), 'talos-git-giro3-'))).replace(/\\/gu, '/');
+  t.after(() => rimuoviCartellaDiProva(r));
+  cpSync(stampo.r, r, { recursive: true, preserveTimestamps: true });
+  ripunta(r, stampo.r, r);
+  return Object.fromEntries(Object.entries(stampo.d).map(([k, v]) => [k, r + v.slice(stampo.r.length)]));
 }
 
 async function esito(comando, cartella, [livelloAccesso, permessiPerAttrezzo]) {
@@ -84,7 +107,7 @@ async function esito(comando, cartella, [livelloAccesso, permessiPerAttrezzo]) {
   const e = await verificaPermessoScrittura({ tipo: 'shell', comando }, { livelloAccesso, cartella, permessiPerAttrezzo, consensiSessione: {}, chiediApprovazioneFn: async (q) => { domande.push(q); return false; } });
   return domande.length ? (domande[0].gitEsegue ? 'g' : 'c') : e.consentito ? 'm' : 'r';
 }
-async function riga(comando, cartella) { let s = ''; for (const l of LIVELLI) s += await esito(comando, cartella, l); return s; }
+async function riga(comando, cartella) { return (await Promise.all(LIVELLI.map((l) => esito(comando, cartella, l)))).join(''); } // i sette livelli insieme, come nella via B
 
 /* nome ⇒ [cartella della chat, comando, su 7165b06c4, oggi]; una lettera per livello: SL, SL+s, SP, SP+s, CP, CP+s, AP (m muto, c carta,
    g carta di git, r rifiuto). Depositi sotto la TEMP, come nel giro 2 (in Scrive nel progetto la TEMP non è «fuori dal progetto»). */
@@ -112,7 +135,7 @@ const FORME = {
 };
 const CONTROLLI = new Set(); // via B (giudice v3217): le forme con -C sono come su 7165b06c4, nessuna eccezione
 
-test('GB027-20 PROVA DEI LIVELLI del giro 3: clone parziale, booleani di git, husky, gancio .exe, chdir attaccato; nessuna forma che fa partire un programma più muta di 7165b06c4', { skip: process.platform !== 'win32' && 'forme di cmd e ganci .exe: la tabella è misurata su Windows' }, async (t) => {
+prova('GB027-20 PROVA DEI LIVELLI del giro 3: clone parziale, booleani di git, husky, gancio .exe, chdir attaccato; nessuna forma che fa partire un programma più muta di 7165b06c4', { skip: process.platform !== 'win32' && 'forme di cmd e ganci .exe: la tabella è misurata su Windows' }, async (t) => {
   const d = depositi(t);
   const peggio = [], diversi = [];
   for (const [nome, [dove, comando, prima, dopo]] of Object.entries(FORME)) {
@@ -124,7 +147,7 @@ test('GB027-20 PROVA DEI LIVELLI del giro 3: clone parziale, booleani di git, hu
   assert.deepEqual(diversi, []);
 });
 
-test('GB027-21 R2: log.showSignature letto come lo legge git (interi, k/m/g, negativi, 0x10, 010, senza «=», vuoto), in ogni livello', async (t) => {
+prova('GB027-21 R2: log.showSignature letto come lo legge git (interi, k/m/g, negativi, 0x10, 010, senza «=», vuoto), in ogni livello', async (t) => {
   const d = depositi(t);
   const r = d.pulita.slice(0, d.pulita.lastIndexOf('/'));
   for (const nome of ['2', '1k', 'meno1', '0x10', '010', 'yes', 'on', 'uno', 'senza-uguale']) {
@@ -141,7 +164,7 @@ test('GB027-21 R2: log.showSignature letto come lo legge git (interi, k/m/g, neg
   assert.equal(await esito('git -c log.showSignature=0x0 log -1', `${r}/firma-2`, ['accesso-pieno']), 'm', 'la riga che spegne vince');
 });
 
-test('GB027-22 R1: clone parziale (extensions.partialClone, remote.*.promisor, remote.*.partialclonefilter) chiede in ogni livello, anche nella cartella della chat', async (t) => {
+prova('GB027-22 R1: clone parziale (extensions.partialClone, remote.*.promisor, remote.*.partialclonefilter) chiede in ogni livello, anche nella cartella della chat', async (t) => {
   const d = depositi(t);
   const r = d.pulita.slice(0, d.pulita.lastIndexOf('/'));
   for (const nome of ['lazy', 'lazy-promisor', 'lazy-filtro']) {
@@ -154,7 +177,7 @@ test('GB027-22 R1: clone parziale (extensions.partialClone, remote.*.promisor, r
   assert.equal(await esito('git show HEAD~1:a.txt', `${r}/lazy-falso`, ['accesso-pieno']), 'm');
 });
 
-test('GB027-23 rumore (decisione 375): husky 9 (core.hooksPath=.husky/_ senza ganci di lettura), 20 comandi, nessuna carta di git, nessuna carta in più di 7165b06c4; con un post-index-change la carta c\'è', async (t) => {
+prova('GB027-23 rumore (decisione 375): husky 9 (core.hooksPath=.husky/_ senza ganci di lettura), 20 comandi, nessuna carta di git, nessuna carta in più di 7165b06c4; con un post-index-change la carta c\'è', async (t) => {
   const d = depositi(t);
   const COMANDI = ['git status', 'git status --short', 'git log --oneline -5', 'git log -1', 'git diff', 'git diff --stat', 'git diff --cached',
     'git show HEAD', 'git branch', 'git rev-parse --show-toplevel', 'git ls-files', 'git blame a.txt', 'git grep x', 'git describe --always',
@@ -163,8 +186,9 @@ test('GB027-23 rumore (decisione 375): husky 9 (core.hooksPath=.husky/_ senza ga
   const carte = [];
   for (const livello of LIVELLI) {
     let n = 0;
-    for (const comando of COMANDI) {
-      const c = await esito(comando, d.husky, livello);
+    const lettere = await Promise.all(COMANDI.map((comando) => esito(comando, d.husky, livello))); // i 20 controlli insieme: ognuno è indipendente (consensi nuovi a ogni chiamata)
+    for (const [i, comando] of COMANDI.entries()) {
+      const c = lettere[i];
       assert.notEqual(c, 'g', `husky ${nomeDel(livello)}: ${comando}`);
       if (c === 'c') n += 1;
     }
@@ -176,7 +200,7 @@ test('GB027-23 rumore (decisione 375): husky 9 (core.hooksPath=.husky/_ senza ga
   assert.equal(await esito('git status', d.huskyLettura, ['accesso-pieno']), 'g', 'husky con un post-index-change: carta');
 });
 
-test('GB027-24 programmiDiUnaLettura del giro 3: booleani da git, clone parziale, cartella dei ganci, ganci della configurazione', async () => {
+prova('GB027-24 programmiDiUnaLettura del giro 3: booleani da git, clone parziale, cartella dei ganci, ganci della configurazione', async () => {
   const uscite = (config, { dove = 'C:/c/.git\nC:/c\n', indice = '', booleani = '' } = {}) => {
     const chiamate = [];
     const eseguiGit = async (argomenti, cartella, ambiente) => {
@@ -224,4 +248,16 @@ test('GB027-24 programmiDiUnaLettura del giro 3: booleani da git, clone parziale
   assert.deepEqual(await programmiDiUnaLettura('C:/c', { ...uscite(cfg('local', 'hook.x.command\n', 'local', 'hook.x.event\npost-index-change')), esisteGancio: nessunGancio }), []);
   /* cmd: `chdir..\x` attaccato è `chdir ..\x` (mutante A21); via B: un cd porta la riga fuori dal cancello di git, come su 7165b06c4 */
   assert.equal(invocazioniDiGitInLettura('chdir..\\x && git status'), null);
+});
+
+const era = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
+describe('git-bersaglio-027-giro3', { concurrency: true }, () => {
+  before(() => {
+    stampo = costruisci();
+  });
+  after(() => {
+    for (const [k, v] of Object.entries(era)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    return stampo && rimuoviCartellaDiProva(stampo.r);
+  });
+  for (const a of prove) test(...a);
 });

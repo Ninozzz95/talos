@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { eseguiCompito, EVENTI, durataDelVolo } from '../src/computer-use/ciclo.mjs';
 import { PIENO_PRIMA_159 } from './computer-use-pieno-prima-159.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
 const PIENO = PIENO_PRIMA_159;
@@ -58,7 +58,7 @@ test('CUR-03: l\'annuncio arriva dopo il passo «annuncio» e prima di agire, co
   const p = porte({ risposte: [{ azioni: [{ tipo: 'premi', ref: 'b1' }, { tipo: 'premi', ref: 'b3' }] }, { fine: { riuscito: true } }] });
   Object.assign(p.porte, conFette()); p.porte.fette = p.fette;
   const r = await eseguiCompito({ testoDellaPersona: 'vai avanti', politica: PIENO, porte: p.porte });
-  assert.equal(r.esito, 'riuscito');
+  assert.equal(r.outcome, 'unverified');
   const a = annunci(p);
   assert.equal(a.length, 2);
   assert.deepEqual(a[0].finestra, FINESTRA);
@@ -78,7 +78,7 @@ test('CUR-03: l\'annuncio arriva dopo il passo «annuncio» e prima di agire, co
 test('CUR-04: tempo vero: il clic parte non prima di t0+durata', async () => {
   const p = porte({ risposte: [{ azioni: [{ tipo: 'premi', ref: 'b1' }] }, { fine: { riuscito: true } }] });
   const r = await eseguiCompito({ testoDellaPersona: 'vai avanti', politica: PIENO, porte: p.porte });
-  assert.equal(r.esito, 'riuscito');
+  assert.equal(r.outcome, 'unverified');
   const ann = p.eventi.find((e) => e.nome === EVENTI.annuncio);
   assert.ok(p.eseguite[0].quando - ann.quando >= 840, `attesa misurata ${p.eseguite[0].quando - ann.quando} ms`);
 });
@@ -137,7 +137,7 @@ test('CUR-05d: l\'attesa di serie toglie il suo ascoltatore di abort a ogni fett
     const vera = p.porte.agisci;
     p.porte.agisci = (azione, bersaglio, segnale) => { alClic.push(vivi.get(segnale)?.length ?? 0); return vera(azione, bersaglio, segnale); };
     const r = await eseguiCompito({ testoDellaPersona: 'vai avanti', politica: PIENO, porte: p.porte });
-    assert.equal(r.esito, 'riuscito');
+    assert.equal(r.outcome, 'unverified');
     assert.equal(annunci(p)[0].durata, 850, '17 fette di serie, senza la porta attendi');
   } finally { P.addEventListener = add; P.removeEventListener = rem; }
   assert.deepEqual(alClic, [0], `ascoltatori di abort rimasti sul segnale del passo al clic: ${alClic}`);
@@ -208,7 +208,7 @@ test('CUR-09: nessun punto (elemento senza rettangolo, azione senza x,y) ⇒ nes
   const p = porte({ risposte: [{ azioni: [{ tipo: 'premi', ref: 'b9' }] }, { fine: { riuscito: true } }] });
   Object.assign(p.porte, conFette()); p.porte.fette = p.fette;
   const r = await eseguiCompito({ testoDellaPersona: 'x', politica: PIENO, porte: p.porte });
-  assert.equal(r.esito, 'riuscito'); assert.equal(p.eseguite.length, 1);
+  assert.equal(r.outcome, 'unverified'); assert.equal(p.eseguite.length, 1);
   assert.equal(annunci(p).length, 0); assert.equal(p.fette.length, 0);
 });
 
@@ -242,7 +242,7 @@ test('CUR-11: dall\'attrezzo: la finestra letta dall\'aiutante arriva nell\'annu
       emetti: (nome, dati) => eventi.push({ nome, dati }), ...extra };
     const r = await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) })(NOME_COMPUTER_USE, { task: 'type hello in Notepad' },
       { fase: 'esegui', toolCallId: 'call-1', segnale: new AbortController().signal, livelloAccesso: 'scrittura-progetto', sessione: valore });
-    assert.equal(r.ok, true, r.testo);
+    assert.equal(r.outcome, 'unverified', r.testo);
     return eventi.filter((e) => e.nome === EVENTI.annuncio).map((e) => e.dati);
   };
   const lento = await giro({});
@@ -283,7 +283,7 @@ test('CUR-11b: dall\'attrezzo, la porta del moto ridotto in forma di funzione: v
       emetti: (nome, dati) => eventi.push({ nome, dati }) };
     const r = await creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) })(NOME_COMPUTER_USE, { task: 'type hello in Notepad' },
       { fase: 'esegui', toolCallId: 'call-1b', segnale: new AbortController().signal, livelloAccesso: 'scrittura-progetto', sessione: valore });
-    assert.equal(r.ok, true, r.testo);
+    assert.equal(r.outcome, 'unverified', r.testo);
     return eventi.filter((e) => e.nome === EVENTI.annuncio).map((e) => e.dati.durata);
   };
   assert.deepEqual(await durata(() => true), [0], 'la funzione vera: niente volo');

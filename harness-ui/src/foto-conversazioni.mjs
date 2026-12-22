@@ -13,7 +13,7 @@
  * finisca, e si misura); nessuna riscrittura se la conversazione non è cresciuta; niente sotto i 20 GB liberi; scrittura su un nome
  * temporaneo e poi rinomina, così uno spegnimento a metà lascia al più un file temporaneo, che all'avvio si butta.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, unlinkSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -23,6 +23,14 @@ import { scriviAtomico } from './research-store.mjs';
 export const SCHEMA_INDICE_FOTO = 'talos.engine-snapshots.v1';
 const FILE_INDICE = 'indice.json';
 const FILE_PROPRIETARIO = 'proprietario.json';
+
+export async function azioneSlot(supervisor, azione, filename) {
+  const r = await supervisor.request('/slots/0?action=' + azione, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename }), signal: AbortSignal.timeout(120_000) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j) throw Object.assign(new Error(j?.error?.message ?? 'HTTP ' + r.status), { code: 'HTTP_' + r.status });
+  return j;
+}
 /** a process that answers signal 0 is alive (EPERM: alive, not ours to signal) */
 function processoVivo(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e?.code === 'EPERM'; } }
 const TEMPORANEO = /^t[0-9a-f]{32}\.bin$/u;
@@ -41,7 +49,7 @@ export function nomeDellaFoto(modello, sessione) {
  * @param {() => number} o.tettoConversazioni  bytes, 0 = off («Memoria delle conversazioni»)
  * @param {() => number} o.discoLibero  bytes free on the disk of `cartella`
  */
-export async function creaFotoConversazioni({ cartella, motore, identita, tettoConversazioni = () => 8 * 1024 ** 3, discoLibero = () => Infinity,
+export async function creaFotoConversazioni({ cartella, motore, identita, migrazioneVerificata = () => false, tettoConversazioni = () => 8 * 1024 ** 3, discoLibero = () => Infinity,
   adesso = () => Date.now(), avvisa = (m) => console.warn(m), tettoAttesaMs = 1_000, pid = process.pid, vivo = processoVivo } = {}) {
   if (typeof cartella !== 'string' || !cartella) throw new TypeError('creaFotoConversazioni: cartella is required');
   const percorso = (file) => join(cartella, file);
@@ -127,6 +135,61 @@ export async function creaFotoConversazioni({ cartella, motore, identita, tettoC
 
   return Object.freeze({
     proprietario: true,
+    // One temporary slot, never indexed. The regular reader cannot restore it, even after a crash.
+    // Hold the queue across both processes so an end-of-turn save cannot publish a half-restored slot.
+    conMigrazione({ modelId, prima, dopo, riapri }) {
+      return inFila(async () => {
+        const s = motoreAdesso();
+        const sessione = residente;
+        const nato = ordine;
+        const valida = () => ordine === nato && !dimenticate.has(sessione) && tetto() > 0;
+        const fredda = async () => { await riapri(); return 'rilettura'; };
+        if (prima !== 65536 || dopo !== 98304 || !sessione || !valida() || s?.modelId !== modelId
+          || s.windowTokens !== prima || !Number.isSafeInteger(s.processo) || !/^[a-f0-9]{64}$/u.test(s.firmaMigrazione)) return fredda();
+        const primaDelSalvataggio = fermo(s);
+        const file = 't' + randomBytes(16).toString('hex') + '.bin';
+        let id, salvata;
+        try {
+          const salva = async () => {
+            if (!migrazioneVerificata(s.firmaMigrazione) || !(discoLibero() >= DISCO_MINIMO)) return;
+            id = await identita(modelId);
+            if (!id || !s.firmaScheda || id.build !== s.firmaScheda || id.finestra !== prima || !valida() || motoreCambiato(primaDelSalvataggio)) return;
+            const r = await motore.slot('save', file);
+            if (r?.id_slot === 0 && r.filename === file && Number.isSafeInteger(r.n_saved) && r.n_saved >= MINIMO_TOKEN
+              && r.n_saved <= prima && r.n_written > 0 && r.n_written <= tetto() && (await stat(percorso(file))).size === r.n_written
+              && valida() && !motoreCambiato(primaDelSalvataggio)) salvata = r;
+          };
+          try { await salva(); } catch { avvisa('[snapshots] growth save unavailable, reading the prompt again'); }
+
+          await riapri();
+          const n = motoreAdesso();
+          if (!salvata || !valida() || n?.modelId !== modelId || !Number.isSafeInteger(n.processo)
+            || n.processo === primaDelSalvataggio.processo || n.windowTokens !== dopo || n.firmaMigrazione !== s.firmaMigrazione) return 'rilettura';
+          const aperto = fermo(n);
+          let nuova;
+          try { nuova = await identita(modelId); } catch { return 'rilettura'; }
+          if (!nuova || nuova.finestra !== dopo || nuova.build !== n.firmaScheda || !n.firmaScheda
+            || !stessaIdentita({ ...id, finestra: dopo, build: n.firmaScheda }, nuova) || !valida() || motoreCambiato(aperto)) return 'rilettura';
+          try {
+            const r = await motore.slot('restore', file);
+            if (r?.id_slot === 0 && r.filename === file && r.n_read === salvata.n_written && r.n_restored === salvata.n_saved
+              && valida() && !motoreCambiato(aperto)) {
+              residente = sessione;
+              return 'verificata';
+            }
+          } catch { /* a failed restore may have touched the cache */ }
+          if (!motoreCambiato(aperto)) {
+            let pulita = false;
+            try {
+              const r = await motore.slot('erase');
+              pulita = r?.id_slot === 0 && Number.isSafeInteger(r.n_erased) && r.n_erased >= 0;
+            } catch { /* reopen below */ }
+            if (!pulita && !motoreCambiato(aperto)) await riapri();
+          }
+          return 'rilettura';
+        } finally { await via(file); }
+      });
+    },
     /**
      * Before the message goes to the engine. `{ esito, ms? }`: 'rimessa' (restore_ms of the engine, and how long the wait for a save in
      * progress took), 'gia-sulla-scheda', 'assente', 'identita-diversa', 'spenta', 'motore-senza-foto', 'non-riuscita'.

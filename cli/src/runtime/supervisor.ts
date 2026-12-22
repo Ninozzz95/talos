@@ -229,6 +229,7 @@ export function createRuntimeSupervisor(options:Options){
     folderTrust(){return current?.folderTrust?.()??null;},
     async processes(){return (await ensureRuntime()).processes?.()??[];},
     async stopProcess(sessionId,toolCallId){return (await ensureRuntime()).stopProcess?.(sessionId,toolCallId)??'unknown';},
+    async consumptionReport(sessionId){return (await ensureRuntime()).consumptionReport?.(sessionId)??null;},
     async requestSent(sessionId){return (await ensureRuntime()).requestSent?.(sessionId)??null;},
     async machineCapacity(){return (await ensureRuntime()).machineCapacity?.()??null;},
     async modelPreferences(action){return (await ensureRuntime()).modelPreferences?.(action)??null;},

@@ -21,6 +21,7 @@ import {benchCauseText,benchedKeyRefusal} from '../provider/health.ts';
 import {missingKeyText,providerLabel} from '../provider/missing-key.ts';
 import {catalogSourceFromKernel,mergeModelRows,normalizeModelRows,type ModelCatalogRow,type ModelEvidenceSource} from '../provider/model-catalog.ts';
 import {t,tn} from '../i18n/index.ts';
+import {offlineByEnvironment} from '../remote/public-catalog.ts';
 import {kernelProbeDetail,looksItalian} from '../i18n/kernel-map.ts';
 /* R5a lane R, S2 (Q-R5-3): a live list that carries a model's window or output limit feeds its profile. */
 import {rememberProviderModelRows} from '../runtime/model-profile.ts';
@@ -111,6 +112,8 @@ export interface TuiCatalogService{
   testProviderKey(id:string,secret:string,signal?:AbortSignal):Promise<TuiKeyTest>;
   /** What must be said BEFORE the key test runs, when that test is a real one-token request; null otherwise. */
   keyTestNotice(id:string):string|null;
+  /** Row 86, cure L5b: every saved key value (provider and search), so /bug can block a pasted one; throws when unreadable. Never shown. */
+  knownSecrets?():Promise<readonly string[]>;
   setProviderKey(id:string,secret:string,signal?:AbortSignal):Promise<TuiKeySave>;
   clearProviderKey(id:string):Promise<void>;
   answerEnvironmentKey(id:string,answer:EnvironmentKeyAnswer):Promise<void>;
@@ -165,6 +168,10 @@ export type TuiCatalogDeps={
   /** The person's address for a provider (the store's `setRuntime`, which marks it chosen); 14/10/2026, Z.AI. */
   setEndpoint?:(id:string,endpoint:string)=>void;
   clearKey:(id:string)=>void;
+  /** 0.2.9: told after every change of a provider's access (`credentialChanged`): the CLI forgets the lists it shares */
+  onCredentialChanged?:(id:string)=>void;
+  /** Row 86, cure L5b: the saved key values for /bug (report/known-secrets.ts); throws BUG_SECRETS_UNAVAILABLE when unreadable. */
+  knownSecrets?:()=>Promise<readonly string[]>;
   /** ⛔ Never called with `consentiGenerazione`: listing, probing and `talos provider test` do not generate. */
   createProbe:(signal?:AbortSignal)=>{prova:(id:string)=>Promise<any>;elencaModelli:(id:string)=>Promise<any>};
   persistModel:(id:string)=>Promise<void>;
@@ -172,6 +179,8 @@ export type TuiCatalogDeps={
    *  `{consentiGenerazione:true}`, and only for a provider whose registry probe declares `richiestaMinima`. */
   createKeyProbe?:(provider:string,secret:string,signal?:AbortSignal)=>{prova:(id:string,options?:{consentiGenerazione?:boolean})=>Promise<any>};
   fetchImpl?:(url:string,init:RequestInit)=>Promise<Response>;
+  /** 0.2.9: the environment `TALOS_OFFLINE` is read from at every public list request (default: the process's own). */
+  env?:Record<string,string|undefined>;
   environmentKey?:(id:string)=>EnvironmentKeyState|null;
   answerEnvironmentKey?:(id:string,answer:EnvironmentKeyAnswer)=>void;
   chosenProvider?:()=>string|null;
@@ -224,6 +233,11 @@ const AUTHENTICATED_KEY_CHECK:Readonly<Record<string,{path:string}>>=Object.free
  */
 /** Live lists this CLI fetches itself, because the kernel's direct catalog does not cover them. No key is sent. */
 const PUBLIC_MODEL_LIST:Readonly<Record<string,{path:string}>>=Object.freeze({openrouter:{path:'/models'}});
+/* 0.2.9 privacy: with TALOS_OFFLINE on, a PUBLIC list (no key, asked at every turn by usableModels) is never requested;
+   it answers as an unreachable network does, at once. Read at every request, from the process's environment by default. */
+function refuseWhenOffline(env:Record<string,string|undefined>|undefined):void{
+  if(offlineByEnvironment(env??process.env))throw Object.assign(new Error('CATALOG_UNREACHABLE'),{code:'CATALOG_UNREACHABLE',offline:true});
+}
 const KEY_TEST_TIMEOUT_MS=30_000;
 /*
  * R4 Q-R4-10 (gate E10): the models a LOCAL engine has installed, read by this CLI. The kernel's direct catalogue leaves local
@@ -519,7 +533,7 @@ export function createTuiCatalogService(deps:TuiCatalogDeps):TuiCatalogService{
     }
     const own=PUBLIC_MODEL_LIST[provider];
     if(own){
-      if(!deps.fetchImpl)throw Object.assign(new Error('PROVIDER_CATALOG_UNAVAILABLE'),{code:'PROVIDER_CATALOG_UNAVAILABLE'});
+      refuseWhenOffline(deps.env);if(!deps.fetchImpl)throw Object.assign(new Error('PROVIDER_CATALOG_UNAVAILABLE'),{code:'PROVIDER_CATALOG_UNAVAILABLE'});
       let response:Response;
       try{response=await deps.fetchImpl(joinPath(endpointOf(provider),own.path),{method:'GET',headers:{Accept:'application/json'},redirect:'error',signal:timeoutSignal(signal)});}
       catch(error){if((error as any)?.name==='AbortError'&&signal?.aborted)throw error;throw Object.assign(new Error('CATALOG_UNREACHABLE'),{code:'CATALOG_UNREACHABLE'});}
@@ -744,7 +758,7 @@ export function createTuiCatalogService(deps:TuiCatalogDeps):TuiCatalogService{
     credentialEpochs.set(id,epochOf(id)+1);
     checkedThisStart.delete(id);
     rememberProbedState(id,known??{state:'unverified',verified:null,checkedAt:Date.now(),latencyMs:null},{reset:true});
-    tellListeners(id);
+    tellListeners(id);try{deps.onCredentialChanged?.(id);}catch{/* the listener's own failure */}
   };
   /*
    * Review of 0.6.2 (13/10/2026, B1, found while curing it): a provider of `AUTHENTICATED_KEY_CHECK` (OpenRouter) lists its models
@@ -885,6 +899,7 @@ export function createTuiCatalogService(deps:TuiCatalogDeps):TuiCatalogService{
     async selectModel(id,scope){if(scope!=='project-user')throw Object.assign(new Error('CONFIG_SCOPE_INVALID'),{code:'CONFIG_SCOPE_INVALID'});await deps.persistModel(id);},
     testProviderKey,
     keyTestNotice,
+    ...(deps.knownSecrets?{knownSecrets:()=>deps.knownSecrets!()}:{}),
     ...(deps.openRouterLogin?{startOpenRouterLogin:(input?:{paste?:boolean})=>deps.openRouterLogin!(input)}:{}),
     ...(chatgpt?{chatgpt}:{}),
     async setProviderKey(id,secret,signal){

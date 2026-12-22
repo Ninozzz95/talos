@@ -144,18 +144,21 @@ for (const [permessi, livello] of LIVELLI) {
 test('ganci dal terminale, On request: col sì una carta sola per comando, non due', { skip: !gitPresente && 'git assente' }, async () => {
   const cartella = progetto();
   const esito = await giro(cartella, SONDA, 'On request', true);
-  for (const comando of SONDA) assert.equal(esito.per(comando).length, 1, `«${comando}»`);
+  // cura 029, giro finale: `git config core.fsmonitor` scrive un programma da eseguire, fuori dall elenco chiuso: seconda carta
+  for (const comando of SONDA) assert.equal(esito.per(comando).length, comando.includes('fsmonitor') ? 2 : 1, `«${comando}»`);
   assert.equal(existsSync(join(cartella, '.git', 'hooks', 'pre-commit')), true, 'col sì il comando gira');
 });
 
 /* 0.2.7 (giudice v3208): una lettura di git con la chiave che avvia un programma sulla riga ha la carta della 46 E la carta di git del nucleo
-   (`gitEsegue`); il sì della persona alla prima risponde alla seconda, in ogni modo: una carta sola. Il gancio non esiste: git avvisa e basta. */
+   (`gitEsegue`). Dal giro 4 della 029 la chiave fuori dalla lista chiusa tiene la seconda carta. Il gancio non esiste: git avvisa e basta. */
 for (const [permessi] of LIVELLI) {
-  test(`ganci dal terminale, ${permessi}: git -c core.fsmonitor=… status, col sì una carta sola (la 46 vale anche per la carta di git)`, { skip: !gitPresente && 'git assente' }, async () => {
+  test(`ganci dal terminale, ${permessi}: git -c core.fsmonitor=… status, col sì alla 46 resta la seconda carta (fsmonitor avvia un programma)`, { skip: !gitPresente && 'git assente' }, async () => {
     const cartella = progetto();
     const comando = 'git -c core.fsmonitor=./talos-gancio-assente status';
     const esito = await giro(cartella, [comando], permessi, true);
-    assert.equal(esito.per(comando).length, 1, permessi);
+    // fsmonitor runs a program: second card since round 4
+    assert.equal(esito.per(comando).length, 2, permessi);
     assert.equal(esito.per(comando)[0].ganciDiGit, true);
+    assert.notEqual(esito.per(comando)[1].ganciDiGit, true, 'la seconda carta non è un altra 46');
   });
 }

@@ -22,11 +22,15 @@ export type WorkflowCatalogRow={
 export type WorkflowRunStep={type:'prompt'|'skill'|'command';name:string|null;id:string|null;text:string};
 export type WorkflowRunResult={id:string;kind:'command'|'workflow';prompt:string;steps:WorkflowRunStep[]};
 
-type SkillRow={id:string;name:string;description:string;corpo:string};
+type SkillRow={id:string;name:string;description:string;corpo:string;hash?:string;percorso?:string|null};
+/* B1 (16/12/2026): the registry hands back trusted skills, untrusted ones with their reason, and its errors */
+type UntrustedSkillRow={id:string;name:string;description:string;motivo?:string;hash?:string;percorso?:string|null};
+type SkillRegistryError={id?:string;codice?:string;frase?:string;fraseParams?:{percorso?:string}};
+type LoadedSkills={skills:SkillRow[];nonFidate?:UntrustedSkillRow[];errori?:SkillRegistryError[]};
 type Source={row:WorkflowCatalogRow;command?:ProjectCommand;skill?:SkillRow;steps?:WorkflowStep[]};
 type Build={rows:WorkflowCatalogRow[];sources:Map<string,Source>};
 export type WorkflowCatalogInput={projectRoot:string;repoRoot?:string;paths:CliPaths};
-export type WorkflowCatalogDependencies={authority?:TrustAuthority;loadSkills?:()=>Promise<{skills:SkillRow[]}>};
+export type WorkflowCatalogDependencies={authority?:TrustAuthority;loadSkills?:()=>Promise<LoadedSkills>};
 
 function fail(code:string,message=code):never{throw Object.assign(new Error(message),{code});}
 function errorCode(error:unknown,fallback:string){
@@ -62,6 +66,11 @@ function resourceTrust(snapshot:TrustAuthoritySnapshot,path:string):WorkflowCata
 }
 function userTrust():WorkflowCatalogTrust{return{required:false,trusted:true,state:'user-controlled',currentFingerprint:null,trustedFingerprint:null};}
 function skillTrust():WorkflowCatalogTrust{return{required:false,trusted:true,state:'inert-text',currentFingerprint:null,trustedFingerprint:null};}
+function trustedSkill(hash:string|undefined):WorkflowCatalogTrust{return{required:true,trusted:true,state:'trusted',currentFingerprint:hash??null,trustedFingerprint:hash??null};}
+function untrustedSkill(motivo:string|undefined,hash:string|undefined):WorkflowCatalogTrust{
+  return{required:true,trusted:false,state:motivo==='contenuto-cambiato'?'changed':'untracked',currentFingerprint:hash??null,trustedFingerprint:null};
+}
+function skillPath(skill:{id:string;percorso?:string|null}){return typeof skill.percorso==='string'&&skill.percorso?skill.percorso+'/SKILL.md':'.harness-ui-skills/'+skill.id+'/SKILL.md';}
 function validation(valid:boolean,code:string|null=null,message:string|null=null):WorkflowCatalogValidation{return{valid,code,message};}
 
 export function createWorkflowCatalog(input:WorkflowCatalogInput,deps:WorkflowCatalogDependencies={}){
@@ -69,9 +78,11 @@ export function createWorkflowCatalog(input:WorkflowCatalogInput,deps:WorkflowCa
   const repoRoot=()=>input.repoRoot??findTalosRepoRoot(input.projectRoot);
   const loadSkills=deps.loadSkills??(async()=>{
     const mod:any=await importTalosModule(repoRoot(),'skill-registry.mjs');
-    const loaded=await mod.caricaSkill({cartella:input.projectRoot});
+    const cartellaTrust=input.paths.trust.skills??join(input.paths.dataRoot,'trust','skills');
+    const loaded=await mod.skillDaOffrire({cartella:input.projectRoot,cartellaTrust});
     if(!loaded||!Array.isArray(loaded.skills))fail('SKILL_REGISTRY_INVALID');
-    return{skills:loaded.skills};
+    const where=(s:any)=>({...s,percorso:typeof mod.percorsoSkill==='function'?mod.percorsoSkill(s):null});
+    return{skills:loaded.skills.map(where),nonFidate:(loaded.nonFidate??[]).map(where),errori:loaded.errori??[]};
   });
 
   async function build():Promise<Build>{
@@ -116,10 +127,32 @@ export function createWorkflowCatalog(input:WorkflowCatalogInput,deps:WorkflowCa
         const id='skill:'+skill.id;
         const row:WorkflowCatalogRow={
           id,kind:'skill',name:skill.name,description:skill.description,arguments:'',
-          provenance:{scope:'project-skill',path:'.harness-ui-skills/'+skill.id+'/SKILL.md'},
-          validation:validation(true),trust:skillTrust(),executableSteps:0,references:[]
+          provenance:{scope:'project-skill',path:skillPath(skill)},
+          validation:validation(true),trust:trustedSkill(skill.hash),executableSteps:0,references:[]
         };
         sources.set(id,{row,skill});
+      }
+      for(const skill of loaded.nonFidate??[]){
+        if(!skill||typeof skill.id!=='string'||typeof skill.name!=='string')fail('SKILL_REGISTRY_INVALID');
+        const id='skill:'+skill.id;if(sources.has(id))continue;
+        /* the row is visible, the body never travels: no `skill` in the source */
+        const row:WorkflowCatalogRow={
+          id,kind:'skill',name:skill.name,description:typeof skill.description==='string'?skill.description:null,arguments:'',
+          provenance:{scope:'project-skill',path:skillPath(skill)},
+          validation:validation(true),trust:untrustedSkill(skill.motivo,skill.hash),executableSteps:0,references:[]
+        };
+        sources.set(id,{row});
+      }
+      for(const error of loaded.errori??[]){
+        let id='skill:registry-error:'+(typeof error?.id==='string'&&error.id?error.id:'unknown');
+        for(let n=2;sources.has(id);n++)id=id.replace(/#\d+$/u,'')+'#'+n;
+        const code=typeof error?.codice==='string'&&error.codice?error.codice:'SKILL_REGISTRY_INVALID';
+        const row:WorkflowCatalogRow={
+          id,kind:'skill',name:'registry-error',description:null,arguments:'',
+          provenance:{scope:'project-skill',path:typeof error?.fraseParams?.percorso==='string'?error.fraseParams.percorso:'.harness-ui-skills'},
+          validation:validation(false,code,typeof error?.frase==='string'?error.frase:code),trust:skillTrust(),executableSteps:0,references:[]
+        };
+        sources.set(id,{row});
       }
     }catch(error){
       const code=errorCode(error,'SKILL_REGISTRY_INVALID');
@@ -191,7 +224,7 @@ export function createWorkflowCatalog(input:WorkflowCatalogInput,deps:WorkflowCa
         if(step.type==='skill'){
           const matches=[...built.sources.values()].filter(candidate=>candidate.row.kind==='skill'&&candidate.row.validation.valid&&candidate.row.name===step.name);
           if(matches.length===0)fail('WORKFLOW_SKILL_NOT_FOUND');if(matches.length>1)fail('WORKFLOW_SKILL_AMBIGUOUS');
-          const target=matches[0]!;if(!target.skill)fail('WORKFLOW_SKILL_INVALID');
+          const target=matches[0]!;assertRunnableTrust(target,true);if(!target.skill)fail('WORKFLOW_SKILL_INVALID');
           const text=target.skill.corpo;chunks.push(text);rendered.push({type:'skill',name:step.name,id:target.row.id,text});continue;
         }
         const matches=[...built.sources.values()].filter(candidate=>candidate.row.kind==='command'&&candidate.row.name===step.name);

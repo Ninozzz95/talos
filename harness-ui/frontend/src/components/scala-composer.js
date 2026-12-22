@@ -63,14 +63,52 @@ function spazioDelFulmine(barra, win) {
   return fulmine.getBoundingClientRect().width + (chip ? Number.parseFloat(win.getComputedStyle(chip).columnGap) || 0 : 0);
 }
 
+/**
+ * 16/12/2026, 029 fase 1b (foto del giudice): la pillola del consumo era rigida e a 1600 tagliava a metà le icone degli altri
+ *   pulsanti. Ora si stringe lei, prima di tutti (CSS: `flex-shrink` alto), e cede per gradini suoi: 1 i consigli solo pallino,
+ *   2 la memoria senza la parola (resta l'anello), 3 restano i token e il pallino, 4 resta il numero dei token col pallino (la
+ *   parola è nel titolo e nel nome accessibile; misurato a 1280 px: senza il gradino 4 si leggeva «1,84 M to»). Solo se non ci
+ *   sta nemmeno così sale la scala degli altri pulsanti; e quando quelli hanno ceduto, la pillola si riprende lo spazio liberato.
+ */
+export const CONSUMO_MASSIMO = 4;
+
+function consumoTagliato(barra, win) {
+  const pillola = barra.querySelector?.('#consumoRiga');
+  if (!pillola || pillola.hidden) return false;
+  return etichettaTagliata(pillola.querySelector?.('.riassunto'), win);
+}
+
+function gradinoConsumo(barra, gradino) {
+  const pillola = barra.querySelector?.('#consumoRiga');
+  if (!pillola?.dataset) return;
+  if (gradino === 0 || pillola.hidden) delete pillola.dataset.consumoScala; else pillola.dataset.consumoScala = String(gradino);
+}
+
 /** Porta la barra al primo stadio in cui nessuna etichetta è tagliata; torna lo stadio scelto. */
 export function adattaScala(barra, win = globalThis) {
   if (!barra) return 0;
   const fulmine = spazioDelFulmine(barra, win);
+  const tagliataQualcosa = () => ETICHETTE_MISURATE.some((sel, i) => etichettaTagliata(barra.querySelector(sel), win, i === 0 ? fulmine : 0))
+    || consumoTagliato(barra, win);
+  /* il gradino più basso della pillola che, con la scala già scelta, non taglia niente */
+  const riprendiSpazio = () => {
+    const ora = Number(barra.querySelector?.('#consumoRiga')?.dataset?.consumoScala ?? 0);
+    for (let gradino = 0; gradino < ora; gradino += 1) {
+      gradinoConsumo(barra, gradino);
+      if (!tagliataQualcosa()) return;
+    }
+    gradinoConsumo(barra, ora);
+  };
+  delete barra.dataset.scala;
+  for (let gradino = 0; gradino <= CONSUMO_MASSIMO; gradino += 1) {
+    gradinoConsumo(barra, gradino);
+    if (!consumoTagliato(barra, win)) break;
+  }
   for (let stadio = 0; stadio <= STADIO_MASSIMO; stadio += 1) {
     if (stadio === 0) delete barra.dataset.scala; else barra.dataset.scala = String(stadio);
-    const tagliata = ETICHETTE_MISURATE.some((sel, i) => etichettaTagliata(barra.querySelector(sel), win, i === 0 ? fulmine : 0));
-    if (!tagliata) return stadio;
+    if (tagliataQualcosa()) continue;
+    if (stadio > 0) riprendiSpazio();
+    return stadio;
   }
   return STADIO_MASSIMO;
 }
@@ -110,7 +148,7 @@ export function collegaScalaComposer(barra, { win = globalThis, contenitore = ba
     : null;
   ro?.observe(contenitore);
   const mo = typeof win.MutationObserver === 'function' ? new win.MutationObserver(programma) : null;
-  mo?.observe(barra, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
+  mo?.observe(barra, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] }); // ⛔ non `data-consumo-scala`: lo scrive la scala stessa
   // la fine del trascinamento (la classe che se ne va) è il momento di rifarla
   mo?.observe(contenitore, { attributes: true, attributeFilter: ['class'] });
   programma();

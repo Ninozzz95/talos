@@ -8,7 +8,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 
 const PNG = (v = 0) => { const b = Buffer.alloc(25); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0); b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'ascii'); b.writeUInt32BE(1280, 16); b.writeUInt32BE(720, 20); b[24] = v % 256; return b.toString('base64'); };
@@ -95,7 +95,7 @@ const alClicApre = (finestra) => (nome, _x, s) => { if (nome === 'click' && !s.f
 test('G3-01 (v2867, Normal) a new window of the task process after a task click: the card «wants to bring in front» names it, 0 reads of it before the yes; with the yes the task works there', async () => {
   const a = scena({ finestre: [DESKTOP, CHAT], lancia: chromeSopra, alInput: alClicApre(NUOVA()) });
   const g = await compito(creaOspite(a), a, { risposte: [CLIC, SCRIVI, SCRIVI, FINE] });
-  assert.equal(g.esito.ok, true, g.esito.testo);
+  assert.equal(g.esito.outcome, 'unverified', g.esito.testo);
   assert.equal(g.carte.length, 2, `the task card and one card for the new window: ${JSON.stringify(g.carte.map((c) => c.testo))}`);
   const carta = g.carte[1];
   assert.match(carta.testo, DAVANTI, 'the card is «wants to bring in front»');
@@ -128,7 +128,7 @@ test('G3-04 (GW_OWNER) a dialog of the task window (it has an owner: not in debu
   const DIALOGO = w(960, 9001, 'chrome.exe', 'Salva con nome', 70, { bounds: { x: 300, y: 200, width: 600, height: 400 }, proprietario: 901 });
   const a = scena({ finestre: [DESKTOP, CHAT], lancia: chromeSopra, alInput: alClicApre(DIALOGO) });
   const g = await compito(creaOspite(a), a, { risposte: [CLIC, SCRIVI, FINE] });
-  assert.equal(g.esito.ok, true, g.esito.testo);
+  assert.equal(g.esito.outcome, 'unverified', g.esito.testo);
   assert.equal(g.carte.length, 1, `only the task card: ${JSON.stringify(g.carte.map((c) => c.testo))}`);
   assert.ok(a.letture.includes(960), `the dialog is read (reads ${a.letture})`);
 });
@@ -219,7 +219,7 @@ test('G3-09 (REV2-02, a launch after a failed first read) the person\'s Telegram
       assert.equal(davanti.length, 1, `one card «bring in front»: ${detto}`);
       assert.match(davanti[0].testo, /Nuova scheda - Google Chrome/u, `it brings the TASK Chrome in front: ${detto}`);
       assert.ok(a.azioni.length >= 1 && a.azioni.every((x) => x.argomenti?.window_id === 901), `after the yes the keys land in the task Chrome only: ${detto}`);
-      assert.equal(g.esito.ok, true, detto);
+      assert.equal(g.esito.outcome, 'unverified', detto);
     }
   }
 });
@@ -266,7 +266,7 @@ test('G3B-01 (v2877, Normal, bench task 21) Word of the person opens from File E
   const a = scena({ finestre: [DESKTOP, CHAT], lancia: lanciaEsplora3b, alInput: alClicApre(WORD_3B) });
   const g = await compito(creaOspite(a, { nascitaDeiProcessi: nascite3b }), a, { testo: TESTO_3B, risposte: [CLIC, SCRIVI, SCRIVI, FINE] });
   const detto = `cards=${JSON.stringify(g.carte.map((c) => c.testo))} reads=${a.letture} inputs=${JSON.stringify(a.azioni.map((x) => [x.nome, x.argomenti?.window_id, x.argomenti?.element_token]))}`;
-  assert.equal(g.esito.ok, true, `${g.esito.testo} ${detto}`);
+  assert.equal(g.esito.outcome, 'unverified', `${g.esito.testo} ${detto}`);
   assert.equal(g.carte.length, 2, `the task card and one card for Word: ${detto}`);
   assert.match(g.carte[1].testo, DAVANTI, detto);
   assert.match(g.carte[1].testo, /relazione\.docx - Word/u, `the card names the new window: ${detto}`);

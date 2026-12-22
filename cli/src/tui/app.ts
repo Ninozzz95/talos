@@ -78,14 +78,15 @@ import type {UndoPoint} from './panel/commands.ts';
 import {randomUUID} from 'node:crypto';
 import {sessionMark,sessionState,type SessionState} from './session-state.ts';
 import {boardKeep,type BoardRow} from './panel/board.ts';
-import {capabilityTools} from './panel/capability-page.ts';
+import {capabilitySkills,capabilityTools} from './panel/capability-page.ts';
 import type {McpServerView} from '../services/mcp-facade.ts';
 import type {HookView} from '../services/hook-facade.ts';
 import type {PluginView} from '../services/plugin-facade.ts';
 import {unavailableContextStatus} from '../runtime/context-status.ts';
-import {type SystemView,systemTabBody,processesRedraw,automationsSheet,devicesSheet,processesSheet,doctorSheet,forgeSheet,researchSheet,projectsSheet,capabilitySheet,boardSheet,contextSheet,homeSheet,leaveSheet,shelfSheet,usageSheet,busySheet,clearSheet,copySheet,diffSheet,helpSheet,librarySheet,memorySheet,notesSheet,permissionsSheet,queueSheet,tasksSheet,compactSheet,modelSheet,providerSheet,effortSheet,exportSheet,forkSheet,undoSheet,sizeText,historySheet,planSheet,renameSheet,resumeSheet,retrySheet,sheetStep,type SheetAction,type SheetState} from './panel/commands.ts';
+import {type SystemView,systemTabBody,processesRedraw,automationsSheet,devicesSheet,processesSheet,doctorSheet,forgeSheet,researchSheet,projectsSheet,capabilitySheet,boardSheet,contextSheet,homeSheet,leaveSheet,shelfSheet,usageSheet,busySheet,clearSheet,copySheet,diffSheet,helpSheet,librarySheet,memorySheet,notesSheet,permissionsSheet,queueSheet,tasksSheet,compactSheet,modelSheet,providerSheet,effortSheet,exportSheet,bugSheet,bugConfirmSheet,forkSheet,undoSheet,sizeText,historySheet,planSheet,renameSheet,resumeSheet,retrySheet,sheetStep,type SheetAction,type SheetState} from './panel/commands.ts';
 import {copyText} from './clipboard.ts';
 import {openInBrowser} from '../provider/openrouter-login.ts';
+import {bugDiagnostics,openBugReport,prepareCheckedBugReport,saveBugReport} from '../report/bug-report.ts';
 import {PLAN_FEEDBACK_MAX,planEditFeedback} from '../runtime/plan-feedback.ts';
 import {renderStyledRows,type HitRegister,type StyledRow} from './components/styled-rows.ts';
 import {FRAME_BLOCKS,frameMemo,inHiddenBox,hitAt,hitElementAt,hitTargets,type HitTarget} from './hit-map.ts';
@@ -167,6 +168,7 @@ import {moveSelection,type SelectionState} from './selection-list.ts';
 import {createTuiSessionController,TuiNotReadyError,type PendingTuiApproval,type PendingTuiElicitation,type PendingTuiPlan,type PendingTuiQuestion,type PendingAgentQuestion,type TuiQueuedAction,type TuiQueueEntry,type TuiSteerState,type TuiKernelQueue} from './session-controller.ts';
 import {queuedTranscriptItems} from './queued-items.ts';
 import {helpCommands,parseSlashCommand,SLASH_COMMANDS} from './slash-commands.ts';
+import {deepEstimateLines,deepResultLines,deepScanArgs,securityLocalLines,securityReviewDiff,securityReviewPlan} from './security-command.ts'; // TALOS Cyber A2: /security; A3: /security deep
 import {parseWorkingWindowArgument,workingWindowLines} from './working-window.ts';
 import {freshConversationView,initialTuiState,reasoningUsageLabel,reduceTuiEvent,type TuiState} from './state.ts';
 import {appendTranscriptAnswers,appendTranscriptMessage,appendTranscriptWarning,EARLIER_ROW_ID,revealEarlier,summarizeEarlier,transcriptItemRaw,transcriptItemText,type TranscriptItem} from './transcript-model.ts';
@@ -2255,9 +2257,11 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
     const probedRef:{current:Map<string,McpServerView>|null}=React.useRef(null);
     const openCapability=async(tab:number,selectedId:string|null=null)=>{
       const session=state.sessionId??controller.current()??null;
-      /* review 01/11 (ALTO 3): the project's skills as the kernel loads them (skill-registry.mjs, `.talos/skills` then the older name); a
-         malformed one stops the load with a declared error, said here, never shown as «no skills» */
-      const skillsRead=importTalosModule(findTalosRepoRoot(projectRoot),'skill-registry.mjs').then((m:any)=>m.caricaSkill({cartella:projectRoot})).then((r:any)=>(Array.isArray(r?.skills)?r.skills:[]).map((s:any)=>({id:String(s.id),name:String(s.name??s.id),description:typeof s.description==='string'?s.description:null,where:t('panel.capability.skillWhere')})))
+      /* review 01/11 (ALTO 3): the project's skills as the kernel offers them; a load that throws is said here, never shown as «no skills».
+         B1 of row 117 (16/12/2026): through `skillDaOffrire` with the person's skill trust (the same folder as the catalog and the session
+         registry), so an untrusted skill shows «To trust» and every broken one is its own line */
+      const skillsRead=importTalosModule(findTalosRepoRoot(projectRoot),'skill-registry.mjs').then((m:any)=>m.skillDaOffrire({cartella:projectRoot,cartellaTrust:paths.trust.skills??join(paths.dataRoot,'trust','skills')}))
+        .then((r:any)=>{const {skills,errors}=capabilitySkills(r,t('panel.capability.skillWhere'));for(const error of errors)addLocal(t('panel.capability.skillError',{error}),'warn');return skills;})
         .catch((error:unknown)=>{addLocal(screenErrorText(error,act('screen.action.commandOperation',{command:'capability',operation:'skills'})));return[] as any[];});
       const [tools,connectors,plugins,hooks,skills]=await Promise.all([session?Promise.resolve(runtime.requestTools?.(session)).catch(()=>null):Promise.resolve(null),mcpFacade().list().catch(()=>[] as McpServerView[]),pluginFacade().list().catch(()=>[] as PluginView[]),hookFacade().list().catch(()=>[] as HookView[]),skillsRead]);
       const measured=probedRef.current;
@@ -2926,7 +2930,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
         }catch(error){addLocal(screenErrorText(error,act('screen.action.agentTree')));}
         return;
       }
-      if(parsed.name==='usage'){setSheet(usageSheet(await readUsageHistory(usageRecordFile(paths.dataRoot,projectRoot)),{mode:{color:capabilities.color&&terminalTrueColor(process.env),unicode:capabilities.unicode}}));return;}
+      if(parsed.name==='usage'){const reportSession=state.sessionId??controller.current?.()??null;let report:readonly string[]|null=null;if(reportSession&&typeof runtime.consumptionReport==='function'){try{report=await runtime.consumptionReport(reportSession);}catch{report=null;}}/* 029: the consumption report of this session, from the kernel */setSheet(usageSheet(await readUsageHistory(usageRecordFile(paths.dataRoot,projectRoot)),{mode:{color:capabilities.color&&terminalTrueColor(process.env),unicode:capabilities.unicode},report}));return;}
       /* Row 31 (owner 11/12/2026): /finestra shows the working window of the current model; /finestra <tokens> chooses one, /finestra auto goes back to automatic. The runtime checks the range with the PC's rules and says why it refuses. */
       if(parsed.name==='finestra'){
         const model=state.status.model;
@@ -3021,6 +3025,8 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
         if(!id){addLocal(t('screen.theme.invalid',{name:wanted,choices:THEME_CHOICES.join(', ')}));return;}
         keepTheme(id);return;
       }
+      /* row 86: /bug (and /feedback) opens the report sheet; the words after it are the title */
+      if(parsed.name==='bug'){setSheet(bugSheet({title:parsed.args.join(' ')}));return;}
       /* stage 7.7: /export alone opens the mockup's sheet; with a format or a file it acts at once, as before */
       if(parsed.name==='export'&&!parsed.args.length){
         const id=state.sessionId??controller.current()??null;const payload=id?runtime.export(id) as any:null;
@@ -3068,6 +3074,38 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       }
       /* stage 7.16 (mockup diff; owner 03/10): Now is git diff HEAD with the untracked files («new»), By turn what each of your
          messages changed, from the checkpoints /undo keeps */
+      /* TALOS Cyber A2 (16/12): /security — the kernel's review request about the changes, sent as one turn; an empty diff sends nothing. */
+      if(parsed.name==='security'){
+        const safe=await safeGitArgs(projectRoot).catch(()=>null);if(safe===null){addLocal(t('panel.security.notGit'));return;}
+        const git=(args:string[])=>execFileAsync('git',[...safe,...args],{cwd:projectRoot,windowsHide:true,maxBuffer:8*1024*1024}).then((result:any)=>String(result.stdout??''));
+        try{await git(['rev-parse','--is-inside-work-tree']);}catch{addLocal(t('panel.security.notGit'));return;}
+        /* TALOS Cyber A3 (16/12): /security deep — the estimate first (no call), then the jury of three on `go`, capped by the budget. */
+        if(parsed.args[0]==='deep'){
+          const deep=deepScanArgs(parsed.args);if(deep.invalid){addLocal(t('panel.security.deep.usage'));return;}
+          let scan:any=null;try{scan=await importTalosModule(findTalosRepoRoot(projectRoot),'kernel/scansione-profonda.mjs');}catch{scan=null;}
+          if(!scan){addLocal(t('panel.security.unavailable'));return;}
+          const sessionId=state.sessionId;const sessionModel=sessionId&&typeof registry?.modelloPerRete==='function'?registry.modelloPerRete(sessionId):null;
+          if(!sessionId||!sessionModel||typeof registry?.chiediAllaSessione!=='function'){addLocal(t('panel.security.deep.needsSession'));return;}
+          const diff=await securityReviewDiff(git);
+          const jury=scan.componiGiuria({modelloSessione:sessionModel,scelti:deep.models});const stima=scan.stimaScansione({diff,giuria:jury});
+          if(stima.vuoto){addLocal(t('panel.security.nothing'));return;}
+          if(!deep.run){for(const line of deepEstimateLines(stima,jury))addLocal(t(line.key as any,line.params));return;}
+          const ask=(modello:string)=>(prompt:string,options:any={})=>registry.chiediAllaSessione(sessionId,prompt,{modello,maxOutputTokens:options.maxOutputTokens});
+          let esito:any;try{esito=await scan.scansioneProfonda({diff,scopritori:[...new Set<string>(jury.modelli)].map((m)=>({modello:m,chiedi:ask(m)})),verificatori:jury.modelli.map((m:string)=>({modello:m,chiedi:ask(m)})),tettoToken:deep.budget??stima.token});}
+          catch(error:any){addLocal(screenErrorText(error,act('screen.action.run')));return;}
+          for(const line of deepResultLines(esito))addLocal(t(line.key as any,line.params));
+          return;
+        }
+        let kernel:any=null;try{kernel=await importTalosModule(findTalosRepoRoot(projectRoot),'kernel/revisione-sicurezza.mjs');}catch{kernel=null;}
+        if(!kernel){addLocal(t('panel.security.unavailable'));return;}
+        const plan=securityReviewPlan(await securityReviewDiff(git),kernel);
+        if(plan.kind==='empty'){addLocal(t('panel.security.nothing'));return;}
+        if(plan.outside.length)addLocal(t('panel.security.outside',{files:plan.outside.join(', ')}));
+        for(const line of securityLocalLines(plan.locals))addLocal(t(line.key as any,line.params as any));
+        setState((current:TuiState)=>userMessage(current,'/security'));
+        try{await controller.send(plan.prompt,{model:controller.model(),running:state.running});}catch(error:any){addLocal(error instanceof TuiNotReadyError?error.message:screenErrorText(error,act('screen.action.run')));}
+        return;
+      }
       if(parsed.name==='diff'){
         /* Git sicuro: this read runs none of the folder's own commands, and a folder that cannot say which it brings is not read */
         const safe=await safeGitArgs(projectRoot).catch(()=>null);if(safe===null){addLocal(t('panel.diff.notGit'));return;}
@@ -3928,6 +3966,20 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
           if(selected>=0&&rows[selected]!.state!=='undone')await runUndo({rows,selected,confirm:1});
         }
         await forkBeforeTurn(from,point.runId,point.label,'undo');return;
+      }
+      if(action.kind==='bugPreview'){
+        if(!action.title.trim()){addLocal(t('screen.bug.titleMissing'));return;}
+        /* cure L5b: the saved keys too (catalog.knownSecrets), fail closed when they cannot be read */
+        const {report,refusal}=await prepareCheckedBugReport({kind:action.report,title:action.title,description:action.description,
+          diagnostics:bugDiagnostics({provider:chosenProvider,model:controller.model()}),env:process.env,...(catalog.knownSecrets?{savedSecrets:()=>catalog.knownSecrets!()}:{})});
+        if(!report){addLocal(refusal??t('screen.bug.secretsUnavailable'));return;}
+        setSheet(bugConfirmSheet(report));return;
+      }
+      if(action.kind==='bugOpen'){for(const line of openBugReport(action.report,{open:openInBrowser}))addLocal(line);return;}
+      if(action.kind==='bugSave'){
+        try{addLocal(t('screen.bug.saved',{path:await saveBugReport(action.report,{dataRoot:paths.dataRoot})}));}
+        catch(error:any){addLocal(t('screen.bug.saveFailed',{reason:String(error?.code??error?.message??error)}));}
+        return;
       }
       if(action.kind==='export'){
         const id=state.sessionId??controller.current()??null;

@@ -22,8 +22,10 @@ import { REGISTRO_FORNITORI, ID_MOTORI_LOCALI_OPENAI, idPerWire } from './provid
 import { classificaErroreDiCorsa } from './research-orchestrator.mjs';
 import { creaRilevatoreZai } from './zai-indirizzo.mjs';
 import { leggiAttesaRichiestaDalFornitore, leggiAttesaResetDalCorpo, erroreEsitoProviderIncerto, codiceDiRichiestaNonPartita, consumoPubblico, marcaRifiutoProvider } from './provider-retry.mjs';
+import { improntePrefisso, ttlCacheDichiarato } from './rapporto-consumo.mjs'; // 029 (owner 16/12): impronte del prefisso nel consumo
 import { normalizzaUsage, scontoDaCache } from './usage-cache.mjs'; // 12/09, P-B: i nomi della cache sono uno per fornitore, il lettore uno solo
 import { nativeProviderResponse, stripNativeMetadata, googleRifiutaStore, corpoSenzaStore, AVVISO_STORE_RIFIUTATO } from './native-provider-adapter.mjs';
+import { intestazioniDalFilo } from './preriscaldo-cache.mjs'; // VELOCITA V1.2 (riga 309): le intestazioni del preriscaldo, rifatte dalla via del giro
 import { ATTESA_LIMITE_DEL_PIANO_MASSIMA_MS, attesaDelLimiteDelPiano, conPrimoPezzo, creaFetchDelPiano, erroreDelPiano } from './chatgpt-richiesta.mjs';
 import { attesaFinoAlRipristino, leggiLimitiDelPiano, nomiVisti } from './chatgpt-limiti.mjs';
 import { preparaRichiestaCompatibile, OpenAiCompatibleRuntimeError, aliasGrafiaRagionamento, livelloRagionamentoMinimo, livelloRagionamentoPiuVicino } from './openai-compatible-runtime.mjs'; // P-D (12/09): Z.AI accetta solo alcuni livelli di ragionamento — BUG-18 gen.2: alias, minimo e clamp in UNA scala condivisa (D5)
@@ -40,10 +42,13 @@ import { PREFISSO_SINTESI_RECINTATA, costruisciBloccoFatti } from './kernel/rica
 import { classificaErroreFornitore, numeriDelContestoPieno } from './kernel/compattazione-desktop.mjs';
 import { rifiutoDelMotoreOspite } from './accesso-locale-ospite.mjs'; // 18/10/2026: il motore dell'app occupato o chiuso, detto per nome
 import { conUtentiUniti } from './kernel/utenti-uniti.mjs'; // riga del bugfixer 10/10: due `user` di fila, solo verso un motore locale
+import { unisciSistemiDiTesta, dettaglioDelFornitore } from './sistema-unico.mjs'; // cura 0.2.9: un solo system verso Gemini; il dettaglio del fornitore coperto
 import { eRifiutoDelTemplate, piegaMessaggiDiSistema, sondaFormaDeiSistemi, piegaNoteInCoda } from './kernel/sistema-piegato.mjs'; // L1 1.1, 26/10; decisione 166 (R2) e 194
 import { notaDegliAccorciatiComeUtente } from './kernel/avviso-accorciato.mjs'; // REV-M2-PIEGA (05/11): dove non si piega, la nota M2 resta la `user` di prima
 import { valoreConsumoDiServizio } from './kernel/consumo-di-servizio.mjs'; // spesa di servizio, parte 2 A (owner 30/10)
 import { immaginiPerUnModelloSenzaVista } from './immagini-senza-vista.mjs'; // Desktop 01/11: una foto vecchia non uccide più la chat
+import { profiloLocale, ragionamentoLocale } from './compito-locale.mjs';
+import { creaFiltroRagionamentoNelTesto } from './kernel/ragionamento-nel-testo.mjs'; // lista 0.2.9, «ragionamento spento»: lo stesso filtro del kernel sul flusso locale
 // P0 · punto 7 (16/09): il failsafe di inattività e il dispatcher stanno in una porta sola.
 import {
   SilenzioDelFornitoreError,
@@ -1095,7 +1100,8 @@ function creaFetchInstradata(fetchDiRete = fetch, { risolvi = risolviDestinazion
          coprirebbe il motivo vero con «non configurato» */
       if (erroreRisoluzione?.code !== 'LOCAL_RUNTIME_NOT_READY' || erroreRisoluzione?.ospite === true || typeof dipendenze.avviaLocale !== 'function') throw erroreRisoluzione;
       const { modelloRemoto } = separaFonteModello(corpo.model);
-      const avviato = await dipendenze.avviaLocale(modelloRemoto, { signal: opzioni?.signal, sessione: sessioneDelGiro }); // 01/11/2026: lo Stop del giro annulla l'apertura · ⛔ se l'avvio stesso fallisce, il SUO errore (non quello generico non acceso) arriva a chi ha chiamato
+      const suggerimento = corpo.model.startsWith('local:') ? { anticipo: profiloLocale(corpo).anticipo } : {};
+      const avviato = await dipendenze.avviaLocale(modelloRemoto, { signal: opzioni?.signal, sessione: sessioneDelGiro, ...suggerimento });
       /* Router mode (27/10/2026, decision 2): the line in the chat when today's engine took a model the router could not load. Today's
          supervisor never says `ripiegoRouter`: with the switch OFF nothing is said. */
       if (avviato?.ripiegoRouter?.modelId && typeof onAvviso === 'function') {
@@ -1156,6 +1162,16 @@ function creaFetchInstradata(fetchDiRete = fetch, { risolvi = risolviDestinazion
          token non si spedisce niente: mai un ripiego sulla chiave API, che è un'altra strada di pagamento. */
       let apiKeyNativa = destinazione.apiKey;
       let fetchNativa = fetchDiRete;
+      /* VELOCITA V1.2 (riga 309): Anthropic con la chiave API ricorda il prefisso del giro, per il preriscaldo della cache (`preriscaldo-cache.mjs`) */
+      if (destinazione.fonte === 'anthropic' && !destinazione.tokenDelPiano && typeof dipendenze?.preriscaldoCache?.avvolgi === 'function') {
+        /* le intestazioni NON si ricordano: al preriscaldo la destinazione si risolve di nuovo (la chiave di adesso) e l SDK le riscrive */
+        const modelloDelGiro = corpo.model;
+        const rifai = () => {
+          const d = risolvi(modelloDelGiro, dipendenze);
+          return d?.fonte === 'anthropic' && !d.tokenDelPiano ? intestazioniDalFilo({ apiKey: d.apiKey, baseURL: d.baseURL, model: d.modelloRemoto }) : null;
+        };
+        fetchNativa = dipendenze.preriscaldoCache.avvolgi(fetchNativa, { sessione: typeof sessioneDelGiro === 'string' ? sessioneDelGiro : null, rifai });
+      }
       if (destinazione.tokenDelPiano) {
         if (typeof dipendenze?.leggiTokenDelPiano !== 'function') throw Object.assign(new Error('No ChatGPT account is connected.'), { code: 'CHATGPT_NON_COLLEGATO' });
         apiKeyNativa = await dipendenze.leggiTokenDelPiano(destinazione.fonte);
@@ -1173,12 +1189,12 @@ function creaFetchInstradata(fetchDiRete = fetch, { risolvi = risolviDestinazion
     }
     /* Decisione 166, seconda forma (revisione del blocco UI R2; Performance 04/11 sera: «OpenRouter piegato SUBITO»): verso OpenRouter e ogni
        compatibile in cloud la nota dello Stop parte come testo `user` al suo posto. Cosa farebbe il router di un `system` sparso verso Claude o
-       Gemini non è misurato; un `user` al suo posto non sposta mai la testa, qualunque cosa faccia. I motori di questo PC e del telefono
-       restano com'erano (template severo: piega di `piegaMessaggiDiSistema`, più sotto; gli altri reggono il system al suo posto). */
+       Gemini non è misurato; un `user` al suo posto non sposta mai la testa, qualunque cosa faccia. I motori di questo PC e del telefono restano
+       com'erano (template severo: piega di `piegaMessaggiDiSistema`, più sotto; gli altri reggono il system al suo posto). */
     if (Array.isArray(corpo.messages) && !FONTI_DI_MOTORE_LOCALE.has(destinazione.fonte) && destinazione.locale !== true && destinazione.ospite !== true) {
-      /* Decisione 194: OGNI nota dopo la testa, non più solo quella dello Stop. Il template di DeepSeek V4 raccoglie tutti i system in testa
-         (`llama.cpp-2026-11-01/models/templates/deepseek-ai-DeepSeek-V4.jinja:22-48`): una nota sparsa cambiava la testa al fornitore a valle. */
-      const piegati = piegaNoteInCoda(corpo.messages);
+      /* Decisione 194: OGNI nota dopo la testa, non più solo quella dello Stop (template di DeepSeek V4, `llama.cpp-2026-11-01/models/templates/
+         deepseek-ai-DeepSeek-V4.jinja:22-48`). Cura 0.2.9: verso Google la testa diventa UN system (502 con tre; `sistema-unico.mjs`), gli altri identici. */
+      const piegati = unisciSistemiDiTesta(piegaNoteInCoda(corpo.messages), destinazione.modelloRemoto);
       if (piegati !== corpo.messages) { corpo = { ...corpo, messages: piegati }; opzioni = { ...opzioni, body: JSON.stringify(corpo) }; }
     } else if (!FONTI_DI_MOTORE_LOCALE.has(destinazione.fonte)) {
       /* REV-M2-PIEGA (05/11/2026): un locale o un ospite fuori dall'elenco dei motori non passa da nessuna piega: la nota M2 resta quella di prima. */
@@ -1198,9 +1214,31 @@ function creaFetchInstradata(fetchDiRete = fetch, { risolvi = risolviDestinazion
        ⛔ Solo per la fonte `local` (il nostro motore, versione nota), MAI dal nome del modello: un server compatibile scelto
        dalla persona (vLLM, LM Studio) potrebbe rifiutare il campo con un 400 (Hermes riconosce quel rifiuto apposta,
        `agent/error_classifier.py:509-519`). */
-    if (destinazione.fonte === 'local' && chiedeRagionamentoSpento(corpo) && corpo.thinking_budget_tokens === undefined) {
-      corpo = { ...corpo, thinking_budget_tokens: 0 };
+    /* Lista 0.2.9, «ragionamento spento» (18/12/2026): il budget 0 da solo forza soltanto il tag di chiusura (llama.cpp
+       `server-common.cpp:1685`), e un template che regge l'interruttore va spento col SUO campo. Oltre al budget, i due campi del
+       README del server (POST /v1/chat/completions): `chat_template_kwargs {"enable_thinking": false}` e `reasoning_effort: "none"`.
+       Una scelta già fatta dal chiamante resta. Ollama e LM Studio restano col solo `reasoning_effort` che già ricevono (Ollama,
+       `docs/api/openai-compatibility.mdx`: «"none" requests false»): niente campi di llama.cpp verso un server che può rifiutarli. */
+    const ragionamentoSpentoLocale = FONTI_DI_MOTORE_LOCALE.has(destinazione.fonte) && chiedeRagionamentoSpento(corpo);
+    if (destinazione.fonte === 'local' && ragionamentoSpentoLocale) {
+      const kwargs = corpo.chat_template_kwargs && typeof corpo.chat_template_kwargs === 'object' ? corpo.chat_template_kwargs : {};
+      corpo = {
+        ...corpo,
+        ...(corpo.thinking_budget_tokens === undefined ? { thinking_budget_tokens: 0 } : {}),
+        ...(corpo.reasoning_effort === undefined ? { reasoning_effort: 'none' } : {}),
+        chat_template_kwargs: Object.hasOwn(kwargs, 'enable_thinking') ? kwargs : { ...kwargs, enable_thinking: false },
+      };
+    } else if (destinazione.fonte === 'local' && !destinazione.ospite && dipendenze.ragionamentoLocaleDisponibile?.(destinazione.modelloRemoto) === true) {
+      corpo = ragionamentoLocale(corpo);
     }
+    /* VELOCITÀ V1, quick win 6 (owner riga 309, 18/12/2026): il giro della stessa sessione riusa la cache KV del giro prima, detto
+       nella richiesta e non lasciato al valore di serie del binario (llama.cpp `tools/server/README.md:606`, `cache_prompt`). Solo il
+       llama-server di questo PC: Ollama, LM Studio e il motore dell'app non ricevono campi di llama.cpp. La scelta del chiamante resta
+       (i banchi mandano `false`). ⛔ Niente `id_slot`: il supervisore apre UNO slot (`-np 1`), prova `cache-prompt-locale-029` S-04. */
+    if (destinazione.fonte === 'local' && !destinazione.ospite && corpo.cache_prompt === undefined) corpo = { ...corpo, cache_prompt: true };
+    /* Anche il budget 0 scelto da `ragionamentoLocale` (modo «spento» di `compito-locale.mjs`) o dal chiamante è ragionamento spento. */
+    const flussoSenzaRagionamento = ragionamentoSpentoLocale
+      || (destinazione.fonte === 'local' && (corpo.thinking_budget_tokens === 0 || corpo.chat_template_kwargs?.enable_thinking === false));
     /* P-D (12/09, Astra): il traduttore del fornitore toglie ciò che il fornitore non accetta (es.
        `reasoning_effort: low` per Z.AI, che ammette solo high e max) e lo DICE. Senza un canale per
        dirlo (`onAvviso`) si preferisce fermarsi prima della rete con una frase in italiano, invece di
@@ -1305,7 +1343,9 @@ function creaFetchInstradata(fetchDiRete = fetch, { risolvi = risolviDestinazion
      * perché quella risposta arriva al browser). Misurato costruendo l'URL a
      * mano: HTTP 401 «Invalid API Key» in 4 ms.
      */
-    const spedisci = async (corpo) => {
+    /* Lista 0.2.9, «ragionamento spento»: la rete di sicurezza sul flusso, solo per un motore locale col ragionamento spento. */
+    const spedisci = async (corpo) => (flussoSenzaRagionamento ? ragionamentoFuoriDalTestoNelFlusso(await spedisciAlMotore(corpo)) : spedisciAlMotore(corpo));
+    const spedisciAlMotore = async (corpo) => {
       /* 18/10/2026 — il motore dell'APP: la chiave e il socket li ha l'accesso (`accesso-locale-ospite.mjs`), come il supervisore qui
          sotto. Un 503 col suo codice (la chat sta generando, o nessun modello aperto) diventa un rifiuto leggibile, non un guasto da
          ritentare né un fornitore di riserva (richiesta della sessione mobile). */
@@ -1501,6 +1541,15 @@ function toltoIlSegnoDiServizio(opzioni) {
   return perLaRete;
 }
 
+/** 029 (owner 16/12): campi additivi e opzionali del consumo — le impronte del prefisso e l'istante (ms), per il rapporto di consumo. */
+function conImpronteDelPrefisso(contesto, valore) {
+  if (!valore || typeof valore !== 'object' || valore.tipo !== 'consumo-fornitore') return valore;
+  const impronte = contesto?.impronte;
+  // cura 1a: il TTL di cache dichiarato nella richiesta (1 ora o 5 minuti), per dire «scaduta» solo col tempo vero
+  const ttl = Number.isFinite(contesto?.ttlCacheMs) && contesto.ttlCacheMs > 0 ? { ttlCacheMs: contesto.ttlCacheMs } : {};
+  return { ...valore, ...(impronte && typeof impronte === 'object' && Object.keys(impronte).length ? { impronte } : {}), ...ttl, alle: Date.now() };
+}
+
 /** CONTRATTO-R30-R31 (Performance, 30/10/2026): il max_tokens inviato in QUESTA chiamata, additivo nel conto dei consumi. */
 function tettoInviatoNelConsumo(contesto) {
   return Number.isSafeInteger(contesto?.maxTokensInviato) ? { maxTokensInviato: contesto.maxTokensInviato } : {};
@@ -1579,6 +1628,50 @@ function classificaLimiteOpenRouter(testo) {
 }
 
 /*
+ * CURA-029 (LISTA 0.2.8 riga 84, difetto vecchio; Prova 0 del 14/12, passo h). OpenRouter rifiuta con `in_flight_budget_exhausted`
+ *   quando il credito rimasto, meno quanto hanno prenotato le richieste in corso, non copre la riserva di QUESTA richiesta. La persona
+ *   leggeva sempre «il budget è occupato da richieste in corso» anche con una chat sola e nient'altro acceso: il credito era basso, e
+ *   aspettare non libera niente. ⇒ Si contano qui le richieste di TALOS aperte verso ogni fornitore (dall'invio alla fine del corpo):
+ *   con un'altra aperta verso lo stesso fornitore il budget è davvero occupato (frase di prima); con nessuna, la frase dice che il
+ *   credito è troppo basso, dove aggiungerlo e l'alternativa di un modello più economico. Classe, codice e transitorietà restano quelli
+ *   della CURA-028 (la scala del trasporto e l'unica ripresa del kernel a metà tetto, che abbassa proprio la riserva).
+ *   Hermes conta allo stesso modo le richieste in volo per credenziale (`hermes-agent-2026-12-02/agent/credential_pool.py:2184` e `:2201-2207`,
+ *   `_active_leases` preso e rilasciato) e il suo `_classify_402` (`agent/error_classifier.py:1464-1479`) separa un 402 che passa da uno
+ *   di credito per la frase da mostrare.
+ *   Un corpo mai letto né annullato tiene il suo posto: l'errore torna la frase di prima, mai una frase falsa sul credito.
+ */
+const richiesteAperte = new Map(); // fonte → richieste inviate e non ancora finite
+
+function apriRichiesta(fonte) {
+  richiesteAperte.set(fonte, (richiesteAperte.get(fonte) ?? 0) + 1);
+  let chiusa = false;
+  return () => {
+    if (chiusa) return;
+    chiusa = true;
+    const restano = (richiesteAperte.get(fonte) ?? 1) - 1;
+    if (restano > 0) richiesteAperte.set(fonte, restano); else richiesteAperte.delete(fonte);
+  };
+}
+
+/** La stessa risposta (stato, testo dello stato, header, byte), con la chiusura del posto alla fine, all'errore o all'annullamento del corpo. */
+function chiudiAllaFineDelCorpo(risposta, chiudi) {
+  const corpo = risposta.body;
+  if (!corpo || typeof corpo.getReader !== 'function') { chiudi(); return risposta; }
+  const lettore = corpo.getReader();
+  const seguito = new ReadableStream({
+    async pull(uscita) {
+      try {
+        const { done, value } = await lettore.read();
+        if (done) { chiudi(); uscita.close(); return; }
+        uscita.enqueue(value);
+      } catch (errore) { chiudi(); uscita.error(errore); }
+    },
+    cancel(motivo) { chiudi(); return lettore.cancel(motivo); },
+  });
+  return new Response(seguito, { status: risposta.status, statusText: risposta.statusText, headers: risposta.headers });
+}
+
+/*
  * ⛔ Decisione 14, nota 2 della review del bugfixer (08/10/2026 notte) — ESCLUSI TUTTI I FORNITORI DI UN MODELLO.
  *   Misurato con la chiave vera: con `provider.ignore` che copre i 30 fornitori di z-ai/glm-5.3-flash OpenRouter risponde
  *   404 `{"error":{"message":"All providers have been ignored…","metadata":{"failed_routing_step":"Filter by Ignored
@@ -1641,6 +1734,8 @@ const frasePienoConNumeri = (numeri) => (numeri
   ? ` (context_length_exceeded): ${numeri.richiesti} input tokens requested, ${numeri.massimo} maximum${Number.isSafeInteger(numeri.uscita) ? `, ${numeri.uscita} output tokens` : ''}.`
   : ' (context_length_exceeded).');
 
+const FRASE_CREDITO_BASSO_OPENROUTER = 'Your OpenRouter credit is too low for this request: add credit on the OpenRouter site, under Settings, Credits, or choose a cheaper model.';
+
 function erroreFornitorePubblico(classificazione, stato = null, numeri = null) {
   const messaggi = {
     traffico: 'Too much traffic at the provider.', credenziale: 'Credential rejected by the provider.',
@@ -1663,6 +1758,8 @@ function erroreFornitorePubblico(classificazione, stato = null, numeri = null) {
     contesto: `The request is larger than the model context window${frasePienoConNumeri(numeri)}`,
   };
   const e = new Error(classificazione.code === 'OPENROUTER_GUARDRAIL_BLOCKED' ? 'A guardrail on your OpenRouter account blocks every provider of this model.'
+    // CURA-029: nessun'altra richiesta di TALOS in corso verso questo fornitore ⇒ aspettare non libera niente, il credito è basso
+    : classificazione.classe === 'budget-occupato' && classificazione.creditoBasso === true ? FRASE_CREDITO_BASSO_OPENROUTER
     : classificazione.richiestaNonPartita === true ? 'The provider could not be reached.' // la frase di `inviaCloudProtetta`, già tradotta (`errori.kernel.fornitoreIrraggiungibile`)
     : messaggi[classificazione.classe] ?? 'The provider did not accept the request.');
   return Object.assign(e, { code: 'PROVIDER_REQUEST_ERROR', stato, ...classificazione, limitatoDalFornitore: classificazione.classe === 'traffico' });
@@ -1748,6 +1845,83 @@ function classificaGuasto(error, stato = null) {
 export function chiedeRagionamentoSpento(corpo) {
   const sforzo = corpo?.reasoning_effort ?? corpo?.reasoning?.effort;
   return (typeof sforzo === 'string' && sforzo.trim().toLowerCase() === 'none') || corpo?.reasoning?.enabled === false;
+}
+
+/*
+ * Lista 0.2.9, «ragionamento spento» (18/12/2026; banco del Desktop 062da92f4: «causa: budget 0 del pensiero»). Col ragionamento
+ * spento un motore locale può scrivere lo stesso `<think>…</think>` dentro `delta.content`, anche spezzato fra due pezzi. Qui il
+ * flusso SSE passa dallo stesso filtro del kernel (`kernel/ragionamento-nel-testo.mjs`, forma di Hermes `agent/think_scrubber.py`):
+ * il blocco in apertura va in `reasoning_content`, il canale del pensiero, e il testo vero esce nello stesso pezzo in cui arriva;
+ * si tiene da parte solo un tag ancora a metà («<thi»). Un blocco mai chiuso torna testo alla fine (regola del filtro), e gli
+ * eventi senza `content` (attrezzi, uso, errori, commenti) passano identici. Col ragionamento acceso questa funzione non è chiamata.
+ */
+export function ragionamentoFuoriDalTestoNelFlusso(risposta) {
+  const tipo = risposta?.headers?.get?.('content-type') ?? '';
+  if (!risposta?.ok || !risposta.body || typeof risposta.body.getReader !== 'function' || !tipo.toLowerCase().includes('text/event-stream')) return risposta;
+  const lettore = risposta.body.getReader();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  const filtri = new Map(); // indice della scelta → filtro
+  let uscita = null;
+  const emetti = (testo) => uscita.enqueue(encoder.encode(testo));
+  const coda = (indice) => {
+    const filtro = filtri.get(indice);
+    filtri.delete(indice);
+    return filtro ? filtro.chiudi().testo : '';
+  };
+  const svuota = () => {
+    for (const indice of [...filtri.keys()]) {
+      const testo = coda(indice);
+      if (testo) emetti(`data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: indice, delta: { content: testo }, finish_reason: null }] })}\n\n`);
+    }
+  };
+  const parser = createParser({
+    maxBufferSize: SSE_BUFFER_MASSIMO,
+    onComment(commento) { emetti(`:${commento}\n\n`); },
+    onEvent(evento) {
+      if (evento.data === '[DONE]') { svuota(); emetti('data: [DONE]\n\n'); return; }
+      let pacchetto;
+      try { pacchetto = JSON.parse(evento.data); } catch { emetti(`data: ${evento.data}\n\n`); return; }
+      if (!Array.isArray(pacchetto?.choices)) { emetti(`data: ${evento.data}\n\n`); return; }
+      let cambiato = false;
+      const scelte = pacchetto.choices.map((scelta) => {
+        const indice = Number.isInteger(scelta?.index) ? scelta.index : 0;
+        const delta = scelta?.delta;
+        let nuovoDelta = delta;
+        if (delta && typeof delta.content === 'string' && delta.content !== '') {
+          if (!filtri.has(indice)) filtri.set(indice, creaFiltroRagionamentoNelTesto());
+          const { testo, ragionamento } = filtri.get(indice).scrivi(delta.content);
+          if (testo !== delta.content || ragionamento) {
+            nuovoDelta = { ...delta, content: testo };
+            if (ragionamento) nuovoDelta.reasoning_content = `${typeof delta.reasoning_content === 'string' ? delta.reasoning_content : ''}${ragionamento}`;
+          }
+        }
+        if (scelta?.finish_reason != null && filtri.has(indice)) {
+          const resto = coda(indice);
+          if (resto) nuovoDelta = { ...(nuovoDelta ?? {}), content: `${typeof nuovoDelta?.content === 'string' ? nuovoDelta.content : ''}${resto}` };
+        }
+        if (nuovoDelta === delta) return scelta;
+        cambiato = true;
+        return { ...scelta, delta: nuovoDelta };
+      });
+      emetti(cambiato ? `data: ${JSON.stringify({ ...pacchetto, choices: scelte })}\n\n` : `data: ${evento.data}\n\n`);
+    },
+  });
+  const corpo = new ReadableStream({
+    start(controller) { uscita = controller; },
+    async pull(controller) {
+      const { done, value } = await lettore.read();
+      if (done) {
+        parser.feed(decoder.decode());
+        svuota();
+        controller.close();
+        return;
+      }
+      parser.feed(decoder.decode(value, { stream: true }));
+    },
+    cancel(motivo) { return lettore.cancel(motivo); },
+  });
+  return new Response(corpo, { status: risposta.status, statusText: risposta.statusText, headers: risposta.headers });
 }
 
 /** P-H: la fetch conosce la chiave; il kernel resta proprietario dei ritentativi.
@@ -1863,7 +2037,7 @@ export function creaFetchMultiProvider(fetchDiRete = fetch, {
         return;
       }
     }
-    if (typeof onConsumoFornitore === 'function') await onConsumoFornitore(valore);
+    if (typeof onConsumoFornitore === 'function') await onConsumoFornitore(conImpronteDelPrefisso(contesto, valore));
   }
 
   /* Decisione 116 C: una riga è una notizia, mai la causa di un guasto della richiesta (come la finestra locale) */
@@ -1900,6 +2074,11 @@ export function creaFetchMultiProvider(fetchDiRete = fetch, {
     if (!corpo || typeof corpo.model !== 'string' || !String(url).includes('/chat/completions')) return fetchDiRete(url, opzioni);
     // CONTRATTO-R30-R31 (Performance): il max_tokens davvero inviato, per il conto di questa chiamata
     if (contesto && typeof contesto === 'object' && Number.isSafeInteger(corpo.max_tokens)) contesto.maxTokensInviato = corpo.max_tokens;
+    // 029 (owner 16/12): le impronte dei pezzi del prefisso, per dire PERCHÉ la cache si è rotta — solo sha256 corti, mai contenuto
+    if (contesto && typeof contesto === 'object') {
+      try { contesto.impronte = improntePrefisso(corpo); } catch { contesto.impronte = null; }
+      try { contesto.ttlCacheMs = ttlCacheDichiarato(corpo); } catch { contesto.ttlCacheMs = null; }
+    }
     opzioni.signal?.throwIfAborted();
     const { fonte, modelloRemoto } = separaFonteModello(corpo.model);
     const record = REGISTRO_FORNITORI[fonte];
@@ -2085,6 +2264,7 @@ export function creaFetchMultiProvider(fetchDiRete = fetch, {
       /* Owner 09/10/2026 («deve essere dinamica»): Z.AI fattura il piano GLM solo su un suo indirizzo. Senza un indirizzo scelto
          dalla persona, la richiesta va a quello rilevato per questa chiave, piano per primo (zai-indirizzo.mjs). */
       if (rilevatoreZai && fonte === 'zai' && scelta) target = await rilevatoreZai.indirizzoPer(target, scelta, modelloRemoto);
+      const chiudiVolo = apriRichiesta(fonte); // CURA-029: aperta dall'invio alla fine del corpo (o al rifiuto, o all'errore)
       try {
         /*
          * ⛔⛔⛔ P0 · punto 7 (16/09/2026) — QUI C'ERA UNA DEADLINE TOTALE, ED È STATA TOLTA.
@@ -2107,10 +2287,11 @@ export function creaFetchMultiProvider(fetchDiRete = fetch, {
         let response;
         try { response = await fetchDiRete(target, { ...init, signal: scadenza.signal }); }
         finally { scadenza.disarma(); }
-        if (response.ok) { contesto.rispostaAccettata = true; return response; }
+        if (response.ok) { contesto.rispostaAccettata = true; return chiudiAllaFineDelCorpo(response, chiudiVolo); }
         // Il corpo originale non viene mai restituito al logger/kernel: può contenere la chiave.
         let testo = '';
         try { testo = await leggiDettaglioRifiuto(response, 16_385); } catch { /* lo stato resta disponibile */ }
+        chiudiVolo(); // un rifiuto non prenota niente presso il fornitore
         /* 01/11/2026, vista locale: QUI il corpo vero c'è ancora (sotto viene sostituito dal messaggio pubblico, e chi lo legge dopo non
            può più riconoscerlo — preso dalla prova VSP-6). Un'immagine che il modello locale non può leggere sale col suo codice. */
         const nonVede = FONTI_DI_MOTORE_LOCALE.has(fonte) ? motoreLocaleNonVede(response.status, testo) : null;
@@ -2119,7 +2300,7 @@ export function creaFetchMultiProvider(fetchDiRete = fetch, {
            the request.» e nessuno lo riprovava — né K8, né il ritentativo di «Non aspettare se entra». Si riconosce QUI, dal testo che
            solo questo adattatore vede, con lo stesso classificatore di chi riprova. */
         const contestoPieno = classificaErroreFornitore({ message: testo, status: response.status }) === 'contesto-pieno';
-        const classificazione = contestoPieno ? { classe: 'contesto', transitorio: false }
+        let classificazione = contestoPieno ? { classe: 'contesto', transitorio: false }
           : fonte === 'openrouter' && response.status === 402
           ? classificaLimiteOpenRouter(testo)
           /* CURA-028 (Prova 0, 14/12): lo stesso 402 in volo di OpenRouter attraverso un filo compatibile (il ponte è un `lmstudio`)
@@ -2129,6 +2310,9 @@ export function creaFetchMultiProvider(fetchDiRete = fetch, {
           ? { ...classificaLimiteOpenRouter(testo), transitorio: false }
           : (fonte === 'openrouter' && response.status === 404 && classificaTuttiEsclusiOpenRouter(testo)) || classificaRifiutoNoto(testo, response.status)
             || limiteNonContesto(classificaGuasto({ message: testo }, response.status), response.status);
+        /* CURA-029: il 402 in volo senza un'altra richiesta di TALOS aperta verso questo fornitore è il credito troppo basso per questa
+           richiesta: stessa classe e stesso codice (la ripresa della CURA-028 resta), un segno per la frase giusta. */
+        if (classificazione.classe === 'budget-occupato' && !richiesteAperte.get(fonte)) classificazione = { ...classificazione, creditoBasso: true };
         /* Owner 09/10/2026 («Riprova sull'altro e lo dice»): «credito finito» da Z.AI ⇒ una sonda sola senza l'indirizzo appena
            rifiutato; se un altro risponde la stessa richiesta riparte lì (non è un ritento: il primo invio è stato rifiutato). */
         if (rilevatoreZai && fonte === 'zai' && scelta && classificazione.classe === 'credito' && !contesto.zaiCambiato) {
@@ -2153,6 +2337,7 @@ export function creaFetchMultiProvider(fetchDiRete = fetch, {
           contestoPieno ? numeriDelContestoPieno({ message: testo }) : null); // R10-2: i tre numeri, mai il corpo
         return new Response(JSON.stringify({ error: { message: contesto.errore.message } }), { status: response.status, headers: { 'Content-Type': 'application/json', ...contesto.headersRitenta } });
       } catch (error) {
+        chiudiVolo();
         if (opzioni.signal?.aborted && opzioni.signal.reason?.name !== 'TimeoutError') throw opzioni.signal.reason;
         if (error === contesto.errore) throw error;
         const classificazione = classificaGuasto(error);
@@ -2356,15 +2541,14 @@ export function creaFetchMultiProvider(fetchDiRete = fetch, {
           const pulito = incerto && !dichiarato && !pienaNelFlusso ? erroreEsitoProviderIncerto({ ...classificazione, code: error?.code, causaDiTrasporto: error?.causaDiTrasporto ?? classificazione.causaDiTrasporto, usage: error?.usage })
             : erroreFornitorePubblico(classificazione, error?.stato ?? contesto.errore?.stato,
               classificazione.classe === 'contesto' ? numeriDelContestoPieno(contesto.errore ?? error) : null); // R10-2: i numeri restano
-          // Keep partial text for explicit recovery; changing providers must never replay this request.
           if (dichiarato) Object.assign(pulito, { dichiarato: true, transitorio: false, causaDiTrasporto: 'PROVIDER_STREAM_ERROR' });
-          if (error?.parziale) pulito.parziale = error.parziale;
-          // Cura 324, giro 11: il codice del pacchetto d'errore nel flusso, prima di ogni testo (campo opzionale del kernel)
-          if (error?.statoNelFlusso) pulito.statoNelFlusso = error.statoNelFlusso;
-          /* Giro 12: il ragionamento già trasmesso (il prefill era entrato) e il tipo del pacchetto, un nome corto; il messaggio del fornitore
-             resta qui come ogni suo testo (R10-2) */
+          if (error?.parziale) pulito.parziale = error.parziale; // Keep partial text for explicit recovery; changing providers must never replay this request.
+          if (error?.statoNelFlusso) pulito.statoNelFlusso = error.statoNelFlusso; // Cura 324, giro 11: il codice del pacchetto d'errore nel flusso (campo opzionale)
+          /* Giro 12: il ragionamento già trasmesso (il prefill era entrato) e il tipo del pacchetto, un nome corto. Cura 0.2.9: il messaggio del
+             fornitore esce SOLO nella riga coperta e tagliata di `dettaglioDelFornitore` per «Dettagli tecnici»; il corpo grezzo resta qui (R10-2) */
           if (error?.ragionamentoNelFlusso === true) pulito.ragionamentoNelFlusso = true;
           if (typeof error?.tipoDelFornitore === 'string' && /^[\w.-]{1,64}$/u.test(error.tipoDelFornitore)) pulito.tipoDelFornitore = error.tipoDelFornitore;
+          const dettaglio = dettaglioDelFornitore(error); if (dettaglio) pulito.dettaglioDelFornitore = dettaglio;
           if (contesto.ripetutaDopoCaduta) pulito.inviiInPiu = 1; // il rilancio della caduta prima del primo pezzo conta nel tetto dei reinvii
           /* Cura 324, giro 10: chi ha dato l'errore, come l'esito porta chi ha risposto (campi opzionali, il contratto resta). Dopo un cambio dentro
              la stessa chiamata è la riserva: il kernel ricorda il rifiuto del prefill su di lei (Hermes `agent/message_sanitization.py:953-961`) */

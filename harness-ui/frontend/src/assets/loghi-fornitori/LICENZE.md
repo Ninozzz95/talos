@@ -84,6 +84,7 @@ Nessuna di queste righe è «non l'ho trovato»: sono fatti verificati il 19/09/
 | **DeepInfra** | Non coperto. |
 | **Novita AI** | Non coperto. |
 | **Nebius** | Non coperto. |
+| **Tencent Hy** | Non coperto (18/12/2026). |
 | **Agente esterno** | Non è un fornitore: è l'agente che gira su questa macchina. |
 
 Per tutti questi la card mostra il **monogramma**: una lettera in un cerchio, la convenzione

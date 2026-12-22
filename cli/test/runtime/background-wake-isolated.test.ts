@@ -7,11 +7,14 @@
  */
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import {dummyKey,hermetic} from '../provider/first-run-fixture.ts';
 import {composeWithFake,runTurn,startScriptedProvider} from './r5a-r-fixture.ts';
 
-const COMMAND=`node -e "setTimeout(function(){console.log('finished-bg')},3000)"`;
+const COMMAND='node finished-bg.js';
+const writeJob=(project:string)=>fs.writeFileSync(path.join(project,'finished-bg.js'),"setTimeout(function(){console.log('finished-bg')},3000)\n");
 const EVIDENCE={requestedEnforcement:'windows-sandbox',appliedEnforcement:'windows-sandbox',backend:'test-broker',appContainer:true,filesystem:'bfs',network:'deny',processTree:'job-object',verifiedAt:new Date().toISOString()};
 
 function hostBroker(){
@@ -30,6 +33,7 @@ function hostBroker(){
 }
 
 test('on the isolated path too, a command outlives its time in the background and wakes the conversation when it ends',{timeout:180_000},async()=>hermetic(async h=>{
+  writeJob(h.project);
   const key=dummyKey('deepseek');const host=hostBroker();
   const fake=await startScriptedProvider({goodKey:key,respond:(request)=>{
     if(request.lastUser.includes('start the slow job')&&request.toolResults===0)return{kind:'tool',name:/^shell$/u,args:[{pattern:/^(command|comando)$/u,value:COMMAND},{pattern:/^timeout$/u,value:'1000'}]};
@@ -46,6 +50,6 @@ test('on the isolated path too, a command outlives its time in the background an
     const before=fake.requests.length;const deadline=Date.now()+60_000;
     while(fake.requests.length===before&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
     assert.ok(fake.requests.length>before,'the conversation woke by itself');
-    assert.match(JSON.stringify(fake.requests[before]!.body.messages??[]),/node -e/u,'and the model is told which command ended');
+    assert.match(JSON.stringify(fake.requests[before]!.body.messages??[]),/finished-bg/u,'and the model is told which command ended');
   }finally{await context.runtime.close?.();await fake.close();}
 }));

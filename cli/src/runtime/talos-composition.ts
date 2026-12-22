@@ -8,7 +8,7 @@ import {capWithinWorkingWindow,COMPACT_AT_RANGE,compactionRatios,DEFAULT_COMPACT
 import {WORKING_WINDOW_MAX,WORKING_WINDOW_MIN} from '../config/types.ts';
 import {auxiliaryModelFor,auxiliaryModelId} from './auxiliary-model.ts';
 import {CHATGPT_PROVIDER,chatgptPlanHandle,keepLeftBehind,sayIfSlow,settleLeftBehind,TOKEN_WORK_NOTICE_MS,TOKEN_WORK_REPLACE_LIMIT_MS,writeExitNotice,type ChatgptPlanHandle} from '../provider/chatgpt-plan.ts';
-import {createUsableModels} from './usable-models.ts';
+import {createUsableModels,type UsableModelsOptions} from './usable-models.ts';
 import {contextEngineHostOptions} from './context-engine-options.ts';
 import {t} from '../i18n/index.ts';
 import {lstat} from 'node:fs/promises';
@@ -23,11 +23,11 @@ import {createReplayCoalescer,SCREEN_RESULT_LIMITS} from './replay-coalescer.ts'
 import {withArchivableCapture} from './context-archive.ts';
 import {PROJECT_CONFIG_FILES} from '../security/project-config-positions.ts';
 import {networkOpenFor} from './session-modes.ts';
-import {createPlanWindow} from './plan-window.ts';
+import {createSharedProviderLists,sharedPlanWindow} from './shared-provider-lists.ts';
 import {tokenCountFetch} from './token-count-fetch.ts';
-import {CONTEXT_ENGINE_MIN_WINDOW,configureModelProfiles,configuredWorkingWindow,contextEngineProfileFits,createModelsDevLoader,modelProfile,modelProfileEvidence,modelReserveEvidence,ollamaWindow,rememberOllamaWindow,rememberProviderModelRows,setModelOverrides,type ModelsDevLoader} from './model-profile.ts';
-import {commitSessionListIndex,probeSessionListIndexByEntry} from '../sessions/list-index.ts';import {cliProviderRegistry} from '../provider/cli-providers.ts';import {AsyncLocalStorage} from 'node:async_hooks';import {randomUUID} from 'node:crypto';import {rm,rmdir} from 'node:fs/promises';import {dirname,join} from 'node:path';import {pathToFileURL} from 'node:url';import type {CliPaths} from '../paths.ts';import {createSessionFacade} from './session-facade.ts';import {createFolderTrustCache} from './folder-trust.ts';import {CliRuntimeError} from './types.ts';import {openCredentialStore} from '../provider/store.ts';import {missingKeyText,useProviderRegistry} from '../provider/missing-key.ts';import {loadEffectiveConfig} from '../config/load.ts';import {openRouterRoutingFor,setOpenRouterRouting} from '../provider/openrouter-routing.ts';import {kernelDelegationOptions} from './agents-options.ts';import {guardKernelCallbacks} from './guarded-callbacks.ts';import {configSet} from '../config/commands.ts';import {createTuiCatalogService,keyBench,unusableKeyRefusal} from '../tui/catalog-service.ts';import {createGuardedPluginTrustVerifier,pluginReviewFromSnapshot,scanPluginPackage} from '../security/plugin-guard.ts';import {createTrustAuthority} from '../security/trust-authority.ts';import {createBrokeredKernelExecutor,type KernelTextHelpers} from './brokered-executor.ts';import {ensureSandboxRealpathPreload} from '../security/sandbox-node-realpath.ts';import type {ExecutionBroker} from '../security/execution-broker.ts';import {createCheckpointStore,type CheckpointHandle} from '../workspace/checkpoint-store.ts';import {developmentLog,developmentLogError} from '../diagnostics/development-log.ts';import {attachKeyOrigin,createEnvironmentKeyConsent,describeKeyOrigin,providerOfModel,type EnvironmentKeyMode} from '../provider/environment-keys.ts';import {createProviderControlPlane} from '../provider/control-plane.ts';
-type RawKeyring={get(service:string,account:string):any;set(service:string,account:string,value:string):any;remove(service:string,account:string):any};
+import {CONTEXT_ENGINE_MIN_WINDOW,configureModelProfiles,configuredWorkingWindow,contextEngineProfileFits,createModelsDevLoader,modelProfile,modelProfileEvidence,modelReserveEvidence,ollamaWindow,rememberOllamaWindow,setModelOverrides,type ModelsDevLoader} from './model-profile.ts';
+import {commitSessionListIndex,probeSessionListIndexByEntry} from '../sessions/list-index.ts';import {cliProviderRegistry} from '../provider/cli-providers.ts';import {AsyncLocalStorage} from 'node:async_hooks';import {randomUUID} from 'node:crypto';import {rm,rmdir} from 'node:fs/promises';import {dirname,join} from 'node:path';import {pathToFileURL} from 'node:url';import {pinKernelScratchRoot,type CliPaths} from '../paths.ts';import {createSessionFacade} from './session-facade.ts';import {createFolderTrustCache} from './folder-trust.ts';import {CliRuntimeError} from './types.ts';import {openCredentialStore} from '../provider/store.ts';import {missingKeyText,useProviderRegistry} from '../provider/missing-key.ts';import {loadEffectiveConfig} from '../config/load.ts';import {openRouterRoutingFor,setOpenRouterRouting} from '../provider/openrouter-routing.ts';import {kernelAgentsDelegation,kernelDelegationOptions} from './agents-options.ts';import {homedir} from 'node:os';import {guardKernelCallbacks} from './guarded-callbacks.ts';import {configSet} from '../config/commands.ts';import {createTuiCatalogService,keyBench,unusableKeyRefusal} from '../tui/catalog-service.ts';import {createGuardedPluginTrustVerifier,pluginReviewFromSnapshot,scanPluginPackage} from '../security/plugin-guard.ts';import {createTrustAuthority} from '../security/trust-authority.ts';import {createBrokeredKernelExecutor,type KernelTextHelpers} from './brokered-executor.ts';import {ensureSandboxRealpathPreload} from '../security/sandbox-node-realpath.ts';import type {ExecutionBroker} from '../security/execution-broker.ts';import {createCheckpointStore,type CheckpointHandle} from '../workspace/checkpoint-store.ts';import {developmentLog,developmentLogError} from '../diagnostics/development-log.ts';import {attachKeyOrigin,createEnvironmentKeyConsent,describeKeyOrigin,providerOfModel,type EnvironmentKeyMode} from '../provider/environment-keys.ts';import {createProviderControlPlane} from '../provider/control-plane.ts';
+type RawKeyring={elenca?(service:string):any;getRigoroso?(service:string,account:string):any;get(service:string,account:string):any;set(service:string,account:string,value:string):any;remove(service:string,account:string):any};
 type Modules={
  leggiAttesaRichiestaDalFornitore?:(headers:unknown,now?:number)=>number|null;leggiRipristinoDelPiano?:(headers:unknown)=>number|null;createProviderCredentialStore:(x:any)=>any;createOwnerRuntimeAdapter:(x:any)=>any;creaFetchMultiProvider?:(fetchDiRete:any,options:any)=>any;compattaSessione?:(x:any)=>Promise<any>;riassumiPerCompattazione?:(x:any)=>Promise<any>;chiediAlModelloUnaVolta?:(x:any)=>Promise<string>;avviaSessione:(x:any)=>Promise<any>;eseguiComandoDiretto?:(x:any)=>Promise<any>;createSessionRegistry:(x:any)=>any;/** stage 3: the kernel's default extended tool list (session-registry.mjs), to leave the question tool out when nobody can answer */STRUMENTI_ESTESI_PREDEFINITI?:readonly string[];
  verificaTrustPlugin?:(x:any)=>Promise<boolean>;caricaPlugin?:(x:any)=>Promise<any>;fidaPlugin?:(x:any)=>Promise<any>;caricaHooks?:(x:any)=>Promise<any>;fidaHook?:(x:any)=>Promise<any>;eseguiHook?:(x:any)=>Promise<any>;caricaServerMcp?:(x:any)=>Promise<any>;fidaServerMcp?:(x:any)=>Promise<any>;preparaToolMcpPerSessione?:(x:any)=>Promise<any>;nomeEspostoMcp?:(serverId:string,toolName:string)=>string;preparaToolPluginPerSessione?:(x:any)=>Promise<any>;
@@ -203,7 +203,9 @@ export function createCliContextBridge({repoRoot,paths,registry,providerRegistry
  };
 }
 
-export function scopeCliKeyring(raw:RawKeyring|null|undefined){if(!raw)return null;return{get:(s:string,a:string)=>raw.get(remapService(s),a),set:(s:string,a:string,v:string)=>raw.set(remapService(s),a,v),remove:(s:string,a:string)=>raw.remove(remapService(s),a)};}
+/** Row 86 round 4 (F2): the same keyring with the strict get (only «not found» is empty), for the report reader only. */
+export function keyringRigoroso(raw:RawKeyring|null|undefined):RawKeyring|null|undefined{if(!raw||typeof raw.getRigoroso!=='function')return raw;return{...raw,get:(s:string,a:string)=>raw.getRigoroso!(s,a)};}
+export function scopeCliKeyring(raw:RawKeyring|null|undefined){if(!raw)return null;return{/* row 86 round 3: the list of a service, when the store can give it */...(typeof raw.elenca==='function'?{elenca:(s:string)=>raw.elenca!(remapService(s))}:{}),get:(s:string,a:string)=>raw.get(remapService(s),a),set:(s:string,a:string,v:string)=>raw.set(remapService(s),a,v),remove:(s:string,a:string)=>raw.remove(remapService(s),a)};}
 /** The kernel modules the product composes with. Exported so a test can observe one of them while every other stays the production one. */
 export async function loadModules(repoRoot:string):Promise<Modules>{await provideBundledRipgrep();const src=join(repoRoot,'harness-ui','src');const [cred,owner,agent,sessions,plugins,search,duck,providerRegistry,probe,destination,readiness,chatImages,providerRetry,planLimits,helpTool,viewImage]=await Promise.all([import(pathToFileURL(join(src,'provider-credential-store.mjs')).href),import(pathToFileURL(join(src,'runtime-owner-adapter.mjs')).href),import(pathToFileURL(join(src,'agent-service.mjs')).href),import(pathToFileURL(join(src,'session-registry.mjs')).href),import(pathToFileURL(join(src,'plugin-registry.mjs')).href),import(pathToFileURL(join(src,'search-source-store.mjs')).href),import(pathToFileURL(join(src,'duckduckgo-search.mjs')).href),import(pathToFileURL(join(src,'provider-registry.mjs')).href),import(pathToFileURL(join(src,'provider-probe.mjs')).href),import(pathToFileURL(join(src,'model-destination.mjs')).href),import(pathToFileURL(join(src,'sessione-pronta.mjs')).href),import(pathToFileURL(join(src,'chat-image-attachments.mjs')).href),import(pathToFileURL(join(src,'provider-retry.mjs')).href),import(pathToFileURL(join(src,'chatgpt-limiti.mjs')).href),import(pathToFileURL(join(src,'kernel','aiuto-talos.mjs')).href),import(pathToFileURL(join(src,'guarda-immagine-ospite.mjs')).href)]);return{creaAiutoTalos:helpTool.creaAiutoTalos,creaGuardaImmagine:viewImage.creaGuardaImmagine,leggiAttesaRichiestaDalFornitore:providerRetry.leggiAttesaRichiestaDalFornitore,/* 0.6.6: when an exhausted ChatGPT plan window comes back, by the kernel's own header reader (chatgpt-limiti.mjs, «come Codex») */leggiRipristinoDelPiano:(headers:unknown)=>planLimits.limiteFinito(planLimits.leggiLimitiDelPiano(headers))?.tornaAlle??null,createProviderCredentialStore:cred.createProviderCredentialStore,createOwnerRuntimeAdapter:owner.createOwnerRuntimeAdapter,creaFetchMultiProvider:owner.creaFetchMultiProvider,compattaSessione:agent.compattaSessione,riassumiPerCompattazione:agent.riassumiPerCompattazione,chiediAlModelloUnaVolta:agent.chiediAlModelloUnaVolta,avviaSessione:agent.avviaSessione,eseguiComandoDiretto:agent.eseguiComandoDiretto,createSessionRegistry:sessions.createSessionRegistry,STRUMENTI_ESTESI_PREDEFINITI:sessions.STRUMENTI_ESTESI_PREDEFINITI,verificaTrustPlugin:plugins.verificaTrustPlugin,createSearchSourceStore:search.createSearchSourceStore,creaTrasportoSenzaChiave:duck.creaTrasportoSenzaChiave,ENDPOINT_SENTINELLA_DUCKDUCKGO:duck.ENDPOINT_SENTINELLA_DUCKDUCKGO,REGISTRO_FORNITORI:cliProviderRegistry(providerRegistry.REGISTRO_FORNITORI),createProviderProbe:probe.createProviderProbe,separaFonteModello:destination.separaFonteModello,creaProntoFn:readiness.creaProntoFn,createChatImageStore:chatImages.createChatImageStore};}
 async function loadTrustSupport(repoRoot:string):Promise<Partial<Modules>>{
@@ -278,10 +280,12 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   * is resolved. An injected `keyring` (tests, `create-runtime.ts` input) is used as given. A configuration that cannot be read
   * leaves the choice to the variable and the default: the config layer reports its own error where the person looks.
   */
+ /* CLI lot 1: the kernel's temporaries and git-read shadows go in the CLI's data folder, not the PC app's (paths.ts) */
+ pinKernelScratchRoot(paths);
  let storeConfig:any=null;if(keyring===undefined){try{storeConfig=(await loadEffectiveConfig({paths,projectRoot,projectTrusted:!projectUntrusted})).value;}catch{storeConfig=null;}}
  const opened=keyring===undefined?openCredentialStore({repoRoot,scope:paths.dataRoot,env:{...process.env,...env},config:storeConfig}):null;
  const credentialStore=opened?{kind:opened.kind,source:opened.source,testProfile:opened.testProfile}:null;
- const raw=keyring===undefined?opened!.keyring:keyring;const cliKeyring=scopeCliKeyring(raw);
+ const raw=keyring===undefined?opened!.keyring:keyring;const cliKeyring=scopeCliKeyring(raw);const cliKeyringRigoroso=scopeCliKeyring(keyringRigoroso(raw));
  const providerRegistry=m.REGISTRO_FORNITORI??{};
  /* R2 (E8): the missing-key sentence reads the label and the first variable from this registry. */
  useProviderRegistry(providerRegistry);const consent=createEnvironmentKeyConsent({dataRoot:paths.dataRoot,registry:providerRegistry,env});
@@ -820,9 +824,9 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   if(typeof m.riassumiPerCompattazione!=='function')throw new CliRuntimeError('AUXILIARY_ROUTE_UNAVAILABLE','This TALOS kernel does not expose the summary call, so nothing was sent.');
   return m.riassumiPerCompattazione({...input,chiave:unroutedCredential});
  };
- const chiediAlModelloUnaVoltaFn=async({modello,prompt,segnaleStop}:{modello:string;prompt:string;segnaleStop?:AbortSignal})=>{
+ const chiediAlModelloUnaVoltaFn=async({modello,prompt,segnaleStop,maxOutputTokens}:{modello:string;prompt:string;segnaleStop?:AbortSignal;maxOutputTokens?:number})=>{
   if(typeof m.chiediAlModelloUnaVolta!=='function')throw new CliRuntimeError('AUXILIARY_ROUTE_UNAVAILABLE','This TALOS kernel does not expose the research judge call, so nothing was sent.');
-  return m.chiediAlModelloUnaVolta({modello,chiave:unroutedCredential,prompt,...(segnaleStop?{segnaleStop}:{}),fetchDiRete:auxiliaryRoute().fetchDiRete});
+  return m.chiediAlModelloUnaVolta({modello,chiave:unroutedCredential,prompt,...(segnaleStop?{segnaleStop}:{}),/* TALOS Cyber A3: the jury's output cap */...(Number.isSafeInteger(maxOutputTokens)&&Number(maxOutputTokens)>0?{maxOutputTokens}:{}),fetchDiRete:auxiliaryRoute().fetchDiRete});
  };
  /*
   * ⭐ B1 slice 25 — READINESS AT START: THE KERNEL DECIDES, THE CLI SAYS IT.
@@ -932,7 +936,7 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
  const usableModels=createUsableModels({repoRoot,sources:{
   listProviders:async()=>tuiCatalog?await tuiCatalog.listProviders():[],
   /* no picker yet = a source that cannot be read (never shown: usable-models.ts counts it as failed); the signal is the time limit */
-  providerModels:async(provider:string,signal?:AbortSignal)=>{if(!tuiCatalog)throw new Error('the model picker is not built yet');return tuiCatalog.providerModels(provider,signal);},
+  providerModels:(provider:string,signal?:AbortSignal)=>sharedLists.read(provider,signal),
  }});
  /* blocked folders, step B (contract round 2, rev. 1, Desktop e33e35efe): the folders a device may no longer reach, read from the profile's
     FILE (the kernel's lettore-bloccate.mjs, cached by signature) in EVERY window: a device's turn continued in a window that does not host
@@ -950,6 +954,8 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   /* A5 of the alignment (kernel 8991181c7): the background logs of the model's commands and of the person's `!` live in TALOS's data,
      never in the project, and Library and Research stay where they are (`cartellaDatiProgettoFn` would move them too) */
   cartellaSfondoProgettoFn:()=>paths.dataRoot,
+  /* B1 (16/12/2026): the fingerprints of the trusted project skills live with the rest of the person's trust, as for the catalog */
+  cartellaTrustSkill:paths.trust.skills??join(paths.dataRoot,'trust','skills'),
   /* Owner 27-28/10, «Mai aspettare, ovunque», contract C1: a turn never waits for a model's summary; the adapter's instant compaction, as the desktop's */
   compattazioneIstantanea:true,
   sceltaDelRiassuntoFn:()=>summaryChoice,
@@ -973,6 +979,8 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
      (`setRemoteTools`); before that, or in a window without one, the tools say remote control is not available */
   ...(askPerson?{remotoFn:()=>remoteTools.current?.()??null}:{}),
   ...delegation,
+  /* G1 A2b (lot 2): profiles, steer and continue as on the PC; project profiles only where folderTrust says trusted */
+  ...kernelAgentsDelegation({env,home:homedir()}),
   /* 08/10 (owner): the journal's provider-state anchor is an option of the kernel registry, off by default; the CLI writes it (P4). */
   ancoraStatoProvider:true,
   /* 0.6.11 (owner 20/10/2026, after the measure: «Sì, accendilo di serie»): the kernel's deferred tools (ponte-attrezzi.mjs). The
@@ -1025,7 +1033,7 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   },
   /* owner 13/10/2026: the models a sub-agent may be given when the person asks for one (runtime/usable-models.ts; the desktop's
      wiring is harness-ui/server.mjs:651). Without it the kernel refuses every model asked for a child. */
-  modelliDisponibiliFn:()=>usableModels.list(),
+  modelliDisponibiliFn:(options?:UsableModelsOptions)=>usableModels.list(options),
   modello:model,chiave:providerStore.getKey?.('openrouter')??'',chiaveFn:()=>providerStore.getKey?.('openrouter')??'',cartelleProgetto:[{id:'cli',nome:'CLI',percorso:projectRoot}],taskCatalogProvider,ricercaWebFn,cartellaStore:paths.sessionsRoot,
   cartellaTrustHook:paths.trust.hooks,cartellaTrustMcp:paths.trust.mcp,cartellaTrustPlugin:paths.trust.plugins,
   verificaTrustFn:verificaTrustHookFn,verificaTrustMcpFn,fidaHookFn,fidaServerMcpFn,verificaTrustPluginFn,statoTrustPluginFn,fidaPluginFn,
@@ -1064,15 +1072,9 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   */
  /* Review of 0.6.2 (13/10/2026): the rules live in runtime/plan-window.ts, where they are measured — one request at a time, and a
     prepare made while it is out waits for its answer instead of going on without the window. */
- const planWindow=createPlanWindow({
-  known:(modelId:string)=>Boolean(modelProfile({provider:CHATGPT_PROVIDER,model:modelId})),
-  signedInPlan:async()=>{
-   let plan=chatgptPlan.loaded();if(!plan&&chatgptPlan.stored()){try{plan=await chatgptPlan.load();}catch{plan=null;}}
-   let signedIn=false;try{const state=plan?.state();signedIn=state?.connected===true&&state.planEnabled===true;}catch{signedIn=false;}
-   return plan&&signedIn?plan:null;
-  },
-  remember:rows=>rememberProviderModelRows(CHATGPT_PROVIDER,rows as any),
- });
+ /* 0.2.9: ONE reading of a provider's list per minute for the plan's window and usableModels above, forgotten at every change of access (runtime/shared-provider-lists.ts) */
+ const sharedLists=createSharedProviderLists({read:(provider:string,signal?:AbortSignal)=>{if(!tuiCatalog)throw new Error('the model picker is not built yet');return tuiCatalog.providerModels(provider,signal);}});
+ const planWindow=sharedPlanWindow({chatgptPlan,lists:sharedLists,provider:CHATGPT_PROVIDER,known:(modelId:string)=>Boolean(modelProfile({provider:CHATGPT_PROVIDER,model:modelId}))});
  const prepareProfile=async(provider:string,modelId:string)=>{
   await refreshOverrides();
   if(provider===CHATGPT_PROVIDER)await withinMs(planWindow(modelId),2_000);
@@ -1247,6 +1249,8 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   setEndpoint:(id:string,endpoint:string)=>{if(typeof providerStore.setRuntime!=='function')throw Object.assign(new Error('PROVIDER_STORE_UNAVAILABLE'),{code:'PROVIDER_STORE_UNAVAILABLE'});providerStore.setRuntime(id,{endpoint});},
   clearKey:(id:string)=>{if(typeof providerStore.clearKey!=='function')throw Object.assign(new Error('PROVIDER_STORE_UNAVAILABLE'),{code:'PROVIDER_STORE_UNAVAILABLE'});providerStore.clearKey(id);},
   createProbe:storeProbe,
+  /* Row 86, cure L5b: /bug blocks a pasted saved key as the PC does (segnalazione-prepara.mjs:47-49): the live store and the scoped keyring */
+  knownSecrets:async()=>{const {savedSecrets}=await import("../report/known-secrets.ts");const search=await import(pathToFileURL(join(repoRoot,"harness-ui","src","search-source-store.mjs")).href);const {keyringSecretsReader}=await import("../report/known-secrets.ts");return savedSecrets({providerSecrets:()=>providerStore.segretiInMemoria?.(),keyring:cliKeyringRigoroso,searchService:search.KEYRING_SERVICE_RICERCA,searchIds:search.FONTI_RICERCA_IDS,keyringSecrets:await keyringSecretsReader(repoRoot)});},
   persistModel:(id:string)=>configSet({paths,projectRoot,scope:'project-user',path:'model',value:id}),
   /* ⛔ The candidate key is readable ONLY for the provider it is being tested against, and the probe builds
      the request from that provider's own endpoint: the key cannot reach another provider through this door. */
@@ -1256,7 +1260,7 @@ export async function composeTalosRuntime({repoRoot,projectRoot,paths,model,env=
   answerEnvironmentKey,
   chosenProvider:()=>consent.chosenProvider(),
   chooseProvider:(id:string)=>consent.chooseProvider(id),
-  controlPlane:providerControlPlane,chatgpt:chatgptPlan,
+  controlPlane:providerControlPlane,chatgpt:chatgptPlan,onCredentialChanged:(id:string)=>{sharedLists.forget(id);usableModels.forget();},
   /* C1R: the provider-readiness snapshot the resume reads instead of awaiting a probe (stale-while-revalidate).
      `ensureCliPaths` creates `cacheRoot` before the composition builds; the snapshot never invents directories. */
   providerStateFile:join(paths.cacheRoot,'provider-state.json'),

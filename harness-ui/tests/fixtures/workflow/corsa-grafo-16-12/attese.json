@@ -1,0 +1,908 @@
+{
+  "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+  "stateHash": "sha256:7f67ed9a46c39dc2e39a063e185dd5699df47bcfc74f21265cd805b9548fc8bd",
+  "projection": {
+    "schema": "talos.workflow-state-projection.v1",
+    "run": {
+      "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "definitionHash": "sha256:9e55392af4131005fec0e0bd7e83fb066bd2ed288edb087a54897ce670f44ee1",
+      "engineSchemaVersion": 1,
+      "status": "succeeded",
+      "graphVersion": 1,
+      "cancellationState": null,
+      "needsAttentionReasons": []
+    },
+    "graph": {
+      "nodes": [
+        {
+          "activityPolicy": {
+            "deadlineMs": null,
+            "effectClass": "reconcilable",
+            "maxAttempts": 2,
+            "retryMode": "manual-on-uncertain"
+          },
+          "budget": {
+            "agentSeconds": 600,
+            "attempts": 2,
+            "completionTokens": null,
+            "knownCostUsd": null,
+            "modelRequests": 20,
+            "promptTokens": null,
+            "retryModelRequests": 5,
+            "retryPromptTokens": null,
+            "toolCalls": 100,
+            "wallMs": 600000
+          },
+          "cachePolicy": "never",
+          "capabilityProfile": "workspace-write",
+          "id": "implement",
+          "inputs": [],
+          "instructions": "Applica la modifica nel worktree isolato.",
+          "kind": "agent",
+          "label": "Implementa",
+          "metadata": {},
+          "modelPolicy": {
+            "mode": "inherit",
+            "model": null,
+            "reasoning": null
+          },
+          "outputs": [
+            {
+              "name": "commit",
+              "type": "commit"
+            }
+          ],
+          "priority": 0,
+          "retryPolicy": {
+            "backoff": "exponential",
+            "jitter": true,
+            "retryOn": [
+              "transient_network"
+            ]
+          },
+          "role": "implementer",
+          "workspacePolicy": {
+            "mode": "isolated-write"
+          },
+          "writeSetHint": [
+            "src/**"
+          ]
+        },
+        {
+          "activityPolicy": {
+            "deadlineMs": null,
+            "effectClass": "reconcilable",
+            "maxAttempts": 2,
+            "retryMode": "at-least-once"
+          },
+          "budget": {
+            "agentSeconds": 300,
+            "attempts": 2,
+            "completionTokens": null,
+            "knownCostUsd": null,
+            "modelRequests": 0,
+            "promptTokens": null,
+            "retryModelRequests": 0,
+            "retryPromptTokens": null,
+            "toolCalls": 20,
+            "wallMs": 300000
+          },
+          "cachePolicy": "never",
+          "capabilityProfile": "read",
+          "id": "test",
+          "inputs": [
+            {
+              "name": "commit",
+              "required": true,
+              "type": "commit"
+            }
+          ],
+          "instructions": null,
+          "kind": "test",
+          "label": "Verifica",
+          "metadata": {},
+          "modelPolicy": {
+            "mode": "inherit",
+            "model": null,
+            "reasoning": null
+          },
+          "outputs": [
+            {
+              "name": "report",
+              "type": "test-report"
+            }
+          ],
+          "priority": 1,
+          "retryPolicy": {
+            "backoff": "exponential",
+            "jitter": true,
+            "retryOn": [
+              "transient_network"
+            ]
+          },
+          "role": "tester",
+          "workspacePolicy": {
+            "mode": "integration"
+          },
+          "writeSetHint": []
+        }
+      ],
+      "edges": [
+        {
+          "condition": null,
+          "from": "implement",
+          "id": "implement_to_test",
+          "mapping": [
+            {
+              "from": "commit",
+              "to": "commit"
+            }
+          ],
+          "to": "test",
+          "type": "data"
+        }
+      ]
+    },
+    "nodeRuns": [
+      {
+        "nodeId": "implement",
+        "state": "succeeded",
+        "attempt": 1,
+        "leaseEpoch": 1,
+        "activeLeaseId": null,
+        "activeActivityExecutionId": null,
+        "retryFactId": null,
+        "timerIds": [],
+        "resultRefIds": [],
+        "humanRequestId": null,
+        "terminalReason": null
+      },
+      {
+        "nodeId": "test",
+        "state": "succeeded",
+        "attempt": 1,
+        "leaseEpoch": 1,
+        "activeLeaseId": null,
+        "activeActivityExecutionId": null,
+        "retryFactId": null,
+        "timerIds": [],
+        "resultRefIds": [],
+        "humanRequestId": null,
+        "terminalReason": null
+      }
+    ],
+    "activities": [
+      {
+        "activityExecutionId": "6e1a471f-471c-4649-bd61-9f2fa170f486",
+        "nodeId": "test",
+        "attempt": 1,
+        "leaseId": "0c07f321-e8ac-4c14-8640-1ddf767a9732",
+        "leaseEpoch": 1,
+        "state": "completed",
+        "activityKind": "test",
+        "effectClass": "reconcilable",
+        "retryMode": "at-least-once",
+        "resultIds": [],
+        "receiptRef": "receipt:t"
+      },
+      {
+        "activityExecutionId": "d114c788-0dac-48f3-a364-20f4c94fcf8d",
+        "nodeId": "implement",
+        "attempt": 1,
+        "leaseId": "7db75c1b-fc3d-4bbe-919f-f013b54f9578",
+        "leaseEpoch": 1,
+        "state": "completed",
+        "activityKind": "agent-session",
+        "effectClass": "reconcilable",
+        "retryMode": "manual-on-uncertain",
+        "resultIds": [],
+        "receiptRef": "receipt:a"
+      }
+    ],
+    "leases": [
+      {
+        "leaseId": "0c07f321-e8ac-4c14-8640-1ddf767a9732",
+        "nodeId": "test",
+        "activityExecutionId": "6e1a471f-471c-4649-bd61-9f2fa170f486",
+        "leaseEpoch": 1,
+        "state": "released"
+      },
+      {
+        "leaseId": "7db75c1b-fc3d-4bbe-919f-f013b54f9578",
+        "nodeId": "implement",
+        "activityExecutionId": "d114c788-0dac-48f3-a364-20f4c94fcf8d",
+        "leaseEpoch": 1,
+        "state": "released"
+      }
+    ],
+    "budget": {
+      "spent": {
+        "promptTokens": 0,
+        "completionTokens": 0,
+        "wallMs": 0,
+        "agentSeconds": 0,
+        "toolCalls": 0,
+        "modelRequests": 0,
+        "knownCostUsd": 0
+      },
+      "reservations": []
+    },
+    "humanGates": [],
+    "timers": [],
+    "providerControl": [],
+    "resultRefs": []
+  },
+  "events": [
+    {
+      "activityExecutionId": null,
+      "at": "2026-12-16T22:54:24.957Z",
+      "attempt": null,
+      "causationId": null,
+      "commandId": "359efd73-021f-4601-83b1-bc8870615fa6",
+      "commandPayloadHash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "commandType": "start-run",
+      "correlationId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "engineSchemaVersion": 1,
+      "eventId": "725848cb-efa4-4f4e-a890-053f7786684f",
+      "eventSchemaVersion": 1,
+      "graphVersion": 1,
+      "leaseEpoch": null,
+      "leaseId": null,
+      "nodeId": null,
+      "payload": {
+        "definitionHash": "sha256:9e55392af4131005fec0e0bd7e83fb066bd2ed288edb087a54897ce670f44ee1",
+        "definitionVersion": 1,
+        "rootSessionId": "10f63c7a-25eb-421c-ab56-462013622075",
+        "workflowId": "00000000-0000-4000-8000-000000000001",
+        "workspaceBaselineHash": null,
+        "workspaceBaselineId": null
+      },
+      "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "schema": "talos.workflow-event.v1",
+      "seq": 1,
+      "type": "run_created"
+    },
+    {
+      "activityExecutionId": null,
+      "at": "2026-12-16T22:54:24.975Z",
+      "attempt": null,
+      "causationId": null,
+      "commandId": null,
+      "commandPayloadHash": null,
+      "commandType": null,
+      "correlationId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "engineSchemaVersion": 1,
+      "eventId": "0ca33689-6132-422f-ba28-7e99eaf9bd65",
+      "eventSchemaVersion": 1,
+      "graphVersion": 1,
+      "leaseEpoch": null,
+      "leaseId": null,
+      "nodeId": null,
+      "payload": {},
+      "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "schema": "talos.workflow-event.v1",
+      "seq": 2,
+      "type": "run_started"
+    },
+    {
+      "activityExecutionId": "d114c788-0dac-48f3-a364-20f4c94fcf8d",
+      "at": "2026-12-16T22:54:24.993Z",
+      "attempt": 1,
+      "causationId": null,
+      "commandId": null,
+      "commandPayloadHash": null,
+      "commandType": null,
+      "correlationId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "engineSchemaVersion": 1,
+      "eventId": "1c332a28-b3b5-4fa4-9f84-b689a6846f70",
+      "eventSchemaVersion": 1,
+      "graphVersion": 1,
+      "leaseEpoch": 1,
+      "leaseId": "7db75c1b-fc3d-4bbe-919f-f013b54f9578",
+      "nodeId": "implement",
+      "payload": {
+        "activityKind": "agent-session",
+        "budgetReservationId": null,
+        "deadlineAt": null,
+        "effectClass": "reconcilable",
+        "idempotencyKey": "fc4873f8-db35-416c-8319-3e6d73b98815/implement/1",
+        "resourceClass": "agent",
+        "retryMode": "manual-on-uncertain"
+      },
+      "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "schema": "talos.workflow-event.v1",
+      "seq": 3,
+      "type": "activity_scheduled"
+    },
+    {
+      "activityExecutionId": "d114c788-0dac-48f3-a364-20f4c94fcf8d",
+      "at": "2026-12-16T22:54:24.999Z",
+      "attempt": 1,
+      "causationId": null,
+      "commandId": null,
+      "commandPayloadHash": null,
+      "commandType": null,
+      "correlationId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "engineSchemaVersion": 1,
+      "eventId": "0e5cf44b-5a0a-45f9-9aa2-44e0298be087",
+      "eventSchemaVersion": 1,
+      "graphVersion": 1,
+      "leaseEpoch": 1,
+      "leaseId": "7db75c1b-fc3d-4bbe-919f-f013b54f9578",
+      "nodeId": "implement",
+      "payload": {
+        "adapterId": "a"
+      },
+      "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "schema": "talos.workflow-event.v1",
+      "seq": 4,
+      "type": "activity_started"
+    },
+    {
+      "activityExecutionId": "d114c788-0dac-48f3-a364-20f4c94fcf8d",
+      "at": "2026-12-16T22:54:25.010Z",
+      "attempt": 1,
+      "causationId": null,
+      "commandId": null,
+      "commandPayloadHash": null,
+      "commandType": null,
+      "correlationId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "engineSchemaVersion": 1,
+      "eventId": "2d6a1b13-b351-4b35-978a-ad35916e640e",
+      "eventSchemaVersion": 1,
+      "graphVersion": 1,
+      "leaseEpoch": 1,
+      "leaseId": "7db75c1b-fc3d-4bbe-919f-f013b54f9578",
+      "nodeId": "implement",
+      "payload": {
+        "receiptRef": "receipt:a",
+        "resultIds": []
+      },
+      "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "schema": "talos.workflow-event.v1",
+      "seq": 5,
+      "type": "activity_completed"
+    },
+    {
+      "activityExecutionId": null,
+      "at": "2026-12-16T22:54:25.017Z",
+      "attempt": null,
+      "causationId": null,
+      "commandId": null,
+      "commandPayloadHash": null,
+      "commandType": null,
+      "correlationId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "engineSchemaVersion": 1,
+      "eventId": "dd55a3ac-dc43-447b-b192-54043caac8af",
+      "eventSchemaVersion": 1,
+      "graphVersion": 1,
+      "leaseEpoch": null,
+      "leaseId": null,
+      "nodeId": "implement",
+      "payload": {
+        "resultIds": []
+      },
+      "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "schema": "talos.workflow-event.v1",
+      "seq": 6,
+      "type": "node_succeeded"
+    },
+    {
+      "activityExecutionId": "6e1a471f-471c-4649-bd61-9f2fa170f486",
+      "at": "2026-12-16T22:54:25.029Z",
+      "attempt": 1,
+      "causationId": null,
+      "commandId": null,
+      "commandPayloadHash": null,
+      "commandType": null,
+      "correlationId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "engineSchemaVersion": 1,
+      "eventId": "a3a5d614-8fe1-4d29-a61f-cff39602187c",
+      "eventSchemaVersion": 1,
+      "graphVersion": 1,
+      "leaseEpoch": 1,
+      "leaseId": "0c07f321-e8ac-4c14-8640-1ddf767a9732",
+      "nodeId": "test",
+      "payload": {
+        "activityKind": "test",
+        "budgetReservationId": null,
+        "deadlineAt": null,
+        "effectClass": "reconcilable",
+        "idempotencyKey": "fc4873f8-db35-416c-8319-3e6d73b98815/test/1",
+        "resourceClass": "agent",
+        "retryMode": "at-least-once"
+      },
+      "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "schema": "talos.workflow-event.v1",
+      "seq": 7,
+      "type": "activity_scheduled"
+    },
+    {
+      "activityExecutionId": "6e1a471f-471c-4649-bd61-9f2fa170f486",
+      "at": "2026-12-16T22:54:25.036Z",
+      "attempt": 1,
+      "causationId": null,
+      "commandId": null,
+      "commandPayloadHash": null,
+      "commandType": null,
+      "correlationId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "engineSchemaVersion": 1,
+      "eventId": "b5a2fd05-e70d-4935-aa35-1dddc10df236",
+      "eventSchemaVersion": 1,
+      "graphVersion": 1,
+      "leaseEpoch": 1,
+      "leaseId": "0c07f321-e8ac-4c14-8640-1ddf767a9732",
+      "nodeId": "test",
+      "payload": {
+        "adapterId": "t"
+      },
+      "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "schema": "talos.workflow-event.v1",
+      "seq": 8,
+      "type": "activity_started"
+    },
+    {
+      "activityExecutionId": "6e1a471f-471c-4649-bd61-9f2fa170f486",
+      "at": "2026-12-16T22:54:25.047Z",
+      "attempt": 1,
+      "causationId": null,
+      "commandId": null,
+      "commandPayloadHash": null,
+      "commandType": null,
+      "correlationId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "engineSchemaVersion": 1,
+      "eventId": "68f511b4-59f9-442e-9d37-264e21ed3e60",
+      "eventSchemaVersion": 1,
+      "graphVersion": 1,
+      "leaseEpoch": 1,
+      "leaseId": "0c07f321-e8ac-4c14-8640-1ddf767a9732",
+      "nodeId": "test",
+      "payload": {
+        "receiptRef": "receipt:t",
+        "resultIds": []
+      },
+      "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "schema": "talos.workflow-event.v1",
+      "seq": 9,
+      "type": "activity_completed"
+    },
+    {
+      "activityExecutionId": null,
+      "at": "2026-12-16T22:54:25.055Z",
+      "attempt": null,
+      "causationId": null,
+      "commandId": null,
+      "commandPayloadHash": null,
+      "commandType": null,
+      "correlationId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "engineSchemaVersion": 1,
+      "eventId": "9677c391-2743-4fae-941a-43c01217bfe0",
+      "eventSchemaVersion": 1,
+      "graphVersion": 1,
+      "leaseEpoch": null,
+      "leaseId": null,
+      "nodeId": "test",
+      "payload": {
+        "resultIds": []
+      },
+      "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "schema": "talos.workflow-event.v1",
+      "seq": 10,
+      "type": "node_succeeded"
+    },
+    {
+      "activityExecutionId": null,
+      "at": "2026-12-16T22:54:25.060Z",
+      "attempt": null,
+      "causationId": null,
+      "commandId": null,
+      "commandPayloadHash": null,
+      "commandType": null,
+      "correlationId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "engineSchemaVersion": 1,
+      "eventId": "d49a83bc-2ed5-46ec-b755-df37549b5003",
+      "eventSchemaVersion": 1,
+      "graphVersion": 1,
+      "leaseEpoch": null,
+      "leaseId": null,
+      "nodeId": null,
+      "payload": {
+        "finalResultIds": [],
+        "integrationCommit": null
+      },
+      "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "schema": "talos.workflow-event.v1",
+      "seq": 11,
+      "type": "run_succeeded"
+    }
+  ],
+  "history": {
+    "state": {
+      "definition": {
+        "acceptance": [
+          {
+            "evidenceKind": "test-report",
+            "id": "tests_pass",
+            "label": "I test richiesti sono verdi",
+            "minTrust": "deterministic-evidence",
+            "predicate": {
+              "op": "test-status",
+              "value": "passed"
+            },
+            "required": true,
+            "source": {
+              "nodeId": "test",
+              "output": "report"
+            }
+          }
+        ],
+        "budgets": {
+          "agentSeconds": 1800,
+          "completionTokens": 50000,
+          "knownCostUsd": null,
+          "modelRequests": 100,
+          "promptTokens": 100000,
+          "retryModelRequests": 20,
+          "retryPromptTokens": 20000,
+          "toolCalls": 500,
+          "wallMs": 1800000
+        },
+        "definitionSchemaVersion": 1,
+        "edges": [
+          {
+            "condition": null,
+            "from": "implement",
+            "id": "implement_to_test",
+            "mapping": [
+              {
+                "from": "commit",
+                "to": "commit"
+              }
+            ],
+            "to": "test",
+            "type": "data"
+          }
+        ],
+        "engineCompatibility": {
+          "minEngineSchemaVersion": 1,
+          "requiredFeatures": []
+        },
+        "limits": {
+          "maxAgentSessions": 20,
+          "maxDepth": 8,
+          "maxEdges": 200,
+          "maxFanoutPerNode": 20,
+          "maxGraphMutations": 20,
+          "maxLogicalNodes": 100
+        },
+        "nodes": [
+          {
+            "activityPolicy": {
+              "deadlineMs": null,
+              "effectClass": "reconcilable",
+              "maxAttempts": 2,
+              "retryMode": "manual-on-uncertain"
+            },
+            "budget": {
+              "agentSeconds": 600,
+              "attempts": 2,
+              "completionTokens": null,
+              "knownCostUsd": null,
+              "modelRequests": 20,
+              "promptTokens": null,
+              "retryModelRequests": 5,
+              "retryPromptTokens": null,
+              "toolCalls": 100,
+              "wallMs": 600000
+            },
+            "cachePolicy": "never",
+            "capabilityProfile": "workspace-write",
+            "id": "implement",
+            "inputs": [],
+            "instructions": "Applica la modifica nel worktree isolato.",
+            "kind": "agent",
+            "label": "Implementa",
+            "metadata": {},
+            "modelPolicy": {
+              "mode": "inherit",
+              "model": null,
+              "reasoning": null
+            },
+            "outputs": [
+              {
+                "name": "commit",
+                "type": "commit"
+              }
+            ],
+            "priority": 0,
+            "retryPolicy": {
+              "backoff": "exponential",
+              "jitter": true,
+              "retryOn": [
+                "transient_network"
+              ]
+            },
+            "role": "implementer",
+            "workspacePolicy": {
+              "mode": "isolated-write"
+            },
+            "writeSetHint": [
+              "src/**"
+            ]
+          },
+          {
+            "activityPolicy": {
+              "deadlineMs": null,
+              "effectClass": "reconcilable",
+              "maxAttempts": 2,
+              "retryMode": "at-least-once"
+            },
+            "budget": {
+              "agentSeconds": 300,
+              "attempts": 2,
+              "completionTokens": null,
+              "knownCostUsd": null,
+              "modelRequests": 0,
+              "promptTokens": null,
+              "retryModelRequests": 0,
+              "retryPromptTokens": null,
+              "toolCalls": 20,
+              "wallMs": 300000
+            },
+            "cachePolicy": "never",
+            "capabilityProfile": "read",
+            "id": "test",
+            "inputs": [
+              {
+                "name": "commit",
+                "required": true,
+                "type": "commit"
+              }
+            ],
+            "instructions": null,
+            "kind": "test",
+            "label": "Verifica",
+            "metadata": {},
+            "modelPolicy": {
+              "mode": "inherit",
+              "model": null,
+              "reasoning": null
+            },
+            "outputs": [
+              {
+                "name": "report",
+                "type": "test-report"
+              }
+            ],
+            "priority": 1,
+            "retryPolicy": {
+              "backoff": "exponential",
+              "jitter": true,
+              "retryOn": [
+                "transient_network"
+              ]
+            },
+            "role": "tester",
+            "workspacePolicy": {
+              "mode": "integration"
+            },
+            "writeSetHint": []
+          }
+        ],
+        "objective": "Produrre una modifica verificata senza toccare direttamente il checkout dell'utente.",
+        "policy": {
+          "capabilityCeiling": "workspace-write",
+          "externalTools": {
+            "ids": [],
+            "mode": "deny"
+          },
+          "finalApply": "user-explicit",
+          "graphMutation": {
+            "maxAddedEdgesPerPatch": 40,
+            "maxAddedNodesPerPatch": 20,
+            "maxOperationsPerPatch": 50,
+            "mode": "coordinator-only"
+          },
+          "human": {
+            "allowBatchIdenticalSchema": true,
+            "maxPending": 20
+          },
+          "providerFallback": {
+            "mode": "forbidden",
+            "providers": []
+          }
+        },
+        "schema": "talos.workflow-definition-core.v1",
+        "title": "Verifica e integra una modifica"
+      },
+      "definitionHash": "sha256:9e55392af4131005fec0e0bd7e83fb066bd2ed288edb087a54897ce670f44ee1",
+      "run": {
+        "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+        "definitionHash": "sha256:9e55392af4131005fec0e0bd7e83fb066bd2ed288edb087a54897ce670f44ee1",
+        "engineSchemaVersion": 1,
+        "status": "succeeded",
+        "graphVersion": 1,
+        "pauseRequested": false,
+        "cancelRequested": false,
+        "cancellationState": null,
+        "schedulingEnabled": false,
+        "needsAttentionReasons": []
+      },
+      "nodes": {},
+      "activities": {},
+      "leases": {},
+      "capacityClaims": {},
+      "budget": {
+        "spent": {
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "wallMs": 0,
+          "agentSeconds": 0,
+          "toolCalls": 0,
+          "modelRequests": 0,
+          "knownCostUsd": 0
+        },
+        "reservations": {}
+      },
+      "humanGates": {},
+      "timers": {},
+      "providerControl": {},
+      "resultRefs": {},
+      "commands": {},
+      "audit": {
+        "staleActivityCompletions": [],
+        "checkpoints": [],
+        "recoveredNodes": []
+      },
+      "lastSeq": 11,
+      "eventIds": {},
+      "lastEventId": "d49a83bc-2ed5-46ec-b755-df37549b5003",
+      "indexes": {
+        "nodeById": {},
+        "incomingByNode": {},
+        "outgoingByNode": {},
+        "remainingDeps": {},
+        "readyQueue": [],
+        "activeLeaseByNode": {},
+        "resultRefsByNode": {},
+        "nodesByState": {},
+        "criticalPathRank": {}
+      }
+    },
+    "events": [
+      {
+        "activityExecutionId": null,
+        "at": "2026-12-16T22:54:24.957Z",
+        "attempt": null,
+        "causationId": null,
+        "commandId": "359efd73-021f-4601-83b1-bc8870615fa6",
+        "commandPayloadHash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "commandType": "start-run",
+        "correlationId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+        "engineSchemaVersion": 1,
+        "eventId": "725848cb-efa4-4f4e-a890-053f7786684f",
+        "eventSchemaVersion": 1,
+        "graphVersion": 1,
+        "leaseEpoch": null,
+        "leaseId": null,
+        "nodeId": null,
+        "payload": {
+          "definitionHash": "sha256:9e55392af4131005fec0e0bd7e83fb066bd2ed288edb087a54897ce670f44ee1",
+          "definitionVersion": 1,
+          "rootSessionId": "10f63c7a-25eb-421c-ab56-462013622075",
+          "workflowId": "00000000-0000-4000-8000-000000000001",
+          "workspaceBaselineHash": null,
+          "workspaceBaselineId": null
+        },
+        "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+        "schema": "talos.workflow-event.v1",
+        "seq": 1,
+        "type": "run_created"
+      }
+    ],
+    "lastAt": "2026-12-16T22:54:25.060Z",
+    "history": [
+      {
+        "seq": 1,
+        "at": "2026-12-16T22:54:24.957Z",
+        "scope": "run",
+        "state": "created"
+      },
+      {
+        "seq": 2,
+        "at": "2026-12-16T22:54:24.975Z",
+        "scope": "run",
+        "state": "running"
+      },
+      {
+        "seq": 2,
+        "at": "2026-12-16T22:54:24.975Z",
+        "scope": "node",
+        "nodeId": "implement",
+        "state": "ready"
+      },
+      {
+        "seq": 2,
+        "at": "2026-12-16T22:54:24.975Z",
+        "scope": "node",
+        "nodeId": "test",
+        "state": "blocked"
+      },
+      {
+        "seq": 3,
+        "at": "2026-12-16T22:54:24.993Z",
+        "scope": "node",
+        "nodeId": "implement",
+        "state": "leased"
+      },
+      {
+        "seq": 4,
+        "at": "2026-12-16T22:54:24.999Z",
+        "scope": "node",
+        "nodeId": "implement",
+        "state": "running"
+      },
+      {
+        "seq": 6,
+        "at": "2026-12-16T22:54:25.017Z",
+        "scope": "node",
+        "nodeId": "implement",
+        "state": "succeeded"
+      },
+      {
+        "seq": 6,
+        "at": "2026-12-16T22:54:25.017Z",
+        "scope": "node",
+        "nodeId": "test",
+        "state": "ready"
+      },
+      {
+        "seq": 7,
+        "at": "2026-12-16T22:54:25.029Z",
+        "scope": "node",
+        "nodeId": "test",
+        "state": "leased"
+      },
+      {
+        "seq": 8,
+        "at": "2026-12-16T22:54:25.036Z",
+        "scope": "node",
+        "nodeId": "test",
+        "state": "running"
+      },
+      {
+        "seq": 10,
+        "at": "2026-12-16T22:54:25.055Z",
+        "scope": "node",
+        "nodeId": "test",
+        "state": "succeeded"
+      },
+      {
+        "seq": 11,
+        "at": "2026-12-16T22:54:25.060Z",
+        "scope": "run",
+        "state": "succeeded"
+      }
+    ]
+  },
+  "summaries": [
+    {
+      "runId": "fc4873f8-db35-416c-8319-3e6d73b98815",
+      "createdAt": "2026-12-16T22:54:24.957Z",
+      "workflowId": "00000000-0000-4000-8000-000000000001",
+      "version": 1,
+      "status": "succeeded",
+      "title": "Verifica e integra una modifica",
+      "startedAt": "2026-12-16T22:54:24.975Z",
+      "finishedAt": "2026-12-16T22:54:25.060Z",
+      "durationMs": 85,
+      "steps": {
+        "total": 2,
+        "terminal": 2,
+        "failed": 0,
+        "active": 0
+      },
+      "model": "unknown"
+    }
+  ]
+}

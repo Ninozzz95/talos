@@ -6,7 +6,8 @@
 import { t, tn } from '../lingua.js';
 
 const FINE = Object.freeze({
-  completato: 'computer.end.done', 'pulsante-ferma': 'computer.end.stoppedByYou', scorciatoia: 'computer.end.shortcut', 'errori-di-fila': 'computer.end.errors',
+  'pulsante-ferma': 'computer.end.stoppedByYou', scorciatoia: 'computer.end.shortcut', 'errori-di-fila': 'computer.end.errors',
+  'freno-non-armato': 'computer.end.noStop', 'esc-assente': 'computer.end.noEsc', 'sensore-assente': 'computer.end.noSensor',
   'modello-non-vede': 'computer.end.modelBlind', occupato: 'computer.end.busy', sospetto: 'computer.end.suspicious', 'schermo-protetto': 'computer.end.protectedScreen',
   'finestra-protetta': 'computer.end.protectedWindow', 'pagamento-non-completato': 'computer.end.paymentNotDone', 'codice-sicurezza': 'computer.end.securityCode',
   impossibile: 'computer.end.impossible', 'senza-esito': 'computer.end.noOutcome', 'errore-interno': 'computer.end.internal', 'freno-perso': 'computer.end.brakeLost',
@@ -49,7 +50,28 @@ function fraseDellaProtezione(motivo, causa) {
  * @param {{ motivo?: string, causa?: string, assenza?: string|null, n?: number, millisecondi?: number, attesaMs?: number|null, allaCassa?: boolean, dispositivo?: 'mouse'|'tastiera'|null, via?: 'chrome' }} d
  *   `causa` è solo per pagare, inviare e cancellare; `assenza` dice perché manca il pezzo che usa il computer: i due non si confondono.
  */
-export function fraseDiFine({ motivo, causa = null, assenza = null, n, millisecondi, attesaMs = null, allaCassa = false, dispositivo, via, app = null } = {}) {
+export function fraseDiFine(d = {}) {
+  if (d.paymentStatus === 'uncertain') return t('computer.checkout.uncertain');
+  const { outcome, esito, motivo, verificato } = d;
+  if (outcome === 'paused') return t('computer.pause.takeover');
+  if (motivo === 'acquisto-bloccato') return t('computer.checkout.overCap');
+  if (motivo === 'consegna-incerta') return t('computer.end.pending');
+  if (d.stopAcknowledged === false) return t('computer.end.stopPending');
+  const motivoFine = ['completato', 'incompleto', 'non-verificato'].includes(motivo);
+  if (outcome === 'cancelled' || outcome === 'blocked' || outcome === 'incomplete') {
+    const stato = t(`computer.end.${outcome}`);
+    const ragione = motivo && !motivoFine ? ' ' + fraseDelMotivo(d) : '';
+    return stato + ragione + (d.inCorsoAlFermo ? ' ' + t('computer.end.lastActionMaybe') : '');
+  }
+  if (motivoFine || outcome === 'completed-verified' || outcome === 'unverified' || esito === 'riuscito') {
+    if (verificato === false || motivo === 'incompleto' || esito === 'non-riuscito' && motivo === 'completato') return t('computer.end.incomplete');
+    return verificato === true && (outcome === 'completed-verified' || !outcome && esito === 'riuscito')
+      ? t('computer.end.done') : t('computer.end.unverified');
+  }
+  return fraseDelMotivo(d);
+}
+
+function fraseDelMotivo({ motivo, causa = null, assenza = null, n, millisecondi, attesaMs = null, allaCassa = false, dispositivo, via, app = null }) {
   const generica = () => t('computer.end.generic');
   if (typeof motivo !== 'string' || motivo === '') return generica();
   // giudice v3175: Windows non porta davanti la finestra del compito; `app` è il nome che dà l'ospite (`attrezzo.mjs`, NOMI_ESATTI)
@@ -70,6 +92,8 @@ export function fraseDiFine({ motivo, causa = null, assenza = null, n, milliseco
 /** La frase di una pausa, per la pillola. `persona`, a inizio presa, è la promessa di non guardare lo schermo (FORMA-T1-T6, condizione 3 del Frontend). */
 export function frasePausa({ motivo, fase } = {}) {
   const m = String(motivo ?? '');
+  if (['window','noEffect','limit','origin'].includes(m)) return t('computer.recover.' + m, { app: t('computer.recover.fallback') });
+  if (m === 'mano-della-persona') return t('computer.pause.takeover');
   if (m === 'persona') return fase === 'inizio' ? t('computer.pause.notLooking') : '';
   if (m === 'bloccato') return t('computer.pause.locked');
   if (m === 'uac') return t('computer.pause.uac');

@@ -8,9 +8,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { EVENTI, LIMITI_PREDEFINITI, SUGGERIMENTI } from '../src/computer-use/ciclo.mjs';
-import { fraseFinale, SUGGERIMENTO_NON_RIUSCITO } from '../src/computer-use/attrezzo.mjs';
+import { fraseFinale, SUGGERIMENTO_NON_RIUSCITO } from './freno-finto-029.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
@@ -81,7 +81,7 @@ test('CSB-1 RED of the owner: desktop, 1 capture, tree null, click on a point �
   assert.deepEqual(g.chiamate.filter((c) => /bring_to_front|move_cursor|focus|launch/u.test(c.nome)), []);
   assert.equal(g.esitiPasso.find((e) => e.tipo === 'clic')?.modo, 'preso'); // cure of 27/11: always with the task window in front
   assert.equal(g.carte.length, 0, JSON.stringify(g.carte)); // Full access: no task card, and no card for «nothing under the point»
-  assert.equal(g.esito.ok, true);
+  assert.equal(g.esito.outcome, 'unverified');
 });
 
 test('CSB-2 the same click with Normal permissions: only the per-app cards (task, Explorer), never «a step TALOS cannot check», then the click goes', async () => {
@@ -128,7 +128,7 @@ test('CSB-7 «press» or «select» on a ref that is not on the screen (tree nul
     assert.ok(g.prompt.length >= 2, `${azione.type}: the model was not asked again`);
     assert.ok(g.prompt[1].includes(SUGGERIMENTI.elementoNonTrovato), g.prompt[1]);
     assert.ok(g.prompt[1].includes('→ non-eseguita (elemento-non-trovato)'), g.prompt[1]);
-    assert.equal(g.esito.ok, true);
+    assert.equal(g.esito.outcome, 'unverified');
   }
 });
 
@@ -209,7 +209,7 @@ test('CSB-13 (CLI 4, Phone): «if you try again…» is not added when the task 
   for (const motivo of ['impossibile', 'errore-interno']) {
     const t = fraseFinale({ esito: 'non-riuscito', motivo, passi: 3 });
     assert.ok(!t.includes(SUGGERIMENTO_NON_RIUSCITO) && !/try again|another way/u.test(t), t);
-    assert.equal(t, `Task NOT completed (after 3 steps); the result was not verified. Do not say it is done: tell the person plainly what was not verified, and that they should check the screen. Computer use finished: not completed, ${motivo === 'impossibile' ? 'the task cannot be done on this screen' : 'internal error'} (after 3 steps).`);
+    assert.equal(t, `Task NOT completed (after 3 steps); incomplete. The result was not verified. Do not say it is done: tell the person plainly what was not verified, and that they should check the screen. Computer use finished: not completed, ${motivo === 'impossibile' ? 'the task cannot be done on this screen' : 'internal error'} (after 3 steps).`);
     // the screen note still follows
     assert.match(fraseFinale({ esito: 'non-riuscito', motivo, passi: 1 }, 'saw a login page'), /\(after 1 step\)\.\nScreen agent note/u);
   }

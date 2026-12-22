@@ -151,7 +151,7 @@ export function creaGestoreTerminaleWs({ registro, originiConsentite, risolviSch
      */
     let aggancio;
     try {
-      aggancio = registro.apriDichiarando({ id, cartella: scheda.cartella });
+      aggancio = registro.apriDichiarando({ id, cartella: scheda.cartella, ...(scheda.tipo === 'kali' ? { tipo: 'kali' } : {}) });
     } catch (errore) {
       const reason = motivoAvvioFallito(scheda.cartella, statFn);
       const message = reason === 'folder-missing'
@@ -188,7 +188,8 @@ export function creaGestoreTerminaleWs({ registro, originiConsentite, risolviSch
       const frame = decodificaFrame(dati);
       if (!frame) return; // AL CONTRARIO: un frame vuoto/di tipo ignoto si scarta, mai un crash della connessione
       if (frame.tipo === TIPO_FRAME_DATI) {
-        registro.scrivi(id, frame.payload.toString('utf8'));
+        /* TALOS Cyber B4: nella Console Kali una riga che il registro firmato non scrive non parte; la connessione resta su. */
+        try { registro.scrivi(id, frame.payload.toString('utf8')); } catch { /* la riga è rimasta fuori dalla shell */ }
         return;
       }
       let comando;

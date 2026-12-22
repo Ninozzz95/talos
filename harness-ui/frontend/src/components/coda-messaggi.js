@@ -26,6 +26,7 @@ import { t } from './lingua.js';
 import { puntoNellaLingua } from './errori.js';
 import { STATI_RUN } from './grafo/comuni.js'; // C3b: le parole dello stato del run, le stesse del grafo
 import { parolaDelPasso } from './grafo/tempo.js';
+import { oscuraPerStruttura } from '../condivisi/forme-di-segreto.mjs'; // cura 0.2.9: il comando in sottofondo come la riga dell'attrezzo
 const LUNGHEZZA_ANTEPRIMA = 200;
 const LUNGHEZZA_TITOLO = 1000;
 
@@ -146,10 +147,13 @@ const PASSI_A_SCHERMO = 20;
  * C06 (owner 10/10/2026, «come Claude») — un comando in sottofondo finito, detto alla persona dai suoi FATTI (comando, esito,
  *   codice, segnale, file), nella lingua dell'interfaccia. Il testo che riceve il modello è un altro (in inglese, dal server):
  *   qui non si legge mai. ⇒ `{ titolo, stato, riga, testo, errore }`; `riga` è la forma corta del banner della coda.
+ * ⛔ Cura 0.2.9 (giudice, 19/12/2026): il comando va a schermo, quindi con la maschera della riga dell'attrezzo (`argomentiMascherati`,
+ *   attivita-segmento.js: `oscuraPerStruttura` sul campo del comando). Prima `curl -H "Authorization: Bearer sk-…" … &` finito a giro
+ *   vivo mostrava il token nel banner e nella nota. Come Hermes, che copre il comando della notifica (`tools/process_registry.py:2653`).
  */
 export function descriviUscitaSfondo(fatti) {
   const f = fatti && typeof fatti === 'object' ? fatti : {};
-  const comando = typeof f.comando === 'string' && f.comando.trim() ? f.comando.trim() : null;
+  const comando = typeof f.comando === 'string' && f.comando.trim() ? oscuraPerStruttura({ command: f.comando.trim() }).command : null;
   const codice = Number.isSafeInteger(f.codice) ? f.codice : null;
   /* C06 (a), owner 10/10/2026: fermato dalla persona dalla scheda Processi — non è un errore, e il modello lo legge col suo prossimo messaggio */
   const fermato = f.fermatoDallaPersona === true;

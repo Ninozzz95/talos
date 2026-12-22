@@ -87,10 +87,10 @@ test('⛔⛔⛔ AL CONTRARIO — SKILL.md senza il delimitatore "---" iniziale �
   const cartella = cartellaVera();
   try {
     scriviSkill(cartella, 'rotta', 'name: rotta\ndescription: manca il primo delimitatore.\n---\ncorpo\n');
-    await assert.rejects(
-      caricaSkill({ cartella }),
-      (e) => { assert.ok(e instanceof SkillRegistryError); assert.equal(e.code, 'SKILL_MALFORMED'); return true; },
-    );
+    const { skills, errori } = await caricaSkill({ cartella }, { casa: null });
+    assert.deepEqual(skills, []);
+    assert.deepEqual(errori.map((e) => [e.id, e.codice]), [['rotta', 'SKILL_MALFORMED']]);
+    assert.ok(SkillRegistryError);
   } finally {
     rimuoviCartellaDiProva(cartella);
   }
@@ -100,7 +100,9 @@ test('⛔⛔ AL CONTRARIO — SKILL.md con un frontmatter mai chiuso è rifiutat
   const cartella = cartellaVera();
   try {
     scriviSkill(cartella, 'rotta', '---\nname: rotta\ndescription: manca il secondo delimitatore.\ncorpo senza chiusura\n');
-    await assert.rejects(caricaSkill({ cartella }), (e) => e.code === 'SKILL_MALFORMED');
+    const { skills, errori } = await caricaSkill({ cartella }, { casa: null });
+    assert.deepEqual(skills, []);
+    assert.deepEqual(errori.map((e) => [e.id, e.codice]), [['rotta', 'SKILL_MALFORMED']]);
   } finally {
     rimuoviCartellaDiProva(cartella);
   }
@@ -110,7 +112,9 @@ test('⛔⛔ AL CONTRARIO — una riga di frontmatter senza ":" è rifiutata', a
   const cartella = cartellaVera();
   try {
     scriviSkill(cartella, 'rotta', '---\nname: rotta\nquesta riga non ha i due punti\n---\ncorpo\n');
-    await assert.rejects(caricaSkill({ cartella }), (e) => e.code === 'SKILL_MALFORMED');
+    const { skills, errori } = await caricaSkill({ cartella }, { casa: null });
+    assert.deepEqual(skills, []);
+    assert.deepEqual(errori.map((e) => [e.id, e.codice]), [['rotta', 'SKILL_MALFORMED']]);
   } finally {
     rimuoviCartellaDiProva(cartella);
   }
@@ -120,7 +124,9 @@ test('⛔ AL CONTRARIO — manca "name" nel frontmatter: rifiutata', async () =>
   const cartella = cartellaVera();
   try {
     scriviSkill(cartella, 'rotta', '---\ndescription: solo la descrizione.\n---\ncorpo\n');
-    await assert.rejects(caricaSkill({ cartella }), (e) => e.code === 'SKILL_MALFORMED');
+    const { skills, errori } = await caricaSkill({ cartella }, { casa: null });
+    assert.deepEqual(skills, []);
+    assert.deepEqual(errori.map((e) => [e.id, e.codice]), [['rotta', 'SKILL_MALFORMED']]);
   } finally {
     rimuoviCartellaDiProva(cartella);
   }
@@ -130,7 +136,9 @@ test('⛔ AL CONTRARIO — manca "description" nel frontmatter: rifiutata', asyn
   const cartella = cartellaVera();
   try {
     scriviSkill(cartella, 'rotta', '---\nname: rotta\n---\ncorpo\n');
-    await assert.rejects(caricaSkill({ cartella }), (e) => e.code === 'SKILL_MALFORMED');
+    const { skills, errori } = await caricaSkill({ cartella }, { casa: null });
+    assert.deepEqual(skills, []);
+    assert.deepEqual(errori.map((e) => [e.id, e.codice]), [['rotta', 'SKILL_MALFORMED']]);
   } finally {
     rimuoviCartellaDiProva(cartella);
   }
@@ -149,15 +157,16 @@ test('⛔⛔ AL CONTRARIO — un file con terminatori CRLF non lascia un "\\r" i
   }
 });
 
-test('⛔⛔⛔ AL CONTRARIO — una singola skill malformata FERMA l\'intero caricamento, anche se altre sono valide', async () => {
+test('⛔⛔⛔ AL CONTRARIO — riga 117 L1: una singola skill malformata NON ferma più le altre, e resta detta', async () => {
   const cartella = cartellaVera();
   try {
     scriviSkill(cartella, 'valida', '---\nname: valida\ndescription: questa è a posto.\n---\ncorpo\n');
     scriviSkill(cartella, 'rotta', '---\nname: rotta\n---\ncorpo\n'); // manca description
-    await assert.rejects(
-      caricaSkill({ cartella }),
-      (e) => { assert.ok(e instanceof SkillRegistryError); assert.match(e.message, /rotta/); return true; },
-    );
+    const { skills, errori } = await caricaSkill({ cartella }, { casa: null });
+    assert.deepEqual(skills.map((x) => x.id), ['valida']);
+    assert.equal(errori.length, 1);
+    assert.match(errori[0].dettaglio, /rotta/);
+    assert.equal(errori[0].fraseChiave, 'server.skill.load.malformed');
   } finally {
     rimuoviCartellaDiProva(cartella);
   }

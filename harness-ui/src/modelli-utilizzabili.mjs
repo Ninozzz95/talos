@@ -19,6 +19,34 @@
 
 const TEMPO_MASSIMO_MS = 8_000;
 
+/*
+ * 0.2.10 (20/12/2026): the ChatGPT plan and the OpenAI API key are two accesses to the same company, and a person who chose the
+ * plan did not choose to pay with the key. The agents a conversation can call are read at every turn (session-registry.mjs), so a
+ * conversation on `chatgpt:…` sent the key to api.openai.com/v1/models, and offered children that the key would have paid.
+ * Rule: while the conversation, or one above it, runs on the plan, the provider `openai` is neither asked nor offered.
+ */
+const PIANO = 'chatgpt:';
+const FORNITORE_CON_LA_CHIAVE = 'openai';
+const fornitoriEsclusiPer = (modelliDellaConversazione) => (
+  modelliDellaConversazione.some((id) => typeof id === 'string' && id.startsWith(PIANO)) ? [FORNITORE_CON_LA_CHIAVE] : []);
+
+/**
+ * The models a conversation can use, asked through the host's door (`elenco`), without the access it did not choose.
+ * @param {(opzioni: {fornitoriEsclusi: string[]}) => Promise<string[]|null>} chiedi
+ * @param {Array<string|null|undefined>} modelliDellaConversazione its own model, then its parents'
+ */
+export async function modelliPerLaConversazione(chiedi, modelliDellaConversazione) {
+  const fornitoriEsclusi = fornitoriEsclusiPer(modelliDellaConversazione);
+  const elenco = await chiedi({ fornitoriEsclusi });
+  return Array.isArray(elenco) ? elenco.filter((id) => !fornitoriEsclusi.some((f) => String(id).startsWith(`${f}:`))) : elenco;
+}
+
+/** Why a model asked for by name is refused here: `null` when the plan has nothing to do with it. */
+export function motivoDelPiano(nome, modelliDellaConversazione) {
+  if (!fornitoriEsclusiPer(modelliDellaConversazione).some((f) => String(nome).startsWith(`${f}:`))) return null;
+  return `this conversation uses the ChatGPT plan, and ${nome} would be paid with the OpenAI API key. Omit modello to stay on the plan, or ask the person to start a conversation on the API key.`;
+}
+
 function conTempo(promessa, ms) {
   let timer;
   return Promise.race([promessa, new Promise((_, rifiuta) => { timer = setTimeout(() => rifiuta(Object.assign(new Error('timeout'), { code: 'MODELLI_TEMPO' })), ms); })])
@@ -42,7 +70,7 @@ export function creaModelliUtilizzabili({
   openrouter = null, accessoChatgpt = null, catalogoChatgpt = null, fornitoriDiretti = [], leggiChiave = () => null,
   elencaFornitore = null, runtimeLocali = {}, statoLocale = null, tempoMassimoMs = TEMPO_MASSIMO_MS,
 } = {}) {
-  async function elenco() {
+  async function elenco({ fornitoriEsclusi = [] } = {}) {
     const domande = [];
     if (typeof openrouter === 'function') domande.push(async () => idValidi((await openrouter())?.modelli));
     if (catalogoChatgpt && accessoChatgpt) {
@@ -54,6 +82,7 @@ export function creaModelliUtilizzabili({
     }
     if (typeof elencaFornitore === 'function') {
       for (const fornitore of fornitoriDiretti) {
+        if (fornitoriEsclusi.includes(fornitore)) continue;
         let chiave = null;
         try { chiave = leggiChiave(fornitore); } catch { chiave = null; }
         if (typeof chiave === 'string' && chiave.trim() !== '') domande.push(async () => idValidi((await elencaFornitore(fornitore))?.modelli));

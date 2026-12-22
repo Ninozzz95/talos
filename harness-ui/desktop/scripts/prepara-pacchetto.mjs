@@ -119,6 +119,20 @@ export async function inventario(dir) {
 }
 
 /*
+ * 18/12/2026 (0.2.9): a local `prepara`/`dist` copied `public/` as the checkout had it (the git copy of 14/10) while `frontend/dist/`
+ * held today's build. `public/` must be the build byte for byte: controlla-public.mjs (public ⊆ dist, run by release.yml) plus the
+ * reverse and the sha256 of every file. release.yml copies dist into an emptied public/ first, so it passes unchanged.
+ */
+export async function controllaPublicFresco({ publicDir = join(root, '../public'), distDir = join(root, '../frontend/dist') } = {}) {
+  const mappa = async (dir) => new Map((await inventario(dir).catch(() => [])).map(f => [f.path, f.sha256]));
+  const [pub, dist] = await Promise.all([mappa(publicDir), mappa(distDir)]);
+  const diversi = [...new Set([...pub.keys(), ...dist.keys()])].filter(nome => pub.get(nome) !== dist.get(nome)).sort();
+  if (dist.size > 0 && diversi.length === 0) return;
+  const dettaglio = dist.size === 0 ? `frontend/dist is missing or empty (${distDir})` : `different or missing: ${diversi.slice(0, 10).join(', ')}${diversi.length > 10 ? ` and ${diversi.length - 10} more` : ''}`;
+  throw new Error(`harness-ui/public does not match the frontend build (${dettaglio}): run \`node scripts/build.mjs\` in harness-ui/frontend and copy dist to public (scripts/cutover.mjs) first`);
+}
+
+/*
  * ⛔⛔ Owner 11/10/2026 («Pochi file + scarico a blocchi»): l'aggiornamento 0.1.26 → 0.1.27 è durato 5 minuti sul suo PC, con 9.251 file
  *   installati, 7.374 in `resources/harness-ui/node_modules`. Il server sta negli `extraResources`, e lì electron-builder NON applica
  *   le esclusioni che usa per le dipendenze dell'app (app-builder-lib 26.16.1, `out/util/NodeModuleCopyHelper.js:12-40`: CHANGELOG,
@@ -358,6 +372,7 @@ async function estraiRuntime(file, destinazione) {
 
 export async function preparaPacchetto() {
   if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Il pacchetto R-02 richiede Windows x64.');
+  await controllaPublicFresco(); // before any build step or copy: a stale public/ would ship an old interface
   await esegui(process.execPath, [join(root, '../scripts/build-chat-upload-helper.mjs')], root);
   await mkdir(cache, { recursive: true });
   // Prima di cancellare ricorsivamente, verifica destinazione assoluta e assenza junction.

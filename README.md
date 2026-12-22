@@ -29,10 +29,10 @@
 | | **TALOS Desktop** (PC) | **TALOS CLI** (terminal) | **TALOS Mobile** (phone) |
 |---|---|---|---|
 | What it is | A Windows app for coding and everyday work: chat, terminal, review, browser, notes, library | A coding agent in your terminal: it reads, edits and runs code in your project | A personal agent for Android that reasons, remembers, researches and acts on the device; it also has a coding agent, Code |
-| Latest release | **0.2.8** (15 December 2026) | **0.7.3** (12 December 2026) | **0.1.53** (9 December 2026) |
-| Where to get it | [Release `desktop-v0.2.8`](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.8) | npm package [`talos-code`](https://www.npmjs.com/package/talos-code), command `talos` ([release `talos-cli-v0.7.3`](https://github.com/Ninozzz95/talos/releases/tag/talos-cli-v0.7.3)) | [Release `mobile-v0.1.53`](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.53) |
+| Latest release | **0.2.9** (22 December 2026) | **0.7.3** (12 December 2026) | **0.1.53** (9 December 2026) |
+| Where to get it | [Release `desktop-v0.2.9`](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.9) | npm package [`talos-code`](https://www.npmjs.com/package/talos-code), command `talos` ([release `talos-cli-v0.7.3`](https://github.com/Ninozzz95/talos/releases/tag/talos-cli-v0.7.3)) | [Release `mobile-v0.1.53`](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.53) |
 | Runs on | Windows 11 x64 (Windows 10 1809 or later declared, not yet tested); Node.js is included | Node.js 24 (24.18 or later in the 24 line); tested on Windows 11 x64 only | Android 8.0 or later, `arm64-v8a` |
-| Models | The provider you choose, or a local GGUF model | OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter and 17 more cloud providers; Ollama, LM Studio and llama.cpp locally, with no key | A GGUF model on the device, or the cloud model you choose |
+| Models | The provider you choose, or a local GGUF model | OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter and 19 more cloud providers; Ollama, LM Studio and llama.cpp locally, with no key | A GGUF model on the device, or the cloud model you choose |
 | What changed | [Desktop changelog](harness-ui/desktop/CHANGELOG.md) | [CLI changelog](cli/CHANGELOG.md) | [Mobile changelog](CHANGELOG.md) |
 
 **Shared core.** The PC app, the CLI and Code on the phone share the code that checks actions and reports results.
@@ -99,7 +99,7 @@ success depends on what actually happened.
 
 Each release lists what it still does not do in its notes. The main ones today:
 
-- **PC 0.2.8.** Windows only. Shell checks cannot predict every change a program makes. Expand long lines on approval
+- **PC 0.2.9.** Windows only. Shell checks cannot predict every change a program makes. Expand long lines on approval
   cards before approving. A password in double quotes next to a variable can be visible in full. The unsigned installer
   may trigger a SmartScreen warning. Computer use is a preview, off by default. Esc may be unavailable during startup.
   You can enable it in Settings → Tools. With two TALOS windows on the same chat, some secondary
@@ -120,7 +120,7 @@ Each release lists what it still does not do in its notes. The main ones today:
 ## Install
 
 **PC** — download `TALOS-Setup-<version>.exe` from the
-[latest desktop release](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.8) (all releases: tags `desktop-v*`
+[latest desktop release](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.9) (all releases: tags `desktop-v*`
 on [Releases](https://github.com/Ninozzz95/talos/releases)), or extract the complete `TALOS-<version>-win.zip` and open
 `TALOS.exe`. Compare the files with `SHA256SUMS.txt` attached to the release:
 
@@ -176,9 +176,9 @@ catalogue at models.dev and, once you add an OpenRouter key or pick an OpenRoute
 - [`cli/`](cli/README.md) — TALOS CLI, with its documentation in [`docs/talos-cli/`](docs/talos-cli/install.md).
 - [`mobile/`](mobile/README.md) — the Android app.
 - [`context-engine/`](context-engine/) — the context component used by the desktop.
-- [CHANGELOG.md](CHANGELOG.md) (phone) · [harness-ui/desktop/CHANGELOG.md](harness-ui/desktop/CHANGELOG.md) (PC) · [cli/CHANGELOG.md](cli/CHANGELOG.md) (CLI) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Contributing](mobile/CONTRIBUTING.md) · [Security](mobile/SECURITY.md)
+- [CHANGELOG.md](CHANGELOG.md) (phone) · [harness-ui/desktop/CHANGELOG.md](harness-ui/desktop/CHANGELOG.md) (PC) · [cli/CHANGELOG.md](cli/CHANGELOG.md) (CLI) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-Report vulnerabilities through this repository's private security reporting ([how](mobile/SECURITY.md)).
+Report vulnerabilities through this repository's private security reporting ([how](SECURITY.md)).
 
 ## License
 

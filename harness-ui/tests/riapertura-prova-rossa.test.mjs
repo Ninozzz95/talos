@@ -33,6 +33,9 @@ const cartellaConProve = () => {
   const cartella = cartellaDiProva('talos-prova-rossa-');
   writeFileSync(join(cartella, 'rossa.test.mjs'), "console.log('# tests 1'); console.log('# pass 0'); console.log('# fail 1'); process.exit(1);\n");
   writeFileSync(join(cartella, 'verde.test.mjs'), "console.log('# tests 1'); console.log('# pass 1'); console.log('# fail 0');\n");
+  // scripts on disk, not `node -e`: the kernel refuses inline code as too complex when nobody can approve
+  writeFileSync(join(cartella, 'scrive.mjs'), "import { writeFileSync } from 'node:fs';\nwriteFileSync('g.txt', 'y');\n");
+  writeFileSync(join(cartella, 'esce-uno.mjs'), 'process.exit(1);\n');
   return cartella;
 };
 const giro = (risposte, extra = {}) => {
@@ -71,14 +74,14 @@ test('PROVA-ROSSA-03 — AL CONTRARIO: senza file modificati non riparte', async
 });
 
 test('PROVA-ROSSA-04: un comando di shell che scrive (finito con 0) conta come modifica dei file', async () => {
-  const scriveDaShell = `${NODE} -e "require('fs').writeFileSync('g.txt','y')"`;
+  const scriveDaShell = `${NODE} scrive.mjs`;
   const g = giro([shell(scriveDaShell, 'a'), shell(proveRosse, 'b'), shell(leggiSolo, 'c'), shell(leggiSolo, 'd'), testo('Fatto.'), testo('Confermo.')]);
   await g.esito;
   assert.deepEqual(ripartenze(g.eventi).map((x) => x.motivo), ['prova-rossa']);
 });
 
 test('PROVA-ROSSA-05: con l ultimo comando rosso vince R-53, e la ripartenza resta una sola', async () => {
-  const rosso = `${NODE} -e "process.exit(1)"`;
+  const rosso = `${NODE} esce-uno.mjs`;
   const g = giro([scrivi('a'), shell(proveRosse, 'b'), shell(leggiSolo, 'c'), shell(rosso, 'd'), testo('Non è completo.'), shell(leggiSolo, 'e'), testo('Chiudo.')]);
   await g.esito;
   assert.deepEqual(ripartenze(g.eventi).map((x) => x.motivo), ['comando-rosso']);

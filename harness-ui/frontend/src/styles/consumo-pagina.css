@@ -1,0 +1,47 @@
+/*
+ * La pagina «Consumo» della Bacheca (029, fase 1b, parte 2, owner 16/12/2026): `#/board/consumo`, bozzetto C
+ * (`consumo-C-pagina-board.html`), alla lettera. I pezzi comuni (riassunto, grafico, elenchi, consigli, numeri esatti) sono
+ * in consumo-pannello.css; qui solo la pagina. Codice: components/consumo-pagina.js.
+ */
+/* aperta la pagina, la Bacheca resta sotto: barra e tabella si nascondono, la pagina prende il posto */
+#schermoBoard[data-consumo] > .talos-topbar,
+#schermoBoard[data-consumo] > .talos-page{display:none}
+.talos-consumo-pagina[hidden]{display:none}
+.talos-consumo-pagina{flex:1 1 auto; min-height:0; overflow:auto; padding:26px clamp(20px,3vw,44px) 40px; background:var(--talos-background); color:var(--talos-text)}
+.talos-consumo-pagina svg.i{width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+
+.talos-consumo-pagina .briciole{font-size:12px; color:var(--talos-muted); margin-bottom:6px}
+.talos-consumo-pagina .testa{display:flex; flex-wrap:wrap; align-items:center; gap:12px 18px; margin-bottom:6px}
+.talos-consumo-pagina .testa h1{font-size:22px; font-weight:600; margin:0}
+.talos-consumo-pagina .testa h1:focus{outline:none}
+.talos-consumo-pagina .testa .spazio{flex:1}
+.talos-consumo-pagina .scelta{position:relative; display:inline-flex}
+.talos-consumo-pagina .scegli{display:inline-flex; align-items:center; gap:8px; border:1px solid var(--talos-border); background:var(--talos-panel); color:var(--talos-text); border-radius:var(--talos-radius-control); padding:6px 10px 6px 12px; font:inherit; font-size:13px; cursor:pointer}
+.talos-consumo-pagina .scegli:hover{border-color:var(--talos-border-strong)}
+.talos-consumo-pagina .scegli .freccia{color:var(--talos-muted)}
+.talos-consumo-pagina .menu-sessioni{position:absolute; top:calc(100% + 4px); left:0; z-index:20; min-width:100%; max-height:320px; overflow:auto; padding:4px; display:flex; flex-direction:column; gap:2px; background:var(--talos-panel); border:1px solid var(--talos-border); border-radius:var(--talos-radius-control); box-shadow:var(--talos-shadow-sheet)}
+.talos-consumo-pagina .menu-sessioni[hidden]{display:none}
+.talos-consumo-pagina .menu-sessioni .voce{border:0; background:none; color:var(--talos-text); font:inherit; font-size:13px; text-align:left; white-space:nowrap; padding:6px 10px; border-radius:calc(var(--talos-radius-control) - 2px); cursor:pointer}
+.talos-consumo-pagina .menu-sessioni .voce:hover,
+.talos-consumo-pagina .menu-sessioni .voce:focus-visible{background:var(--talos-card-hover); outline:none}
+.talos-consumo-pagina .menu-sessioni .voce[aria-current="true"]{color:var(--talos-accent-text)}
+.talos-consumo-pagina .btn{border:1px solid var(--talos-border); background:var(--talos-panel-soft); color:var(--talos-text); border-radius:var(--talos-radius-control); padding:6px 12px; font:inherit; font-size:12.5px; display:inline-flex; align-items:center; gap:6px; cursor:pointer}
+.talos-consumo-pagina .btn:hover{border-color:var(--talos-border-strong)}
+.talos-consumo-pagina button:focus-visible{outline:2px solid var(--talos-ring); outline-offset:2px}
+
+.talos-consumo-pagina .fascia{display:flex; flex-wrap:wrap; align-items:center; gap:10px 18px; padding:14px 18px; border:1px solid var(--talos-border); background:var(--talos-panel); border-radius:var(--talos-radius-card); margin:14px 0 18px}
+.talos-consumo-pagina .fascia .riassunto{font-size:15px; gap:12px; --rg:12px}
+.talos-consumo-pagina .fascia .riassunto .anello{width:20px; height:20px; -webkit-mask:radial-gradient(circle,transparent 6px,#000 6.5px); mask:radial-gradient(circle,transparent 6px,#000 6.5px)}
+.talos-consumo-pagina .fascia .dopo{font-size:12px; color:var(--talos-muted)}
+.talos-consumo-pagina .fascia .spazio{flex:1}
+
+.talos-consumo-pagina .griglia{display:grid; grid-template-columns:repeat(6,1fr); gap:16px}
+.talos-consumo-pagina .carta{background:var(--talos-panel); border:1px solid var(--talos-border); border-radius:var(--talos-radius-card); padding:16px 18px; min-width:0}
+.talos-consumo-pagina .carta[data-carta="esatti"]{padding:8px}
+.talos-consumo-pagina .carta h2{font-size:14px; margin:0 0 2px; display:flex; align-items:center; gap:8px}
+.talos-consumo-pagina .carta h2 .conta{font-weight:400; color:var(--talos-muted); font-size:12px}
+.talos-consumo-pagina .carta .spiega{font-size:12px; color:var(--talos-muted); margin:0 0 12px}
+.talos-consumo-pagina .w6{grid-column:1/-1}
+.talos-consumo-pagina .w4{grid-column:span 4}
+.talos-consumo-pagina .w2{grid-column:span 2}
+@media (max-width:1100px){ .talos-consumo-pagina .w4, .talos-consumo-pagina .w2{grid-column:1/-1} }

@@ -221,6 +221,20 @@ test('ASYNC: the kernel\'s talos.agenti becomes agent.changed with machine field
   assert.equal(late?.data.ended,true,'an update about a child that has already concluded says it ended');
 });
 
+/* funzione 029 (carta dei flussi): the kernel's snapshot of a program child now carries, only in addition, `programma`
+   {runId, tettoUsd, spesoUsd, superato} and a forced close carries operation.code WORKFLOW_CHILD_FORCED_CLOSE. The CLI picks
+   its fields one by one, so the new ones are ignored and the event reads exactly as it did without them. */
+test('F029: a talos.agenti snapshot with the new programma field and a forced-close code reads as before',()=>{
+  const bridge=createV2EventBridge('main',clock);
+  const base={childId:'c9',parentId:'main',reason:'completed',agent:{taskCorto:'Sum the totals',conclusa:true},operation:{kind:'lifecycle',status:'failed',label:'Agent did not finish'}};
+  const before=bridge.translate({type:'CUSTOM',name:'talos.agenti',value:base});
+  const withProgram=bridge.translate({type:'CUSTOM',name:'talos.agenti',value:{...base,
+    agent:{...base.agent,programma:{runId:'run-1',tettoUsd:0.5,spesoUsd:0.62,superato:'spesa'}},
+    operation:{...base.operation,code:'WORKFLOW_CHILD_FORCED_CLOSE'}}});
+  assert.equal(withProgram?.type,'agent.changed');
+  assert.deepEqual(withProgram?.data,before?.data,'the new fields change nothing in what the CLI reads');
+  assert.doesNotMatch(JSON.stringify(withProgram?.data),/programma|tettoUsd|FORCED_CLOSE/u);
+});
 test('FE-049: the shortened results become a quiet warning in the Desktop\'s words; none, no row',()=>{
   const bridge=createV2EventBridge('session-1',clock);
   const row=(numero:unknown)=>bridge.translate({type:'CUSTOM',_sequenza:1,name:'talos.risultati-accorciati',value:{numero,runId:'r1'}} as any) as any;

@@ -7,9 +7,9 @@
  *   codice, con gli stessi depositi), in OGNI livello; la tabella DOPO è quella di oggi, esatta.
  * ⛔ NESSUNA PROVA ESEGUE IL COMANDO DEL MODELLO: git si lancia solo per creare i depositi; i ganci e i programmi di prova escono e basta.
  */
-import test from 'node:test';
+import test, { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, cpSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, writeFileSync, writeSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,17 +23,12 @@ const ESCE = '#!/bin/sh\nexit 0\n';
 const LIVELLI = [['lettura'], ['lettura', { shell: 'sempre' }], ['scrittura-progetto'], ['scrittura-progetto', { shell: 'sempre' }], ['su-richiesta'], ['su-richiesta', { shell: 'sempre' }], ['accesso-pieno']];
 const nomeDel = ([livello, permessi]) => `${livello}${permessi ? '+sempre' : ''}`;
 
-function depositi(t) {
+function costruisci() {
   const r = realpathSync.native(mkdtempSync(join(tmpdir(), 'talos-git-giro2-'))).replace(/\\/gu, '/');
   const casa = `${r}/casa`;
   mkdirSync(casa, { recursive: true });
-  const era = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
-  Object.assign(process.env, { HOME: casa, USERPROFILE: casa, GIT_CONFIG_NOSYSTEM: '1' });
+  Object.assign(process.env, { HOME: casa, USERPROFILE: casa, GIT_CONFIG_NOSYSTEM: '1' }); // per tutto il file: il after del describe lo rimette
   writeFileSync(`${casa}/.gitconfig`, '[user]\n\tname = x\n\temail = x@x\n[alias]\n\tst = status\n'); // l'alias della persona: `git st` è uno status
-  t.after(() => {
-    for (const [k, v] of Object.entries(era)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
-    return rimuoviCartellaDiProva(r);
-  });
   const git = (cwd, ...a) => { const e = spawnSync('git', a, { cwd, windowsHide: true, encoding: 'utf8' }); assert.equal(e.status, 0, `git ${a.join(' ')}: ${e.stderr}`); };
   const crea = (d, chiavi = []) => {
     mkdirSync(d, { recursive: true }); git(d, 'init', '-q', '.'); writeFileSync(`${d}/a.txt`, 'x\n'); git(d, 'add', 'a.txt'); git(d, 'commit', '-qm', 'a');
@@ -64,7 +59,35 @@ function depositi(t) {
   crea(`${r}/al`, [['alias.lg', '!P']]); // solo un alias locale col «!»: nessun'altra chiave
   crea(`${r}/gpg3`, [['gpg.program', 'P']]); // solo il programma delle firme: chiede solo la riga che le mostra
   const hv = crea(`${r}/hpvuoto`, [['core.hooksPath', '']]); gancio(`${hv}/.git/hooks/post-index-change`);
-  return d;
+  return { r, casa, d };
+}
+
+/* Il mondo si costruisce UNA volta per file (before) e ogni prova ne riceve una copia sua (cpSync, coi tempi dei file).
+   I percorsi assoluti dello stampo dentro i metadati di git (.git/config, worktrees/<nome>/gitdir, il file .git di una copia di lavoro,
+   .git/modules/<nome>/config) si puntano sulla copia; i file del deposito (anche .gitmodules, che è nella storia) restano com'erano.
+   HOME/USERPROFILE/GIT_CONFIG_NOSYSTEM sono dello stampo per tutto il file: l'ambiente è uno solo per il processo. */
+let stampo = null;
+const prove = [];
+function prova(...a) { prove.push(a); }
+function ripunta(cartella, da, a, dentroGit = false) {
+  for (const voce of readdirSync(cartella, { withFileTypes: true })) {
+    const p = `${cartella}/${voce.name}`;
+    const git = dentroGit || voce.name === '.git';
+    if (voce.isDirectory()) { if (!(dentroGit && (voce.name === 'objects' || voce.name === 'hooks'))) ripunta(p, da, a, git); continue; }
+    if (!git || voce.name === 'index') continue;
+    const testo = readFileSync(p, 'utf8');
+    if (!testo.includes(da)) continue;
+    const fd = openSync(p, 'r+'); // r+: git nasconde il file .git di una copia di lavoro e Windows non riapre in «w» un file nascosto (EPERM)
+    try { const b = Buffer.from(testo.split(da).join(a)); ftruncateSync(fd, 0); writeSync(fd, b, 0, b.length, 0); } finally { closeSync(fd); }
+  }
+}
+function depositi(t) {
+  assert.ok(stampo, 'lo stampo si costruisce nel before');
+  const r = realpathSync.native(mkdtempSync(join(tmpdir(), 'talos-git-giro2-'))).replace(/\\/gu, '/');
+  t.after(() => rimuoviCartellaDiProva(r));
+  cpSync(stampo.r, r, { recursive: true, preserveTimestamps: true });
+  ripunta(r, stampo.r, r);
+  return Object.fromEntries(Object.entries(stampo.d).map(([k, v]) => [k, r + v.slice(stampo.r.length)]));
 }
 
 async function esito(comando, cartella, [livelloAccesso, permessiPerAttrezzo]) {
@@ -133,12 +156,12 @@ const FORME = {
 };
 const CONTROLLI = new Set(); // via B: nessuna eccezione
 
-test('GB027-10 PROVA DEI LIVELLI (v3215): ogni forma, sette livelli, prima→dopo; nessuna forma che fa partire un programma passa più muta di 7165b06c4', { skip: process.platform !== 'win32' && 'forme di cmd: la tabella è misurata su Windows' }, async (t) => {
+prova('GB027-10 PROVA DEI LIVELLI (v3215): ogni forma, sette livelli, prima→dopo; nessuna forma che fa partire un programma passa più muta di 7165b06c4', { skip: process.platform !== 'win32' && 'forme di cmd: la tabella è misurata su Windows' }, async (t) => {
   const d = depositi(t);
   const peggio = [], diversi = [];
   for (const [nome, [dove, comando, prima, dopo]] of Object.entries(FORME)) {
     let oggi = '';
-    for (const livello of LIVELLI) oggi += await esito(comando, d[dove], livello);
+    for (const lettera of await Promise.all(LIVELLI.map((livello) => esito(comando, d[dove], livello)))) oggi += lettera; // i sette livelli insieme, come nella via B
     if (oggi !== dopo) diversi.push(`${nome}: ${oggi} (atteso ${dopo})`);
     for (let i = 0; i < LIVELLI.length; i += 1) if (prima[i] !== 'm' && oggi[i] === 'm' && !CONTROLLI.has(nome)) peggio.push(`${nome} ${nomeDel(LIVELLI[i])}: ${prima[i]}→m`);
   }
@@ -146,7 +169,7 @@ test('GB027-10 PROVA DEI LIVELLI (v3215): ogni forma, sette livelli, prima→dop
   assert.deepEqual(diversi, []);
 });
 
-test('GB027-11 il ROSSO del revisore: gancio, hooksPath, gancio della configurazione, diff.<d>.command, firme, sottomoduli chiedono la carta di git anche in Accesso pieno e in Sola lettura+sempre', async (t) => {
+prova('GB027-11 il ROSSO del revisore: gancio, hooksPath, gancio della configurazione, diff.<d>.command, firme, sottomoduli chiedono la carta di git anche in Accesso pieno e in Sola lettura+sempre', async (t) => {
   const d = depositi(t);
   const r = d.pulita.slice(0, d.pulita.lastIndexOf('/'));
   /* via B: nella cartella della chat (dove il nucleo guarda ancora); con `-C` da fuori è come su 7165b06c4 (GB027-10, git-bersaglio-027-viab) */
@@ -164,7 +187,7 @@ test('GB027-11 il ROSSO del revisore: gancio, hooksPath, gancio della configuraz
   for (const comando of ['GIT.exe status', 'git.exe status --short']) assert.equal(await esito(comando, d.fsm, ['accesso-pieno']), 'g', comando);
 });
 
-test('GB027-12 rumore (decisione 375): 20 comandi git normali, deposito pulito e deposito con pre-commit, nessuna carta in più per livello', async (t) => {
+prova('GB027-12 rumore (decisione 375): 20 comandi git normali, deposito pulito e deposito con pre-commit, nessuna carta in più per livello', async (t) => {
   const d = depositi(t);
   mkdirSync(`${d.pulita}/src`); mkdirSync(`${d.precommit}/src`);
   const COMANDI = ['git status', 'git status --short', 'git log --oneline -5', 'git log -1', 'git diff', 'git diff --stat', 'git diff --cached',
@@ -176,8 +199,9 @@ test('GB027-12 rumore (decisione 375): 20 comandi git normali, deposito pulito e
     const carte = [];
     for (const livello of LIVELLI) {
       let n = 0;
-      for (const comando of COMANDI) {
-        const c = await esito(comando, cartella, livello);
+      const lettere = await Promise.all(COMANDI.map((comando) => esito(comando, cartella, livello))); // i 20 controlli insieme: ognuno è indipendente (consensi nuovi a ogni chiamata)
+      for (const [i, comando] of COMANDI.entries()) {
+        const c = lettere[i];
         assert.notEqual(c, 'g', `${nomeDel(livello)}: ${comando}`);
         if (c === 'g' || c === 'c') n += 1;
       }
@@ -189,7 +213,7 @@ test('GB027-12 rumore (decisione 375): 20 comandi git normali, deposito pulito e
   }
 });
 
-test('GB027-13 il «per la sessione» su un .env non vale per il .env di un altro deposito (mutante R16 del revisore)', () => {
+prova('GB027-13 il «per la sessione» su un .env non vale per il .env di un altro deposito (mutante R16 del revisore)', () => {
   const segnalazione = { percorso: '.env', perche: 'segreto' };
   assert.equal(chiaveDelConsensoDi(segnalazione, 'shell', 'git diff .env'), 'lettura:segreto:.env');
   for (const comando of ['git -C ../altro diff .env', 'git --git-dir=../altro/.git --work-tree=../altro diff .env', 'git --work-tree=../altro diff .env']) {
@@ -197,7 +221,7 @@ test('GB027-13 il «per la sessione» su un .env non vale per il .env di un altr
   }
 });
 
-test('GB027-14 programmiDiUnaLettura: firme, ganci della configurazione, cartella dei ganci, sottomoduli, git muto', async () => {
+prova('GB027-14 programmiDiUnaLettura: firme, ganci della configurazione, cartella dei ganci, sottomoduli, git muto', async () => {
   const uscite = (config, dove = 'C:/c/.git\nC:/c\n', indice = '') => {
     const chiamate = [];
     const eseguiGit = async (argomenti, cartella, ambiente) => {
@@ -265,7 +289,7 @@ test('GB027-14 programmiDiUnaLettura: firme, ganci della configurazione, cartell
   } finally { await rimuoviCartellaDiProva(dir); }
 });
 
-test('GB027-15 il lettore del giro 2: sottofondo, uscita in un file, chdir/pushd/popd, cd.. attaccato, set/export di GIT_*, ~ della casa', () => {
+prova('GB027-15 il lettore del giro 2: sottofondo, uscita in un file, chdir/pushd/popd, cd.. attaccato, set/export di GIT_*, ~ della casa', () => {
   assert.deepEqual(invocazioniDiGitInLettura('git status > out.txt')?.map((v) => v.opzioni), [[]]);
   assert.deepEqual(invocazioniDiGitInLettura('git status &')?.map((v) => v.opzioni), [[]]);
   /* via B (giudice v3217): chdir, pushd/popd, Push-Location, il cd.. attaccato e `~` dopo -C/--git-dir/GIT_DIR portano git altrove: fuori
@@ -284,4 +308,16 @@ test('GB027-15 il lettore del giro 2: sottofondo, uscita in un file, chdir/pushd
   const cartella = tmpdir();
   assert.notEqual(scrittureDelComando('powershell -NoProfile -c "git -C ../x status"', { cartella }).operandi.length, 0);
   assert.notEqual(scrittureDelComando('bash -c "git -C ../x status"', { cartella }).operandi.length, 0);
+});
+
+const era = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
+describe('git-bersaglio-027-giro2', { concurrency: true }, () => {
+  before(() => {
+    stampo = costruisci();
+  });
+  after(() => {
+    for (const [k, v] of Object.entries(era)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    return stampo && rimuoviCartellaDiProva(stampo.r);
+  });
+  for (const a of prove) test(...a);
 });

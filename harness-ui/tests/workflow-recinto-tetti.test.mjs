@@ -98,11 +98,18 @@ test('CPU: the interrupt counts the CPU of earlier slices, not only the current 
 test('CPU: a native operation that ends past the cap is caught when its slice ends, even if the program then waits', async () => {
   // 7n ** 2000000n takes ~70 ms in one native call: the interrupt handler is never polled and it ends inside the watchdog grace.
   // Only the check after the slice sees the CPU spent; without it the run would end as «stalled» on the pending promise.
-  const out = await run('const x = 7n ** 2000000n; await new Promise(() => {})', { caps: { maxCpuMs: 20 } });
+  // The cap is measured in this process, never fixed (PR 127 and 129: on the GitHub Windows runner the sandbox's own start, ~8 ms
+  // here, passed a fixed 20 ms cap before the native call began, so the interrupt handler stopped it): the start of an empty program
+  // plus half the native call, so the call starts under the cap and ends past it by half its cost, well inside the grace.
+  const avvio = Math.max(...(await Promise.all([1, 2, 3].map(() => run('return 1', { caps: { maxCpuMs: 5_000 } })))).map((o) => o.usage.cpuMs));
+  const potenza = (await run('const x = 7n ** 2000000n; return 1', { caps: { maxCpuMs: 5_000 } })).usage.cpuMs - avvio;
+  assert.ok(potenza / 2 < WATCHDOG_GRACE_MS, `the native call takes ${potenza} ms: half of it must stay inside the ${WATCHDOG_GRACE_MS} ms grace`);
+  const tetto = Math.ceil(avvio + potenza / 2);
+  const out = await run('const x = 7n ** 2000000n; await new Promise(() => {})', { caps: { maxCpuMs: tetto } });
   assert.equal(out.outcome, 'cpu_limit', JSON.stringify(out));
-  assert.equal(out.usage.interruptCause, null, 'not stopped by the interrupt handler');
+  assert.equal(out.usage.interruptCause, null, `not stopped by the interrupt handler (cap ${tetto} ms = start ${avvio} + half of ${potenza})`);
   assert.equal(out.usage.cleanup, 'disposed', 'not stopped by the watchdog');
-  assert.ok(out.usage.cpuMs > 20 && out.usage.cpuMs < 20 + WATCHDOG_GRACE_MS, String(out.usage.cpuMs));
+  assert.ok(out.usage.cpuMs > tetto && out.usage.cpuMs < tetto + WATCHDOG_GRACE_MS, `${out.usage.cpuMs} ms, cap ${tetto}`);
 });
 
 test('STOP: a stop during a pure loop is seen by the interrupt handler, well before a high CPU cap', async () => {

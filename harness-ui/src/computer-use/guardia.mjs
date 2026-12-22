@@ -21,6 +21,12 @@ import { dominioValido, dominioSotto, luogoCoperto, tastiSenzaEffetto } from './
 export const GUARDIA_MINUTI = 5;
 const MS = GUARDIA_MINUTI * 60 * 1000;
 
+// The mail hosts, one source (judge 029, round 7, B3): SITI_DELICATI spreads them in place; esito-invio.mjs reads SITI_DI_POSTA.
+// icloud.com stays delicate but is mail only on its /mail pages, so it is out of the plain mail list.
+const POSTA = ['mail.google.com', 'outlook.live.com', 'outlook.office.com', 'outlook.office365.com', 'outlook.cloud.microsoft', 'mail.yahoo.com',
+  'mail.libero.it', 'mail.virgilio.it', 'mail.proton.me', 'icloud.com', 'webmail.pec.it'];
+export const SITI_DI_POSTA = Object.freeze(POSTA.filter(host => host !== 'icloud.com'));
+
 /** Elenco di partenza: banche e pagamenti, posta, pubblica amministrazione, salute, gestori di password. Si aggiunge, non si toglie. */
 export const SITI_DELICATI = Object.freeze([
   // banche
@@ -31,8 +37,7 @@ export const SITI_DELICATI = Object.freeze([
   'paypal.com', 'satispay.com', 'nexi.it', 'wise.com', 'americanexpress.com', 'klarna.com', 'scalapay.com',
   'coinbase.com', 'binance.com', 'kraken.com',
   // posta (l'host della posta, non tutto il dominio); outlook.cloud.microsoft è l'indirizzo di oggi di Outlook sul web (revisione Q, D8)
-  'mail.google.com', 'outlook.live.com', 'outlook.office.com', 'outlook.office365.com', 'outlook.cloud.microsoft', 'mail.yahoo.com',
-  'mail.libero.it', 'mail.virgilio.it', 'mail.proton.me', 'icloud.com', 'webmail.pec.it',
+  ...POSTA,
   // accessi agli account (revisione Q, D8)
   'accounts.google.com', 'myaccount.google.com', 'login.microsoftonline.com', 'appleid.apple.com',
   // banche di credito cooperativo (revisione Q, D8)

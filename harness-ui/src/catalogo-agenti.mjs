@@ -89,9 +89,13 @@ export function costruisciCatalogoAgenti({ modelli = null, cloudSpento = false, 
     if (tipo === null || (tipo === 'cloud' && cloudSpento === true)) continue;
     if (tipo === 'cloud' && chiaveOpenrouter !== true && eDiOpenrouter(id)) continue;
     visti.add(id);
-    scelti.push({ id, tipo, etichetta: etichettaDi(id), rango: rango(id, tipo), ordine: scelti.length });
+    scelti.push({ id, tipo, etichetta: etichettaDi(id), rango: rango(id, tipo) });
   }
-  scelti.sort((a, b) => a.rango - b.rango || a.ordine - b.ordine);
+  /* Cura 029, delega stabile (16/12/2026): inside a rank the order is the id, never the order of arrival. The sources behind
+     `modelliUtilizzabili.elenco()` answer the same set in different orders, and this list is the enum of `delega_sottotask`: an order
+     that moved changed the tool bytes at every turn and the provider cache restarted (measured on the 4174: three turns, three
+     fingerprints). Past the cap the order also picks WHICH agents enter. Code-unit order, not `localeCompare`: no locale in a prefix. */
+  scelti.sort((a, b) => a.rango - b.rango || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const tetto = Number.isInteger(massimo) && massimo > 1 ? massimo - 1 : MASSIMO_AGENTI - 1;
   return [talos, ...scelti.slice(0, tetto).map(({ id, tipo, etichetta }) => ({ id, tipo, etichetta }))];
 }

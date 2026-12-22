@@ -47,6 +47,7 @@ function chat(stato) {
   const amb = {
     state, tr: (k) => k,
     attendiUploadAllegati: () => false,
+    immaginiFermate: () => false, // row 308, D8 (2cc687a05): a block answer carries no image towards the subscription agent
     comandoObiettivo,
     toast: (a) => n.avvisi.push(a),
     ricordaTestoInviato: () => {},

@@ -1541,13 +1541,13 @@ test('⭐⭐⭐ AL CONTRARIO — SENZA "Full access", avviaLibero() resta sulla 
   finta.concludi({ type: 'RunFinished', threadId: 't1', runId: 'r1' });
 });
 
-test('⭐⭐⭐ AL CONTRARIO — l\'allowlist (cartellaId) SI allarga con "Full access": cartellaGiaScelta è SOLO per cartellaLibera/workspaceLaunchId', () => {
+test('⭐⭐⭐ AL CONTRARIO — l\'allowlist (cartellaId) NON si allarga più con "Full access" (cura 0.2.9, 19/12): resta la cartella che la fiducia ha approvato', () => {
   /*
-   * ⛔ Prova gemella e opposta della precedente: senza questa, un domani
-   * qualcuno potrebbe "correggere" cartellaGiaScelta a `true` sempre e
-   * rompere il requisito ORIGINALE dell'owner (parto in una cartella
-   * dell'allowlist, Full access mi allarga oltre) senza che nessuna prova
-   * se ne accorga.
+   * ⛔ Cura 0.2.9 (giudice 19/12, diagnosi M8): fino a ieri l'allowlist con
+   * Full access lavorava sulla radice del disco mentre la scheda di fiducia
+   * aveva chiesto e approvato solo il progetto. Ora il permesso decide cosa
+   * TALOS fa DENTRO la cartella, mai quale: chi vuole il disco intero lo
+   * sceglie come cartella e la carta 3-bis lo nomina.
    */
   const finta = sessioneControllabile();
   const registro = createSessionRegistry({
@@ -1558,7 +1558,7 @@ test('⭐⭐⭐ AL CONTRARIO — l\'allowlist (cartellaId) SI allarga con "Full 
   const risultato = registro.avviaLibero({ cartellaId: '0', consegna: 'fai qualcosa', permessi: 'Full access' });
 
   assert.ok(risultato.sessionId);
-  assert.equal(finta.ultimoInput.cartella, parsePath('C:\\tmp\\progetto-allowlisted').root, 'una cartella DELL\'ALLOWLIST con Full access allarga davvero — è il caso "parto stretto, esco fuori" che l\'owner ha chiesto in origine');
+  assert.equal(finta.ultimoInput.cartella, 'C:\\tmp\\progetto-allowlisted', 'una cartella DELL\'ALLOWLIST con Full access resta il progetto: mai la radice del disco senza che la carta la nomini');
   finta.concludi({ type: 'RunFinished', threadId: 't1', runId: 'r1' });
 });
 
@@ -5460,12 +5460,16 @@ test('⛔ AL CONTRARIO — un cartellaTrustMcp esplicito sovrascrive il default,
  * chiama — stesso schema di `elencaServerMcp`, senza il concetto di
  * fiducia (le skill non ce l'hanno, vedi skill-registry.mjs).
  */
-test('⭐⭐⭐ elencaSkill: torna le skill dichiarate, id/name/description soltanto', async () => {
+/* Riga 117 giro 3 (giudice R2): la skill DA APPROVARE porta il testo che andrà al modello (la carta lo mostra) e l'impronta mostrata;
+   quella fidata no: il corpo non arriva mai per una skill già in uso. */
+test('⭐⭐⭐ elencaSkill: torna le skill dichiarate, id/name/description e la fiducia (riga 117 L2), il corpo solo per quella da approvare', async () => {
   const finta = sessioneControllabile();
-  const skillA = { id: 'code-review', name: 'code-review', description: 'Revisione in due assi.', corpo: '# corpo lungo, non deve arrivare qui' };
+  // coperta = da una cartella di sempre (fidata senza carta); la seconda viene da una cartella nuova e non ha un impronta verificabile
+  const skillA = { id: 'code-review', name: 'code-review', description: 'Revisione in due assi.', corpo: '# corpo lungo, non deve arrivare qui', coperta: true };
+  const skillB = { id: 'nuova', name: 'nuova', description: 'Da .agents/skills.', corpo: 'x', coperta: false, hash: null };
   const registro = createSessionRegistry({
     avviaSessioneFn: finta.avviaSessioneFn, preparaEsecuzioneFn: preparaEsecuzioneFinta, modello: 'm', chiave: 'k',
-    caricaSkillRegistroFn: async () => ({ skills: [skillA] }),
+    caricaSkillRegistroFn: async () => ({ skills: [skillA, skillB] }),
   });
   const { sessionId } = registro.avvia('task-vero');
 
@@ -5473,7 +5477,16 @@ test('⭐⭐⭐ elencaSkill: torna le skill dichiarate, id/name/description solt
 
   assert.equal(esito.ok, true);
   assert.equal(esito.errore, null);
-  assert.deepEqual(esito.skills, [{ id: 'code-review', name: 'code-review', description: 'Revisione in due assi.' }]);
+  assert.deepEqual(esito.skills, [
+    { id: 'code-review', name: 'code-review', description: 'Revisione in due assi.', fidato: true, impronta: null },
+    { id: 'nuova', name: 'nuova', description: 'Da .agents/skills.', fidato: false, impronta: null, motivo: 'non-verificabile',
+      frase: 'This skill cannot be checked (too large, too deep, or it contains links), so it stays off.', fraseChiave: 'server.skill.trust.unverifiable',
+      testo: 'x', testoTotale: 1 },
+  ]);
+  const rifiutata = await registro.fidaSkill(sessionId, 'nuova');
+  assert.equal(rifiutata.code, 'SKILL_INVALID', 'una skill non verificabile non si fida mai');
+  const assente = await registro.fidaSkill(sessionId, 'non-esiste');
+  assert.equal(assente.code, 'NOT_FOUND');
   finta.concludi({ type: 'RunFinished', threadId: 't1', runId: 'r1' });
 });
 
@@ -6266,7 +6279,7 @@ test('MODEL-SWITCH-CONTINUITY-05 — Qwen → altro modello → Qwen conserva cr
  * CONTRARIO subito sotto, che prova il buco ora chiuso su un task del
  * catalogo.
  */
-test('⭐⭐⭐ aggiornaImpostazioni({permessi:"Full access"}) A META\' CHAT allarga la cartella dal GIRO SUCCESSIVO, senza sessione nuova (allowlist)', async () => {
+test('⭐⭐⭐ aggiornaImpostazioni({permessi:"Full access"}) A META\' CHAT vale dal GIRO SUCCESSIVO, senza sessione nuova; la cartella dell allowlist resta quella (cura 0.2.9)', async () => {
   const inputPerGiro = [];
   const avviaSessioneFn = async (input) => {
     inputPerGiro.push(input.cartella);
@@ -6289,7 +6302,7 @@ test('⭐⭐⭐ aggiornaImpostazioni({permessi:"Full access"}) A META\' CHAT all
   await registro.aggiornaImpostazioni(sessionId, { permessi: 'Full access' });
   registro.resume(sessionId, 'ora dovresti vedere tutto il disco');
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(inputPerGiro[1], parsePath('/tmp/progetto-allowlisted').root, 'giro successivo: allargata alla radice del disco, STESSA sessione, nessun nuovo avvio');
+  assert.equal(inputPerGiro[1], '/tmp/progetto-allowlisted', 'giro successivo: cura 0.2.9, la cartella resta quella approvata, mai la radice del disco; STESSA sessione, nessun nuovo avvio');
 
   // ⛔ AL CONTRARIO, stessa sessione: abbassare il permesso restituisce la cartella ORIGINALE, mai una radice rimasta larga per sbaglio.
   await registro.aggiornaImpostazioni(sessionId, { permessi: 'Workspace write' });
@@ -6340,7 +6353,7 @@ test('⛔ AL CONTRARIO — un aggiornaImpostazioni che NON tocca permessi non al
   assert.equal(inputPerGiro[1], '/tmp/x', 'un aggiornamento che non tocca "permessi" non deve mai spostare la cartella');
 });
 
-test('⭐⭐⭐ Full access sopravvive a un riavvio del server: ripristina() riallarga dalla cartella di partenza + ultimo permesso', async () => {
+test('⭐⭐⭐ Full access sopravvive a un riavvio del server: ripristina() riparte dalla cartella di partenza + ultimo permesso, senza allargarla', async () => {
   /*
    * ⛔ Senza questo, una sessione con Full access acceso PRIMA di un riavvio
    * (server.mjs killato e rilanciato, owner: "assicurati... dopo ogni
@@ -6378,7 +6391,8 @@ test('⭐⭐⭐ Full access sopravvive a un riavvio del server: ripristina() ria
     registro.resume(sessionId, 'continua dopo il riavvio');
     await new Promise((resolve) => setImmediate(resolve));
 
-    assert.equal(finta.ultimoInput.cartella, parsePath('C:\\workspace-storico').root, 'dopo un riavvio, una sessione già a Full access resta allargata — mai ricastrata alla cartella di partenza');
+    assert.equal(finta.ultimoInput.cartella, 'C:\\workspace-storico', 'dopo un riavvio, cura 0.2.9: anche una conversazione salvata prima resta nella sua cartella, mai riallargata alla radice');
+    assert.equal(registro.impostazioniCorrenti(sessionId)?.permessi, 'Full access', 'revisione cura 0.2.9: vince il permesso delle impostazioni salvate, non quello dell intestazione');
     finta.concludi({ type: 'RunFinished', threadId: 't', runId: 'r2' });
   } finally {
     await rimuoviCartellaStoreDopoLeScritture(cartellaStore);

@@ -14,10 +14,15 @@ import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:p
  * solo ospitate nello stesso file.
  */
 
-import { existsSync as esisteSync, readdirSync as elencaSync, realpathSync as realpathSyncNativa, statSync as statSyncNativa, lstatSync as lstatSyncNativa, readlinkSync as readlinkSyncNativa, openSync as apriSync, readSync as leggiSync, closeSync as chiudiSync, fstatSync as fstatSyncNativa } from 'node:fs';
+import { existsSync as esisteSync, readdirSync as elencaSync, statSync as statSyncNativa, lstatSync as lstatSyncNativa, readlinkSync as readlinkSyncNativa, openSync as apriSync, readSync as leggiSync, closeSync as chiudiSync, fstatSync as fstatSyncNativa } from 'node:fs';
 import { formaDiSegretoNelTesto } from './forme-di-segreto.mjs';
 import { decodificaAnsiC as decodificaAnsiCDelNucleo } from './kernel/apici-ansi-c.mjs'; // 0.2.4, apice ANSI: un solo lettore di `$'…'`
 import { reteEstranea, senzaFornitore } from './kernel/file-namespace-contract.mjs'; // riga 199 (0.2.5): la rete si riconosce dal testo
+import { espandiNomiCorti, haUnSegmentoCorto, percorsoVero } from './vero-percorso.mjs'; // cura 029: i nomi corti 8.3
+/* ⛔ Cura 029 (16/12/2026): il percorso vero per il confronto è quello NATIVO, coi nomi corti 8.3 espansi: il realpath JavaScript
+   teneva `C:\PROGRA~2\…` e una cartella bloccata (le radici bloccate arrivano dal nativo) non si riconosceva per nome corto.
+   Dove nessuna via sa dire il percorso vero si lancia l'errore, e chi chiama rifiuta (`irrisolvibile`), come prima. */
+const realpathVero = (p) => percorsoVero(p, { seNonSiProva: 'errore' });
 import { createHash } from 'node:crypto';
 import { scrittureDelComando, soloLetture } from './kernel/scritture-della-shell.mjs'; // riga 252: dove scrive un comando, per la chiave del sì
 import { homedir, hostname } from 'node:os';
@@ -51,7 +56,7 @@ function homeDiSistema() {
 export const FILE_DI_CONTROLLO = Object.freeze({
   // ⛔ 06/11/2026 (decisione 310, revisione dei permessi del computer use): la scelta «Uso del computer» e i luoghi decidono se il modello
   //   può guidare lo schermo. Una scrittura del modello lì accenderebbe il computer use al riavvio senza carta: controllo come le altre.
-  file: Object.freeze(['.harness-ui-hooks.json', '.harness-ui-mcp.json', '.provider-runtime.json', '.computer-use-impostazione.json', '.computer-use-luoghi.json', 'CLAUDE.md', 'AGENTS.md']),
+  file: Object.freeze(['.harness-ui-hooks.json', '.harness-ui-mcp.json', '.provider-runtime.json', '.computer-use-impostazione.json', '.computer-use-luoghi.json', '.computer-use-esperienza.json', 'CLAUDE.md', 'AGENTS.md']),
   // ⛔ 14/09 (F01/F02 della review, verificato): `.mcp-trust` e `.plugin-trust` sono i registri dove vivono i consensi ai
   //   server MCP e ai plugin (session-registry.mjs), esattamente come `.hooks-trust`. Mancavano da questo elenco: senza,
   //   un attrezzo di scrittura del modello poteva scriverci dentro e AUTO-CONCEDERSI la fiducia. `ePercorsoDiControllo`
@@ -60,8 +65,13 @@ export const FILE_DI_CONTROLLO = Object.freeze({
   //   quindi è controllo per intero, come `.claude/`.
   // ⛔ 04/11/2026 (revisione del blocco permessi, aggiornamento 17:02 del brief 155): `.harness-ui-skills` è la cartella delle skill
   //   del progetto (`configurazione-progetto.mjs:27` la legge accanto a `.talos/skills`), quindi controllo come le altre, fuori dall'Accesso pieno.
-  cartelleOvunque: Object.freeze(['.harness-ui-plugins', '.harness-ui-skills', '.hooks-trust', '.mcp-trust', '.plugin-trust', '.claude', '.memory-store', '.talos']),
-  cartelleAllaRadice: Object.freeze(['skills']),
+  // ⛔ 16/12/2026 (REV-B 7, riga 117): `.agents/skills` è un posto standard delle skill e `.skill-trust` il registro delle loro
+  //   impronte: controllo come `.claude`, altrimenti il modello scrive una skill nuova o la sua impronta e se la fa offrire.
+  cartelleOvunque: Object.freeze(['.harness-ui-plugins', '.harness-ui-skills', '.hooks-trust', '.mcp-trust', '.plugin-trust', '.skill-trust', '.agents', '.claude', '.memory-store', '.talos']),
+  // ⛔ 17/12/2026 (giudice 10:48, riga 0.2.9): `.husky` gira al prossimo commit della persona, `.vscode/tasks.json` all'apertura della
+  //   cartella: stessa classe del gancio di git. Con `.idea` e `.github`, come la CLI (permission-engine.ts, PROTECTED_PROJECT_ROOTS) e
+  //   Claude Code (`.husky` e `.vscode` protette in acceptEdits). Solo alla radice: un `.vscode` di un sotto-pacchetto resta libero.
+  cartelleAllaRadice: Object.freeze(['skills', '.husky', '.vscode', '.idea', '.github']),
 });
 
 /** Il percorso REALE anche di un file che non esiste ancora: si risale al primo antenato esistente, lo si risolve (symlink/junction), si riattacca il resto. */
@@ -118,8 +128,27 @@ function inizioDellaCopia(segmenti) {
  * ⛔ Condizione 4 della CLI: su Windows (e sul disco di serie del Mac) `.GIT/Config` È `.git/config`. Lì il confronto si fa
  * senza maiuscole, per TUTTA la funzione: aggiunge carte, non ne toglie nessuna che oggi c'è.
  */
-function confrontoPer(piattaforma) {
-  return piattaforma === 'win32' || piattaforma === 'darwin' ? (s) => s.toLowerCase() : (s) => s;
+function confrontoPer(piattaforma, grafiaDellaShell = false) {
+  /* ⛔ Cura 029 Kelvin, condizione del giudice (17/12): qui il confronto serve solo a NEGARE (carta sui file di controllo e sui ganci
+     di git), quindi resta la piega più larga, `toLowerCase`: «.GIT» e «.Git» con lettere non ASCII (É = é su NTFS) chiedono come prima.
+     Come Hermes `agent/file_safety.py:86-89`: casefold solo per le chiavi che negano. */
+  /* ⛔ Giudice 17/12 10:26 (gemella di `PROTECTED_PROJECT_ROOTS` della CLI): Win32 toglie il punto finale di una cartella e i punti
+     e gli spazi finali dell ultimo nome, quindi da cmd «echo x> .git.\hooks\pre-commit» finisce in `.git\hooks` (misurato il 17/12).
+     Solo per ciò che scrive la SHELL (`grafiaDellaShell`): le scritture di Node non li tolgono («CLAUDE.md.» è un altro file,
+     `.claude./x` dà ENOENT, misurato il 17/12), e per quelle niente carta su un file che non si scrive (N17 N18, decisione 375). */
+  if (piattaforma === 'win32' && grafiaDellaShell) return (s) => s.toLowerCase().replace(/[. ]+$/u, '');
+  if (piattaforma === 'win32') return (s) => s.toLowerCase();
+  return piattaforma === 'darwin' ? (s) => s.toLowerCase() : (s) => s;
+}
+
+/**
+ * ⛔ Cura 029 Kelvin (17/12/2026): si piegano SOLO le lettere A-Z. `toLowerCase` (e `path.win32.relative`, che lo usa dentro) fa
+ * di K kelvin (U+212A) una k, di Å angstrom (U+212B) una å, di Ω ohm (U+2126) una ω; NTFS no: «wsK» è una cartella SORELLA di
+ * «wsk», e una lettura lì sembrava dentro il progetto. Come Codex `eq_ignore_ascii_case` (codex-rs/core-plugins/src/
+ * marketplace_policy.rs:581) e la CLI (`cli/src/security/evaluate.ts`).
+ */
+export function piegaAscii(s) {
+  return String(s).replace(/[A-Z]+/gu, (m) => m.toLowerCase());
 }
 
 /**
@@ -135,7 +164,7 @@ function confrontoPer(piattaforma) {
  *   registro, `costruisciCancelloFileDiControllo`); nelle altre modalità `.git` torna libero com'era prima della 152, tranne il
  *   `.git` di una copia di lavoro (condizione 3 della 151, sotto).
  */
-export function ePercorsoDiControllo(cartella, percorso, { realpathFn = realpathSyncNativa, piattaforma = process.platform } = {}) {
+export function ePercorsoDiControllo(cartella, percorso, { realpathFn = realpathVero, piattaforma = process.platform } = {}) {
   if (typeof cartella !== 'string' || cartella.length === 0 || typeof percorso !== 'string' || percorso.length === 0) return false;
   let radice;
   let reale;
@@ -176,7 +205,7 @@ export function ePercorsoDiControllo(cartella, percorso, { realpathFn = realpath
  * Stessa risoluzione di `ePercorsoDiControllo` (percorso reale, stream NTFS, maiuscole su Windows e Mac); un percorso che non si
  * risolve torna `true` solo se nomina `.git` (fallisce chiuso senza carte in più sul resto).
  */
-export function eGancioOConfigurazioneDiGit(cartella, percorso, { realpathFn = realpathSyncNativa, piattaforma = process.platform } = {}) {
+export function eGancioOConfigurazioneDiGit(cartella, percorso, { realpathFn = realpathVero, piattaforma = process.platform, grafiaDellaShell = false } = {}) {
   if (typeof cartella !== 'string' || cartella.length === 0 || typeof percorso !== 'string' || percorso.length === 0) return false;
   let reale;
   let scritto;
@@ -185,9 +214,9 @@ export function eGancioOConfigurazioneDiGit(cartella, percorso, { realpathFn = r
     if (piattaforma === 'win32') scritto = senzaStreamNtfs(scritto);
     reale = percorsoRealeAncheSeManca(scritto, realpathFn, [cartella]);
   } catch {
-    return /(^|[\\/])\.git([\\/:]|$)/iu.test(percorso);
+    return /(^|[\\/])\.git[. ]*([\\/:]|$)/iu.test(percorso);
   }
-  const uguale = confrontoPer(piattaforma);
+  const uguale = confrontoPer(piattaforma, grafiaDellaShell);
   /* il file `.git` di un sottomodulo o di una copia di lavoro (`gitdir: …`) dice a git dove stanno ganci e configurazione; una cartella
      `.git` vera non si scrive come file, quindi resta com'era (nessuna carta per una scrittura che non avverrà, decisione 375) */
   if ([scritto, reale].some((p) => uguale(nomeBase(p)) === '.git')) {
@@ -222,9 +251,9 @@ export function comandoToccaIGanciDiGit(cartella, comando, opzioni = {}) {
   if (typeof cartella !== 'string' || cartella.length === 0) return false;
   const letto = scrittureDelComando(comando, { cartella });
   if (letto.chiaviDiGit?.length) return true;
-  if (letto.illeggibili.some((x) => /(^|[\\/\s])\.git([\\/]|$)/iu.test(String(x?.scritto ?? '')))) return true;
+  if (letto.illeggibili.some((x) => /(^|[\\/\s])\.git[. ]*([\\/:]|$)/iu.test(String(x?.scritto ?? '')))) return true;
   return letto.bersagli.some((b) => [b.percorso, ...(b.cartella ? [join(b.percorso, 'config'), join(b.percorso, 'hooks', 'x')] : [])]
-    .some((p) => eGancioOConfigurazioneDiGit(cartella, p, opzioni)));
+    .some((p) => eGancioOConfigurazioneDiGit(cartella, p, { ...opzioni, grafiaDellaShell: true })));
 }
 
 /**
@@ -1404,6 +1433,15 @@ export function letturaFuoriDalWorkspace(percorso, { cartella, home = homeDiSist
     assoluto = risolvi(radice, normalizzato);
   } catch { return null; }
   if (isPathInside(radice, assoluto)) return null;
+  /* ⛔ Cura 029 (16/12/2026): la stessa cartella scritta in due modi (`C:\PROGRA~1\…` e `C:\Program Files\…`) non è «fuori». Solo su
+     Windows e solo se c'è un nome corto: ogni nome corto si riscrive lungo per IDENTITÀ (`espandiNomiCorti`, una sola voce con lo
+     stesso dev+ino), nessun collegamento si segue, e un nome che non si prova resta «fuori» (si chiede). Mai un posto di rete. */
+  if (process.platform === 'win32' && (haUnSegmentoCorto(radice) || haUnSegmentoCorto(assoluto)) && !reteEstranea(assoluto, [radice])) {
+    const lungo = (p) => (haUnSegmentoCorto(p) ? espandiNomiCorti(p) : p);
+    const radiceLunga = lungo(radice);
+    const assolutoLungo = lungo(assoluto);
+    if (radiceLunga && assolutoLungo && isPathInside(radiceLunga, assolutoLungo)) return null;
+  }
   return { classe: 'fuori-workspace', percorso: grezzo };
 }
 
@@ -2034,7 +2072,7 @@ const segnalazioneDeiBiglietti = (esito) => ({ classe: 'segreto', percorso: 'big
 const ESITO_DEI_BIGLIETTI = Symbol('esitoDeiBiglietti');
 
 /** La credenziale della casa che questa scrittura toccherebbe (`{ percorso }`, il percorso reale), o `null`. */
-export function scritturaDiUnaCredenziale(percorso, { cartella, home = homeDiSistema(), realpathFn = realpathSyncNativa } = {}) {
+export function scritturaDiUnaCredenziale(percorso, { cartella, home = homeDiSistema(), realpathFn = realpathVero } = {}) {
   if (typeof percorso !== 'string' || percorso.trim() === '' || typeof home !== 'string' || home === '') return null;
   const reale = (p) => { try { return percorsoRealeAncheSeManca(p, realpathFn, [cartella, home]); } catch { return p; } };
   /* ⛔ 12/11/2026, giro 2: su Windows i posti di `postiPossibili` per un attrezzo dei file: la cartella della sessione (è lì che
@@ -2460,12 +2498,31 @@ export class PathPolicyError extends Error {
 }
 
 export function isPathInside(rootRealPath, candidateRealPath) {
+  /* ⛔ Cura 029 Kelvin: su Windows `relative` piega con `toLowerCase` (K kelvin = k); qui si confronta con le sole A-Z piegate. */
+  if (process.platform === 'win32') {
+    const radice = piegaAscii(resolve(rootRealPath));
+    const percorso = piegaAscii(resolve(candidateRealPath));
+    return percorso === radice || percorso.startsWith(radice.endsWith(sep) ? radice : radice + sep);
+  }
   const difference = relative(resolve(rootRealPath), resolve(candidateRealPath));
   return difference === '' || (
     difference !== '..'
     && !difference.startsWith(`..${sep}`)
     && !isAbsolute(difference)
   );
+}
+
+/**
+ * ⛔ Cura 029 Kelvin, condizione del giudice (17/12/2026): la variante per i controlli che NEGANO (cartelle bloccate, «sposta dentro
+ * se stessa»). Dice «dentro» se combacia con la piega delle sole A-Z OPPURE con quella di `toLowerCase` (la più larga): NTFS piega
+ * anche É/é, e una cartella bloccata «Segreti-É» non si aggira con «segreti-é». Per PERMETTERE resta `isPathInside` (solo A-Z).
+ */
+export function isPathInsidePerNegare(rootRealPath, candidateRealPath) {
+  if (isPathInside(rootRealPath, candidateRealPath)) return true;
+  if (process.platform !== 'win32') return false;
+  const radice = resolve(rootRealPath).toLowerCase();
+  const percorso = resolve(candidateRealPath).toLowerCase();
+  return percorso === radice || percorso.startsWith(radice.endsWith(sep) ? radice : radice + sep);
 }
 
 function validateRoot(root) {
@@ -2607,7 +2664,7 @@ export function indiceDeiNomi(nomi) {
  * La cartella bloccata che contiene `percorso` (relativo alla cartella della sessione, o assoluto): `{ radice }`, oppure
  * `{ radice, irrisolvibile: true }` se il percorso vero non si sa dire, oppure `null`. Senza blocchi, `null` senza toccare il disco.
  */
-export function bloccataDa(percorso, { cartella, bloccati, realpathFn = realpathSyncNativa } = {}) {
+export function bloccataDa(percorso, { cartella, bloccati, realpathFn = realpathVero } = {}) {
   return bloccataDaUnPezzo(percorso, { cartella, bloccati, realpathFn }, null);
 }
 /** `luoghi`: per il pezzo di un comando, i dischi che il comando nomina (`luoghiDelComando`); `null` per un attrezzo dei file. */
@@ -2619,18 +2676,41 @@ function bloccataDaUnPezzo(percorso, { cartella, bloccati, realpathFn }, luoghi)
   /* 31/10/2026 (Mobile, provato sul nucleo): `leggi` apre il percorso così com'è, e con gli spazi tolti un blocco su « sopra/segreta»
      guardava un'altra cartella. Node non toglie niente (ENOENT su «segreta./k.txt», misurato), ma un comando sì: cmd e PowerShell passano
      dalle regole di Win32, che tolgono punti e spazi da ogni pezzo. Si guardano tutte le forme, e ogni forma fa nome e percorso vero. */
-  for (const forma of new Set([intero.trim(), intero, ...(process.platform === 'win32' ? [senzaCodeDiWindows(intero.trim())] : [])])) {
+  for (const forma of grafieDelPercorso(intero)) {
     const esito = bloccataInUnaForma(forma, { cartella, radici, realpathFn, luoghi });
     if (esito) return esito;
   }
   return null;
 }
 
-const senzaCodeDiWindows = (forma) => forma.split(/([\\/])/u).map((pezzo, i) => {
-  if (pezzo === '.' || pezzo === '..') return pezzo;
-  const disco = i === 0 ? (/^[A-Za-z]:/u.exec(pezzo)?.[0] ?? '') : ''; // come `segmentiDi`: `C:` non è uno stream
-  return disco + pezzo.slice(disco.length).replace(/:.*$/su, '').replace(/[. ]+$/u, '');
-}).join('');
+/**
+ * Le grafie con cui un percorso si può aprire davvero: com'è scritto (spazi esterni tolti, poi intero), con `~` all'inizio letto
+ * come la casa, e su Windows con punti e spazi finali di ogni pezzo tolti (regole di Win32). 16/12/2026, revisione dei nomi corti:
+ * Node non espande `~` né toglie i punti (ENOENT su «giunz.», misurato), le shell sì: `echo x> progetto\giunz.\a.txt` (cmd) e
+ * `Set-Content progetto\giunz.\c.txt` (PowerShell) sono finiti nella destinazione della giunzione, fuori dal progetto; e un blocco
+ * su `~\Downloads` lasciava passare `~\Downloads\x`. Chi decide guarda TUTTE le forme. `~utente` e `~` in mezzo non si espandono.
+ */
+export function grafieDelPercorso(percorso, { casa = homeDiSistema(), piattaforma = process.platform } = {}) {
+  const intero = String(percorso ?? '');
+  const forme = [intero.trim(), intero];
+  if (typeof casa === 'string' && casa !== '') {
+    for (const f of [intero.trim(), intero]) if (/^~(?=$|[\\/])/u.test(f)) forme.push(casa + f.slice(1));
+  }
+  if (piattaforma === 'win32') for (const f of [...forme]) forme.push(senzaCodeDiWindows(f.trim()));
+  return [...new Set(forme)];
+}
+
+/* 16/12/2026 (giudice, verifica 8.3 giro 2, A25): la lettera del disco è il primo pezzo vero ANCHE dopo `\\?\` o `\\.\`, come in
+   `senzaStreamNtfs`; prima `\\?\C:\…\bloccata.\k` diventava `\\?\C\…` (il «C:» letto come uno stream) e il blocco non si vedeva.
+   Il prefisso si tiene a parte: `.\C:x` (lo stream «x» del file «C») resta tagliato come prima. */
+const senzaCodeDiWindows = (forma) => {
+  const prefisso = /^[\\/]{2}[?.][\\/]/u.exec(forma)?.[0] ?? '';
+  return prefisso + forma.slice(prefisso.length).split(/([\\/])/u).map((pezzo, i) => {
+    if (pezzo === '.' || pezzo === '..') return pezzo;
+    const disco = i === 0 ? (/^[A-Za-z]:/u.exec(pezzo)?.[0] ?? '') : ''; // come `segmentiDi`: `C:` non è uno stream
+    return disco + pezzo.slice(disco.length).replace(/:.*$/su, '').replace(/[. ]+$/u, '');
+  }).join('');
+};
 
 function bloccataInUnaForma(forma, { cartella, radici, realpathFn, luoghi = null }) {
   const grezzo = percorsoLinuxNormalizzato(forma);
@@ -2683,7 +2763,7 @@ function bloccataInUnaForma(forma, { cartella, radici, realpathFn, luoghi = null
  * arriva senza nominarla (`grep -r` da una cartella sopra, uno script che apre i file da sé) non si ferma — Claude Code ha lo stesso
  * limite e lo dice («they don't apply to … arbitrary subprocesses»); la cura sarebbe una sandbox. La frase per la persona lo dichiara.
  */
-export function comandoNominaUnaBloccata(comando, { cartella, bloccati, realpathFn = realpathSyncNativa } = {}) {
+export function comandoNominaUnaBloccata(comando, { cartella, bloccati, realpathFn = realpathVero } = {}) {
   if (!Array.isArray(bloccati) || !bloccati.some((b) => typeof b === 'string' && b !== '')) return null;
   /* giro 2: i dischi che il comando nomina (`X: && …`, `cd /d X:\`, `pushd`, `Set-Location`), una volta per comando */
   const luoghi = luoghiDelComando(comando, { cartella });

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 /*
@@ -74,3 +75,48 @@ export function realpathNativeTolerant(target:string):string{
   try{return fs.realpathSync.native(target);}
   catch(error){if(!refused(error))throw error;return fallback(target,error);}
 }
+
+/*
+ * Short-names review, old holes (16/12/2026), the twin of the desktop's `grafieDelPercorso` (path-policy.mjs, 48b1ceaa4). Node opens
+ * `giunz.\x` and `~\x` as written (ENOENT on «giunz.», measured), while cmd, PowerShell and bash read them as `giunz\x` (Win32 drops the
+ * trailing dots and spaces of every name, and a `:stream` is the file) and `<home>\x`. A boundary that judges only Node's reading never
+ * follows the junction `giunz`: measured on the desktop, `echo x> progetto\giunz.\a.txt` landed in the junction's target. Whoever
+ * decides judges EVERY spelling, and a path is inside only when all of them are. `~user` and a `~` in the middle are never expanded.
+ * Hermes resolves `~` before judging (agent/file_safety.py:70, :101); Codex canonicalizes first (config/src/loader/mod.rs:62, dunce).
+ */
+/** The spellings a path can really be opened by: as written (trimmed, then whole), with a leading `~` read as the home, and on Windows each one with its names' trailing dots and spaces dropped. A plain path has one. */
+export function pathSpellings(target:string,{home=os.homedir(),platform=process.platform}:{home?:string;platform?:NodeJS.Platform}={}):string[]{
+  const whole=String(target??'');const forms=[whole.trim(),whole];
+  if(typeof home==='string'&&home!==''){for(const form of [whole.trim(),whole])if(/^~(?=$|[\\/])/u.test(form))forms.push(home+form.slice(1));}
+  if(platform==='win32')for(const form of [...forms])forms.push(withoutWindowsTails(form.trim()));
+  return [...new Set(forms)];
+}
+/*
+ * CLI lot 1 (17/12/2026), parity with the desktop's `conLaHomeEspansa` (path-policy.mjs, used by `letturaFuoriDalWorkspace`): a READ
+ * names the home also as `%USERPROFILE%`, `%HOME%`, `$HOME`, `${HOME}`, `$env:USERPROFILE` and, on Windows, `%HOMEDRIVE%%HOMEPATH%`,
+ * `%HOMEPATH%`, `${env:USERPROFILE}`… The desktop reads them as the home, so `%USERPROFILE%\.env` asks there; here it was judged as a
+ * folder of the project and read for free (Evolution probe, 38/40). Only reads: a write opens the text as written, on both sides.
+ * Hermes expands them before judging a path too (agent/runtime_self_protection.py:90, expandvars(expanduser(path))).
+ */
+/** The path with every spelling of the home variable read as the home, like the desktop's reads; the path itself when it names none. */
+export function withHomeVariables(target:string,{home=os.homedir(),platform=process.platform}:{home?:string;platform?:NodeJS.Platform}={}):string{
+  let text=String(target??'');
+  if(typeof home!=='string'||home==='')return text;
+  const toHome=()=>home;
+  if(platform==='win32'){
+    text=text.replace(/%HOMEDRIVE%%HOMEPATH%|\$env:HOMEDRIVE\$env:HOMEPATH|\$\{env:HOMEDRIVE\}\$\{env:HOMEPATH\}/giu,toHome);
+    text=text.replace(/%HOMEPATH%|\$\{env:HOMEPATH\}|\$env:HOMEPATH(?![A-Za-z0-9_])/giu,toHome);
+    text=text.replace(/\$\{env:(?:USERPROFILE|HOME)\}|\$env:HOME(?![A-Za-z0-9_])/giu,toHome);
+  }
+  return text.replace(/%USERPROFILE%|%HOME%|\$\{HOME\}|\$env:USERPROFILE|\$HOME(?![A-Za-z0-9_])/giu,toHome);
+}
+/* the drive (`C:`) is not a stream, also after `\\?\` or `\\.\` (verification 8.3, the twin of the desktop's A25, db6d99099: `\\?\C:\…`
+   became `\\?\C\…`); the prefix is kept apart, so `.\C:x` is still the stream `x` of the file `C`; `.` and `..` keep their meaning */
+const withoutWindowsTails=(form:string):string=>{
+  const prefix=/^[\\/]{2}[?.][\\/]/u.exec(form)?.[0]??'';
+  return prefix+form.slice(prefix.length).split(/([\\/])/u).map((piece,index)=>{
+    if(piece==='.'||piece==='..')return piece;
+    const drive=index===0?(/^[A-Za-z]:/u.exec(piece)?.[0]??''):'';
+    return drive+piece.slice(drive.length).replace(/:.*$/su,'').replace(/[. ]+$/u,'');
+  }).join('');
+};

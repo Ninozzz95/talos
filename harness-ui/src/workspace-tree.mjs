@@ -20,7 +20,7 @@
  * duplicato — perché un endpoint HTTP è raggiungibile da chiunque tocchi il
  * loopback, non solo da un modello che gioca secondo le regole.
  */
-import { realpathSync } from 'node:fs';
+import { percorsoVero } from './vero-percorso.mjs'; // cura 029: the 8.3 short names expanded, never invented
 import { isAbsolute, resolve } from 'node:path';
 
 import { isPathInside } from './path-policy.mjs';
@@ -61,8 +61,8 @@ export async function leggiAlberoWorkspace({ cartella, percorso = '' }, { discoN
 
   let voci;
   try {
-    const radiceReale = realpathSync(cartella);
-    const candidatoReale = percorso === '' ? radiceReale : realpathSync(resolve(cartella, percorso));
+    const radiceReale = percorsoVero(cartella, { seNonSiProva: 'errore' });
+    const candidatoReale = percorso === '' ? radiceReale : percorsoVero(resolve(cartella, percorso), { seNonSiProva: 'errore' });
     if (!isPathInside(radiceReale, candidatoReale)) {
       throw new WorkspaceTreeError('path-outside-session');
     }

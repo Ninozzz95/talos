@@ -96,6 +96,8 @@ export function montaGrafoWorkflow(host, {
   montaSelettoreModello = null,
   // refactor dei grafi: il motore di disposizione (nelle prove unitarie, `elk.bundled.js`, senza worker)
   creaElk = () => new ELK({ workerUrl: operaio() }),
+  // F029 (18/12/2026): 'verticale' impila le fasi dall'alto in basso (pannello e foglio della carta dei flussi), 'orizzontale' a pagina intera
+  orientamento = 'orizzontale',
 } = {}) {
   const d = host.ownerDocument;
   const finestra = d.defaultView;
@@ -153,6 +155,7 @@ export function montaGrafoWorkflow(host, {
   /* ——— la struttura fissa: testata R4, riga dei comandi, area delle viste, riproduzione, dettaglio ——— */
   const root = el('section', 'talos-grafo talos-wfg');
   root.dataset.c = 'GrafoAgenti'; root.dataset.sorgente = deleghe ? 'deleghe' : 'workflow';
+  root.dataset.orientamento = orientamento;
   root.setAttribute('aria-label', tr('agenti.delegations.title'));
   const cima = el('header', 'talos-wfg__cima');
   const titoli = el('div', 'talos-wfg__titoli');
@@ -813,7 +816,7 @@ export function montaGrafoWorkflow(host, {
       const fasiSottografo = p.groups.filter((g) => forme.get(g.phaseId) === 'fase').map((g) => g.phaseId);
       const righeFase = new Map(await Promise.all(fasiSottografo.map(async (phaseId) => [phaseId, await fonte.righeFase(phaseId)])));
       const archi = await fonte.archiPer(fasiSottografo);
-      const disp = await disponi(elk, { panoramica: p, righeFase, archi }, stato.aperti);
+      const disp = await disponi(elk, { panoramica: p, righeFase, archi }, stato.aperti, { orientamento });
       if (morto || mia !== versioneDisposizione) return;
       tela.impostaDati(datiViste());
       tela.imposta(disp, { da });

@@ -245,7 +245,8 @@ export function creaRegistroSchedeTerminale({
      * 16/10/2026 — un terminale SENZA sessione (il Terminale aperto prima di avviare qualunque cosa). L'id lo sceglie il server; la
      * cartella è quella data a costruzione; il tetto è lo stesso di una sessione.
      */
-    creaStandalone() {
+    creaStandalone({ tipo = 'shell' } = {}) {
+      if (tipo !== 'shell' && tipo !== 'kali') return { erroreAvvio: 'Unknown terminal type', code: 'QUERY_INVALID' };
       if (typeof cartellaStandalone !== 'string' || cartellaStandalone === '') {
         return { erroreAvvio: 'Terminals without a session are not available on this server', code: 'TERMINAL_STORE_UNAVAILABLE' };
       }
@@ -264,6 +265,7 @@ export function creaRegistroSchedeTerminale({
       let terminalId = generaId();
       while (schede.has(terminalId)) terminalId = `${terminalId}-${schede.size}`;
       const voce = { terminalId, sessionId: null, cartella: cartellaStandalone, creatoAlle: clock().toISOString(), ultimoAggancioMs: clock().getTime(), origine: 'standalone' };
+      if (tipo === 'kali') voce.tipo = 'kali'; // TALOS Cyber B4: la Console Kali; il tipo resta della scheda, la WebSocket non lo sceglie
       schede.set(terminalId, voce);
       return pubblica(voce);
     },

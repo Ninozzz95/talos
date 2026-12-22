@@ -156,3 +156,22 @@ test('LINGUA-7-07 — la memoria in uso della carta «Memoria del modello»: il 
     'Adesso TALOS usa 200.000 token, scritti da te: più grande del catalogo (163.840).']);
   assert.equal(carta.testoInUso(null), '', 'niente riga quando il server non ha detto la memoria in uso');
 });
+
+/* Cura 029 (giudice 19/12 13:15, LINGUA-7-04 rossa su 10 chiavi): la carta dei flussi e la riga dell'abbonamento sceglievano il singolare
+   con `=== 1` fra chiavi senza `…One`/`…Many`; ora `tn()`. Le altre tre frasi mettono il numero dopo i due punti («Etichetta: {n}»). */
+test('LINGUA-7-08 — carta dei flussi e abbonamento: «1 helper» e «3 helpers», nelle due lingue', async (prova) => {
+  prova.after(() => impostaLingua('it'));
+  const { rigaDiStato } = await import('../../src/components/carta-flussi/vista.js');
+  const { rigaAbbonamento } = await import('../../src/components/abbonamento-claude.js');
+  const stato = (s, aiutanti, conti = {}) => rigaDiStato({ stato: s, totali: { aperti: 1, aiutanti, tetto: null }, conti })[s === 'forzato' ? 1 : 0];
+  const chiusi = (n) => tn('flussi.avviso.chiusiOraOne', 'flussi.avviso.chiusiOraMany', n);
+  impostaLingua('en');
+  assert.deepEqual([stato('corso', 1), stato('corso', 3), stato('tetto', 3, { capped: 1 }), stato('forzato', 3, { forced: 3 })],
+    ['1 of 1 helper working', '1 of 3 helpers working', '1 helper stopped at its spending cap', '3 helpers didn\'t answer and were closed by force']);
+  assert.deepEqual([chiusi(1), chiusi(2)], ['1 helper was closed by force now.', '2 helpers were closed by force now.']);
+  assert.match(rigaAbbonamento({ fase: 'fine', uso: { token: 1, giri: 1 } }), /Usage in tokens: 1\b[\s\S]*1 turn\b/u);
+  impostaLingua('it');
+  assert.deepEqual([stato('corso', 1), stato('corso', 3), stato('forzato', 3, { forced: 1 })],
+    ['1 su 1 aiutante al lavoro', '1 su 3 aiutanti al lavoro', '1 aiutante non ha risposto ed è stato chiuso a forza']);
+  assert.deepEqual([chiusi(1), chiusi(2)], ['1 aiutante è stato chiuso a forza adesso.', '2 aiutanti sono stati chiusi a forza adesso.']);
+});

@@ -17,13 +17,14 @@ import { titoloBreve } from './titolo-breve.mjs';
 /** I tetti della forma, in grafemi con i puntini. */
 export const TETTI_GALAXY = Object.freeze({ cosa: 80, domanda: 120, errore: 160, attrezzi: 4 });
 /*
- * L'interruttore `galaxyV2` (forma, riga 3; giudice v3252): SPENTO di serie finché la prova dal vivo del lotto 10 non è verde. Come
+ * L'interruttore `galaxyV2` (forma, riga 3; giudice v3252): ACCESO di serie dalla 0.2.9 (owner 18/12 13:23, dopo il giro 3 verde); la persona
+ * la spegne per sé in Impostazioni o nelle Labs (`frontend/src/features/galaxy/interruttore.ts`, `preferenzaGalaxy`). Come
  * `COMPUTER_USE_DI_SERIE` (`computer-use/interruttore.mjs:60`): una costante nel codice, niente variabile d'ambiente; `http-app.mjs` la
  * riceve come funzione (`galaxyV2AccesoFn`, come `computerUseAccesoFn`) e solo il vero `true` accende. Spento: `GET /api/v1/galaxy/storia`
  * risponde 404 come una rotta inventata. I campi facoltativi di `elenca()` restano accesi: sono solo in aggiunta (0,02 ms a lettura).
  * Si accende in L10 con un commit che cambia questa riga, dopo la revisione.
  */
-export const GALAXY_V2_ACCESO = false;
+export const GALAXY_V2_ACCESO = true;
 /** Quanto indietro può guardare «Guarda indietro» (bozzetto: un'ora con Riproduci). */
 export const MINUTI_STORIA = Object.freeze({ massimo: 60, predefinito: 60 });
 

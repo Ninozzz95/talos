@@ -79,7 +79,7 @@ export function creaAperturaCondivisa({ apri: apriDavvero }) {
    * `coda`: a chat for ANOTHER model waits its turn, in order of arrival, instead of being refused (Desktop: with `prima` two chats on two models
    * would unload each other).
    */
-  async function apri(modelId, { signal, opzioni, prima, coda = false } = {}) {
+  async function apri(modelId, { signal, opzioni, prima, coda = false, anticipo } = {}) {
     signal?.throwIfAborted();
     /* an opening nobody waits for gives way to whoever asks something else: it must not delay a request that is really there */
     if (corrente?.senzaNessuno && (corrente.modelId !== modelId || opzioni)) annulla(corrente);
@@ -94,7 +94,8 @@ export function creaAperturaCondivisa({ apri: apriDavvero }) {
     }
     /* the Model Lab does not join a chat's opening: it would keep it alive after the Stop of the chat (revisione 2, M10), and it stays as it was: the engine says no */
     if (corrente && (corrente.modelId !== modelId || opzioni || (!coda && corrente.conPrima))) return apriDavvero(modelId, { ...opzioni, signal }); // the engine refuses it, as today
-    const voce = corrente ?? avvia(modelId, opzioni, prima);
+    // Unlike a requested context size, a cold-start hint must not split a shared load.
+    const voce = corrente ?? avvia(modelId, anticipo ? { ...opzioni, anticipo } : opzioni, prima);
     const chi = signal ?? {};
     voce.interessati.add(chi);
     voce.senzaNessuno = false;

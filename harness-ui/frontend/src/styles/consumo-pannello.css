@@ -1,0 +1,178 @@
+/*
+ * «TALOS misura il proprio consumo» (029, fase 1b, owner 16/12/2026): la riga nel piede della chat (bozzetto B) e il
+ * pannello a destra (bozzetto A), alla lettera; i pezzi comuni valgono anche per la pagina della Bacheca (bozzetto C,
+ * consumo-pagina.css). Solo i token di tokens.css: tema scuro e chiaro vengono da lì; i colori
+ * delle barre sono quelli dei bozzetti, uno per tema. Codice: components/consumo-pannello.js.
+ */
+.talos-consumo-riga,
+.talos-consumo-pannello,
+.talos-consumo-pagina{
+  --bar-riusata:#5b5d64; --bar-nuova:#c08b3c; --bar-scritta:#87aeda;
+  --consumo-ease:cubic-bezier(0.2,0.8,0.2,1);
+}
+:root[data-talos-mode='light'] .talos-consumo-riga,
+:root[data-talos-mode='light'] .talos-consumo-pannello,
+:root[data-talos-mode='light'] .talos-consumo-pagina{
+  --bar-riusata:#c4bfb4; --bar-nuova:#9b6823; --bar-scritta:#376a9e;
+}
+
+/* ---------- la riga nel piede (bozzetto B: .chip.cliccabile accanto al modello) ---------- */
+/* 16/12/2026 (foto del giudice, 1600 px): rigida («flex:0 0 auto») schiacciava gli altri pulsanti fino a tagliarne le icone.
+   Ora si stringe PRIMA di tutti (flex-shrink 1000 contro 1) e cede per gradini suoi, scelti misurando da components/scala-composer.js:
+   1 i consigli solo pallino · 2 la memoria senza parola (resta l'anello) · 3 restano i token e il pallino · 4 il numero dei token
+   col pallino (la parola resta nel titolo e nel nome accessibile del pulsante). */
+.talos-composer__bar .talos-consumo-riga.talos-badge--lg{flex:0 1000 auto; min-width:0; max-width:none; cursor:pointer}
+#consumoRiga[data-consumo-scala] .frase-testo{display:none}
+#consumoRiga:is([data-consumo-scala="2"],[data-consumo-scala="3"],[data-consumo-scala="4"]) .riu .muted{display:none}
+#consumoRiga:is([data-consumo-scala="3"],[data-consumo-scala="4"]) :is(.anello,.riu,.riu + .sep){display:none}
+#consumoRiga[data-consumo-scala="4"] .tok .muted{display:none}
+#consumoRiga:is([data-consumo-scala="3"],[data-consumo-scala="4"]) .tok .tot{display:none}
+.talos-consumo-riga[hidden]{display:none}
+.talos-consumo-riga:hover{border-color:var(--talos-border-strong); color:var(--talos-text)}
+.talos-consumo-riga[aria-expanded="true"]{border-color:var(--talos-accent-border); color:var(--talos-accent-text); background:var(--talos-accent-soft)}
+.talos-consumo-riga:focus-visible{outline:2px solid var(--talos-ring); outline-offset:3px}
+.talos-composer__bar .talos-consumo-riga .riassunto{font-size:12px; gap:7px; overflow:visible}
+.talos-composer__bar .talos-consumo-riga .anello{width:13px; height:13px; -webkit-mask:radial-gradient(circle,transparent 3.5px,#000 4px); mask:radial-gradient(circle,transparent 3.5px,#000 4px)}
+
+/* ---------- pezzi comuni (bozzetto A, «pezzi comuni» e «la riga sola») ---------- */
+.talos-consumo-riga .mono,
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .mono{font-family:var(--talos-font-mono); font-variant-numeric:tabular-nums}
+.talos-consumo-riga .muted,
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .muted{color:var(--talos-muted)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .pill{display:inline-flex; align-items:center; gap:5px; font-size:11.5px; padding:1px 9px; border-radius:var(--talos-radius-pill); border:1px solid var(--talos-border-strong); color:var(--talos-muted); white-space:nowrap}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .pill.warn{color:var(--talos-warning); border-color:color-mix(in srgb,var(--talos-warning) 50%,transparent)}
+.talos-consumo-riga .pallino,
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .pallino{width:8px; height:8px; border-radius:50%; flex:none; background:var(--talos-success)}
+.talos-consumo-riga .pallino.att,
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .pallino.att{background:var(--talos-accent-hover)}
+
+.talos-consumo-riga .riassunto,
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .riassunto{display:flex; align-items:center; gap:10px; min-width:0; font-size:13px}
+/* 16/12/2026 (foto del giudice): nel pannello largo 392 px «1,84», «M» e «token» finivano su tre righe. Ogni pezzo resta intero
+   (numero e unità insieme); se non ci stanno tutti, va a capo il pezzo intero. */
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .riassunto{flex-wrap:wrap; row-gap:4px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .riassunto > *{white-space:nowrap}
+/* 16/12/2026 (prova dal vivo): a capo restava un «·» in coda. Ogni «·» sta col pezzo che segue (`riassunto(…, { aCapo })`) e
+   scende con lui; la scatola si sposta a sinistra della larghezza di un «·» e la ritaglia, così il «·» in testa a una riga non si vede. */
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .riassunto{--rg:10px; column-gap:var(--rg); margin-left:calc(-.6em - var(--rg)); clip-path:inset(-4px -4px -4px calc(.6em + var(--rg)))}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .riassunto > .tok{margin-left:calc(.6em + var(--rg))}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .riassunto .pezzo{display:inline-flex; align-items:center; gap:var(--rg)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .riassunto .pezzo > .sep{display:inline-block; width:.6em; text-align:center}
+.talos-consumo-riga .riassunto b,
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .riassunto b{font-weight:600}
+.talos-consumo-riga .riassunto .sep,
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .riassunto .sep{color:var(--talos-border-strong)}
+.talos-consumo-riga .riassunto .frase,
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .riassunto .frase{display:inline-flex; align-items:center; gap:6px; white-space:nowrap}
+.talos-consumo-riga .riassunto .frase.att,
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .riassunto .frase.att{color:var(--talos-accent-text)}
+.talos-consumo-riga .riassunto .frase.ok,
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .riassunto .frase.ok{color:var(--talos-success)}
+
+/* anello della memoria riusata: `--p` lo scrive il codice dal CSSOM */
+.talos-consumo-riga .anello,
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .anello{--p:0; width:16px; height:16px; border-radius:50%; flex:none; background:conic-gradient(var(--talos-success) calc(var(--p)*1%),var(--talos-border-strong) 0); -webkit-mask:radial-gradient(circle,transparent 4.5px,#000 5px); mask:radial-gradient(circle,transparent 4.5px,#000 5px)}
+
+/* ---------- il pannello (bozzetto A): sopra la colonna dell'inspector, sotto la barra del titolo ---------- */
+.talos-consumo-pannello{
+  position:fixed; top:0; right:0; bottom:0; z-index:30; /* sopra la griglia, fuori dalle sue righe: in una riga sua la app intera scendeva sotto (foto 16/12) */
+  width:392px; max-width:100%; min-height:0;
+  border-left:1px solid var(--talos-border); background:var(--talos-panel); color:var(--talos-text);
+  display:flex; flex-direction:column; box-shadow:var(--talos-shadow-sheet);
+  animation:talos-consumo-entra .18s var(--consumo-ease);
+}
+.talos-consumo-pannello[hidden]{display:none}
+@keyframes talos-consumo-entra{from{transform:translateX(16px); opacity:0}}
+@media (prefers-reduced-motion: reduce){ .talos-consumo-pannello{animation:none} }
+:is(.talos-consumo-pannello,.talos-consumo-pagina) svg.i{width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+.talos-consumo-pannello button:focus-visible,
+.talos-consumo-pannello summary:focus-visible,
+:is(.talos-consumo-pannello,.talos-consumo-pagina) a:focus-visible{outline:2px solid var(--talos-ring); outline-offset:3px}
+.talos-consumo-pannello > header{display:flex; align-items:center; gap:8px; padding:14px 16px 10px}
+.talos-consumo-pannello > header h2{font-size:15px; margin:0; flex:1}
+.talos-consumo-pannello .icona-btn{border:0; background:none; color:var(--talos-muted); padding:4px; border-radius:8px; display:grid; place-items:center; cursor:pointer}
+.talos-consumo-pannello .icona-btn:hover{background:var(--talos-card-hover); color:var(--talos-text)}
+.talos-consumo-pannello .su-riga{margin:0 16px 4px; padding:10px 12px; border-radius:var(--talos-radius-control); background:var(--talos-panel-soft); display:flex; flex-direction:column; gap:6px}
+.talos-consumo-pannello .su-riga[hidden]{display:none}
+.talos-consumo-pannello .su-riga .dopo{font-size:11.5px; color:var(--talos-muted)}
+.talos-consumo-pannello .corpo{flex:1 1 auto; min-height:0; overflow:auto; padding:4px 16px 18px}
+
+/* sezioni che si chiudono */
+.talos-consumo-pannello .sez{border-top:1px solid var(--talos-border-subtle); padding:14px 0}
+.talos-consumo-pannello .sez:first-child{border-top:0}
+.talos-consumo-pannello .sez h3{font-size:13px; font-weight:600; margin:0 0 2px; display:flex; align-items:center; gap:8px}
+.talos-consumo-pannello .sez h3 .conta{font-weight:400; color:var(--talos-muted); font-size:12px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .spiega{font-size:12px; color:var(--talos-muted); margin:0 0 10px}
+.talos-consumo-pannello details.sez > summary{list-style:none; cursor:pointer; display:flex; align-items:center; gap:8px}
+.talos-consumo-pannello details.sez > summary::-webkit-details-marker{display:none}
+.talos-consumo-pannello details.sez > summary h3{flex:1; margin:0}
+/* cura 029 (vivo 16/12): scorrendo, il titolo della sezione aperta resta in vista invece di finire mezzo sotto il riquadro in alto */
+.talos-consumo-pannello details.sez[open] > summary{position:sticky; top:0; z-index:2; background:var(--talos-panel); padding-block:6px; margin-block:-6px}
+.talos-consumo-pannello details.sez > summary .freccia{transition:transform .14s var(--consumo-ease); color:var(--talos-muted)}
+.talos-consumo-pannello details.sez[open] > summary .freccia{transform:rotate(180deg)}
+.talos-consumo-pannello details.sez > summary + *{margin-top:10px}
+
+/* grafico */
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .grafico svg{width:100%; height:auto; display:block}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .grafico .asse{fill:var(--talos-muted); font-size:10px; font-family:var(--talos-font-mono)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .grafico .linea-base{stroke:var(--talos-border)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .grafico .b-riu{fill:var(--bar-riusata)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .grafico .b-nuo{fill:var(--bar-nuova)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .grafico .b-scr{fill:var(--bar-scritta)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .grafico .perdita line{stroke:var(--talos-warning); stroke-dasharray:3 3}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .grafico .perdita circle{fill:var(--talos-warning)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .grafico .perdita text{fill:var(--talos-text-on-accent); font-size:9px; font-weight:700; text-anchor:middle}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .grafico .bar:hover rect{opacity:.8}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .legenda{display:flex; flex-wrap:wrap; gap:4px 14px; font-size:11.5px; color:var(--talos-muted); margin-top:8px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .legenda span{display:inline-flex; align-items:center; gap:6px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .legenda i{width:10px; height:10px; border-radius:3px; display:inline-block}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .legenda .segno-riusata{background:var(--bar-riusata)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .legenda .segno-nuova{background:var(--bar-nuova)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .legenda .segno-scritta{background:var(--bar-scritta)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .legenda .segno-persa{background:var(--talos-warning); border-radius:50%}
+
+/* righe di elenco */
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .elenco{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:2px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .elenco li{display:grid; grid-template-columns:1fr auto; gap:2px 12px; padding:8px 10px; border-radius:var(--talos-radius-control)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .elenco li:hover{background:var(--talos-card-hover)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .elenco .tit{font-size:13px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .elenco .tit svg.i{vertical-align:-3px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .elenco .num{font-family:var(--talos-font-mono); font-size:12.5px; text-align:right}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .elenco .sotto{grid-column:1/-1; font-size:11.5px; color:var(--talos-muted); display:flex; gap:8px; align-items:center}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .barretta{height:4px; border-radius:2px; background:var(--talos-border); grid-column:1/-1; overflow:hidden; margin-top:4px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .barretta i{display:block; height:100%; background:var(--talos-accent); border-radius:2px}
+
+/* memoria persa */
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .persa{display:grid; grid-template-columns:22px 1fr auto; gap:2px 10px; padding:9px 10px; border-radius:var(--talos-radius-control); align-items:start}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .persa:hover{background:var(--talos-card-hover)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .persa .n{width:18px; height:18px; border-radius:50%; background:var(--talos-warning); color:var(--talos-text-on-accent); font-size:10.5px; font-weight:700; display:grid; place-items:center; margin-top:1px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .persa .causa{font-size:13px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .persa .quando{font-size:11.5px; color:var(--talos-muted)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .persa .costo{font-family:var(--talos-font-mono); font-size:12px; color:var(--talos-warning); text-align:right; white-space:nowrap}
+
+/* consigli */
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .consiglio{border:1px solid var(--talos-accent-border); background:color-mix(in srgb,var(--talos-accent-soft) 55%,transparent); border-radius:var(--talos-radius-control); padding:11px 12px; display:grid; grid-template-columns:1fr auto; gap:4px 12px; align-items:center}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .consiglio + .consiglio{margin-top:8px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .consiglio .cosa{font-size:13px; font-weight:500}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .consiglio .perche{font-size:12px; color:var(--talos-muted); grid-column:1/2}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .consiglio .guadagno{font-size:12px; color:var(--talos-success); grid-column:1/2; display:flex; align-items:center; gap:6px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .btn-applica{grid-column:2; grid-row:1/4; border:1px solid var(--talos-border); background:var(--talos-panel-soft); color:var(--talos-muted); border-radius:var(--talos-radius-control); padding:6px 14px; font:inherit; font-size:12.5px; cursor:not-allowed; opacity:.6; display:flex; align-items:baseline; gap:5px; white-space:nowrap}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .btn-applica small{font-size:10px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .tutto-bene{display:flex; gap:10px; align-items:center; padding:10px 12px; border-radius:var(--talos-radius-control); border:1px solid color-mix(in srgb,var(--talos-success) 40%,transparent); color:var(--talos-success); font-size:13px}
+
+/* numeri esatti (avanzato) */
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .avanzato{margin-top:6px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .avanzato summary{list-style:none; cursor:pointer; font-size:12px; color:var(--talos-muted); display:inline-flex; align-items:center; gap:6px; padding:4px 0}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .avanzato summary::-webkit-details-marker{display:none}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .avanzato summary::before{content:'\25B8'; font-size:10px; transition:transform .14s var(--consumo-ease)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .avanzato[open] summary::before{transform:rotate(90deg)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .tabella{width:100%; border-collapse:collapse; font-size:12px; margin-top:8px}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .tabella td{padding:5px 4px; border-bottom:1px solid var(--talos-border-subtle)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .tabella td:last-child{text-align:right; font-family:var(--talos-font-mono)}
+:is(.talos-consumo-pannello,.talos-consumo-pagina) .tabella td .muted{font-size:11px}
+
+/* piede del pannello: il collegamento alla pagina completa (bozzetto B, .piede-riq e .link) */
+.talos-consumo-pannello .piede-riq{display:flex; align-items:center; gap:8px; font-size:11.5px; color:var(--talos-muted); padding:8px 16px; border-top:1px solid var(--talos-border-subtle)}
+.talos-consumo-pannello .piede-riq .spazio{flex:1}
+.talos-consumo-pannello .link{border:0; background:none; color:var(--talos-accent-text); font-size:12px; padding:0; text-decoration:none}
+.talos-consumo-pannello .link:hover{text-decoration:underline}

@@ -10,6 +10,7 @@ import {spawnSync} from 'node:child_process';
 import {existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {vendorWarning} from './vendor-freshness.mjs';
 import {GANCIO_ATTACCATO, REGISTRO_DEL_TERMINALE, ambienteConGancio} from './gancio/percorsi.mjs';
 
 const args = process.argv.slice(2);
@@ -33,6 +34,8 @@ for (const name of readdirSync(tmpdir())) {
   const full = path.join(tmpdir(), name);
   try { if (Date.now() - newestWrite(full) > STALE_MS) rmSync(full, {recursive: true, force: true, maxRetries: 5, retryDelay: 200}); } catch {}
 }
+/* cure 029 (judge 18/12): a stale cli/vendor made 40 false reds through findTalosRepoRoot; say so, without failing the run */
+process.stderr.write(vendorWarning(path.join(import.meta.dirname, '..', 'vendor')));
 const privateTemp = mkdtempSync(path.join(tmpdir(), 'talos-cli-test-run-'));
 /* R3 (2026-09-24, lane SP disclosure): tests that call main() resolve the profile from APPDATA/LOCALAPPDATA on win32
    (XDG_* elsewhere) and create folders, development logs and active-run markers there, and read the user config. The

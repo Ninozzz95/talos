@@ -78,6 +78,7 @@
 import { interpola, linguaCorrenteDiT, t } from './lingua.js';
 import { TESTI } from '../i18n/testi/index.js';
 import { schedaPerCodice } from './accesso-chatgpt-scheda.js'; // decisione 116 C
+import { oscuraFormeDiSegreto } from '../condivisi/forme-di-segreto.mjs'; // cura 0.2.9: il dettaglio del fornitore ricoperto
 import { conToken } from './context-separator.js'; // L1 1.3: il numero con la sua unità, al plurale giusto
 
 /** I numeri nella lingua corrente (stesso uso di `capability.js`: italiano con il punto delle migliaia, altrimenti inglese). */
@@ -268,6 +269,9 @@ function dettaglioMemoriaPiena(testo) {
 /** Gli errori del piano che passano da soli: si riprova il giro, non si rifà l'accesso. */
 const CHATGPT_DA_RIPROVARE = new Set(['CHATGPT_RETE', 'CHATGPT_RINNOVO_FALLITO', 'CHATGPT_SERVIZIO_NON_DISPONIBILE', 'CHATGPT_ERRORE']);
 
+/** CURA-029: la frase del server per il credito che non basta (inglese, e la sua traduzione italiana se è già tradotta). */
+const RE_CREDITO_BASSO = /OpenRouter credit is too low for this request|credito OpenRouter è troppo basso per questa richiesta/u;
+
 /** Il codice tecnico e il messaggio grezzo, come li manda il server. */
 const REGOLE = [
   /*
@@ -284,6 +288,20 @@ const REGOLE = [
       perche: [tecnico, t('errori.turno.troppoGrande.nienteInviato')].filter(Boolean).join(' '),
       rimedi: [t(contesto?.allegabile === true ? 'errori.turno.troppoGrande.comeAllegato' : 'errori.turno.troppoGrande.accorcia')],
       allegabile: contesto?.allegabile === true,
+    }),
+  },
+  /* CURA-029 (LISTA riga 84): il 402 «in volo» arrivato quando TALOS non aveva altre richieste aperte verso lo stesso fornitore
+     non è un budget occupato da altri: è il credito che non basta per questa richiesta. Stesso codice (la meccanica 028 non
+     cambia), frase diversa scritta dal server (`FRASE_CREDITO_BASSO_OPENROUTER` in runtime-owner-adapter.mjs): la carta la
+     riconosce prima di quella del budget occupato. */
+  {
+    id: 'credito-basso', famiglia: 'limite-fornitore',
+    riconosce: (testo, code) => code === 'PROVIDER_BUDGET_OCCUPIED' && RE_CREDITO_BASSO.test(testo),
+    spiega: tecnico => ({
+      cosa: t('errori.turno.creditoBasso.cosa'),
+      perche: t('errori.turno.creditoBasso.perche'),
+      rimedi: [t('errori.turno.creditoBasso.rimedio1'), t('errori.turno.creditoBasso.rimedio2')],
+      tecnico: tecnico.includes('PROVIDER_BUDGET_OCCUPIED') ? tecnico : `[PROVIDER_BUDGET_OCCUPIED]${tecnico ? ` ${tecnico}` : ''}`,
     }),
   },
   ...[
@@ -825,6 +843,17 @@ const REGOLE = [
    *   Due forme: risposta vuota (`PROVIDER_EMPTY_RESPONSE` con la frase, che il server può mandare tradotta) e testo a metà (il code suo).
    *   Sta PRIMA della risposta vuota: il code è lo stesso, a distinguerla è la frase.
    */
+  /* A1 TALOS Cyber (15/12/2026): il rifiuto per sicurezza informatica ha i suoi tre rimedi; sta PRIMA del rifiuto generico */
+  {
+    id: 'rifiuto-cyber',
+    famiglia: 'rifiuto',
+    riconosce: (testo) => /treats this as cybersecurity work|lo considera lavoro di sicurezza informatica/u.test(testo),
+    spiega: () => ({
+      cosa: t('errori.turno.rifiuto.cyber.cosa'),
+      perche: t('errori.turno.rifiuto.cyber.perche'),
+      rimedi: [t('errori.turno.rifiuto.cyber.difensiva'), t('errori.turno.rifiuto.cyber.altroModello'), t('errori.turno.rifiuto.cyber.cvp')],
+    }),
+  },
   {
     id: 'rifiuto-del-modello',
     famiglia: 'rifiuto',
@@ -840,7 +869,7 @@ const REGOLE = [
   },
   {
     id: 'risposta-vuota-dopo-tentativi',
-    riconosce: (t, codice) => codice === 'PROVIDER_EMPTY_RESPONSE' || /ha risposto senza testo né attrezzi|answered with neither text nor tools/u.test(t),
+    riconosce: (t, codice) => codice === 'PROVIDER_EMPTY_RESPONSE' || /ha risposto senza testo né (?:strumenti|attrezzi)|answered with neither text nor tools/u.test(t),
     spiega: (tecnico) => {
       const motivo = /(?:motivo del fornitore|provider reason): ([^)]+)\)/u.exec(tecnico)?.[1]?.trim() ?? null;
       const malformata = /MALFORMED_FUNCTION_CALL/u.test(motivo ?? '');
@@ -1059,7 +1088,7 @@ const MESSAGGI_DEL_KERNEL = [
   { chiave: 'errori.kernel.sseJsonNonValido', re: /^(?:SSE event with invalid JSON\.|Evento SSE con JSON non valido\.)$/u },
   { chiave: 'errori.kernel.sseNonValido', re: /^(?:Invalid SSE event\.|Evento SSE non valido\.)$/u },
   { chiave: 'errori.kernel.flussoSenzaFine', re: /^(?:The provider's stream finished without a final event\.|Flusso del fornitore concluso senza un evento finale\.)$/u },
-  { chiave: 'errori.kernel.motoreLocaleRifiuta', re: /^(?:The local engine did not accept this request, not even as a plain chat\.|Il motore locale non ha accettato questa richiesta, nemmeno senza gli attrezzi\.)$/u },
+  { chiave: 'errori.kernel.motoreLocaleRifiuta', re: /^(?:The local engine did not accept this request, not even as a plain chat\.|Il motore locale non ha accettato questa richiesta, nemmeno senza gli (?:strumenti|attrezzi)\.)$/u },
   // 01/11/2026, vista locale (`ModelloLocaleNonVedeError`, runtime-owner-adapter.mjs)
   { chiave: 'errori.kernel.modelloLocaleNonVede', re: /^(?:This local model cannot see images: it was opened without the part that reads them\. Send the message without the image, or use a model that sees images\.|Questo modello locale non vede le immagini: è aperto senza la parte che le legge\. Manda il messaggio senza l'immagine, o usa un modello che le vede\.)$/u },
   { chiave: 'errori.kernel.rispostaInutilizzabile', re: /^(?:The provider did not return a usable response\.|Il fornitore non ha restituito una risposta utilizzabile\.)$/u },
@@ -1087,6 +1116,7 @@ const MESSAGGI_DEL_KERNEL = [
   { chiave: 'errori.kernel.nonRisponde', re: /^(?:The provider is not responding\.|Il fornitore non risponde\.)$/u },
   { chiave: 'errori.kernel.rispostaInterrotta', re: /^(?:The provider response was cut off\.|La risposta del fornitore si è interrotta\.)$/u },
   { chiave: 'errori.kernel.budgetOccupato', re: /^(?:The budget is temporarily taken by requests in progress or just finished\.|Il budget è temporaneamente occupato da richieste in corso o appena concluse\.)$/u },
+  { chiave: 'errori.kernel.creditoBasso', re: /^(?:Your OpenRouter credit is too low for this request: add credit on the OpenRouter site, under Settings, Credits, or choose a cheaper model\.|Il credito OpenRouter è troppo basso per questa richiesta: aggiungi credito sul sito di OpenRouter, in Settings, Credits, oppure scegli un modello più economico\.)$/u },
   { chiave: 'errori.kernel.limiteChiave', re: /^(?:The spending limit of the key has been reached\.|Il limite di spesa della chiave è stato raggiunto\.)$/u },
   { chiave: 'errori.kernel.richiestaCostosa', re: /^(?:The estimated cost of the request exceeds the available budget\.|Il costo stimato della richiesta supera il budget disponibile\.)$/u },
   { chiave: 'errori.kernel.limiteNonSpecificato', re: /^(?:The service rejected the request because of an unspecified spending limit\.|Il servizio ha rifiutato la richiesta per un limite di spesa non specificato\.)$/u },
@@ -1136,7 +1166,7 @@ export function spiegaErrore(messaggio, codice = '', contesto = {}) {
      * il proprio `tecnico` invece di ereditare il messaggio nudo.
      */
     const s = regola.spiega(tecnico, codice, contesto);
-    return { id: regola.id, famiglia: regola.famiglia ?? null, origine, ...s, tecnico: s.tecnico ?? tecnico, riconosciuto: true };
+    return { id: regola.id, famiglia: regola.famiglia ?? null, origine, ...s, tecnico: conDettaglioDelFornitore(s.tecnico ?? tecnico, contesto), riconosciuto: true };
   }
   return {
     id: 'sconosciuto',
@@ -1146,9 +1176,20 @@ export function spiegaErrore(messaggio, codice = '', contesto = {}) {
     /* Revisione K3: un messaggio noto del kernel si dice nella lingua dell'interfaccia; uno ignoto resta sotto, com'è arrivato. */
     perche: messaggioDelKernelNellaLingua(tecnico) ?? t('errori.turno.sconosciuto.perche'),
     rimedi: [t('errori.turno.comune.riprovaIlGiro'), t('errori.turno.sconosciuto.rimedio2')],
-    tecnico,
+    tecnico: conDettaglioDelFornitore(tecnico, contesto),
     riconosciuto: false,
   };
+}
+
+/*
+ * Cura 0.2.9 (giudice 19/12): «Risposta interrotta» con Gemini non diceva PERCHÉ. Il server manda `dettaglioDelFornitore` (stato, tipo,
+ * messaggio coperto dai segreti, causa di trasporto: `src/sistema-unico.mjs`); qui va in fondo ai «Dettagli tecnici», ricoperto come
+ * ogni testo che arriva al riquadro. Una riga che c'è già o un tecnico vuoto per scelta (l'abbonamento) restano come sono.
+ */
+function conDettaglioDelFornitore(tecnico, contesto) {
+  const d = typeof contesto?.dettaglioDelFornitore === 'string' ? oscuraFormeDiSegreto(contesto.dettaglioDelFornitore, { dubbio: false }).trim().slice(0, 400) : '';
+  if (!d || String(tecnico ?? '').includes(d)) return tecnico;
+  return tecnico ? `${tecnico} · ${d}` : d;
 }
 
 /*

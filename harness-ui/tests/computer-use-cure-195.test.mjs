@@ -13,7 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { valutaAzione, POLITICHE } from '../src/computer-use/protezioni.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 
 const { pcNormale: NORMALE, pcConsentiSempre: SEMPRE, pcAccessoPieno: PIENO, telefono: TEL, telefonoAccessoPieno: TEL_PIENO } = POLITICHE;

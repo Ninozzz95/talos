@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { eseguiCompito } from '../src/computer-use/ciclo.mjs';
 import { valutaAzione, POLITICHE } from '../src/computer-use/protezioni.mjs';
 import { cambiaQualcosa } from '../src/computer-use/guardia.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 
 const PIENO = POLITICHE.pcAccessoPieno;

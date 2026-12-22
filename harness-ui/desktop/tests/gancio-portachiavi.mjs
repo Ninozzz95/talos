@@ -47,7 +47,10 @@ const registroDiSerie = join(dirname(dirname(fileURLToPath(import.meta.url))), '
 /** The trace file of this process: the one its parent handed down, or `desktop/.prove/gancio-portachiavi.jsonl`. */
 export function registroDelGancio(env = process.env) {
   for (const nome of [VARIABILE_REGISTRO, VARIABILE_REGISTRO_UTENTE_VERO]) {
-    const dato = Object.entries(env).find(([k]) => k.toUpperCase() === nome)?.[1];
+    /* Names first, then the ONE value: `Object.entries` would read every value of the environment, credentials included
+       (A18 R1 in tests/abbonamento-claude.test.mjs watches those reads and must see only the ones of the product). */
+    const chiave = Object.keys(env).find((k) => k.toUpperCase() === nome);
+    const dato = chiave === undefined ? undefined : env[chiave];
     if (typeof dato === 'string' && dato.trim()) return dato.trim();
   }
   return registroDiSerie;

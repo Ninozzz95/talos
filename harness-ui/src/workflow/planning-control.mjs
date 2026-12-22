@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { canonicalHash, canonicalJson } from './canonical-json.mjs';
 import { compileWorkflowDraft } from './draft-compiler.mjs';
+import { modelliPerLaConversazione } from '../modelli-utilizzabili.mjs';
 import { compileWorkflowProposal } from './plan-compiler.mjs';
 import { LINEAGE_DIRECTIONS, LINEAGE_PAGE_MAX, projectPlannedWorkflowEdgePage, projectPlannedWorkflowGroupPage,
   projectPlannedWorkflowLineage, projectPlannedWorkflowNodeDetail, projectPlannedWorkflowOverview } from './read-model.mjs';
@@ -59,7 +60,7 @@ export async function proposeWorkflowFromTool(store, input, deps = {}) {
     // il catalogo si chiede SOLO se un passo nomina un modello: altrimenti è una chiamata di rete che non decide niente
     const chiedeModello = Array.isArray(input.draft?.nodes) && input.draft.nodes.some((n) => n && typeof n === 'object' && n.model != null);
     let disponibili = null;
-    try { disponibili = chiedeModello && typeof deps.availableModelIdsFn === 'function' ? await deps.availableModelIdsFn() : null; }
+    try { disponibili = chiedeModello && typeof deps.availableModelIdsFn === 'function' ? await modelliPerLaConversazione(deps.availableModelIdsFn, [input.sessionModel]) : null; }
     catch { disponibili = null; }
     core = compileWorkflowDraft(input.draft, { availableModelIds: Array.isArray(disponibili) ? disponibili : null }).core;
   }

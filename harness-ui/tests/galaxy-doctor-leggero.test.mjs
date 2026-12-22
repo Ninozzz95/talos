@@ -15,7 +15,7 @@ const risposta = (p) => p.then((r) => r, (e) => e);
 const spia = () => { const s = async () => { s.volte += 1; return { labs: { accesi: [], galaxyV2: false }, pesante: true }; }; s.volte = 0; return s; };
 
 test('L10B-M2-S01 rossa: ?solo=labs dice lo stato del server senza far girare la diagnosi', async () => {
-  for (const [acceso, opzioni] of [[false, {}], [false, { galaxyV2AccesoFn: () => 'true' }], [true, { galaxyV2AccesoFn: () => true }]]) {
+  for (const [acceso, opzioni] of [[true, {}], [false, { galaxyV2AccesoFn: () => 'true' }], [true, { galaxyV2AccesoFn: () => true }]]) {
     const diagnosiFn = spia();
     const r = await risposta(chiamaCon({ ...opzioni, diagnosiFn })({ metodo: 'GET', percorso: '/api/v1/doctor?solo=labs' }));
     assert.equal(r.stato, 200, JSON.stringify(r));

@@ -80,6 +80,8 @@ export const AUTH = Object.freeze(['bearer', 'header', 'query', 'oauth-pkce', 'k
 /** I tre stati di una capacità. ⛔ Mai un booleano: «non dichiarato» non è «no». */
 export const STATI_CAPACITA = Object.freeze(['osservato', 'dichiarato', 'ignoto']);
 
+import { FORNITORE_TENCENT } from './fornitori/tencent.mjs';
+import { ProviderRegistryError } from './fornitori/errore-registro.mjs';
 const congela = (valore) => Object.freeze(valore);
 
 /**
@@ -1419,6 +1421,8 @@ export const REGISTRO_FORNITORI = congela({
     esecuzione: 'collegato',
   }),
 
+  tencent: FORNITORE_TENCENT, // riga 286 dell'owner (02/12/2026): Tencent Hy diretto, in src/fornitori/tencent.mjs
+
   // P-J — INIZIO porte Anthropic terze. Fonti consultate il 12/09/2026.
   // L'AI SDK aggiunge /messages: /v1 fa parte della base, diversamente dall'SDK Python.
   'zai-anthropic': congela({
@@ -1656,13 +1660,7 @@ export const REGISTRO_FORNITORI = congela({
   }),
 });
 
-export class ProviderRegistryError extends Error {
-  constructor(message, code = 'PROVIDER_REGISTRY_INVALID') {
-    super(message);
-    this.name = 'ProviderRegistryError';
-    this.code = code;
-  }
-}
+export { ProviderRegistryError };
 
 /**
  * Controlla che ogni record sia dicibile. Gira all'import: un registro rotto non deve arrivare

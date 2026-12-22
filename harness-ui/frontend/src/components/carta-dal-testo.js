@@ -14,10 +14,10 @@
  */
 import { t, tn } from './lingua.js';
 import { etichettaArgomento } from './etichette-argomenti.js';
-import { campoSegreto, formaDiSegretoNelTesto, nomeDiCampoSegreto, oscuraFormeDiSegreto, oscuraPerStruttura, oscuraTestoInArrivo, SEGRETO_OSCURATO, siNoLeggibile } from '../../../src/forme-di-segreto.mjs';
+import { campoSegreto, CHIAVI_DEL_COMANDO, eIlComando, formaDiSegretoNelTesto, nomeDiCampoSegreto, oscuraFormeDiSegreto, oscuraPerStruttura, oscuraTestoInArrivo, SEGRETO_OSCURATO, siNoLeggibile, testoInerte } from '../condivisi/forme-di-segreto.mjs';
+export { testoInerte };
 
-const CHIAVI_DEL_BERSAGLIO = ['percorso', 'path', 'file', 'file_path', 'comando', 'command', 'cmd', 'url', 'indirizzo', 'query', 'domanda'];
-const CHIAVI_DEL_COMANDO = ['comando', 'command', 'cmd'];
+const CHIAVI_DEL_BERSAGLIO = ['percorso', 'path', 'file', 'file_path', ...CHIAVI_DEL_COMANDO, 'url', 'indirizzo', 'query', 'domanda'];
 /* Un nome di campo che è già un nome di segreto: il valore si oscura intero, qualunque forma abbia. Cura gemella della 0.2.2, giro 3
    (giudice v1853, punto 2): l'elenco dei nomi sta in UN posto, `forme-di-segreto.mjs` (`nomeDiCampoSegreto`), lo stesso che usa il nucleo
    per la carta di un connettore; qui c'era una copia della stessa espressione. */
@@ -32,34 +32,22 @@ const cimaNonOggetto = (azione) => {
   const a = azione?.argomenti;
   return a === undefined || a === null || (typeof a === 'object' && !Array.isArray(a)) ? undefined : a;
 };
-/* GIALLO del revisore 1: i caratteri di direzione e quelli a larghezza zero arrivavano crudi nelle righe («invoice\u202efdp.exe», due righe che
-   si leggono «path», un nome fatto di un solo carattere invisibile). Si scrivono come li scrive il terminale (`inertText`,
-   `cli/src/tui/overlays/approval-dialog.ts:477-490`): ogni controllo C0/C1, U+2028/2029, ogni Bidi_Control e ogni
-   Default_Ignorable_Code_Point diventa `\uXXXX`, e la barra rovesciata raddoppia, così un `\u202e` scritto a mano non si confonde con quello
-   vero; in un JSON la barra resta com'è (il JSON l'ha già raddoppiata). Stessa forma sulle due, con UNA differenza dichiarata: a capo e
-   tab restano, perché la riga della pagina va a capo da sé (`white-space: pre-wrap`) e il JSON di un oggetto si legge su più righe.
-   Come Claude Code (CHANGELOG 4473: «invisible Unicode can no longer hide part of the command from the approval dialog»). */
-const INVISIBILE_SULLA_CARTA = /[\x5c\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\p{Default_Ignorable_Code_Point}]/gu;
-export function testoInerte(valore, { json = false } = {}) {
-  return String(valore).replace(INVISIBILE_SULLA_CARTA, (c) => {
-    if (c === '\\') return json ? '\\' : '\\\\';
-    const codice = c.codePointAt(0);
-    return codice > 0xffff ? `\\u{${codice.toString(16)}}` : `\\u${codice.toString(16).padStart(4, '0')}`;
-  });
-}
 const primoTesto = (a, chiavi) => {
-  for (const k of chiavi) if (typeof a[k] === 'string' && a[k].trim()) return { chiave: k, valore: a[k] };
+  for (const k of chiavi) if (Object.hasOwn(a, k) && typeof a[k] === 'string' && a[k].trim()) return { chiave: k, valore: a[k] };
+  for (const k of Object.keys(a)) if (eIlComando(k) && typeof a[k] === 'string' && a[k].trim()) return { chiave: k, valore: a[k] };
   return null;
 };
 
 /** Il valore di un argomento come si legge sulla carta: testo com'è, il resto in JSON ordinato; segreti oscurati. */
-export function valoreLeggibile(chiave, valore) {
+export function valoreLeggibile(chiave, valore, shell = undefined) {
   /* cura gemella 0.2.2, giro 6: un sì/no sotto un nome che la base non oscurava resta leggibile (`clear_cookies: true`), come nel nucleo */
   if ((nomeDiCampoSegreto(String(chiave)) && !siNoLeggibile(String(chiave), valore)) || campoSegreto(String(chiave), valore)) return SEGRETO_OSCURATO; // 0.2.4 blocco 1: anche `tokens` che non conta
   /* giro 7 (revisore della pagina, punto 1): un oggetto o una lista si oscura per STRUTTURA prima del JSON, come il nucleo fa per la carta
      di un connettore: `{"db":{"password":"hunter2"}}` si leggeva in chiaro su questa carta e oscurato sull'altra. Poi le forme sul JSON,
      come prima: niente di ciò che la 0.2.1 oscurava torna in chiaro. */
-  const testo = typeof valore === 'string' ? valore : JSON.stringify(oscuraPerStruttura(valore), null, 2) ?? String(valore);
+  /* giro 3, P029-01: un testo che il nucleo ha già coperto non riceve l avviso di dubbio una seconda volta; l avviso nasce solo nel nucleo */
+  if (typeof valore === 'string') return oscuraFormeDiSegreto(valore, { soloLaChiave: eIlComando(chiave), shell, dubbio: !valore.includes(SEGRETO_OSCURATO) });
+  const testo = JSON.stringify(oscuraPerStruttura(valore, { comandi: false }), null, 2) ?? String(valore);
   return oscuraFormeDiSegreto(testo);
 }
 
@@ -152,13 +140,15 @@ export function argomentiGrezziDellaRiga(grezzo, { finito = false } = {}) {
 /** Il bersaglio in testa alla carta: dagli argomenti; senza, il nome umano dell'attrezzo (`nomeUmano`, dato dalla pagina). */
 export function bersaglioDalTesto(azione, nomeUmano = '') {
   const trovato = primoTesto(argomentiDi(azione), CHIAVI_DEL_BERSAGLIO);
-  return trovato ? valoreLeggibile(trovato.chiave, trovato.valore) : nomeUmano;
+  if (!trovato) return nomeUmano;
+  const valore = valoreLeggibile(trovato.chiave, trovato.valore, azione.shellDellaCarta);
+  return eIlComando(trovato.chiave) ? testoInerte(valore) : valore;
 }
 
 /** Il comando da mostrare nel blocco del codice, oscurato; `''` se la chiamata non ne ha. */
 export function comandoDalTesto(azione) {
   const trovato = primoTesto(argomentiDi(azione), CHIAVI_DEL_COMANDO);
-  return trovato ? valoreLeggibile(trovato.chiave, trovato.valore) : '';
+  return trovato ? testoInerte(valoreLeggibile(trovato.chiave, trovato.valore, azione.shellDellaCarta)) : '';
 }
 
 /**
@@ -170,7 +160,7 @@ export function righeDegliArgomenti(azione, { tutti = false } = {}) {
   if (cima !== undefined) return [{ k: '', v: testoInerte(oscuraFormeDiSegreto(JSON.stringify(oscuraPerStruttura(cima)) ?? String(cima)), { json: true }) }]; // giro 7: una lista si scende, come un oggetto
   const a = argomentiDi(azione);
   const comando = tutti ? null : primoTesto(a, CHIAVI_DEL_COMANDO)?.chiave ?? null;
-  return Object.entries(a).filter(([k]) => k !== comando).map(([k, v]) => ({ k, v: testoInerte(valoreLeggibile(k, v), { json: typeof v !== 'string' }) }));
+  return Object.entries(a).filter(([k]) => k !== comando).map(([k, v]) => ({ k, v: testoInerte(valoreLeggibile(k, v, azione.shellDellaCarta), { json: typeof v !== 'string' }) }));
 }
 
 /**

@@ -2,7 +2,7 @@ import {deviceNameText} from '../remote/device-name.ts';
 import type {ToolOutcomeEvidence} from '../events/bridge.ts';
 import type {FileChange,ToolDecision,ToolDenial,ToolFacts,ToolIsolation,ToolOrigin} from './tool-facts.ts';
 import {createRedactor} from '../diagnostics/redact.ts';
-import {createV2EventBridge} from '../protocol/v2/events.ts';
+import {approvalActionForDialog,createV2EventBridge} from '../protocol/v2/events.ts';
 import {describeError,describeKernelNotice,describeKernelRefusalReason,describeKernelToolText,errorViewLines} from '../i18n/error-view.ts';
 import {t,type MessageId} from '../i18n/index.ts';
 import {REFUSAL_VIA,looksItalian} from '../i18n/kernel-map.ts';
@@ -13,6 +13,9 @@ import type {DelegationResult} from '../protocol/v2/delegation.ts';
 import {englishDelegationText} from '../i18n/delegation-text.ts';
 import {textForScreen} from './data-boundary.ts';
 import type {CardQuestion} from './question-card.ts';
+import {WORKTREE_TO_MERGE,worktreeToMergeLine} from '../runtime/worktree-to-merge.ts';
+import {CLOUD_AGENT} from '../runtime/cloud-agent.ts';
+import {CLOUD_AGENT_ROW} from './transcript-model.ts';
 
 type EventIdentity={eventId?:string};
 /* F-Q1 (owner 03/10): a queued item as the screen sees it. A person's words are shown; a sub-agent's result only as its parsed
@@ -371,6 +374,11 @@ function projectCanonical(event:TalosV2Event):TuiEvent|null{
         const reason=typeof data.reason==='string'?data.reason:'';
         return reason&&looksItalian(reason)?{type:'warning',message:mcpStartFailedWithoutReason(data.serverId),raw:message,...id}:{type:'warning',message,...id};
       }
+      /* Lot 2, point 3: the worktree line is the CLI's own English sentence; a branch or a folder with Italian words stays as it is */
+      /* Lot 2, point 2: ONE row per cloud child, as on the PC: its end replaces its start (transcript-model.ts cloudAgentItem) */
+      if(data.code===CLOUD_AGENT&&typeof data.childId==='string'&&data.childId&&typeof data.message==='string')
+        return{type:'warning',message:data.message,eventId:`${CLOUD_AGENT_ROW}${data.phase==='started'?'start':'end'}:${data.childId}`};
+      if(data.code===WORKTREE_TO_MERGE&&typeof data.branch==='string'&&typeof data.path==='string')return{type:'warning',message:worktreeToMergeLine(data.branch,data.path),...id};
       return looksItalian(message)?{type:'warning',message:t('error.warning.untranslated'),raw:message,...id}:{type:'warning',message,...id};
     }
     case 'session.snapshot':
@@ -487,6 +495,15 @@ function argsPath(args:string):string|null{
   try{const parsed=objectValue(JSON.parse(args));const value=parsed?.percorso??parsed?.path??parsed?.file_path;return typeof value==='string'&&value?samePath(value):null;}catch{return null;}
 }
 
+/* A native command may differ from every printable version of it. Keep it off the event,
+   including during synchronous history replay and descendant approval handoff. No request-id
+   lookup: two sessions can ask for the same id. */
+type ApprovalEvent=Extract<TuiEvent,{type:'approval.required'}>;
+const approvalCommands=new WeakMap<ApprovalEvent,string>();
+const approvalViews=new WeakMap<ApprovalEvent,Record<string,unknown>>();
+export function approvalCommandForPolicy(event:ApprovalEvent){return approvalCommands.get(event);}
+export function approvalPayloadForDisplay(event:ApprovalEvent){return approvalViews.get(event)??event.payload;}
+
 export function createTuiEventAdapter(secretValues:readonly string[]=[]){
   let currentSessionId:string|null=null;
   let bridge:ReturnType<typeof createV2EventBridge>|null=null;
@@ -511,9 +528,20 @@ export function createTuiEventAdapter(secretValues:readonly string[]=[]){
     if(!raw||typeof raw!=='object'||!bridge)return null;
     return bridge.translate(raw);
   }
+  function project(raw:unknown,canonical:TalosV2Event|null){
+    const event=canonical?projectCanonical(canonical):null;
+    if(event?.type==='approval.required'&&raw!==canonical){
+      const source=objectValue(raw);
+      const action=objectValue(source?.action??source?.azione);
+      const view=source&&approvalActionForDialog(source,redactor);
+      if(view)approvalViews.set(event,view);
+      const command=typeof action?.comando==='string'?action.comando:action?.command;
+      if(typeof command==='string')approvalCommands.set(event,command);
+    }
+    return event;
+  }
   function translate(raw:unknown):TuiEvent|null{
-    const canonical=canonicalOf(raw);
-    return canonical?projectCanonical(canonical):null;
+    return project(raw,canonicalOf(raw));
   }
   /**
    * R5a lane R (S10): the session controller tells the adapter who refused a tool BEFORE its result arrives — the person
@@ -542,7 +570,7 @@ export function createTuiEventAdapter(secretValues:readonly string[]=[]){
   }
   function translateAll(raw:unknown):TuiEvent[]{
     const canonical=canonicalOf(raw);
-    const event=canonical?projectCanonical(canonical):null;
+    const event=project(raw,canonical);
     const out:TuiEvent[]=event?[event]:[];
     if(event?.type==='run.started')liveKernelCompactions=0;
     else if(event?.type==='context.compacted'&&event.engine==='kernel'&&event.trigger!=='manual')liveKernelCompactions++;

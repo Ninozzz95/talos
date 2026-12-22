@@ -48,13 +48,17 @@ export class Mappa {
 
   /** Una lettura nuova dell'elenco: modello, posti (fermi per chi c'era), origine dei soli (scende soltanto). */
   leggi(l: Lettura, ingressi: Ingressi, ora: number, area: Area, W: number, H: number): ModelloGalaxy {
-    const m = costruisciModello(l.sessioni, ingressi, { adesso: ora, automazioni: l.automazioni ?? null, cartelle: l.cartelle ?? {}, ...(this.ordine ? { ordinePrecedente: this.ordine } : {}) });
-    this.modello = m; this.ordine = m.ordine;
+    const m = this.soloModello(l, ingressi, ora);
     const ins = this.sistemiIn(null);
     this.origine = origineSoli(ins, this.origine);
     this.dispo = disponiSistemi(ins, { area, origine: this.origine, prima: this.dispo, nomeDi: (s) => s.chiave });
     if (!this.camIniziale && m.sistemi.length) { this.camera = inquadraTutto(this.dispo.posti, area, W, H); this.camIniziale = true; }
     return m;
+  }
+  /** Revisione L10 (R7): a vista chiusa basta il modello (la bolla «ti serve» della barra); posti e camera si rifanno all'apertura. */
+  soloModello(l: Lettura, ingressi: Ingressi, ora: number): ModelloGalaxy {
+    const m = costruisciModello(l.sessioni, ingressi, { adesso: ora, automazioni: l.automazioni ?? null, cartelle: l.cartelle ?? {}, ...(this.ordine ? { ordinePrecedente: this.ordine } : {}) });
+    this.modello = m; this.ordine = m.ordine; return m;
   }
   get posti(): ReadonlyMap<string, { x: number; y: number; r12: number }> { return this.dispo?.posti ?? new Map(); }
   get haDati(): boolean { return (this.modello?.sistemi.length ?? 0) > 0; }

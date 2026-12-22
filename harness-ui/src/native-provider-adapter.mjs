@@ -184,6 +184,87 @@ function finestraPiena(finishReason, rawFinishReason) {
    sulle strade dirette (`@ai-sdk/anthropic` traduce così `refusal`, `@ai-sdk/openai` `content_filter`, Gemini `SAFETY`). Prima qui diventava «risposta incompleta, riprova»,
    il testo parziale si perdeva e la stessa richiesta ripartiva: invece è una fine, che il kernel non ritenta (`eRifiutoDelModello`). Come Hermes, `empty_response_guard.py:4`. */
 const fineDelKernel = (motivo) => (motivo === 'tool-calls' ? 'tool_calls' : motivo === 'content-filter' ? 'content_filter' : motivo);
+/* A1 TALOS Cyber (15/12/2026): il motivo grezzo e la categoria di un rifiuto arrivano al kernel come dai compatibili (`native_finish_reason`,
+   `stop_details`). `@ai-sdk/anthropic` li dà in `rawFinishReason` e `providerMetadata.anthropic.stopDetails`; senza categoria resta null. */
+const dettagliDelRifiuto = (grezzo, metadati) => {
+  if (grezzo !== 'refusal') return {};
+  const d = metadati?.anthropic?.stopDetails;
+  return { native_finish_reason: 'refusal', stop_details: { type: 'refusal', category: typeof d?.category === 'string' ? d.category : null } };
+};
+
+/*
+ * A1 giro 2 (15/12/2026): il filo Anthropic GREZZO, visto prima dell'SDK. Un rifiuto (`stop_reason: refusal`, `stop_details`) si annota
+ * in `segno`: se dopo il flusso si rompe (niente `message_stop`, connessione caduta, evento che l'SDK non convalida) la fine resta un
+ * rifiuto, mai un errore che il kernel reinvia. Una categoria che non è testo né null diventa null: l'SDK la rifiutava
+ * (AI_TypeValidationError) e il kernel ritentava sei volte; null è il rifiuto generico.
+ */
+function ripulisciIlRifiuto(evento, segno) {
+  let toccato = false;
+  for (const d of [evento?.delta, evento, evento?.message]) {
+    if (!d || typeof d !== 'object') continue;
+    if (d.stop_reason === 'refusal') segno.rifiuto = true;
+    const s = d.stop_details;
+    if (s === undefined || s === null) continue;
+    if (typeof s !== 'object' || Array.isArray(s)) { d.stop_details = { type: 'refusal', category: null }; segno.rifiuto = true; toccato = true; continue; }
+    if (s.type === 'refusal' || Object.hasOwn(s, 'category')) segno.rifiuto = true;
+    if (typeof s.category === 'string') segno.categoria = s.category;
+    else if (s.category !== null && s.category !== undefined) { s.category = null; toccato = true; }
+  }
+  return toccato;
+}
+/*
+ * A1 giro 3 (16/12/2026): il content-type non decide se guardare. Un proxy può servire il flusso come `text/plain` o senza tipo, e l'SDK
+ * lo legge lo stesso: il rifiuto passava non visto e la richiesta rifiutata ripartiva (VERIFICA-A1R2 N18). Con un tipo che non è né json
+ * né event-stream decide il primo carattere del corpo: `{` è una risposta intera, il resto un flusso a righe `data:`. I pezzi letti per
+ * decidere tornano in testa al corpo, che resta un flusso.
+ */
+async function corpoSenzaTipo(body) {
+  const lettore = body.getReader(); const letti = []; const dec = new TextDecoder(); let visto = '';
+  while (!visto) {
+    const { done, value } = await lettore.read();
+    if (done) break;
+    letti.push(value); visto = dec.decode(value, { stream: true }).trimStart();
+  }
+  const corpo = new ReadableStream({
+    pull: async (c) => { if (letti.length) { c.enqueue(letti.shift()); return; } const { done, value } = await lettore.read(); if (done) c.close(); else c.enqueue(value); },
+    cancel: (motivo) => lettore.cancel(motivo),
+  });
+  return { corpo, json: visto.startsWith('{') };
+}
+export function fetchCheVedeIlRifiuto(fetchFn, segno) {
+  const riga = (r) => {
+    const m = /^data:\s?(.*?)(\r?)$/su.exec(r);
+    if (!m || !m[1].includes('stop_')) return r;
+    let j; try { j = JSON.parse(m[1]); } catch { return r; }
+    return ripulisciIlRifiuto(j, segno) ? `data: ${JSON.stringify(j)}${m[2]}` : r;
+  };
+  return async (indirizzo, opzioni) => {
+    const r = await fetchFn(indirizzo, opzioni);
+    if (!r?.ok || !r.body) return r;
+    const tipo = r.headers.get('content-type') ?? '';
+    const intestazioni = new Headers(r.headers); intestazioni.delete('content-length'); intestazioni.delete('content-encoding');
+    let grezzo = r.body; let comeJson = /json/iu.test(tipo);
+    if (!comeJson && !/event-stream/iu.test(tipo)) ({ corpo: grezzo, json: comeJson } = await corpoSenzaTipo(r.body)); // A1 giro 3
+    if (comeJson) {
+      const testo = await new Response(grezzo).text();
+      let j; try { j = JSON.parse(testo); } catch { return new Response(testo, { status: r.status, statusText: r.statusText, headers: intestazioni }); }
+      return new Response(ripulisciIlRifiuto(j, segno) ? JSON.stringify(j) : testo, { status: r.status, statusText: r.statusText, headers: intestazioni });
+    }
+    const dec = new TextDecoder(); const enc = new TextEncoder(); let resto = '';
+    const corpo = grezzo.pipeThrough(new TransformStream({
+      transform(pezzo, c) {
+        resto += dec.decode(pezzo, { stream: true });
+        const fine = resto.lastIndexOf('\n');
+        if (fine < 0) return;
+        const pronte = resto.slice(0, fine + 1); resto = resto.slice(fine + 1);
+        c.enqueue(enc.encode(pronte.split('\n').map(riga).join('\n')));
+      },
+      flush(c) { resto += dec.decode(); if (resto) c.enqueue(enc.encode(riga(resto))); },
+    }));
+    return new Response(corpo, { status: r.status, statusText: r.statusText, headers: intestazioni });
+  };
+}
+const sceltaDiRifiuto = (segno) => ({ index: 0, finish_reason: 'content_filter', native_finish_reason: 'refusal', stop_details: { type: 'refusal', category: segno.categoria ?? null } });
 
 function responseMessage(response, provider, model, finishReason, nomiVeri = new Map(), rawFinishReason = null) {
   if (finestraPiena(finishReason, rawFinishReason)) {
@@ -322,7 +403,9 @@ export async function nativeProviderResponse({ provider, model, modoRagionamento
   const credenziale = wireAnthropic && record.auth.tipo === 'bearer' ? { authToken: apiKey } : { apiKey };
   /* S5: solo la Gemini nativa; la compilazione locale (conteggio dei token, `context-provider-adapter.mjs`) resta il corpo dell'SDK. */
   const fetchDelFiloBase = factory === createGoogleGenerativeAI && !soloCompilazione ? fetchGeminiSenzaConservazione(fetchFn) : fetchFn;
-  const fetchDelFilo = wireResponses && modoRagionamento === 'pro' ? fetchInModoPro(fetchDelFiloBase) : fetchDelFiloBase;
+  const fetchDelFiloScelto = wireResponses && modoRagionamento === 'pro' ? fetchInModoPro(fetchDelFiloBase) : fetchDelFiloBase;
+  const segnoDelRifiuto = { rifiuto: false, categoria: null }; // A1 giro 2: il rifiuto visto sul filo grezzo di Anthropic
+  const fetchDelFilo = wireAnthropic && !soloCompilazione ? fetchCheVedeIlRifiuto(fetchDelFiloScelto, segnoDelRifiuto) : fetchDelFiloScelto;
   const client = factory({ ...credenziale, ...(wireAnthropic ? { baseURL: baseURL || record.baseUrl } : baseURL ? { baseURL } : {}), fetch: fetchDelFilo });
   // P-J — FINE scelta del trasporto.
   const languageModel = wireResponses ? client.responses(model) : client.chat(model);
@@ -412,14 +495,19 @@ export async function nativeProviderResponse({ provider, model, modoRagionamento
   };
   if (!body.stream) {
     let usageDelloStep; // P-J — evento nominato, senza dipendere dalla posizione negli array SDK.
-    const result = await generateText({ ...common, onStepFinish: step => { usageDelloStep = step.usage; } });
+    let result;
+    try { result = await generateText({ ...common, onStepFinish: step => { usageDelloStep = step.usage; } }); }
+    catch (errore) {
+      if (!segnoDelRifiuto.rifiuto) throw errore;
+      return Response.json({ choices: [{ ...sceltaDiRifiuto(segnoDelRifiuto), message: { role: 'assistant', content: null } }] }); // A1 giro 2
+    }
     // P-J — l'aggregato perde raw anche con un solo step; lo step mantiene la misura originale.
     const usage = wireAnthropic && provider !== 'anthropic' ? usageDelloStep : result.usage;
     /* la finestra piena senza streaming esce come il rifiuto HTTP dei compatibili: l'instradamento la classifica «contesto» */
     if (finestraPiena(result.finishReason, result.rawFinishReason)) {
       return Response.json({ error: { message: FRASE_FINESTRA_PIENA, code: 'context_length_exceeded', type: 'invalid_request_error' } }, { status: 400 });
     }
-    return Response.json({ choices: [{ index: 0, message: responseMessage(result.response, provider, model, result.finishReason, alias.indietro, result.rawFinishReason), finish_reason: fineDelKernel(result.finishReason) }], usage: canonicalUsage(usage, provider) });
+    return Response.json({ choices: [{ index: 0, message: responseMessage(result.response, provider, model, result.finishReason, alias.indietro, result.rawFinishReason), finish_reason: fineDelKernel(result.finishReason), ...dettagliDelRifiuto(result.rawFinishReason, result.providerMetadata) }], usage: canonicalUsage(usage, provider) });
   }
   const abort = new AbortController();
   const combinedSignal = signal ? AbortSignal.any([signal, abort.signal]) : abort.signal;
@@ -453,9 +541,10 @@ export async function nativeProviderResponse({ provider, model, modoRagionamento
   const conArgomenti = new Set(); // F-Y-001: gli id che hanno già ricevuto almeno un pezzo di argomenti
   let completed = false;
   let usageDelloStep; // P-J — conserva raw senza consumare due volte il flusso SDK.
+  let metadatiDelloStep; // A1 cyber: la categoria del rifiuto sta nei metadati del passo
   const stream = new ReadableStream({
     async pull(controller) {
-      const emit = (delta, extra = {}, finishReason) => controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ index: 0, delta, ...(finishReason ? { finish_reason: fineDelKernel(finishReason) } : {}) }], ...extra })}\n\n`));
+      const emit = (delta, extra = {}, finishReason, sceltaExtra = {}) => controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ index: 0, delta, ...(finishReason ? { finish_reason: fineDelKernel(finishReason), ...sceltaExtra } : {}) }], ...extra })}\n\n`));
       try {
         while (!completed) {
           const { value: part, done } = await iterator.next();
@@ -500,17 +589,25 @@ export async function nativeProviderResponse({ provider, model, modoRagionamento
             conArgomenti.add(part.toolCallId);
             if (intero !== '') { emit({ tool_calls: [{ index: callIndices.get(part.toolCallId), function: { arguments: intero } }] }); return; }
           }
-          if (part.type === 'finish-step') usageDelloStep = part.usage; // P-J
+          if (part.type === 'finish-step') { usageDelloStep = part.usage; metadatiDelloStep = part.providerMetadata; } // P-J
           if (part.type === 'finish') {
             /* in streaming la finestra piena resta un errore (mai un `length`), con il marcatore nel messaggio */
             const message = responseMessage(await result.response, provider, model, part.finishReason, alias.indietro, part.rawFinishReason ?? null);
             // P-J — una sola chiamata/step: gli aggregati scartano raw, finish-step lo conserva.
             const usage = wireAnthropic && provider !== 'anthropic' ? usageDelloStep : part.totalUsage;
-            emit(message.talos_provider_state ? { talos_provider_state: message.talos_provider_state } : {}, { usage: canonicalUsage(usage, provider) }, part.finishReason);
+            emit(message.talos_provider_state ? { talos_provider_state: message.talos_provider_state } : {}, { usage: canonicalUsage(usage, provider) }, part.finishReason, dettagliDelRifiuto(part.rawFinishReason, part.providerMetadata ?? metadatiDelloStep));
             controller.enqueue(encoder.encode('data: [DONE]\n\n')); completed = true; controller.close(); return;
           }
         }
-      } catch (error) { completed = true; abort.abort(); controller.error(error); }
+      } catch (error) {
+        completed = true; abort.abort();
+        /* A1 giro 2: dopo un rifiuto visto sul filo, la rottura non cambia la fine: resta il rifiuto (mai un reinvio) */
+        if (segnoDelRifiuto.rifiuto) {
+          try { controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ ...sceltaDiRifiuto(segnoDelRifiuto), delta: {} }] })}\n\ndata: [DONE]\n\n`)); controller.close(); return; }
+          catch { /* già chiuso: resta l'errore */ }
+        }
+        controller.error(error);
+      }
     },
     async cancel() { completed = true; abort.abort(); await iterator.return?.(); },
   });

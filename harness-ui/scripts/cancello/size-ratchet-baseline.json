@@ -1,0 +1,620 @@
+{
+  "description": "Size ratchet (owner decision 18/12/2026 22:05): files over 1500 lines or with a function over 200 lines on that day. Each value is a ceiling that only goes down. Lower with: node harness-ui/scripts/cancello/size-ratchet.mjs --lower-baseline. \"generated\" lists, each with its reason, the only files that may skip the measure; a generated header outside it fails.",
+  "fileCap": 1500,
+  "functionCap": 200,
+  "generated": {
+    "cli/src/report/forme-di-segreto.mjs": "copy of harness-ui/src/forme-di-segreto.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
+    "cli/src/report/segnalazione-comune.mjs": "copy of harness-ui/src/segnalazione-comune.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
+    "harness-ui/frontend/src/condivisi/forme-di-segreto.mjs": "copy of harness-ui/src/forme-di-segreto.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
+    "harness-ui/frontend/src/condivisi/sfondo-per-lo-schermo.mjs": "copy of harness-ui/src/sfondo-per-lo-schermo.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
+    "mobile/src/lib/documents/pdfFonts.ts": "base64 Roboto subset written by mobile/scripts/build-pdf-fonts.mjs; data, no code",
+    "mobile/src/lib/report/forme-di-segreto.mjs": "copy of harness-ui/src/forme-di-segreto.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured",
+    "mobile/src/lib/report/segnalazione-comune.mjs": "copy of harness-ui/src/segnalazione-comune.mjs written by harness-ui/scripts/genera-copie-segnalazione.mjs; the source is measured"
+  },
+  "files": {
+    "cli/src/protocol/v2/events.ts": {
+      "longestFunction": 221
+    },
+    "cli/src/remote/tui-remote.ts": {
+      "longestFunction": 306
+    },
+    "cli/src/runtime/brokered-executor.ts": {
+      "longestFunction": 287
+    },
+    "cli/src/runtime/session-facade.ts": {
+      "longestFunction": 234
+    },
+    "cli/src/runtime/supervisor.ts": {
+      "longestFunction": 257
+    },
+    "cli/src/runtime/talos-composition.ts": {
+      "longestFunction": 1003
+    },
+    "cli/src/security/permission-engine.ts": {
+      "longestFunction": 217
+    },
+    "cli/src/security/process-tree-probe.ts": {
+      "longestFunction": 267
+    },
+    "cli/src/services/mcp-facade.ts": {
+      "longestFunction": 236
+    },
+    "cli/src/tui/app.ts": {
+      "lines": 5017,
+      "longestFunction": 4618
+    },
+    "cli/src/tui/catalog-service.ts": {
+      "longestFunction": 614
+    },
+    "cli/src/tui/run.ts": {
+      "longestFunction": 205
+    },
+    "cli/src/tui/session-controller.ts": {
+      "longestFunction": 755
+    },
+    "context-engine/src/engine.mjs": {
+      "longestFunction": 797
+    },
+    "harness-ui/frontend/src/assets/shell-quote/parse.js": {
+      "longestFunction": 211
+    },
+    "harness-ui/frontend/src/components/anteprima-tema.js": {
+      "longestFunction": 252
+    },
+    "harness-ui/frontend/src/components/artifact-card.js": {
+      "longestFunction": 429
+    },
+    "harness-ui/frontend/src/components/blocchi/aggancio.js": {
+      "longestFunction": 655
+    },
+    "harness-ui/frontend/src/components/browser-vivo.js": {
+      "longestFunction": 203
+    },
+    "harness-ui/frontend/src/components/browser.js": {
+      "longestFunction": 869
+    },
+    "harness-ui/frontend/src/components/calm-controls.js": {
+      "longestFunction": 323
+    },
+    "harness-ui/frontend/src/components/catalogo-faccette.js": {
+      "longestFunction": 274
+    },
+    "harness-ui/frontend/src/components/cielo.js": {
+      "longestFunction": 319
+    },
+    "harness-ui/frontend/src/components/computer-use/ponte-bolla.js": {
+      "longestFunction": 206
+    },
+    "harness-ui/frontend/src/components/consumo-pagina.js": {
+      "longestFunction": 218
+    },
+    "harness-ui/frontend/src/components/context-compactor.js": {
+      "longestFunction": 448
+    },
+    "harness-ui/frontend/src/components/conversazione-figlia.js": {
+      "longestFunction": 473
+    },
+    "harness-ui/frontend/src/components/conversazione.js": {
+      "lines": 1844
+    },
+    "harness-ui/frontend/src/components/domanda-appiccicata.js": {
+      "longestFunction": 377
+    },
+    "harness-ui/frontend/src/components/grafo-workflow.js": {
+      "lines": 1983,
+      "longestFunction": 1896
+    },
+    "harness-ui/frontend/src/components/grafo/fonte.js": {
+      "longestFunction": 254
+    },
+    "harness-ui/frontend/src/components/grafo/run-dalle-deleghe.js": {
+      "longestFunction": 236
+    },
+    "harness-ui/frontend/src/components/grafo/tela.js": {
+      "longestFunction": 712
+    },
+    "harness-ui/frontend/src/components/grafo/tempo.js": {
+      "longestFunction": 291
+    },
+    "harness-ui/frontend/src/components/inspector.js": {
+      "lines": 2465,
+      "longestFunction": 246
+    },
+    "harness-ui/frontend/src/components/lab-cornice-v3.js": {
+      "longestFunction": 312
+    },
+    "harness-ui/frontend/src/components/lettore/lettore.js": {
+      "longestFunction": 440
+    },
+    "harness-ui/frontend/src/components/markdown.js": {
+      "longestFunction": 464
+    },
+    "harness-ui/frontend/src/components/migliora-prompt.js": {
+      "longestFunction": 336
+    },
+    "harness-ui/frontend/src/components/pannello/a-lato.js": {
+      "longestFunction": 572
+    },
+    "harness-ui/frontend/src/components/provider-card.js": {
+      "longestFunction": 313
+    },
+    "harness-ui/frontend/src/components/rail-workflow.js": {
+      "longestFunction": 326
+    },
+    "harness-ui/frontend/src/components/remoto.js": {
+      "longestFunction": 207
+    },
+    "harness-ui/frontend/src/components/ricerca-dettaglio.js": {
+      "lines": 1770
+    },
+    "harness-ui/frontend/src/components/scheda-github.js": {
+      "lines": 2233,
+      "longestFunction": 1889
+    },
+    "harness-ui/frontend/src/components/scheda-modello.js": {
+      "lines": 2122,
+      "longestFunction": 1301
+    },
+    "harness-ui/frontend/src/components/schede.js": {
+      "longestFunction": 288
+    },
+    "harness-ui/frontend/src/components/segnala-problema.js": {
+      "longestFunction": 264
+    },
+    "harness-ui/frontend/src/components/sezioni-adattatori.js": {
+      "lines": 1954,
+      "longestFunction": 460
+    },
+    "harness-ui/frontend/src/components/theme-studio.js": {
+      "longestFunction": 315
+    },
+    "harness-ui/frontend/src/components/trova-nella-chat.js": {
+      "longestFunction": 278
+    },
+    "harness-ui/frontend/src/components/user-question-dock.js": {
+      "longestFunction": 602
+    },
+    "harness-ui/frontend/src/components/workflow-graph-client.js": {
+      "longestFunction": 302
+    },
+    "harness-ui/frontend/src/components/workflow-proposal-card.js": {
+      "longestFunction": 219
+    },
+    "harness-ui/frontend/src/features/navigation/workspace-chrome.ts": {
+      "longestFunction": 226
+    },
+    "harness-ui/frontend/src/features/settings/settings-view.ts": {
+      "longestFunction": 991
+    },
+    "harness-ui/frontend/src/i18n/testi/app.js": {
+      "lines": 3642
+    },
+    "harness-ui/frontend/src/i18n/testi/chat.js": {
+      "lines": 2738
+    },
+    "harness-ui/frontend/src/i18n/testi/errori.js": {
+      "lines": 2315
+    },
+    "harness-ui/frontend/src/i18n/testi/modelli.js": {
+      "lines": 2399
+    },
+    "harness-ui/frontend/src/i18n/testi/modello.js": {
+      "lines": 4128
+    },
+    "harness-ui/frontend/src/i18n/testi/sezioni.js": {
+      "lines": 2366
+    },
+    "harness-ui/frontend/src/i18n/testi/varie.js": {
+      "lines": 2592
+    },
+    "harness-ui/frontend/src/legacy/app.js": {
+      "lines": 36849,
+      "longestFunction": 36591
+    },
+    "harness-ui/src/agent-service.mjs": {
+      "lines": 3570,
+      "longestFunction": 2948
+    },
+    "harness-ui/src/allegati-dati.mjs": {
+      "longestFunction": 462
+    },
+    "harness-ui/src/automation-per-il-modello.mjs": {
+      "longestFunction": 247
+    },
+    "harness-ui/src/automation-scheduler.mjs": {
+      "longestFunction": 221
+    },
+    "harness-ui/src/automation-store.mjs": {
+      "longestFunction": 605
+    },
+    "harness-ui/src/blocchi/lettore.mjs": {
+      "longestFunction": 529
+    },
+    "harness-ui/src/browser-sessione-viva.mjs": {
+      "longestFunction": 346
+    },
+    "harness-ui/src/chatgpt-accesso.mjs": {
+      "longestFunction": 258
+    },
+    "harness-ui/src/computer-use/aiutante-mcp.mjs": {
+      "longestFunction": 224
+    },
+    "harness-ui/src/computer-use/attrezzo.mjs": {
+      "lines": 2982,
+      "longestFunction": 2071
+    },
+    "harness-ui/src/computer-use/barra-supervisione.mjs": {
+      "longestFunction": 299
+    },
+    "harness-ui/src/computer-use/ciclo.mjs": {
+      "lines": 2327,
+      "longestFunction": 1693
+    },
+    "harness-ui/src/computer-use/file-approvati.mjs": {
+      "longestFunction": 374
+    },
+    "harness-ui/src/computer-use/protezioni.mjs": {
+      "lines": 1658
+    },
+    "harness-ui/src/context-desktop-service.mjs": {
+      "longestFunction": 586
+    },
+    "harness-ui/src/context-embedding-runtime.mjs": {
+      "longestFunction": 219
+    },
+    "harness-ui/src/evoluzione/lettore.mjs": {
+      "longestFunction": 213
+    },
+    "harness-ui/src/evoluzione/provenienza.mjs": {
+      "longestFunction": 280
+    },
+    "harness-ui/src/finestra-che-cresce.mjs": {
+      "longestFunction": 220
+    },
+    "harness-ui/src/foto-conversazioni.mjs": {
+      "longestFunction": 289
+    },
+    "harness-ui/src/gh-service.mjs": {
+      "longestFunction": 436
+    },
+    "harness-ui/src/git-service.mjs": {
+      "lines": 3447,
+      "longestFunction": 2769
+    },
+    "harness-ui/src/http-app.mjs": {
+      "lines": 11966,
+      "longestFunction": 8241
+    },
+    "harness-ui/src/impostazioni/servizio-impostazioni.mjs": {
+      "longestFunction": 771
+    },
+    "harness-ui/src/kernel/cancellazioni-critiche.mjs": {
+      "lines": 3307,
+      "longestFunction": 386
+    },
+    "harness-ui/src/kernel/compattazione-desktop.mjs": {
+      "lines": 2101
+    },
+    "harness-ui/src/kernel/fermo-0.2.1-5e9fdc1b9/cancellazioni-critiche.mjs": {
+      "longestFunction": 281
+    },
+    "harness-ui/src/kernel/pavimento-comandi.mjs": {
+      "lines": 3695,
+      "longestFunction": 214
+    },
+    "harness-ui/src/kernel/proxy-ambito.mjs": {
+      "longestFunction": 231
+    },
+    "harness-ui/src/kernel/scritture-della-shell.mjs": {
+      "longestFunction": 258
+    },
+    "harness-ui/src/kernel/servizio-kali.mjs": {
+      "longestFunction": 247
+    },
+    "harness-ui/src/kernel/talosHarness.desktop-hotfix.mjs": {
+      "lines": 3049,
+      "longestFunction": 2312
+    },
+    "harness-ui/src/kernel/talosHarness.mjs": {
+      "lines": 25038,
+      "longestFunction": 8449
+    },
+    "harness-ui/src/kernel/talosHarness.test.mjs": {
+      "lines": 8071,
+      "longestFunction": 651
+    },
+    "harness-ui/src/llama-router-supervisor.mjs": {
+      "longestFunction": 933
+    },
+    "harness-ui/src/llama-server-supervisor.mjs": {
+      "longestFunction": 1077
+    },
+    "harness-ui/src/local-model-store.mjs": {
+      "longestFunction": 338
+    },
+    "harness-ui/src/local-runtime-probe.mjs": {
+      "longestFunction": 358
+    },
+    "harness-ui/src/native-provider-adapter.mjs": {
+      "longestFunction": 228
+    },
+    "harness-ui/src/notifiche-scrittori.mjs": {
+      "longestFunction": 207
+    },
+    "harness-ui/src/path-policy.mjs": {
+      "lines": 2777
+    },
+    "harness-ui/src/provider-credential-store.mjs": {
+      "longestFunction": 473
+    },
+    "harness-ui/src/provider-probe.mjs": {
+      "longestFunction": 396
+    },
+    "harness-ui/src/provider-registry.mjs": {
+      "lines": 2001
+    },
+    "harness-ui/src/pty-terminal.mjs": {
+      "longestFunction": 282
+    },
+    "harness-ui/src/punti-di-ripristino.mjs": {
+      "longestFunction": 571
+    },
+    "harness-ui/src/remoto/cartelle-dispositivi.mjs": {
+      "longestFunction": 598
+    },
+    "harness-ui/src/remoto/file-dispositivi.mjs": {
+      "longestFunction": 824
+    },
+    "harness-ui/src/remoto/index.mjs": {
+      "longestFunction": 323
+    },
+    "harness-ui/src/remoto/operazioni.mjs": {
+      "longestFunction": 408
+    },
+    "harness-ui/src/remoto/servizio.mjs": {
+      "longestFunction": 317
+    },
+    "harness-ui/src/remoto/sveglia.mjs": {
+      "longestFunction": 247
+    },
+    "harness-ui/src/research-orchestrator.mjs": {
+      "lines": 2780,
+      "longestFunction": 1789
+    },
+    "harness-ui/src/research/raccolta-viva.mjs": {
+      "longestFunction": 259
+    },
+    "harness-ui/src/runtime-owner-adapter.mjs": {
+      "lines": 3090,
+      "longestFunction": 651
+    },
+    "harness-ui/src/session-lease.mjs": {
+      "longestFunction": 309
+    },
+    "harness-ui/src/session-registry.mjs": {
+      "lines": 21040,
+      "longestFunction": 18038
+    },
+    "harness-ui/src/session-store.mjs": {
+      "lines": 1743
+    },
+    "harness-ui/src/subagent-orchestrator.mjs": {
+      "longestFunction": 880
+    },
+    "harness-ui/src/terminal-registry.mjs": {
+      "longestFunction": 238
+    },
+    "harness-ui/src/workflow-orchestrator.mjs": {
+      "longestFunction": 1202
+    },
+    "harness-ui/src/workflow/activity-runner.mjs": {
+      "longestFunction": 591
+    },
+    "harness-ui/src/workflow/recinto.mjs": {
+      "longestFunction": 258
+    },
+    "harness-ui/src/workflow/run.mjs": {
+      "longestFunction": 399
+    },
+    "harness-ui/src/workflow/scheduler.mjs": {
+      "longestFunction": 285
+    },
+    "harness-ui/src/workflow/store.mjs": {
+      "lines": 1636
+    },
+    "mobile/src/App.vue": {
+      "lines": 1760,
+      "longestFunction": 202
+    },
+    "mobile/src/components/barra/TalosBarraRoot.vue": {
+      "lines": 3324
+    },
+    "mobile/src/composables/useAllegatiR4.ts": {
+      "longestFunction": 333
+    },
+    "mobile/src/composables/useConversazioneR4.ts": {
+      "lines": 1783,
+      "longestFunction": 1589
+    },
+    "mobile/src/composables/useTalosMobileAttachments.ts": {
+      "longestFunction": 528
+    },
+    "mobile/src/composables/useTalosMobileDictation.ts": {
+      "longestFunction": 465
+    },
+    "mobile/src/composables/useTalosSpeech.ts": {
+      "longestFunction": 378
+    },
+    "mobile/src/i18n/locales/en.ts": {
+      "lines": 5196
+    },
+    "mobile/src/i18n/locales/it.ts": {
+      "lines": 5410
+    },
+    "mobile/src/lib/agent/pilotaDelloSchermo.ts": {
+      "longestFunction": 304
+    },
+    "mobile/src/lib/chat/providers/localAdapter.ts": {
+      "lines": 2497,
+      "longestFunction": 518
+    },
+    "mobile/src/lib/chat/providers/openAiCompatibleAdapter.ts": {
+      "longestFunction": 372
+    },
+    "mobile/src/lib/device/privilegedSources.ts": {
+      "longestFunction": 259
+    },
+    "mobile/src/lib/documents/documentTools.ts": {
+      "longestFunction": 251
+    },
+    "mobile/src/lib/images/imageTools.ts": {
+      "longestFunction": 236
+    },
+    "mobile/src/lib/models/engineDiagnostics.ts": {
+      "longestFunction": 226
+    },
+    "mobile/src/lib/models/huggingFace.ts": {
+      "longestFunction": 382
+    },
+    "mobile/src/lib/models/modelTools.ts": {
+      "longestFunction": 259
+    },
+    "mobile/src/lib/remoto/computerRemoti.ts": {
+      "longestFunction": 313
+    },
+    "mobile/src/lib/search/webTools.ts": {
+      "longestFunction": 244
+    },
+    "mobile/src/lib/tools/agentLoop.ts": {
+      "longestFunction": 452
+    },
+    "mobile/src/lib/tools/calendarioTools.ts": {
+      "longestFunction": 464
+    },
+    "mobile/src/lib/tools/deviceTools.ts": {
+      "longestFunction": 950
+    },
+    "mobile/src/lib/tools/dynamic/interpreter.ts": {
+      "longestFunction": 267
+    },
+    "mobile/src/lib/tools/executor.ts": {
+      "longestFunction": 388
+    },
+    "mobile/src/lib/tools/intentiTools.ts": {
+      "lines": 1829,
+      "longestFunction": 355
+    },
+    "mobile/src/lib/tools/libraryContextPolicyTools.ts": {
+      "longestFunction": 217
+    },
+    "mobile/src/lib/tools/memoryWriteTools.ts": {
+      "longestFunction": 331
+    },
+    "mobile/src/lib/tools/notesWriteTools.ts": {
+      "longestFunction": 209
+    },
+    "mobile/src/lib/tools/readTools.ts": {
+      "longestFunction": 514
+    },
+    "mobile/src/lib/tools/researchTools.ts": {
+      "longestFunction": 380
+    },
+    "mobile/src/lib/tools/tasksWriteTools.ts": {
+      "longestFunction": 238
+    },
+    "mobile/src/lib/tools/toolAuthorizationCheckpoint.ts": {
+      "longestFunction": 476
+    },
+    "mobile/src/lib/tools/toolset.ts": {
+      "longestFunction": 806
+    },
+    "mobile/src/motion-v6/clock.test.ts": {
+      "longestFunction": 329
+    },
+    "mobile/src/motion-v6/contracts.test.ts": {
+      "longestFunction": 334
+    },
+    "mobile/src/motion-v6/interaction/interactionMotion.test.ts": {
+      "longestFunction": 206
+    },
+    "mobile/src/motion-v6/renderers/complexRenderer.test.ts": {
+      "longestFunction": 258
+    },
+    "mobile/src/motion-v6/renderers/simpleRenderer.test.ts": {
+      "longestFunction": 204
+    },
+    "mobile/src/motion-v6/runtimePolicy.test.ts": {
+      "longestFunction": 554
+    },
+    "mobile/src/motion-v6/sceneRegistry.test.ts": {
+      "longestFunction": 376
+    },
+    "mobile/src/motion-v6/stageController.test.ts": {
+      "longestFunction": 506
+    },
+    "mobile/src/motion-v6/stageController.ts": {
+      "longestFunction": 374
+    },
+    "mobile/src/motion-v6/telemetry.test.ts": {
+      "longestFunction": 466
+    },
+    "mobile/src/motion-v6/themeIdentity.test.ts": {
+      "longestFunction": 281
+    },
+    "mobile/src/persistence/capacitorSqliteRuntime.ts": {
+      "longestFunction": 321
+    },
+    "mobile/src/repositories/lazyChatRepository.ts": {
+      "longestFunction": 240
+    },
+    "mobile/src/repositories/memoryChatRepository.ts": {
+      "longestFunction": 733
+    },
+    "mobile/src/repositories/sqliteChatRepository.ts": {
+      "lines": 1914,
+      "longestFunction": 1555
+    },
+    "mobile/src/screens/ChatScreen.vue": {
+      "lines": 1869
+    },
+    "mobile/src/screens/CodiceR4Screen.vue": {
+      "lines": 2134
+    },
+    "mobile/src/screens/ContextScreen.vue": {
+      "lines": 1832
+    },
+    "mobile/src/services/chatgptCustodia.ts": {
+      "longestFunction": 464
+    },
+    "mobile/src/services/localEngine.ts": {
+      "lines": 2205
+    },
+    "mobile/src/services/researchRuntime.ts": {
+      "longestFunction": 417
+    },
+    "mobile/src/services/talosThumbnailStore.ts": {
+      "longestFunction": 272
+    },
+    "mobile/src/services/talosVaultService.ts": {
+      "longestFunction": 476
+    },
+    "mobile/src/stores/chat.ts": {
+      "lines": 2552,
+      "longestFunction": 1747
+    },
+    "mobile/src/stores/chatCompattazione.ts": {
+      "longestFunction": 308
+    },
+    "mobile/src/stores/chatController.ts": {
+      "lines": 8247,
+      "longestFunction": 6999
+    },
+    "mobile/src/stores/chatQueue.ts": {
+      "longestFunction": 234
+    },
+    "mobile/src/stores/settings.ts": {
+      "lines": 1683,
+      "longestFunction": 476
+    }
+  }
+}

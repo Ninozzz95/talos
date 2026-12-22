@@ -10,8 +10,18 @@ import test from 'node:test';
 import { talosLavora, deveRiaprireSuComandoRosso, NOTA_RILEGGI_PRIMA_DI_CHIUDERE, PASSI_MINIMI_PER_RIAPRIRE, COMANDI_RICORDATI, registraComando, rossoRilanciato } from '../src/kernel/talosHarness.mjs';
 import { cartellaDiProva } from './aiuto/cartelle-di-prova.mjs';
 
-const rosso = `${JSON.stringify(process.execPath)} -e "process.exit(1)"`;
-const verde = `${JSON.stringify(process.execPath)} -e "process.exit(0)"`;
+/* Scripts on disk, not `node -e`: since 3032f7f4b the kernel refuses inline code as too complex when nobody can approve. With `node -e` every
+   command here ended the same way, refused, so the red ones reopened nothing and the «AL CONTRARIO» tests were green without measuring. */
+const NODE = JSON.stringify(process.execPath);
+const rosso = `${NODE} esci.mjs 1`;
+const verde = `${NODE} esci.mjs 0`;
+const conGliScript = (cartella) => {
+  writeFileSync(join(cartella, 'esci.mjs'), 'process.exit(Number(process.argv[2]));\n');
+  writeFileSync(join(cartella, 'se-ce.mjs'), "import { existsSync } from 'node:fs';\nprocess.exit(existsSync(process.argv[2]) ? 0 : 1);\n");
+  writeFileSync(join(cartella, 'se-manca.mjs'), "import { existsSync } from 'node:fs';\nprocess.exit(existsSync(process.argv[2]) ? 1 : 0);\n");
+  writeFileSync(join(cartella, 'nessun-test.mjs'), "console.log('no tests found');\n");
+  return cartella;
+};
 const shell = (comando, id) => ({ tool_calls: [{ id, type: 'function', function: { name: 'shell', arguments: JSON.stringify({ comando }) } }] });
 const scrivi = (id) => ({ tool_calls: [{ id, type: 'function', function: { name: 'scrivi', arguments: JSON.stringify({ percorso: `f-${id}.txt`, contenuto: 'x' }) } }] });
 const testo = (t) => ({ content: t });
@@ -29,7 +39,8 @@ function rete(risposte) {
 }
 const giro = (risposte, extra = {}) => {
   const r = rete(risposte); const eventi = [];
-  const esito = talosLavora({ cartella: cartellaDiProva('talos-riapertura-'), task: { consegna: 'correggi il difetto' }, modello: 'x', chiave: 'y', permessi: 'bypass', fetchDiRete: r.fetchDiRete, onGiro: (e) => eventi.push(e), ...extra });
+  const cartella = conGliScript(extra.cartella ?? cartellaDiProva('talos-riapertura-'));
+  const esito = talosLavora({ task: { consegna: 'correggi il difetto' }, modello: 'x', chiave: 'y', permessi: 'bypass', fetchDiRete: r.fetchDiRete, onGiro: (e) => eventi.push(e), ...extra, cartella });
   return { ...r, eventi, esito };
 };
 const conLaNota = (corpo) => corpo.messages.some((m) => m.role === 'user' && m.content === NOTA_RILEGGI_PRIMA_DI_CHIUDERE);
@@ -118,8 +129,8 @@ test('RIAPERTURA-11: anche `prova` conta: rossa riapre, e una `prova` verde dopo
 });
 
 /* R-53 bis: `altroVerde` non è il comando rosso, come il controllo a mano della G rip 2 di `hv27` */
-const altroVerde = `${JSON.stringify(process.execPath)} -e "process.exit(0)" prova`;
-const seCe = (file) => `${JSON.stringify(process.execPath)} -e "process.exit(require('fs').existsSync('${file}') ? 0 : 1)"`;
+const altroVerde = `${NODE} esci.mjs 0 prova`;
+const seCe = (file) => `${NODE} se-ce.mjs ${file}`;
 
 test('RIAPERTURA-12: rosso due volte, poi un controllo verde diverso: riapre', async () => {
   const g = giro([scrivi('a'), shell(rosso, 'b'), shell(rosso, 'c'), shell(altroVerde, 'd'), testo('Le prove non sono verdi.'), testo('Ora è finito.')]);
@@ -143,7 +154,7 @@ test('RIAPERTURA-14 — AL CONTRARIO: lo stesso comando rosso due volte, poi ver
 });
 
 test('RIAPERTURA-15: lo stesso comando con spazi diversi è lo stesso comando', async () => {
-  const g = giro([scrivi('a'), shell(rosso, 'b'), shell(`  ${rosso.replace(' -e ', '   -e ')}`, 'c'), shell(altroVerde, 'd'), testo('Non è completo.'), testo('Finito.')]);
+  const g = giro([scrivi('a'), shell(rosso, 'b'), shell(`  ${rosso.replace(' esci.mjs ', '   esci.mjs ')}`, 'c'), shell(altroVerde, 'd'), testo('Non è completo.'), testo('Finito.')]);
   await g.esito;
   assert.equal(riaperture(g.eventi).length, 1);
 });
@@ -217,7 +228,7 @@ test('RIAPERTURA-23: due errori di fila (owner): un verde azzera, quindi verde e
 });
 
 test('RIAPERTURA-25 — AL CONTRARIO: verifica per assenza: verde prima della cura, rosso dopo, poi un controllo verde: non riapre', async () => {
-  const sparito = `${JSON.stringify(process.execPath)} -e "process.exit(require('fs').existsSync('f-c.txt') ? 1 : 0)"`;
+  const sparito = `${NODE} se-manca.mjs f-c.txt`;
   const g = giro([shell(sparito, 'a'), scrivi('c'), shell(sparito, 'b'), shell(altroVerde, 'd'), testo('Fatto: la riga non c è più.')]);
   await g.esito;
   assert.equal(riaperture(g.eventi).length, 0);
@@ -243,7 +254,7 @@ test('RIAPERTURA-24: una risposta vera a una domanda azzera tutto; annullata, sa
 test('RIAPERTURA-20: un comando rifiutato dalla persona non entra in memoria e non riapre', async () => {
   const domande = [];
   const g = giro([scrivi('a'), shell(rosso, 'b'), shell(rosso, 'c'), shell(altroVerde, 'd'), testo('Non è completo.'), testo('Va bene.')], {
-    permessiPerAttrezzo: { shell: 'chiedi' }, chiediApprovazioneFn: async (azione) => { domande.push(azione); return !String(azione.comando ?? '').includes('process.exit(1)'); } });
+    permessiPerAttrezzo: { shell: 'chiedi' }, chiediApprovazioneFn: async (azione) => { domande.push(azione); return !String(azione.comando ?? '').includes('esci.mjs 1'); } });
   await g.esito;
   assert.equal(domande.length >= 2, true, 'premessa: la persona è stata interpellata');
   assert.equal(riaperture(g.eventi).length, 0);
@@ -257,7 +268,7 @@ test('RIAPERTURA-21: un comando passato in sottofondo non entra in memoria', asy
 });
 
 test('RIAPERTURA-22: una `prova` senza test eseguiti (codice nullo) resta rossa, anche in memoria', async () => {
-  const senzaTest = `${JSON.stringify(process.execPath)} -e "console.log('no tests found')"`;
+  const senzaTest = `${NODE} nessun-test.mjs`;
   const prova = (id) => ({ tool_calls: [{ id, type: 'function', function: { name: 'prova', arguments: '{}' } }] });
   const g = giro([scrivi('a'), prova('b'), prova('c'), shell(altroVerde, 'd'), testo('Non è completo.'), testo('Finito.')], { comandoProva: senzaTest });
   await g.esito;

@@ -283,14 +283,12 @@ test('⛔ FORK: il fork di una sessione con cartella scelta a mano NON finisce n
   }
 });
 
-test('⛔ FORK, AL CONTRARIO: l\'allargamento LEGITTIMO dell\'allowlist sopravvive al fork', async () => {
+test('⛔ FORK, AL CONTRARIO: una sessione dell\'allowlist in «Full access» e il suo fork restano nel progetto (cura 0.2.9)', async () => {
   /*
-   * ⭐ La cura sopra poteva uccidere il caso (a) — l'unico che DEVE allargare: una sessione avviata
-   *   su una cartella dell'allowlist con «Full access» lavora nella radice, per scelta dell'owner
-   *   («parto stretto, mi allargo», 03/9). Il suo fork deve continuare a lavorare nella radice, non
-   *   tornare nella cartella stretta. Senza questa prova, la cura sarebbe una regressione
-   *   invisibile — è successo altre volte in questo progetto: stringere una guardia crea un falso
-   *   negativo.
+   * ⭐ Fino al 18/12 questa prova difendeva il caso (a), l'allowlist che con «Full access» lavorava nella
+   *   radice (owner 03/9, «parto stretto, mi allargo»). Cura 0.2.9 (giudice 19/12, diagnosi M8): la scheda
+   *   di fiducia approvava solo il progetto, quindi il caso (a) è chiuso. Ora la guardia è l'opposto:
+   *   né la sessione né il suo fork finiscono sulla radice.
    */
   const progetto = cartellaVera('talos-allowlist-');
   try {
@@ -309,15 +307,16 @@ test('⛔ FORK, AL CONTRARIO: l\'allargamento LEGITTIMO dell\'allowlist sopravvi
     assert.ok(avvio.sessionId, `la sessione non è partita: ${avvio.erroreAvvio ?? ''}`);
 
     const radice = parsePath(progetto).root;
-    assert.equal(finto.avvii[0].cartella, radice,
-      'il caso (a) deve allargare: se non allarga più, la cura ha rotto l\'allowlist');
+    assert.notEqual(progetto, radice, 'premessa: il progetto non è la radice');
+    assert.equal(finto.avvii[0].cartella, progetto,
+      'cura 0.2.9: l\'allowlist con Full access resta nel progetto, mai la radice');
 
     finto.avvii[0].concludi({ ok: true, esito: { messaggiFinali: [{ role: 'user', content: 'ciao' }] } });
     await new Promise((r) => setImmediate(r));
     const fork = registro.forka(avvio.sessionId);
     assert.ok(fork?.sessionId, `il fork non è partito: ${fork?.erroreAvvio ?? ''}`);
-    assert.equal(finto.avvii[1].cartella, radice,
-      'il fork di una sessione allargata deve restare allargato: la cura non deve stringerlo');
+    assert.equal(finto.avvii[1].cartella, progetto,
+      'il fork resta nel progetto come la sessione madre, mai la radice');
   } finally {
     rimuoviCartellaDiProva(progetto);
   }

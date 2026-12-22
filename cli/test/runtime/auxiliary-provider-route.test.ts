@@ -36,6 +36,8 @@ const OPENROUTER_MODEL='vendor/live-model-a';
 const LIVE=[{id:'deepseek-unlisted-test',name:'DeepSeek (test, not listed)'},{id:'vendor/live-model-a',name:'Live Model A'}];
 
 const chats=<R extends {method:string;path:string}>(provider:{requests:R[]})=>provider.requests.filter(r=>r.method==='POST'&&r.path.endsWith('/chat/completions'));
+// What reached a provider: a chat, or any request carrying a key. A keyless catalog GET (the models list) is neither.
+const reached=<R extends {method:string;path:string;hadAuthorization:boolean}>(provider:{requests:R[]})=>provider.requests.filter(r=>r.method==='POST'||r.hadAuthorization);
 
 /* 0.6.13 (22/10/2026): a chat provider on 127.0.0.1 that also records the model each request names and whether it offered tools
    (a turn does, the summary of a compaction does not: `riassumiPerCompattazione` sends `attrezzi: []`), so the light model and
@@ -135,7 +137,7 @@ test('RED 1: compacting a DeepSeek session reaches DeepSeek with the DeepSeek ke
 
     const result=await outcome(context.runtime.compact(id));
     assert.deepEqual(h.network.blocked,[],'compaction made no attempt to reach any host but 127.0.0.1 (openrouter.ai included)');
-    assert.equal(openrouter.requests.length,0,'the OpenRouter endpoint received nothing');
+    assert.equal(reached(openrouter).length,0,'the OpenRouter endpoint received nothing');
     assert.deepEqual(chats(deepseek).slice(runRequests).map(r=>[r.authorizedAs,r.model,r.summary]),[['good','deepseek-flash',true]],'compaction reached DeepSeek once, with the DeepSeek key, asking the light model for a summary');
     assert.equal(result.error,undefined,String(result.error?.code??result.error));
     assert.equal(result.value?.compattato,true,`the summary replaced the history: ${JSON.stringify(result.value)}`);
@@ -211,7 +213,7 @@ test('RED 3: the research judge for a DeepSeek model reaches DeepSeek with the D
     const composed=await deposit({id,domanda:'Is the fake sky blue?',testo:'The fake sky is blue.',affermazioni:[{testo:'The fake sky is blue.',fonte:url,passaggio:'the fake sky over the loopback address is blue'}],fonti:[{url,titolo:'Sky',letta:true}]});
     assert.equal(composed?.ok,true,JSON.stringify(composed).slice(0,400));
     assert.deepEqual(h.network.blocked,[],'the judge made no attempt to reach any host but 127.0.0.1 (openrouter.ai included)');
-    assert.equal(openrouter.requests.length,0,'the OpenRouter endpoint received nothing');
+    assert.equal(reached(openrouter).length,0,'the OpenRouter endpoint received nothing');
     const judged=chats(deepseek).slice(runRequests);
     assert.ok(judged.length>=1,'the judge reached DeepSeek');
     assert.deepEqual([...new Set(judged.map(r=>r.authorizedAs))],['good'],'every judge request carried the DeepSeek key');
@@ -259,11 +261,11 @@ test('RED 5: in consent mode an unapproved DEEPSEEK_API_KEY in the environment i
     const context=await compose(h,{model:DEEPSEEK_MODEL,endpoints,env:{...process.env,DEEPSEEK_API_KEY:deepseekKey}});
     assert.equal((await context.tuiCatalog.listProviders()).find((row:any)=>row.id==='deepseek')?.keySource,'environment-unanswered','the screen knows the variable and has not asked yet');
     assert.equal(context.providerStore.getKey('deepseek'),null,'the unapproved environment key is not visible to the store');
-    const before={deepseek:deepseek.requests.length,openrouter:openrouter.requests.length};
+    const before={deepseek:chats(deepseek).length,openrouter:reached(openrouter).length,keyed:deepseek.requests.filter(r=>r.hadAuthorization).length};
 
     const refused=await outcome(context.runtime.compact(id));
     assert.deepEqual(h.network.blocked,[],'nothing tried to leave the machine');
-    assert.deepEqual({deepseek:deepseek.requests.length,openrouter:openrouter.requests.length},before,'the environment key was not sent anywhere');
+    assert.deepEqual({deepseek:chats(deepseek).length,openrouter:reached(openrouter).length,keyed:deepseek.requests.filter(r=>r.hadAuthorization).length},before,'the environment key was not sent anywhere');
     assert.equal(refused.error,undefined,String(refused.error?.code??refused.error));
     assert.deepEqual([refused.value?.compattato,refused.value?.motivo,refused.value?.nonDisponibile?.motivo],[false,'non-disponibile','senza-chiave'],`got ${JSON.stringify(refused.value)}`);
 
@@ -272,7 +274,7 @@ test('RED 5: in consent mode an unapproved DEEPSEEK_API_KEY in the environment i
     assert.equal(context.providerStore.getKey('deepseek')===deepseekKey,true,'the approved environment key is now visible to the store');
     const approved=await outcome(context.runtime.compact(id));
     assert.deepEqual(h.network.blocked,[]);
-    assert.equal(openrouter.requests.length,before.openrouter,'OpenRouter still received nothing');
+    assert.equal(reached(openrouter).length,before.openrouter,'OpenRouter still received nothing');
     assert.deepEqual(chats(deepseek).slice(before.deepseek).map(r=>[r.authorizedAs,r.summary]),[['good',true]],'the approved environment key reached DeepSeek, once, with the summary request');
     assert.equal(approved.value?.compattato,true,`${String(approved.error?.code??'')} ${JSON.stringify(approved.value)}`);
   }finally{await deepseek.close();await openrouter.close();}
@@ -376,7 +378,7 @@ for(const composedWith of ['openrouter:vendor/live-model-a','openai:gpt-5-mini']
 
       const result=await outcome(context.runtime.compact(id));
       assert.deepEqual(h.network.blocked,[],'nothing tried to leave the machine');
-      assert.equal(openrouter.requests.length,0,'the OpenRouter endpoint received nothing, run or compaction');
+      assert.equal(reached(openrouter).length,0,'the OpenRouter endpoint received nothing, run or compaction');
       assert.deepEqual(chats(deepseek).slice(runRequests).map(r=>[r.authorizedAs,r.model,r.summary]),[['good','deepseek-flash',true]],'compaction reached DeepSeek once, with the DeepSeek key, on DeepSeek\'s light model (never the registry\'s model)');
       assert.equal(result.error,undefined,`not refused: ${result.error?.code} ${result.error?.message}`);
       assert.equal(result.value?.compattato,true,JSON.stringify(result.value));
@@ -421,13 +423,13 @@ test('C1: a local session and a session whose model is unknown are refused befor
     assert.deepEqual([row(unknownId)?.provider,row(unknownId)?.modello],['cloud',null],'the restored session has no model');
     assert.deepEqual([row(intactId)?.provider,row(intactId)?.modello],['cloud',DEEPSEEK_MODEL]);
     assert.deepEqual([row(bypassId)?.provider,row(bypassId)?.modello],['cloud',DEEPSEEK_MODEL]);
-    const before={deepseek:deepseek.requests.length,openrouter:openrouter.requests.length};
+    const before={deepseek:chats(deepseek).length,openrouter:reached(openrouter).length};
 
     const local=await outcome(context.runtime.compact(localId));
     const unknown=await outcome(context.runtime.compact(unknownId));
     const unknownBypass=await outcome(kernelRegistry.compatta(unknownId));
     assert.deepEqual(h.network.blocked,[],'nothing tried to leave the machine');
-    assert.deepEqual({deepseek:deepseek.requests.length,openrouter:openrouter.requests.length},before,'no fake received anything');
+    assert.deepEqual({deepseek:chats(deepseek).length,openrouter:reached(openrouter).length},before,'no fake received anything');
     assert.equal(local.error?.code,'LOCAL_SESSION_COMPACTION_UNAVAILABLE',`local: ${JSON.stringify(local.value??String(local.error))}`);
     assert.match(String(local.error?.message),/CLI-REQ-05/u);
     assert.equal(unknown.error?.code,'SESSION_MODEL_UNKNOWN',`unknown: ${JSON.stringify(unknown.value??String(unknown.error))}`);
@@ -437,7 +439,7 @@ test('C1: a local session and a session whose model is unknown are refused befor
     // A compaction that bypasses the session runtime: the session's own model, on its own provider, through the CLI's route.
     const bypass=await outcome(kernelRegistry.compatta(bypassId));
     assert.deepEqual(h.network.blocked,[],'the bypassing compaction made no attempt on https://openrouter.ai');
-    assert.equal(openrouter.requests.length,before.openrouter,'OpenRouter received nothing');
+    assert.equal(reached(openrouter).length,before.openrouter,'OpenRouter received nothing');
     assert.deepEqual(chats(deepseek).slice(before.deepseek).map(r=>[r.authorizedAs,r.model,r.summary]),[['good','deepseek-flash',true]],'it reached DeepSeek once, with the DeepSeek key, never the registry\'s model');
     assert.equal(bypass.value?.compattato,true,`bypass: ${JSON.stringify(bypass.value??String(bypass.error))}`);
 
@@ -445,7 +447,7 @@ test('C1: a local session and a session whose model is unknown are refused befor
     const afterBypass=chats(deepseek).length;
     const intact=await outcome(context.runtime.compact(intactId));
     assert.deepEqual(h.network.blocked,[]);
-    assert.equal(openrouter.requests.length,before.openrouter,'OpenRouter still received nothing');
+    assert.equal(reached(openrouter).length,before.openrouter,'OpenRouter still received nothing');
     assert.deepEqual(chats(deepseek).slice(afterBypass).map(r=>[r.authorizedAs,r.model,r.summary]),[['good','deepseek-flash',true]]);
     assert.equal(intact.value?.compattato,true,String(intact.error?.code??intact.error));
   }finally{await deepseek.close();await openrouter.close();}

@@ -5,8 +5,8 @@
  *      (`riapplicaFiducia` salta le figlie). Ci si arriva dalla rotta.
  *   2. K3: una figlia non risponde per sé, nemmeno chiamando il nucleo direttamente (la rotta la ferma prima).
  *   3. L1 (controllore del 3-ter): la figlia abbassata perde il sì anche in memoria; rialzata a mano resta «Chiede prima».
- *   4. L2 (controllore del 3-ter): una conversazione aperta dall'elenco dei progetti in Accesso pieno lavora sulla radice del disco, e la
- *      figlia nata lì prende la radice come cartella; dopo il «No» la figlia torna stretta come la madre, mai il disco intero in «Chiede prima».
+ *   4. L2 (controllore del 3-ter): fino al 18/12 una conversazione aperta dall'elenco in Accesso pieno lavorava sulla radice del disco; dalla cura 0.2.9
+ *      resta nella casa o nel progetto (le figlie salvate prima: `radice-figlia-salvata-prima`); dopo il «No» la figlia resta stretta come la madre.
  * Come Claude Code (documentazione dei sub-agenti, 11/2026: la figlia prende il modo della madre e non può scavalcarlo) e Hermes
  *   (`tools/delegate_tool_child_run.py:885-899`: la figlia riceve la politica delle approvazioni dalla madre, mai una sua).
  * Niente chiavi, niente dati veri: la «casa» è una cartella temporanea passata allo store (`casaFn`).
@@ -35,7 +35,7 @@ function banco(t, { aperta = () => true, casa = join(temp('talos-giro3ter-'), 'n
   const corse = []
   const registro = createSessionRegistry({ cartellaStore, modello: 'm', chiave: 'k', guardaWorkspaceFn: () => () => {}, cartellaEsisteFn: () => true,
     ...opzioniFiduciaPerIlRegistro(store),
-    /* L2: `cartellaId: 'casa'` è la casa scelta dall'elenco dei progetti (senza `cartellaGiaScelta`: l'Accesso pieno la allarga alla radice) */
+    /* L2: `cartellaId: 'casa'` è la casa scelta dall'elenco dei progetti (senza `cartellaGiaScelta`; dal 19/12 l'Accesso pieno non la allarga più) */
     preparaEsecuzioneLiberaFn: (_c, { cartellaId, cartellaLibera, consegna }) => ({ cartella: cartellaLibera ?? (cartellaId === 'casa' ? casa : cartellaId === 'progetto' ? join(casa, 'progetto') : null), comandoProva: null, task: { consegna, consegnaCorta: consegna } }),
     avviaSessioneFn: async (input) => {
       corse.push(input)
@@ -143,12 +143,13 @@ test("3-TER L2 ROSSA — dall'elenco dei progetti: dopo il «No» la cartella de
   assert.equal(b.registro.cartellaDi(madre), b.casa, 'premessa: trattenuta, la madre lavora nella casa')
   await b.rotta({ sessionId: madre, fidata: true, ...SOLO_QUI })
   assert.equal(b.modo(madre), 'Full access', 'premessa: col sì solo qui la madre è in Accesso pieno')
-  assert.equal(b.registro.cartellaDi(madre), radice, "premessa: dall'elenco dei progetti l'Accesso pieno allarga alla radice del disco")
+  assert.equal(b.registro.cartellaDi(madre), b.casa, "premessa (cura 0.2.9, 19/12): dall'elenco dei progetti l'Accesso pieno NON allarga più alla radice del disco")
+  assert.notEqual(b.registro.cartellaDi(madre), radice)
   const figlia = (await b.corse[0].onDelega('scrivi', undefined, { modalita: 'modifica' })).childId
   await pausa()
   assert.ok(figlia, 'premessa: la figlia è nata')
   assert.equal(b.modo(figlia), 'Full access', 'premessa: la figlia ha ereditato il sì')
-  assert.equal(b.registro.cartellaDi(figlia), radice, 'premessa: la figlia lavora dove lavora la madre, sulla radice')
+  assert.equal(b.registro.cartellaDi(figlia), b.casa, "premessa: la figlia lavora dove lavora la madre, nella casa")
 
   const r = await b.rotta({ sessionId: madre, fidata: false, ...SOLO_QUI })
   assert.ok(r.cambiate.includes(figlia), 'la figlia è fra le cambiate')
@@ -178,7 +179,7 @@ for (const conNo of [true, false]) {
     await b.rotta({ sessionId: madre, fidata: true, ...SOLO_QUI })
     const figlia = (await b.corse[0].onDelega('scrivi', undefined, { modalita: 'modifica' })).childId
     await pausa()
-    assert.equal(b.registro.cartellaDi(figlia), parse(b.casa).root, 'premessa: la figlia è nata sulla radice')
+    assert.equal(b.registro.cartellaDi(figlia), b.casa, "premessa (cura 0.2.9): la figlia è nata nella casa, mai sulla radice")
     if (conNo) await b.rotta({ sessionId: madre, fidata: false, ...SOLO_QUI })
     await b.registro.chiudi()
     const b2 = banco(t, { casa: b.casa, cartellaStore: b.cartellaStore, fileFiducia: b.fileFiducia })
@@ -194,24 +195,25 @@ for (const conNo of [true, false]) {
   })
 }
 
-/* Guardia del contrario (mutante L2Rc): la figlia di un progetto fidato per sempre, aperto dall'elenco, è in Accesso pieno sulla radice
-   come la madre; dopo il riavvio resta in Accesso pieno sulla radice: si stringe solo chi è trattenuto. */
-test('3-TER L2 RIAVVIO — la figlia di un progetto fidato resta in Accesso pieno sulla radice', async (t) => {
+/* Guardia del contrario (mutante L2Rc): la figlia di un progetto fidato per sempre, aperto dall'elenco, è in Accesso pieno nel progetto
+   come la madre; dopo il riavvio resta in Accesso pieno nel progetto (cura 0.2.9: mai più la radice): si stringe solo chi è trattenuto. */
+test('3-TER L2 RIAVVIO — la figlia di un progetto fidato resta in Accesso pieno nel progetto', async (t) => {
   const b = banco(t)
   const progetto = join(b.casa, 'progetto'); mkdirSync(progetto)
   await b.store.imposta(progetto, true)
   const { sessionId: madre } = b.registro.avviaLibero({ cartellaId: 'progetto', consegna: 'delega', permessi: 'Full access' })
   await pausa()
   const radice = parse(progetto).root
-  assert.equal(b.registro.cartellaDi(madre), radice, 'premessa: la madre del progetto fidato lavora sulla radice')
+  assert.equal(b.registro.cartellaDi(madre), progetto, 'premessa (cura 0.2.9): la madre del progetto fidato lavora nel progetto, non sulla radice')
+  assert.notEqual(progetto, radice)
   const figlia = (await b.corse[0].onDelega('scrivi', undefined, { modalita: 'modifica' })).childId
   await pausa()
   assert.equal(b.modo(figlia), 'Full access', 'premessa: la figlia è in Accesso pieno')
-  assert.equal(b.registro.cartellaDi(figlia), radice, 'premessa: sulla radice')
+  assert.equal(b.registro.cartellaDi(figlia), progetto, 'premessa: nel progetto')
   await b.registro.chiudi()
   const b2 = banco(t, { casa: b.casa, cartellaStore: b.cartellaStore, fileFiducia: b.fileFiducia })
   await b2.registro.ripristina()
   await pausa()
   assert.equal(b2.modo(figlia), 'Full access', 'la figlia ripristinata resta in Accesso pieno')
-  assert.equal(b2.registro.cartellaDi(figlia), radice, 'e resta sulla radice, come la madre')
+  assert.equal(b2.registro.cartellaDi(figlia), progetto, 'e resta nel progetto, come la madre')
 })

@@ -19,7 +19,8 @@
  * runtime wiring and the canonical kernel remains the benchmark source.
  */
 import { createHash } from 'node:crypto'; // 15/10/2026: l'impronta del prefisso coperto da un riassunto preparato in anticipo
-import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync } from 'node:fs';
+import { percorsoVero } from '../vero-percorso.mjs'; // cura 029: the 8.3 short names expanded, never invented
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 
@@ -154,7 +155,7 @@ function classifyElencaTarget(cartella, args) {
   ) return { type: 'outside', requested };
 
   try {
-    const rootReal = realpathSync(resolve(cartella));
+    const rootReal = percorsoVero(resolve(cartella), { seNonSiProva: 'errore' });
     const lexical = resolve(rootReal, requested);
     if (!isPathInside(rootReal, lexical)) return { type: 'outside', requested };
 

@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { creaAiutanteMcp, NON_DISPONIBILE } from '../src/computer-use/aiutante-mcp.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
 import { processoAiutanteInMemoria } from './fixtures/processo-aiutante-in-memoria.mjs';
 import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
@@ -147,9 +147,9 @@ test('GARA-04 compito intero col segno spento durante il secondo controllo: il c
   const c = cliente({ alSecondoControllo: () => c.segnoSpento() });
   const s = sessione([SCRIVI, { done: { success: true, note: 'typed' } }]);
   const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(c.a), ridimensiona: null }), s);
-  assert.equal(r.ok, true, r.testo);
+  assert.equal(r.outcome, 'unverified', r.testo);
   assert.doesNotMatch(r.testo, /not available on this computer/u);
-  assert.match(r.testo, /^Task NOT verified[^\n]* Computer use finished: succeeded/u);
+  assert.match(r.testo, /^Task NOT verified[^\n]*Check before retrying/u);
   assert.deepEqual(c.avvii, [['mcp', '--no-overlay'], ['mcp']]);
   assert.deepEqual(strumenti(c.processi[0]), [], 'nessuna azione senza cursore');
   assert.ok(strumenti(c.processi[1]).includes('type_text'), 'la scrittura sul nuovo aiutante');

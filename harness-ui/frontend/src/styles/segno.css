@@ -1,3 +1,4 @@
+@import './cu-approvato.css';
 /*
  * FE-070: la pagina del segno. Copiato dal bozzetto approvato (`bozzetto-computer-use-pc/index.html:849-904`): cursore, anello, mouse preso, bordo «TALOS guarda».
  * Il movimento del cursore non è più una `transition`: lo fa la Web Animations API con la stessa durata e lo stesso andamento, all'orologio dell'annuncio.
@@ -5,6 +6,8 @@
  */
 @font-face{font-family:"Instrument Sans";src:url("./fonts/instrument-sans-latin-600-normal.woff2") format("woff2");font-style:normal;font-weight:600;font-display:swap}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;pointer-events:none}
+body [data-cu-approved]{background:transparent}
+body [data-cu-approved] .segni-hud{position:fixed;inset:0}
 .segno{position:fixed;inset:0;pointer-events:none}
 .cursore{position:absolute;left:0;top:0;z-index:4;pointer-events:none;filter:drop-shadow(0 3px 5px rgba(0,0,0,.45))}
 .cursore svg{display:block}

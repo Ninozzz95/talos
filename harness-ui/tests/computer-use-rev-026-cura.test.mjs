@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { valutaAzione, POLITICHE, luogoCoperto, dominioSotto, SOTTODOMINI_DELICATI } from '../src/computer-use/protezioni.mjs';
 import { cambiaQualcosa, sitoDelicato } from '../src/computer-use/guardia.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 import { testoDellErroreRipulito, dettaglioDellErroreDelModello } from '../src/kernel/consumo-di-servizio.mjs';
 

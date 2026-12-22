@@ -16,6 +16,12 @@ import test from 'node:test'
 import { cancellazioneCritica, dimenticaPercorsiVeri } from '../src/kernel/cancellazioni-critiche.mjs'
 import { createSessionRegistry } from '../src/session-registry.mjs'
 
+/** Waits for `promessa` at most `ms`, then clears the timer: a ceiling left armed kept the test process alive for up to 8 s after the last test. */
+const entro = (promessa, ms) => {
+  let timer
+  return Promise.race([promessa, new Promise((r) => { timer = setTimeout(r, ms) })]).finally(() => clearTimeout(timer))
+}
+
 const W = { cartella: 'C:\\Users\\nino\\lavoro\\progetto', home: 'C:\\Users\\nino', piattaforma: 'win32', ambiente: {}, realpathFn: (p) => p }
 const U = { cartella: '/home/nino/lavoro/progetto', home: '/home/nino', piattaforma: 'linux', ambiente: {}, realpathFn: (p) => p }
 const CASA = '/data/user/0/ai.talos.dev/files/codice-r4'
@@ -100,12 +106,13 @@ function banco(t, opzioni = {}) {
 const pausa = () => new Promise((r) => { setTimeout(r, 60) })
 
 /*
- * R2-K1 riscritta (forma permessi 2, punto 1, OK di CLI e Performance): la cartella del giro resta allargata alla radice del disco (lo vuole
- * l'Accesso pieno da una cartella dell'elenco), ma il cancello critico riceve il progetto vero (`progettiCritici`). Filo intero: registro
+ * R2-K1 riscritta (forma permessi 2, punto 1, OK di CLI e Performance): il cancello critico riceve il progetto vero (`progettiCritici`).
+ * 19/12/2026 (cura 0.2.9, 6e197c699): la cartella del giro non si allarga più alla radice del disco, nemmeno in Accesso pieno da una cartella
+ * dell'elenco (`cartellaEffettivaPerPermessi`): la premessa è rovesciata, le verifiche sulla carta e sul disco restano. Filo intero: registro
  * vero → agent-service vero → nucleo vero (`talosLavora`), un modello finto che chiede di cancellare il progetto; la persona dice NO.
  * Sulla base: nessuna carta, il comando parte (e cancella la cartella temporanea del banco).
  */
-test('R2-K1 — Accesso pieno con una cartella dell\'elenco (`cartellaId`): cancellare il progetto dà la carta «progetto» anche con la cartella allargata', async (t) => {
+test('R2-K1 — Accesso pieno con una cartella dell\'elenco (`cartellaId`): cancellare il progetto dà la carta «progetto», e il giro lavora nel progetto', async (t) => {
   const { avviaSessione } = await import('../src/agent-service.mjs')
   const { talosLavora } = await import('../src/kernel/talosHarness.mjs')
   const { realpathSync, existsSync } = await import('node:fs')
@@ -131,9 +138,9 @@ test('R2-K1 — Accesso pieno con una cartella dell\'elenco (`cartellaId`): canc
   const carte = []
   const { sessionId } = registro.avviaLibero({ cartellaId: 'default', consegna: 'x', permessi: 'Full access' })
   registro.iscriviti(sessionId, (e) => { if (e.type !== 'ApprovalRequested') return; carte.push(e); registro.rispondiApprovazione(sessionId, e.requestId, false) })
-  await Promise.race([finito2, new Promise((r) => { setTimeout(r, 8000) })])
+  await entro(finito2, 8000)
   assert.notEqual(cartellaDelGiro, null, 'il giro è partito')
-  assert.notEqual(cartellaDelGiro, radice, 'premessa: la cartella del giro è allargata (radice del disco)')
+  assert.equal(cartellaDelGiro, radice, 'premessa: la cartella del giro è il progetto, mai la radice del disco')
   assert.equal(existsSync(radice), true, 'il progetto non è stato cancellato')
   assert.deepEqual(carte.map((c) => c.azione?.cancellazioneCritica?.perche), ['progetto'], JSON.stringify(carte.map((c) => c.azione)))
 })

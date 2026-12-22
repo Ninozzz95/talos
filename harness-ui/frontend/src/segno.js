@@ -3,7 +3,7 @@
  * Gli eventi arrivano sul canale della bolla; il ripiego (la posizione vera del mouse) lo manda il guscio con `postMessage` dentro questa pagina.
  */
 import { CANALE_BOLLA, INDIRIZZO_BATTITO, INDIRIZZO_RIPIEGO, MS_BATTITO, motoRidottoDa } from './components/computer-use/bolla-messaggi.js'; // FE-072: il segno resta leggero
-import { creaBattito, creaSegno, leggiSchermo, linguaDelSegno } from './components/computer-use/segno.js';
+import { creaBattito, creaSegno, leggiSchermo, linguaDelSegno, segnoHud } from './components/computer-use/segno.js';
 
 /* reperto 17 (13/11): «Riduci movimento» di TALOS, dallo stesso archivio della pagina principale (la chiave di `bolla.js`, CHIAVE_IMPOSTAZIONI; qui scritta di nuovo
    per non portare la bolla dentro il segno, FE-072) */
@@ -33,7 +33,29 @@ const segno = creaSegno({
   chiedi: () => window.open(INDIRIZZO_RIPIEGO), // FE-074: il guscio nega la finestra e risponde con la posizione vera del mouse
 });
 document.body.append(segno.nodo);
-window.addEventListener('message', (e) => { if (e.source === window && e.origin === location.origin) segno.ripiego(e.data); });
+const modo = impostazioniSalvate()?.appearance?.colorMode;
+if (modo === 'light' || (modo !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches)) {
+  document.documentElement.setAttribute('data-talos-mode','light');
+}
+const approvato = document.createElement('div');
+approvato.setAttribute('data-cu-approved','');
+document.body.append(approvato);
+let precedente, firma;
+window.addEventListener('message', e => {
+  if (e.source !== window || e.origin !== location.origin) return;
+  if (e.data?.tipo !== 'cu-hud-segno') { segno.ripiego(e.data); return; }
+  const stato = e.data.stato;
+  const key = JSON.stringify(stato);
+  if (key === firma) return;
+  firma = key;
+  segno.nodo.style.visibility = stato ? 'hidden' : '';
+  approvato.replaceChildren();
+  if (stato) {
+    approvato.append(segnoHud({ document, schermo: leggiSchermo(location.search), stato,
+      lingua: linguaOra(), ridotto: ridottoOra(), precedente }));
+  }
+  precedente = stato?.punto;
+});
 /* giro 4 della bolla (13/11): la pagina del segno resta aperta per tutto l'avvio; «Riduci movimento» cambiato con TALOS aperto arriva qui. `storage` parte nelle
    ALTRE pagine della stessa origine quando una scrive (MDN, «Window: storage event»; `null` = archivio svuotato); `change` quando cambia la preferenza di Windows. */
 window.addEventListener('storage', (e) => { if (e.key === CHIAVE_IMPOSTAZIONI || e.key === null) segno.moto(ridottoOra()); });

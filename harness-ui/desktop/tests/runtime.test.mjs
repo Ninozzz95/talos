@@ -28,7 +28,9 @@ test('PREFS-LEGACY-LOG: the latest valid own startup record pins the former orig
   writeFileSync(log, row('2026-09-28T10:00:00.000Z', 49502) +
     '2026-09-29T10:00:00.000Z Servizio locale avviato: pid 123, porta 4174, generazione 1.\n' +
     '2026-09-29T11:00:00.000Z user text Servizio locale avviato: pid 123, porta 49503, generazione 1.\n');
-  assert.equal(await scegliPortaPersistente(file), 49502);
+  const tentativi = [];
+  assert.equal(await scegliPortaPersistente(file, { tentaLegameFn: async p => tentativi.push(p) }), 49502);
+  assert.deepEqual(tentativi, [49502], 'la porta storica va provata prima di riprenderla');
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { version: 1, port: 49502 });
   writeFileSync(file, '{invalid');
   await assert.rejects(scegliPortaPersistente(file), /origine|porta|file/u);

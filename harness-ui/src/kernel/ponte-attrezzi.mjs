@@ -35,6 +35,8 @@
  * ⛔ Il kernel lo accende solo con `attrezziDifferiti: true`: spento di serie, CLI e mobile non cambiano.
  */
 
+import { compileToolParameters } from '../context-tool-catalog.mjs'
+
 export const NOME_RICERCA_ATTREZZI = 'tool_search'
 export const NOME_DESCRIZIONE_ATTREZZI = 'tool_describe'
 export const NOME_CHIAMATA_ATTREZZO = 'tool_call'
@@ -345,24 +347,35 @@ export function descriviAttrezzi(differiti, argomenti) {
  * in this session»). Gli argomenti si controllano contro lo schema: il ponte nasconde lo schema vero al fornitore.
  * → `{ nome, argomenti }` oppure `{ rifiuto }` (testo per il modello, già col «Nothing was done»).
  */
-export function risolviChiamataDelPonte(grezzi, offerti) {
+export function risolviChiamataDelPonte(grezzi, offerti, { motoreLocale = false } = {}) {
     const argomenti = srotolaUnLivello(grezzi, offerti)
     const nome = typeof argomenti?.name === 'string' ? argomenti.name.trim() : ''
     if (!nome) return { rifiuto: `REFUSED. ${NOME_CHIAMATA_ATTREZZO} needs \`name\`: an exact tool name listed in ${NOME_RICERCA_ATTREZZI}. Nothing was done.` }
     if (NOMI_DEL_PONTE.includes(nome)) return { rifiuto: `REFUSED. ${nome} is called directly, not through ${NOME_CHIAMATA_ATTREZZO}. Nothing was done.` }
     const attrezzo = (Array.isArray(offerti) ? offerti : []).find((a) => nomeDi(a) === nome)
     if (!attrezzo) return { rifiuto: `REFUSED. '${nome}' is not available in this session. Use ${NOME_RICERCA_ATTREZZI} to find tools you can call. Nothing was done.` }
-    const dati = argomenti?.arguments ?? {}
+    // Keep the original empty-argument fallback for providers outside the local engine.
+    const dati = motoreLocale ? argomenti?.arguments : argomenti?.arguments ?? {}
     const parametri = attrezzo.function?.parameters ?? { type: 'object', properties: {} }
     const schema = `Parameters schema: ${JSON.stringify(parametri)}.`
     if (!dati || typeof dati !== 'object' || Array.isArray(dati)) {
         return { rifiuto: `REFUSED. ${NOME_CHIAMATA_ATTREZZO}: \`arguments\` for ${nome} must be an object. ${schema} Nothing was done.` }
     }
-    const mancanti = (Array.isArray(parametri.required) ? parametri.required : []).filter((p) => dati[p] === undefined)
+    const mancanti = (Array.isArray(parametri.required) ? parametri.required : []).filter((p) => motoreLocale ? !Object.hasOwn(dati, p) : dati[p] === undefined)
     if (mancanti.length > 0) {
         return { rifiuto: `REFUSED. ${nome} needs ${mancanti.map((p) => `\`${p}\``).join(', ')}. ${schema} Nothing was done.` }
     }
+    if (motoreLocale && !argomentiConformi(dati, parametri)) {
+        return { rifiuto: `REFUSED. Check argument types and values for ${nome}. ${schema} Nothing was done.` }
+    }
     return { nome, argomenti: dati }
+}
+
+// Only validate. Do not copy parsed defaults or discard extra fields before the permission checks.
+export function argomentiConformi(dati, parametri) {
+    if (!oggetto(dati) || parametri == null) return false
+    try { return compileToolParameters(parametri).safeParse(dati).success }
+    catch { return false } // unsupported schema
 }
 
 /*

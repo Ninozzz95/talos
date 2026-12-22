@@ -24,6 +24,10 @@ function validationSchema(schema) {
   return result;
 }
 
+export function compileToolParameters(parameters) {
+  return z.fromJSONSchema(validationSchema(parameters));
+}
+
 export function createContextToolCatalog({ tools, baseToolNames = [], validateArguments, authorize, invoke } = {}) {
   if (!Array.isArray(tools) || !Array.isArray(baseToolNames) || typeof invoke !== 'function') fail('CTX_TOOL_CATALOG_INVALID', 'Tools, base names and the existing invocation port are required.');
   const catalog = new Map(); const validators = new Map();
@@ -33,7 +37,7 @@ export function createContextToolCatalog({ tools, baseToolNames = [], validateAr
     const descriptor = structuredClone({ name: value.name, description: value.description ?? '', parameters: value.parameters ?? value.inputSchema ?? objectSchema({}, []) });
     catalog.set(value.name, descriptor);
     // Retain unsupported schemas in discovery; their invocation fails closed.
-    try { validators.set(value.name, z.fromJSONSchema(validationSchema(descriptor.parameters))); } catch { validators.set(value.name, null); }
+    try { validators.set(value.name, compileToolParameters(descriptor.parameters)); } catch { validators.set(value.name, null); }
   }
   if (baseToolNames.some(name => !catalog.has(name))) fail('CTX_TOOL_CATALOG_INVALID', 'Every base tool must exist in the catalog.');
   const discoveryValidators = new Map(discovery.map(d => [d.name, z.fromJSONSchema(d.parameters)]));

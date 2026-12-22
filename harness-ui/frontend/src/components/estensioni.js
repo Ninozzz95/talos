@@ -16,7 +16,7 @@ function connessioneMcp(c){
  return t('modelli.extensions.connectionNotYet');
 }
 export function datiEstensione(tipo,v){
- const skill=tipo==='skills',stato=skill?t('modelli.extensions.available'):v.fidato===true?t('modelli.extensions.trusted'):v.fidato===false?t('modelli.extensions.needsTrust'):t('modelli.extensions.trustUnobserved');
+ const skill=tipo==='skills',stato=skill?(v.fidato===false?t('modelli.extensions.needsTrust'):t('modelli.extensions.available')):v.fidato===true?t('modelli.extensions.trusted'):v.fidato===false?t('modelli.extensions.needsTrust'):t('modelli.extensions.trustUnobserved');
  /*
   * ⭐⭐⭐ 5-ter (17/09/2026) — LA FRASE DELLA FIDUCIA, che il backend calcola e lo schermo buttava.
   *
@@ -27,11 +27,11 @@ export function datiEstensione(tipo,v){
   * ⛔ A schermo va `frase`, MAI `motivo`: il motivo è un nome tecnico (regola dell'owner 04/09).
   * ⛔ Se la frase non c'è non si inventa: il pannello resta com'era, senza una riga vuota.
   */
- const r={id:v.id,titolo:v.name||v.nome||v.id,descrizione:v.description||v.descrizione||(tipo==='mcp'?t('modelli.extensions.mcpDeclared'):eventi(v.eventi)),stato,fidabile:!skill&&v.fidato===false,frase:typeof v.frase==='string'&&v.frase.trim()?String(testoDelCampo(v,'frase')).trim():null,origine:ORIGINI[tipo]||t('modelli.extensions.originUnobserved'),righe:[],avvisi:Array.isArray(v.avvisi)?v.avvisi:[]};
+ const r={id:v.id,titolo:v.name||v.nome||v.id,descrizione:v.description||v.descrizione||(tipo==='mcp'?t('modelli.extensions.mcpDeclared'):eventi(v.eventi)),stato,fidabile:v.fidato===false,frase:typeof v.frase==='string'&&v.frase.trim()?String(testoDelCampo(v,'frase')).trim():null,origine:ORIGINI[tipo]||t('modelli.extensions.originUnobserved'),righe:[],avvisi:Array.isArray(v.avvisi)?v.avvisi:[]};
  if(tipo==='mcp')r.righe=[[t('modelli.extensions.command'),v.comando],[t('modelli.extensions.arguments'),v.argomenti?.length?v.argomenti.join(' · '):t('modelli.extensions.none')],[t('modelli.extensions.allowedTools'),v.allowlist?.length?v.allowlist.join(' · '):t('modelli.extensions.unobserved')],[t('modelli.extensions.connection'),connessioneMcp(v.connessione),v.connessione?.esito==='non-partito'?'frase':'']];
  if(tipo==='plugins'){r.righe=[[t('modelli.extensions.tools'),String(v.tools?.length??0)],[t('modelli.extensions.hook'),String(v.hooks?.length??0)]];for(const strumento of v.tools||[])r.righe.push([strumento.nome,strumento.descrizione+' · '+strumento.comando]);for(const h of v.hooks||[])r.righe.push([h.id,eventi(h.eventi)+' · '+h.comando]);}
  if(tipo==='hooks')r.righe=[[t('modelli.extensions.when'),eventi(v.eventi)],[t('modelli.extensions.command'),t('modelli.extensions.commandHidden')]];
- if(skill)r.righe=[[t('modelli.extensions.loading'),t('modelli.extensions.onRequest')],[t('modelli.extensions.fullInstructions'),t('modelli.extensions.instructionsFile')]];
+ if(skill){r.righe=[[t('modelli.extensions.loading'),t('modelli.extensions.onRequest')],[t('modelli.extensions.fullInstructions'),t('modelli.extensions.instructionsFile')]];/* REV-B 2 (16/12): da quale cartella viene, se il server lo dice */if(typeof v.percorso==='string'&&v.percorso)r.righe.push([t('modelli.extensions.skillFolder'),v.percorso]);}
  if(tipo==='mcp'&&v.connessione?.esito==='non-partito'){r.stato=t('modelli.extensions.notStarted');r.attenzione=true;}
  return r;
 }

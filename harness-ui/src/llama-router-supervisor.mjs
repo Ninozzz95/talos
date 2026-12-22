@@ -40,6 +40,7 @@
  *     `resources/local-runtime/{cpu,vulkan}/llama-server.exe` (build 11669, commit 620d2225c).
  */
 import { randomBytes } from 'node:crypto';
+import { templateConRagionamento } from './compito-locale.mjs';
 import { execFile, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { userInfo } from 'node:os';
@@ -95,6 +96,8 @@ const IN_MOVIMENTO = new Set(['loading', 'loaded', 'sleeping']);
  */
 export const CHIAVI_DEL_PRESET = Object.freeze(new Map([
   ['-c', 'ctx-size'],
+  ['-b', 'batch-size'],
+  ['-ub', 'ubatch-size'],
   ['-ngl', 'n-gpu-layers'],
   ['--load-mode', 'load-mode'],
   ['--device', 'device'],
@@ -102,6 +105,7 @@ export const CHIAVI_DEL_PRESET = Object.freeze(new Map([
   ['--cache-type-k', 'cache-type-k'],
   ['--cache-type-v', 'cache-type-v'],
   ['--spec-type', 'spec-type'],
+  ...['match','min','max'].map(k => ['--spec-ngram-mod-n-' + k, 'spec-ngram-mod-n-' + k]),
   ['-np', 'parallel'],
 ]));
 
@@ -413,6 +417,15 @@ export function createLlamaRouterSupervisor({
   let fermo = null;             // J-R3: { tentativi, motivo } once the restarts stopped
   let modelliMax = null;
   const sezioni = new Map();    // modelId -> section
+  // RT-12: available memory now excludes the resident model itself. Repricing it as
+  // a new load would change the preset and evict it on every switch back.
+  const scelteResidenti = new WeakMap();
+  function chiaveResidente(modelPath, contextLength, finestraDiRiserva) {
+    try {
+      const st = [binaryPath, modelPath].map(path => { const s = statSync(path); return [path,s.size,s.mtimeMs,s.ctimeMs]; });
+      return JSON.stringify([st,contextLength,finestraDiRiserva]);
+    } catch { return null; }
+  }
   let proprietario = 'router';  // 'router' | 'standalone': who holds the current model
   let current = null;           // { modelId, modelPath, state, windowTokens, locked, opzioni }
   let state = 'unavailable';
@@ -478,6 +491,8 @@ export function createLlamaRouterSupervisor({
       modelId: current.modelId,
       ...(current.state === 'loading' ? { startedAt: current.startedAt } : {}),
       ...(Number.isSafeInteger(current.windowTokens) ? { windowTokens: current.windowTokens } : {}),
+      ...(current.ragionamentoDisponibile ? { ragionamentoDisponibile: true } : {}),
+      ...(current.anticipo ? { anticipo: current.anticipo } : {}),
       ...(current.proiettore ? { proiettore: current.proiettore } : {}), // 02/11: the same field today's engine gives
       ...(current.vistaSenza ? { vistaSenza: current.vistaSenza } : {}),
       observedAt: now().toISOString(),
@@ -519,7 +534,9 @@ export function createLlamaRouterSupervisor({
     try {
       const risposta = await chiedi(`/props?model=${encodeURIComponent(modelId)}&autoload=false`, { signal, timeoutMs: 3_000 });
       if (!risposta?.ok || typeof risposta.json !== 'function') return { pronto: false, finestra: null };
-      const nCtx = (await risposta.json())?.default_generation_settings?.n_ctx;
+      const props = await risposta.json();
+      const nCtx = props?.default_generation_settings?.n_ctx;
+      if (current?.modelId === modelId) current.ragionamentoDisponibile = templateConRagionamento(props, current.budgetDisponibile);
       return { pronto: true, finestra: Number.isSafeInteger(nCtx) && nCtx > 0 ? nCtx : null };
     } catch {
       return { pronto: false, finestra: null };
@@ -985,7 +1002,7 @@ export function createLlamaRouterSupervisor({
     proprietario = 'standalone';
     try {
       const esito = await standalone.start({ modelId: opzioni.modelId, modelPath: opzioni.modelPath, port: opzioni.port, contextLength: opzioni.contextLength,
-        finestraDiRiserva: opzioni.finestraDiRiserva, signal: operation.controller.signal, proiettore: opzioni.proiettore ?? null }); // the vision travels with the fallback
+        finestraDiRiserva: opzioni.finestraDiRiserva, signal: operation.controller.signal, proiettore: opzioni.proiettore ?? null, anticipo: opzioni.anticipo }); // the vision travels with the fallback
       /* Only a model that DOES load standalone is remembered: if today's engine fails too, the router was not the reason (a growth
          that does not fit, a broken file) and the next load tries the router again. */
       if (opzioni.modelId && !ricordato) ripieghi.set(opzioni.modelId, { motivo, codice });
@@ -1001,7 +1018,7 @@ export function createLlamaRouterSupervisor({
 
   /* ── start / stop ─────────────────────────────────────────────────────────────────────────────────────── */
 
-  async function start({ modelId, modelPath, port, contextLength, finestraDiRiserva, signal, proiettore = null } = {}) {
+  async function start({ modelId, modelPath, port, contextLength, finestraDiRiserva, signal, proiettore = null, anticipo } = {}) {
     if (pendingStart || stopPromise) throw new LlamaServerSupervisorError('runtime is already active', 'RUNTIME_ALREADY_RUNNING');
     if (proprietario === 'standalone' && ['loading', 'ready', 'stopping'].includes(standalone.status()?.state)) {
       throw new LlamaServerSupervisorError('runtime is already active', 'RUNTIME_ALREADY_RUNNING'); // today's engine: one model at a time
@@ -1020,7 +1037,7 @@ export function createLlamaRouterSupervisor({
     pendingStart = operation;
     state = 'loading';
     const verifica = () => checkStart(operation);
-    const opzioni = { modelId, modelPath, port, contextLength, finestraDiRiserva, ...(proiettore ? { proiettore } : {}) };
+    const opzioni = { modelId, modelPath, port, contextLength, finestraDiRiserva, ...(anticipo ? { anticipo } : {}), ...(proiettore ? { proiettore } : {}) };
     let voce = null;
     try {
       await fermaRiavvio(); // the person asks for the engine now: the restart in waiting is this start
@@ -1030,9 +1047,18 @@ export function createLlamaRouterSupervisor({
       }
       await attendiScarico(operation);
       verifica();
+      const chiave = !proiettore && scheda?.liberaMiB ? chiaveResidente(modelPath, contextLength, finestraDiRiserva) : null;
+      const precedente = chiave && router && !router.closed ? scelteResidenti.get(router)?.get(modelId) : null;
+      let calde = null;
+      if (precedente?.chiave === chiave && precedente) {
+        const residenti = await residentiNelRouter(operation.controller.signal);
+        verifica();
+        if (residenti?.includes(modelId)) calde = precedente.scelte;
+      }
       if (scheda) {
         /* A2-1: a change of model keeps the old one loaded (decision 1), so its memory is not coming back and nothing is waited for */
         const esito = await scheda.primaDiAprire({ signal: operation.controller.signal, liberato: current?.state !== 'ready' });
+        if (!calde && current?.state === 'ready') await scheda.aggiornaMiB?.({ signal: operation.controller.signal });
         if (esito && ['tornata', 'scaduta'].includes(esito.esito)) registro(`[talos] graphics card: ${esito.esito} after ${esito.ms} ms\n`);
         verifica();
       }
@@ -1062,7 +1088,9 @@ export function createLlamaRouterSupervisor({
         voce.vistaSenza = `the image projector failed earlier in this session (${vistaRicordata}): opened without it, images are not read`;
         emitLog('stderr', `[talos] ${voce.vistaSenza}\n`);
       }
-      const scelte = await standalone.sceltePerIlRouter({ modelPath, contextLength, finestraDiRiserva, signal: operation.controller.signal, check: verifica, proiettore: vistaRicordata ? null : proiettore });
+      const scelte = calde ?? await standalone.sceltePerIlRouter({ modelPath, contextLength, finestraDiRiserva, signal: operation.controller.signal, check: verifica, proiettore: vistaRicordata ? null : proiettore, anticipo });
+      voce.budgetDisponibile = scelte.budgetDisponibile;
+      voce.anticipo = scelte.anticipo;
       verifica();
       for (const riga of scelte.righe) emitLog('stderr', riga);
       if (scelte.proiettore) voce.proiettore = scelte.proiettore;
@@ -1114,6 +1142,10 @@ export function createLlamaRouterSupervisor({
         }
         verifica();
         voce.windowTokens = finestra;
+        if (chiave && router) {
+          if (!scelteResidenti.has(router)) scelteResidenti.set(router, new Map());
+          scelteResidenti.get(router).set(modelId, {chiave, scelte});
+        }
         if (caricamento?.modelId === modelId) caricamento = null; // ready: whatever the stream still says, the load is over
         if (Number.isSafeInteger(finestra)) standalone.ricordaFinestra?.(modelId, finestra); // T3, D3: the same file as today
         voce.state = 'ready';

@@ -60,7 +60,7 @@ test('BM-7 (S2-1) a row marked under memory pressure never counts: mixing, hold 
 });
 
 test('BM-8 (S2-1) an arm with marked runs: they are set aside, and too few clean runs is «non misurato», never «non passa»', () => {
-  const buona = { tutteOk: true, motoreUsato: 'oggi' };
+  const buona = { tutteOk: true, motoreUsato: 'oggi', ricopia: { rinomina: true } };
   const v = verdettoBraccio({ braccio: 'm|nuovo', corse: [buona, buona, { ...buona, sottoPressione: true }], ripetizioni: 3 });
   assert.equal(v.esito, 'non misurato');
   assert.equal(v.passa, false);
@@ -70,7 +70,7 @@ test('BM-8 (S2-1) an arm with marked runs: they are set aside, and too few clean
 });
 
 test('BM-9 (S2-1) «not worse» compares only clean runs', () => {
-  const c = (avvioS, extra = {}) => ({ tutteOk: true, avvioS, primoSegnoFreddo: { primoSegnoMs: 100 }, ...extra });
+  const c = (avvioS, extra = {}) => ({ tutteOk: true, avvioS, ricopia: { rinomina: true }, primoSegnoFreddo: { primoSegnoMs: 100 }, ...extra });
   const base = [c(10), c(10), c(10)];
   assert.equal(regolaNonPeggiore(base, [c(10), c(10), c(30, { sottoPressione: true })]).esito, 'non misurato');
 });

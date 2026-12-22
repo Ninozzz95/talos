@@ -161,8 +161,13 @@ test('CONFINE-07 al contrario: la propria chat si legge SENZA carta come prima (
   const b = banco(t); await preparaB(b);
   b.giunzione('mia', join(b.viste, 'chatA'));
   for (const livelloAccesso of LIVELLI) {
-    for (const comando of [String.raw`type "%TALOS_ALLEGATI%\nota.txt"`, 'cd /d "%TALOS_ALLEGATI%" && type nota.txt', 'dir /b "%TALOS_ALLEGATI%"',
-      String.raw`powershell -NoProfile -Command "(Get-FileHash $env:TALOS_ALLEGATI\nota.txt).Hash"`, String.raw`type mia\nota.txt`]) {
+    /* decisione dell owner 17/12 14:39 («solo letture semplici»): cd nella vista, dir e Get-FileHash chiedono la carta */
+    for (const comando of ['cd /d "%TALOS_ALLEGATI%" && type nota.txt', 'dir /b "%TALOS_ALLEGATI%"',
+      String.raw`powershell -NoProfile -Command "(Get-FileHash $env:TALOS_ALLEGATI\nota.txt).Hash"`]) {
+      const { chieste } = await giro(b, { chiamate: [['shell', { comando }]], livelloAccesso });
+      assert.ok(chieste.length >= 1, `${livelloAccesso}: ${comando} con carta`);
+    }
+    for (const comando of [String.raw`type "%TALOS_ALLEGATI%\nota.txt"`, String.raw`type mia\nota.txt`]) {
       const { chieste, esiti } = await giro(b, { chiamate: [['shell', { comando }]], livelloAccesso });
       assert.equal(chieste.length, 0, `${livelloAccesso}: ${comando} senza carta`);
       assert.match(esiti[0] ?? '', /^exit 0/u, `${livelloAccesso}: ${comando} gira: ${(esiti[0] ?? '').slice(0, 200)}`);

@@ -1,0 +1,991 @@
+<!doctype html>
+<html lang="it" data-talos-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>TALOS · Uso del computer · Bozzetto del 14 dicembre 2026</title>
+<!-- Proposta di interfaccia. Ogni scena è un esempio autonomo. Solo dati fittizi, nessuna API di sistema.
+     Apparato di revisione esterno all'app: intestazione, indice, didascalia, confronti, fonti.
+     Riferimenti locali: RAPPORTO.md §§3,5,8,9, decisioni CU 10/11–14/12, bozzetto Evolution del 14/12. -->
+<style>
+:root{
+ --bg:#1e1f22;--panel:#242529;--soft:#292a2f;--card:#303136;--base:#191a1d;
+ --ink:#f3f1ec;--copy:#e6e3dc;--muted:#b0b1b8;--line:#3e3f45;--edge:#565860;--hair:#ffffff14;--hover:#ffffff0b;
+ --gold:#c08b3c;--bright:#d09a4a;--tint:#3b3022;--rim:#765a31;--amber:#f0c783;--on:#18191c;
+ --green:#83c29d;--red:#f19292;--blue:#95bde9;--ring:#efc57e;--shadow:0 18px 56px #0006;
+ --shop:#151c27;--s2:#202a38;--sline:#ffffff24;--hi:#f4f6fb;--low:#adb8ca;--mint:#b8e4de;
+ --ui:'Instrument Sans','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Mono',ui-monospace,monospace;
+ color-scheme:dark;font:14px/1.43 var(--ui);
+}
+[data-talos-mode=light]{
+ --bg:#ece9e2;--panel:#f7f4ee;--soft:#e8e4db;--card:#fff;--base:#ded9cf;
+ --ink:#232427;--copy:#303136;--muted:#616369;--line:#cdc8bf;--edge:#928d85;--hair:#00000017;--hover:#0000000a;
+ --gold:#986420;--bright:#86561b;--tint:#eee0c8;--rim:#b88a49;--amber:#704814;--on:white;
+ --green:#276b45;--red:#a03d3d;--blue:#376a9e;--ring:#704814;--shadow:0 18px 56px #2f2a2233;
+ --shop:#f9fafb;--s2:#eef1f4;--sline:#13243426;--hi:#162435;--low:#556376;--mint:#1f6b69;color-scheme:light
+}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+body,h1,h2,h3,h4,p,ol,ul,dl,dd,figure{margin:0}
+body{background:var(--base);color:var(--ink);height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+button,input,select{font:inherit;color:inherit;min-width:0}
+button,select,summary{cursor:pointer}
+button{border:0;background:none;padding:0}
+button:disabled,select:disabled{opacity:.52;cursor:not-allowed}
+button:not(:disabled):hover,summary:hover{background-color:var(--hover);color:var(--ink)}
+button:focus-visible,select:focus-visible,summary:focus-visible,input:focus-visible,[tabindex="0"]:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+h1,h2,h3,h4,b,strong{font-weight:620}
+h1{font-size:16px;letter-spacing:-.3px}h2{font-size:24px;line-height:1.2;letter-spacing:-.6px}
+h3{font-size:17px;line-height:1.26;letter-spacing:-.25px}h4{font-size:14px}
+p{color:var(--copy);overflow-wrap:anywhere}
+small,.small{font-size:12px;color:var(--muted);line-height:1.45}
+svg.i{width:17px;height:17px;flex:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;fill:none;vertical-align:middle}
+svg.big{width:23px;height:23px}.num,time{font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.row,.spread,.actions,.btn,.tag,.logo,.tabs,.navLink,.iconbox{display:flex;align-items:center;gap:9px}
+.row>*:not(svg),.spread>*:not(svg),.stack>*,.actions>*{min-width:0}
+.spread{justify-content:space-between}.push{margin-left:auto}.flex{flex:1;min-width:0}
+.stack{display:flex;flex-direction:column;gap:14px}.tight{gap:6px}.wrap,.actions{flex-wrap:wrap}.actions{justify-content:flex-end;gap:8px}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.115em;text-transform:uppercase;color:var(--muted)}
+.amber{color:var(--amber)}.ok{color:var(--green)}.bad{color:var(--red)}.blue{color:var(--blue)}.muted{color:var(--muted)}
+.btn,select{font-size:13px;font-weight:540;min-height:37px;border:1px solid var(--line);border-radius:11px;background:var(--card);padding:7px 13px;justify-content:center;line-height:1.25;gap:7px}
+.btn:not(:disabled):hover{background-color:color-mix(in srgb,var(--card),var(--ink) 7%);border-color:var(--edge)}
+.btn.primary{background:var(--gold);border-color:var(--gold);color:var(--on);font-weight:650}
+.btn.primary:not(:disabled):hover{background:var(--bright);color:var(--on);border-color:var(--bright)}
+.btn.ghost{color:var(--muted);background:transparent;border-color:transparent}.btn.ghost:hover{color:var(--ink);background:var(--hover);border-color:transparent}
+.btn.smol{padding:5px 9px;min-height:30px;font-size:12px;border-radius:9px}
+.btn.ico{padding:0;width:36px;height:36px;min-height:36px;flex:none}
+.btn.warn{background:color-mix(in srgb,var(--red) 10%,var(--panel));color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,transparent);font-weight:650}
+.btn.warn:hover{background:var(--red);color:var(--base)}
+.btn.pick,.btn[aria-pressed=true]{color:var(--amber);background:var(--tint);border-color:var(--rim)}
+.tag{width:max-content;max-width:100%;display:inline-flex;font-size:11.5px;font-weight:550;line-height:1.35;gap:5px;border:1px solid var(--line);border-radius:50px;padding:3px 9px;background:var(--soft)}
+.tag.amber{border-color:var(--rim);background:var(--tint)}.tag.ok,.tag.bad,.tag.blue{background:color-mix(in srgb,currentColor 7%,var(--panel));border-color:color-mix(in srgb,currentColor 36%,transparent)}
+.tag .i,.small .i,.smol .i{height:14px;width:14px}
+.dot{display:inline-block;width:7px;height:7px;flex:none;border-radius:50%;background:currentColor}
+.logo,.iconbox{justify-content:center;flex:none}.logo{background:var(--gold);color:var(--on);font-weight:800;border-radius:9px;width:29px;height:29px;font-size:16px}
+.logo.mini{width:23px;height:23px;border-radius:7px;font-size:13px}
+.iconbox{width:36px;height:36px;border-radius:11px;background:var(--soft);border:1px solid var(--line)}
+.rule{border-top:1px solid var(--hair);padding-top:12px}
+.frame{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;min-width:0}
+.note{padding:11px 13px;font-size:13px;color:var(--copy);background:var(--soft);border-radius:11px;line-height:1.45;overflow-wrap:anywhere}
+.note.tint{background:var(--tint);color:var(--amber)}.note.danger{color:var(--red);background:color-mix(in srgb,var(--red) 8%,var(--panel))}
+.tabs{gap:4px;flex-wrap:wrap}.tabs .btn{min-height:32px;font-size:12.5px;padding:6px 11px;background:transparent;color:var(--muted);border-color:transparent}
+.tabs .btn[aria-pressed=true]{background:var(--tint);color:var(--amber);border-color:var(--rim)}
+/* Cornice del bozzetto */
+#tools{background:var(--panel);border-bottom:1px solid var(--line);flex:none}
+.head{padding:11px 22px 8px;gap:12px}.head .sep{width:1px;height:17px;background:var(--edge)}
+.head .actions{gap:5px}.head .btn{font-size:12.5px;min-height:33px;padding:6px 11px}
+.head .btn.ico{height:34px;width:34px}.head .btn.ico .i{width:18px}
+#rail{display:flex;padding:0 18px;gap:1px;justify-content:space-between;overflow:auto;scrollbar-width:none}
+#rail button{display:flex;align-items:center;justify-content:center;flex:auto;gap:6px;padding:10px 6px;border-bottom:2px solid transparent;color:var(--muted);font-size:12.5px;white-space:nowrap}
+#rail button[aria-current=step]{color:var(--ink);border-color:var(--gold);font-weight:650}
+#rail button span{font-size:11px;font-variant-numeric:tabular-nums;opacity:.8}
+#rail button[aria-current=step] span{color:var(--amber);opacity:1}
+#selector{display:none}
+#stage{min-height:0;flex:1;display:flex;flex-direction:column;position:relative;overflow:auto;isolation:isolate}
+#stage:focus{outline:none}
+#guide{display:flex;align-items:center;justify-content:space-between;background:var(--panel);padding:7px 20px;gap:12px;min-height:46px;flex:none;border-top:1px solid var(--line);font-size:12.5px}
+#guide .help{color:var(--muted);overflow-wrap:anywhere}#guide .help strong{color:var(--ink)}
+#guide .actions{flex-wrap:nowrap;flex:none}#guide .btn{min-height:32px;white-space:nowrap}
+#guide .ico{width:32px;height:32px}
+#alert{position:fixed;top:7px;left:50%;transform:translateX(-50%);padding:11px 16px;max-width:94%;width:max-content;z-index:20;border:1px solid var(--rim);border-radius:12px;background:var(--tint);color:var(--amber);box-shadow:var(--shadow);pointer-events:none}
+#alert:empty{display:none}
+/* Finestre di TALOS */
+.app{display:grid;grid-template-columns:215px minmax(0,1fr);height:100%;background:var(--bg);min-height:0}
+.sidebar{padding:16px 10px 10px;background:var(--panel);border-right:1px solid var(--line);overflow:auto;display:flex;flex-direction:column;gap:6px}
+.sidebar .brand{margin:0 6px 18px;gap:10px}.brand b{letter-spacing:.045em;font-size:14px}.sidebar .eyebrow{margin:16px 9px 5px}
+.navLink{width:100%;min-height:36px;padding:7px 10px;color:var(--copy);border:1px solid transparent;border-radius:10px;font-size:13px;text-align:left}
+.navLink[aria-current=page]{background:linear-gradient(90deg,var(--tint),transparent);border-color:var(--rim);color:var(--ink)}
+.sidebar .user{margin-top:auto;border-top:1px solid var(--line);padding:14px 6px 4px;font-size:12px}
+.pane{display:flex;flex-direction:column;min-width:0;min-height:0}
+.crumb{border-bottom:1px solid var(--hair);padding:12px 22px;font-size:13px;min-height:49px;flex-wrap:wrap}
+.scroll{overflow:auto;flex:1;min-height:0}
+.content{margin:auto;max-width:990px;padding:clamp(20px,3vw,42px);gap:20px}
+.width{max-width:754px}.twocol{display:grid;grid-template-columns:1.18fr 1fr;gap:16px;align-items:start}
+.subline{display:block;color:var(--muted);font-size:12.5px;font-weight:400;margin-top:3px;overflow-wrap:anywhere}
+.item{display:flex;align-items:center;gap:12px;padding:13px 0;font-size:13.5px}.item+.item{border-top:1px solid var(--hair)}
+.item:last-child{padding-bottom:0}.item:first-child{padding-top:0}
+.item .flex{overflow-wrap:anywhere}.status{border:1px solid var(--line);border-radius:14px;padding:16px;background:linear-gradient(108deg,var(--panel),var(--soft))}
+.switch{width:45px;padding:3px;border-radius:22px;border:1px solid var(--edge);background:var(--card);color:var(--muted);flex:none}
+.switch:after{content:'';display:block;width:19px;height:19px;background:currentColor;border-radius:50%}
+.switch[aria-checked=true]{background:var(--gold);border-color:var(--gold);color:var(--on)}
+.switch[aria-checked=true]:after{margin-left:auto}
+.bubble{margin-left:auto;max-width:85%;border:1px solid var(--line);background:var(--card);padding:14px 18px;border-radius:18px 18px 5px 18px;line-height:1.55}
+.bot{display:flex;align-items:flex-start;gap:12px}.bot>.logo{margin-top:1px}
+.chips{display:flex;flex-wrap:wrap;gap:7px}.list{padding-left:19px;color:var(--copy)}.list li{padding:2px 0}
+details>summary{font-size:13px;font-weight:550;color:var(--amber);padding:5px 1px}details[open] summary{margin-bottom:6px}
+.outHead{display:flex;gap:14px;align-items:flex-start}.outHead .iconbox{width:45px;height:45px;border-radius:14px}
+.pairs>div{display:flex;align-items:baseline;gap:12px;padding:5px 0;justify-content:space-between}.pairs dt{font-size:13px;color:var(--muted)}
+.pairs dd{font-weight:560;font-size:13px;text-align:right;overflow-wrap:anywhere;min-width:0}
+.pairs .total{border-top:1px solid var(--line);padding-top:10px;margin-top:5px;align-items:center}
+.pairs .total dd{font-size:21px;letter-spacing:-.5px}
+.timeline{list-style:none;padding:0;display:grid;gap:0}
+.timeline li{position:relative;display:grid;grid-template-columns:48px 20px 1fr;gap:8px;padding:0 0 16px}
+.timeline li:last-child{padding-bottom:0}
+.timeline li:not(:last-child):before{content:'';width:1px;background:var(--edge);position:absolute;left:65px;top:20px;bottom:0}
+.timeline time{font:11.5px/20px var(--mono);color:var(--muted)}.timeline .point{display:grid;place-items:center;align-self:start;height:20px}
+.timeline b{font-size:13px}.timeline p{font-size:12.5px;color:var(--muted);margin-top:2px}
+/* Chrome in primo piano e pagina del negozio dimostrativo */
+.screen{position:relative;display:flex;flex:1;min-height:0;isolation:isolate;overflow:hidden;background:var(--shop)}
+.screen.halo:after{content:'';position:absolute;inset:0;z-index:6;pointer-events:none;box-shadow:inset 0 0 0 2px #d19b46c4,inset 0 0 15px 2px #e6a54338}
+.notice{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:5;display:flex;align-items:center;gap:7px;padding:5px 12px;border-radius:9px;color:#271c0c;background:#e6b66e;border:1px solid #f1c989;box-shadow:0 3px 14px #0002;font-size:12px;font-weight:650;white-space:nowrap;pointer-events:none}
+.notice.idle{color:var(--copy);background:var(--panel);border-color:var(--edge)}
+.browser{position:relative;overflow:hidden;flex:1;min-width:0;background:var(--shop);color:var(--hi);display:flex;flex-direction:column;container-type:inline-size}
+.browserTools{background:color-mix(in srgb,var(--shop),#657895 17%);font-size:12px;color:var(--hi)}
+.winTop{gap:15px;height:36px;padding:5px 18px 0}.winTop .i{width:14px}
+.tabTitle{padding:7px 12px;width:232px;background:var(--s2);border-radius:11px 11px 0 0;white-space:nowrap}
+.urlbar{padding:6px 19px;background:var(--s2);gap:16px;border-bottom:1px solid var(--sline)}
+.address{flex:1;border-radius:30px;background:var(--shop);padding:5px 12px;font-size:12px;min-width:0}
+.address .i{width:14px;height:14px}.address span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.store{flex:1;min-height:0;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.mast{border-bottom:1px solid var(--sline);padding:0 6%;min-height:clamp(46px,7vh,65px);gap:30px;font-size:12px;font-weight:500;color:var(--low)}
+.wordmark{font-size:23px;font-weight:750;letter-spacing:-1.45px;color:var(--hi);gap:6px;line-height:1}.wave{display:inline-flex;align-items:center;gap:2px;height:23px;color:var(--mint)}
+.wave i{background:currentColor;width:3px;border-radius:4px}.wave i:nth-child(odd){height:11px}.wave i:nth-child(even){height:18px}.wave i:nth-child(3){height:23px}
+.product{display:grid;grid-template-columns:1.04fr 1fr;width:min(88%,1060px);margin:clamp(16px,3.8vh,44px) auto 0;gap:6%;align-items:start}
+.art{border-radius:22px;position:relative;overflow:hidden;background:radial-gradient(ellipse at 63% 28%,#e0e9ef 0,#abbecd 53%,#758da1 100%);height:clamp(282px,45vh,485px);color:#182a3a}
+.art svg.phones{display:block;width:100%;height:100%;filter:drop-shadow(0 10px 10px #0e223638)}
+.artLabel{position:absolute;left:18px;top:17px;background:#ffffff75;border:1px solid #ffffff50;border-radius:20px;padding:4px 11px;font-size:11px;font-weight:600;letter-spacing:.02em}
+.art .zoom{position:absolute;right:16px;bottom:15px;border-radius:50%;padding:7px;background:#ffffff82;display:grid;place-items:center}
+.product .descr{padding:4px 0;gap:clamp(7px,1.5vh,16px)}.descr p,.descr small{color:var(--low)}
+.descr .category{color:var(--mint);font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:600}
+.descr h2{color:var(--hi);font-size:clamp(32px,3.9cqw,52px);font-weight:600;letter-spacing:-.05em;line-height:1.08}
+.descr .rating{letter-spacing:2px;color:var(--mint);font-size:14px}
+.price{font-weight:550;font-size:23px;letter-spacing:-.03em}.descr .old{font-weight:400;color:var(--low);font-size:14px;text-decoration:line-through}
+.descr .swatch{width:19px;height:19px;background:#242931;box-shadow:0 0 0 2px var(--shop),0 0 0 3px var(--mint);border-radius:50%;margin:1px 5px}
+.swatch.pale{background:#ece0ca;box-shadow:none}
+.transport{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-top:3px}
+.option{position:relative;padding:11px 13px;border:1px solid var(--sline);background:var(--s2);border-radius:11px;font-size:13px}
+.option small{display:block;margin-top:4px;font-size:12px}.option.target{outline:2px solid #d59a3d;outline-offset:3px}
+.pointer{top:65%;left:70%;position:absolute;z-index:2;pointer-events:none;filter:drop-shadow(0 2px 3px #0006)}
+.pointer b{position:absolute;left:19px;top:20px;padding:2px 7px;background:#daa351;font-size:11px;color:#1b1407;border-radius:6px}
+.pointer:before{content:'';position:absolute;left:-12px;top:-13px;width:30px;height:30px;border:2px solid #dfa343;border-radius:50%;box-shadow:0 0 0 6px #e1aa4438}
+.buy{padding:12px 0;background:var(--mint);color:var(--shop);border-radius:100px;justify-content:center;font-weight:650;margin-top:10px}
+@container(max-width:850px){.product{width:91%;gap:4%}.mast{gap:18px;padding:0 4%}.option{padding:9px}.art{height:310px}}
+@container(max-width:690px){.mast .cat,.winTop>.i,.address .extra,.descr .swatches{display:none}.mast{min-height:43px}.transport{grid-template-columns:1fr}.product{margin-top:15px;grid-template-columns:42% 1fr}.art{height:232px}.artLabel,.art .zoom{display:none}.descr h2{font-size:26px}.rating{display:none}.descr .category{font-size:9px}.urlbar{gap:9px;padding:6px 12px}.tabTitle{max-width:48%;overflow:hidden}.product .descr{gap:7px}}
+/* Barra. Comandi e campo restano disponibili anche quando la scheda si allunga. */
+.hud{background:var(--panel);color:var(--ink);border:1px solid color-mix(in srgb,var(--gold) 51%,var(--line));border-radius:19px;padding:14px 16px;gap:12px;box-shadow:0 18px 52px #0005,0 3px 12px #0002;display:flex;flex-direction:column;min-width:0}
+.float{position:absolute;bottom:clamp(14px,3vh,36px);left:50%;transform:translateX(-50%);width:min(540px,calc(100% - 32px));z-index:4;max-height:calc(100% - 62px)}
+.float.high{top:53px;bottom:auto}.hudtop{gap:8px;font-size:13px;flex-wrap:wrap}
+.hud .i.chrome{width:19px;height:19px}.hudtop .small{font-variant-numeric:tabular-nums}
+.hudtop .btn.ico{min-height:26px;height:26px;width:26px;border-radius:7px}
+.hud .what{font-size:16px;line-height:1.38;font-weight:590;letter-spacing:-.2px;overflow-wrap:anywhere}
+.hud .what strong{font-weight:600;color:var(--amber)}
+.hud .body{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:1px 2px}
+.hud .body>*{flex-shrink:0}.hud .body:empty{display:none}.hud .meter{display:flex;gap:4px}
+.meter i{height:3px;flex:1;border-radius:5px;background:var(--edge)}.meter i.done{background:var(--gold)}
+.compose{display:flex;align-items:center;gap:6px;padding:4px 5px 4px 12px;border-radius:13px;background:var(--bg);border:1px solid var(--edge);flex:none}
+.compose:focus-within{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring)}
+.compose input{width:0;min-width:0;flex:1;background:none;border:0;outline:none;padding:7px 2px;font-size:13.5px}
+.compose input::placeholder{color:var(--muted);opacity:1}.compose>.i{width:15px;color:var(--green)}
+.compose .ico{width:33px;height:33px;min-height:33px;border-radius:10px}
+.hudFoot{display:flex;gap:7px;align-items:stretch;flex:none}.hudFoot .btn{flex:auto;min-height:41px;padding:7px 10px}
+.hudFoot .btn.warn{margin-left:auto}.hudFoot .btn .i{width:16px;height:16px}
+kbd{font:10.5px/1.3 var(--ui);border:1px solid currentColor;border-radius:4px;padding:1px 4px;opacity:.85}
+.dock{width:362px;flex:none;box-shadow:-8px 0 24px #0002;border-radius:0;border:0;border-left:1px solid var(--rim);z-index:4;padding:22px 18px}
+.dock .body{flex:1}.dock .hudFoot,.narrow .hudFoot{display:grid;grid-template-columns:1fr 1fr}
+.dock .hudFoot .btn,.narrow .hudFoot .btn{width:100%;margin:0}
+.dock .hudtop{margin-top:7px}.dock .what{font-size:19px}
+.shade{position:absolute;inset:0;background:#080e1987;backdrop-filter:blur(4px);z-index:2}
+.float.expanded{width:min(566px,calc(100% - 32px));bottom:50%;transform:translate(-50%,50%);max-height:calc(100% - 86px);gap:10px}
+.expanded .body{padding:1px 4px;gap:11px}.expanded .hudtop{border-bottom:1px solid var(--hair);padding-bottom:10px}
+.pay{gap:11px}.payTitle{font-size:20px;letter-spacing:-.45px}.pay .note{font-size:12.5px}
+.pay .thumb{width:50px;height:50px;background:#c4d2da;border-radius:10px;overflow:hidden;flex:none}
+.pay .thumb svg{width:100%;height:100%}.pay .item{padding:0}.pay .actions .btn{min-height:40px}
+.pay .origin{color:var(--copy);font-size:13px;overflow-wrap:anywhere}.pay .origin .i{width:15px}
+.pay .price{font-size:25px;font-weight:640;color:var(--ink)}
+.pay .listrow{display:grid;grid-template-columns:19px 1fr;gap:9px;font-size:13px;align-items:start}.pay .listrow .i{margin-top:2px}
+.sendList{border:1px solid var(--line);border-radius:12px;overflow:hidden}.sendList .row{padding:8px 11px;font-size:13px;overflow-wrap:anywhere}.sendList .row+.row{border-top:1px solid var(--line)}
+.sendList .who{width:32px;flex:none;color:var(--muted);font-size:12px}.sendList .btn{flex:none}
+.handoff{margin:auto;position:relative;text-align:center;width:min(420px,90%);display:flex;flex-direction:column;align-items:center;gap:14px;padding:30px;border:1px solid var(--sline);border-radius:20px;background:var(--s2)}
+.handoff p{color:var(--low)}.privacy{background:repeating-linear-gradient(130deg,var(--shop) 0 9px,var(--s2) 9px 10px);padding-bottom:130px}
+/* Telefono e confronto */
+.mobileScene{flex:1;min-height:0;display:grid;grid-template-columns:390px minmax(0,440px);gap:clamp(25px,6vw,92px);justify-content:center;align-items:center;padding:15px 20px;background:radial-gradient(ellipse at 30% 50%,var(--soft),transparent 65%)}
+.phone{height:100%;max-height:844px;width:390px;overflow:hidden;min-height:0;display:flex;flex-direction:column;border-radius:28px;border:1px solid var(--edge);background:var(--bg);box-shadow:var(--shadow)}
+.phoneTop,.phoneBottom{padding:13px 15px;background:var(--panel)}.phoneTop{border-bottom:1px solid var(--line);font-size:13px}
+.phoneBottom{border-top:1px solid var(--line);gap:10px}.phoneMain{padding:16px;gap:14px}
+.phone .btn{min-height:43px}.phone .compose .btn{min-height:36px;width:36px;height:36px}
+.phone .pay .actions .btn.primary{flex:1}.phoneMain .frame{padding:14px}
+.phone .hudFoot .btn{padding:8px 7px;font-size:13px}.phone .hudFoot .btn.warn{margin-left:0}
+.phone .timeline li{padding-bottom:10px}.phone .timeline li:last-child{padding:0}
+.phone .tabs .btn{padding:5px 8px;min-height:34px;font-size:12px}
+.phone .phoneMain .pay{gap:9px}.phone .phoneMain .pay .rule{gap:9px;padding-top:9px}
+.phone .phoneMain .pay .note{padding:9px}.phone .hudFoot .btn{min-height:44px}
+.remoteAside h2{font-size:29px;letter-spacing:-.7px}.remoteAside{max-height:100%;overflow:auto;gap:20px}
+.preview{display:flex;gap:13px;align-items:center;background:var(--shop);color:var(--hi);border-radius:13px;padding:12px;border:1px solid var(--sline);font-size:13px}
+.preview svg.phones{background:#b4c6d3;border-radius:9px;flex:none;width:75px;height:75px}.preview small{color:var(--low)}
+dialog{background:var(--bg);color:var(--ink);border:1px solid var(--edge);border-radius:20px;width:min(1190px,96%);max-width:100%;padding:0;max-height:94dvh;box-shadow:var(--shadow)}
+dialog::backdrop{background:#06090fc2;backdrop-filter:blur(4px)}
+dialog.side{width:min(418px,100%);height:100%;max-height:100%;border-radius:0;margin:0 0 0 auto}
+.dialogHead{position:sticky;top:0;padding:16px 21px;background:var(--panel);border-bottom:1px solid var(--line);z-index:5}
+.dialogBody{padding:20px;gap:16px}.comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+.variant{border:1px solid var(--line);border-radius:16px;padding:15px;background:var(--panel);display:flex;flex-direction:column;gap:12px;min-width:0}
+.variant h3{display:flex;align-items:center;gap:8px}.variant .actions{margin-top:auto}
+.sample{height:350px;position:relative;overflow:hidden;border:1px solid var(--edge);border-radius:12px}
+.sample>.screen{height:100%}.sample .hud{position:absolute;padding:10px;gap:8px;bottom:9px;width:calc(100% - 16px)}
+.sample .hud .what{font-size:13px}.sample .hud .btn{font-size:11.5px;min-height:30px;padding:4px 6px}
+.sample .hud .hudtop{font-size:12px}.sample .hud .small{font-size:11px}
+.sample .hud .compose{padding:3px 4px 3px 9px}.sample .hud input{font-size:12px}
+.sample .dock{width:55%;top:0;bottom:0;right:0}.sample .dock>.spread{display:none}.sample .dock{padding-top:35px}
+.sample .dock .timeline li:not(:last-child),.sample .dock .timeline p,.sample .dock .body .eyebrow{display:none}
+.sample .dock .timeline {font-size:11px}.sample .dock .timeline b{font-size:12px}
+.sample .dock .rule{padding-top:7px}.sample .dock .body{gap:7px}
+.sample:has(.dock) .browser{flex:0 0 45%}.sample .dock .hudtop .scope{display:none}
+.sample .dock .hudtop{gap:5px}.sample .dock .what{font-size:12px}
+.sample .dock .hudtop{margin:0}.sample .dock .hudFoot{gap:4px}.sample .dock .hudFoot .btn{font-size:11px}
+.sample .notice{font-size:10px;top:6px;padding:3px 6px}.sample .browserTools{display:none}
+.sample .mast{padding-top:18px;min-height:62px}.sample .product{display:block}.sample .art{height:144px}.sample:has(.dock) .art{height:212px}
+.sample .descr{display:none}.variant .pay{padding:14px;border:1px solid var(--line);background:var(--bg);border-radius:14px}
+.ref{padding-bottom:12px;border-bottom:1px solid var(--hair)}.ref p{font-size:13px;margin:4px 0}
+.ref summary{font-size:12px}.ref code{display:block;font:11.5px/1.5 var(--mono);overflow-wrap:anywhere;user-select:all;color:var(--copy);padding:4px 0}
+@media(min-width:1500px){.head,#guide{padding-inline:3%}#rail{padding-inline:2.5%}.product{width:min(84%,1200px)}.content{padding-top:50px}}
+@media(max-height:790px) and (min-width:761px){
+ .head{padding-top:7px;padding-bottom:4px}#rail button{padding-block:8px}#guide{padding-block:5px;min-height:42px}
+ .hud{gap:9px;padding:12px 14px}.product{margin-top:19px}.product .descr{gap:8px}.art{height:clamp(270px,42vh,345px)}
+ .mast{min-height:48px}.descr h2{font-size:36px}.float.expanded{max-height:calc(100% - 62px);bottom:calc(50% - 13px)}
+ .pay{gap:8px}.pairs>div{padding-block:3px}.content{padding-top:21px;padding-bottom:21px;gap:15px}
+ .phoneTop,.phoneBottom{padding:11px 14px}.phoneMain{padding:13px;gap:12px}.mobileScene{padding-block:9px}
+}
+@media(max-width:1040px){
+ .head{padding-inline:13px}.head .sep,.head .date{display:none}#rail{padding-inline:6px}#rail button{font-size:12px;gap:4px}
+ .app{grid-template-columns:178px minmax(0,1fr)}.sidebar{padding-inline:6px}.twocol{grid-template-columns:1fr}
+ .comparison .sample .hudFoot .i,.sample kbd,.sample .hudtop .small.scope{display:none}
+ .remoteAside{gap:12px}.remoteAside h2{font-size:24px}.dock{width:330px}
+}
+@media(max-width:820px){
+ #rail,.head .owner,.head .sep,#guide .help,.sidebar{display:none}
+ .app{grid-template-columns:minmax(0,1fr)}
+ #selector{display:block;flex:1;max-width:280px;font-size:13px;min-height:36px}
+ #guide{justify-content:space-between;padding:7px 12px;gap:6px}
+ #guide .btn{min-height:36px}.head{padding:8px 12px;gap:8px}.head .actions{gap:4px}
+ .head .btn{min-height:36px}.mobileScene{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;overflow:auto;padding:0}
+ .phone{flex:none;max-height:none;max-width:100%;border-radius:0}.remoteAside{display:none}
+ .crumb{padding:12px}.content{padding:18px 14px}.frame{padding:14px}
+ .comparison{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:10px}
+ .variant{width:94%;flex:none;scroll-snap-align:start;padding:10px}.dialogHead,.dialogBody{padding:14px}
+ .screen{flex-direction:column}.dock{width:100%;max-height:63%;border-left:0;border-top:1px solid var(--rim);padding:12px}
+ .dock .hudtop{margin:0}.sample .screen{flex-direction:row}.sample .dock{height:auto;max-height:none}
+}
+@media(max-width:600px){
+ body{font-size:13.5px}.head h1{font-size:14px}.head .logo{width:25px;height:25px}
+ .head .btn{padding:6px 8px;font-size:12px}.head .btn span,.head .btn:not(.ico) .i{display:none}
+ #guide .btn.next{font-size:0;gap:0;min-width:38px}#guide .actions{gap:4px}#guide .ico{width:36px}
+ #guide{padding-bottom:max(7px,env(safe-area-inset-bottom))}h2{font-size:21px}.crumb .path{display:none}
+ .bubble{max-width:96%}.bot{display:block}.bot>.logo{display:none}.item{gap:8px}.item .iconbox{display:none}
+ .frame .actions .btn{flex:auto}.tabs{gap:4px}.tabs .btn{padding:6px 9px}
+ .phone{border:0}.notice{font-size:11px;padding:4px 9px}.winTop{visibility:hidden}.mast{gap:12px}
+ .hud{gap:10px;padding:12px}.float,.float.expanded{width:calc(100% - 18px);max-height:calc(100% - 58px);bottom:10px;left:9px;transform:none;border-radius:16px}
+ .float.high{top:46px;bottom:auto}.hudtop{font-size:12px;gap:6px}.hudtop .small{font-size:11.5px}
+ .hudFoot .btn{font-size:12px;gap:5px;padding:7px 6px}.hudFoot kbd,.hudtop .scope,.hudFoot .btn:not(.warn) .i{display:none}
+ .hud .what{font-size:14px}.hud .body{gap:8px}.payTitle{font-size:18px}.pay .actions{gap:5px}
+ .pay .actions .btn{padding:7px 9px;font-size:12px}.pay .actions .btn.primary{flex:1}
+ .handoff{padding:13px;gap:8px}.privacy{padding-bottom:170px}.phone .btn{min-height:44px}
+ .sample .hud .meter,.sample .hud .small,.sample .dock .hudtop .i,.sample .dock .hudFoot .i,.sample .dock .hudFoot kbd{display:none}
+ .sample .dock{width:65%}.sample .dock .hudFoot{display:flex;flex-wrap:wrap}.sample .dock .hudFoot .btn{width:auto}
+ .sample .hud .compose input{font-size:11px}.sample .dock .hudtop{font-size:11px}
+ .variant .pay{padding:10px}.variant .pay .actions{margin-top:0}.variant .pay .actions .btn{flex:auto}
+ .dialogBody{gap:11px}.comparison{gap:9px}.dialogHead h3{font-size:15px}
+}
+@media(max-height:560px){
+ .screen:not(.example){min-height:430px}.mobileScene{min-height:430px}.hud{gap:6px}.hudFoot .btn{min-height:34px}
+}
+@media(min-width:970px){
+ .float.avoid:not(.high){left:max(20px,calc(50% - 530px));transform:none}
+ .sample .float.avoid:not(.high){left:8px}
+ .sendList .subline{display:inline;margin-left:10px}
+ .sendList .row{padding-block:5px}
+ .float.expanded{max-height:calc(100% - 58px);bottom:calc(50% - 15px)}
+ .float.expanded .pay .actions{gap:7px}
+ .timeline li{padding-bottom:13px}
+}
+@media(min-width:821px) and (max-height:850px){
+ .content{padding-block:17px;gap:14px}
+ .width .frame{gap:11px;padding:15px}
+ .width .item{padding-block:8px}
+ .width .item:first-child{padding-top:0}.width .item:last-child{padding-bottom:0}
+ .timeline li{padding-bottom:10px}
+ .float.expanded{padding:10px 14px;gap:8px}
+ .expanded .hudtop{padding-bottom:7px}
+ .expanded .pay{gap:8px}
+ .expanded .pay .pairs>div{padding-block:3px}
+ .expanded .pay .note{padding:8px 11px}
+ dialog:not(.side) .dialogHead{padding-block:9px}
+ dialog:not(.side) .dialogBody{padding-block:12px;gap:10px}
+ .variant{padding:12px;gap:9px}.variant .pay{gap:8px;padding:11px}
+ .variant .pay .pairs>div{padding-block:3px}
+}
+@media(max-width:600px){
+ .sendList .row{padding:5px 8px}.expanded .pay{gap:8px}.pointer{left:58%}
+ .head .logo{margin-right:0}.phone .phoneMain .pay .btn{min-height:44px}
+ .head h1:after{content:' · Demo';font-size:10px;font-weight:450;color:var(--muted)}
+ .sample:has(.dock) .browser{flex-basis:35%}
+ .sample .dock .hudtop .push,.sample .dock .hudtop .scope,.sample .dock .rule{display:none}
+ .sample .dock .hudtop{padding-top:25px}
+}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header id="tools">
+ <div class="head row">
+   <div class="logo">T</div><h1>Uso del computer</h1><span class="sep"></span>
+   <span class="small owner">Bozzetto per approvazione <span class="date">· 14 dicembre 2026</span></span>
+   <div class="actions push" id="controls"></div>
+ </div>
+ <nav id="rail" aria-label="Scene"></nav>
+</header>
+<main id="stage" tabindex="-1"></main>
+<footer id="guide"></footer>
+<dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+<div id="alert" role="status"></div>
+<div class="sr" id="announce" aria-live="polite"></div>
+<noscript>Per esplorare il bozzetto, attiva JavaScript locale nel browser.</noscript>
+<script>
+'use strict';
+
+const $ = s=>document.querySelector(s);
+const e = x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const glyphs={
+ sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
+ moon:'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z',close:'M6 6l12 12M6 18 18 6',back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',right:'M4 12h16m-7-7 7 7-7 7',up:'M12 20V4m-7 7 7-7 7 7',down:'M12 4v16m7-7-7 7-7-7',plus:'M4 12h16M12 4v16',
+ compare:'M3 4h18v16H3ZM12 4v16M7 9v6m10-6v6',book:'M12 6Q8 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1zm0 0v14',
+ lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',mic:'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0m-7 7v4',
+ mouse:'M6 9a6 6 0 0 1 12 0v6a6 6 0 0 1-12 0zM12 7v3',pause:'M8 5v14m8-14v14',play:'M6 4l13 8-13 8z',stop:'M5 5h14v14H5Z',
+ list:'M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+ move:'M12 3v18M9 6l3-3 3 3M9 18l3 3 3-3M3 12h18M6 9l-3 3 3 3m12-6 3 3-3 3',
+ star:'m12 3 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9Z',
+ chat:'M3 4h18v13H9l-6 4z',pc:'M3 4h18v13H3Z M12 17v4M8 21h8',phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 18h2',
+ shield:'M12 2 3 6v5q1 7 9 11 8-4 9-11V6ZM8 12l3 3 5-6',check:'M4 12l5 5L20 6',
+ yes:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6',alert:'M12 3 2 20h20ZM12 9v5m0 3h.01',
+ wait:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6m0 4h.01',block:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M6 6l12 12',
+ rotate:'M20 11a8 8 0 1 0-2 7M20 5v6h-6',eye:'M2 12q10-15 20 0-10 15-20 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+ card:'M2 5h20v14H2ZM2 9h20M6 15h4',bag:'M5 7h14l2 14H3ZM9 9V6a3 3 0 1 1 6 0v3',mail:'M3 5h18v14H3ZM3 6l9 7 9-7',
+ world:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18',sliders:'M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7ZM13 15h4v4h-4Z',
+ magnify:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',file:'M5 3h9l5 5v13H5ZM14 3v6h5M9 13h6m-6 4h4',
+ dash:'M4 12h16',square:'M5 5h14v14H5Z',dots:'M12 5h.01M12 12h.01M12 19h.01',folder:'M2 6h8l2 2h10v12H2Z',
+ person:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21q1-7 8-7t8 7',signal:'M2 8q10-8 20 0M6 12q6-5 12 0M9 16q3-2 6 0m-3 4h.01'
+};
+const I=(n,cls='')=>n==='chrome'?`<svg class="i chrome" viewBox="0 0 24 24" aria-hidden="true" style="stroke:none"><path fill="#eb6757" d="M2.5 6A11 11 0 0 1 22 7H12l-4.4 7.5Z"/><path fill="#efbd4c" d="M22 7a11 11 0 0 1-10 16l5-9-5-7Z"/><path fill="#60b884" d="M12 23A11 11 0 0 1 2.5 6l5.2 9H16Z"/><circle cx="12" cy="12" r="5" fill="#498aea" stroke="white" stroke-width="1.5"/></svg>`:
+ `<svg aria-hidden="true" class="i ${cls}" viewBox="0 0 24 24"><path d="${glyphs[n]}" ${n==='stop'?'fill="currentColor"':n==='pause'?'style="stroke-width:3.6"':''}/></svg>`;
+const btn=(a,t,ic='',cl='',attrs='')=>`<button type="button" class="btn ${cl}" data-a="${a}" ${attrs}>${ic?I(ic):''}${t}</button>`;
+const ico=(a,ic,t,cl='ghost')=>btn(a,'',ic,'ico '+cl,`aria-label="${t}" title="${t}"`);
+const tag=(t,c='',ic='')=>`<span class="tag ${c}">${ic?I(ic):''}${t}</span>`;
+const tabs=(prefix,labels,sel,label)=>`<div class="tabs" role="group" aria-label="${label}">${labels.map((n,j)=>btn(prefix+j,n,'','',`aria-pressed="${j===sel}"`)).join('')}</div>`;
+const logo='<span class="logo mini">T</span>';
+const box=(i,c='')=>`<span class="iconbox ${c}">${I(i,'big')}</span>`;
+const item=(i,t,p,action='',color='')=>`<div class="item">${i?box(i,color):''}<div class="flex"><b>${t}</b><span class="subline">${p}</span></div>${action}</div>`;
+const pair=(n,v,c='')=>`<div class="${c}"><dt>${n}</dt><dd>${v}</dd></div>`;
+const step=(idx,n=7)=>`<div class="meter" aria-hidden="true">${Array.from({length:n},(_,i)=>`<i class="${i<idx?'done':''}"></i>`).join('')}</div>`;
+const steps=arr=>`<ol class="timeline">${arr.map(([time,name,desc,ic='yes',color='ok'])=>`<li><time>${time}</time><span class="point ${color}">${I(ic)}</span><div><b>${name}</b>${desc?`<p>${desc}</p>`:''}</div></li>`).join('')}</ol>`;
+const word=`<span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>`;
+// Disegno originale incorporato. Ogni istanza ha gradienti indipendenti.
+let artCount=0;
+function phones(){
+ const k='h'+(++artCount);
+ return `<svg class="phones" viewBox="0 0 490 410" role="img" aria-label="Cuffie wireless Aria S1 in grafite, viste di tre quarti">
+ <defs>
+ <linearGradient id="band"><stop stop-color="#0b1017"/><stop offset=".18" stop-color="#323d49"/><stop offset=".35" stop-color="#535f6e"/><stop offset=".58" stop-color="#29333f"/><stop offset=".78" stop-color="#111820"/><stop offset="1" stop-color="#26333e"/></linearGradient>
+ <linearGradient id="steel" x2=".95" y2=".3"><stop stop-color="#151b21"/><stop offset=".25" stop-color="#83909a"/><stop offset=".5" stop-color="#333e48"/><stop offset=".85" stop-color="#11161e"/><stop offset="1" stop-color="#6c7684"/></linearGradient>
+ <linearGradient id="plate" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#677585"/><stop offset=".19" stop-color="#414e5d"/><stop offset=".69" stop-color="#212934"/><stop offset="1" stop-color="#111720"/></linearGradient>
+ <radialGradient id="pad" cx=".43" cy=".45" r=".57"><stop stop-color="#05080b"/><stop offset=".52" stop-color="#10151a"/><stop offset=".65" stop-color="#161b22"/><stop offset=".83" stop-color="#343c46"/><stop offset=".93" stop-color="#20262e"/><stop offset="1" stop-color="#0b1016"/></radialGradient>
+ <radialGradient id="shadow"><stop stop-color="#132231" stop-opacity=".55"/><stop offset="1" stop-color="#203040" stop-opacity="0"/></radialGradient>
+ <pattern id="grain" width="3" height="3" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".65" fill="#e3eefa" opacity=".18"/></pattern>
+ </defs>
+ <ellipse cx="249" cy="372" rx="182" ry="25" fill="url(#shadow)"/>
+ <g transform="rotate(-13 245 200)">
+ <path d="M105 235C81 92 141 24 249 26C364 26 405 129 380 237" fill="none" stroke="#101720" stroke-width="26"/>
+ <path d="M107 203C91 91 153 50 226 48C327 44 367 112 361 197" fill="none" stroke="#293340" stroke-width="32"/>
+ <path d="M110 174C115 68 191 46 243 53C302 58 356 103 358 172" fill="none" stroke="#111720" stroke-width="20"/>
+ <path d="M87 201C69 52 166 4 249 10C356 16 418 97 393 215L363 210C383 94 310 41 231 35C150 29 94 100 113 199Z" fill="url(#band)" stroke="#84909b" stroke-width="1.25"/>
+ <path d="M91 164C82 68 159 0 270 16" fill="none" stroke="#a9b5c3" opacity=".55" stroke-width="2"/>
+ <path d="M89 178l23-1 5 47-24 2zM366 177l31 2-5 60-34-4z" fill="url(#steel)"/>
+ <g transform="rotate(-8 144 262)">
+ <rect x="69" y="188" width="107" height="157" rx="53" fill="url(#band)" stroke="#18212b" stroke-width="2"/>
+ <rect x="89" y="188" width="104" height="162" rx="50" fill="#090d12"/>
+ <rect x="104" y="188" width="104" height="166" rx="51" fill="url(#pad)"/>
+ <ellipse cx="160" cy="271" rx="47" ry="81" fill="url(#pad)" stroke="#3b4149" stroke-width="2"/>
+ <ellipse cx="164" cy="274" rx="27" ry="55" fill="#0b1016"/>
+ <ellipse cx="164" cy="274" rx="24" ry="53" fill="url(#grain)"/>
+ <rect x="73" y="177" width="28" height="87" rx="13" fill="url(#plate)"/>
+ </g>
+ <g transform="rotate(32 330 279)">
+ <rect x="237" y="185" width="125" height="179" rx="61" fill="url(#pad)" stroke="#111820" stroke-width="2"/>
+ <rect x="240" y="188" width="125" height="174" rx="61" fill="url(#grain)" opacity=".55"/>
+ <rect x="264" y="187" width="117" height="176" rx="58" fill="#0b1017"/>
+ <rect x="271" y="190" width="119" height="171" rx="60" fill="url(#steel)" stroke="#101620" stroke-width="2"/>
+ <rect x="280" y="190" width="120" height="170" rx="59" fill="url(#band)" stroke="#121b23" stroke-width="2"/>
+ <rect x="289" y="197" width="112" height="155" rx="56" fill="url(#plate)" stroke="#8394a6" stroke-opacity=".44" stroke-width="1.5"/>
+ <path d="M349 151h28l-6 75q-2 16-15 17-17 1-17-15z" fill="url(#plate)" stroke="#181f2a" stroke-width="1.5"/>
+ <path d="M350 151l-9 74" stroke="#778694" fill="none" opacity=".72"/>
+ <circle cx="355" cy="229" r="8" fill="#26313d" stroke="#485661"/>
+ <path d="M333 284v8m5-12v16m5-20v24m5-20v16m5-12v8" stroke="#9cabb7" stroke-width="2.6" stroke-linecap="round"/>
+ <path d="M298 352l15 5" stroke="#0a1119" stroke-width="5" stroke-linecap="round"/><circle cx="288" cy="344" r="2" fill="#b9f4d0"/>
+ </g></g></svg>`.replace(/(id="|url\(#)/g,'$1'+k);
+}
+
+const names=['Preparazione','Chat','In azione','Correzione','Pagamento','Invio','Passaggio','Recupero','Esito','Cronologia','Telefono'];
+const clues=[
+ 'Accendi la funzione e risolvi i tre problemi. In «App e luoghi» puoi revocare ogni accesso.',
+ 'La chat conserva la richiesta, il perimetro del lavoro e il limite fissato dalla persona.',
+ 'La barra resta fuori dalle catture e dai clic di TALOS. Prova il microfono simulato o premi Esc.',
+ 'Invia la correzione. Il vecchio clic viene scartato prima della ripresa.',
+ 'Prova anche un prezzo sopra il tetto. La stessa richiesta si chiude ovunque con una sola risposta.',
+ 'La posta è un esempio separato. Un rifiuto annulla l’intero gruppo.',
+ 'Passa il controllo a TALOS per confrontare la pagina attuale con quella lasciata in sospeso.',
+ 'Cambia tipo di errore. Il recupero conserva i passi riusciti e scarta il clic precedente.',
+ 'Cambia esito per vedere quali prove servono. Una richiesta inviata può restare senza risposta.',
+ 'Apri i dettagli della verifica o filtra gli interventi. Le immagini del PC non vengono conservate.',
+ 'Prova una pausa o una perdita di rete. I comandi dipendono dalla conferma del PC.'
+];
+const order='Cuffie Aria S1',domain='sonora.example',phrase='Solo consegna standard, niente extra.';
+const variants=['A','A'];
+let scene=matchMedia('(max-width:600px)').matches?10:2, dark=true, comparison=0, state, timer, toastTimer;
+const config={on:false,fix:[false,false,false],cloud:false,revoked:new Set(),changed:false,remember:false};
+function fresh(i){
+ return {tab:0,paused:false,high:false,steps:false,mic:false,correction:'',draft:i===3?phrase:'',phase:'',
+ outcome:0,tooHigh:false,chat:false,private:i===6,recheck:false,limit:false,remote:0,offline:false,
+ synced:false,waiting:false,stoppedAfter:false,send:false,scope:'once'};
+}
+function go(n,props={}){
+ clearTimeout(timer);clearTimeout(toastTimer);$('#alert').textContent='';
+ scene=n;state=Object.assign(fresh(n),props);
+ if(scene===5)state.send=true;
+ $('#stage').scrollTop=0;render();
+ $('#stage').focus({preventScroll:true});
+ $('#announce').textContent='Scena '+(n+1)+', '+names[n];
+}
+function toast(msg){
+ clearTimeout(toastTimer);$('#alert').textContent=msg;
+ toastTimer=setTimeout(()=>$('#alert').textContent='',2900);
+}
+function drawNav(){
+ $('#controls').innerHTML=btn('compare','<span>Confronta </span>A/B','compare','pick')+
+ btn('sources','Fonti','book','ghost')+ico('theme',dark?'sun':'moon',dark?'Tema chiaro':'Tema scuro');
+ $('#rail').innerHTML=names.map((n,j)=>`<button data-a="go${j}" ${scene===j?'aria-current="step"':''}><span>${String(j+1).padStart(2,'0')}</span>${n}</button>`).join('');
+ $('#guide').innerHTML=`<select id="selector" aria-label="Scena">${names.map((n,i)=>`<option value="${i}" ${i===scene?'selected':''}>${i+1} · ${n}</option>`).join('')}</select>
+ <div class="help"><strong>Simulazione</strong> &nbsp;·&nbsp; ${clues[scene]}</div>
+ <div class="actions">${ico('prev','back','Scena precedente')}${btn('next',`${scene===10?'Ricomincia':names[scene+1]} ${I('right')}`,'','smol next')}</div>`;
+}
+function shell(head,body,sub='Uso del computer',right=''){
+ const links=[[1,'chat','Chat'],[0,'sliders','Strumenti e permessi'],[9,'clock','Cronologia'],[10,'phone','Telefono']];
+ const link=([index,ic,text])=>`<button class="navLink" data-a="go${index}" ${scene===index?'aria-current="page"':''}>${I(ic)}${text}</button>`;
+ return `<div class="app"><aside class="sidebar"><div class="row brand"><span class="logo">T</span><b>TALOS</b></div>
+ ${links.map(link).join('')}<div class="eyebrow">Sessioni</div>
+ ${link([8,'bag','Cuffie sotto i 50 €'])}${link([5,'mail','Preventivo audio'])}
+ <div class="row user">${box('pc')}<div>PC Studio<span class="subline">Windows · Personale</span></div></div></aside>
+ <section class="pane"><div class="row crumb"><span class="path muted">${sub} &nbsp; / &nbsp;</span><b>${head}</b><span class="push"></span>${right||tag('Anteprima','amber')}</div>
+ <div class="scroll">${body}</div></section></div>`;
+}
+const grants=[
+ ['chrome','Google Chrome','Lettura, clic e scrittura · fino alle 21:00'],
+ ['pc','Impostazioni Windows','Solo lettura · fino alla revoca'],
+ ['world','archivio.example','Lettura e clic · fino al 15 dicembre'],
+ ['folder','Documenti / Preventivi','Solo lettura · fino alla revoca'],
+ ['world',domain,'Solo per gli acquisti · fino alla revoca']
+];
+function grant(i){
+ let [ic,name,p]=grants[i],rev=config.revoked.has(i);
+ if(i===0&&config.remember)p='Lettura, clic e scrittura · fino alla revoca';
+ return item(ic,name,rev?'Revocato · servirà un nuovo consenso':p,rev?tag('Revocato','muted'):btn('revoke'+i,'Revoca','','smol',`aria-label="Revoca ${name}"`));
+}
+function settings(){
+ config.visited=true;
+ const {on,fix,cloud}=config,missing=fix.filter(x=>!x).length,ready=on&&!missing;
+ const checks=[
+ ['eye','Modello visivo',cloud?'OpenRouter · le immagini della finestra vanno al fornitore':'Ollama · modello con visione sul PC','Il modello scelto legge solo testo.','Scegli modello'],
+ ['pc','Aiutante di Windows','Firma e versione verificate','Componente assente. Mouse e tastiera non disponibili.','Installa'],
+ ['shield','Arresto di emergenza','Esc e intervento su mouse e tastiera rilevati','Il sensore non risponde. Avvio bloccato.','Riprova']
+ ];
+ const head=!on?'Spento di serie':ready?'Pronto su questo PC':missing===1?'Manca un controllo':`Mancano ${missing} controlli`;
+ return shell('Strumenti agente e permessi',`<div class="content stack">
+ <div class="spread wrap"><h2>Uso del computer</h2>${tabs('tab',['Stato del PC','App e luoghi'],state.tab,'Centro permessi')}</div>
+ ${state.tab===0?`<div class="row status">${box(ready?'yes':on?'alert':'pc',ready?'ok':on?'amber':'muted')}
+ <div class="flex"><h3>${head}</h3><span class="subline">${on?ready?'TALOS agirà solo sulla finestra in primo piano.':'Nessun compito può partire finché il PC non è pronto.':'Attivalo per verificare il PC. Mouse e tastiera rimangono a te.'}</span></div>
+ <button role="switch" class="switch" aria-label="Attiva uso del computer" aria-checked="${on}" data-a="on"></button></div>
+ <div class="twocol"><section class="stack frame"><div class="spread"><h3>Verifiche prima di partire</h3>${tag(3-missing+' / 3',ready?'ok':'')}</div>
+ <div>${checks.map(([i,t,yes,no,fixLabel],j)=>item(i,t,!on?'Da verificare':fix[j]?yes:no,!on?'':fix[j]?I('yes','ok'):btn('fix'+j,fixLabel,'','smol pick'),!on?'muted':fix[j]?'ok':'amber')).join('')}</div>
+ ${on&&fix[0]?`<div class="rule stack tight"><b>Chi vede la finestra</b>${tabs('model',['Sul PC · Ollama','Nel cloud'],+cloud,'Elaborazione')}<small>${cloud?'Il fornitore riceve le immagini a ogni passo autorizzato.':'Le immagini restano su questo PC. Il sito riceve i dati che inserisci.'}</small></div>`:''}</section>
+ <section class="stack frame"><h3>Cosa permetti</h3>
+ <p>TALOS può vedere e usare la finestra autorizzata. Sul desktop di Windows deve restare davanti a tutte le altre.</p>
+ <div class="note"><b>Su richiesta</b><br>Prima di iniziare vedi app, luoghi e durata. Puoi revocare gli accessi ricordati.</div>
+ <details><summary>Che cosa cambia con Accesso pieno?</summary><p class="small">TALOS può iniziare senza chiedere e può eseguire alcuni invii o cancellazioni senza un altro avviso. «Paga» e «Pay» richiedono sempre la tua conferma, anche sotto il tetto.</p></details>
+ ${ready?btn('startChat','Vai alla chat','right','primary'):on?btn('allChecks','Simula i controlli superati','check'):btn('on','Attiva e verifica','shield','primary')}
+ </section></div>`:
+ `<div class="note tint row">${I('alert')}<div class="flex">${config.changed?'Modifica esterna controllata. Nessun nuovo accesso consentito.':'Una modifica esterna ha chiesto accesso a Download. Il permesso resta sospeso.'}</div>${config.changed?'':btn('declineChange','Rifiuta','','smol')}</div>
+ <div class="twocol"><div class="frame"><h3>Applicazioni</h3>${grant(0)}${grant(1)}</div><div class="frame"><h3>Siti e cartelle</h3>${grant(2)}${grant(3)}${config.remember?grant(4):''}</div></div>
+ <p class="small">Le autorizzazioni ricordate restano elencate anche a funzione spenta. La revoca blocca nuovi accessi e mette in pausa un compito che le sta usando. Un permesso sul sito non vale come consenso al pagamento.</p>`}
+ </div>`,'Impostazioni');
+}
+function chat(){
+ const remote=!config.on||config.cloud,blocked=config.visited&&(!config.on||!config.fix.every(Boolean));
+ return shell('Cuffie sotto i 50 €',`<div class="content width stack">
+ <div class="bubble">Su Sonora trova le cuffie Bluetooth più economiche con almeno 30 ore di autonomia. Metti un paio nel carrello. Massimo 50 € con la consegna. Mostrami tutto prima di pagare.</div>
+ <div class="bot">${logo}<div class="stack flex"><p>Confronto i modelli, preparo il carrello e mi fermo prima di pagare.</p>
+ <div class="frame stack"><div class="spread wrap"><h3>${blocked?'Il PC non è pronto':'Posso usare Chrome?'}</h3>${tag('Su richiesta','amber','shield')}</div>
+ <div>${item('chrome','Google Chrome · '+domain,'Nuova finestra in primo piano · posso leggere, cliccare e scrivere.')}
+ ${item(remote?'world':'pc',remote?'Modello nel cloud · OpenRouter':'Modello sul PC · Ollama',remote?'Il fornitore vedrà la finestra autorizzata.':'Le immagini della finestra rimangono sul PC.')}</div>
+ <div class="note stack tight"><div class="spread"><b>Tetto dell’acquisto</b><b class="num">50,00 €</b></div>
+ <small>Spedizione inclusa. Chiederò conferma per pagare. Il costo di TALOS compare a parte.</small></div>
+ <div class="stack tight"><label for="scope" class="small">Durata del permesso per Chrome e il sito</label>
+ <select id="scope"><option value="once">Solo per questo compito</option><option value="remember">Consenti sempre per questi luoghi · fino alla revoca</option></select></div>
+ <p class="small">Il PC sarà occupato. Usa la barra protetta per correggermi. Premi Esc per fermarmi.</p>
+ <div class="actions">${btn('go0','Permessi','sliders','ghost')}${btn('cancel','Annulla')}${blocked?btn('go0','Completa la preparazione','shield','primary'):btn('launch','Consenti e avvia','play','primary')}</div>
+ </div></div></div></div>`,'Chat',tag('PC Studio','', 'pc'));
+}
+
+function browser({target=0,privateMode=false,mail=false,changed=false,origin=false}={}){
+ const site=origin?'Indirizzo non leggibile':mail?'posta.example':domain;
+ const cursor=`<span class="pointer"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l15 12-7 1-3 7z" fill="#dfa442" stroke="#1b1407" stroke-width="1.4" stroke-linejoin="round"/></svg><b>TALOS</b></span>`;
+ const delivery=(i,n,price,when)=>`<div class="option ${target===i?'target':''}"><div class="spread"><b>${n}</b>${price} €</div><small>${when}</small>${target===i?cursor:''}</div>`;
+ return `<div class="browser" aria-label="Anteprima di Chrome in primo piano">
+ <div class="browserTools"><div class="row winTop"><div class="tabTitle row">${I(mail?'mail':'bag')} ${mail?'Posta · Bozza':'Aria S1 – Sonora'} <span class="push"></span>${I('close')}</div>${I('plus')}<span class="push"></span>${I('dash')}${I('square')}${I('close')}</div>
+ <div class="row urlbar">${I('back')}${I('next')}${I('rotate')}<div class="address row">${I('sliders')}<span>${site}<span class="extra" style="color:var(--low)">${origin||privateMode?'':mail?'/bozze':changed?'/carrello':'/cuffie/aria-s1'}</span></span><span class="push"></span>${I('star')}</div>${I('person')}${I('dots')}</div></div>
+ ${privateMode?`<div class="store privacy"><div class="handoff">${I('lock','big')}<h2>Controlli tu</h2><p>La finestra è nascosta a TALOS. Completa il passaggio privato sul PC e chiudi eventuali dati riservati.</p></div></div>`:
+ mail?`<div class="store"><div class="row mast">${I('mail')} Posta · Studio</div><div class="product"><h2>Preventivo audio</h2><p>Bozze · 1</p></div></div>`:
+ `<div class="store"><div class="row mast"><span class="wordmark row">${word}sonora</span><span class="cat" style="color:var(--hi)">Cuffie</span><span class="cat">Auricolari</span><span class="cat">Diffusori</span><span class="cat">Assistenza</span>
+ <span class="push"></span>${I('magnify')}${I('person')}${I('bag')}</div>
+ <div class="product"><div class="art">${phones()}<span class="artLabel">Serie 01</span><span class="zoom">${I('magnify')}</span></div>
+ <div class="stack descr"><div class="category">Cuffie wireless &nbsp; / &nbsp; Serie Aria</div>
+ <h2>Aria S1</h2><div class="row wrap"><span class="price">39,00 €</span><span class="old">59,00 €</span><span class="push"></span><span class="rating">★★★★★</span><small>4,8 (216)</small></div>
+ <p>Bluetooth 5.3 &nbsp;·&nbsp; Autonomia 36 ore</p><div class="row swatches"><span class="swatch"></span><span class="swatch pale"></span><small>Grafite</small></div>
+ <div class="transport">${delivery(1,'Standard','3,90','Entro il 17 dic')}${delivery(2,'Rapida','8,90','Domani, 15 dic')}</div>
+ <div class="buy row">${I('bag')}${changed?'Vai al carrello':'Aggiungi al carrello'}</div></div></div></div>`}
+ </div>`;
+}
+function notice(idle=''){
+ return `<div class="notice ${idle?'idle':''}"><span class="dot"></span>${idle||'TALOS sta usando il computer'}</div>`;
+}
+function compose(sample=false){
+ const value=sample?'':state.draft;
+ return `<div class="compose" title="La barra è esclusa dalle catture e dai clic di TALOS. Solo il messaggio inviato arriva al modello.">${I('lock')}
+ <input aria-label="Messaggio protetto per TALOS" autocomplete="off" placeholder="Scrivi a TALOS · campo protetto" maxlength="180" value="${e(value)}">
+ ${ico('mic','mic','Simula il microfono senza registrare',!sample&&state.mic?'pick':'ghost')}${ico('submit','up','Invia la correzione','primary')}</div>`;
+}
+const liveEvents=()=>[
+ ['00:05','Chrome in primo piano',domain,'chrome',''],
+ ['00:19','Tre modelli confrontati','Aria S1 · 36 ore di autonomia'],
+ ['00:31','Prezzo letto','39,00 € · un paio in grafite'],
+ ['00:38','Consegna da scegliere','Standard 3,90 € · rapida 8,90 €','clock','amber']
+];
+const localCost=(end=false)=>config.on&&!config.cloud?'0,00 €':end?'0,05 €':'0,03 €';
+function stopButton(source='stop'){
+ return btn(source,`Ferma${source==='stop'?'<kbd>Esc</kbd>':''}`,'stop','warn');
+}
+function hud(sample='',content='',meta={}){
+ const s=sample?fresh(2):state,kind=sample||variants[0],dock=kind==='B'&&!content;
+ const pause=s.paused||s.mic, corr=s.correction, action=s.mic?'Dettatura simulata · rileggi e invia':pause?'In pausa · nessun clic in corso':corr?'Seleziono':'Confronto i costi di consegna';
+ const target=corr?'Standard · 3,90 €':'Rapida · 8,90 €';
+ const [sec,count]=meta.mail?['00:24',3]:content?[meta.sec||(s.limit?'10:04':'01:04'),6]:corr?['00:43',5]:['00:38',4];
+ const fixed=!!content;
+ return `<section aria-label="Barra di supervisione" class="hud ${(corr||s.steps||s.mic)&&!fixed&&!dock?'avoid':''} ${fixed?'float expanded':dock?'dock':'float'} ${s.high&&!fixed?'high':''}">
+ ${dock?`<div class="spread">${logo}<b class="flex">Uso del computer</b>${tag('In primo piano','amber')}</div>`:''}
+ <div class="row hudtop">${I('chrome')}<b>Chrome</b><span class="small scope">${meta.origin?'Origine incerta':meta.mail?'posta.example':domain}</span>
+ <span class="push"></span><span class="small num">${count}/${meta.mail?4:7}</span><span class="small num">· &nbsp;${sec} &nbsp;·&nbsp; ${localCost()}</span>
+ ${!dock&&!fixed?ico('move','move',s.high?'Sposta la barra in basso':'Sposta la barra in alto'):''}</div>
+ ${!fixed?step(count):''}
+ <div class="body">
+ ${content||`<div class="what">${action}${!pause?` <strong>→ ${target}</strong>`:''}</div>
+ ${s.mic?`<div class="note tint">Esempio trascritto. Modificalo oppure invialo. Il microfono reale è spento.</div>`:
+ corr?`<div class="note"><b class="ok">${I('check')} Ricevuto</b> · «${e(corr)}»<br>${corr===phrase?'Scartata la consegna rapida. Totale previsto 42,90 €.':'Il clic è sospeso. Il bozzetto accetta la correzione di esempio. Puoi riscriverla con il microfono.'}</div>`:
+ pause?`<small>PC in pausa · il controllo resta a TALOS. Per agire in privato scegli «Prendo io».</small>`:
+ !sample&&scene===3?`<div class="note tint">Rileggi il messaggio nel campo protetto e premi Invio.</div>`:''}
+ ${dock&&s.chat?`<div class="stack rule"><span class="eyebrow">Chat · Cuffie sotto i 50 €</span><p class="note">Scegli un paio con almeno 30 ore di autonomia. Mostrami tutto prima di pagare.</p><p>Aria S1 costa 39 €. Sto controllando le spese di consegna.</p></div>`:s.steps||dock?`<div class="stack rule"><span class="eyebrow">Passi del compito</span>${steps(liveEvents())}</div>`:''}`}
+ </div>
+ ${!sample&&scene===3&&corr&&!pause?btn('go4','Rivedi il pagamento','card','primary'):''}
+ ${compose(!!sample)}
+ ${fixed?`<div class="spread"><small>${meta.foot||'In pausa · comandi protetti'}</small>${stopButton()}</div>`:
+ `<div class="hudFoot">${btn('pause',pause?'Riprendi':'Pausa',pause?'play':'pause')}${btn('take','Prendo io','mouse','',`aria-label="Prendo io il controllo"`)}
+ ${btn(dock?'chatView':'steps',dock?(s.chat?'Passi':'Chat'):s.steps?'Chiudi':'Passi',dock&&!s.chat?'chat':'list','',`aria-expanded="${s.steps||dock}"`)}${stopButton()}</div>`}
+ </section>`;
+}
+function live(sample=''){
+ const s=sample?fresh(2):state,hold=s.paused||s.mic;
+ return `<div class="screen ${sample?'example':''} ${hold?'':'halo'}">${notice(hold?'TALOS in pausa':'')}
+ ${browser({target:hold?0:s.correction?1:2})}${hud(sample)}</div>`;
+}
+function overlay(body,meta={}){
+ if(state.note)body=`<div class="note tint">Ricevuto · «${e(state.note)}»<br>Ho sospeso l’azione. Puoi riprendere il controllo per modificare i dati.</div><div class="actions">${btn('take','Prendo io','mouse','primary')}</div>`;
+ const card=hud('',body,meta);
+ if(state.chat)return shell('Conferma in chat',`<div class="content width stack"><div class="bot">${logo}<div class="stack flex"><p>Sto aspettando una sola risposta. La vedrai anche nella barra e sul telefono.</p>
+ <div class="frame stack">${body}${compose()}<div class="spread"><small>In pausa · ${localCost()}</small>${stopButton()}</div></div></div></div></div>`,'Chat');
+ return `<div class="screen">${notice(meta.notice||'TALOS in pausa')}${browser({changed:true,...meta})}<div class="shade"></div>${card}</div>`;
+}
+function handoff(){
+ const s=state;
+ if(!s.recheck)return `<div class="screen">${notice('Controlli tu · TALOS non guarda')}${browser({privateMode:true,mail:s.send})}
+ <section class="hud float"><div class="row">${I('lock','ok')}<b>Mouse e tastiera sono tuoi</b><span class="push small">${s.send?'Posta':'Chrome'} · ${localCost()}</span></div>
+ <p class="small">Catture e azioni sospese. Alla restituzione TALOS rileggerà solo la finestra autorizzata. I clic preparati prima sono annullati.</p>
+ ${compose()}<div class="spread">${btn('return','Restituisci a TALOS','right','primary')}${stopButton()}</div></section></div>`;
+ const info=s.send?'La bozza è ancora aperta. Ricontrollerò tutti i destinatari.':'Sei passato dalla scheda prodotto al carrello. Resta un solo paio, con consegna standard.';
+ return overlay(`<h3>Ho riletto la finestra</h3>${item('chrome',s.send?'posta.example · Bozze':domain+' · Carrello',info)}
+ <div class="note">Il vecchio clic è stato scartato. ${s.send?'L’invio':'Il pagamento'} richiede ancora la tua conferma.</div>
+ <div class="actions">${btn('take','Torno io','mouse')}${btn('resumeHandoff','Riprendi da qui','play','primary')}</div>`,{notice:'Controllo restituito · in pausa',mail:s.send});
+}
+
+function payment(variant=variants[1],sample=false,remote=false){
+ const over=!sample&&state.tooHigh,ship=over?'12,90 €':'3,90 €',total=over?'51,90 €':'42,90 €';
+ const origin=`<div class="row origin">${I('lock')}<span>Chrome · https://<b>${domain}</b></span></div>`;
+ const first=`<div class="spread wrap"><h3 class="payTitle">Confermi il pagamento?</h3>${tag('Un solo acquisto','amber')}</div>${origin}
+ <div class="row"><div class="thumb">${phones()}</div><div class="flex"><b>1 × Cuffie Aria S1</b><span class="subline">Sonora · Grafite · 36 ore</span></div><b>39,00 €</b></div>
+ <dl class="pairs">${pair('Spedizione standard',ship)}${pair('Totale con IVA · EUR',total,'total')}${pair('Metodo','Visa •• 42')}${pair('Tetto del compito',`50,00 € · <span class="${over?'bad':'ok'}">${over?'superato di 1,90 €':'restano 7,10 €'}</span>`)}</dl>`;
+ const req=(title,value,bad=false)=>`<div class="listrow">${I(bad?'block':'yes',bad?'bad':'ok')}<div><b>${title}</b><span class="subline">${value}</span></div></div>`;
+ const second=`<div class="spread wrap"><div><small>Da autorizzare · EUR, IVA inclusa</small><h3 class="price">${total}</h3></div>${tag(over?'Oltre il tetto':'Entro il tetto',over?'bad':'ok')}</div>
+ ${origin}<div class="stack rule">${req('Massimo 50,00 € con consegna',over?'1,90 € oltre il limite':'7,10 € sotto il limite',over)}
+ ${req('1 × Cuffie Aria S1 · Grafite','Sonora · 36 ore di autonomia · 39,00 €')}
+ ${req('Solo consegna standard',ship+' · niente extra')}</div>
+ <div class="spread rule"><span class="small">Metodo di pagamento</span><b>Visa •• 42</b></div>`;
+ return `<section class="pay stack">${variant==='A'?first:second}
+ <div class="note ${over?'danger':''}">${over?'Il costo di spedizione è cambiato. Acquisto bloccato. Rivedi il carrello.':'«Mostrami tutto prima di pagare.» Il sì vale una volta sola per questi dati. Se cambiano, te lo richiederò.'}</div>
+ <div class="actions">${btn('cancel','Annulla')}${btn('take',remote?'Faccio io sul PC':'Faccio io')}${btn('approve','Autorizza '+total,'','primary',over?'disabled':'')}</div>
+ ${sample?'':`<div class="spread wrap">${btn('over',over?'Ripristina prezzo':'Simula aumento','','ghost smol')}
+ ${remote?tag('Richiesta 48','muted'):btn('chatView',state.chat?'Mostra nella barra':'Mostra in chat',state.chat?'pc':'chat','ghost smol')}</div>`}
+ </section>`;
+}
+const contacts=[['A','Marta Riva','marta@onda.example'],['Cc','Luca Conti','luca@onda.example'],['Ccn','Ada Villa','ada@studio.example']];
+function mailCard(){
+ return `<section class="pay stack"><div class="spread wrap"><h3 class="payTitle">Invio questo messaggio?</h3><div class="row tight">${tag('3 destinatari','amber','mail')}${btn('chatView',state.chat?'Barra':'Chat','chat','ghost smol')}</div></div>
+ <div class="origin">Chrome · https://<b>posta.example</b> &nbsp; · &nbsp; Da acquisti@studio.example</div>
+ <div class="sendList">${contacts.map(([r,n,a])=>`<div class="row"><span class="who">${r}</span><div class="flex"><b>${n}</b><span class="subline">${a}</span></div>${btn('deny','No','','smol ghost',`aria-label="Rifiuta ${n} e annulla tutto il gruppo"`)}</div>`).join('')}</div>
+ <div class="note"><b>Preventivo audio</b><br>Buongiorno, in allegato trovate la proposta per lo studio. Attendo un vostro riscontro.<div class="row small" style="margin-top:7px">${I('file')} Preventivo.pdf · 148 kB</div></div>
+ <small>Il sì vale per questo messaggio e solo per queste persone. Un «No» annulla tutto il gruppo. Un nuovo indirizzo richiederà un’altra conferma.</small>
+ <div class="actions">${btn('deny','Annulla tutto')}${btn('take','Faccio io')}${btn('approve','Invia a 3 persone','mail','primary')}</div>
+ </section>`;
+}
+function progressCard(){
+ const s=state, sent=s.phase==='sent', mail=s.send;
+ return `<section class="stack"><div class="row">${box(sent?'clock':'check',sent?'amber':'ok')}<div><h3>${sent?'Richiesta inviata · attendo la prova':'Autorizzazione ricevuta'}</h3><span class="subline">${mail?'Posta · 3 persone':'Sonora · 42,90 €'} · risposta unica registrata</span></div></div>
+ <p>${sent?mail?'Cerco il messaggio in Posta inviata. Non lo invierò di nuovo.':'Controllo il numero d’ordine e l’importo nella ricevuta di Sonora. Non ripeterò il pagamento.':'La richiesta è chiusa su tutti i dispositivi. Nessun clic ancora eseguito.'}</p>
+ <div class="note">${sent?'Ferma interrompe il controllo. L’azione potrebbe avere già avuto effetto.':'Se fermi ora, il comando non parte.'}</div>
+ ${sent?`<div class="actions">${btn('lost','Simula conferma mancante')}${btn('verify','Vedi esito','yes','primary')}</div>`:
+ `<div class="row small">${I('clock')} Controllo di nuovo ${mail?'indirizzi e allegato':'prezzo e origine'}…</div>`}</section>`;
+}
+function sensitive(){
+ const send=scene===5;
+ return overlay(state.phase?progressCard():send?mailCard():payment(),{mail:send,notice:state.phase?'Verifica in corso':'In attesa della tua scelta',foot:state.phase?'Richiesta 48 · risposta registrata':'Barra e chat · una sola risposta'});
+}
+const issues=[
+ ['Chrome non è in primo piano','Windows ha lasciato davanti un’altra finestra. Non ho letto né cliccato quella finestra.','Porta davanti la finestra Sonora su questo PC, poi ricontrolla.','Chrome è davanti · sito e carrello riconosciuti.'],
+ ['Il pulsante non ha avuto effetto','Dopo il clic su «Aggiungi» il carrello è ancora vuoto. Ho interrotto i tentativi.','Rileggo il carrello prima di proporti un altro clic.','Carrello vuoto verificato. Posso aggiungere un solo paio.'],
+ ['Tempo di lavoro esaurito','Hai raggiunto i 10 minuti di lavoro dell’esempio. Il tempo passato ad aspettare la tua risposta è escluso.','Puoi concedere altri 2 minuti. Il tetto di 50 € resta invariato.','Resta solo il controllo del carrello.'],
+ ['Indirizzo del sito illeggibile','Non posso confermare il sito attuale. Non uso l’ultimo indirizzo noto per autorizzare il pagamento.','Rendi visibile la barra degli indirizzi e riprova.','Origine riletta · https://sonora.example. Il vecchio consenso è scaduto.']
+];
+function recovery(){
+ const s=state,[title,desc,how,done]=issues[s.tab],limit=s.tab===2;
+ return overlay(`${tabs('issue',['Finestra','Clic inefficace','Limite','Origine'],s.tab,'Tipo di imprevisto')}
+ <div class="outHead">${box(s.recheck?'yes':'alert',s.recheck?'ok':'amber')}<div class="stack tight"><h3>${s.recheck?'Controllo superato':title}</h3><p>${s.recheck?done:desc}</p></div></div>
+ <div class="note">${s.recheck?'I passi riusciti restano validi. Ho scartato il vecchio clic.':how}</div>
+ <div class="row small">${I('check','ok')} Modello e prezzo salvati · nessuna richiesta di pagamento inviata.</div>
+ <div class="actions">${btn('take','Prendo io','mouse')}${!s.recheck&&!limit?btn('blocked','Chiudi come bloccato'):''}
+ ${btn(limit||s.recheck?'continue':'retry',limit?'Continua · +2 min':s.recheck?'Continua':'Ricontrolla',s.recheck||limit?'play':'rotate','primary')}</div>`,{sec:limit?'10:00':'00:51',notice:'TALOS in pausa · serve il tuo intervento',origin:s.tab===3&&!s.recheck});
+}
+
+const labels=['Verificato','Incompleto','Non verificato','Bloccato','Annullato'];
+function facts(){
+ const s=state,n=s.outcome,m=s.send,uncertain=n===2||s.stoppedAfter;
+ const common=m?[
+ ['Messaggio in Posta inviata','Una copia del messaggio contiene i tre indirizzi e Preventivo.pdf.','Posta inviata · ID M-417. La consegna ai destinatari resta da confermare.','Non occorre un altro invio.'],
+ ['La bozza è rimasta aperta','Il messaggio è pronto ma il comando Invia non è partito.','La bozza contiene i tre indirizzi.','Rivedi la bozza prima di inviarla.'],
+ ['Invio da verificare','La richiesta è partita, poi è caduta la connessione.','Nessun riscontro da Posta inviata.','Controlla la cartella prima di qualsiasi altro invio.'],
+ ['Invio bloccato','È comparso un quarto indirizzo. Il consenso è scaduto.','Nessun invio al nuovo gruppo.','Rivedi tutti i destinatari.'],
+ ['Invio annullato','La bozza resta in Posta. Il rifiuto chiude l’intero gruppo.','Nessun comando di invio eseguito.','Nessuna altra azione prevista.']
+ ]:[
+ ['Ordine confermato','Sonora ha registrato un paio di Aria S1 con spedizione standard.','Ricevuta S-1842 · 1 × Aria S1 · 42,90 € · pagamento accettato.','Niente da fare. Consegna prevista entro il 17 dicembre.'],
+ ['Manca il pagamento','Un paio di Aria S1 è nel carrello. Il pulsante «Paga» non è stato premuto.','Carrello riletto · 1 articolo, totale 42,90 €.','Rivedi il carrello e decidi se pagare.'],
+ ['Pagamento da verificare','La richiesta di 42,90 € è partita. Non ho ricevuto l’esito di Sonora.','Nessun numero d’ordine disponibile. L’addebito è incerto.','Controlla gli ordini e la carta. Non ripetere il pagamento.'],
+ ['Operazione bloccata','Non ho potuto confermare l’origine della pagina. Acquisto sospeso.','Nessuna richiesta di pagamento inviata.','Controlla l’indirizzo e riprendi dal carrello.'],
+ ['Compito annullato','Il PC ha confermato lo stop. Le azioni in attesa sono state eliminate.','Nessun pagamento inviato. Le modifiche precedenti restano.','Niente da fare. Per ripartire serve una nuova richiesta.']
+ ];
+ let [title,change,proof,todo]=common[n];
+ if(s.stoppedAfter){
+  title='Stop confermato · esito incerto';
+  change='Nessun altro comando dopo lo stop. La richiesta era già partita.';
+  proof=common[2][2];todo=common[2][3];
+ }
+ if(s.blockedReason!==undefined){
+  change=issues[s.blockedReason][1];todo=issues[s.blockedReason][2];
+ }
+ const early=n===4&&!s.stoppedAfter&&!s.approved;
+ const events=m?[['00:08','Bozza preparata','Tre destinatari · un allegato']]:
+ early?[['00:00','Richiesta ricevuta','Limite per l’acquisto di 50,00 €','chat','muted']]:
+ [['00:05','Chrome autorizzato',domain+' · finestra in primo piano','shield','blue'],
+ ['00:43','Modello scelto','Aria S1 · 36 ore, grafite']];
+ if(!m&&!early&&n!==3)events.push(['00:58','Carrello verificato','39,00 € + 3,90 € di consegna']);
+ if(!n||uncertain||s.approved)events.push([m?'00:24':'01:04','Consenso ricevuto',m?'Una bozza · destinatari invariati':'42,90 € · Visa •• 42','check','blue']);
+ if(n===0||uncertain)events.push([m?'00:25':'01:06','Comando inviato',m?'Invia · una volta':'Paga · una volta','right','blue']);
+ let duration=m?['00:28','00:22','00:26','00:24',uncertain?'00:26':'00:24'][n]:['01:12','01:02','01:10','00:51',uncertain?'01:07':s.approved?'01:05':s.time||'00:38'][n];
+ const color=['ok','amber','amber','bad','muted'][n],symbol=['yes','wait','alert','block','stop'][n];
+ events.push([duration,title,proof,symbol,color]);
+ if(s.limit&&!m){
+  const offset=t=>t.replace(/^01:/,'10:');
+  duration=offset(duration);
+  for(const entry of events)entry[0]=offset(entry[0]);
+  events.push(['10:00','Tempo esteso','Due minuti concessi · tetto invariato','clock','blue']);
+  events.sort((a,b)=>a[0].localeCompare(b[0]));
+ }
+ const spend=early&&s.time==='00:00'?'0,00 €':localCost((!n||uncertain)&&!m);
+ return {n,m,uncertain,title,change,proof,todo,duration,events,color,symbol,spend};
+}
+function receipt(phone=false){
+ const f=facts(),{n,m,uncertain,title,change,proof,todo,duration,color,symbol,spend}=f;
+ return `<section class="frame stack">
+ <div class="outHead">${box(symbol,color)}<div class="stack tight">${tag(labels[n],color)}<h2>${title}</h2></div></div>
+ <p>${change}</p><div class="note"><b class="${color}">${n===0?'Prova':'Ultimo riscontro'}</b><br>${proof}</div>
+ <div><h4>Per te</h4><p>${todo}</p></div>
+ <dl class="pairs rule">${!m?pair('Acquisto',uncertain?'Addebito incerto':n?'Nessun pagamento':'42,90 €'):''}${pair('Costo TALOS',spend)}${pair('Tempo totale',duration)}</dl>
+ <div class="actions">${!phone&&n===1?btn(m?'go5':'go4','Rivedi '+(m?'la bozza':'il carrello'),'eye','primary'):''}
+ ${!phone&&n===3?btn(m?'go5':'go7','Risolvi','rotate','primary'):''}
+ ${btn('review',uncertain?'Esamina le prove':'Apri cronologia','clock',n===0?'primary':'')}</div></section>`;
+}
+function result(){
+ const f=facts();
+ return shell(f.m?'Preventivo audio':'Cuffie sotto i 50 €',`<div class="content stack">
+ <div class="spread wrap"><h2>Esito del compito</h2>${tag('14 dic · PC Studio','','pc')}</div>
+ ${tabs('result',labels,f.n,'Simula un esito')}
+ <div class="twocol">${receipt()}<aside class="frame stack"><h3>Prove in ordine di tempo</h3>${steps(f.events)}</aside></div>
+ </div>`,'Chat',tag(labels[f.n],f.color,f.symbol));
+}
+function reviewScreen(){
+ const f=facts(),s=state,list=f.events.slice();
+ if(!f.m&&f.n===0)list.splice(1,0,['00:19','Tre modelli confrontati','Aria S1 è il più economico fra quelli con almeno 30 ore.'],['00:40','Correzione ricevuta',phrase,'chat','blue']);
+ const filtered=s.tab===0?list:s.tab===1?list.filter(x=>['shield','check','chat'].includes(x[3])):list.filter(x=>!['shield','check','chat'].includes(x[3]));
+ return shell('Cronologia',`<div class="content stack">
+ <div class="spread wrap"><div class="stack tight"><div class="eyebrow">14 dicembre · PC Studio</div><h2>${f.m?'Preventivo audio':'Cuffie sotto i 50 €'}</h2></div>
+ ${btn('backResult','Torna all’esito','back')}</div>
+ <div class="twocol"><section class="frame stack">${tabs('tab',['Tutto','Decisioni','Azioni e prove'],s.tab,'Filtra la cronologia')}
+ ${filtered.length?steps(filtered):'<p>Nessun evento per questo filtro.</p>'}
+ </section><div class="stack"><section class="frame stack">
+ <div class="spread">${tag(labels[f.n],f.color,f.symbol)}<span class="small">${f.duration} · ${f.spend} per TALOS</span></div>
+ <h3>${f.title}</h3><p>${f.proof}</p>
+ <details><summary>Dettagli della verifica</summary><dl class="pairs">${pair('Applicazione','Google Chrome')}${pair('Origine',f.m?'posta.example':f.n===3?'Non confermata':domain)}
+ ${!f.n?f.m?pair('Fonte','Posta inviata · M-417')+pair('Verificati','A, Cc, Ccn e allegato'):pair('Fonte','Pagina ordine S-1842')+pair('Quantità','1 × Aria S1')+pair('Totale','EUR 42,90')+pair('Metodo','Visa •• 42'):pair('Limite della prova',f.uncertain?'Risposta mancante':'Comando non partito')}</dl></details></section>
+ <section class="frame stack"><h3>Dati e accessi</h3>
+ <p class="small">Solo eventi e dati essenziali. Nessuna immagine salvata. Dati di pagamento oscurati.</p>
+ ${grant(0)}${btn('places','Gestisci app e luoghi','sliders','ghost')}</section></div></div></div>`);
+}
+
+function mobile(){
+ const s=state,off=s.offline,progress=s.phase,live=s.remote===0,pay=s.remote===1,done=s.remote===2,hold=s.paused||s.mic;
+ const msg=off?'Senza rete':s.waiting?'In attesa del PC':s.private?'Controlli tu sul PC':done?labels[s.outcome]:pay?progress?'Verifica in corso':'Serve il tuo sì':hold?'In pausa':'In corso';
+ const group=tabs('remote',['Attività','Pagamento','Esito'],s.remote,'Esempi sul telefono');
+ const inner=off?`<div class="frame stack">${box('signal','amber')}<h3>Connessione interrotta</h3><p>Ultimo aggiornamento alle 20:38. Il PC potrebbe essere ancora attivo.</p>
+ ${s.unconfirmed?'<div class="note danger">Stop non confermato. Se sei al PC, premi Esc. Nessun comando sarà ripetuto alla riconnessione.</div>':''}
+ ${btn('connect','Riconnetti e controlla','rotate','primary')}</div>`:
+ s.private?`<div class="frame stack">${box('lock','blue')}<h3>Il controllo è sul PC</h3><p>Schermo nascosto. Per restituire il controllo, usa la barra sul PC.</p>${btn('toPC','Vedi il passaggio sul PC','pc')}</div>`:
+ done?receipt(true)+steps(facts().events):
+ pay?progress?progressCard():payment(variants[1],false,true):
+ `<div class="spread"><b class="row">${I('chrome')} Chrome</b><span class="small">${domain} · in primo piano</span></div>
+ <div class="stack tight"><h3>${hold?'Nessun clic in corso':s.correction===phrase?'Controllo la consegna standard':'Confronto i costi di consegna'}</h3>
+ ${step(s.correction===phrase?5:4)}<div class="spread small"><span>Passo ${s.correction?5:4} di 7</span><span class="num">00:${s.correction?43:38} · ${localCost()} per TALOS</span></div></div>
+ <div class="preview">${phones()}<div class="stack tight"><b>Aria S1 · 39,00 €</b><small>Prossimo elemento</small><strong>${s.correction===phrase?'Standard · 3,90 €':'Rapida · 8,90 €'}</strong></div></div>
+ ${s.correction?`<div class="note">Ricevuto · «${e(s.correction)}»<br>Scelta precedente scartata.</div>`:''}
+ ${s.mic?'<div class="note tint">Dettatura simulata. Rileggi prima di inviare.</div>':''}
+ ${steps(liveEvents().slice(-2))}
+ <div class="rule spread small">${I('shield')} <span class="flex">Tetto con consegna <b>50,00 €</b><br>Il pagamento richiede il tuo sì.</span></div>`;
+ return `<div class="mobileScene">
+ <section class="phone" aria-label="Supervisione da telefono, 390 pixel">
+ <div class="phoneTop stack tight"><div class="row">${logo}<b>PC Studio</b><span class="push"></span>${tag(msg,off?'bad':done?facts().color:hold||pay?'amber':'ok')}
+ ${ico(off?'connect':'disconnect',off?'rotate':'signal',off?'Riconnetti':'Simula perdita di rete')}</div>
+ ${!off&&!s.private&&!s.phase&&!s.waiting?group:''}</div>
+ <div class="scroll"><div class="phoneMain stack">
+ ${s.synced&&!off?'<div class="note">Stato riletto dal PC · eventi sincronizzati una sola volta.</div>':''}
+ ${s.waiting?`<div class="note tint" role="status">${s.waiting} inviato · attendo conferma. Fa fede l’ultimo stato del PC.</div>`:''}
+ ${inner}</div></div>
+ ${done&&!off?'':`<div class="phoneBottom stack">
+ ${!off&&!s.private&&!s.waiting?compose():''}
+ <div class="hudFoot">${!off&&live&&!s.private&&!s.waiting?btn('pause',hold?'Riprendi':'Pausa',hold?'play':'pause')+btn('take','Prendo io','mouse'):''}
+ ${stopButton('remoteStop')}</div><small>${off?'Comandi sospesi · stato non aggiornato':s.waiting?'Il comando non è ancora confermato.':s.private?'TALOS non guarda il PC.':pay?'Una risposta chiude la richiesta anche sul PC.':'PC abbinato · '+(hold?'pausa confermata dal PC':'controllo a distanza')}</small></div>`}
+ </section>
+ <section class="remoteAside stack"><div class="row eyebrow">${I('phone')} Telefono · 390 px</div><h2>Controlla il lavoro dal telefono</h2>
+ <p>Il compito resta su PC Studio. Il telefono riceve i passi, i costi e le richieste di conferma. Le immagini del desktop restano fuori da questa vista.</p>
+ <div class="frame stack"><div class="spread"><b>PC Studio</b>${tag(msg,off?'bad':'amber')}</div>
+ <p class="small">${off?'Il telefono non sa se il PC si è fermato. Alla riconnessione rilegge lo stato senza ripetere il comando.':s.private?'Le azioni sono sospese. La persona restituisce il controllo dal PC.':done?facts().proof:pay?'Richiesta 48 · la prima risposta confermata chiude le altre copie.':'Seleziona Pausa per vedere prima la richiesta, poi la conferma del PC.'}</p>
+ ${btn(off?'connect':'disconnect',off?'Riconnetti':'Simula perdita di rete','signal')}</div></section></div>`;
+}
+const sources=[
+ ['ChatGPT · browser cloud','Avvio in chat, permesso per sito e conferma delle operazioni importanti. Lo stop può lasciare un’azione da controllare.',
+ ['Guida · 14/12','https://help.openai.com/en/articles/20001280-using-cloud-browser-in-chatgpt'],['Novità · 14/12','https://help.openai.com/en/articles/6825453-chatgpt-release-notes']],
+ ['ChatGPT e Codex · desktop','Impostazioni per app, Windows in primo piano e comandi da telefono.',
+ ['Schermata dei permessi · consultata 14/12','https://learn.chatgpt.com/docs/computer-use'],['Connessioni · consultata 14/12','https://learn.chatgpt.com/docs/remote-connections']],
+ ['Claude Cowork e Claude in Chrome','Cowork limita nel tempo il permesso per app. In Chrome il piano si può esaminare in modalità manuale nel pannello classico.',
+ ['Cowork · verificata 14/12','https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork'],['Chrome · consultata 14/12','https://support.claude.com/en/articles/12902446-claude-in-chrome-permissions-guide']],
+ ['Gemini in Chrome','Piano iniziale, scheda del compito, passaggio alla persona e restituzione.',
+ ['Guida · consultata 14/12','https://support.google.com/chrome/answer/16821166?hl=en'],['Prova · 07/12','https://newyorkweeklytimes.com/2026/12/07/i-tested-geminis-auto-browse-feature-in-chrome-and-heres-when-its-actually-helpful/']],
+ ['Perplexity Comet','Clic visibili, passi nel pannello e correzioni. Su Mac si può scegliere il browser collegato.',
+ ['Interfaccia · consultata 14/12','https://www.perplexity.ai/en-GB/hub/blog/comet-assistant-puts-you-in-control'],['Schermate e novità · 05/10','https://www.perplexity.ai/changelog/automations-inline-visualizations-and-gpt-6-1-sol']],
+ ['Manus','Un clic sulla scheda restituisce il controllo. Sia Chat sia Agente consumano crediti.',
+ ['Controllo · consultata 14/12','https://trust.manus.im/faq'],['Crediti · 29/10','https://help.manus.im/en/articles/17768086-what-are-the-differences-between-chat-mode-and-agent-mode']]
+];
+function showDialog(kind){
+ const d=$('#dialog'),refs=kind==='sources';
+ d.className=refs?'side':'';
+ const title=refs?'Fonti del confronto':'Quale versione preferisci?';
+ d.innerHTML=`<div class="spread dialogHead"><h3 id="dialogTitle">${title}</h3>${ico('close','close','Chiudi')}</div><div class="dialogBody stack">
+ ${refs?`<p class="small">14 settembre – 14 dicembre 2026 · guide correnti verificate il 14/12. Se manca una data editoriale è indicata la consultazione. Apri le voci per copiare gli indirizzi.</p>
+ ${sources.map(([name,desc,...links])=>`<div class="ref"><b>${name}</b><p>${desc}</p><details><summary>Fonti e date</summary>${links.map(([t,url])=>`<small>${t}/2026</small><code>${url}</code>`).join('')}</details></div>`).join('')}
+ <p class="small">Proposta di interfaccia. Prezzi, prove e controlli sono simulati. Il confronto riguarda i flussi documentati. Prima del rilascio restano indispensabili le prove reali sul prodotto costruito.</p>`:choose()}
+ </div>`;
+ if(!d.open)d.showModal();
+ d.scrollTop=0;
+}
+function choose(){
+ const idx=comparison;
+ const choices=idx?[['Scontrino','Il totale è subito sotto le voci che lo compongono.'],['Vincoli della richiesta','Confronti prima i requisiti della chat con l’offerta.']]:
+ [['Barra mobile','Lascia visibile la pagina a tutta larghezza. Puoi spostarla se copre un elemento.'],['Pannello a destra','I passi restano visibili. La pagina ha meno spazio orizzontale.']];
+ return `<div class="spread wrap">${tabs('compare', ['Barra di controllo','Carta di pagamento'],idx,'Scelta da esaminare')}
+ <span class="small">Scelte della sessione · Barra ${variants[0]} · Pagamento ${variants[1]}</span></div>
+ <h3>${idx?'Come vuoi controllare l’acquisto?':'Dove vuoi tenere i comandi mentre TALOS lavora?'}</h3>
+ <div class="comparison">${choices.map(([name,text],j)=>{
+ const letter=j?'B':'A';
+ return `<article class="variant"><h3>${letter} · ${name} ${!j?tag('Consigliata','amber'):''}</h3><p class="small">${text}</p>
+ <div inert>${idx?payment(letter,true):`<div class="sample">${live(letter)}</div>`}</div>
+ <div class="actions">${btn('pick'+letter,'Prova '+letter+' nella scena','right',variants[idx]===letter?'primary':'')}</div></article>`;
+ }).join('')}</div>
+ <small>I due disegni sono alternativi. La scelta vale solo per questa anteprima. Su uno schermo stretto scorri di lato per confrontarli.</small>`;
+}
+
+function render(){
+ const old=document.activeElement,focused=old?.dataset?.a,oldStage=$('#stage');
+ const view=[settings,chat,live,live,sensitive,sensitive,handoff,recovery,result,reviewScreen,mobile][scene];
+ document.documentElement.dataset.talosMode=dark?'dark':'light';
+ drawNav();oldStage.innerHTML=view();
+ if(state.draft&&$('.compose input'))$('.compose input').value=state.draft;
+ if($('#scope'))$('#scope').value=state.scope;
+ if(focused)document.querySelector(`[data-a="${focused}"]`)?.focus({preventScroll:true});
+}
+function finish(n,opts={}){
+ clearTimeout(timer);
+ const s=state,fields={outcome:n,limit:s.limit,send:s.send||scene===5,approved:s.phase==='approved',...opts};
+ if(scene===10){state={...fresh(10),...fields,remote:2};render()}
+ else go(8,fields);
+}
+function remoteCommand(label,fn){
+ clearTimeout(timer);state.waiting=label;render();
+ timer=setTimeout(()=>{state.waiting=false;fn();toast(label+' · conferma del PC ricevuta')},1100);
+}
+function halt(){
+ if(scene===10&&state.offline){state.unconfirmed=true;render();return}
+ const after=state.phase==='sent',paid=state.phase==='approved';
+ const end=()=>finish(4,{stoppedAfter:after,approved:paid,time:scene===1?'00:00':scene===3?'00:43':scene===4||scene===6||scene===10&&state.remote===1?'01:04':scene===7?(state.tab===2?'10:00':'00:51'):'00:38'});
+ if(scene===10)return remoteCommand('Stop',end);
+ clearTimeout(timer);
+ if(![2,3,4,5,6,7].includes(scene))return end();
+ $('#stage').innerHTML=`<div class="content width stack"><div class="frame stack"><h3>Arresto richiesto</h3><p role="status">Attendo la conferma del PC. ${after?'Ultima azione già inviata.':'Sto annullando i comandi in attesa.'}</p></div></div>`;
+ timer=setTimeout(end,700);
+}
+function approve(){
+ const s=state;
+ if(s.tooHigh||s.offline||s.phase||s.waiting)return;
+ s.send=scene===5;s.phase='approved';s.chat=false;s.draft='';render();
+ timer=setTimeout(()=>{s.phase='sent';render();$('#announce').textContent='Comando inviato. Verifica in corso.'},2400);
+}
+function steer(){
+ const s=state,txt=s.draft.trim();
+ if(!txt){$('.compose input')?.focus();return}
+ if(/^(?:fermati|ferma|stop|annulla|basta)\b/i.test(txt))return halt();
+ if(/^(?:pausa|in pausa)\b/i.test(txt)){s.draft='';s.paused=true;s.mic=false;render();return}
+ if(s.phase){
+  if(s.phase==='approved')return halt();
+  s.draft='';s.mic=false;render();toast('Comando già inviato · controllo il risultato prima di altre azioni.');return;
+ }
+ if(s.private&&scene===6){s.draft='';s.mic=false;toast('Nota ricevuta · il PC resta sotto il tuo controllo.');render();return}
+ if(scene===5||s.send||scene===7||scene===6){
+  s.draft='';s.mic=false;s.note=txt;render();toast('Ricevuto · attività sospesa.');return;
+ }
+ const known=txt===phrase;
+ if(scene===10){s.remote=0;s.draft='';s.correction=txt;s.paused=!known;s.mic=false;s.tooHigh=false;render()}
+ else go(3,{correction:txt,draft:'',paused:!known,high:s.high});
+ toast(known?'Correzione applicata · vecchio clic scartato':'Ricevuto · attività in pausa per la revisione');
+}
+function handle(a){
+ const s=state,num=Number(a.slice(-1));
+ if(a==='go9'&&scene===8)return handle('review');
+ if(a==='go8'&&scene===9)return handle('backResult');
+ if(/^go\d+$/.test(a))return go(Number(a.slice(2)));
+ if(/^tab\d$/.test(a)){s.tab=num;return render()}
+ if(/^issue\d$/.test(a)){s.tab=num;s.recheck=false;return render()}
+ if(/^remote\d$/.test(a))return go(10,{remote:num});
+ if(/^result\d$/.test(a))return go(8,{outcome:num,send:s.send});
+ if(/^model\d$/.test(a)){config.cloud=!!num;return render()}
+ if(/^revoke\d$/.test(a)){config.revoked.add(num);toast('Accesso revocato · '+grants[num][1]);return render()}
+ if(/^fix\d$/.test(a)){config.fix[num]=true;toast('Controllo simulato superato');return render()}
+ if(/^compare\d$/.test(a)){comparison=num;return showDialog('compare')}
+ if(/^pick[AB]$/.test(a)){variants[comparison]=a.at(-1);$('#dialog').close();return go(comparison?4:2)}
+ switch(a){
+  case 'prev':return scene===9?handle('backResult'):go((scene+10)%11);
+  case 'next':return scene===8?handle('review'):go((scene+1)%11);
+  case 'sources':return showDialog('sources');
+  case 'compare':comparison=scene===4||scene===10&&s.remote===1?1:0;return showDialog('compare');
+  case 'close':return $('#dialog').close();
+  case 'theme':dark=!dark;break;
+  case 'on':config.on=!config.on;break;
+  case 'allChecks':config.fix.fill(true);break;
+  case 'declineChange':config.changed=true;break;
+  case 'places':return go(0,{tab:1});
+  case 'startChat':return go(1);
+  case 'launch':
+   if(s.scope==='remember'){config.remember=true;config.revoked.delete(4);config.revoked.delete(0)}
+   return go(2);
+  case 'over':s.tooHigh=!s.tooHigh;break;
+  case 'move':s.high=!s.high;break;
+  case 'steps':s.steps=!s.steps;break;
+  case 'pause':{
+   const hold=s.paused||s.mic;
+   if(s.correction&&s.correction!==phrase&&hold&&!s.mic){s.correction='';s.draft=phrase;s.paused=true;render();toast('Conferma la correzione di esempio con Invio.');return}
+   const fn=()=>{s.paused=!hold;s.mic=false;render()};
+   if(scene===10)return remoteCommand(hold?'Riprendi':'Pausa',fn);
+   fn();return;
+  }
+  case 'take':
+   if(scene===10)return remoteCommand('Passaggio',()=>{s.private=true;render()});
+   return go(6,{send:scene===5||s.send,limit:s.limit||scene===7&&s.tab===2,tooHigh:s.tooHigh});
+  case 'toPC':return go(6);
+  case 'return':s.recheck=true;s.private=false;break;
+  case 'resumeHandoff':return go(s.send?5:4,{limit:s.limit,tooHigh:s.tooHigh});
+  case 'retry':s.recheck=true;break;
+  case 'continue':return go(4,{limit:s.tab===2});
+  case 'blocked':return finish(3,{blockedReason:s.tab});
+  case 'chatView':s.chat=!s.chat;break;
+  case 'approve':return approve();
+  case 'lost':return finish(2);
+  case 'verify':return finish(0);
+  case 'cancel':case 'remoteStop':case 'stop':return halt();
+  case 'deny':return finish(4);
+  case 'mic':
+   s.mic=!s.mic;
+   if(s.mic)s.draft=s.phase?'Fermati':scene===5?'Non inviare ancora.':scene===6?'Aspetta che finisca.':phrase;
+   if(![2,3].includes(scene)&&scene!==10)toast('Dettatura simulata · rileggi prima di inviare.');
+   render();$('.compose input')?.focus();return;
+  case 'submit':return steer();
+  case 'review':return go(9,{...s,tab:0});
+  case 'backResult':return go(8,{...s,tab:0});
+  case 'disconnect':
+   clearTimeout(timer);s.unconfirmed=s.waiting==='Stop';s.waiting=false;s.offline=true;s.synced=false;break;
+  case 'connect':
+   s.offline=false;s.synced=true;s.unconfirmed=false;
+   if(s.phase)return finish(2);
+   break;
+  default:return;
+ }
+ render();
+}
+document.addEventListener('click',ev=>{
+ const b=ev.target.closest('button[data-a]');
+ if(b&&!b.disabled&&!b.closest('[inert]'))handle(b.dataset.a);
+});
+document.addEventListener('input',ev=>{if(ev.target.matches('.compose input'))state.draft=ev.target.value});
+document.addEventListener('change',ev=>{
+ if(ev.target.id==='selector')go(+ev.target.value);
+ if(ev.target.id==='scope')state.scope=ev.target.value;
+});
+document.addEventListener('keydown',ev=>{
+ if($('#dialog').open||ev.isComposing||ev.repeat)return;
+ if(ev.key==='Escape'&&$('#stage [data-a="stop"],#stage [data-a="remoteStop"]')){ev.preventDefault();halt()}
+ if(ev.key==='Enter'&&ev.target.matches('.compose input')){ev.preventDefault();steer()}
+ if(ev.target.closest('#rail')&&['ArrowLeft','ArrowRight'].includes(ev.key)){
+  ev.preventDefault();handle(ev.key==='ArrowRight'?'next':'prev');$('#rail [aria-current]')?.focus()
+ }
+});
+go(scene);
+
+</script>
+</body>
+</html>

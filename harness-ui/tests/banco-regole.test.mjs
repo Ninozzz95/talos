@@ -134,11 +134,12 @@ test('fourth review D4: a verdict that says no promotes nothing, across runs too
 });
 
 test('fourth review D2: the rename, read on the name and not on a piece of it', () => {
-  assert.equal(rinominaRiuscita('export function scratchFolder(p) {}\nexport async function cartellaScratchAttesa() {}'), true, 'the other function keeps its name');
-  assert.equal(rinominaRiuscita('export function scratchFolder() {}\ncartellaScratch();'), false, 'one left behind');
-  assert.equal(rinominaRiuscita('export function cartellaScratch() {}'), false);
-  assert.equal(rinominaRiuscita('myscratchFolderx'), false);
-  assert.equal(rinominaRiuscita(undefined), false);
+  const source = 'export function cartellaScratch(p) {}\nexport async function cartellaScratchAttesa() {}';
+  assert.equal(rinominaRiuscita('export function scratchFolder(p) {}\nexport async function cartellaScratchAttesa() {}', source), true, 'the other function keeps its name');
+  assert.equal(rinominaRiuscita('export function scratchFolder() {}\ncartellaScratch();', 'export function cartellaScratch() {}\ncartellaScratch();'), false, 'one left behind');
+  assert.equal(rinominaRiuscita(source, source), false);
+  assert.equal(rinominaRiuscita('myscratchFolderx', source), false);
+  assert.equal(rinominaRiuscita(undefined, source), false);
 });
 
 test('across runs: the arm that counts is the new engine, and a run the card declared void counts for nothing', () => {

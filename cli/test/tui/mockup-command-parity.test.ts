@@ -16,7 +16,7 @@ const MOCK=JSON.parse(readFileSync(new URL('./fixtures/mockup-commands.json',imp
 const GROUP_LABEL=new Map<string,string>(MOCK.groups) as ReadonlyMap<string,string>;
 const MOCK_ONLY=new Set(['tui','whatsnew']);
 /* FE-048 (owner 01/11, pages of the redesign): /board, /models, /capability come from the CLI mockup's sections, after this menu's mockup */
-const PRODUCT_ONLY=new Set(['remote','zen','essential','full','sidebar','panel','shelf','home','new','board','models','capability','devices','processes','trust',/* C11b: the CLI mockup's palette, bozzetto-cli-retro/index.html:562 */'projects',/* row 31 (owner 11/12/2026): the PC's working window, after this menu's mockup */'finestra']);
+const PRODUCT_ONLY=new Set(['remote',/* row 86, lot L5: /bug (alias /feedback) is a product command the CLI mockup predates */'bug','zen','essential','full','sidebar','panel','shelf','home','new','board','models','capability','devices','processes','trust',/* C11b: the CLI mockup's palette, bozzetto-cli-retro/index.html:562 */'projects',/* row 31 (owner 11/12/2026): the PC's working window, after this menu's mockup */'finestra']);
 /* FE-048 (01/11): /usage opens the CLI usage page (C5, form agreed with the sessions), so it says what that page holds */
 const NEW_WORDS:Record<string,string>={usage:'Tokens and cost by day and by model'};
 const USAGE_KEEPERS=['permissions','hooks','plugins'];

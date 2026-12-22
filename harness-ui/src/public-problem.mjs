@@ -153,7 +153,10 @@ const MESSAGGIO_PER_LA_PERSONA_CON_MOTIVO = new Set(['SESSION_STORE_WRITE_FAILED
    fornitore. Solo questi motivi portano la frase vera; gli altri restano la copia del codice («Configurazione non pronta»). */
 /* 16/10/2026 (mobile): i rifiuti dell'albero dei file (`motivi-dei-file.mjs`) uscivano tutti come «Invalid query»; le loro frasi sono
    scritte per lo schermo e senza percorsi (lo pretende `tests/motivi-dei-file.test.mjs`). */
-const MOTIVI_CON_FRASE_PER_LA_PERSONA = new Set(['provider-key-missing', 'provider-key-missing-named', 'standalone-terminals-in-use', 'context-settings-invalid', ...Object.keys(FRASI_DEI_MOTIVI_DEI_FILE)]);
+/* A2 giro 13 pezzo 3: `remote-unreachable` e `push-address-unknown`, l invio non partito (remoto muto, indirizzo ignoto) */
+/* A2 giro 13 (H19, H20): `check-incomplete`, l invio non partito perche il controllo dei segreti non ha letto tutto; la frase dice cosa fare */
+/* A2 giro 14 (C4): `push-address-changed`, l indirizzo d invio cambiato durante il controllo (niente parte) o durante il push (errore dichiarato) */
+const MOTIVI_CON_FRASE_PER_LA_PERSONA = new Set(['provider-key-missing', 'provider-key-missing-named', 'standalone-terminals-in-use', 'context-settings-invalid', 'check-incomplete', 'remote-unreachable', 'push-address-unknown', 'push-address-changed', 'push-address-changed-after', 'push-not-confirmed', 'push-program-not-confirmed', 'push-not-verified', 'push-hooks-unreadable', 'push-git-protocol', 'push-git-connection-settings', 'push-login-refused', ...Object.keys(FRASI_DEI_MOTIVI_DEI_FILE)]);
 /* REV2-GOAL-05 (14/10/2026): la copia per MOTIVO, quando un motivo di un codice non parla di ciò che il codice dice. I due che la
    usavano (`summary-invalid-result`, `summary-invalid-history`, il riassunto storto del /compact a mano) non esistono più dal 22/10/2026:
    il /compact scrive un record come il riassunto di fine giro (S2-A), e un riassunto che non vale si dice con `motivo`, non è un errore. */

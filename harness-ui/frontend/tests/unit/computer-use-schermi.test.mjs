@@ -15,7 +15,7 @@ const voce = (nodo, testo) => nodo.querySelectorAll('button').find((b) => b.text
 const scrivi = (input, v) => { input.value = v; input.dispatchEvent(new Event('input')); };
 
 test('CU-01 ogni codice ha la sua frase al passato; un codice nuovo non arriva mai a schermo', () => {
-  assert.equal(fraseDiFine({ esito: 'completato', motivo: 'completato' }), 'Fatto.');
+  assert.equal(fraseDiFine({ esito: 'riuscito', motivo: 'completato', verificato: true }), 'Compito completato e verificato.');
   assert.equal(fraseDiFine({ motivo: 'tetto-passi', n: 12 }), 'Ho fatto 12 passi senza finire, quindi mi sono fermato.');
   assert.equal(fraseDiFine({ motivo: 'mano-della-persona', dispositivo: 'tastiera' }), 'Hai usato la tastiera, quindi mi sono fermato. Il computer è tuo.');
   assert.match(fraseDiFine({ motivo: 'pagamento-non-completato' }), /la conferma è ancora a schermo e io non l'ho premuta/u);
@@ -238,21 +238,22 @@ test('CU-17 la cassa: totale, dominio, metodo; il sì vale per questo pagamento'
   const document = documento();
   const risposte = [];
   const c = cartaCassa({ totale: { importo: 59.9, valuta: 'EUR' }, dominio: 'trenitalia.example', metodo: 'carta salvata', tetto: { importo: 50, valuta: 'EUR' } }, { document, alRisposta: (x) => risposte.push(x) });
-  assert.match(c.textContent, /Costa 59,90 €, più del tuo tetto di 50,00 €\. Lo pago\?/u);
-  assert.match(c.textContent, /59,90 € · trenitalia\.example, carta salvata/u);
-  clic(voce(c, 'Paga 59,90 €'));
-  clic(voce(c, 'Non pagare'));
-  assert.deepEqual(risposte, ['si', 'no']);
+  assert.match(c.textContent, /Acquisto bloccato\. Rivedi il carrello\./u);
+  assert.match(c.textContent, /59,90 € EUR · Sito trenitalia\.example · Metodo carta salvata/u);
+  assert.equal(voce(c, 'Autorizza 59,90 €').disabled, true);
+  clic(voce(c, 'Autorizza 59,90 €'));
+  clic(voce(c, 'Annulla'));
+  assert.deepEqual(risposte, ['no']);
 });
 
 test('CU-18 la cassa senza metodo, o senza un totale leggibile: non si inventa', () => {
   const document = documento();
   const senzaMetodo = cartaCassa({ totale: { importo: 10, valuta: 'USD' }, dominio: 'a.example', metodo: null, tetto: null }, { document });
-  assert.match(senzaMetodo.textContent, /10,00 USD · a\.example/u);
+  assert.match(senzaMetodo.textContent, /10,00 USD · Sito a\.example/u);
   assert.doesNotMatch(senzaMetodo.textContent, /,\s*null|undefined/u);
   const senzaTotale = cartaCassa({ totale: null, dominio: 'a.example', metodo: null, tetto: null }, { document });
   assert.match(senzaTotale.textContent, /Non riesco a leggere il totale/u);
-  assert.ok(voce(senzaTotale, 'Paga'));
+  assert.equal(voce(senzaTotale, 'Autorizza').disabled, true);
   assert.equal(testoTotale({ importo: 84.2, valuta: 'EUR' }), '84,20 €');
   assert.equal(testoTotale({ importo: 84.2, valuta: 'GBP' }), '84,20 GBP');
 });
@@ -274,7 +275,7 @@ test('CU-20 la carta di fine: chi ha deciso, riga per riga, col conto del tetto'
   const document = documento();
   const c = cartaFine({
     decisioni: [{ passo: 3, protezione: 'pagamento', azione: 'premi', fonte: 'frase', citazione: 'fino a 50 €' }, { passo: 5, protezione: 'credenziale', azione: 'scrivi', fonte: 'si-carta' }, { passo: 7, protezione: 'pagamento', azione: 'premi', fonte: 'si-carta', metodo: 'Visa' }],
-    spese: [{ passo: 3, totale: 49.9, resta: 0.1, valuta: 'EUR' }],
+    spese: [{ passo: 3, dispatch: 'verified', prova: 'ricevuta', totale: 49.9, resta: 0.1, valuta: 'EUR' }],
   }, { document });
   assert.match(c.textContent, /Cosa ho fatto, e chi l'ha deciso:/u);
   assert.match(c.textContent, /Pagato 49,90 €/u);

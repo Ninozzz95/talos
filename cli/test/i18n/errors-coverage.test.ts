@@ -269,3 +269,16 @@ test('the two codes of the computer use files: what happened, what to do, and NO
   assert.match(changed.todo??'',/computer use keeps the approved settings/u);
   assert.equal(JSON.stringify(changed).includes('NON_UGUALE'),false,'the Italian code is on no line');
 });
+
+/* E5 after the vendor and kernel rebuild at fe2b065d0 (17/12/2026): the eleven codes the rebuilt closure brought in say what
+   happened AND what to do, in English; the CLI has no Italian twin of errors.ts, so the words must not read as Italian either. */
+test('the eleven codes of the rebuilt kernel: what and what to do, in English, never the kernel text',()=>{
+  for(const code of ['CTX_TOOL_ARGUMENTS','CTX_TOOL_CATALOG_INVALID','CTX_TOOL_DENIED','CTX_TOOL_NOT_FOUND','CTX_TOOL_SCHEMA_UNSUPPORTED',
+    'KALI_FERMATA','KALI_NON_DI_TALOS','KALI_WSL_NON_RISPONDE','RUNTIME_ALREADY_RUNNING','SKILL_CHANGED','SKILL_OUTSIDE']){
+    const view=describeError({code,message:'kernel text that must not reach the screen'});
+    assert.equal(hasEnglishFor(code),true,code);
+    assert.ok(view.what.length>20&&!view.what.includes('kernel text'),`${code}: ${view.what}`);
+    assert.ok((view.todo??'').length>10,`${code} has no "what to do"`);
+    assert.equal(looksItalian(view.what)||looksItalian(view.todo??''),false,`${code} reads as Italian`);
+  }
+});

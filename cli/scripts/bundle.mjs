@@ -5,7 +5,8 @@
  * Same shape as Gemini CLI's esbuild.config.js (ESM, platform node, code splitting, a `require` banner, natives external)
  * and clanka PR #192 (19/09/2026: bundled CLI 0.54 -> 0.22 s, native/WASM/MCP left out and loaded on use).
  *
- *   - Entries: src/main.ts -> dist/main.js (the bin), and the Windows notification worker, which the CLI starts BY PATH
+ *   - Entries: src/entry.ts -> dist/main.js (the bin; it answers --version/--help itself and imports src/main.ts, a chunk,
+ *     for the rest: VELOCITY V1, 18/12/2026), and the Windows notification worker, which the CLI starts BY PATH
  *     next to its own module (tui/windows-notifications.ts). Every output sits in dist/ itself: the CLI finds its package,
  *     its vendor and that worker from its own location (runtime/package-root.ts, runtime/repo.ts).
  *   - The kernel stays outside: the CLI imports it by path from vendor/ at run time (runtime/repo.ts), and the kernel
@@ -74,7 +75,7 @@ function inkInstancesPlugin(cliRoot){
 export async function buildBundle({cliRoot=CLI_ROOT,outdir=join(cliRoot,'dist')}={}){
   const result=await esbuild.build({
     absWorkingDir:cliRoot,
-    entryPoints:{main:'src/main.ts','windows-notification-worker':'src/tui/windows-notification-worker.ts','mxc-support-worker':'src/security/mxc-support-worker.ts'},
+    entryPoints:{main:'src/entry.ts','windows-notification-worker':'src/tui/windows-notification-worker.ts','mxc-support-worker':'src/security/mxc-support-worker.ts'},
     outdir,
     bundle:true,platform:'node',format:'esm',target:'node24',
     splitting:true,chunkNames:'chunk-[hash]',
