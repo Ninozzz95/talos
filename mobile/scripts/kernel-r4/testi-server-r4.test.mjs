@@ -204,4 +204,48 @@ describe('testi del server r4 (K3-C3a2)', () => {
             rmSync(radice, { recursive: true, force: true })
         }
     })
+
+    /* Nucleo 0.2.9: il registro importa altri file di `harness-ui/src`; l'estrattore li prende dallo stesso commit, anche annidati. */
+    it('TSR4-10 gli import relativi del registro, annidati e a cerchio, vengono dallo stesso commit; uno che esce da harness-ui/src si ferma', async () => {
+        const radice = repoDiProva()
+        try {
+            const scrivi = (percorso, testo) => {
+                mkdirSync(join(radice, dirname(percorso)), { recursive: true })
+                writeFileSync(join(radice, percorso), testo)
+            }
+            const salva = (messaggio) => {
+                git(radice, 'add', '.')
+                git(radice, 'commit', '-q', '-m', messaggio)
+                return git(radice, 'rev-parse', 'HEAD')
+            }
+            const registro = [
+                "import { createHash } from 'node:crypto';",
+                "import {",
+                "  UNO,",
+                "} from './fornitori/uno.mjs';",
+                "export const REGISTRO_FORNITORI = { uno: UNO };",
+                "export const ID_DESTINAZIONE_CHAT = ['uno'];",
+                "export const ID_ADATTI_AL_TELEFONO = ['uno'];",
+                "export const ID_MOTORI_LOCALI_OPENAI = [];",
+                "export const IMPRONTA = () => createHash('sha256');",
+                '',
+            ].join('\n')
+            scrivi(PERCORSO_REGISTRO_FORNITORI, registro)
+            scrivi('harness-ui/src/fornitori/uno.mjs', "import { NOME } from './dentro/nome.mjs'\nexport const UNO = { id: 'uno', get etichetta() { return NOME }, chiaveObbligatoria: true }\n")
+            scrivi('harness-ui/src/fornitori/dentro/nome.mjs', "import '../uno.mjs'\nexport { NOME } from \"../../comune.mjs\"\n")
+            scrivi('harness-ui/src/comune.mjs', "export const NOME = 'Uno'\n")
+            scrivi(PERCORSO_TESTI_SERVER, 'export default { it: {}, en: {} };\n')
+            const buono = salva('uno')
+            scrivi('harness-ui/src/comune.mjs', "export { NOME } from '../fuori.mjs'\n")
+            scrivi('harness-ui/fuori.mjs', "export const NOME = 'Fuori'\n")
+            const fuori = salva('due')
+
+            const dati = await estraiFornitoriR4({ r4: radice, commit: buono })
+            assert.deepEqual(dati.telefono.map((r) => [r.id, r.nome.it]), [['uno', 'Uno']])
+            assert.equal(dati.origine.sha256, createHash('sha256').update(registro).digest('hex'))
+            await assert.rejects(estraiFornitoriR4({ r4: radice, commit: fuori }), /harness-ui\/src\/comune\.mjs: l'import «\.\.\/fuori\.mjs» esce da harness-ui\/src\//u)
+        } finally {
+            rmSync(radice, { recursive: true, force: true })
+        }
+    })
 })

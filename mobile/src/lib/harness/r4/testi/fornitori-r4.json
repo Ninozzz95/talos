@@ -1,9 +1,9 @@
 {
   "schema": "talos.mobile.fornitori-r4.v1",
   "origine": {
-    "commit": "ff697158626c6a4e7da2215941a997afc4cbd379",
+    "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
     "percorso": "harness-ui/src/provider-registry.mjs",
-    "sha256": "e4ad6495a436d48dcdf087bfc0f332550259de16d8ff6cb6e6103d84da9bd06b"
+    "sha256": "512d4b7755fd7e16219d3fb1318d44209dfb1de44775a87f7a10f59024f4f40c"
   },
   "fonti": [
     "esterno",
@@ -30,6 +30,7 @@
     "xai",
     "ollama-cloud",
     "huggingface",
+    "tencent",
     "zai-anthropic",
     "minimax-anthropic",
     "azure",
