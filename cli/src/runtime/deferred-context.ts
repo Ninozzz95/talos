@@ -68,6 +68,7 @@ export function createDeferredRuntimeContext<P=unknown>(pending:Promise<RuntimeC
     folderTrust:()=>real?.runtime.folderTrust?.()??null,
     processes:()=>later(c=>c.runtime.processes?.()??[]),
     stopProcess:(id,call)=>later(c=>c.runtime.stopProcess?.(id,call)??'unknown'),
+    consumptionReport:id=>later(c=>c.runtime.consumptionReport?.(id)??null),
     requestSent:id=>later(c=>c.runtime.requestSent?.(id)??null),
     machineCapacity:()=>later(c=>c.runtime.machineCapacity?.()??null),
     modelPreferences:action=>later(c=>c.runtime.modelPreferences?.(action)??null),
@@ -122,6 +123,13 @@ export function createDeferredRuntimeContext<P=unknown>(pending:Promise<RuntimeC
       const login=catalogOf(c).startOpenRouterLogin;
       if(typeof login!=='function')throw new CliRuntimeError('OPENROUTER_LOGIN_UNAVAILABLE','OpenRouter sign-in is not available in this runtime');
       return login.call(c.tuiCatalog,input);
+    }),
+    /* cure L5b carried here: the saved keys a bug report must mask are read from the real catalog once the kernel is loaded; a
+       runtime without the reading rejects, and the report fails closed (never an empty list that would turn the mask off) */
+    knownSecrets:()=>later(c=>{
+      const read=catalogOf(c).knownSecrets;
+      if(typeof read!=='function')throw new CliRuntimeError('BUG_SECRETS_UNAVAILABLE','The saved keys cannot be read in this runtime');
+      return read.call(c.tuiCatalog);
     }),
     /* 0.6.1 (found by acceptance s61 on the built 0.6.0, 13/10/2026): the ChatGPT plan was not carried by these stand-ins, so on the
        real screen `catalog.chatgpt` was undefined and Enter on «ChatGPT plan» asked for an API key. It is always here, so the screen

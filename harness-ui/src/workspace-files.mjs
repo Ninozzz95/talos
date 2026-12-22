@@ -19,10 +19,13 @@
  * SEMPRE il percorso REALE (dopo aver risolto eventuali symlink) contro
  * la radice reale della sessione, mai la stringa grezza.
  */
-import { promises as fsp, realpathSync } from 'node:fs';
+import { promises as fsp } from 'node:fs';
+import { percorsoVero } from './vero-percorso.mjs'; // cura 029: the 8.3 short names expanded, never invented
+/* a throw still means «refuse» here (FILE_NOT_FOUND, path-outside-session): when no way can say the true path, the error */
+const realpathVero = (p) => percorsoVero(p, { seNonSiProva: 'errore' });
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 
-import { isPathInside } from './path-policy.mjs';
+import { isPathInside, isPathInsidePerNegare } from './path-policy.mjs';
 import { createProcessPolicy } from './process-policy.mjs';
 import { pezzoConSeparatore } from './kernel/accoda-con-a-capo.mjs';
 import { FRASI_DEI_MOTIVI_DEI_FILE } from './motivi-dei-file.mjs';
@@ -57,7 +60,7 @@ const DIMENSIONE_MASSIMA_ANTEPRIMA = 512 * 1024;
  *   punta fuori viene canonicalizzato e respinto da `isPathInside`), niente percorsi assoluti,
  *   niente `\0`. Un `..` che risale sopra la radice cade su `isPathInside`, esattamente come prima.
  */
-function risolviPercorsoEsistente(cartella, percorso, { realpathSyncFn = realpathSync } = {}, ammettiRadice = false) {
+function risolviPercorsoEsistente(cartella, percorso, { realpathSyncFn = realpathVero } = {}, ammettiRadice = false) {
   const vuoto = percorso === '';
   if (typeof percorso !== 'string' || percorso.includes('\0') || isAbsolute(percorso) || (vuoto && !ammettiRadice)) {
     throw rifiutoDelPercorso('path-invalid');
@@ -377,7 +380,7 @@ export async function creaFileWorkspace({ cartella, nome, bytes, modalita = 'nuo
     );
   }
   const sotto = normalizzaSottocartella(sottocartella);
-  const radiceReale = (deps.realpathSyncFn ?? realpathSync)(cartella);
+  const radiceReale = (deps.realpathSyncFn ?? realpathVero)(cartella);
   let cartellaDestinazione = radiceReale;
   if (sotto) {
     const voluta = join(radiceReale, ...sotto.split('/'));
@@ -385,7 +388,7 @@ export async function creaFileWorkspace({ cartella, nome, bytes, modalita = 'nuo
     await (deps.mkdirFn ?? fsp.mkdir)(voluta, { recursive: true });
     /* ⛔ Il controllo lessicale non basta: una cartella che esisteva già può essere una GIUNZIONE che porta fuori
      *   (la lezione di robocopy del 17/09). Si guarda dove finisce DAVVERO, dopo averla creata. */
-    cartellaDestinazione = (deps.realpathSyncFn ?? realpathSync)(voluta);
+    cartellaDestinazione = (deps.realpathSyncFn ?? realpathVero)(voluta);
     if (!isPathInside(radiceReale, cartellaDestinazione)) {
       throw new WorkspaceFileError('The folder exists but leads outside the workspace (link or junction)', 'FOLDER_INVALID');
     }
@@ -450,7 +453,7 @@ export async function creaFileWorkspace({ cartella, nome, bytes, modalita = 'nuo
  */
 export async function spostaFile({ cartella, percorso, cartellaDestinazione }, deps = {}) {
   const { radiceReale, reale } = risolviPercorsoEsistente(cartella, percorso, deps);
-  const realpathSyncFn = deps.realpathSyncFn ?? realpathSync;
+  const realpathSyncFn = deps.realpathSyncFn ?? realpathVero;
   let destinazioneCartellaReale;
   if (cartellaDestinazione === '') {
     destinazioneCartellaReale = radiceReale;
@@ -471,7 +474,7 @@ export async function spostaFile({ cartella, percorso, cartellaDestinazione }, d
   if (!statDestinazione || !statDestinazione.isDirectory()) {
     throw rifiutoDelPercorso('destination-not-a-folder');
   }
-  if (isPathInside(reale, destinazioneCartellaReale)) {
+  if (isPathInsidePerNegare(reale, destinazioneCartellaReale)) {
     throw rifiutoDelPercorso('move-into-itself');
   }
   const nome = reale.split(sep).pop();
@@ -515,7 +518,7 @@ export async function copiaFile({ cartella, percorso }, deps = {}) {
   if (!destinazione) throw rifiutoDelPercorso('too-many-copies');
 
   await (deps.cpFn ?? fsp.cp)(reale, destinazione, { recursive: true, errorOnExist: true });
-  const radiceReale = realpathSync(cartella);
+  const radiceReale = realpathVero(cartella);
   const nuovoPercorso = relative(radiceReale, destinazione).split(sep).join('/');
   return { nuovoPercorso };
 }
@@ -539,7 +542,7 @@ export async function creaVoceWorkspace({ cartella, percorsoBase, nome, tipo }, 
   ) {
     throw rifiutoDelPercorso('name-invalid');
   }
-  const realpathSyncFn = deps.realpathSyncFn ?? realpathSync;
+  const realpathSyncFn = deps.realpathSyncFn ?? realpathVero;
   const radiceReale = realpathSyncFn(cartella);
   let cartellaBaseReale = radiceReale;
   if (percorsoBase) {

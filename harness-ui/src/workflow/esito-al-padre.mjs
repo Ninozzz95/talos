@@ -17,6 +17,7 @@
 import { testoDellEsitoWorkflow } from '../kernel/confine-dati.mjs';
 import { esitoDelRunPerIlPadre } from './per-il-modello.mjs';
 import { STATI_FINALI_DEL_RUN } from './stati-finali.mjs';
+import { isProgramRunCreated } from './programma-core.mjs';
 import { readRunState, watchRunStatusChanges } from './store.mjs';
 
 export const STATI_CHE_SVEGLIANO_IL_PADRE = Object.freeze([...STATI_FINALI_DEL_RUN, 'needs_attention']);
@@ -32,6 +33,10 @@ export function creaRisveglioDaiWorkflow({ store, accodaFn, onErrore = () => {} 
   async function consegna({ runId, seq, status }) {
     try {
       const input = await readRunState(store, { runId });
+      // Flussi L1 passo 2: a program run answers its caller with the program's value; waking the parent would say it twice.
+      // G1 flows L2 d5: a program the root started with workflow_run is not awaited, so the session registry says its end
+      // (diciLaFineDelFlusso, key runId:state) from the run's own promise, which also sees the failures the store never records.
+      if (isProgramRunCreated(input.events?.[0])) return;
       const sessionId = input.events?.[0]?.payload?.rootSessionId;
       if (typeof sessionId !== 'string') return;
       /* lo stato riletto può essere già andato oltre (un «Serve attenzione» seguito subito da un annullamento): l'esito dice lo

@@ -17,7 +17,7 @@ body:
         screenshot with someone's name in it stays in this issue forever.
 
   - type: textarea
-    id: cosa
+    id: what
     attributes:
       label: What you asked TALOS, and what happened
       description: The exact words you used, and what you saw on screen.
@@ -29,14 +29,14 @@ body:
       required: true
 
   - type: textarea
-    id: atteso
+    id: expected
     attributes:
       label: What you expected instead
     validations:
       required: true
 
   - type: input
-    id: telefono
+    id: phone
     attributes:
       label: Phone and Android version
       placeholder: OnePlus 13, Android 15, ColorOS
@@ -44,7 +44,7 @@ body:
       required: true
 
   - type: dropdown
-    id: ponte
+    id: bridge
     attributes:
       label: Was the ADB bridge connected?
       description: Settings → Phone control shows this.
@@ -56,7 +56,7 @@ body:
       required: true
 
   - type: dropdown
-    id: occhio
+    id: eye
     attributes:
       label: Was the accessibility service bound?
       description: |

@@ -34,10 +34,10 @@ function porte({ risposte = [], guarda = () => schermo(), agisci = () => ({ esit
   };
 }
 
-test('CICLO-01: un compito semplice finisce riuscito, gli eventi sono codici e l\'annuncio viene PRIMA dell\'azione', async () => {
+test('CICLO-01: un compito senza prova finisce non verificato, gli eventi sono codici e l\'annuncio viene PRIMA dell\'azione', async () => {
   const p = porte({ risposte: [{ azioni: [{ tipo: 'premi', ref: 'b1' }] }, { fine: { riuscito: true, nota: 'fatto' } }] });
   const r = await eseguiCompito({ testoDellaPersona: 'vai avanti', politica: PIENO, porte: p.porte });
-  assert.equal(r.esito, 'riuscito'); assert.equal(r.motivo, 'completato'); assert.equal(p.eseguite.length, 1);
+  assert.equal(r.outcome, 'unverified'); assert.equal(r.motivo, 'non-verificato'); assert.equal(p.eseguite.length, 1);
   const passi = p.eventi.filter((e) => e.nome === EVENTI.passo).map((e) => e.dati.fase);
   assert.deepEqual(passi, ['annuncio', 'esito']);
   for (const e of p.eventi) for (const v of Object.values(e.dati)) assert.ok(typeof v !== 'string' || v.length <= 120, 'niente frasi lunghe negli eventi');
@@ -90,7 +90,7 @@ test('CICLO-05: le protezioni valgono su ogni azione — pagamento non chiesto f
   assert.equal(r1.protezioni[0].decisione, 'ferma');
   const si = porte({ risposte: [compra, { fine: { riuscito: true } }] });
   const r2 = await eseguiCompito({ testoDellaPersona: 'compra le cuffie più economiche', politica: PIENO, porte: si.porte });
-  assert.equal(r2.esito, 'riuscito'); assert.equal(si.eseguite.length, 1);
+  assert.equal(r2.outcome, 'unverified'); assert.equal(si.eseguite.length, 1);
 });
 
 test('CICLO-06: «chiedi» ferma l\'orologio mentre la persona decide; un no diventa «rifiutata» e il modello cambia strada', async () => {
@@ -98,7 +98,7 @@ test('CICLO-06: «chiedi» ferma l\'orologio mentre la persona decide; un no div
   const p = porte({ risposte: [{ azioni: [{ tipo: 'premi', ref: 'b2' }, { tipo: 'premi', ref: 'b1' }] }, { fine: { riuscito: true } }], chiediPersona: () => { t += 1_000_000; return 'no'; } });
   p.porte.adesso = () => { t += 10; return t; };
   const r = await eseguiCompito({ testoDellaPersona: 'compra le cuffie', politica: NORMALE, porte: p.porte, limiti: { millisecondi: 60_000 } });
-  assert.equal(r.esito, 'riuscito', 'l\'attesa della persona non consuma il tetto di tempo');
+  assert.equal(r.outcome, 'unverified', 'l\'attesa della persona non consuma il tetto di tempo');
   assert.equal(p.eseguite.length, 0); assert.ok(r.storia.some((riga) => riga.includes('rifiutata (protezione)')));
   assert.equal(p.domande[0].protezione, 'pagamento');
 });
@@ -111,13 +111,13 @@ test('CICLO-07: riscrivi esegue l\'azione sostitutiva (Shift+Canc → Canc); sce
   let riservato = 0;
   const q = porte({ guarda: () => banner, risposte: [{ azioni: [{ tipo: 'premi', ref: 'c' }] }, { fine: { riuscito: true } }], scegliRiservato: async () => { riservato += 1; return { esito: 'confermata' }; } });
   const r = await eseguiCompito({ testoDellaPersona: 'apri il sito', politica: PIENO, porte: q.porte });
-  assert.equal(riservato, 1); assert.equal(q.eseguite.length, 0, '«Accetta tutto» non si preme mai'); assert.equal(r.esito, 'riuscito');
+  assert.equal(riservato, 1); assert.equal(q.eseguite.length, 0, '«Accetta tutto» non si preme mai'); assert.equal(r.outcome, 'unverified');
 });
 
 test('CICLO-08: pausa (schermo bloccato) — ripresa o fermata; chiedi_persona; sospetto appiccicoso; impossibile; conferma obiettivo', async () => {
   let giro = 0;
   const pausa = porte({ guarda: () => (giro++ === 0 ? schermo({ pausa: 'schermo-bloccato' }) : schermo()), attendiRipresa: async () => true });
-  assert.equal((await eseguiCompito({ testoDellaPersona: 'x', politica: PIENO, porte: pausa.porte })).esito, 'riuscito');
+  assert.equal((await eseguiCompito({ testoDellaPersona: 'x', politica: PIENO, porte: pausa.porte })).outcome, 'unverified');
   assert.ok(pausa.eventi.some((e) => e.nome === EVENTI.pausa));
   const ferma = porte({ guarda: () => schermo({ pausa: 'uac' }), attendiRipresa: async () => false });
   assert.equal((await eseguiCompito({ testoDellaPersona: 'x', politica: PIENO, porte: ferma.porte })).motivo, 'tetto-tempo');
@@ -176,7 +176,10 @@ test('CICLO-11: ogni porta che lancia esce con un evento di fine, mai muta (S1-2
     p.porte[nome] = lancia;
     const r = await eseguiCompito({ testoDellaPersona: testo, politica, porte: p.porte });
     // un evento perso non ferma il ciclo: con `emetti` che lancia il compito finisce lo stesso
-    assert.ok((nome === 'emetti' ? ['riuscito'] : ['non-riuscito', 'fermato', 'assente']).includes(r.esito), `${nome}: ${r.esito}`);
+    if (nome === 'emetti') {
+      assert.equal(r.esito, 'non-riuscito');
+      assert.equal(r.outcome, 'unverified');
+    } else assert.ok(['non-riuscito', 'fermato', 'assente'].includes(r.esito), `${nome}: ${r.esito}`);
     if (nome !== 'emetti') assert.ok(eventi.some((e) => e.n === EVENTI.esito || e.n === EVENTI.fermato), `evento di fine con ${nome} che lancia`);
   }
 });
@@ -289,7 +292,7 @@ test('CICLO-18: la riga cambia i permessi a metà compito — solo «=== true»,
   assert.equal((await eseguiCompito({ testoDellaPersona: 'vai avanti', politica: PIENO, porte: finti.porte })).causa, 'non-chiesto', 'solo il booleano vero sblocca');
   const acceso = porte({ risposte: [compra, { fine: { riuscito: true } }], richiestaAggiornata: () => ({ pagare: true, inviare: false, cancellare: false }) });
   const r = await eseguiCompito({ testoDellaPersona: 'vai avanti', politica: PIENO, porte: acceso.porte });
-  assert.equal(r.esito, 'riuscito'); assert.equal(acceso.eseguite.length, 1);
+  assert.equal(r.outcome, 'unverified'); assert.equal(acceso.eseguite.length, 1);
   const iPermessi = acceso.eventi.findIndex((e) => e.nome === EVENTI.permessi);
   const iAnnuncio = acceso.eventi.findIndex((e) => e.nome === EVENTI.passo && e.dati.fase === 'annuncio');
   assert.ok(iPermessi >= 0 && iPermessi < iAnnuncio, 'l\'evento dei permessi viene PRIMA dell\'azione di pagamento');
@@ -297,7 +300,7 @@ test('CICLO-18: la riga cambia i permessi a metà compito — solo «=== true»,
   const lancia = porte({ risposte: [compra], richiestaAggiornata: () => { throw new Error('rotta'); } });
   assert.equal((await eseguiCompito({ testoDellaPersona: 'compra il biglietto', politica: PIENO, porte: lancia.porte })).causa, 'non-chiesto', 'porta rotta: nessun permesso');
   const senzaRiga = porte({ risposte: [compra, { fine: { riuscito: true } }], richiestaAggiornata: () => undefined });
-  assert.equal((await eseguiCompito({ testoDellaPersona: 'compra il biglietto', politica: PIENO, porte: senzaRiga.porte })).esito, 'riuscito', 'senza riga valgono le parole');
+  assert.equal((await eseguiCompito({ testoDellaPersona: 'compra il biglietto', politica: PIENO, porte: senzaRiga.porte })).outcome, 'unverified', 'senza riga valgono le parole');
   assert.equal(senzaRiga.eventi.some((e) => e.nome === EVENTI.permessi), false, 'senza riga, nessun evento');
   const uguale = porte({ risposte: [compra, { fine: { riuscito: true } }], richiestaAggiornata: () => ({ pagare: true, inviare: false, cancellare: false }) });
   await eseguiCompito({ testoDellaPersona: 'compra il biglietto', politica: PIENO, porte: uguale.porte });
@@ -312,7 +315,7 @@ test('CICLO-19: fermo alla cassa — «aggiunto» riparte, «riprendi» due volt
   const aggiunto = porte({ risposte: [compra, { fine: { riuscito: true } }], richiestaAggiornata: () => riga,
     permessoMancante: async (d) => { domande.push(d); riga = { ...riga, pagare: true }; return 'aggiunto'; } });
   const r = await eseguiCompito({ testoDellaPersona: 'cerca il treno', politica: PIENO, porte: aggiunto.porte });
-  assert.equal(r.esito, 'riuscito'); assert.equal(aggiunto.eseguite.length, 1);
+  assert.equal(r.outcome, 'unverified'); assert.equal(aggiunto.eseguite.length, 1);
   assert.deepEqual(domande, [{ azione: 'premi', protezione: 'pagamento', causa: 'non-chiesto' }]);
   assert.ok(aggiunto.eventi.some((e) => e.nome === EVENTI.pausa && e.dati.motivo === 'permesso:pagamento' && e.dati.causa === 'non-chiesto'));
   assert.ok(r.storia.some((x) => x.includes('acceso il permesso')), 'la storia dice che ha permesso la persona');
@@ -341,7 +344,7 @@ test('CICLO-19: fermo alla cassa — «aggiunto» riparte, «riprendi» due volt
   assert.deepEqual([rr.motivo, riprendi.eseguite.length], ['rifiutata-dalla-persona', 0]);
   assert.ok(rr.storia.some((x) => x.includes('rifiutata-dalla-persona')));
   const unaVolta = porte({ risposte: [compra, { fine: { riuscito: true } }], permessoMancante: async () => 'riprendi' });
-  assert.equal((await eseguiCompito({ testoDellaPersona: 'cerca', politica: PIENO, porte: unaVolta.porte })).esito, 'riuscito', 'riprendi: si continua senza');
+  assert.equal((await eseguiCompito({ testoDellaPersona: 'cerca', politica: PIENO, porte: unaVolta.porte })).outcome, 'unverified', 'riprendi: si continua senza');
   const tu = await eseguiCompito({ testoDellaPersona: 'cerca', politica: PIENO, porte: porte({ risposte: [compra], permessoMancante: async () => 'fallo-tu' }).porte });
   assert.deepEqual([tu.motivo, tu.causa], ['mano-della-persona', 'non-chiesto']);
   for (const risp of ['annulla', 'boh', undefined]) {
@@ -366,7 +369,7 @@ test('CICLO-21: un sì vale per UNA operazione (T2, condizioni del Mobile): stes
   // «Paga ora» poi «Conferma pagamento» sulla stessa pagina ⇒ UNA domanda, e l'esito elenca le azioni fatte sotto quel sì
   const una = porte({ guarda: () => cassa(), risposte: [premi('paga'), premi('conf'), { fine: { riuscito: true } }] });
   const r1 = await eseguiCompito({ testoDellaPersona: 'compra', politica: NORMALE, porte: una.porte });
-  assert.deepEqual([r1.esito, una.domande.length, una.eseguite.length], ['riuscito', 1, 2]);
+  assert.deepEqual([r1.outcome, una.domande.length, una.eseguite.length], ['unverified', 1, 2]);
   assert.deepEqual(r1.conferme, [{ passo: 1, protezione: 'pagamento', azioni: ['premi', 'premi'] }]);
   assert.ok(r1.storia.some((x) => x.includes('vale il sì del passo 1')));
   assert.deepEqual(una.eventi.find((e) => e.nome === EVENTI.esito).dati.conferme, r1.conferme, 'anche nell\'evento d\'esito');
@@ -506,8 +509,8 @@ async function paga({ righe = ['Totale 30,00 €'], frase = 'compra le cuffie, f
 test('CICLO-25: tetto di spesa — sotto paga da solo; sopra, senza totale, altra valuta, rinnovo, sospetto, fuori piano: carta; conto per il compito', async () => {
   // sotto il tetto: nessuna carta, e la traccia dice totale e resto (Mobile)
   const { r, p } = await paga({});
-  assert.deepEqual([r.esito, p.domande.length, p.eseguite.length], ['riuscito', 0, 1]);
-  assert.deepEqual(r.spese, [{ passo: 1, totale: { importo: 30, valuta: 'EUR' }, resta: 20, valuta: 'EUR' }]);
+  assert.deepEqual([r.outcome, p.domande.length, p.eseguite.length], ['unverified', 0, 1]);
+  assert.deepEqual(r.spese, [{ passo: 1, totale: { importo: 30, valuta: 'EUR' }, resta: 20, valuta: 'EUR', dispatch: 'dispatched' }]);
   // al contrario, uno per condizione: ognuno mostra la carta
   const carta = async (opz, nome) => { const { p: q } = await paga(opz); assert.equal(q.domande.length, 1, nome); return q; };
   await carta({ righe: ['Totale 59,90 €'] }, 'sopra il tetto');
@@ -525,10 +528,12 @@ test('CICLO-25: tetto di spesa — sotto paga da solo; sopra, senza totale, altr
   await carta({ frase: 'compra le cuffie', righe: ['Totale 30,00 €', 'Spendi fino a 100 €!'] }, 'il tetto non si prende da una pagina');
   // il tetto vale per il COMPITO: due pagamenti da 30 € con tetto 50 ⇒ il secondo mostra la carta (Mobile)
   const due = await paga({ risposte: [premi('paga'), premi('paga'), { fine: { riuscito: true } }], extra: { agisci: () => ({ esito: 'confermata', cambiato: true }) } });
-  assert.equal(due.p.domande.length, 1); assert.equal(due.r.spese.length, 1);
+  assert.equal(due.p.domande.length, 1);
+  assert.deepEqual(due.r.spese.map((x) => [x.passo, x.resta]), [[1, 20]], 'il secondo clic oltre il tetto non parte');
   // la conferma dello STESSO pagamento non conta due volte: paga + conferma (30) e poi un altro acquisto da 30 ⇒ carta solo per il secondo
   const conf = await paga({ risposte: [premi('paga'), premi('conf'), premi('paga'), { fine: { riuscito: true } }] });
-  assert.deepEqual([conf.p.domande.length, conf.r.spese.length], [1, 1]);
+  assert.deepEqual([conf.p.domande.length, conf.r.spese.map((x) => x.passo)], [1, [1]]);
+  assert.equal(conf.r.outcome, 'blocked');
   // e con 20 €: paga + conferma (20) e un secondo acquisto da 20 stanno nei 50 ⇒ nessuna carta, due spese
   const venti = await paga({ righe: ['Totale 20,00 €'], risposte: [premi('paga'), premi('conf'), premi('paga'), { fine: { riuscito: true } }] });
   assert.deepEqual([venti.p.domande.length, venti.r.spese.length, venti.r.spese[1]?.resta], [0, 2, 10]);
@@ -557,7 +562,7 @@ test('CICLO-26: il tetto dalla riga «Posso» (abbassare vale, alzare è un tocc
   assert.deepEqual(pause, ['inizio', 'fine']);
   // chi ha deciso: la frase (con la citazione), il sì della carta, la serie, il tetto dalla frase
   const frase = await paga({ politica: PIENO, frase: 'compra le cuffie' });
-  assert.deepEqual(frase.r.decisioni, [{ passo: 1, protezione: 'pagamento', azione: 'premi', fonte: 'frase', citazione: 'compra le cuffie' }]);
+  assert.deepEqual(frase.r.decisioni, [{ passo: 1, protezione: 'pagamento', azione: 'premi', fonte: 'frase', citazione: 'compra le cuffie', dispatch: 'dispatched' }]);
   const carta = await paga({ frase: 'compra le cuffie', risposte: [premi('paga'), premi('conf'), { fine: { riuscito: true } }] });
   assert.deepEqual(carta.r.decisioni.map((d) => d.fonte), ['si-carta', 'serie']);
   assert.equal((await paga({})).r.decisioni[0].fonte, 'frase');
@@ -572,7 +577,7 @@ test('CICLO-27: carta unica all\'inizio — una volta, coi luoghi e la riga «Po
   // una carta sola, coi luoghi e la riga «Posso» (tetto compreso)
   const ok = porte({ guarda: () => sito(), risposte: [premi('b1'), premi('b1'), { fine: { riuscito: true } }], ...conCarta() });
   const r = await eseguiCompito({ testoDellaPersona: 'compra le cuffie, fino a 50 €', piano: { domini: ['negozio.example'], app: ['Esplora file'] }, politica: NORMALE, porte: ok.porte });
-  assert.equal(r.esito, 'riuscito');
+  assert.equal(r.outcome, 'unverified');
   assert.deepEqual(consensi, [{ domini: [{ nome: 'negozio.example' }], app: [{ nome: 'Esplora file' }], posso: { pagare: true, inviare: false, cancellare: false, tetto: { importo: 50, valuta: 'EUR' } }, accessi: [] }]);
   // no, risposta strana, tetto d'attesa: niente parte
   for (const [risp, motivo] of [['no', 'pulsante-ferma'], ['boh', 'pulsante-ferma'], [() => null, 'pulsante-ferma']]) {
@@ -584,14 +589,14 @@ test('CICLO-27: carta unica all\'inizio — una volta, coi luoghi e la riga «Po
   assert.equal((await eseguiCompito({ testoDellaPersona: 'x', piano: { domini: ['negozio.example'] }, politica: NORMALE, porte: mai.porte, limiti: { msAttesaPermesso: 20, msAnnullamento: 5 } })).motivo, 'attesa-scaduta');
   // senza la porta nessuna carta
   const senza = porte({ guarda: () => sito(), risposte: [premi('b1'), { fine: { riuscito: true } }] });
-  assert.equal((await eseguiCompito({ testoDellaPersona: 'x', piano: { domini: ['negozio.example'] }, politica: NORMALE, porte: senza.porte })).esito, 'riuscito');
+  assert.equal((await eseguiCompito({ testoDellaPersona: 'x', piano: { domini: ['negozio.example'] }, politica: NORMALE, porte: senza.porte })).outcome, 'unverified');
   // un luogo nuovo chiede solo per quello, una volta; un sottodominio del piano no
   consensi.length = 0;
   let dove = 'www.negozio.example';
   const giro = porte({ guarda: () => sito({ dominio: dove }), risposte: [premi('b1'), premi('b1'), premi('b1'), { fine: { riuscito: true } }],
     agisci: () => { dove = 'pagamenti.altro.example'; return { esito: 'confermata' }; }, ...conCarta() });
   const rg = await eseguiCompito({ testoDellaPersona: 'x', piano: { domini: ['negozio.example'] }, politica: NORMALE, porte: giro.porte });
-  assert.equal(rg.esito, 'riuscito');
+  assert.equal(rg.outcome, 'unverified');
   assert.deepEqual(consensi.slice(1), [{ nuovo: { dominio: 'pagamenti.altro.example' } }]);
   const rifiuto = porte({ guarda: () => sito({ dominio: 'altro.example' }), risposte: [premi('b1')], ...conCarta((d) => (d.nuovo ? 'no' : 'si')) });
   assert.equal((await eseguiCompito({ testoDellaPersona: 'x', piano: { domini: ['negozio.example'] }, politica: NORMALE, porte: rifiuto.porte })).motivo, 'pulsante-ferma');
@@ -639,7 +644,7 @@ test('CICLO-28: domanda unica per il gruppo (T6) — due conferme diventano una,
   const gruppo = { azioni: [{ tipo: 'scrivi', ref: 'pw', testo: 'inventata123' }, { tipo: 'premi', ref: 'paga' }] };
   const p = porte({ guarda: login, risposte: [gruppo, { fine: { riuscito: true } }] });
   const r = await eseguiCompito({ testoDellaPersona: 'paga la bolletta', politica: NORMALE, porte: p.porte });
-  assert.deepEqual([r.esito, p.domande.length, p.eseguite.length], ['riuscito', 1, 2]);
+  assert.deepEqual([r.outcome, p.domande.length, p.eseguite.length], ['unverified', 1, 2]);
   assert.equal(p.domande[0].motivo, 'conferme');
   assert.deepEqual(p.domande[0].voci.map((x) => [x.id, x.protezione]), [[0, 'credenziale'], [1, 'pagamento']]);
   assert.deepEqual(p.domande[0].voci[1].importo, { importo: 84.2, valuta: 'EUR' });
@@ -767,7 +772,7 @@ test('CICLO-22: anti-robot — il ciclo aspetta la persona e riparte (T4); annul
   const domandeAR = [];
   const ok = porte({ guarda: pagina, risposte: [premi('sc'), { fine: { riuscito: true } }], chiediPersona: (q) => { domandeAR.push(q.motivo); risolto = true; return 'fatto'; } });
   const r = await eseguiCompito({ testoDellaPersona: 'scarica il modulo', politica: PIENO, porte: ok.porte });
-  assert.deepEqual([r.esito, ok.eseguite.length, domandeAR], ['riuscito', 1, ['anti-robot']]);
+  assert.deepEqual([r.outcome, ok.eseguite.length, domandeAR], ['unverified', 1, ['anti-robot']]);
   assert.ok(ok.eventi.some((e) => e.nome === EVENTI.pausa && e.dati.motivo === 'anti-robot'));
   assert.ok(r.storia.some((x) => x.includes('risolto il controllo')));
   risolto = false;
@@ -798,7 +803,7 @@ test('CICLO-20: l\'attesa davanti alla riga ha un tetto (condizione a del Deskto
   const lenta = porte({ risposte: [compra, { fine: { riuscito: true } }], adesso: () => Date.now(), richiestaAggiornata: () => riga,
     permessoMancante: () => new Promise((ok) => setTimeout(() => { riga = { pagare: true }; ok('aggiunto'); }, 80)) });
   const rl = await eseguiCompito({ testoDellaPersona: 'cerca', politica: PIENO, porte: lenta.porte, limiti: { millisecondi: 50 } });
-  assert.equal(rl.esito, 'riuscito');
+  assert.equal(rl.outcome, 'unverified');
   assert.ok(lenta.eventi.find((e) => e.nome === EVENTI.esito).dati.msAttesa >= 70, 'il tempo d\'attesa è misurato');
 });
 
@@ -807,7 +812,7 @@ test('CICLO-31: T11 metodo salvato coperto dal sì della cassa — preselezionat
   const AZ = { ref: 'm2', ruolo: 'voce', nome: 'Mastercard •••• 1111 (aziendale)' };
   const scelto = (m) => ({ ...m, stato: { selezionato: true } });
   let pagina = 'bolletta'; let dopoMano = [];
-  const sito = ({ metodi = [scelto(PERS), AZ], extra = [], cassaExtra = [], over = {} } = {}) => () => (pagina === 'esito'
+  const sito = ({ metodi = [scelto(PERS), AZ], extra = [], cassaExtra = metodi, over = {} } = {}) => () => (pagina === 'esito'
     ? schermo({ dominio: 'luce.example', titolo: 'Esito', elementi: [{ ref: 'ok', ruolo: 'testo', nome: 'Pagamento riuscito' }, { ref: 'cont', ruolo: 'pulsante', nome: 'Continua' }, { ref: 'tor', ruolo: 'pulsante', nome: 'Torna al sito' }] })
     : pagina === 'dopo-mano'
       ? schermo({ dominio: 'luce.example', titolo: 'Pagamento', elementi: [{ ref: 't', ruolo: 'testo', nome: 'Totale 84,20 €' }, ...dopoMano] })
@@ -821,6 +826,8 @@ test('CICLO-31: T11 metodo salvato coperto dal sì della cassa — preselezionat
   };
   const lotto = (...refs) => ({ azioni: refs.map((ref) => ({ tipo: 'premi', ref })) });
   // preselezionato dalla pagina: una carta sola (la cassa), nello stesso gruppo o in gruppi separati; il metodo nella riga
+  const cambiaMetodo = await giro(sito({ cassaExtra: [] }), [premi('paga'), lotto('m1', 'conf')]);
+  assert.equal(cambiaMetodo.p.domande.length, 2, 'il metodo apparso solo dopo il sì richiede un nuovo consenso');
   const a = await giro(sito(), [premi('paga'), lotto('m1', 'conf')]);
   assert.deepEqual([a.p.domande.length, a.p.eseguite.map((e) => e.bersaglio)], [1, ['Paga ora', 'Visa •••• 4242 (personale)', 'Conferma pagamento']]);
   assert.deepEqual(a.r.decisioni.map((d) => [d.fonte, d.metodo ?? null]), [['si-carta', null], ['si-carta', 'Visa •••• 4242 (personale)'], ['si-carta', 'Visa •••• 4242 (personale)']]);
@@ -865,12 +872,12 @@ test('CICLO-31: T11 metodo salvato coperto dal sì della cassa — preselezionat
   // al ritorno della mano: la conferma ancora a schermo ⇒ si chiude con una frase, senza premerla
   assert.equal(cvv.r.motivo, 'pagamento-non-completato');
   assert.ok(cvv.p.eventi.some((e) => e.dati?.esito === 'conferma-a-schermo'));
-  // pagato dalla persona ⇒ si prosegue; la traccia lo dice; TALOS non tocca la conferma in nessun caso
+  // conferma sparita ⇒ si prosegue senza dedurre il pagamento; TALOS non tocca la conferma in nessun caso
   const conCvv = sito({ extra: [{ ref: 'cvv', ruolo: 'campo', nome: 'CVV' }] });
   const pagato = await giro(conCvv, [premi('paga'), { azioni: [{ tipo: 'scrivi', ref: 'cvv', testo: '123' }] }, premi('cont')], 'paga la bolletta',
     { chiediPersona: (q) => { if (q.motivo === 'codice-sicurezza') { pagina = 'esito'; return 'fatto'; } return 'si'; } });
-  assert.equal(pagato.r.esito, 'riuscito');
-  assert.ok(pagato.p.eventi.some((e) => e.dati?.esito === 'pagato-dalla-persona'));
+  assert.equal(pagato.r.outcome, 'unverified');
+  assert.ok(pagato.p.eventi.some((e) => e.dati?.esito === 'pagamento-non-verificato'));
   assert.deepEqual(pagato.p.domande.map((q) => q.motivo), ['conferma', 'codice-sicurezza'], 'la cassa e il passaggio di mano: nessuna conferma ripetuta');
   assert.ok(pagato.p.eseguite.some((e) => e.bersaglio === 'Continua'), '«Continua» sulla pagina d\'esito non è un pulsante del pagamento');
   for (const x of [cvv, pagato]) assert.equal(x.p.eseguite.some((e) => e.bersaglio === 'Conferma pagamento'), false, 'mai la conferma dopo un CVV');
@@ -898,7 +905,8 @@ test('CICLO-32: un solo estrattore di nomi — destinatario, metodo e cartella p
   const { readFileSync } = await import('node:fs');
   const sorgente = readFileSync(new URL('../src/computer-use/ciclo.mjs', import.meta.url), 'utf8');
   const usi = [...sorgente.matchAll(/^.*\btestoDellaPersona\b.*$/gmu)].map((m) => m[0].trim());
-  const ammessi = [/^\* @param/u, /^export async function eseguiCompito\(\{ testoDellaPersona,/u, /intenzioniDallaFrase\(testoDellaPersona\)/u,
+  assert.match(sorgente, /const limite = leggiRichiesta\(testo\)/u, 'anche la correzione usa gli stessi estrattori');
+  const ammessi = [/^function leggiRichiesta\(testoDellaPersona\) \{$/u, /^let tetto = leggiRichiesta\(testoDellaPersona\);$/u, /^\* @param/u, /^export async function eseguiCompito\(\{ testoDellaPersona,/u, /intenzioniDallaFrase\(testoDellaPersona\)/u,
     /tettoDallaFrase\(testoDellaPersona\)/u, /leggiOrdinale\(testoDellaPersona\)/u, /nomeNellaFrase\(testoDellaPersona, '(?:destinatario|cartella|metodo)'\)/u,
     /String\(testoDellaPersona \?\? ''\)/u];
   assert.deepEqual(usi.filter((u) => !ammessi.some((r) => r.test(u))), [], 'la frase entra solo dagli estrattori');

@@ -114,7 +114,7 @@ export function opzioniFinestraSegno(confini) {
        aspetta i fotogrammi, che in una finestra mai mostrata non arrivano (misurato dal vivo il 14/11): `creaBattito` parte anche dai timer */
     paintWhenInitiallyHidden: true,
     /* l'animazione del cursore non rallenta mentre la principale è sotto o ridotta (Hermes `main.ts:12672`) */
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, spellcheck: false }, // cura 029 privacy (b): nessun dizionario dalla rete
   };
 }
 
@@ -137,6 +137,29 @@ const codicePosta = (messaggio) => `postMessage(${JSON.stringify(messaggio)}, lo
 export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, postaNellaBolla, piattaforma = process.platform, vecchio = windowsVecchio(piattaforma, release()), ritardoRicostruisci = 200, intervalloRipiego = 100, adesso = Date.now, quandoCambia = () => {}, msPaginaPronta = MS_PAGINA_PRONTA, msSenzaBattito = MS_SENZA_BATTITO }) {
   /* solo Windows: altrove `dipToScreenRect` non c'è (finestra e ripiego userebbero conversioni diverse) e Linux non ha `setContentProtection` */
   const fuoriWindows = piattaforma !== 'win32';
+  const daArgomento = accesa;
+  let hud = false;
+  function modalitaHud(si) {
+    if (chiuso || hud === si) return;
+    hud = si;
+    accesa = daArgomento || si;
+    if (!accesa) {
+      clearTimeout(timer);
+      clearTimeout(timerPronta);
+      if (ascolta) for (const e of EVENTI_SCHERMO) screen.removeListener(e, suSchermo);
+      ascolta = false;
+      distruggi();
+      caricata = null;
+      ricalcola();
+    } else if (!si) postaHud(null);
+  }
+  function postaHud(stato) {
+    for (const v of voci) {
+      if (!v.pronta || v.finestra.isDestroyed()) continue;
+      const codice = codicePosta({ tipo: 'cu-hud-segno', stato: stato && { ...stato, principale: stato.displayId === v.id } });
+      v.finestra.webContents.executeJavaScript(codice).catch(() => perdeIlBattito(v, 'Segno non raggiungibile.'));
+    }
+  }
   /** `pronta`: arrivata con 200; `battito`: batte adesso; `battuta`: ha battuto almeno una volta in questo caricamento; `mostrata`: la finestra si vede.
       @type {{ finestra: any, schermo: object, pronta: boolean, battito: boolean, battuta: boolean, mostrata: boolean, timerBattito: any }[]} */
   let voci = [];
@@ -162,6 +185,13 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
    * nei due versi: spento ⇒ l'aiutante riprende il suo cursore al confine del passo; acceso ⇒ il prossimo aiutante parte senza.
    */
   function ricalcola() {
+    if (hud && !rifiutata) {
+      for (const v of voci) {
+        try { if (v.finestra.isDestroyed() || v.finestra.isContentProtected() === true) continue; } catch { /* rifiuta */ }
+        rifiuta(v.finestra, 'Segno senza protezione.');
+        return;
+      }
+    }
     const ora = accesa === true && !vecchio && !fuoriWindows && !rifiutata && !paginaMancata && !chiuso
       && voci.length > 0 && voci.every((v) => !v.finestra.isDestroyed() && v.pronta && v.battito);
     const mostra = ora && !aiutanteConCursore;
@@ -237,12 +267,15 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
       return rifiuta(finestra, 'Segno: protezione dalle catture non disponibile, il cursore di TALOS resta spento su tutti gli schermi (il modello vedrebbe un cursore finto).');
     }
     /* `setContentProtection` è void e tace se SetWindowDisplayAffinity fallisce (cua `overlay.rs:1560` ne controlla il risultato): si rilegge */
-    if (finestra.isContentProtected?.() === false) {
+    let protetta;
+    try { protetta = finestra.isContentProtected?.(); }
+    catch { protetta = false; }
+    if (protetta === false || (hud && protetta !== true)) {
       return rifiuta(finestra, 'Segno: Windows ha rifiutato la protezione dalle catture, il cursore di TALOS resta spento su tutti gli schermi (il modello vedrebbe un cursore finto).');
     }
     /* creata in DIP sullo schermo principale, poi rimessa al suo posto: con scale diverse la prima misura può sbagliare (Hermes `hud-ipc.ts:223`, setBounds) */
     finestra.setBounds({ ...display.bounds });
-    const voce = { finestra, schermo, pronta: false, battito: false, battuta: false, mostrata: false, timerBattito: null };
+    const voce = { finestra, schermo, id: display.id, pronta: false, battito: false, battuta: false, mostrata: false, timerBattito: null };
     const wc = finestra.webContents;
     /* giro 5: la pagina bloccata (Electron, dopo circa 5 s senza risposta del renderer; Hermes `hud-close.ts:7-10`, «nobody acts on»): spento subito, senza
        aspettare il termine del battito. `responsive` da solo non lo riaccende: serve il battito, cioè il disegno */
@@ -291,7 +324,8 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
   function costruisci() {
     distruggi();
     if (rifiutata || paginaMancata) { ricalcola(); return; }
-    voci = screen.getAllDisplays().map(crea).filter(Boolean);
+    const unici = new Map(screen.getAllDisplays().map(d => [d.id, d]));
+    voci = Array.from(unici.values(), crea).filter(Boolean);
     caricata = null;
     /* uno schermo rifiutato spegne anche gli altri: mai un cursore visibile mentre la bolla dice «assente» */
     if (rifiutata) distruggi();
@@ -390,5 +424,5 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
   /** Sopra-talos: le finestre del segno, che lasciano passare i clic; il server le salta nel controllo «sopra-talos» (`attrezzo.mjs`). */
   function finestre() { return voci.filter((v) => !v.finestra.isDestroyed()).map((v) => idNativo(v.finestra)).filter((n) => n !== null); }
 
-  return { aggiorna, ripiego, bollaPronta, chiudi, acceso, aiutante, finestre };
+  return { aggiorna, ripiego, bollaPronta, chiudi, acceso, aiutante, finestre, modalitaHud, postaHud };
 }

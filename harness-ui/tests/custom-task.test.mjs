@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -99,7 +99,7 @@ test('⭐⭐⭐ la prima consegna ha lo stesso tetto dei messaggi successivi: 31
  * ricerca fatta prima di scrivere (REGOLA ZERO).
  */
 test('⭐⭐⭐ cartellaLibera VERA (esiste, è una cartella, leggibile/scrivibile) è accettata: nessuna allowlist coinvolta', (t) => {
-  const percorso = mkdtempSync(join(tmpdir(), 'talos-full-access-'));
+  const percorso = realpathSync.native(mkdtempSync(join(tmpdir(), 'talos-full-access-'))); // the product gives the real path; TEMP can be an 8.3 short name
   t.after(() => rimuoviCartellaDiProva(percorso));
   const { cartella, task } = preparaEsecuzioneLibera([], { cartellaLibera: percorso, consegna: 'fai qualcosa' });
   assert.equal(cartella, percorso);

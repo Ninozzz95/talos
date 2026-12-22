@@ -58,7 +58,8 @@
  * "il confine è dove l'owner ha detto esplicitamente", il pattern che
  * VS Code chiama Workspace Trust.
  */
-import { accessSync, constants, realpathSync, statSync } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
+import { percorsoVero } from './vero-percorso.mjs'; // cura 029: the 8.3 short names expanded, never invented
 import { isAbsolute } from 'node:path';
 import { titoloBreve } from './titolo-breve.mjs'; // 15/10/2026: una regola sola per i nomi corti
 
@@ -95,7 +96,7 @@ export function elencaCartelleProgetto(cartelleProgetto) {
  * percorso per richiesta e deve tornare un errore HTTP onesto, non far
  * cadere il server.
  */
-export function validaCartellaLibera(percorsoInput, { realpathSyncFn = realpathSync, statSyncFn = statSync, accessSyncFn = accessSync } = {}) {
+export function validaCartellaLibera(percorsoInput, { realpathSyncFn = percorsoVero, statSyncFn = statSync, accessSyncFn = accessSync } = {}) {
   if (typeof percorsoInput !== 'string' || percorsoInput.trim().length === 0) {
     throw new CustomTaskError('cartellaLibera mancante', 'QUERY_INVALID');
   }

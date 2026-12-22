@@ -36,9 +36,27 @@ import computer from './computer.js'; // 03/11/2026: il computer use del PC
 import blocchi from './blocchi.js'; // 02/11/2026: i blocchi dell'interfaccia generativa sul PC (catalogo v1)
 import galaxy from './galaxy.js'; // 06/12/2026: la Galaxy V2 (lotto 6), spenta di serie
 import seguiti from './seguiti.js'; // 05/12/2026: le proposte di seguito (riga 238, 0.2.7)
+import consumo from './consumo.js'; // 16/12/2026: «TALOS misura il proprio consumo» (029, fase 1b)
+import cyber from './cyber.js'; // 16/12/2026: la Console Kali di TALOS Cyber (B5-UI), spenta di serie
+import flussi from './flussi.js'; // 18/12/2026: the flow card (G1 flows, mockup approved by the owner)
+
+// 20/12/2026: the labels of the flow tools, joined to `app` and `varie` below. ⛔ Written `{ default as … }` on purpose: the build
+//   reads `import name from './file.js'` as «this file is the area `name`», and this file is not an area.
+import { default as attrezziFlussi } from './attrezzi-flussi.js';
+import { default as erroriInvio } from './errori-invio.js'; // 20/12/2026: joined to `errori` below, not an area either
+import { default as erroriRifiuti } from './errori-rifiuti.js'; // 20/12/2026: newer refusals, joined to `errori` (same rule)
+
+/** The area plus the entries of `attrezzi-flussi.js` whose key starts with `prefisso`, in both languages. */
+function conAttrezziFlussi(area, prefisso) {
+  const voci = (lingua) => ({ ...area[lingua], ...Object.fromEntries(Object.entries(attrezziFlussi[lingua]).filter(([chiave]) => chiave.startsWith(prefisso))) });
+  return { it: voci('it'), en: voci('en') };
+}
+
+/** The area `errori` plus the entries of `errori-rifiuti.js` and `errori-invio.js`. */
+const conErroriRifiuti = (area) => ({ it: { ...area.it, ...erroriRifiuti.it, ...erroriInvio.it }, en: { ...area.en, ...erroriRifiuti.en, ...erroriInvio.en } });
 
 /** Le aree registrate: per aggiungerne una si importa qui il suo file. */
-export const AREE = Object.freeze({ kernel, app, chat, agenti, processi, modelli, sezioni, github, varie, errori, comandi, home, impostazioni, modello, server, remoto, annulla, segnala, pannello, appSettings, blocchi, computer, galaxy, seguiti });
+export const AREE = Object.freeze({ kernel, app: conAttrezziFlussi(app, 'activity.arg.'), chat, agenti, processi, modelli, sezioni, github, varie: conAttrezziFlussi(varie, 'tools.'), errori: conErroriRifiuti(errori), comandi, home, impostazioni, modello, server, remoto, annulla, segnala, pannello, appSettings, blocchi, computer, galaxy, seguiti, consumo, cyber, flussi });
 
 function appiattisci(lingua) {
   const fuori = {};

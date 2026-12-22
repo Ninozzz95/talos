@@ -5,17 +5,19 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import test from 'node:test';
+import { basename, join } from 'node:path';
+import test, { after } from 'node:test';
 
 import { creaServizioGit } from '../src/git-service.mjs';
 
+/* A2 giro 14 (C3): `invia` esige il `visto` della carta; qui la carta e letta subito prima, come la mostra la scheda */
+const vistoOra = async (svc, sessionId, remoto) => { const s = await svc.sincronizzazione({ sessionId }); const nome = remoto ?? s.riferimento?.remoto ?? s.remotoPerInvio; return { ramo: s.ramo, remoto: nome, urlInvio: s.indirizziVisti?.[nome] ?? null, destinazione: s.destinazione ?? s.ramo, commit: s.commitVisto ?? null }; };
+const inviaVisto = async (svc, a) => svc.invia({ ...a, visto: a.visto ?? await vistoOra(svc, a.sessionId, a.remoto) });
+
 /** Un remoto bare e due cloni con identità locale; il primo commit arriva da A e va sul remoto, così `main` esiste ovunque. */
-function mondo(t, { primoCommit = true } = {}) {
-  const base = mkdtempSync(join(tmpdir(), 'talos-git-remoto-'));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+function costruisciMondo(base, primoCommit) {
   const esegui = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   const remoto = join(base, 'remoto.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remoto], { encoding: 'utf8' });
@@ -24,15 +26,47 @@ function mondo(t, { primoCommit = true } = {}) {
     execFileSync('git', ['clone', '-q', remoto, dir], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     esegui(dir, 'config', 'user.email', `${nome}@example.invalid`);
     esegui(dir, 'config', 'user.name', nome);
-    return { dir, g: (...args) => esegui(dir, ...args) };
   };
-  const A = clona('A');
+  clona('A');
   if (primoCommit) {
-    writeFileSync(join(A.dir, 'a.txt'), 'uno\n');
-    A.g('add', 'a.txt'); A.g('commit', '-q', '-m', 'primo');
-    A.g('push', '-q', '-u', 'origin', 'main');
+    const g = (...args) => esegui(join(base, 'A'), ...args);
+    writeFileSync(join(base, 'A', 'a.txt'), 'uno\n');
+    g('add', 'a.txt'); g('commit', '-q', '-m', 'primo');
+    g('push', '-q', '-u', 'origin', 'main');
   }
-  const B = clona('B');
+  clona('B');
+}
+
+/* Speed (piece 4b): the world above costs about ten git launches (init, two clones, push). It is built ONCE per file for each shape
+   (with and without the first commit), with the same commands as before, and every test gets its own copy (cpSync). The only
+   absolute path inside is the remote URL in A/.git/config and B/.git/config: it is pointed at the copied remote by name. */
+const modelli = new Map();
+after(() => { for (const m of modelli.values()) rmSync(m, { recursive: true, force: true }); });
+function modelloDelMondo(primoCommit) {
+  if (!modelli.has(primoCommit)) {
+    const m = mkdtempSync(join(tmpdir(), 'talos-git-remoto-'));
+    modelli.set(primoCommit, m);
+    costruisciMondo(m, primoCommit);
+  }
+  return modelli.get(primoCommit);
+}
+
+function mondo(t, { primoCommit = true } = {}) {
+  const modello = modelloDelMondo(primoCommit);
+  const base = mkdtempSync(join(tmpdir(), 'talos-git-remoto-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  cpSync(modello, base, { recursive: true });
+  for (const nome of ['A', 'B']) {
+    const config = join(base, nome, '.git', 'config');
+    const testo = readFileSync(config, 'utf8');
+    assert.ok(testo.includes(basename(modello)), `${nome}: the remote URL names the model folder`);
+    writeFileSync(config, testo.split(basename(modello)).join(basename(base)));
+  }
+  const esegui = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  const remoto = join(base, 'remoto.git');
+  const clone = (nome) => { const dir = join(base, nome); return { dir, g: (...args) => esegui(dir, ...args) }; };
+  const A = clone('A');
+  const B = clone('B');
   const servizio = creaServizioGit({ cartellaDiSessione: (id) => (id === 'sA' ? A.dir : id === 'sB' ? B.dir : null) });
   const commitIn = (clone, nome, contenuto, messaggio) => { writeFileSync(join(clone.dir, nome), contenuto); clone.g('add', nome); clone.g('commit', '-q', '-m', messaggio); };
   return { base, remoto, A, B, servizio, commitIn };
@@ -199,50 +233,50 @@ test('F6-2 — scarica con conflitto: non è un errore, è lo stato che torna (c
   assert.equal(esito.conflitti, 1);
   assert.equal(esito.stato.voci.find((v) => v.percorso === 'a.txt')?.conflitto, true);
   assert.equal((await servizio.scarica({ sessionId: 'sA' })).code, 'GIT_CONFLICTS');
-  assert.equal((await servizio.invia({ sessionId: 'sA' })).code, 'GIT_BEHIND', 'e non si invia sopra un remoto più avanti');
+  assert.equal((await inviaVisto(servizio, { sessionId: 'sA' })).code, 'GIT_BEHIND', 'e non si invia sopra un remoto più avanti');
 });
 
 test('F6-2 — invia: pubblica un ramo nuovo con --set-upstream sul remoto scelto, poi manda i commit; niente da inviare lo dice; il flag «!» di --porcelain è un rifiuto', async (t) => {
   const { A, B, servizio, commitIn } = mondo(t);
   A.g('switch', '-q', '-c', 'lavoro');
   commitIn(A, 'l.txt', 'lavoro\n', 'sul ramo');
-  assert.equal((await servizio.invia({ sessionId: 'sA', remoto: 'inesistente' })).code, 'GIT_REMOTE_UNKNOWN');
-  let esito = await servizio.invia({ sessionId: 'sA', remoto: 'origin' });
+  assert.equal((await inviaVisto(servizio, { sessionId: 'sA', remoto: 'inesistente' })).code, 'GIT_REMOTE_UNKNOWN');
+  let esito = await inviaVisto(servizio, { sessionId: 'sA', remoto: 'origin' });
   assert.equal(esito.ok, true);
   assert.deepEqual([esito.remoto, esito.ramo, esito.pubblicato], ['origin', 'lavoro', true]);
   assert.equal(esito.esiti[0].flag, '*', 'un ref nuovo sul remoto');
   assert.deepEqual(esito.sincronizzazione.riferimento, { corto: 'origin/lavoro', remoto: 'origin', ramo: 'lavoro' }, 'da ora il ramo segue il remoto');
   assert.equal(B.g('ls-remote', '--heads', 'origin', 'lavoro').includes('refs/heads/lavoro'), true);
-  esito = await servizio.invia({ sessionId: 'sA' });
+  esito = await inviaVisto(servizio, { sessionId: 'sA' });
   assert.equal(esito.nienteDaInviare, true);
   commitIn(A, 'm.txt', 'm\n', 'ancora');
-  assert.equal((await servizio.invia({ sessionId: 'sA', remoto: 'altro' })).code, 'GIT_REMOTE_MISMATCH', 'il ramo segue origin: si va lì');
-  esito = await servizio.invia({ sessionId: 'sA', remoto: 'origin' });
+  assert.equal((await inviaVisto(servizio, { sessionId: 'sA', remoto: 'altro' })).code, 'GIT_REMOTE_MISMATCH', 'il ramo segue origin: si va lì');
+  esito = await inviaVisto(servizio, { sessionId: 'sA', remoto: 'origin' });
   assert.equal(esito.ok, true); assert.equal(esito.pubblicato, false); assert.equal(esito.esiti[0].flag, ' ', 'avanti veloce');
   // il remoto va avanti da un'altra parte, e qui NON si è recuperato: la nostra guardia non lo sa, git risponde «!» — e si dice
   B.g('fetch', '-q', 'origin'); B.g('switch', '-q', '-c', 'lavoro', 'origin/lavoro');
   commitIn(B, 'n.txt', 'n\n', 'da B'); B.g('push', '-q', 'origin', 'lavoro');
   commitIn(A, 'o.txt', 'o\n', 'da A');
-  esito = await servizio.invia({ sessionId: 'sA' });
+  esito = await inviaVisto(servizio, { sessionId: 'sA' });
   assert.equal(esito.code, 'GIT_PUSH_REJECTED');
   /* il perché viene dalla riga di --porcelain («[rejected] (fetch first)»), non dagli hint in inglese di stderr */
   assert.match(esito.erroreAvvio, /^The remote did not accept the push: \[rejected\] \(fetch first\)$/u);
   // dopo il recupero la guardia lo sa: GIT_BEHIND, prima si scarica
   await servizio.recupera({ sessionId: 'sA' });
-  assert.equal((await servizio.invia({ sessionId: 'sA' })).code, 'GIT_BEHIND');
+  assert.equal((await inviaVisto(servizio, { sessionId: 'sA' })).code, 'GIT_BEHIND');
   A.g('switch', '-q', '--detach');
-  assert.equal((await servizio.invia({ sessionId: 'sA' })).code, 'GIT_DETACHED');
+  assert.equal((await inviaVisto(servizio, { sessionId: 'sA' })).code, 'GIT_DETACHED');
 });
 
 test('F6-2 — un repository senza commit non invia, e con due remoti e nessuna preferenza chiede il remoto', async (t) => {
   const { A, B, servizio } = mondo(t, { primoCommit: false });
-  assert.equal((await servizio.invia({ sessionId: 'sA' })).code, 'GIT_NOTHING_TO_COMMIT');
+  assert.equal((await inviaVisto(servizio, { sessionId: 'sA' })).code, 'GIT_NOTHING_TO_COMMIT');
   writeFileSync(join(A.dir, 'z.txt'), 'z\n'); A.g('add', 'z.txt'); A.g('commit', '-q', '-m', 'z');
   A.g('remote', 'add', 'public', B.dir);
   A.g('remote', 'rename', 'origin', 'altro');
   /* il clone di un remoto VUOTO configura già `branch.main.remote/merge` (misurato): senza quello, e senza origin, non c'è una preferenza */
   try { A.g('branch', '--unset-upstream'); } catch { /* non c'era */ }
-  assert.equal((await servizio.invia({ sessionId: 'sA' })).code, 'GIT_REMOTE_REQUIRED');
+  assert.equal((await inviaVisto(servizio, { sessionId: 'sA' })).code, 'GIT_REMOTE_REQUIRED');
 });
 
 /* ═══════════ F6-2 passo 3 — la storia col remoto del ramo (decisione 21) ═══════════ */

@@ -211,6 +211,13 @@ function costruisci(d, ui, dati, azioni) {
   }
   const m = modelloContesto(dati);
   const segno = m.stimato ? '~' : '';
+  if (dati.modello === 'esterno:abbonamento-claude') {
+    // Il totale dell'esecuzione non è la finestra del modello. Il processo gestisce la propria storia.
+    return pezziDopoIDettagli(d, ui, m, azioni, [
+      testa(d, ui, { quando: t('modelli.abbonamento.nome'), titolo: t('modelli.abbonamento.esegue'), conto: [], menu: [] }),
+      conParte(el(d, 'p', 'pn-nota', t('modelli.abbonamento.contestoEsterno')), 'tempo'),
+    ]);
+  }
   const conto = [];
   if (m.limite && m.usati !== null) conto.push(t('pannello.contesto.usatiDi', { usati: `${segno}${kilo(m.usati)}`, soglia: `${segno}${kilo(m.limite.soglia)}` }));
   else if (m.usati !== null) conto.push(t('pannello.contesto.limiteIgnoto'));

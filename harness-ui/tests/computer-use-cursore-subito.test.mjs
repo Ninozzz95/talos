@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { creaAiutanteMcp } from '../src/computer-use/aiutante-mcp.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
 
 const QUI = dirname(fileURLToPath(import.meta.url));
@@ -256,5 +256,5 @@ test('CSUB-08: un aiutante senza `puntoNoto` (la CLI, un aiutante finto vecchio)
     chiediDomanda: async (q) => ({ status: 'answered', answers: { [q[0].id]: q[0].options[0].label } }), emetti: () => {} };
   const esito = await creaOspiteComputerUse({ aiutante })(NOME_COMPUTER_USE, { task: 'press' },
     { fase: 'esegui', toolCallId: 'c1', segnale: new AbortController().signal, livelloAccesso: 'accesso-pieno', sessione });
-  assert.equal(esito.ok, true, JSON.stringify(esito));
+  assert.equal(esito.outcome, 'unverified', JSON.stringify(esito));
 });

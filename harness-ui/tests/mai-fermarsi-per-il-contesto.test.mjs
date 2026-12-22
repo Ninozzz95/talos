@@ -20,7 +20,10 @@ import { cartellaDiProva } from './aiuto/cartelle-di-prova.mjs';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 const DEEPSEEK = 'Riprendo dal punto 1 al prossimo giro: il contesto di questa sessione è agli ultimi token e non voglio lasciare modifiche a metà nell\'albero.';
-const verde = `${JSON.stringify(process.execPath)} -e "process.exit(0)"`;
+/* Riga 196 G16b (giro 18, e56384fe9): il codice in linea di un interprete passa senza la persona solo dalla LISTA CHIUSA del pavimento
+   (`RE_CODICE_FISSO` in pavimento-comandi.mjs), in ogni modo di permesso; `-e "process.exit(…)"` non c'è, chiede, e senza canale delle
+   carte non gira. Comandi che il pavimento lascia girare: una stampa della lista (esce 0) e un'opzione sconosciuta (node esce 9). */
+const verde = `${JSON.stringify(process.execPath)} -p "process.version"`;
 const shell = (comando, id) => ({ tool_calls: [{ id, type: 'function', function: { name: 'shell', arguments: JSON.stringify({ comando }) } }] });
 const testo = (t) => ({ content: t });
 const VUOTA = { vuota: true };
@@ -227,7 +230,7 @@ test('MFC-18e (R2): la finestra degli attrezzi si chiude a QUALSIASI user, note 
 });
 
 const scrivi = (id) => ({ tool_calls: [{ id, type: 'function', function: { name: 'scrivi', arguments: JSON.stringify({ percorso: `f-${id}.txt`, contenuto: 'x' }) } }] });
-const rosso = `${JSON.stringify(process.execPath)} -e "process.exit(1)"`;
+const rosso = `${JSON.stringify(process.execPath)} --opzione-che-non-esiste`; // esce 9 ("bad option"): vedi `verde` sopra
 const riaperture = (eventi) => eventi.filter((e) => e.tipo === 'continuazione' && e.motivo === 'comando-rosso');
 const lavoro = (ultimo) => [scrivi('a'), shell(verde, 'b'), shell(verde, 'c'), ultimo];
 
@@ -237,6 +240,8 @@ test('MFC-19 (P3): dopo il richiamo il comando rosso non riapre (sarebbe la seco
   assert.equal(richiami(g.eventi).length, 1);
   assert.equal(riaperture(g.eventi).length, 0);
   assert.equal(g.corpi.length, 7);
+  /* senza questo lo «0» sopra passava anche col comando rifiutato dal pavimento (mai girato, quindi mai rosso) */
+  assert.ok(g.corpi[6].messages.some((m) => m.role === 'tool' && /\bexit 9\b/u.test(String(m.content))), 'il comando rosso è girato davvero');
 });
 
 test('MFC-20 (P3) AL CONTRARIO: dopo la riapertura sul comando rosso non si richiama', async () => {

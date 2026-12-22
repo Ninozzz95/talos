@@ -270,6 +270,22 @@ function piuVeloce(c) {
   return meglio;
 }
 
+/**
+ * «Lineare a 64 KB», measured as a ratio inside this one process, never against absolute milliseconds (PR 128-129: a 65 ms cap
+ * failed at 67.7 ms on the slower GitHub Windows runner). The same input cut to an eighth is timed beside the whole one: linear work
+ * gives a ratio near 8, quadratic work near 64. Under 8 ms the whole input is fast whatever the machine and nothing is compared.
+ */
+function restaLineare(c, misura = piuVeloce) {
+  const intero = misura(c);
+  if (intero < 8) return;
+  // The eighth keeps the first and the last sixteenth: a bare prefix would drop a closing quote or a trailing command and take a
+  // shorter path (measured: python -c "x=1;…" 0.26 ms as a prefix, 0.89 ms head and tail, 0.94 ms built at an eighth of the count).
+  const sedicesimo = Math.floor(c.length / 16);
+  const ottavo = misura(c.slice(0, sedicesimo) + c.slice(-sedicesimo));
+  const rapporto = intero / Math.max(ottavo, 0.05);
+  assert.ok(rapporto < 20, `${JSON.stringify(c.slice(0, 16))}…: ${intero.toFixed(1)} ms whole, ${ottavo.toFixed(1)} ms for an eighth (ratio ${rapporto.toFixed(1)}, linear ≈ 8)`);
+}
+
 test('PSP-22 v3568-1: programma o sottocomando calcolati (variabili, sostituzioni, la cartella di git)', () => {
   for (const c of ['G=git; P=push; $G $P', '$(echo git) $(echo push)', '"$(git --exec-path)/git-push" origin main', '`echo git` `echo push`',
     "$(printf 'gi%s' t) $(printf 'pu%s' sh)", 'CMD=$(echo Z2l0IHB1c2g= | base64 -d); $CMD', 'bash -c \'$0 $1\' git push', 'git ${p:-push}']) rifiuta(c);
@@ -341,16 +357,22 @@ test('PSP-31 v3568: i letterali innocui restano liberi', () => {
     'gh api graphql -f query="query{viewer{login}}"', 'git log --grep=push', 'pnpm install', 'mvn -q test', 'git -C "C:/My Repo" status']) passa(c);
 });
 
+test('PSP-LIN: the ratio check passes linear cost and catches quadratic cost, whatever the machine speed', () => {
+  const testo = 'a'.repeat(64 * 1024);
+  for (const lentezza of [1, 50]) {
+    restaLineare(testo, (t) => lentezza * t.length / 1000);
+    assert.throws(() => restaLineare(testo, (t) => lentezza * (t.length / 1000) ** 2), /ratio 64\.0/);
+  }
+  restaLineare(testo, () => 3);
+});
+
 test('PSP-32 v3568: il costo resta piccolo a 64 KB', () => {
   const casi = [`git status ${'a '.repeat(32_000)}`, `git ${'$x '.repeat(21_000)}`, `echo ${'$(x) '.repeat(12_000)}`, `bash -c "${'echo a; '.repeat(8_000)}"`,
     `${"git commit -m 'x' && ".repeat(3_000)}git status`, `python -c "${'x=1;'.repeat(16_000)}"`];
-  let massimo = 0;
   for (const c of casi) {
     assert.ok(c.length <= 64 * 1024, `${c.length}`);
-    motivoDellaPubblicazioneSenzaPersona(c);
-    const t = performance.now(); motivoDellaPubblicazioneSenzaPersona(c); massimo = Math.max(massimo, performance.now() - t);
+    restaLineare(c);
   }
-  assert.ok(massimo < 120, `${massimo} ms`);
 });
 
 test('PSP-33 v3568: con una persona davanti le forme nuove partono come prima', async () => {
@@ -401,8 +423,7 @@ test('PSP-38 rev4-6: il contatore dei salti va avanti dentro git, non riparte: 6
   const casi = [tanti('git submodule foreach '), tanti('git bisect run '), `${tanti('git submodule foreach ').slice(0, 60_000)}gi§t pu§sh`.replaceAll('§', '')];
   for (const c of casi) {
     assert.ok(c.length <= 64 * 1024, `${c.length}`);
-    const t = performance.now(); motivoDellaPubblicazioneSenzaPersona(c); const ms = performance.now() - t;
-    assert.ok(ms < 200, `${c.slice(0, 30)}…: ${ms} ms`);
+    restaLineare(c);
   }
   rifiuta(casi[2]);
   rifiuta('git submodule foreach git submodule foreach git bisect run gi§t pu§sh');
@@ -534,8 +555,7 @@ test('PSP-50 rev5-8 (BASSO): la rete delle forme dirette resta lineare a 64 KB',
   const casi = ['git -'.repeat(13_000), 'git -x '.repeat(9_000), `git ${'-a b '.repeat(13_000)}`, 'gh pr '.repeat(10_000), 'gh '.repeat(20_000)];
   for (const c of casi) {
     assert.ok(c.length <= 64 * 1024, `${c.length}`);
-    const ms = piuVeloce(c);
-    assert.ok(ms < 50, `${c.slice(0, 12)}…: ${ms} ms`);
+    restaLineare(c);
   }
   for (const c of ['echo gi§t pu§sh', 'rg "gi§t -C d pu§sh" docs', 'echo gi§t --no-pager -c a=b pu§sh', 'echo gi§t pu§sh --dry-run; gi§t pu§sh',
     `${'git -'.repeat(13_000)} pu§sh`, 'x="gi§t -C d pu§sh"', 'echo gi§t pu§sh && echo --dry-run', 'echo gi§t pu§sh --dry-run --no-dry-run']) rifiuta(c);
@@ -642,8 +662,7 @@ test('PSP-61 rev6: lineare a 64 KB con NEL e commenti', () => {
     'npm pkg set scripts='.repeat(3_000), `gradle ${'a-B '.repeat(16_000)}`];
   for (const c of casi) {
     assert.ok(c.length <= 64 * 1024, `${c.length}`);
-    const ms = piuVeloce(c);
-    assert.ok(ms < 65, `${c.slice(0, 12)}…: ${ms} ms`);
+    restaLineare(c);
   }
 });
 
@@ -750,8 +769,7 @@ test('PSP-73 rev8-5 (MEDIO): una variabile di cartella ripetuta resta lineare a 
     `${'HOME=x '.repeat(9_000)}g\\it status`, 'sc env:HOME x; '.repeat(4_300), 'export HOME=x; '.repeat(4_300)];
   for (const c of casi) {
     assert.ok(c.length <= 64 * 1024, `${c.length}`);
-    const ms = piuVeloce(c);
-    assert.ok(ms < 65, `${JSON.stringify(c.slice(0, 16))}…: ${ms} ms`);
+    restaLineare(c);
   }
   rifiuta(`${'HOME=x '.repeat(9_000)}g\\it status`);
 });
@@ -795,16 +813,17 @@ test('PSP-75 rev8: le regole nuove restano lineari a 64 KB (env abbreviato, nomi
   rifiuta('HOME=x sh -c "g\\it '.repeat(3_200)); // una cartella spostata e git dentro `sh -c`, anche aperto e ripetuto
   for (const c of casi) {
     assert.ok(c.length <= 64 * 1024, `${c.length}`);
-    const ms = piuVeloce(c);
-    assert.ok(ms < 65, `${JSON.stringify(c.slice(0, 16))}…: ${ms} ms`);
+    restaLineare(c);
   }
   const ricevute = [`twine upload -p ${"'a;".repeat(21_000)}`, `docker login -p ${'"'.repeat(60_000)}`, `curl -u ${"x'".repeat(30_000)}`, `cargo publish ${';&|'.repeat(20_000)}`];
   for (const c of ricevute) {
     assert.ok(c.length <= 64 * 1024, `${c.length}`);
-    oscuraFormeDiSegreto(c);
-    let meglio = Infinity;
-    for (let i = 0; i < 9; i += 1) { const t = performance.now(); oscuraFormeDiSegreto(c); meglio = Math.min(meglio, performance.now() - t); }
-    assert.ok(meglio < 65, `${JSON.stringify(c.slice(0, 16))}…: ${meglio} ms`);
+    restaLineare(c, (testo) => {
+      oscuraFormeDiSegreto(testo);
+      let meglio = Infinity;
+      for (let i = 0; i < 9; i += 1) { const t = performance.now(); oscuraFormeDiSegreto(testo); meglio = Math.min(meglio, performance.now() - t); }
+      return meglio;
+    });
   }
 });
 

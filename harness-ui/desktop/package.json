@@ -1,6 +1,6 @@
 {
   "name": "talos-desktop",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "private": true,
   "description": "Il guscio desktop di TALOS, con il runtime Node incluso in Electron.",
   "license": "AGPL-3.0-only",
@@ -49,6 +49,7 @@
       "profile.mjs",
       "migrazione-browser.mjs",
       "runtime.mjs",
+      "preferenze-origine.mjs",
       "child-bootstrap.mjs",
       "lifecycle.mjs",
       "log.mjs",
@@ -60,6 +61,7 @@
       "canale-gpu.mjs",
       "segnalazione.mjs",
       "bolla-finestra.mjs",
+      "geometria-computer-use.mjs",
       "segno-finestra.mjs",
       "finestra-artefatto.mjs",
       "pc-sveglio.mjs",

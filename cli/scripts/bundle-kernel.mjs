@@ -33,6 +33,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import * as esbuild from 'esbuild';
 import {EXTERNAL} from './bundle.mjs';
 import {inlinedPackageLicences,writeLicenceFile} from './licences.mjs';
+import {vendorFreshness} from './vendor-freshness.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url));
 export const CLI_ROOT=resolve(here,'..');
@@ -157,10 +158,13 @@ function importMetaPlugin(vendorRoot){
   }};
 }
 
-export async function buildKernel({cliRoot=CLI_ROOT,vendorRoot=join(cliRoot,'vendor'),outdir=join(cliRoot,'kernel'),minify=false}={}){
+export async function buildKernel({cliRoot=CLI_ROOT,vendorRoot=join(cliRoot,'vendor'),outdir=join(cliRoot,'kernel'),minify=false,checkFresh=false,head}={}){
   cliRoot=resolve(cliRoot);vendorRoot=resolve(vendorRoot);outdir=resolve(outdir);
   const vendorManifest=await readFile(join(vendorRoot,'manifest.json'),'utf8').then(text=>JSON.parse(text),()=>null);
   if(vendorManifest?.schema!=='talos.cli.vendor.v1')throw Object.assign(new Error(`KERNEL_VENDOR_MISSING:${vendorRoot}`),{code:'KERNEL_VENDOR_MISSING'});
+  /* cure 029: the package build (checkFresh) refuses a stale or dirty vendor/ (scripts/vendor-freshness.mjs) */
+  const fresh=checkFresh?vendorFreshness(vendorRoot,{head}):{problems:[]};
+  if(fresh.problems.length)throw Object.assign(new Error(`KERNEL_VENDOR_STALE: ${vendorRoot} ${fresh.problems.join(' and ')}. Rebuild it with node scripts/pack-vendor.mjs from a clean checkout.`),{code:'KERNEL_VENDOR_STALE'});
   /* never empty a folder this script did not make */
   const existing=await readdir(outdir).catch(()=>null);
   if(existing&&existing.length){
@@ -217,7 +221,7 @@ export async function buildKernel({cliRoot=CLI_ROOT,vendorRoot=join(cliRoot,'ven
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  const {manifest}=await buildKernel({minify:process.argv.includes('--minify')});
+  const {manifest}=await buildKernel({minify:process.argv.includes('--minify'),checkFresh:true});
   const code=Object.keys(manifest.outputs).filter(file=>file.endsWith('.mjs'));
   process.stdout.write(`kernel: ${code.length} bundle files from ${manifest.vendorFiles} vendored files (commit ${manifest.vendorSourceCommit?.slice(0,9)??'unknown'}), ${manifest.inlinedPackages.length} npm packages inlined\n`);
 }

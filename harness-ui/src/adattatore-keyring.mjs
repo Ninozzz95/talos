@@ -115,6 +115,8 @@ export function avvolgiAdattatoreKeyring(keyring, scope, { delPacchetto = server
     get: (servizio, account) => keyring.get(conSuffisso(servizio), account),
     set: (servizio, account, valore) => keyring.set(conSuffisso(servizio), account, valore),
     remove: (servizio, account) => keyring.remove(conSuffisso(servizio), account),
+    /* riga 86, giro 3: l elenco delle voci di un servizio, solo se il portachiavi sotto lo sa dare (segnalazione-segreti-portachiavi.mjs) */
+    ...(typeof keyring.elenca === 'function' ? { elenca: (servizio) => keyring.elenca(conSuffisso(servizio)) } : {}),
   };
 }
 
@@ -142,8 +144,10 @@ export async function creaAdattatorePortachiaviSistema({ env = process.env, segn
     throw Object.assign(new Error(`TALOS_HARNESS_UI_KEYRING: a test run (${visto.tipo} ${visto.nome}) never opens the real system keychain.`),
       { code: 'KEYRING_TEST_PROFILE', segno: visto });
   }
-  const { Entry } = await importa();
+  const { Entry, findCredentials } = await importa();
   return segnaDiSistema({
+    /* riga 86, giro 3: i conti di un servizio (`findCredentials` di @napi-rs/keyring: [{ account, password }]), per la segnalazione */
+    ...(typeof findCredentials === 'function' ? { elenca: (servizio) => findCredentials(servizio).map((c) => c.account) } : {}),
     get: (servizio, account) => new Entry(servizio, account).getPassword() || null,
     set: (servizio, account, valore) => new Entry(servizio, account).setPassword(valore),
     remove: (servizio, account) => { new Entry(servizio, account).deletePassword(); },
@@ -258,6 +262,7 @@ export function creaAdattatorePortachiaviInMemoria() {
     get: (servizio, account) => voci.get(chiave(servizio, account)) ?? null,
     set: (servizio, account, valore) => { voci.set(chiave(servizio, account), String(valore)); },
     remove: (servizio, account) => { voci.delete(chiave(servizio, account)); },
+    elenca: (servizio) => [...voci.keys()].filter((k) => k.startsWith(`${servizio}\u0000`)).map((k) => k.slice(servizio.length + 1)),
   };
 }
 

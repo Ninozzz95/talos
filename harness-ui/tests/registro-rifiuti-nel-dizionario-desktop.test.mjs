@@ -27,6 +27,8 @@ import { impostaLingua } from '../frontend/src/components/lingua.js';
 import { testoErroreServer } from '../frontend/src/components/errori.js';
 import { eFraseItaliana } from '../frontend/scripts/cancello/testi-a-schermo.mjs';
 import { vociDeiLetteraliDelServer } from './aiuto/letterali-del-server.mjs';
+import { motiviDellInvio, sorgenteDelServizioGit, vociDellInvio } from './aiuto/rifiuti-dell-invio.mjs';
+import { toPublicProblem } from '../src/public-problem.mjs';
 
 /*
  * LA TABELLA «frase italiana di prima → code + reason + frase inglese». È anche il documento che va alla CLI: l'italiano è
@@ -195,6 +197,8 @@ const TABELLA = [
   // R5.8 (18/10/2026): prova e riconnessione di un server MCP
   ['SESSION_NOT_READY', 'mcp-not-trusted', 'Questo server MCP non è ancora fidato: rendilo fidato dal computer.', 'This MCP server is not trusted yet: trust it from the computer first.'],  // decisione 198 (04/11/2026): ▶ senza niente da riprendere
   ['SESSION_NOT_READY', 'nothing-to-resume', 'L’ultimo giro è finito: non c’è niente da riprendere. Scrivi un messaggio, o usa Riprova sulla risposta.', 'The last turn finished: there is nothing to resume. Write a message, or use Retry on the answer.'],
+  ['APPROVAL_ANSWER_FORBIDDEN', 'permission-answer-only-in-window', 'Rispondi a questa richiesta per una volta sola, nella finestra del desktop.', 'Answer this request once in the desktop window.'],
+  ['NOT_FOUND', 'skill-not-found', 'Skill "{skillId}" non trovata', 'Skill "{skillId}" not found'],
 ];
 const NUOVE = new Set(['fork-not-saved', 'fork-point-compacted', 'fork-point-not-found', 'permission-answer-outside-chain',
   // automazioni a due porte (08/10/2026): nate in inglese, senza un italiano «di prima»
@@ -215,7 +219,11 @@ const NUOVE = new Set(['fork-not-saved', 'fork-point-compacted', 'fork-point-not
   // R5.8 (18/10/2026): prova e riconnessione di un server MCP
   'mcp-not-trusted',
   // decisione 198 (04/11/2026): nata in inglese
-  'nothing-to-resume']);
+  'nothing-to-resume',
+  // project skills (56dd609c2, 16/12/2026): born in English
+  'skill-not-found',
+  // the Claude subscription (89a8ccc92, 15/12/2026): it borrowed the reason of another sentence, so its Italian was never found
+  'permission-answer-only-in-window']);
 const chiaveDizionario = (code, reason) => `${code}.${reason.replace(/-/gu, '_')}`;
 const voce = (chiave, lingua) => AREE.errori[lingua][chiave];
 
@@ -274,6 +282,8 @@ test('RIFIUTI-REG-02 — AL CONTRARIO: una voce di motivo del dizionario senza i
   attese.add(chiaveDizionario('TERMINAL_LIMIT_REACHED', 'standalone-terminals-in-use'));
   // 27/10/2026: le voci dei letterali del server che arrivano alla persona così come sono (canale remoto, `explanation`): `aiuto/letterali-del-server.mjs`
   for (const chiave of vociDeiLetteraliDelServer(AREE.errori.en)) attese.add(chiave);
+  // 20/12/2026: the refusals of a push are written by `git-service.mjs`: `aiuto/rifiuti-dell-invio.mjs` (RIFIUTI-INVIO-01 proves it)
+  for (const chiave of vociDellInvio(AREE.errori.en)) attese.add(chiave);
   const FORMA_MOTIVO = /^[A-Z][A-Z0-9_]*\.(?!(?:message|title|explanation|action)$)[a-z][a-z0-9_]*$/u;
   const residui = Object.keys(AREE.errori.en).filter((k) => FORMA_MOTIVO.test(k) && !attese.has(k));
   assert.deepEqual(residui, [], 'voci di motivi che il registro non dice più');
@@ -346,4 +356,29 @@ test('RIFIUTI-REG-07 — il registro vero: un rifiuto porta code + reason + fras
   assert.equal(TESTI.en[`errori.${manca.code}.session_not_found`], manca.erroreAvvio);
   const ripreso = registro.resume('non-esiste');
   assert.deepEqual([ripreso.code, ripreso.reason], ['NOT_FOUND', 'session-not-found']);
+});
+
+test('RIFIUTI-INVIO-01 — every push refusal the person reads is in the dictionary, and an entry git-service no longer says is a leftover', () => {
+  const sorgente = sorgenteDelServizioGit();
+  const motivi = motiviDellInvio(sorgente);
+  assert.ok(motivi.size >= 18, `the reasons are many (${motivi.size}): a source not read must not pass`);
+  const voci = vociDellInvio(AREE.errori.en, sorgente);
+  // the fixed sentences the server publishes as they are (`public-problem.mjs`) have their entry, with the same English and an Italian
+  let pubblicate = 0;
+  for (const m of sorgente.matchAll(/code: 'GIT_PUSH_REJECTED', motivo: '[a-z-]+', reason: '([a-z-]+)',[^\n]*\n\s*erroreAvvio: '((?:[^'\\]|\\.)*)'/gu)) {
+    const [, reason, inglese] = m;
+    if (toPublicProblem({ code: 'GIT_PUSH_REJECTED', reason, message: inglese }).explanation !== inglese) continue;
+    pubblicate += 1;
+    const chiave = chiaveDizionario('GIT_PUSH_REJECTED', reason);
+    assert.equal(voce(chiave, 'en'), inglese, `${chiave}: the English of the server`);
+    assert.ok(voce(chiave, 'it') && voce(chiave, 'it') !== inglese, `${chiave}: the Italian`);
+    assert.ok(voci.has(chiave), chiave);
+  }
+  assert.ok(pubblicate >= 4, `published sentences found: ${pubblicate}`);
+  // the other way round: a reason or a sentence the server no longer has, and an English changed on one side only
+  assert.ok(voci.has('GIT_PUSH_REJECTED.secret') && voci.has('GIT_PUSH_REJECTED.push_address_changed_stopped'));
+  assert.equal(vociDellInvio(AREE.errori.en, sorgente.replace("'secret' : 'secret-in-commit'", "'other'")).has('GIT_PUSH_REJECTED.secret'), false);
+  assert.equal(vociDellInvio(AREE.errori.en, sorgente.replaceAll('Remove it from the history first.', 'Other.')).has('GIT_PUSH_REJECTED.secret'), false);
+  const chiave = 'GIT_PUSH_REJECTED.push_not_confirmed';
+  assert.equal(vociDellInvio({ [chiave]: `${AREE.errori.en[chiave]}.` }, sorgente).has(chiave), false);
 });

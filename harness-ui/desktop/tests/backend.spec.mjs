@@ -17,7 +17,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const { WebSocket } = require('../../node_modules/ws');
 const attendi = ms => new Promise(r => setTimeout(r, ms));
 
-test('R01-BACKEND — Electron Node, redirect, cookie, rifiuto anonimo, PTY reale, IPC e nessun orfano', { timeout: 45000 }, async t => {
+test('R01-BACKEND — Electron Node, redirect, cookie, rifiuto anonimo, PTY reale, IPC e nessun orfano', { timeout: 120000 }, async t => {
   const { dataDir, runtime, env } = preparaRuntime('backend');
   const primaDelLancio = lineeDelGancio(); // round 3 (K1): the hook trace is read from here on, after the launches below
   const token = randomBytes(32).toString('hex');

@@ -31,10 +31,11 @@
  * tetto massimo forza comunque un invio anche durante una raffica
  * lunghissima — mai un'attesa indefinita.
  */
-import { lstatSync, readdirSync, realpathSync, watch as watchReale } from 'node:fs';
-import { dirname, isAbsolute, parse, relative, resolve, sep, win32 } from 'node:path';
+import { watch as watchReale } from 'node:fs';
+import { DISCO_VERO, espandiNomiCorti, haUnSegmentoCorto } from './vero-percorso.mjs';
+import { dirname, isAbsolute, parse, relative, resolve, sep } from 'node:path';
 
-const DEBOUNCE_MS = 400;
+export const DEBOUNCE_MS = 400;
 const TETTO_MASSIMO_MS = 2_000;
 /*
  * Stato interno del server: viene scritto mentre una sessione è in corso.
@@ -86,53 +87,7 @@ function eRadiceVolume(cartella) {
  * senza la forma risolta non crea il watcher). È un passo oltre Cline, che rinuncia e basta.
  * Vale solo su Windows: altrove `~1` è un nome qualunque e libuv non ha quel confronto.
  */
-const SEGMENTO_CORTO = /~\d/u;
-const SEPARATORI = /[\\/]+/u;
-
-function haUnSegmentoCorto(percorso) {
-  const { root } = win32.parse(percorso);
-  return percorso.slice(root.length).split(SEPARATORI).some((segmento) => SEGMENTO_CORTO.test(segmento));
-}
-
-const DISCO_VERO = {
-  realpathNativo: (cartella) => realpathSync.native(cartella),
-  elenca: (cartella) => readdirSync(cartella),
-  // lstat, mai stat: un collegamento alla cartella (`Programmi` → `Program Files`) seguito è lo STESSO file, e due corrispondenze non provano niente
-  identita: (percorso) => lstatSync(percorso, { bigint: true }),
-};
-
-/** Ogni segmento 8.3 sostituito dal nome lungo provato per identità; `null` se uno non si prova. */
-function espandiNomiCorti(percorso, disco) {
-  const { root } = win32.parse(percorso);
-  let corrente = root;
-  for (const segmento of percorso.slice(root.length).split(SEPARATORI).filter(Boolean)) {
-    const prossimo = win32.join(corrente, segmento);
-    if (!SEGMENTO_CORTO.test(segmento)) { corrente = prossimo; continue; }
-    let nomi;
-    let cercato;
-    try {
-      nomi = disco.elenca(corrente);
-      cercato = disco.identita(prossimo);
-    } catch {
-      return null;
-    }
-    // una voce che si chiama davvero `note~1` è già il suo nome lungo
-    if (nomi.includes(segmento)) { corrente = prossimo; continue; }
-    // ino 0 = il filesystem non dà un'identità: non è una prova
-    if (!cercato || cercato.ino === 0n) return null;
-    const uguali = nomi.filter((nome) => {
-      try {
-        const voce = disco.identita(win32.join(corrente, nome));
-        return voce.ino === cercato.ino && voce.dev === cercato.dev;
-      } catch {
-        return false;
-      }
-    });
-    if (uguali.length !== 1) return null;
-    corrente = win32.join(corrente, uguali[0]);
-  }
-  return corrente;
-}
+// ⛔ Cura 029 (16/12/2026): `DISCO_VERO` ed `espandiNomiCorti` stanno in `vero-percorso.mjs`, condivisi con ogni confronto di percorsi.
 
 /**
  * La cartella da consegnare a fs.watch, oppure `null` quando sorvegliarla abortirebbe il processo.

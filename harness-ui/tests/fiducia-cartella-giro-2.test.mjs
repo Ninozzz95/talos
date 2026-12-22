@@ -69,7 +69,7 @@ function registroConElenco(t, { progetto, store, finto }) {
   return registro
 }
 
-test('D1 ROSSA — progetto fidato, chat in Accesso pieno aperta dall\'elenco (lavora nella radice), delega senza cartella: la figlia resta in Accesso pieno', async (t) => {
+test('D1 ROSSA — progetto fidato, chat in Accesso pieno aperta dall\'elenco, delega senza cartella: la figlia resta in Accesso pieno', async (t) => {
   const progetto = cartellaTemp('talos-giro2-d1-')
   const store = fiduciaVera()
   await store.imposta(progetto, true)
@@ -78,7 +78,7 @@ test('D1 ROSSA — progetto fidato, chat in Accesso pieno aperta dall\'elenco (l
   const registro = registroConElenco(t, { progetto, store, finto })
   const madre = registro.avviaLibero({ cartellaId: '0', consegna: 'dividi e delega', permessi: 'Full access' })
   assert.ok(madre.sessionId, madre.erroreAvvio)
-  assert.equal(finto.avvii[0].cartella, parsePath(progetto).root, 'premessa: dall\'elenco l\'Accesso pieno lavora nella radice')
+  assert.equal(finto.avvii[0].cartella, progetto, 'premessa (cura 0.2.9, 19/12): dall\'elenco l\'Accesso pieno lavora nel progetto, non più sulla radice')
   assert.equal(finto.avvii[0].livelloAccesso, 'accesso-pieno', 'premessa: la madre è in Accesso pieno (progetto fidato)')
   void finto.avvii[0].onDelega('scrivi la parte 1', undefined, { modalita: 'modifica' })
   await pausa()
@@ -101,7 +101,7 @@ test('D1 LA NIPOTE (mutante M6) — la figlia nella cartella della madre delega 
   void finto.avvii[1].onDelega('scrivi la parte 1a', undefined, { modalita: 'modifica' })
   await pausa()
   assert.equal(finto.avvii.length, 3, 'la nipote è partita')
-  assert.equal(finto.avvii[2].cartella, parsePath(progetto).root, 'premessa: la nipote lavora dove lavora la madre')
+  assert.equal(finto.avvii[2].cartella, progetto, 'premessa: la nipote lavora dove lavora la madre, nel progetto')
   assert.equal(finto.avvii[2].livelloAccesso, 'accesso-pieno', 'la fiducia della nipote segue la cartella di partenza della madre')
 })
 

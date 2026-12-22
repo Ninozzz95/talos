@@ -73,6 +73,7 @@ function app({ stato = 'turn running', chiaveDelMessaggio = 'vecchia', upload = 
   const sonda = { upload };
   const amb = {
     state, tr: (k) => k, composerInput, allegatiComposer: [],
+    immaginiFermate: () => false, // row 308, D8 (2cc687a05): a block answer carries no image towards the subscription agent
     attendiUploadAllegati: () => { if (sonda.upload) { n.avvisi.push('app.attachments.loading'); return true; } return false; },
     comandoObiettivo, toast: (a) => n.avvisi.push(a), ricordaTestoInviato: (x) => n.ricordati.push(x),
     gestisciComandoObiettivo: (c) => n.carte.push(`/goal ${c.tipo}`), apriChatALato: () => ({ fai: () => n.carte.push('/btw') }),

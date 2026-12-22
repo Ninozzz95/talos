@@ -27,11 +27,14 @@
  */
 import { creaRegistroLuoghi } from './luoghi-ricordati.mjs';
 import { creaOspiteLuoghi } from './luoghi-ospite.mjs';
-import { creaOspiteComputerUse } from './attrezzo.mjs';
+import { creaOspiteComputerUse, pidDelGuscioDi } from './attrezzo.mjs';
 import { creaSessioneAttiva } from './sessione-attiva.mjs';
+import { creaSupervisione } from './supervisione.mjs';
+import { richiediHud } from './preparazione-guscio.mjs';
+import { leggiPreparazione } from './esperienza.mjs';
 import { creaSensoreInput } from './input-persona.mjs';
 import { interruttoriDiProva } from './prove-dal-vivo.mjs';
-import { aiutantePerMacchina, aiutanteUsabile, percorsoAiutantePredefinito, IMPRONTA_AIUTANTE_PC } from './aiutante-mcp.mjs';
+import { aiutantePerMacchina, aiutanteUsabile, percorsoAiutantePredefinito, IMPRONTA_AIUTANTE_PC, verificaAiutante } from './aiutante-mcp.mjs';
 import { leggiImpronte } from '../impronta-processo.mjs';
 
 /* Secondo giro della cura «mai una finestra della persona» (revisore della sicurezza, RS-02, 28/11): cua-driver elenca solo le finestre
@@ -92,7 +95,7 @@ function ospiteCheRilegge(ospite, accesoOra) {
  * @param {{ fileLuoghi: string, acceso?: boolean|(() => boolean), aiutante?: object, exe?: string, impronta?: string|null, custode?: object|null }} p
  */
 export function porteDelComputerUse({ fileLuoghi, acceso = COMPUTER_USE_DI_SERIE, aiutante, exe = percorsoAiutantePredefinito(),
-  impronta = IMPRONTA_AIUTANTE_PC, custode = null, ambiente = undefined, registro = undefined }) {
+  impronta = IMPRONTA_AIUTANTE_PC, custode = null, ambiente = undefined, registro = undefined, chrome = null, sensoreInput = null }) {
   const dalVivo = typeof acceso === 'function';
   if (COMPUTER_USE_ACCESO !== true || (!dalVivo && acceso !== true)) return { registroLuoghi: null, perHttp: {}, perRemoto: {}, perNucleo: {} };
   /* dal vivo: tutto si monta, e ogni porta chiede `accesoOra()` prima di servire. Il valore fisso `true` (solo le prove) resta senza involucri */
@@ -104,25 +107,47 @@ export function porteDelComputerUse({ fileLuoghi, acceso = COMPUTER_USE_DI_SERIE
   const cliente = !conAttrezzi ? null : aiutante ?? aiutantePerMacchina({ exe, improntaAttesa: impronta });
   /* contratto del segno, riga 35 (forma del Desktop 05/11 17:45): quale sessione sta usando il computer, uno per server; senza attrezzi nessun
      compito può partire, quindi nessun segnale e il flusso del PC resta com'era */
-  const sessioneAttiva = conAttrezzi ? creaSessioneAttiva() : null;
-  return {
+  const sessioneAttiva = conAttrezzi || chrome ? creaSessioneAttiva() : null;
+  chrome?.collega({ places: registroLuoghi, enabled: accesoOra ?? (() => acceso === true), sessioneAttiva });
+  const conChrome = ospite => avvolgi(chrome ? chrome.instrada(ospite) : ospite);
+  /* il server non passa mai `sensoreInput`: solo le prove, con un aiutante finto o (giudice, 029) col solo Chrome finto */
+  const sensore = aiutante !== undefined || (chrome && !conAttrezzi && sensoreInput) ? sensoreInput
+    : creaSensoreInput({ pidDelGuscio: pidDelGuscioDi(process) });
+  const porte = {
     registroLuoghi,
     perHttp: { luoghiFn: () => registroLuoghi, ...(sessioneAttiva ? { sessioneAttivaFn: () => sessioneAttiva } : {}),
       ...(accesoOra ? { computerUseAccesoFn: accesoOra } : {}) },
     perRemoto: { luoghi: registroLuoghi, ...(accesoOra ? { luoghiAccesiFn: accesoOra } : {}) },
-    perNucleo: !conAttrezzi ? {} : {
+    perNucleo: !conAttrezzi && !chrome ? {} : {
       ospiteLuoghiFn: avvolgi(creaOspiteLuoghi({ registro: registroLuoghi })),
-      /* cura «finestra bloccata» (0.2.3, punto 3): il sensore della mano della persona solo con l'aiutante vero della macchina; con
-         l'aiutante finto delle prove nessun sensore, così una prova non si ferma perché qualcuno muove il mouse del PC */
+      // Solo un aiutante iniettato può ricevere un sensore iniettato. Senza sensore il compito resta bloccato.
       /* terzo giro (giudice v2830, V1-V2, R8): sul PC il compito lavora solo nella finestra NUOVA che apre lui (o in quella data con la carta) */
       /* quarto giro (giudice v2835): gli interruttori SOLO DI PROVA (catture salvate, Chrome a profilo temporaneo), spenti di serie e
          accesi solo con cartelle sotto C:\T\ e la cartella dati di prova (`prove-dal-vivo.mjs`) */
-      ospiteComputerUseFn: avvolgi(creaOspiteComputerUse({ aiutante: cliente, registroLuoghi, sessioneAttiva,
-        sensoreInput: aiutante === undefined ? creaSensoreInput() : null, finestraNuova: true,
+      ospiteComputerUseFn: conChrome(creaOspiteComputerUse({ aiutante: cliente, registroLuoghi, sessioneAttiva,
+        fileConsegna: fileLuoghi ? fileLuoghi + '.consegna' : null,
+        sensoreInput: sensore, finestraNuova: true,
         // RS-02: l'ora di nascita dei processi solo con l'aiutante vero del PC; con l'aiutante finto delle prove nessuna (nessuna proposta)
         nascitaDeiProcessi: aiutante === undefined && process.platform === 'win32' ? nascitaDeiProcessiDelPc : null,
         prove: interruttoriDiProva(ambiente, registro ? { registro } : {}) })),
       ...(accesoOra ? { computerUseAccesoFn: accesoOra } : {}),
     },
   };
+  if (dalVivo) porte.collegaEsperienza = ({ esp, vede, barra, locale, modello, pendente, rispondi, verifica, accoda, ferma, richiedi = richiediHud }) => {
+    /* giudice, 029: col solo Chrome (nessun aiutante del PC) la preparazione non chiede l'aiutante ma ciò che la via di Chrome usa davvero:
+       il ponte collegato all'estensione. Il sensore dell'input e la barra restano obbligatori (leggiPreparazione); uno che manca = non pronto */
+    const controlla = chrome && !conAttrezzi ? () => ({ ok: chrome.connesso?.() === true, signature: false })
+      : aiutante === undefined ? () => verificaAiutante({ exe, improntaAttesa: impronta })
+      : verifica ?? (() => ({ ok: false }));
+    const overlay = async () => esp.attiva() && esp.leggi().floatingBar === true
+      ? (await richiedi('prepara', {})).ok === true : barra();
+    const prepara = modelId => leggiPreparazione({ acceso: accesoOra(), modelId, vede, barra: overlay, locale, sensore, verifica: controlla });
+    const pc = { esp, registro: registroLuoghi, prepara, acceso: accesoOra };
+    const supervisione = creaSupervisione({ ...pc, modello, pendente, rispondi, accoda, ferma, richiedi });
+    /* giudice, 029: anche con il solo Chrome (nessun aiutante del PC) l'ospite passa dalla stessa supervisione. Senza aiutante
+       `controlla` dice «non pronto»: la carta «Il PC non è pronto» e poi il blocco, mai un invio senza supervisione */
+    if (conAttrezzi || chrome) porte.perNucleo.ospiteComputerUseFn = supervisione.avvolgi(porte.perNucleo.ospiteComputerUseFn);
+    return { ...pc, supervisione };
+  };
+  return porte;
 }

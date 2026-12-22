@@ -46,12 +46,12 @@ export function misuraGriglia(n) {
 }
 
 /** Il sottografo di UNA fase aperta, per ELK. */
-export function grafoDellaFase(fase, righe, archiInterni) {
+export function grafoDellaFase(fase, righe, archiInterni, orientamento = 'orizzontale') {
   return {
     id: `fase:${fase.phaseId}`,
     layoutOptions: {
       'elk.algorithm': 'layered',
-      'elk.direction': 'RIGHT',
+      'elk.direction': orientamento === 'verticale' ? 'DOWN' : 'RIGHT',
       'elk.padding': `[top=${MISURE.testaFase},left=${MISURE.bordoFase},bottom=${MISURE.bordoFase},right=${MISURE.bordoFase}]`,
       'elk.separateConnectedComponents': 'false',
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
@@ -80,7 +80,10 @@ export function instrada(da, a, { corsiaAlta, sfalsa = 0 }) {
  * `righeFase`: le righe delle fasi aperte come SOTTOGRAFO (al più SOGLIA_GRIGLIA ciascuna, una pagina); `archi`: quelli
  * restituiti dalla rotta filtrata sulle stesse fasi (decisione 30).
  */
-export async function disponi(elk, { panoramica, righeFase, archi }, aperti) {
+export async function disponi(elk, { panoramica, righeFase, archi }, aperti, { orientamento = 'orizzontale' } = {}) {
+  /* F029 (18/12/2026): «verticale» impila le fasi dall'alto in basso (pannello e foglio del telefono, stretti), con l'interno di
+     ogni fase rivolto in basso; l'orizzontale resta identico. Gli archi fra fasi usano lo stesso `instrada` ad assi scambiati. */
+  const verticale = orientamento === 'verticale';
   const t0 = globalThis.performance?.now?.() ?? Date.now();
   const forme = formaDelleFasi(panoramica, aperti);
   const faseDi = new Map();
@@ -94,14 +97,17 @@ export async function disponi(elk, { panoramica, righeFase, archi }, aperti) {
   }
   // 1. l'interno delle fasi aperte come sottografo, tutte insieme (il worker di ELK le mette in fila)
   const sottografi = await Promise.all(panoramica.groups.map(async (g) => (forme.get(g.phaseId) === 'fase'
-    ? elk.layout(grafoDellaFase(g, righeFase.get(g.phaseId) ?? [], interni.get(g.phaseId))) : null)));
+    ? elk.layout(grafoDellaFase(g, righeFase.get(g.phaseId) ?? [], interni.get(g.phaseId), orientamento)) : null)));
   // 2. le colonne, cime allineate
   const cima = MISURE.sessione.h + MISURE.sottoSessione;
   const blocchi = [];
   const passi = new Map();
   const archiDisegnati = [];
   let x = MISURE.margine;
+  let oy = cima; // in verticale la cima del blocco che viene (x resta al margine)
   panoramica.groups.forEach((g, colonna) => {
+    const y0 = verticale ? oy : cima;
+    const x0 = verticale ? MISURE.margine : x;
     const forma = forme.get(g.phaseId);
     let w, h;
     if (forma === 'gruppo') ({ w, h } = MISURE.gruppo);
@@ -110,35 +116,41 @@ export async function disponi(elk, { panoramica, righeFase, archi }, aperti) {
       ({ w, h } = m);
       for (let i = 0; i < g.total; i += 1) {
         const c = i % m.colonne, riga = Math.floor(i / m.colonne);
-        passi.set(chiaveCella(g.phaseId, i), { x: x + MISURE.bordoFase + c * (MISURE.mini.w + MISURE.mini.gap), y: cima + MISURE.testaFase + riga * (MISURE.mini.h + MISURE.mini.gap),
+        passi.set(chiaveCella(g.phaseId, i), { x: x0 + MISURE.bordoFase + c * (MISURE.mini.w + MISURE.mini.gap), y: y0 + MISURE.testaFase + riga * (MISURE.mini.h + MISURE.mini.gap),
           w: MISURE.mini.w, h: MISURE.mini.h, forma: 'mini', phaseId: g.phaseId, colonna, indice: i });
       }
     } else {
       const s = sottografi[colonna];
       w = s.width; h = s.height;
-      for (const c of s.children ?? []) passi.set(c.id, { x: x + c.x, y: cima + c.y, w: c.width, h: c.height, forma: 'card', phaseId: g.phaseId, colonna });
+      for (const c of s.children ?? []) passi.set(c.id, { x: x0 + c.x, y: y0 + c.y, w: c.width, h: c.height, forma: 'card', phaseId: g.phaseId, colonna });
       for (const e of s.edges ?? []) {
         const punti = [];
         for (const sez of e.sections ?? []) {
-          punti.push([x + sez.startPoint.x, cima + sez.startPoint.y]);
-          for (const p of sez.bendPoints ?? []) punti.push([x + p.x, cima + p.y]);
-          punti.push([x + sez.endPoint.x, cima + sez.endPoint.y]);
+          punti.push([x0 + sez.startPoint.x, y0 + sez.startPoint.y]);
+          for (const p of sez.bendPoints ?? []) punti.push([x0 + p.x, y0 + p.y]);
+          punti.push([x0 + sez.endPoint.x, y0 + sez.endPoint.y]);
         }
         if (punti.length > 1) archiDisegnati.push({ id: e.id, da: e.sources[0], a: e.targets[0], punti, livello: 'passo' });
       }
     }
-    blocchi.push({ id: `${forma}:${g.phaseId}`, tipo: forma, phaseId: g.phaseId, colonna, x, y: cima, w, h });
-    x += w + MISURE.corridoio;
+    blocchi.push({ id: `${forma}:${g.phaseId}`, tipo: forma, phaseId: g.phaseId, colonna, x: x0, y: y0, w, h });
+    if (verticale) oy += h + MISURE.corridoio; else x += w + MISURE.corridoio;
   });
   /* SENZA GRUPPI (13/10/2026, una conversazione che non ha ancora avviato agenti): la disposizione è la sola scheda della
      sessione coi suoi margini. Prima `Math.max()` di niente dava altezza -Infinity e la larghezza veniva negativa: «Adatta»
      portava lo zoom al minimo e la tela fuori dalla vista. */
-  const larghezza = blocchi.length ? x - MISURE.corridoio + MISURE.margine : MISURE.sessione.w + 2 * MISURE.margine;
+  const larghezza = !blocchi.length ? MISURE.sessione.w + 2 * MISURE.margine
+    : verticale ? Math.max(MISURE.sessione.w, ...blocchi.map((b) => b.x + b.w)) + MISURE.margine : x - MISURE.corridoio + MISURE.margine;
   const altezza = blocchi.length ? Math.max(...blocchi.map((b) => b.y + b.h)) + MISURE.margine : MISURE.sessione.h + MISURE.margine;
   // 3. gli archi fra le fasi: fra due sottografi aperti, un arco di passo; per ogni altra coppia uno solo fra i due blocchi, contato
   const bloccoDi = new Map(blocchi.map((b) => [b.phaseId, b]));
   const corsiaAlta = cima - 22;
-  const porta = (b, lato, y) => ({ x: lato === 'esce' ? b.x + b.w : b.x, y, colonna: b.colonna, corridoio: b.x + b.w + MISURE.corridoio / 2, corridoioPrima: b.x - MISURE.corridoio / 2 });
+  const portaO = (b, lato, y) => ({ x: lato === 'esce' ? b.x + b.w : b.x, y, colonna: b.colonna, corridoio: b.x + b.w + MISURE.corridoio / 2, corridoioPrima: b.x - MISURE.corridoio / 2 });
+  /* in verticale la porta sta sotto (esce) o sopra (entra) il blocco: lo stesso oggetto con l'asse principale nella x */
+  const portaV = (b, lato, x) => ({ x: lato === 'esce' ? b.y + b.h : b.y, y: x, colonna: b.colonna, corridoio: b.y + b.h + MISURE.corridoio / 2, corridoioPrima: b.y - MISURE.corridoio / 2 });
+  const porta = verticale ? portaV : portaO;
+  const scambia = (punti) => (verticale ? punti.map(([p, q]) => [q, p]) : punti);
+  const corsia = verticale ? MISURE.margine / 2 : corsiaAlta; // in verticale i salti passano a sinistra delle fasi
   /* UI deleghe (owner 12/10/2026, foto dal vivo): un passo che ne avvia molti nella fase accanto (una delega a cinque agenti)
      disegnava cinque linee affiancate, sfalsate di 4 px l'una: un fascio. Gli archi dello stesso VENTAGLIO (stessa origine, stessa
      fase d'arrivo) ora corrono nella stessa corsia e si sovrappongono fino al punto in cui si separano: un tronco coi suoi rami,
@@ -149,17 +161,18 @@ export async function disponi(elk, { panoramica, righeFase, archi }, aperti) {
     if (!pa || !pb) continue;
     const ventaglio = `${a.fromNodeId}>${pb.phaseId}`;
     if (!corsiaDelVentaglio.has(ventaglio)) corsiaDelVentaglio.set(ventaglio, ((corsiaDelVentaglio.size % 7) - 3) * 4);
-    const da = { ...porta(bloccoDi.get(pa.phaseId), 'esce', pa.y + pa.h / 2), x: pa.x + pa.w };
-    const verso = { ...porta(bloccoDi.get(pb.phaseId), 'entra', pb.y + pb.h / 2), x: pb.x };
-    archiDisegnati.push({ id: a.edgeId, da: a.fromNodeId, a: a.toNodeId, punti: instrada(da, verso, { corsiaAlta, sfalsa: corsiaDelVentaglio.get(ventaglio) }), livello: 'passo', ventaglio });
+    const da = verticale ? { ...porta(bloccoDi.get(pa.phaseId), 'esce', pa.x + pa.w / 2), x: pa.y + pa.h } : { ...porta(bloccoDi.get(pa.phaseId), 'esce', pa.y + pa.h / 2), x: pa.x + pa.w };
+    const verso = verticale ? { ...porta(bloccoDi.get(pb.phaseId), 'entra', pb.x + pb.w / 2), x: pb.y } : { ...porta(bloccoDi.get(pb.phaseId), 'entra', pb.y + pb.h / 2), x: pb.x };
+    archiDisegnati.push({ id: a.edgeId, da: a.fromNodeId, a: a.toNodeId, punti: scambia(instrada(da, verso, { corsiaAlta: corsia, sfalsa: corsiaDelVentaglio.get(ventaglio) })), livello: 'passo', ventaglio });
   }
   for (const c of panoramica.groupConnections ?? []) {
     if (forme.get(c.fromPhaseId) === 'fase' && forme.get(c.toPhaseId) === 'fase') continue; // già disegnati passo per passo
     const bp = bloccoDi.get(c.fromPhaseId), bq = bloccoDi.get(c.toPhaseId);
     if (!bp || !bq) continue;
-    const y = Math.min(bp.y + Math.min(bp.h, MISURE.gruppo.h) / 2, bq.y + Math.min(bq.h, MISURE.gruppo.h) / 2);
+    const y = verticale ? Math.min(bp.x + Math.min(bp.w, MISURE.gruppo.w) / 2, bq.x + Math.min(bq.w, MISURE.gruppo.w) / 2)
+      : Math.min(bp.y + Math.min(bp.h, MISURE.gruppo.h) / 2, bq.y + Math.min(bq.h, MISURE.gruppo.h) / 2);
     archiDisegnati.push({ id: `fuso:${c.fromPhaseId}>${c.toPhaseId}`, da: `fase:${c.fromPhaseId}`, a: `fase:${c.toPhaseId}`, conto: c.total, livello: 'fase',
-      punti: instrada(porta(bp, 'esce', y), porta(bq, 'entra', y), { corsiaAlta }) });
+      punti: scambia(instrada(porta(bp, 'esce', y), porta(bq, 'entra', y), { corsiaAlta: corsia })) });
   }
   const sessione = { x: Math.round((larghezza - MISURE.sessione.w) / 2), y: 0, w: MISURE.sessione.w, h: MISURE.sessione.h };
   const ms = Math.round((globalThis.performance?.now?.() ?? Date.now()) - t0);

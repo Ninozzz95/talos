@@ -15,7 +15,7 @@ import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE, uriDiWindowsAmmesso, percorsoNotoDi } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, frenoFinto, NOME_COMPUTER_USE, uriDiWindowsAmmesso, percorsoNotoDi } from './freno-finto-029.mjs';
 import { porteDelComputerUse } from '../src/computer-use/interruttore.mjs';
 import { creaRegistroLuoghi } from '../src/computer-use/luoghi-ricordati.mjs';
 import { dominioCanonico, dominioSotto } from '../src/computer-use/protezioni.mjs';
@@ -117,7 +117,7 @@ const davanti = /non è più davanti/u;
 test('G3-V2 «apri Chrome e cerca gattini su youtube.com»: TALOS opens a NEW Chrome window (--new-window + the site) and never reads the person\'s Chrome', async () => {
   const a = scena({ finestre: [DESKTOP, CHROME_DELLA_PERSONA, CHAT], lancia: nuovaChrome() });
   const g = await compito(a, { testo: 'apri Chrome e cerca gattini su youtube.com', risposte: [PREMI, FINE] });
-  assert.equal(g.esito.ok, true, g.esito.testo);
+  assert.equal(g.esito.outcome, 'unverified', g.esito.testo);
   // the exact Start menu name: «chrome» alone was the «Chrome Remote Desktop» app of the person (live, 28/11: cua-driver's prefix match)
   assert.deepEqual(a.lanci, [{ name: 'Google Chrome', additional_arguments: ['--new-window', 'https://youtube.com/'] }]);
   assert.ok(!a.letture.includes(900), `the person's Chrome was read: ${a.letture}`);
@@ -165,7 +165,7 @@ test('G3-V1 production wiring: the server\'s computer use (porteDelComputerUse) 
   const cartella = await mkdtemp(join(tmpdir(), 'cu-giro3-'));
   try {
     const a = scena({ finestre: [CHROME_DELLA_PERSONA, CHAT], lancia: nuovaChrome() });
-    const porte = porteDelComputerUse({ fileLuoghi: join(cartella, 'luoghi.json'), acceso: true, aiutante: a });
+    const porte = porteDelComputerUse({ fileLuoghi: join(cartella, 'luoghi.json'), acceso: true, aiutante: a, sensoreInput: frenoFinto() });
     const fn = porte.perNucleo.ospiteComputerUseFn;
     assert.equal(typeof fn, 'function');
     await compito(a, { testo: 'apri chrome e cerca gattini su youtube.com', risposte: [PREMI, FINE], ospite: fn });
@@ -339,11 +339,12 @@ test('G3-AP Full access: the person types in another window while TALOS brings i
   let dopo = false;
   a.chiama = async (nome, argomenti) => { const r = await vera(nome, argomenti); if (nome === 'bring_to_front') dopo = true; return r; };
   // the simulated input of the person: a keystroke after bring_to_front, outside the helper's own 300 ms margin and the 1.5 s start margin
-  const sensoreInput = { ultimoInput: async () => (dopo ? Date.now() + 2000 : null) };
-  const g = await compito(a, { testo: 'apri il blocco note e scrivi ciao', risposte: [SCRIVI, FINE], livello: 'accesso-pieno', sensoreInput });
+  const sensoreInput = { ultimoInput: async () => (dopo ? Date.now() + 2000 : 1) };
+  const g = await compito(a, { testo: 'apri il blocco note e scrivi ciao', risposte: [SCRIVI, FINE], livello: 'accesso-pieno', sensoreInput, scelta: 'Ferma' });
   assert.deepEqual(a.azioni, [], 'an input went after the person typed');
-  assert.equal(g.carte.length, 0);
-  assert.match(g.esito.testo, /took the mouse or keyboard/u, g.esito.testo);
+  assert.equal(g.carte.length, 1);
+  assert.match(g.carte[0].domanda, /pausa/iu);
+  assert.equal(g.esito.outcome, 'cancelled');
 });
 
 test('G3-AP Full access: the person already typing before TALOS acts ⇒ no bring_to_front at all', async () => {
@@ -351,7 +352,7 @@ test('G3-AP Full access: the person already typing before TALOS acts ⇒ no brin
   let letto = false;
   const vera = a.chiama.bind(a);
   a.chiama = async (nome, argomenti) => { const r = await vera(nome, argomenti); if (nome === 'get_window_state' && argomenti.include_accessibility_tree !== false) letto = true; return r; };
-  const sensoreInput = { ultimoInput: async () => (letto ? Date.now() + 5000 : null) };
+  const sensoreInput = { ultimoInput: async () => (letto ? Date.now() + 5000 : 1) };
   await compito(a, { testo: 'apri il blocco note e scrivi ciao', risposte: [SCRIVI, FINE], livello: 'accesso-pieno', sensoreInput });
   assert.ok(!a.linea.some((x) => x.nome === 'bring_to_front'));
   assert.deepEqual(a.azioni, []);

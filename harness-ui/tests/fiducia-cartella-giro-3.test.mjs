@@ -50,7 +50,7 @@ function telefono(t, registro, store, { consentita = () => true } = {}) {
   return { esegui, rotta, leggi, chiesteDi }
 }
 
-/** Il banco del controllore (G2-d): progetto fidato dall'elenco, madre in Accesso pieno nella radice, figlia delegata senza cartella. */
+/** Il banco del controllore (G2-d): progetto fidato dall'elenco, madre in Accesso pieno (dal 19/12 nel progetto, non più nella radice), figlia delegata senza cartella. */
 async function figliaNellaRadice(t, { cartellaFiglio } = {}) {
   const progetto = temp('talos-giro3-figlia-')
   const store = creaFiduciaCartelle({ file: join(temp('talos-giro3-fid-'), 'f.json'), avvisa: () => {} })
@@ -68,27 +68,31 @@ async function figliaNellaRadice(t, { cartellaFiglio } = {}) {
   return { progetto, store, registro, madre: madre.sessionId, figlia: ricevuta.childId, radice: parsePath(progetto).root }
 }
 
-test('G2-d ROSSA (telefono) — la risposta per una FIGLIA nella radice va alla cartella di fiducia della madre, mai al disco intero', async (t) => {
+/* Cura 0.2.9 (19/12): dall'elenco l'Accesso pieno non allarga più, quindi la «figlia nella radice» di G2-d non nasce più. La figlia
+   lavora nella cartella della madre (il progetto), come con una cartella scelta a mano: per lei si risponde sulla madre (rifiuto
+   QUERY_INVALID come in K3 del 3-ter), e nessuna strada scrive la radice. */
+test('G2-d ROSSA (telefono) — la figlia di una madre aperta dall\'elenco lavora nel progetto, mai sulla radice; il sì passa dalla madre', async (t) => {
   const b = await figliaNellaRadice(t)
   assert.ok(b.figlia, 'premessa: la figlia è nata')
-  assert.equal(b.registro.cartellaPerLaFiducia({ sessionId: b.figlia }).cartella, b.progetto, 'la cartella della fiducia della figlia è quella della madre')
+  assert.equal(b.registro.cartellaDi(b.figlia), b.progetto, 'la figlia lavora nel progetto della madre, mai sulla radice')
+  assert.equal(b.registro.cartellaPerLaFiducia({ sessionId: b.madre }).cartella, b.progetto, 'la fiducia della madre è il progetto')
   const tel = telefono(t, b.registro, b.store)
-  const r = await tel.esegui('session.folder-trust', { sessionId: b.figlia, fidata: true })
-  const altrove = temp('talos-giro3-mai-')
-  assert.notEqual(b.store.stato(altrove), true, 'una risposta per una conversazione non rende fidato tutto il disco')
-  assert.equal(b.store.stato(b.radice), null, 'la radice resta mai chiesta')
+  await assert.rejects(tel.esegui('session.folder-trust', { sessionId: b.figlia, fidata: true }), (e) => e.code === 'QUERY_INVALID')
+  const r = await tel.esegui('session.folder-trust', { sessionId: b.madre, fidata: true })
   assert.equal(r.fidata, true, 'il progetto della madre era già fidato')
+  assert.equal(b.store.stato(b.radice), null, 'la radice resta mai chiesta')
   assert.ok(b.store.elenco().every((v) => parsePath(v.cartella).root !== v.cartella), 'nessuna voce sulla radice nel file')
 })
 
-test('G2-d ROSSA (rotta del PC) — GET e POST per la figlia leggono e scrivono la cartella della madre; un «No» non tocca la radice', async (t) => {
+test('G2-d ROSSA (rotta del PC) — GET e POST per la madre leggono e scrivono il progetto; un «No» non tocca la radice', async (t) => {
   const b = await figliaNellaRadice(t)
   const pc = telefono(t, b.registro, b.store)
-  const letta = await pc.leggi('sessionId', b.figlia)
+  await assert.rejects(pc.leggi('sessionId', b.figlia), (e) => e.code === 'QUERY_INVALID')
+  const letta = await pc.leggi('sessionId', b.madre)
   assert.equal(letta.cartella, b.progetto)
   assert.equal(letta.fidata, true)
-  const no = await pc.rotta({ sessionId: b.figlia, fidata: false })
-  assert.equal(no.cartella, b.progetto, 'la risposta va alla cartella di fiducia della madre')
+  const no = await pc.rotta({ sessionId: b.madre, fidata: false })
+  assert.equal(no.cartella, b.progetto, 'la risposta va al progetto')
   assert.equal(b.store.stato(b.progetto), false)
   assert.equal(b.store.stato(b.radice), null, 'la radice resta mai chiesta')
   assert.equal(b.store.stato(temp('talos-giro3-mai-')), null)

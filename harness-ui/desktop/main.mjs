@@ -1,9 +1,14 @@
 import { spawn } from 'node:child_process';
+import { release } from 'node:os';
+import { rispondiPreparazione } from './bolla-finestra.mjs';
+import { creaGuscioHud } from './geometria-computer-use.mjs';
+import { windowsVecchio } from './segno-finestra.mjs';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, globalShortcut, Menu, net, powerMonitor, powerSaveBlocker, screen, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, Menu, net, powerMonitor, powerSaveBlocker, screen, session, shell, Tray, WebContentsView } from 'electron';
+import { migraPreferenzeOrigine } from './preferenze-origine.mjs';
 import { bollaAccesa, creaBolla } from './bolla-finestra.mjs'; // FE-066, la bolla del computer use: spenta di serie (03/11/2026)
 import { creaSegnoFinestre } from './segno-finestra.mjs'; // FE-070, il cursore di TALOS e il bordo: una finestra trasparente per schermo (05/11/2026)
 import { creaScansa } from './scansa-finestra.mjs'; // sopra-talos (giudice v3146 b): la principale si scansa durante il computer use
@@ -135,6 +140,7 @@ function avviaGuscio() {
   const attendi = ms => new Promise(r => setTimeout(r, ms));
   /* FE-066: la seconda finestra, accesa solo con `--talos-bolla` finché il computer use non è montato (bolla-finestra.mjs) */
   const bolla = creaBolla({ accesa: bollaAccesa(process.argv), BrowserWindow, globalShortcut, screen, registro: riga => registro.scrivi(riga),
+    riduciChat: () => { if (finestra && !finestra.isDestroyed() && finestra.isVisible()) finestra.minimize(); },
     portaDavanti: () => portaDavanti(), filePosto: join(dataDir, 'bolla.json'), lingua: () => app.getLocale(), quandoPronta: () => segno.bollaPronta() });
   /* FE-070: il segno del computer use, con lo stesso cancello della bolla; su Windows prima della 2004 niente finestre, e lo dice la bolla (segno-finestra.mjs) */
   const segno = creaSegnoFinestre({ accesa: bollaAccesa(process.argv), BrowserWindow, screen, registro: riga => registro.scrivi(riga),
@@ -261,14 +267,14 @@ function avviaGuscio() {
     if (errore) await dialog.showMessageBox({ type: 'error', title: 'TALOS', message: 'Non riesco ad aprire il registro.', detail: 'Puoi leggerlo in ' + fileRegistro, buttons: ['Chiudi'] });
   }
 
-  async function mostraErrore() {
+  async function mostraErrore(dettaglio) {
     if (dialogoAperto || staUscendo) return;
     dialogoAperto = true;
     try {
       let risposta;
       do {
         risposta = (await dialog.showMessageBox({ type: 'error', title: 'TALOS', message: 'TALOS non riesce ad avviare il servizio locale.',
-          detail: 'I tentativi automatici sono terminati. Puoi riprovare oppure aprire il registro per vedere che cosa è successo.',
+          detail: dettaglio ?? 'I tentativi automatici sono terminati. Puoi riprovare oppure aprire il registro per vedere che cosa è successo.',
           buttons: ['Riprova', 'Apri il registro', 'Esci'], defaultId: 0, cancelId: 2, noLink: true })).response;
         if (risposta === 1) await apriRegistro();
       } while (risposta === 1 && !staUscendo);
@@ -279,6 +285,8 @@ function avviaGuscio() {
     finally { dialogoAperto = false; }
   }
 
+  const hud = creaGuscioHud({ bolla, segno, abilitato: proc => !staUscendo && ciclo.handle()?.proc === proc
+    && process.platform === 'win32' && !windowsVecchio(process.platform, release()) });
   const ciclo = creaCicloDiVita({
     avviaFiglio: async () => {
       await Promise.all([...figli].filter(h => h.chiusura).map(h => h.chiusura));
@@ -287,7 +295,11 @@ function avviaGuscio() {
       const motoreLocale = scegliMotoreLocale({ percorsi, preferenza: motoreLocalePreferito });
       if (motoreLocale) registro.scrivi('Motore locale: ' + JSON.stringify(motoreLocale));
       if (!existsSync(percorsi.server)) throw new Error('Il servizio locale manca dal pacchetto.');
-      const port = await scegliPortaPersistente(join(dataDir, 'desktop-origin.json'));
+      const port = await scegliPortaPersistente(join(dataDir, 'desktop-origin.json'), {
+        portaManuale: process.env.TALOS_HARNESS_UI_PORT,
+        migra: (da, a) => migraPreferenzeOrigine(da, a, { WebContentsView, sessione: session.defaultSession }),
+        registro: riga => registro.scrivi(riga),
+      });
       if (staUscendo) throw new Error('Chiusura in corso.');
       /* Corsia SCRATCH: un'app aperta da giorni può vedersi togliere la cartella dalla pulizia di un ALTRO processo
          (24 ore senza scritture): si ricrea prima di ogni figlio, o il nuovo handshake non avrebbe dove scriversi. */
@@ -303,6 +315,9 @@ function avviaGuscio() {
       pcSveglio.nuovoFiglio(proc);
       proc.on('message', messaggio => {
         pcSveglio.messaggio(proc, messaggio);
+        void hud.ricevi(proc, messaggio);
+        rispondiPreparazione(proc, messaggio, () => process.platform === 'win32' && !windowsVecchio(process.platform, release())
+          && ciclo.handle() === handle && bolla.protezioneAttiva());
         /* giro 5 della bolla: il server dice quando un suo aiutante gira col SUO cursore; finché uno qualunque dei figli sì, il segno non si mostra (mai due) */
         if (messaggio?.tipo === 'segno-aiutante') segno.aiutante(messaggio.conCursore, handle);
         scansa.messaggio(proc, messaggio); // sopra-talos: il server lavora sullo schermo, la principale si scansa
@@ -313,6 +328,7 @@ function avviaGuscio() {
       const terminato = codice => {
         handle.terminato = true; figli.delete(handle);
         segno.aiutante(false, handle); // il suo aiutante esce con lui
+        hud.uscito(proc);
         scansa.figlioUscito(proc); // un server caduto a metà compito non può più rimetterla
         pcSveglio.figlioUscito(proc); // un server caduto col blocco preso non può più dire «spento»
         registro.scrivi('Servizio locale terminato (' + (codice ?? 'errore') + '), generazione ' + handle.generazione + '.');
@@ -328,7 +344,7 @@ function avviaGuscio() {
       registro.scrivi('Stato: ' + stato + ' ' + (dettaglio ? JSON.stringify(dettaglio) : ''));
       if (vassoio) creaMenu();
       if (stato === 'pronto') void mostraOAggiorna().catch(() => { registro.scrivi('Impossibile aprire la finestra.'); app.quit(); });
-      if (stato === 'arreso') void mostraErrore();
+      if (stato === 'arreso') void mostraErrore(dettaglio?.errore);
     },
     onAvviso: messaggio => registro.scrivi(messaggio),
   });
@@ -408,7 +424,9 @@ function avviaGuscio() {
            layout compreso) sopra la striscia che disegna la pagina — Hermes `apps/desktop/electron/main.ts:13945`. Il
            colore di partenza è quello del fondo; la pagina lo corregge col suo `theme-color` (sotto). */
         titleBarStyle: 'hidden', titleBarOverlay: coloriDellaBarra('#1e1f22'),
-        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+        /* cura 029 privacy (b), 17/12/2026: il correttore di Chromium spento, come nella finestra degli artefatti: su Windows scarica i
+           dizionari Hunspell dalla rete di Google (Hermes `apps/desktop/electron/main.ts:17441`) */
+        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
       });
       const questa = finestra;
       if (stato.massimizzata) questa.maximize();
@@ -420,6 +438,10 @@ function avviaGuscio() {
         /* 0.2.1-ART D1 (09/11/2026): la richiesta di un artefatto si nega come finestra di Chromium e, col gettone giusto, la finestra la apre il guscio */
         const sceltaArtefatto = gestisciRichiestaArtefatto(url, { gettone: gettoneArtefatti, base, apri: dove => finestreArtefatto.apri(dove), registro: riga => registro.scrivi(riga) });
         if (sceltaArtefatto) return sceltaArtefatto;
+        if (url === 'talos-bolla:mostra-barra') {
+          if (questa === finestra && !questa.isDestroyed()) bolla.tornaAllaBarra();
+          return { action:'deny' };
+        }
         /* 01/10/2026 — gli aggiornamenti: stessa forma del menu qui sotto; senza il gettone giusto si nega e basta. */
         const richiestaAggiornamenti = azioneAggiornamenti(url, gettoneAggiornamenti);
         if (richiestaAggiornamenti) {
@@ -479,6 +501,7 @@ function avviaGuscio() {
       registro.scrivi('Finestra pronta, credenziale nel cookie.');
     }
     /* la bolla DOPO, ora che c'è il cookie; non ferma la principale */
+    hud.aggiorna(base, generazione);
     bolla.aggiorna(base, generazione).catch(() => { registro.scrivi('Bolla non caricata.'); });
     segno.aggiorna(base, generazione).catch(() => { registro.scrivi('Segno del computer use non caricato.'); });
   }

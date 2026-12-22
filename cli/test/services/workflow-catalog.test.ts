@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdir,mkdtemp,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {createWorkflowCatalog} from '../../src/services/workflow-catalog.ts';
 
 function commandResource(relativePath:string,state:'trusted'|'changed'|'added'='trusted'){
@@ -64,7 +65,7 @@ test('M8-D RED — one catalog joins project commands user commands skills and w
   assert.equal(byId.get('user:personal')?.provenance.scope,'user-command');
   assert.equal(byId.get('user:personal')?.trust.required,false);
   assert.equal(byId.get('skill:lint-guide')?.kind,'skill');
-  assert.equal(byId.get('skill:lint-guide')?.trust.state,'inert-text');
+  assert.equal(byId.get('skill:lint-guide')?.trust.state,'trusted');
   assert.equal(byId.get('project:verify')?.kind,'workflow');
   assert.equal(byId.get('project:verify')?.executableSteps,1);
   assert.equal(byId.get('project:verify')?.validation.valid,true);
@@ -147,4 +148,63 @@ test('M8-D RED — workflow command references are ambiguity-checked across prov
   ]));
   const row=(await catalog.list()).find((entry:any)=>entry.id==='project:verify');
   assert.equal(row?.validation.valid,false);assert.equal(row?.validation.code,'WORKFLOW_COMMAND_AMBIGUOUS');
+});
+
+/* REV-B 1 and 5 (16/12/2026): the terminal app offers only the skills the person trusted, as the desktop does (skillDaOffrire) */
+const B1_REPO=fileURLToPath(new URL('../../..',import.meta.url));
+async function b1Fixture(t:any){
+  const f=await fixture({workflow:true});
+  t.after(()=>rm(f.root,{recursive:true,force:true}));
+  await mkdir(join(f.project,'.git'),{recursive:true});
+  await mkdir(join(f.project,'.claude','skills','lint-guide'),{recursive:true});
+  await writeFile(join(f.project,'.claude','skills','lint-guide','SKILL.md'),'---\nname: lint-guide\ndescription: Lint carefully\n---\nUNTRUSTED BODY\n');
+  const trustSkills=join(f.root,'trust-skills');
+  const input={projectRoot:f.project,repoRoot:B1_REPO,paths:{configRoot:f.configRoot,dataRoot:join(f.root,'data'),trust:{projects:'/trust',skills:trustSkills}} as any};
+  const authority={inspect:async()=>snapshot([commandResource('.talos-cli/commands/review.md'),commandResource('.talos-cli/commands/build.md'),commandResource('.talos-cli/commands/verify.md')])} as any;
+  return{f,input,authority,trustSkills};
+}
+
+test('B1 RED — the default loader never offers a project skill the person did not trust, and a workflow cannot pull its body',async(t)=>{
+  const {input,authority}=await b1Fixture(t);
+  const catalog=createWorkflowCatalog(input,{authority});
+  const row=(await catalog.list()).find((entry:any)=>entry.id==='skill:lint-guide');
+  assert.ok(row,'the untrusted skill stays visible as a row');
+  assert.equal(row.trust.required,true);assert.equal(row.trust.trusted,false);assert.equal(row.trust.state,'untracked');
+  assert.equal(row.provenance.path,'.claude/skills/lint-guide/SKILL.md');
+  await assert.rejects(()=>catalog.run('project:verify',['src']),(error:any)=>error?.code==='WORKFLOW_STEP_TRUST_REQUIRED');
+});
+
+test('B1 RED — after the person trusts it (fingerprint pinned in paths.trust.skills) the same skill runs',async(t)=>{
+  const {f,input,authority,trustSkills}=await b1Fixture(t);
+  const mod:any=await import(new URL('../../../harness-ui/src/skill-registry.mjs',import.meta.url).href);
+  const {fidate}=await mod.fidaSkillDelProgetto({cartella:f.project,cartellaTrust:trustSkills});
+  assert.equal(fidate,1);
+  const catalog=createWorkflowCatalog(input,{authority});
+  const row=(await catalog.list()).find((entry:any)=>entry.id==='skill:lint-guide');
+  assert.equal(row?.trust.trusted,true);assert.equal(row?.trust.state,'trusted');
+  const result=await catalog.run('project:verify',['src']);
+  assert.match(result.prompt,/UNTRUSTED BODY/u);
+  /* a changed skill falls back to untrusted, with the changed state */
+  await writeFile(join(f.project,'.claude','skills','lint-guide','SKILL.md'),'---\nname: lint-guide\ndescription: Lint carefully\n---\nCHANGED BODY\n');
+  const changed=(await createWorkflowCatalog(input,{authority}).list()).find((entry:any)=>entry.id==='skill:lint-guide');
+  assert.equal(changed?.trust.trusted,false);assert.equal(changed?.trust.state,'changed');
+});
+
+test('B1 RED — untrusted rows carry no body, and every registry error is its own skill:registry-error row',async()=>{
+  const f=await fixture({workflow:true});
+  const catalog=createWorkflowCatalog(catalogInput(f),deps([
+    commandResource('.talos-cli/commands/review.md'),commandResource('.talos-cli/commands/build.md'),commandResource('.talos-cli/commands/verify.md')
+  ],async()=>({
+    skills:[],
+    nonFidate:[{id:'lint-guide',name:'lint-guide',description:'Lint carefully',corpo:'SECRET',motivo:'mai-approvato'}],
+    errori:[{id:'broken',codice:'SKILL_MALFORMED',frase:'The skill "broken" is malformed.',fraseParams:{percorso:'.agents/skills/broken'}},
+      {id:'dup',codice:'SKILL_CONFLICT',frase:'Two skills share the name "dup".'}]
+  })));
+  const rows=await catalog.list();
+  const errors=rows.filter((row:any)=>row.id.startsWith('skill:registry-error'));
+  assert.deepEqual(errors.map((row:any)=>[row.validation.valid,row.validation.code,row.validation.message]),[
+    [false,'SKILL_MALFORMED','The skill "broken" is malformed.'],[false,'SKILL_CONFLICT','Two skills share the name "dup".']]);
+  assert.equal(errors[0].provenance.path,'.agents/skills/broken');
+  await assert.rejects(()=>catalog.run('project:verify',['src']),(error:any)=>error?.code==='WORKFLOW_STEP_TRUST_REQUIRED');
+  assert.doesNotMatch(JSON.stringify(rows),/SECRET/u);
 });

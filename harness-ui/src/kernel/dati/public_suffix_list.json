@@ -1,0 +1,11 @@
+{
+  "file": "public_suffix_list.dat",
+  "source": "Public Suffix List (https://publicsuffix.org/list/public_suffix_list.dat), MPL-2.0, ICANN and PRIVATE sections",
+  "extractedFrom": "trie of the npm package tldts 7.4.9 (MIT, github.com/remusao/tldts), installed on disk 2026-08-01; no network used",
+  "date": "2026-08-01",
+  "written": "2026-12-16",
+  "sha256": "1283e6ec4237705645c90140c187876e5718776f3a81aed5bc6df271cc480221",
+  "sha256Of": "file content with LF line ends",
+  "rules": { "icann": 7393, "private": 3314 },
+  "refresh": "replace both files with a fresh download of public_suffix_list.dat and update PSL_SHA256 and PSL_DATA in ../ambito-firmato.mjs"
+}

@@ -28,7 +28,9 @@ const ITALIAN=['interrotto','richiesta','fornitore','traffico','giro','leggi','s
   /* C2b: the optional model of a sub-agent (delega_sottotask), 08/10/2026 */
   'modello',
   /* r4 (09/10/2026): the Italian keys of the automation tools */
-  'istruzioni','pianificazione','permessi','coordinazione','ripeti','contesto','prossimo giro'];
+  'istruzioni','pianificazione','permessi','coordinazione','ripeti','contesto','prossimo giro',
+  /* desktop 0.2.9: the Italian keys of the two workflow tools */
+  'programma','argomenti','argomento'];
 function italianOn(text:string):string[]{return ITALIAN.filter(word=>new RegExp(`(^|[^\\p{L}])${word.replace(/[.*+?^${}()|[\]\\]/gu,'\\$&')}([^\\p{L}]|$)`,'iu').test(text));}
 
 test('R2 T + G02: the unified kernel exposes 71 tools with 98 argument keys (gate §1.3 measured 46 and 53 before G02; F001b added continua; F-020 list_children and stop_child; BUG-14 added timeout and background to shell and prova; C2b added modello to delega_sottotask; r4 added 3 provider and 8 automation tools with 9 keys; the shell\'s network added network)',()=>{
@@ -48,7 +50,8 @@ test('R2 T + G02: the unified kernel exposes 71 tools with 98 argument keys (gat
   /* «One line», step 3 (measured 11/11/2026 on the line): kernel 90050ecf1 (FE-081 scene 1+4) declares blocco_aggiorna — 94 became 95 */
   /* the core of desktop 0.2.6 (CodeMode, esegui-script.mjs): run_script — 95 became 96 */
   /* desktop 0.2.7 row 8 (kernel 048c3b738): allegati_spazio, the attachment space, read only — 96 became 97 (PR 124: the table lacked it) */
-  assert.equal(Object.keys(KERNEL_TOOLS).length,97);
+  /* desktop 0.2.9 (the workflow programs): workflow_run and workflow_guide — 97 became 99 */
+  assert.equal(Object.keys(KERNEL_TOOLS).length,99);
   /* and their keys objective, criteria, reason (status was already there): 95 became 98 */
   /* and their keys from_turn, include, phone: 98 became 101 */
   /* and the new tools' keys: 101 became 106 */
@@ -63,7 +66,11 @@ test('R2 T + G02: the unified kernel exposes 71 tools with 98 argument keys (gat
      already naviga's (measured 20/11/2026): 120 became 121 */
   /* the core of desktop 0.2.6: run_script's key code and computer_use's key apps (the programs of the plan, a79673f2f): 121 became 123 */
   /* kernel 048c3b738: delega_sottotask's key allegati (allegati_spazio has none): 123 became 124 */
-  assert.equal(new Set(Object.values(KERNEL_TOOLS).flat()).size,124);
+  /* desktop 0.2.9: programma and argomenti (workflow_run; its nome was already there) and argomento (workflow_guide): 124 became 127 */
+  assert.equal(new Set(Object.values(KERNEL_TOOLS).flat()).size,127);
+  assert.deepEqual(KERNEL_TOOLS.workflow_run,['programma','argomenti','nome']);
+  assert.deepEqual(KERNEL_TOOLS.workflow_guide,['argomento']);
+  assert.deepEqual(['programma','argomenti','argomento'].map(key=>(display as any).argumentLabel(key)),['program','arguments','topic']);
   assert.deepEqual(KERNEL_TOOLS.allegati_spazio,[]);
   assert.ok(KERNEL_TOOLS.delega_sottotask.includes('allegati'),'delega_sottotask declares the attachments a child may read');
   assert.equal((display as any).argumentLabel('allegati'),'attachments');

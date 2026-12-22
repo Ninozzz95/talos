@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { after, before, describe } from 'node:test';
 
-import { contestoDelDispositivo, mondoPonteGit } from './aiuto/mondo-ponte-git.mjs';
+import { contestoDelDispositivo, costruisciStampoPonteGit, mondoPonteGit } from './aiuto/mondo-ponte-git.mjs';
+import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 import { iscriviConRigiocata } from '../src/iscrizione-sessione.mjs';
 import { indirizzoPerIlDispositivo, indirizziPerIlDispositivo } from '../src/remoto/indirizzo-git.mjs';
@@ -27,8 +28,16 @@ const visto = async (op, extra = {}) => {
   return { ramo: sync.ramo, remoto: sync.riferimento?.remoto ?? sync.remotoPerInvio, urlInvio: sync.urlInvio, destinazione: sync.destinazione, commit: (await op('log')).testa, ...extra };
 };
 
-test('LISTA-01 punto 1: la carta di «annulla un pezzo» non si salta con un altro tipo', async (t) => {
-  const { dir, op } = mondoPonteGit(t);
+/*
+ * Le prove col mondo git vero: il mondo (remoto nudo, seme, clone) si costruisce UNA volta nello stampo e ogni prova ne riceve una copia sua
+ *   (`mondoPonteGit(t, { stampo })`, cartella temporanea propria); le prove girano insieme nel `describe` in fondo al file.
+ */
+let stampo = null;
+const mondi = [];
+const testMondo = (...argomenti) => { mondi.push(argomenti); };
+
+testMondo('LISTA-01 punto 1: la carta di «annulla un pezzo» non si salta con un altro tipo', async (t) => {
+  const { dir, op } = mondoPonteGit(t, { stampo });
   writeFileSync(join(dir, 'a.txt'), 'uno\ndue cambiato\ntre\n');
   const diff = await op('diff', { percorso: 'a.txt', area: 'lavoro' });
   const corpo = { percorso: 'a.txt', area: 'lavoro', indice: 0, impronta: diff.impronta };
@@ -79,8 +88,8 @@ test('LISTA-03 punto 5: un campo che il PC aggiunge non esce, un percorso assolu
   assert.equal(Object.hasOwn(stato, 'radiceRepo'), false);
 });
 
-test('LISTA-04 punto 5: da una sottocartella nessuna risposta porta il repository o la cartella del PC', async (t) => {
-  const { base, cartella, op } = mondoPonteGit(t, { sotto: 'sub' });
+testMondo('LISTA-04 punto 5: da una sottocartella nessuna risposta porta il repository o la cartella del PC', async (t) => {
+  const { base, cartella, op } = mondoPonteGit(t, { sotto: 'sub', stampo });
   writeFileSync(join(cartella, 's.txt'), 'cambiato\n');
   const riposte = [await op('status'), await op('branch'), await op('sync'), await op('remotes'), await op('log'), await op('branches'), await op('stashes'), await op('diff', { percorso: 's.txt', area: 'lavoro' })];
   for (const r of riposte) for (const forma of [base.replaceAll('\\', '/'), JSON.stringify(base).slice(1, -1)]) assert.equal(JSON.stringify(r).includes(forma), false, JSON.stringify(r).slice(0, 200));
@@ -89,8 +98,8 @@ test('LISTA-04 punto 5: da una sottocartella nessuna risposta porta il repositor
   assert.deepEqual(Object.keys(stato.voci[0]).sort(), ['aggiunte', 'cartella', 'conflitto', 'da', 'nonStaged', 'percorso', 'repoAnnidato', 'rimozioni', 'staged', 'tipo', 'x', 'y']);
 });
 
-test('LISTA-05 D-48: i percorsi del repository escono com\'è, e stage e diff li ritrovano', async (t) => {
-  const { dir, op } = mondoPonteGit(t);
+testMondo('LISTA-05 D-48: i percorsi del repository escono com\'è, e stage e diff li ritrovano', async (t) => {
+  const { dir, op } = mondoPonteGit(t, { stampo });
   const percorsi = ['.claude/tmp/b.md', '.github/a.txt', 'app/(marketing)/home/page.tsx', 'app/[locale]/page.tsx', 'routes/+layout/d.ts', 'src/@types/x.ts'];
   for (const p of percorsi) { mkdirSync(join(dir, p, '..'), { recursive: true }); writeFileSync(join(dir, p), 'x\n'); }
   await op('stage', { corpo: { percorsi } }).then((r) => assert.deepEqual([...r.percorsi].sort(), [...percorsi].sort()));
@@ -101,8 +110,8 @@ test('LISTA-05 D-48: i percorsi del repository escono com\'è, e stage e diff li
   for (const v of stato.voci) assert.equal((await op('diff', { percorso: v.percorso, area: 'lavoro' })).percorso, v.percorso);
 });
 
-test('LISTA-06 punto 4: l\'invio parte solo verso ciò che la carta ha mostrato', async (t) => {
-  const { base, dir, g, op, remoto } = mondoPonteGit(t);
+testMondo('LISTA-06 punto 4: l\'invio parte solo verso ciò che la carta ha mostrato', async (t) => {
+  const { base, dir, g, op, remoto } = mondoPonteGit(t, { stampo });
   const altro = join(base, 'altro.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', altro]);
   writeFileSync(join(dir, 'n.txt'), 'x\n'); g(dir, 'add', 'n.txt'); g(dir, 'commit', '-q', '-m', 'nuovo');
@@ -124,8 +133,8 @@ test('LISTA-06 punto 4: l\'invio parte solo verso ciò che la carta ha mostrato'
   assert.notEqual(g(dir, 'rev-parse', 'HEAD').trim(), execFileSync('git', ['--git-dir', remoto, 'rev-parse', 'main'], { encoding: 'utf8' }).trim(), 'su main non è arrivato feat');
 });
 
-test('LISTA-07 punto 4: un remoto con due indirizzi d\'invio li mostra e li confronta tutti', async (t) => {
-  const { base, dir, g, op, remoto } = mondoPonteGit(t);
+testMondo('LISTA-07 punto 4: un remoto con due indirizzi d\'invio li mostra e li confronta tutti', async (t) => {
+  const { base, dir, g, op, remoto } = mondoPonteGit(t, { stampo });
   const secondo = join(base, 'secondo.git'); const terzo = join(base, 'terzo.git');
   for (const b of [secondo, terzo]) execFileSync('git', ['init', '-q', '--bare', '-b', 'main', b]);
   g(dir, 'remote', 'set-url', '--add', '--push', 'origin', remoto); g(dir, 'remote', 'set-url', '--add', '--push', 'origin', secondo);
@@ -137,8 +146,8 @@ test('LISTA-07 punto 4: un remoto con due indirizzi d\'invio li mostra e li conf
   await assert.rejects(op('push', { corpo: {}, confermata: true, visto: carta }), { code: 'GIT_PUSH_CHANGED' });
 });
 
-test('LISTA-08 punto 4: parte il commit mostrato, e pubblicare imposta il tracciamento', async (t) => {
-  const { dir, g, op, remoto } = mondoPonteGit(t);
+testMondo('LISTA-08 punto 4: parte il commit mostrato, e pubblicare imposta il tracciamento', async (t) => {
+  const { dir, g, op, remoto } = mondoPonteGit(t, { stampo });
   g(dir, 'switch', '-q', '-c', 'nuovo');
   writeFileSync(join(dir, 'n.txt'), 'x\n'); g(dir, 'add', 'n.txt'); g(dir, 'commit', '-q', '-m', 'mostrato');
   const carta = await visto(op);
@@ -151,18 +160,19 @@ test('LISTA-08 punto 4: parte il commit mostrato, e pubblicare imposta il tracci
   assert.equal(niente.nienteDaInviare, true);
 });
 
-test('LISTA-12 punto 4: un commit nato fra il confronto e l\'invio non parte', async (t) => {
+testMondo('LISTA-12 punto 4: un commit nato fra il confronto e l\'invio non parte', async (t) => {
   let dir = null; let nato = false;
-  const eseguiGitFn = async (cartella, argomenti) => {
+  /* giro 18: l'invio passa al processo git l'ambiente del controllo degli indirizzi (`o.ambiente`, TALOS_INVIO_<i>): il finto lo porta */
+  const eseguiGitFn = async (cartella, argomenti, _tempo, o = {}) => {
     if (argomenti.includes('push') && !nato && dir) {
       nato = true;
       writeFileSync(join(dir, 'dopo.txt'), 'nato dopo\n');
       for (const a of [['add', 'dopo.txt'], ['commit', '-q', '-m', 'nato dopo la carta']]) execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
     }
-    const r = spawnSync('git', argomenti, { cwd: cartella, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+    const r = spawnSync('git', argomenti, { cwd: cartella, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(o.ambiente ?? {}) } });
     return { codice: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
   };
-  const m = mondoPonteGit(t, { eseguiGitFn });
+  const m = mondoPonteGit(t, { eseguiGitFn, stampo });
   writeFileSync(join(m.dir, 'n.txt'), 'x\n'); m.g(m.dir, 'add', 'n.txt'); m.g(m.dir, 'commit', '-q', '-m', 'mostrato');
   const carta = await visto(m.op);
   dir = m.dir;
@@ -237,8 +247,8 @@ test('LISTA-13 M4: parola e gettone non escono in nessuna forma, e il confronto 
   assert.notEqual(indirizzoPerIlDispositivo('C:\\proj#1\\r.git'), indirizzoPerIlDispositivo('C:\\proj#2\\r.git'), 'due cartelle restano due');
 });
 
-test('LISTA-14 B1: un commit enorme non toglie il commit di testa al dispositivo, e TOO_LARGE è nell\'elenco chiuso', async (t) => {
-  const { dir, g, op } = mondoPonteGit(t);
+testMondo('LISTA-14 B1: un commit enorme non toglie il commit di testa al dispositivo, e TOO_LARGE è nell\'elenco chiuso', async (t) => {
+  const { dir, g, op } = mondoPonteGit(t, { stampo });
   const messaggio = join(dir, '..', 'messaggio.txt');
   writeFileSync(messaggio, `${'soggetto lungo '.repeat(120_000)}\n\ncorpo\n`);
   writeFileSync(join(dir, 'a.txt'), 'nuovo\n'); g(dir, 'add', '.'); g(dir, 'commit', '-q', '-F', messaggio);
@@ -294,8 +304,8 @@ test('LISTA-17 N2: una parola con `#` o `?`, e la famiglia `utente:parola@host/p
   }
 });
 
-test('LISTA-18 N2: su un repository vero la parola non esce né dagli elenchi né dal rifiuto dell\'invio', async (t) => {
-  const { dir, g, op } = mondoPonteGit(t);
+testMondo('LISTA-18 N2: su un repository vero la parola non esce né dagli elenchi né dal rifiuto dell\'invio', async (t) => {
+  const { dir, g, op } = mondoPonteGit(t, { stampo });
   g(dir, 'remote', 'set-url', 'origin', 'u:s3cr3t#x@example.invalid:o/r.git');
   const atteso = indirizzoPerIlDispositivo('u:s3cr3t#x@example.invalid:o/r.git');
   assert.doesNotMatch(JSON.stringify(await op('remotes')), /s3cr3t/u);
@@ -305,8 +315,8 @@ test('LISTA-18 N2: su un repository vero la parola non esce né dagli elenchi n�
     (e) => e.code === 'GIT_PUSH_CHANGED' && e.params.urlInvio === atteso);
 });
 
-test('LISTA-19 N8: `ultimoMessaggio` si misura in byte, col tetto del PC, e dice quando è stato tolto', async (t) => {
-  const { dir, g, op } = mondoPonteGit(t);
+testMondo('LISTA-19 N8: `ultimoMessaggio` si misura in byte, col tetto del PC, e dice quando è stato tolto', async (t) => {
+  const { dir, g, op } = mondoPonteGit(t, { stampo });
   const file = join(dir, '..', 'messaggio.txt');
   writeFileSync(file, `${'界'.repeat(30_000)}\n`, 'utf8');
   writeFileSync(join(dir, 'a.txt'), 'nuovo\n'); g(dir, 'add', '.'); g(dir, 'commit', '-q', '-F', file);
@@ -357,8 +367,8 @@ test('LISTA-21 D3: una `@` dopo `#` o `?` non fa uscire la parola nemmeno da `fi
   assert.match(indirizzoPerIlDispositivo('ext::sh -c "a#b@c"'), /^ext::#[0-9a-f]{8}$/u, 'un aiutante si guarda prima');
 });
 
-test('LISTA-22 D3: su un repository vero la parola di un `file://` non esce né dagli elenchi né dal rifiuto dell\'invio', async (t) => {
-  const { dir, g, op } = mondoPonteGit(t);
+testMondo('LISTA-22 D3: su un repository vero la parola di un `file://` non esce né dagli elenchi né dal rifiuto dell\'invio', async (t) => {
+  const { dir, g, op } = mondoPonteGit(t, { stampo });
   const grezzo = 'file://u:s3cr3t#x@host/x/r.git';
   g(dir, 'remote', 'set-url', 'origin', grezzo);
   const atteso = indirizzoPerIlDispositivo(grezzo);
@@ -369,8 +379,8 @@ test('LISTA-22 D3: su un repository vero la parola di un `file://` non esce né 
 });
 
 
-test('LISTA-23 D8: `.amend` senza `messaggio` tiene quello esistente, anche oltre il tetto; vuoto o storto resta rifiutato', async (t) => {
-  const { dir, g, op } = mondoPonteGit(t);
+testMondo('LISTA-23 D8: `.amend` senza `messaggio` tiene quello esistente, anche oltre il tetto; vuoto o storto resta rifiutato', async (t) => {
+  const { dir, g, op } = mondoPonteGit(t, { stampo });
   const file = join(dir, '..', 'messaggio.txt');
   const lungo = `  Titolo   \n\n${'界'.repeat(30_000)}\n# una riga col cancelletto\n`;
   writeFileSync(file, lungo, 'utf8');
@@ -389,8 +399,8 @@ test('LISTA-23 D8: `.amend` senza `messaggio` tiene quello esistente, anche oltr
   assert.match(g(dir, 'show', '--name-only', '--format=', 'HEAD'), /b\.txt/u, 'ciò che è preparato entra nel commit');
 });
 
-test('LISTA-24 D8: la rotta del PC con un messaggio vuoto risponde come prima', async (t) => {
-  const { chiama, dir, g } = mondoPonteGit(t);
+testMondo('LISTA-24 D8: la rotta del PC con un messaggio vuoto risponde come prima', async (t) => {
+  const { chiama, dir, g } = mondoPonteGit(t, { stampo });
   writeFileSync(join(dir, 'a.txt'), 'nuovo\n'); g(dir, 'add', '.'); g(dir, 'commit', '-q', '-m', 'locale');
   const stato = (await chiama({ metodo: 'GET', percorso: '/api/v1/sessions/s1/git/status' })).dati;
   await assert.rejects(chiama({ metodo: 'POST', percorso: '/api/v1/sessions/s1/git/amend', corpo: { messaggio: '', impronta: stato.impronta, commit: stato.base.commit } }), { code: 'GIT_MESSAGE_REQUIRED', stato: 422 });
@@ -405,4 +415,60 @@ test('LISTA-22 N4: una barra rovescia prima dell\'host non fa uscire la parola',
 
 test('LISTA-23 D2: anche con l\'host vuoto', () => {
   for (const grezzo of ['https:///s3cr3t\\@h.invalid/r.git', 'https:////s3cr3t\\@h.invalid/r.git']) assert.match(indirizzoPerIlDispositivo(grezzo), /^…#[0-9a-f]{8}$/u, grezzo);
+});
+
+/*
+ * LISTA-24 (cura 0.2.9): il giro intero dal telefono. `sync`, poi `push` con ciò che `sync` ha dato, senza ritocchi: la carta deve valere per ogni forma d'indirizzo, anche quella
+ *   che esce con la sola impronta. Nessun host vero: ciò che conta è che l'invio passi il confronto e provi a uscire (git vero, finti solo i due comandi che escono in rete, `push` e `ls-remote`).
+ */
+const PAROLA = 's3cr3tissima';
+for (const [nome, grezzo, gitLoRifiuta = false] of [
+  ['scp di git', 'git@github.com:utente/repo.git'],
+  ['https senza parola', 'https://example.invalid/o/r.git'],
+  ['https con la parola', `https://u:${PAROLA}@example.invalid/o/r.git`],
+  ['scp, parola con #', `u:${PAROLA}#x@example.invalid:o/r.git`],
+  ['scp, parola con ?', `u:${PAROLA}?x@example.invalid:o/r.git`],
+  ['https, parola con # e ? codificati', `https://u:${PAROLA}%23x%3Fy@example.invalid/o/r.git`],
+  /* # e ? crudi in un https: git stesso non lo legge («invalid port number»), quindi l'invio si ferma comunque, ma DOPO il confronto e mai con «è cambiato» */
+  ['https, parola con # crudo', `https://u:${PAROLA}#x@example.invalid/o/r.git`, true],
+  ['https, parola con ? crudo', `https://u:${PAROLA}?x@example.invalid/o/r.git`, true],
+  ['file:// con una @', `file://u:${PAROLA}@host/x/r.git`],
+  ['scp con una @ nel percorso', 'git@host:a/b@v2.git'],
+]) testMondo(`LISTA-24 giro intero dal telefono, ${nome}: ciò che \`sync\` dà è ciò che \`push\` accetta, e un remoto cambiato resta rifiutato`, async (t) => {
+  const inviati = [];
+  const eseguiGitFn = async (cartella, args, _tempo, o = {}) => {
+    if (args.includes('push')) { inviati.push(args); return { codice: 1, stdout: '', stderr: 'fatal: prova senza rete' }; }
+    if (args.includes('ls-remote') && !args.includes('--get-url')) return { codice: 0, stdout: '', stderr: '' };
+    const r = spawnSync('git', args, { cwd: cartella, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(o.ambiente ?? {}) } });
+    return { codice: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+  };
+  const { dir, g, op } = mondoPonteGit(t, { stampo, eseguiGitFn });
+  writeFileSync(join(dir, 'n.txt'), 'x\n'); g(dir, 'add', 'n.txt'); g(dir, 'commit', '-q', '-m', 'da inviare');
+  g(dir, 'remote', 'set-url', 'origin', grezzo);
+  const sync = await op('sync');
+  const elenchi = JSON.stringify([sync, await op('remotes')]);
+  assert.equal(elenchi.includes(PAROLA), false, 'la parola non esce dagli elenchi');
+  assert.equal(sync.urlInvio, indirizzoPerIlDispositivo(grezzo));
+  assert.equal(sync.remoti.find((r) => r.nome === 'origin').urlInvio, sync.urlInvio, 'la voce del remoto dice lo stesso indirizzo');
+  const carta = await visto(op);
+  const primo = await op('push', { corpo: {}, confermata: true, visto: carta }).then((dati) => ({ dati }), (errore) => ({ errore }));
+  assert.notEqual(primo.errore?.code, 'GIT_PUSH_CHANGED', JSON.stringify(primo.errore?.params ?? null));
+  assert.equal(primo.errore?.code, 'GIT_PUSH_REJECTED', 'il rifiuto è quello di git, non quello della carta');
+  const arrivati = gitLoRifiuta ? 0 : 1;
+  assert.equal(inviati.length, arrivati, `l'invio passa il confronto e arriva a git: ${primo.errore?.code} ${primo.errore?.message} ${JSON.stringify(primo.dati)}`);
+  assert.equal(JSON.stringify([primo.dati ?? null, primo.errore?.message, primo.errore?.params ?? null]).includes(PAROLA), false, 'la parola non esce dal rifiuto di git');
+  /* il remoto cambia davvero fra la carta e l'invio: la carta di prima non vale più */
+  g(dir, 'remote', 'set-url', 'origin', `https://u:${PAROLA}@altrove.invalid/o/r.git`);
+  await assert.rejects(op('push', { corpo: {}, confermata: true, visto: carta }), (e) => e.code === 'GIT_PUSH_CHANGED'
+    && e.params.urlInvio === 'https://altrove.invalid/o/r.git' && !JSON.stringify([e.message, e.params]).includes(PAROLA));
+  assert.equal(inviati.length, arrivati, 'il remoto cambiato non riceve niente');
+});
+
+/* 22/12/2026: in fila, non più tutte insieme. Copia dello stampo e git di preparazione sono SINCRONI: con tutte le prove partite insieme
+   il ciclo degli eventi resta fermo e i 15 s che il prodotto dà a una lettura di git scadono mentre git ha già finito. Sul runner
+   (4 core) le prove duravano 58-100 s l'una e 11 erano rosse; in fila, nella 0.2.8, 2-8 s l'una e tutte verdi. */
+describe('LISTA mondo git vero: stampo costruito una volta, una copia per prova, prove in fila', { concurrency: false }, () => {
+  before(() => { stampo = costruisciStampoPonteGit(); });
+  after(() => rimuoviCartellaDiProva(stampo));
+  for (const argomenti of mondi) test(...argomenti);
 });

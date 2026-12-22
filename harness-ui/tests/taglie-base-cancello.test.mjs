@@ -9,18 +9,28 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 const QUI = dirname(fileURLToPath(import.meta.url));
 const GIUDICE = join(QUI, 'aiuto', 'taglie-base');
 const GIUDICE_REL = 'harness-ui/tests/aiuto/taglie-base';
 const TS = join(QUI, '..', 'node_modules', 'typescript');
-const { giudica } = await import(new URL('./aiuto/taglie-base/confronta.mjs', import.meta.url).href);
+/* git isolato e muto (come le suite di codex e claude-code): niente config di sistema né globale, niente fsmonitor, niente gc automatico.
+ * Si mette in process.env PRIMA di importare il giudice, così anche i suoi git (in questo processo e nel comando) lo ereditano. */
+const CONFIG_VUOTA = realpathSync.native(mkdtempSync(join(tmpdir(), 'taglie-base-cfg-')));
+writeFileSync(join(CONFIG_VUOTA, 'vuota.gitconfig'), '');
+Object.assign(process.env, {
+  GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(CONFIG_VUOTA, 'vuota.gitconfig'),
+  GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false', GIT_CONFIG_KEY_1: 'gc.auto', GIT_CONFIG_VALUE_1: '0',
+});
+const { giudica }= await import(new URL('./aiuto/taglie-base/confronta.mjs', import.meta.url).href);
 const { REGOLE } = await import(new URL('./aiuto/taglie-base/regole.mjs', import.meta.url).href);
 
 const AMB = (() => {
@@ -51,9 +61,53 @@ function mondo(giudice = giudiceCheBlocca()) {
   mkdirSync(ganci);
   const git = (...args) => execFileSync('git', ['-C', dir, '-c', `core.hooksPath=${ganci}`, '-c', 'user.name=prova', '-c', 'user.email=prova@example.invalid',
     '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { env: AMB, encoding: 'utf8', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  const scrivi = (rel, righe) => { mkdirSync(dirname(join(dir, rel)), { recursive: true }); writeFileSync(join(dir, rel), Array.isArray(righe) ? `${righe.join('\n')}\n` : righe); };
+  /* Gli oggetti di git si scrivono qui (zlib + sha1, il formato sciolto di git): ogni ramo costa zero processi invece di cinque
+   * (reset, clean, add, commit, rev-parse). Il giudice legge poi i commit col git vero, come prima. */
+  const oggetto = (tipo, corpo) => {
+    const tutto = Buffer.concat([Buffer.from(`${tipo} ${corpo.length}\0`), corpo]);
+    const sha = createHash('sha1').update(tutto).digest('hex');
+    const dove = join(dir, '.git', 'objects', sha.slice(0, 2), sha.slice(2));
+    if (!existsSync(dove)) { mkdirSync(dirname(dove), { recursive: true }); writeFileSync(dove, deflateSync(tutto)); }
+    return sha;
+  };
+  /** L'albero di git da una mappa piatta percorso -> [modo, blob], coi nomi in ordine di git (le cartelle come «nome/»). */
+  const albero = (file) => {
+    const radice = new Map();
+    for (const [p, voce] of file) {
+      const parti = p.split('/');
+      let n = radice;
+      for (const d of parti.slice(0, -1)) { if (!n.has(d)) n.set(d, new Map()); n = n.get(d); }
+      n.set(parti.at(-1), voce);
+    }
+    const scriviNodo = (n) => {
+      const voci = [...n].map(([nome, v]) => (v instanceof Map ? { nome, chiave: `${nome}/`, modo: '40000', sha: scriviNodo(v) } : { nome, chiave: nome, modo: v[0], sha: v[1] }));
+      voci.sort((a, b) => Buffer.compare(Buffer.from(a.chiave), Buffer.from(b.chiave)));
+      return oggetto('tree', Buffer.concat(voci.flatMap((v) => [Buffer.from(`${v.modo} ${v.nome}\0`), Buffer.from(v.sha, 'hex')])));
+    };
+    return scriviNodo(radice);
+  };
+  /** I file di ogni commit fatto qui (SHA -> mappa); `aperto` è il commit in preparazione. */
+  const fileDei = new Map();
+  let aperto = null;
+  const registra = (genitore, messaggio) => {
+    const chi = `prova <prova@example.invalid> ${Math.floor(Date.now() / 1000)} +0000`;
+    const sha = oggetto('commit', Buffer.from(`tree ${albero(aperto)}\n${genitore ? `parent ${genitore}\n` : ''}author ${chi}\ncommitter ${chi}\n\n${messaggio}\n`));
+    fileDei.set(sha, aperto);
+    aperto = null;
+    const rif = readFileSync(join(dir, '.git', 'HEAD'), 'utf8').match(/^ref: (\S+)/u)?.[1];
+    if (rif) { mkdirSync(dirname(join(dir, '.git', rif)), { recursive: true }); writeFileSync(join(dir, '.git', rif), `${sha}\n`); }
+    return sha;
+  };
+  /** I file di una revisione fatta altrove (mai nelle prove di oggi, ma onesto): dal git vero. */
+  const fileDi = (rev) => fileDei.get(rev) ?? new Map(git('ls-tree', '-r', '-z', '--full-tree', rev).split('\0').filter(Boolean).map((r) => { const [testa, p] = r.split('\t'); const [modo, , sha] = testa.split(' '); return [p, [modo, sha]]; }));
+  const scrivi = (rel, righe) => {
+    const testo = Array.isArray(righe) ? `${righe.join('\n')}\n` : righe;
+    if (aperto) { aperto.set(rel, ['100644', oggetto('blob', Buffer.from(testo))]); return; }
+    mkdirSync(dirname(join(dir, rel)), { recursive: true }); writeFileSync(join(dir, rel), testo);
+  };
   const scriviGiudice = (g) => { for (const [f, t] of Object.entries(g)) scrivi(`${GIUDICE_REL}/${f}`, t); };
   git('init', '-q');
+  aperto = new Map();
   scrivi(G, gigante);
   scrivi(F, funzioni);
   scrivi(P, piccolo);
@@ -64,17 +118,12 @@ function mondo(giudice = giudiceCheBlocca()) {
   scrivi('harness-ui/benchmarks/banco.mjs', ['export const banco = 1;']);
   scrivi('harness-ui/package.json', [JSON.stringify({ name: 'finto', type: 'module', dependencies: { 'dichiarato': '1.0.0' } })]);
   scriviGiudice(giudice);
-  git('add', '-A');
-  git('commit', '-q', '-m', 'base');
-  const base = git('rev-parse', 'HEAD').trim();
-  /** Dalla revisione `da`, il ramo fa `prepara` e si registra: torna lo SHA della testa. */
+  const base = registra(null, 'base');
+  /** Dalla revisione `da`, il ramo fa `prepara` e si registra (anche vuoto): torna lo SHA della testa. */
   const ramo = (prepara, da = base) => {
-    git('reset', '-q', '--hard', da);
-    git('clean', '-fdq');
+    aperto = new Map(fileDi(da));
     prepara();
-    git('add', '-A');
-    git('commit', '-q', '--allow-empty', '-m', 'ramo');
-    return git('rev-parse', 'HEAD').trim();
+    return registra(da, 'ramo');
   };
   /** Il giudizio in questo processo, col giudice di questa cartella (lo stesso codice che la base del repo finto porta). */
   const giudizio = (prepara, { da = base, proposte } = {}) => giudica({ repo: dir, base: da, testa: ramo(prepara, da), percorsoTypescript: TS, proposte });
@@ -99,7 +148,7 @@ describe('cricchetto delle taglie dalla base: il cancello nel repo finto', () =>
   /** @type {ReturnType<typeof mondo>} */
   let M;
   before(() => { M = mondo(); });
-  after(() => M.chiudi());
+  after(() => { M.chiudi(); rimuoviCartellaDiProva(CONFIG_VUOTA); });
 
   test('TAGLIE-BASE-00 controlli: nessun cambio è verde; il gigante che cresce di 50 righe è rosso per 50', () => {
     verde(M.giudizio(() => {}));
@@ -323,7 +372,7 @@ describe('cricchetto delle taglie dalla base: il cancello nel repo finto', () =>
     const r = M.giudizio(() => M.scrivi('harness-ui/src/motore', cjs('dirottato', 10000)));
     deveAvere(r, '4', 'percorso', /harness-ui\/src\/motore\b.*non ha toccato|carica\.cjs/u);
     /* un file non contato nuovo che nessuno raggiunge (una prova, una fixture) non è niente */
-    verde(M.giudizio(() => { M.scrivi('harness-ui/tests/nuova.test.mjs', nuove('t', 3000)); writeFileSync(join(M.dir, 'harness-ui/tests/fixture.bin'), Buffer.from(Array.from({ length: 5000 }, (_, i) => i % 256))); }));
+    verde(M.giudizio(() => { M.scrivi('harness-ui/tests/nuova.test.mjs', nuove('t', 3000)); M.scrivi('harness-ui/tests/fixture.bin', Buffer.from(Array.from({ length: 5000 }, (_, i) => i % 256))); }));
   });
 
   test('TAGLIE-BASE-13 (brief b): il file non contato già raggiunto da un arco non ingrassa di codice; di testo sì', () => {

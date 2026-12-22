@@ -181,7 +181,8 @@ test('GALAXY-L9-02 la riga dice PERCHÉ aspetta: il permesso con l attrezzo e co
 });
 
 /*
- * Revisione L7 del 07/12, ROSSO 2 (giudice v3281: a interruttore spento il prodotto è quello di oggi): con `GALAXY_V2_ACCESO` spento il
+ * Revisione L7 del 07/12, ROSSO 2 (giudice v3281: a interruttore spento il prodotto è quello di oggi). Owner 18/12 13:23: di serie ACCESO,
+ * quindi qui lo spento si passa esplicito (`false`) e il di serie deve dare le parole della Galaxy. Con `GALAXY_V2_ACCESO` spento il
  * modello riceve le stesse parole e le stesse ASSEGNAZIONI di prima del lotto 9 (la funzione di 206f3b50a, copiata qui sotto), senza
  * «waiting for:» e coi sei filtri di prima. Il lotto 9 vale solo a Galaxy accesa.
  */
@@ -195,26 +196,28 @@ function statoDi206f3b50a(r) {
   if (r.ultimoEsito === 'successo') return 'done';
   return 'unknown';
 }
-test('GALAXY-L9-SPENTA a Galaxy spenta (di serie) il modello riceve le assegnazioni di prima, riga per riga', async () => {
+test('GALAXY-L9-SPENTA a Galaxy spenta il modello riceve le assegnazioni di prima, riga per riga; di serie (accesa) le parole della Galaxy', async () => {
   const m = await import('../src/conversazioni-per-il-modello.mjs');
   const { GALAXY_V2_ACCESO } = await import('../src/galaxy-campi-elenco.mjs');
-  assert.equal(GALAXY_V2_ACCESO, false, 'di serie spenta');
+  assert.equal(GALAXY_V2_ACCESO, true, 'di serie accesa (owner 18/12 13:23)');
   const si = [undefined, true]; const esiti = [null, 'successo', 'errore']; const motivi = [null, 'fermata', 'in-pausa', 'errore'];
   let righe = 0;
   for (const inAttesaApprovazione of si) for (const inAttesaDomanda of si) for (const inAttesaRichiestaMcp of si) for (const inAttesaDiscendente of si)
     for (const interrotta of [false, true]) for (const conclusa of [false, true]) for (const ultimoEsito of esiti) for (const motivoChiusura of motivi)
       for (const primoMessaggioAtteso of si) for (const discendentiAlLavoro of [0, 2]) {
         const r = { inAttesaApprovazione, inAttesaDomanda, inAttesaRichiestaMcp, inAttesaDiscendente, interrotta, conclusa, ultimoEsito, motivoChiusura, primoMessaggioAtteso, discendentiAlLavoro };
-        assert.equal(m.statoDellaConversazione(r), statoDi206f3b50a(r), JSON.stringify(r)); righe += 1;
+        assert.equal(m.statoDellaConversazione(r, Date.now(), false), statoDi206f3b50a(r), JSON.stringify(r)); righe += 1;
       }
   assert.equal(righe, 3072);
   const aspetta = riga('w', { conclusa: false, ultimoEsito: null, inAttesaApprovazione: true, motivoAttesa: { tipo: 'permesso', attrezzo: 'Bash', cosa: 'npm test' } });
-  assert.doesNotMatch(m.sfogliaConversazioni([aspetta]), /waiting for:/u);
+  assert.doesNotMatch(m.sfogliaConversazioni([aspetta], {}, false), /waiting for:/u);
+  assert.match(m.sfogliaConversazioni([aspetta]), /waiting for: permission for Bash \(npm test\)/u, 'di serie (accesa): il motivo c è');
   const voce = { riga: { ...aspetta, nome: 'login' }, eventi: [] };
-  assert.match(m.cercaConversazioni([voce], { query: 'login' }), /— waiting for the person · last activity/u, 'cercando: niente motivo a Galaxy spenta');
-  assert.doesNotMatch(m.leggiConversazione(voce, { conversation_id: 'w' }), /waiting for:/u, 'leggendo: niente motivo a Galaxy spenta');
+  assert.match(m.cercaConversazioni([voce], { query: 'login' }, false), /— waiting for the person · last activity/u, 'cercando: niente motivo a Galaxy spenta');
+  assert.doesNotMatch(m.leggiConversazione(voce, { conversation_id: 'w' }, false), /waiting for:/u, 'leggendo: niente motivo a Galaxy spenta');
   assert.match(m.leggiConversazione(voce, { conversation_id: 'w' }, true), /waiting for: permission for Bash \(npm test\)/u, 'acceso, il motivo c è');
-  assert.match(m.sfogliaConversazioni([riga('d1')], { status: 'sleeping' }), /Use one of: running, waiting, done, error, stopped, interrupted\./u);
-  assert.match(m.sfogliaConversazioni([riga('p1', { ultimoEsito: 'errore', motivoChiusura: 'in-pausa' })], { status: 'paused' }), /unknown status «paused»/u);
-  assert.match(m.sfogliaConversazioni([riga('n1', { primoMessaggioAtteso: true })], { status: 'new' }), /unknown status «new»/u);
+  assert.match(m.sfogliaConversazioni([riga('d1')], { status: 'sleeping' }, false), /Use one of: running, waiting, done, error, stopped, interrupted\./u);
+  assert.match(m.sfogliaConversazioni([riga('d1')], { status: 'sleeping' }), /Use one of: running, waiting, done, error, stopped, interrupted, paused, new\./u, 'di serie (accesa): otto filtri');
+  assert.match(m.sfogliaConversazioni([riga('p1', { ultimoEsito: 'errore', motivoChiusura: 'in-pausa' })], { status: 'paused' }, false), /unknown status «paused»/u);
+  assert.match(m.sfogliaConversazioni([riga('n1', { primoMessaggioAtteso: true })], { status: 'new' }, false), /unknown status «new»/u);
 });

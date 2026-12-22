@@ -6,11 +6,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { costruisciCatalogoAgenti, idDegliAgenti, risolviAgenteChiesto, tipoAgente, AGENTE_TALOS, MASSIMO_AGENTI } from '../src/catalogo-agenti.mjs';
 
-const MODELLI = ['z-ai/glm-5.3-flash', 'chatgpt:gpt-5.5', 'deepseek:deepseek-v4', 'ollama:qwen3', 'lmstudio:gemma-4', 'local:qwen3-4b', 'esterno:claude-code', 'ollama-cloud:kimi-k3'];
+const MODELLI = ['z-ai/glm-5.3-flash', 'chatgpt:gpt-5.5', 'deepseek:deepseek-v4', 'lmstudio:gemma-4', 'ollama:qwen3', 'local:qwen3-4b', 'esterno:claude-code', 'ollama-cloud:kimi-k3'];
 
-test('G1-CAT-01 — TALOS first, then locals (home engine first), then direct cloud providers, then OpenRouter; ACP externals never', () => {
+test('G1-CAT-01 — TALOS first, then locals (home engine first; inside a rank by id, cure 029), then direct cloud providers, then OpenRouter; ACP externals never', () => {
   const catalogo = costruisciCatalogoAgenti({ modelli: MODELLI, chiaveOpenrouter: true });
-  assert.deepEqual(idDegliAgenti(catalogo), ['talos', 'local:qwen3-4b', 'ollama:qwen3', 'lmstudio:gemma-4', 'chatgpt:gpt-5.5', 'deepseek:deepseek-v4', 'ollama-cloud:kimi-k3', 'z-ai/glm-5.3-flash']);
+  assert.deepEqual(idDegliAgenti(catalogo), ['talos', 'local:qwen3-4b', 'lmstudio:gemma-4', 'ollama:qwen3', 'chatgpt:gpt-5.5', 'deepseek:deepseek-v4', 'ollama-cloud:kimi-k3', 'z-ai/glm-5.3-flash']);
   assert.deepEqual(catalogo.map((v) => v.tipo), ['talos', 'locale', 'locale', 'locale', 'cloud', 'cloud', 'cloud', 'cloud']);
   assert.equal(catalogo.find((v) => v.id === 'ollama:qwen3').etichetta, 'Ollama Local');
   assert.equal(catalogo.find((v) => v.id === 'z-ai/glm-5.3-flash').etichetta, 'OpenRouter');
@@ -22,7 +22,7 @@ test('G1-CAT-01 — TALOS first, then locals (home engine first), then direct cl
 
 test('G1-9 — local session, cloud switched off by the administrator ⇒ no cloud agent in the enum', () => {
   const catalogo = costruisciCatalogoAgenti({ modelli: MODELLI, cloudSpento: true, modelloTalos: 'local:qwen3-4b' });
-  assert.deepEqual(idDegliAgenti(catalogo), ['talos', 'local:qwen3-4b', 'ollama:qwen3', 'lmstudio:gemma-4']);
+  assert.deepEqual(idDegliAgenti(catalogo), ['talos', 'local:qwen3-4b', 'lmstudio:gemma-4', 'ollama:qwen3']);
   assert.ok(catalogo.every((v) => v.tipo !== 'cloud'));
   assert.equal(catalogo[0].esegueIn, 'locale', 'TALOS itself runs on the local engine here');
 });
@@ -56,7 +56,7 @@ test('G1-1a — a disabled agent is refused with the list of the enabled ones', 
    i modelli gratuiti di OpenRouter anche senza chiave (sonda del revisore: 3 cloud offerti, figlia fermata con PROVIDER_KEY_MISSING). */
 test('G1-KEY — without the OpenRouter key no OpenRouter agent is offered; with it they are; other cloud providers are not touched', () => {
   const senza = costruisciCatalogoAgenti({ modelli: MODELLI });
-  assert.deepEqual(idDegliAgenti(senza), ['talos', 'local:qwen3-4b', 'ollama:qwen3', 'lmstudio:gemma-4', 'chatgpt:gpt-5.5', 'deepseek:deepseek-v4', 'ollama-cloud:kimi-k3']);
+  assert.deepEqual(idDegliAgenti(senza), ['talos', 'local:qwen3-4b', 'lmstudio:gemma-4', 'ollama:qwen3', 'chatgpt:gpt-5.5', 'deepseek:deepseek-v4', 'ollama-cloud:kimi-k3']);
   for (const valore of [false, undefined, null, 'k', 1]) {
     assert.ok(!idDegliAgenti(costruisciCatalogoAgenti({ modelli: MODELLI, chiaveOpenrouter: valore })).includes('z-ai/glm-5.3-flash'), String(valore));
   }

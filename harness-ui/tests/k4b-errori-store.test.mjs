@@ -18,7 +18,7 @@ const cases=[
  ['library-store',()=>eliminaVoci({cartella:'.',ids:[]}),'LIBRARY_INVALID','Batch deletion requires an `ids` array with at least one id.'],
  ['memory-store',()=>creaMemoria({cartella:'.',title:'Title',content:'Content',kind:'invalid'}),'MEMORY_INVALID','kind must be one of preference/project_fact/procedure/policy_note'],
  ['notes-store',()=>creaNota({cartella:'.',title:'Title',content:'Content',formato:'invalid'}),'NOTE_INVALID','formato must be one of markdown/testo'],
- ['skill-registry',()=>caricaSkill({cartella:'.'},{readdirFn:async()=>[{name:'x',isDirectory:()=>true}],readFileFn:async()=>'invalid'}),'SKILL_MALFORMED','x/SKILL.md must start with "---" frontmatter'],
+ ['skill-registry',async()=>{/* riga 117 L1: la skill rotta va in errori, non getta */const r=await caricaSkill({cartella:'.'},{readdirFn:async()=>[{name:'x',isDirectory:()=>true}],readFileFn:async()=>'invalid'});const e=r.errori[0];throw Object.assign(new Error(e.dettaglio),{code:e.codice});},'SKILL_MALFORMED','x/SKILL.md must start with "---" frontmatter'],
  ['task-catalog',()=>listaTaskDisponibili(null),'TASK_CATALOG_UNAVAILABLE','The task catalog is unavailable in this installation. Configure the owner runtime.'],
  ['tasks-store',()=>creaAttivita({cartella:'.',title:'Title',description:'Content',priority:'invalid'}),'TASK_INVALID','priority must be one of low/normal/high'],
 ];

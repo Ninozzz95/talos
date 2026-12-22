@@ -224,8 +224,10 @@ test('UX187-BARRA — sotto «Bacheca» la riga «di cui 2 di sotto-agenti», la
   const [nome, sotto, conto, alta, bassa] = await page.evaluate(() => {
     const v = document.querySelector('#sessionsPanel .talos-nav-item[data-vaia="board"]');
     const r = (n) => n.getBoundingClientRect();
+    // giudice 18/12 (cura 029): si misura dove parte il TESTO, non la scatola (che comincia col suo padding-left, index.css .talos-nav-item__sub)
+    const testo = (n) => { const g = document.createRange(); g.selectNodeContents(n); return g.getBoundingClientRect(); };
     const altra = document.querySelector('#sessionsPanel .talos-nav-item[data-vaia="capability"], #sessionsPanel .talos-nav-item[data-vaia="note"]');
-    return [r(v.querySelector('.talos-nav-item__label')), r(v.querySelector('.talos-nav-item__sub')), r(v.querySelector('.talos-nav-item__count')), r(v).height, altra ? r(altra).height : 0]
+    return [testo(v.querySelector('.talos-nav-item__label')), testo(v.querySelector('.talos-nav-item__sub')), r(v.querySelector('.talos-nav-item__count')), r(v).height, altra ? r(altra).height : 0]
       .map((x) => (typeof x === 'number' ? x : { x: x.x, y: x.y, b: x.bottom, h: x.height }));
   });
   expect(sotto.y, 'la riga sta SOTTO il nome').toBeGreaterThanOrEqual(nome.b - 1);

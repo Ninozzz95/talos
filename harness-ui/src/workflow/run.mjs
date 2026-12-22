@@ -6,6 +6,7 @@ import {
 } from './contract.mjs';
 import { applyIndexDelta, applyIndexDeltaInPlace, buildWorkflowIndexes } from './indexes.mjs';
 import { STATI_FINALI_DEL_PASSO, STATI_FINALI_DEL_RUN } from './stati-finali.mjs';
+import { isProgramCore, programCallNode, validateProgramCore } from './programma-core.mjs';
 
 const TERMINAL_RUN_STATES = new Set(STATI_FINALI_DEL_RUN);
 /*
@@ -115,7 +116,9 @@ function initialNodeRun(nodeId) {
 }
 
 export function workflowInitialState({ definition, runId, definitionHash = canonicalHash(definition), engineSchemaVersion = 1 }) {
-  validateWorkflowDefinitionCore(definition);
+  // Flussi L1 passo 2: a program run starts from its empty program Core (programma-core.mjs), never an approved Definition
+  if (isProgramCore(definition)) validateProgramCore(definition);
+  else validateWorkflowDefinitionCore(definition);
   if (!RUN_UUID.test(runId)) reducerInvalid('workflow runId must be a v4 UUID', 'WORKFLOW_RUN_ID_INVALID');
   if (engineSchemaVersion !== 1) reducerInvalid('workflow engineSchemaVersion is unsupported', 'WORKFLOW_ENGINE_VERSION_UNSUPPORTED');
   if (definition.engineCompatibility.minEngineSchemaVersion > engineSchemaVersion) {
@@ -191,6 +194,10 @@ function refreshReadyNodes(state) {
 const STATI_CHE_SI_MUOVONO = new Set(['pending', 'ready', 'leased', 'running', 'retry_wait', 'uncertain', 'reconciling', 'waiting_human']);
 function deriveAttentionFromFailedNodes(state) {
   if (state.run.status !== 'running' || !state.run.schedulingEnabled) return;
+  // A program decides what a failed child means (it may catch it and go on): a failed call is an outcome of the program,
+  // never a reason to stop its record. Without this, the next program_call_declared met needs_attention and the record
+  // was rejected as corrupt (judge's verification of the L1 lot, C1).
+  if (isProgramCore(state.definition)) return;
   let fallito = false;
   for (const node of state.nodes.values()) {
     if (STATI_CHE_SI_MUOVONO.has(node.state)) return;
@@ -338,7 +345,9 @@ function applyEvent(next, event) {
     next.run.cancellationState = 'complete';
     next.run.schedulingEnabled = false;
   } else if (event.type === 'run_succeeded') {
-    assertTransition(next.run.status === 'running' && [...next.nodes.values()].every((node) => SATISFIED_NODE_STATES.has(node.state)), 'run_succeeded requires all nodes satisfied');
+    // a program run ended well even when an earlier call failed and was made again: every call must just have ended
+    const finiti = isProgramCore(next.definition) ? TERMINAL_NODE_STATES : SATISFIED_NODE_STATES;
+    assertTransition(next.run.status === 'running' && [...next.nodes.values()].every((node) => finiti.has(node.state)), 'run_succeeded requires all nodes satisfied');
     assertTransition(![...next.capacityClaims.values()].some((claim) => claim.state === 'active'), 'run_succeeded requires all capacity claims released');
     next.run.status = 'succeeded';
     next.run.schedulingEnabled = false;
@@ -678,6 +687,19 @@ function applyEvent(next, event) {
     if (!prior) next.resultRefs.set(ref.id, clone(ref));
     const node = next.nodes.get(ref.nodeId);
     if (node && !node.resultRefIds.includes(ref.id)) { node.resultRefIds.push(ref.id); node.resultRefIds.sort(); }
+  } else if (event.type === 'program_call_declared') {
+    assertTransition(isProgramCore(next.definition), 'program_call_declared requires a program run');
+    assertTransition(next.run.status === 'running', 'program_call_declared requires a running program run');
+    assertTransition(!next.nodes.has(event.nodeId), 'program_call_declared requires a new node');
+    next.definition.nodes.push(programCallNode(event.nodeId, event.payload.label));
+    next.nodes.set(event.nodeId, { ...initialNodeRun(event.nodeId), state: 'ready' });
+  } else if (event.type === 'program_call_adopted') {
+    // the child of a cut attempt ended well and its answer was read: the call closes without running again
+    const node = next.nodes.get(event.nodeId);
+    assertTransition(isProgramCore(next.definition) && node?.state === 'reconciling', 'program_call_adopted requires a reconciling program call');
+    updateNodeState(next, event.nodeId, 'succeeded', null);
+  } else if (['program_call_retried', 'program_child_recorded'].includes(event.type)) {
+    assertTransition(isProgramCore(next.definition) && next.nodes.has(event.nodeId), `${event.type} requires a program call`);
   } else if (event.type === 'checkpoint_written') next.audit.checkpoints.push(clone(event.payload));
   else if (['provider_limit_changed', 'circuit_opened', 'circuit_half_open', 'circuit_closed'].includes(event.type)) {
     const key = `${event.payload.provider}/${event.payload.model ?? '*'}`;

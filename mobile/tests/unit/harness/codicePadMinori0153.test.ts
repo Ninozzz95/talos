@@ -92,8 +92,10 @@ describe('Code on the Pad, line 0.1.53: English means English, a stopped session
         vi.stubGlobal('EventSource', FakeEventSource)
         vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: true, data: { items: [], voci: [] } }), { status: 200 })))
     })
-    afterEach(() => {
+    afterEach(async () => {
         ;(window as unknown as { __talosHarnessDestroy?: () => void }).__talosHarnessDestroy?.()
+        // app.js scrolls a new row into view 40 ms later: let that timer run before jsdom is torn down
+        await new Promise((ok) => setTimeout(ok, 60))
         document.body.replaceChildren()
         delete (window as unknown as { __talosHarnessLocale?: string }).__talosHarnessLocale
         vi.unstubAllGlobals()

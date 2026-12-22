@@ -24,6 +24,7 @@ import { closeSync, fstatSync, fsyncSync, openSync, readSync, readdirSync, write
 import { join } from 'node:path';
 
 import { rigaJson } from './kernel/riga-json.mjs';
+import { domandaPerIlDisco } from './forme-di-segreto.mjs';
 
 export const ESTENSIONE_ATTESA = '.attesa';
 export const TIPO_ATTESA = 'attesa';
@@ -72,7 +73,7 @@ function finisceConUnACapo(fs, percorso, dimensione) {
  */
 export function aggiungiAllAttesaSync(cartellaStore, sessionId, righe, deps = {}) {
   const fs = { ...fsReale, ...deps };
-  const righeJson = righe.map((r) => rigaJson(r)).join('');
+  const righeJson = righe.map((r) => rigaJson(r.tipo === TIPO_ATTESA ? { ...r, record: domandaPerIlDisco(r.record) } : r)).join('');
   if (!righeJson) return 0;
   const percorso = percorsoAttesa(cartellaStore, sessionId);
   const fd = fs.openSync(percorso, 'a');

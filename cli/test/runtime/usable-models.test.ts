@@ -112,11 +112,39 @@ test('usable models: calls that arrive together share one reading, a list is kep
   clock+=2_000;await usable.list();assert.equal(asked.length,4,'read again after 30 s');
   live=false;clock+=31_000;
   assert.equal(await usable.list(),null);const afterNull=asked.length;
-  live=true;assert.deepEqual([...(await usable.list())!].sort(),['deepseek:m1','openai:m1'],'"not available" is not kept: the next call reads again');
+  live=true;clock+=31_000;assert.deepEqual([...(await usable.list())!].sort(),['deepseek:m1','openai:m1'],'"not available" is read again after 30 s');
   assert.equal(asked.length,afterNull+2);
   /* the list of providers is inside the time limit too */
   const stuck=createUsableModels({repoRoot:REPO_ROOT,timeoutMs:120,sources:{listProviders:()=>new Promise(()=>{}),providerModels:async()=>answer('live','x:y')}});
   const started=Date.now();assert.equal(await stuck.list(),null);assert.ok(Date.now()-started<2_000,'cut at the time limit');
+});
+
+/* 0.2.9: a provider that is down was asked again at every turn, up to 8 s each time; "not available" is kept for keepMs too */
+test('usable models: a failed reading is kept for keepMs, then asked again',async()=>{
+  let clock=5_000_000;let asked=0;let live=false;
+  const usable=createUsableModels({repoRoot:REPO_ROOT,keepMs:10_000,now:()=>clock,sources:{
+    listProviders:async()=>[provider('openai')],
+    providerModels:async id=>{asked++;return live?answer('live',`${id}:m1`):answer('unreachable');},
+  }});
+  assert.equal(await usable.list(),null);assert.equal(asked,1);
+  live=true;clock+=9_999;assert.equal(await usable.list(),null,'the failure is kept before keepMs');assert.equal(asked,1,'and the provider is not asked again');
+  clock+=1;assert.deepEqual(await usable.list(),['openai:m1'],'at keepMs it is read again');assert.equal(asked,2);
+});
+
+/* 0.2.9: a sign-in waited up to a minute for the plan's models, the "not available" read before it being kept; a change of access
+   now forgets the list at once, and a reading still out from before the change is never kept */
+test('usable models: after a change of access the list is read at once, without waiting for keepMs',async()=>{
+  let clock=5_000_000;let asked=0;let live=false;let release:(()=>void)|null=null;
+  const usable=createUsableModels({repoRoot:REPO_ROOT,keepMs:60_000,now:()=>clock,sources:{
+    listProviders:async()=>[provider('chatgpt')],
+    providerModels:async id=>{asked++;const signedIn=live;if(release===null&&!signedIn)await new Promise<void>(done=>{release=done;});return signedIn?answer('live',`${id}:m1`):answer('signed-out');},
+  }});
+  const before=usable.list();while(asked<1)await new Promise(done=>setTimeout(done,5));
+  live=true;usable.forget();
+  assert.deepEqual(await usable.list(),['chatgpt:m1'],'the first call after the sign-in reads the new list');assert.equal(asked,2);
+  release!();assert.equal(await before,null,'the reading from before still answers its own caller');
+  assert.deepEqual(await usable.list(),['chatgpt:m1'],'and its "not available" is never kept over the new list');assert.equal(asked,2);
+  live=false;usable.forget();assert.equal(await usable.list(),null,'a sign-out is read at once too');assert.equal(asked,3);
 });
 
 /* The same rule through the REAL picker (createTuiCatalogService), not a stand-in for it. */
@@ -147,6 +175,22 @@ test('usable models: one source down does not empty the others; nothing readable
   const slow=createUsableModels({repoRoot:REPO_ROOT,timeoutMs:150,sources:{listProviders:async()=>[provider('deepseek'),provider('openai')],
     providerModels:id=>id==='openai'?new Promise(()=>{}):Promise.resolve(rows('deepseek:deepseek-flash'))}});
   assert.deepEqual(await slow.list(),['deepseek:deepseek-flash']);
+});
+
+/* 0.2.10: the kernel asks with `fornitoriEsclusi:['openai']` while a conversation runs on the ChatGPT plan (modelli-utilizzabili.mjs). */
+test('usable models: a provider left out is never asked, and each question keeps its own list',async()=>{
+  const asked:string[]=[];
+  const usable=createUsableModels({repoRoot:REPO_ROOT,sources:{
+    listProviders:async()=>[provider('openai'),provider('chatgpt',{authType:'oauth-pkce'})],
+    providerModels:async id=>{asked.push(id);return id==='openai'?rows('openai:gpt-5.5'):rows(PLAN_MODEL);},
+  }});
+  const onThePlan={fornitoriEsclusi:['openai']};
+  assert.deepEqual(await usable.list(onThePlan),[PLAN_MODEL]);assert.deepEqual(asked,['chatgpt'],'the OpenAI key is not used');
+  assert.deepEqual([...(await usable.list())!].sort(),[PLAN_MODEL,'openai:gpt-5.5'],'on the key the list is whole: it is not the kept list of the plan');
+  const before=asked.length;
+  assert.deepEqual(await usable.list(onThePlan),[PLAN_MODEL],'and the whole list is not given to the plan');
+  assert.equal(asked.length,before,'both are kept');
+  usable.forget();await usable.list(onThePlan);assert.equal(asked.length,before+1,'a change of access drops what was kept');
 });
 
 test('the real composition hands the kernel the list: the ChatGPT plan\'s models once signed in, none of it before',async()=>{

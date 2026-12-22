@@ -98,6 +98,8 @@ test('G5-REV-01 (S2) — a yes whose ONLY evidence is the final reply (the agent
   await b.registro.impostaObiettivo(sessionId, 'document the install', CONTRATTO);
   await giroCheScriveIlReadme(b, sessionId, cartella);
   await aspetta(() => b.domande.length === 1, 'il giudice risponde');
+  // The verdict is an event: wait for it. The pause after it stays, because the goal must NOT become done.
+  await aspetta(() => stato(b, sessionId).verifica?.verdetti?.some((v) => v.id === 'c2' && v.esito !== 'da-giudicare'), 'il verdetto di c2');
   await riposa();
   const c2 = stato(b, sessionId).verifica.verdetti.find((v) => v.id === 'c2');
   assert.notEqual(c2.esito, 'verde', 'the final reply is a claim, never evidence by itself: a claim-only yes must not be green');

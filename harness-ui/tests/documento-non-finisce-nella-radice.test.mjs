@@ -150,7 +150,7 @@ test('⛔⛔ SENZA il parametro non cambia NIENTE: chi non passa `cartellaCreazi
   assert.equal(scrittura.delta[0].path, '/file/Relazione.pdf', 'senza deposito separato il percorso resta il nome nudo');
 });
 
-test('⭐⭐⭐ il registro consegna `cartellaBase` come cartella di deposito, anche dopo che «Full access» ha allargato il workspace', async () => {
+test('⭐⭐⭐ il registro consegna `cartellaBase` come cartella di deposito, anche dopo il passaggio a «Full access»', async () => {
   const finta = sessioneSpia();
   const registro = createSessionRegistry({
     avviaSessioneFn: finta.avviaSessioneFn,
@@ -176,8 +176,8 @@ test('⭐⭐⭐ il registro consegna `cartellaBase` come cartella di deposito, a
   await new Promise((r) => setImmediate(r));
   assert.equal(
     finta.ultimoInput.cartella,
-    parsePath('/tmp/progetto').root,
-    'il workspace da cui si LEGGE si allarga davvero: è la funzione di «Full access», non va toccata',
+    '/tmp/progetto',
+    'cura 0.2.9 (19/12): «Full access» non allarga più il workspace alla radice: resta la cartella che la fiducia ha approvato',
   );
   assert.equal(
     finta.ultimoInput.cartellaCreazioni,

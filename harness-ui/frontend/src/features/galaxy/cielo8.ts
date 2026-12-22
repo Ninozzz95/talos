@@ -7,11 +7,18 @@
  * carte 7 e 8 (fuori dal cielo: non cambiano). Le frasi del bozzetto che parlavano di varianti e di finte sono adattate al prodotto.
  * Windows fa lo stesso in Esplora file: Maiusc+F10 sull'elemento scelto, oppure sul fondo; il W3C APG «Menu Button» per i menu.
  */
+import type { Area } from './disposizione.ts';
 import type { CorpoGalaxy, SistemaGalaxy } from './modello.ts';
 import type { SchermataGalaxy, Voce } from './vista.ts';
 
 const GIORNI = [[1, 'dYesterday', 'asYesterday', 'outYesterday', 'titYesterday'], [3, 'd3', 'as3', 'out3', 'tit3'], [7, 'dWeek', 'asWeek', 'outWeek', 'titWeek']] as const;
 const VELOCE_MS = 1800;
+/** La misura della minimappa (galaxy.css `.gx-mini`: 200x130). */
+const MINI_W = 200, MINI_H = 130;
+/** Prova dal vivo 18/12, difetto 4: a 900x600 col pannello aperto la minimappa automatica andava al centro della poca area libera e copriva il
+ *  sole scelto. Si accende da sola solo se l'area libera (`area()`) ha un angolo per lei senza prendersi il centro: l'area è larga almeno 1,8
+ *  volte e alta almeno 2,2 volte la minimappa (a 1024x640 col pannello sì, come nella prova GALAXY-VISTA-03; a 900x600 col pannello no). Come Hermes, che tiene i suoi riquadri sulla mappa negli angoli e mai sul centro (`star-map.tsx:975-981`). */
+export function miniHaPosto(A: Area, w = MINI_W, h = MINI_H): boolean { return A.x1 - A.x0 >= w * 1.8 && A.y1 - A.y0 >= h * 2.2; }
 
 export class Otto {
   private readonly v: SchermataGalaxy;
@@ -31,7 +38,7 @@ export class Otto {
   rigaBarra(): HTMLElement {
     const v = this.v; const aperto = Boolean(v.radice.querySelector('.gx-otto'));
     return v.h('div', { class: 'gx-c8', role: 'group', 'aria-label': this.T('eightTitle') }, v.h('span', { text: this.T('whatFor') }),
-      v.h('button', { type: 'button', 'data-gx': 'otto', 'aria-pressed': String(aperto), 'aria-haspopup': 'dialog', onclick: () => (v.radice.querySelector('.gx-otto') ? this.chiudiFoglio() : this.apriFoglio()),
+      v.h('button', { type: 'button', 'data-gx': 'otto', title: this.T('whatFor'), 'aria-pressed': String(aperto), 'aria-haspopup': 'dialog', onclick: () => (v.radice.querySelector('.gx-otto') ? this.chiudiFoglio() : this.apriFoglio()),
         oncontextmenu: (e) => { e.preventDefault(); (e.currentTarget as HTMLElement).click(); } }, this.T('whereEight')));
   }
   private aggiornaBottone(): void { this.v.su.querySelector('[data-gx="otto"]')?.setAttribute('aria-pressed', String(Boolean(this.v.radice.querySelector('.gx-otto')))); }
@@ -102,7 +109,7 @@ export class Otto {
     return false;
   }
   /** Una mossa della camera: se viene da un gesto della persona e da vicino, la minimappa si accende per poco. */
-  mossa(): void { if (performance.now() - this.ultimoGesto > 1500 || !this.v.aperta || !this.vistaParziale()) return; this.miniFino = performance.now() + VELOCE_MS; this.mostraMini(); }
+  mossa(): void { if (performance.now() - this.ultimoGesto > 1500 || !this.v.aperta || !miniHaPosto(this.v.area()) || !this.vistaParziale()) return; this.miniFino = performance.now() + VELOCE_MS; this.mostraMini(); }
   private mostraMini(): void {
     const v = this.v; let box = this.mini;
     if (!box) {

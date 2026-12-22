@@ -12,7 +12,8 @@
  *   - A malformed file is skipped with its reason and never stops the session (Claude Code `CHANGELOG.md:6511`).
  *   - Paths never leave the two folders: only regular `.md` files directly inside them; a symbolic link (even to inside) is skipped.
  */
-import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { percorsoVero } from './vero-percorso.mjs'; // cura 029: the 8.3 short names expanded, never invented
 import path from 'node:path';
 
 import { SFORZI_DELEGA } from './delegation-contract.mjs';
@@ -101,7 +102,7 @@ function leggiCartella(cartella, origine, avvisi) {
   let radice;
   let voci;
   try {
-    radice = realpathSync(cartella);
+    radice = percorsoVero(cartella);
     voci = readdirSync(radice, { withFileTypes: true });
   } catch { return []; } // a missing folder is not an error
   const profili = [];
@@ -112,7 +113,7 @@ function leggiCartella(cartella, origine, avvisi) {
       const info = lstatSync(file);
       if (info.isSymbolicLink()) { avvisi.push({ file: voce.name, motivo: 'a symbolic link is never followed: copy the profile into the folder' }); continue; }
       if (!info.isFile()) continue;
-      if (path.dirname(realpathSync(file)) !== radice) { avvisi.push({ file: voce.name, motivo: 'the file is a link to outside the folder' }); continue; }
+      if (path.dirname(percorsoVero(file, { seNonSiProva: 'errore' })) !== radice) { avvisi.push({ file: voce.name, motivo: 'the file is a link to outside the folder' }); continue; }
       if (info.size > MASSIMO_BYTE) { avvisi.push({ file: voce.name, motivo: `the file is larger than ${MASSIMO_BYTE / 1024} KB` }); continue; }
       const letto = leggiProfilo(readFileSync(file, 'utf8'), origine);
       if (letto.errore) { avvisi.push({ file: voce.name, motivo: letto.errore }); continue; }

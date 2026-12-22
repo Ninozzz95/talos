@@ -177,3 +177,30 @@ test('la regola è pura: niente node:, niente I/O, niente orologio suo', () => {
   const importazioni = [...sorgente.matchAll(/^import .* from '([^']+)';$/gmu)].map((m) => m[1]);
   assert.deepEqual(importazioni, ['./protezioni.mjs']);
 });
+
+test('GU-POSTA one mail list (judge 029, round 7, B3): SITI_DELICATI is the old literal list, same entries, same order', async () => {
+  const vecchia = [
+    'intesasanpaolo.com', 'isybank.com', 'unicredit.it', 'bancobpm.it', 'mps.it', 'bper.it', 'credem.it', 'bnl.it', 'finecobank.com',
+    'bancagenerali.it', 'ing.it', 'bancamediolanum.it', 'widiba.it', 'chebanca.it', 'bancasella.it', 'credit-agricole.it',
+    'deutsche-bank.it', 'illimity.com', 'hype.it', 'n26.com', 'revolut.com', 'poste.it',
+    'paypal.com', 'satispay.com', 'nexi.it', 'wise.com', 'americanexpress.com', 'klarna.com', 'scalapay.com',
+    'coinbase.com', 'binance.com', 'kraken.com',
+    'mail.google.com', 'outlook.live.com', 'outlook.office.com', 'outlook.office365.com', 'outlook.cloud.microsoft', 'mail.yahoo.com',
+    'mail.libero.it', 'mail.virgilio.it', 'mail.proton.me', 'icloud.com', 'webmail.pec.it',
+    'accounts.google.com', 'myaccount.google.com', 'login.microsoftonline.com', 'appleid.apple.com',
+    'inbank.it',
+    'agenziaentrate.gov.it', 'agenziaentrateriscossione.gov.it', 'inps.it', 'inail.it', 'spid.gov.it', 'interno.gov.it',
+    'pagopa.gov.it', 'checkout.pagopa.it', 'io.italia.it',
+    'fascicolosanitario.gov.it',
+    'passwords.google.com', 'bitwarden.com', '1password.com', 'lastpass.com', 'dashlane.com', 'keepersecurity.com',
+  ];
+  assert.deepEqual([...SITI_DELICATI], vecchia);
+  const { SITI_DI_POSTA } = await import('../src/computer-use/guardia.mjs');
+  assert.ok(Object.isFrozen(SITI_DI_POSTA));
+  assert.deepEqual([...SITI_DI_POSTA], ['mail.google.com', 'outlook.live.com', 'outlook.office.com', 'outlook.office365.com',
+    'outlook.cloud.microsoft', 'mail.yahoo.com', 'mail.libero.it', 'mail.virgilio.it', 'mail.proton.me', 'webmail.pec.it']);
+  // esito-invio.mjs reads the list from guardia.mjs, never a copy of its own
+  const esito = readFileSync(join(import.meta.dirname, '../src/computer-use/chrome/esito-invio.mjs'), 'utf8');
+  assert.match(esito, /^import \{ SITI_DI_POSTA \} from '\.\.\/guardia\.mjs';$/mu);
+  assert.doesNotMatch(esito, /'mail\.google\.com'/u);
+});

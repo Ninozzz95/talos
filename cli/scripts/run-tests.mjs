@@ -10,6 +10,8 @@ import {spawnSync} from 'node:child_process';
 import {existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {vendorWarning} from './vendor-freshness.mjs';
 import {GANCIO_ATTACCATO, REGISTRO_DEL_TERMINALE, ambienteConGancio} from './gancio/percorsi.mjs';
 
 const args = process.argv.slice(2);
@@ -33,6 +35,8 @@ for (const name of readdirSync(tmpdir())) {
   const full = path.join(tmpdir(), name);
   try { if (Date.now() - newestWrite(full) > STALE_MS) rmSync(full, {recursive: true, force: true, maxRetries: 5, retryDelay: 200}); } catch {}
 }
+/* cure 029 (judge 18/12): a stale cli/vendor made 40 false reds through findTalosRepoRoot; say so, without failing the run */
+process.stderr.write(vendorWarning(path.join(import.meta.dirname, '..', 'vendor')));
 const privateTemp = mkdtempSync(path.join(tmpdir(), 'talos-cli-test-run-'));
 /* R3 (2026-09-24, lane SP disclosure): tests that call main() resolve the profile from APPDATA/LOCALAPPDATA on win32
    (XDG_* elsewhere) and create folders, development logs and active-run markers there, and read the user config. The
@@ -56,7 +60,9 @@ const traceBefore = traceLines().length;
 const hooked = ambienteConGancio(env, {finti: true, cartellaFinti: privateTemp});
 let status = 1;
 try {
-  const result = spawnSync(process.execPath, ['--experimental-strip-types', '--test', ...flags, ...(files.length ? files : ['test/**/*.test.ts'])], {stdio: 'inherit', env: hooked});
+  /* a test file left open by a red never blocks the files after it: it ends red and names what is open (stuck-file-guard.mjs) */
+  const guard = `--import=${pathToFileURL(path.join(import.meta.dirname, 'stuck-file-guard.mjs')).href}`;
+  const result = spawnSync(process.execPath, ['--experimental-strip-types', guard, '--test', ...flags, ...(files.length ? files : ['test/**/*.test.ts'])], {stdio: 'inherit', env: hooked});
   status = result.status ?? 1;
 } finally {
   const leftovers = existsSync(privateTemp) ? readdirSync(privateTemp).length : 0;

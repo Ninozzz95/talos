@@ -150,6 +150,8 @@ export function erroreEsitoProviderIncerto(causa) {
     ...(senzaFine ? { argomentiSenzaFine: true } : {}),
     ...(causaDiTrasporto ? { causaDiTrasporto } : {}),
     ...(causa?.parziale ? { parziale: causa.parziale } : {}),
+    // cura 0.2.9: la riga già coperta del fornitore (`sistema-unico.mjs`) resta quando il nucleo ricostruisce l'esito incerto
+    ...(typeof causa?.dettaglioDelFornitore === 'string' ? { dettaglioDelFornitore: causa.dettaglioDelFornitore } : {}),
     ...(consumoPubblico(causa?.usage) ? { usage: consumoPubblico(causa.usage) } : {}),
   });
 }

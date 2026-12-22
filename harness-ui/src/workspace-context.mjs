@@ -13,6 +13,7 @@
  * `branch` resterà `null`. Dichiarato qui perché non sembri un bug futuro.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { access, readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
 import { createProcessPolicy } from './process-policy.mjs';
@@ -184,5 +185,93 @@ export function leggiContestoWorkspace({ cartella, progetto = null }, { exec } =
     worktree: daiFile ? daiFile.worktree : worktreeGit(cartella, execFn),
     // ⭐ 04/9, W1-13 — repository dentro il workspace: fiducia separata (mostrato nella scheda Ambiente)
     repoAnnidati: repoAnnidati(cartella),
+  };
+}
+
+/*
+ * ⭐ VELOCITÀ V1.4 (owner 18/12/2026, riga 309: niente I/O sincrono sul percorso di un turno). Il censimento della scatola nera
+ * (10 turni, fornitore finto) mette QUI 17 delle 34 chiamate sincrone di ogni messaggio: `statSync` ed `existsSync` della salita
+ * verso `.git`, `readdirSync`/`existsSync` dei repository annidati. Stessa logica e stesso risultato delle funzioni sincrone qui
+ * sopra, sulle promesse di `node:fs`: il ciclo degli eventi resta libero (le altre sessioni, gli SSE). Le sincrone restano per chi
+ * le chiama fuori dal turno e per le prove. Git (ramo e worktree) solo dove i file non decidono, come prima.
+ */
+const esisteAsync = (p) => access(p).then(() => true, () => false);
+
+async function gitDaiFileAsync(cartella) {
+  if (typeof cartella !== 'string' || cartella.length === 0) return undefined;
+  if (process.env.GIT_DIR || process.env.GIT_WORK_TREE || process.env.GIT_CEILING_DIRECTORIES) return undefined;
+  let dir = resolve(cartella);
+  for (;;) {
+    const percorsoGit = join(dir, '.git');
+    let stato = null;
+    try { stato = await stat(percorsoGit); } catch { stato = null; }
+    if (stato) {
+      let gitDir;
+      let worktree = null;
+      try {
+        if (stato.isDirectory()) gitDir = percorsoGit;
+        else if (stato.isFile()) {
+          const contenuto = (await readFile(percorsoGit, 'utf8')).trim();
+          if (!contenuto.startsWith('gitdir:')) return undefined;
+          gitDir = resolve(dir, contenuto.slice('gitdir:'.length).trim());
+          const pezzi = gitDir.split(/[/\\]+/u).filter(Boolean);
+          worktree = pezzi.length >= 2 && pezzi[pezzi.length - 2] === 'worktrees' ? pezzi[pezzi.length - 1] : null;
+        }
+        else return undefined;
+        const head = (await readFile(join(gitDir, 'HEAD'), 'utf8')).trim();
+        let branch;
+        if (head.startsWith('ref: refs/heads/')) {
+          const nome = head.slice('ref: refs/heads/'.length);
+          branch = nome && nome !== '.invalid' ? nome : undefined;
+        }
+        else if (/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(head)) branch = 'HEAD';
+        return { branch, worktree };
+      } catch {
+        return undefined;
+      }
+    }
+    /* La stessa prova del repository bare della sincrona: le tre esistenze insieme, lo stesso «e». */
+    const [h, o, r] = await Promise.all(['HEAD', 'objects', 'refs'].map((nome) => esisteAsync(join(dir, nome))));
+    if (h && o && r) return undefined;
+    const padre = dirname(dir);
+    if (padre === dir) return { branch: null, worktree: null };
+    dir = padre;
+  }
+}
+
+/** Come `repoAnnidati`, sulle promesse: stesso ordine di visita, stesso tetto di letture, stesso risultato ordinato. */
+export async function repoAnnidatiAsync(cartella, { profondita = PROFONDITA_REPO_ANNIDATI, tetto = TETTO_CARTELLE_LETTE } = {}) {
+  const trovati = [];
+  let lette = 0;
+  const visita = async (assoluto, relativo, livello) => {
+    if (livello > profondita || lette >= tetto) return;
+    let voci;
+    try { voci = await readdir(assoluto, { withFileTypes: true }); } catch { return; }
+    lette += 1;
+    for (const voce of voci) {
+      if (!voce.isDirectory() || CARTELLE_SALTATE.has(voce.name)) continue;
+      const sotto = join(assoluto, voce.name);
+      const sottoRelativo = relativo ? `${relativo}/${voce.name}` : voce.name;
+      if (await esisteAsync(join(sotto, '.git'))) { trovati.push(sottoRelativo); continue; }
+      await visita(sotto, sottoRelativo, livello + 1);
+    }
+  };
+  if (typeof cartella === 'string' && cartella.length > 0) await visita(cartella, '', 1);
+  return trovati.sort();
+}
+
+/** Come `leggiContestoWorkspace`, senza I/O sincrono sui file: la strada di ogni messaggio (`avviaSessione`). */
+export async function leggiContestoWorkspaceAsync({ cartella, progetto = null }, { exec } = {}) {
+  const execFn = exec ?? ((comando, argomenti, opzioni = {}) => GIT_PROCESS_POLICY.execFileSync(comando, argomenti, {
+    ...opzioni,
+    cwd: opzioni.cwd ?? cartella,
+  }));
+  const [daiFile, annidati] = await Promise.all([exec ? undefined : gitDaiFileAsync(cartella), repoAnnidatiAsync(cartella)]);
+  return {
+    progetto,
+    cartella,
+    branch: daiFile?.branch !== undefined ? daiFile.branch : ramoGit(cartella, execFn),
+    worktree: daiFile ? daiFile.worktree : worktreeGit(cartella, execFn),
+    repoAnnidati: annidati,
   };
 }

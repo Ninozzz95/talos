@@ -14,7 +14,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE, pianoDallaFrase } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE, pianoDallaFrase } from './freno-finto-029.mjs';
 import { eseguiCompito } from '../src/computer-use/ciclo.mjs';
 import { POLITICHE } from '../src/computer-use/protezioni.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';

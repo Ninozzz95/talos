@@ -27,8 +27,8 @@
  *     con un modale sopra tutto; il rifiuto del server resta scritto lì, e il nome si corregge lì.
  */
 import { linguaCorrenteDiT, t, tn } from './lingua.js';
-import { testoDelCampo } from './testo-server.js'; // K4a: l'errore dell'installazione e quello dell'accesso arrivano dal server con la loro chiave
-import { disegnoDellaRiga, disegnoSegnaposto, righeDelGrafo, soloDelRemoto } from './grafo-storia.js';
+import { testoDelCampo, testoDelServer } from './testo-server.js'; // K4a: l'errore dell'installazione e quello dell'accesso arrivano dal server con la loro chiave
+import { disegnoDellaRiga, disegnoSegnaposto, righeDelGrafo, soloDelRemoto } from './grafo-storia.js'; import { righeDelProgramma } from './righe-programma-invio.js';
 
 /* Il gruppo «Pull request»: nome breve di ogni voce → CHIAVE del dizionario (`github.pullRequest.*`). I nomi brevi sono quelli del codice; il testo sta nel dizionario, in italiano e in inglese. */
 const CHIAVI_PR = Object.freeze({
@@ -333,7 +333,8 @@ const cartellaDi = (percorso) => {
  * @param {(percorsi:string[])=>Promise<object>} p.api.prepara  torna lo stato nuovo in `.stato`
  * @param {(percorsi:string[])=>Promise<object>} p.api.togli
  * @param {(percorsi:string[])=>Promise<object>} p.api.annulla
- * @param {(messaggio:string, impronta:string)=>Promise<object>} p.api.committa
+ * @param {(messaggio:string, impronta:string, salvaComunque?:string|null)=>Promise<object>} p.api.committa
+ * @param {(impronta:string)=>Promise<object>} [p.api.gettone] il gettone «salva comunque», chiesto solo dopo il clic sulla carta
  * @param {()=>void} p.api.ricarica
  * @param {(percorso:string)=>void} [p.api.apriFile]
  * @param {(opzioni:object)=>Promise<boolean>} p.conferma  la finestra modale di conferma (`apriConfermaRun`)
@@ -428,14 +429,45 @@ export function creaSchedaGithub({ doc = globalThis.document, radice, api, confe
       if (!preparato?.stato) return;
     }
     const messaggio = stato.messaggio;
-    await esegui(() => api.committa(messaggio, stato.dati.impronta), {
-      dopo: (esito) => {
-        if (!esito) return;
+    let salvaComunque = null;
+    for (let giro = 0; giro < 2; giro += 1) {
+      const esito = await esegui(() => api.committa(messaggio, stato.dati.impronta, salvaComunque), { dopo: (e) => dopoIlCommit(e, messaggio) });
+      /* Giro 3 di A2 (owner 15/12: «avvisa, blocca solo i difetti gravi provati»): un segreto trovato dalle regole locali ferma il
+         commit; salva solo il gesto della persona sulla carta, che chiede il gettone e lo rimanda. */
+      /* A2 giro 8 (R2, R3): il commit è rimasto nel ramo (annullamento fallito, o un hook ha spostato HEAD): l'avviso lo dice, e
+         «salva comunque» non c'è, perché un secondo commit non servirebbe */
+      if (esito && esito.ok === false && esito.commitAnnullato === false) {
+        const avv = esito.revisioneSicurezza?.avviso;
+        if (avv?.chiave) avvisa(t("github.commit.blockedSecretTitle"), testoDelServer(avv.chiave, avv.params, ''));
+        return;
+      }
+      if (!esito || esito.ok !== false || esito.bloccato !== 'segreto' || giro > 0) return;
+      const rev = esito.revisioneSicurezza;
+      const si = await conferma({
+        titolo: t("github.commit.blockedSecretTitle"),
+        testo: rev?.avviso?.chiave ? testoDelServer(rev.avviso.chiave, rev.avviso.params, '') : t("github.commit.blockedSecretTitle"),
+        righe: (rev?.scoperteLocali ?? []).filter((x) => x.regola === 'segreto').slice(0, 5).map((x) => [x.file ?? '—', String(x.riga ?? '')]),
+        conferma: t("github.commit.saveAnyway"),
+      });
+      if (!si) return;
+      /* Giro 4 di A2 (N1, N2): dopo il clic la carta chiede il GETTONE della persona per l'impronta del rifiuto (rotta
+         security-override, 2 minuti, una volta); l'impronta da sola non salva più. */
+      const g = typeof api.gettone === 'function' ? await esegui(() => api.gettone(esito.impronta ?? esito.salvaComunque)) : null;
+      if (!g || g.ok !== true || typeof g.gettone !== 'string') return;
+      salvaComunque = g.gettone;
+    }
+  }
+
+  function dopoIlCommit(esito, messaggio) {
+        if (!esito || esito.ok === false) return;
         stato.messaggio = '';
         disegnaElenco();
         avvisa(t("github.commit.done"), `${String(esito.commit || '').slice(0, 7)} · ${messaggio.split('\n')[0]}`);
-      },
-    });
+        /* A2 di TALOS Cyber: la revisione di sicurezza al commit AVVISA e basta (il commit è già fatto); la carta arriva con A4. */
+        const rev = esito.revisioneSicurezza;
+        const frase = rev?.avviso?.chiave ? testoDelServer(rev.avviso.chiave, rev.avviso.params, '') : '';
+        /* A2 giro 6 (L-01, L-02): i limiti detti dove si legge l'esito: solo i commit di TALOS, nessun controllo all'invio */
+        if (frase) avvisa(frase, t("github.commit.reviewScope"));
   }
 
   /* ═══════════ F6-1 passo 3 — la richiesta in riga ═══════════ */
@@ -800,7 +832,18 @@ export function creaSchedaGithub({ doc = globalThis.document, radice, api, confe
     else { avvisa(t("github.stash.notice.savedInStashes"), t("github.stash.notice.restoreWouldConflict")); api.ricarica?.(); }
   }
 
-  const urlDi = (s, nome) => { const r = s?.remoti?.find((x) => x.nome === nome); return r ? (r.urlInvio ?? r.url ?? '') : ''; };
+  const urlDi = (s, nome) => { if (s?.indirizziVisti?.[nome]) return s.indirizziVisti[nome]; const r = s?.remoti?.find((x) => x.nome === nome); return r ? (r.urlsInvio?.length ? r.urlsInvio.join(', ') : (r.urlInvio ?? r.url ?? '')) : ''; };
+  /* A2 giro 14 (C3): il `visto` come lo manda il telefono: cio che la carta ha mostrato. Il servizio lo esige e lo confronta. */
+  const vistoDi = (s, remoto) => ({ ramo: s.ramo, remoto, urlInvio: s.indirizziVisti?.[remoto] ?? null, destinazione: s.destinazione ?? s.ramo, commit: s.commitVisto ?? null, programma: s.programmaVisto ?? null });
+  const cambiatoDopoLaCarta = (esito) => { if (!esito?.cambiato) return false; avvisa(t("github.common.failed"), t("github.sync.push.changed")); api.ricarica?.(); return true; };
+  /* A2 giro 13 pezzo 3 (B2): gli indirizzi VERI dell'invio (tutti: git invia a tutti), in evidenza se non sono quello mostrato per il
+     remoto, e i programmi d'invio propri del deposito. Il servizio li chiede a git; qui si mostrano e basta. */
+  const righeDellInvio = (s) => [
+    ...(s?.invioAltrove ? [[t("github.sync.push.elsewhereLabel"), t("github.sync.push.elsewhere", { urls: urlDi(s, s.riferimento?.remoto ?? s.remotoPerInvio) || (s.urlsInvio ?? []).join(', ') })]] : []),
+    ...(s?.indirizzoIgnoto ? [[t("github.sync.push.elsewhereLabel"), t("github.sync.push.addressUnknown")]] : []),
+    ...(s?.avvisoGanciRemoto ? [[t("github.sync.push.remoteHooksLabel"), t("github.sync.push.remoteHooks")]] : []),
+    ...righeDelProgramma(s, t),
+  ];
 
   async function invia() {
     const s = stato.sinc;
@@ -809,13 +852,13 @@ export function creaSchedaGithub({ doc = globalThis.document, radice, api, confe
     const si = await conferma({
       titolo: tn("github.sync.push.titleOne", "github.sync.push.titleMany", s.avanti, { remote: remoto }),
       testo: t("github.sync.push.warning", { branch: s.ramo, ref: s.riferimento.corto }),
-      righe: [[t("github.common.remote"), [remoto, urlDi(s, remoto)].filter(Boolean).join(' — ')], [t("github.common.branch"), `${s.ramo} → ${s.riferimento.corto}`]],
+      righe: [[t("github.common.remote"), [remoto, urlDi(s, remoto)].filter(Boolean).join(' — ')], [t("github.common.branch"), `${s.ramo} → ${s.riferimento.corto}`], ...righeDellInvio(s)],
       conferma: t("github.sync.push.confirm", { remote: remoto }), // il pulsante dice dove va (e una chiave generica «Invia» è del composer)
     });
     if (!si) return;
-    await inRete('invia', () => api.invia(remoto), {
+    await inRete('invia', () => api.invia(remoto, vistoDi(s, remoto)), {
       dopo: (esito) => {
-        if (!esito) return;
+        if (!esito || cambiatoDopoLaCarta(esito)) return;
         prendiSinc(esito);
         if (stato.storia && !stato.chiusi.has('storia')) void caricaStoria(); // «solo qui» diventa «inviato»
         else stato.storia = null;
@@ -829,20 +872,20 @@ export function creaSchedaGithub({ doc = globalThis.document, radice, api, confe
     if (!s?.ramo) return;
     const scelte = {
       etichetta: t("github.common.remote"),
-      voci: s.remoti.map((r) => ({ valore: r.nome, testo: r.nome, dettaglio: r.urlInvio ?? r.url ?? '' })),
+      voci: s.remoti.map((r) => ({ valore: r.nome, testo: r.nome, dettaglio: urlDi(s, r.nome) })),
       valore: s.remotoPerInvio ?? null,
     };
     const si = await conferma({
       titolo: t("github.sync.publish.title", { branch: s.ramo }),
       testo: t("github.sync.publish.explain"),
-      righe: [[t("github.common.branch"), s.ramo]],
+      righe: [[t("github.common.branch"), s.ramo], ...righeDellInvio(s)],
       scelte,
       conferma: t("github.sync.publish.confirm"),
     });
     if (!si || !scelte.valore) return;
-    await inRete('pubblica', () => api.invia(scelte.valore), {
+    await inRete('pubblica', () => api.invia(scelte.valore, vistoDi(s, scelte.valore)), {
       dopo: (esito) => {
-        if (!esito) return;
+        if (!esito || cambiatoDopoLaCarta(esito)) return;
         prendiSinc(esito);
         if (stato.storia && !stato.chiusi.has('storia')) void caricaStoria();
         else stato.storia = null;

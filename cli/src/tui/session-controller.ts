@@ -12,15 +12,16 @@ import {sessionSecretRecheck} from '../headless/run.ts';
 import {createDecisionLog,decisionLogFile,type DecisionOutcome} from '../security/decision-log.ts';
 import {createApprovalCoordinator,decisionFromChoice,decisionFromSource,type UserApprovalChoice} from './approval.ts';
 import type {ToolDecision,ToolFacts} from './tool-facts.ts';
-import {createTuiEventAdapter,denialFromEngine,isolationOf,type TuiEvent,type TuiKernelQueueItem} from './event-adapter.ts';
+import {approvalCommandForPolicy,approvalPayloadForDisplay,createTuiEventAdapter,denialFromEngine,isolationOf,type TuiEvent,type TuiKernelQueueItem} from './event-adapter.ts';
 import {createDescendantApprovals,type DescendantOrigin} from './descendant-approvals.ts';
 import {simulatePermission} from '../security/permission-explanation.ts';
 import {isStoppedWithoutAnswer} from '../i18n/kernel-map.ts';
 import {permissionActionFromApproval} from '../security/from-approval.ts';
 import {persistPermissionRule} from '../security/persist.ts';
 import type {CliPaths} from '../paths.ts';
-import {EXECUTION_TEXT} from '../runtime/brokered-executor.ts';import {secretValuesFromEnvironment} from '../diagnostics/redact.ts';import {normalizeSessions} from './overlays/session-picker.ts';
-import {explainApproval,type ApprovalExplanationData} from './overlays/approval-dialog.ts';
+import {EXECUTION_TEXT} from '../runtime/brokered-executor.ts';import {createRedactor,secretValuesFromEnvironment} from '../diagnostics/redact.ts';import {normalizeSessions} from './overlays/session-picker.ts';
+import {approvalForDisplay,explainApproval,type ApprovalExplanationData} from './overlays/approval-dialog.ts';
+import {kernelMasks} from '../runtime/secret-masks.ts';
 import {resolveProjectReferences} from './project-references.ts';
 import {createQueueStore,type QueueStoreEntry} from './queue-store.ts';
 import {createCheckpointStore,type CheckpointHandle} from '../workspace/checkpoint-store.ts';
@@ -122,13 +123,27 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
   const denialTargets=new Map<string,{toolCallId:string;action:PermissionAction}>();
   /* stage 7.21 (owner 03/10): the last 50 decisions of this project, for /permissions «Recent» */
   const decisionLog=typeof paths?.projectOverridesRoot==='string'?createDecisionLog(decisionLogFile(paths,projectRoot)):null;
+  const secrets=secretValuesFromEnvironment(process.env);
+  const redactor=createRedactor(secrets);
+  const loggedCommands=new WeakMap<PermissionAction,string>();
+  // The coordinator owns the real command. The recent-decisions file and tool facts are diagnostics.
+  const diagnostic=(text:string)=>redactor.text(kernelMasks?.oscuraFormeDiSegreto?.(text)??text);
   const OUTCOME:Record<string,DecisionOutcome>={'allow-once':'allowed-once','allow-session':'allowed-session','allow-always':'allowed-always','deny-once':'denied','deny-always':'denied-always',blocked:'blocked'};
   const coordinator=createApprovalCoordinator({engine,answer:(sid,rid,approved,motive)=>motive?runtime.answerApproval(sid,rid,approved,motive):runtime.answerApproval(sid,rid,approved),interactive:true,mode:()=>currentMode,
-    onDecided:({action,choice,code})=>{void decisionLog?.append({at:new Date().toISOString(),action,outcome:OUTCOME[choice]!,...(code?{code}:{})}).catch(error=>developmentLogError('decisions.write',error,{sessionId:current},'tui-controller'));},
-    beforeDeny:(rid,decision)=>{const target=denialTargets.get(rid);if(target)adapter.noteDenial(target.toolCallId,denialFromEngine(decision,{rule:()=>simulatePermission({rules,action:target.action,projectRoot}).explanation.rule??null}));}});
-  const adapter=createTuiEventAdapter(secretValuesFromEnvironment(process.env));
+    onDecided:({action,choice,code})=>{
+      const logged=action.command?{...action,command:diagnostic(loggedCommands.get(action)??action.command)}:action;
+      void decisionLog?.append({at:new Date().toISOString(),action:logged,outcome:OUTCOME[choice]!,...(code?{code}:{})}).catch(error=>developmentLogError('decisions.write',error,{sessionId:current},'tui-controller'));
+    },
+    beforeDeny:(rid,decision)=>{
+      const target=denialTargets.get(rid);if(!target)return;
+      adapter.noteDenial(target.toolCallId,denialFromEngine(decision,{rule:()=>{
+        const rule=simulatePermission({rules,action:target.action,projectRoot}).explanation.rule;
+        return rule?diagnostic(rule):null;
+      }}));
+    }});
+  const adapter=createTuiEventAdapter(secrets);
   /* P13: the approvals the current run's sub-agents ask for (descendant-approvals.ts), watched while that run is open. */
-  const descendants=createDescendantApprovals({runtime,secretValues:secretValuesFromEnvironment(process.env),
+  const descendants=createDescendantApprovals({runtime,secretValues:secrets,
     onRequired:(origin,event)=>requestApproval(origin.sessionId,event,origin),
     onResolved:(_origin,requestId)=>approvalResolved(requestId),
     /* Stage 6b: a descendant's question waits in its own list (the panel's «needs you») until answered or resolved elsewhere. */
@@ -390,19 +405,39 @@ export function createTuiSessionController({askEverything=false,runtime,projectR
     onApproval?.(null);
   }
   function requestApproval(id:string,event:Extract<TuiEvent,{type:'approval.required'}>,origin?:DescendantOrigin){
-    const action=permissionActionFromApproval(event.payload);const epoch=runEpoch;answeredApprovals.delete(event.requestId);
+    const command=approvalCommandForPolicy(event);
+    const shown=event.payload.command??event.payload.comando;
+    // Both the native journal and a v2 replay may supply a placeholder without the original.
+    if(typeof shown==='string'&&/\[redacted(?::\d+)?\]/iu.test(command??shown)){
+      developmentLog('approval.original_missing',{sessionId:id,requestId:event.requestId},'warning','tui-controller');
+      void runtime.answerApproval(id,event.requestId,false).catch(onError);
+      return;
+    }
+    const action=permissionActionFromApproval(command===undefined?event.payload:{...event.payload,command});
+    // Bash rules store the command literally. Keep hidden values out of the config file.
+    // Existing once-only, network and kernel exact-command cards retain their own scopes.
+    const masked=command!==undefined&&command!==shown;
+    if(masked&&typeof shown==='string')loggedCommands.set(action,shown);
+    if(masked&&!action.networkRequested&&!action.network)action.sessionOnly=true;
+    const epoch=runEpoch;answeredApprovals.delete(event.requestId);
     if(event.toolCallId)denialTargets.set(event.requestId,{toolCallId:event.toolCallId,action});
     /* A5h: a card with an origin is a descendant's (a child or a delegate): the engine may lift the chain's mark in acceptEdits or Full access */
     void coordinator.request(id,event.requestId,action,origin?{child:true}:undefined).finally(()=>denialTargets.delete(event.requestId)).then(result=>{
       if(result.pending){
+        if(masked&&typeof shown==='string')loggedCommands.set(result.action,shown);
         if(answeredApprovals.has(event.requestId)||epoch!==runEpoch||(origin?!descendants.watching().includes(id):current!==id))return;
         if(event.toolCallId){approvalTools.set(event.requestId,event.toolCallId);coveredByAll.delete(event.toolCallId);/* its own card decides it */}
         const listed=(event.payload.gruppo as {chiamate?:Array<{toolCallId?:unknown}>}|undefined)?.chiamate;if(result.action.sameCalls&&Array.isArray(listed))groupCards.set(event.requestId,{ids:listed.map(call=>String(call?.toolCallId)),count:result.action.sameCalls});
-        const runtimeHint=event.payload.trifecta===true?'trifecta':undefined;onApproval?.({requestId:event.requestId,sessionId:id,...(origin?{origin:{kind:'agent' as const,task:origin.task}}:{}),action:result.action,rawPayload:event.payload,reason:result.reason,...(result.rule?{rule:result.rule}:{}),...(runtimeHint?{runtimeHint}:{}),...explainApproval({rules,action:result.action,projectRoot,persists:Boolean(paths)})});
+        const runtimeHint=event.payload.trifecta===true?'trifecta':undefined;
+        onApproval?.(approvalForDisplay({
+          requestId:event.requestId,sessionId:id,...(origin?{origin:{kind:'agent',task:origin.task}}:{}),
+          action:result.action,rawPayload:approvalPayloadForDisplay(event),reason:result.reason,...(result.rule?{rule:result.rule}:{}),
+          ...(runtimeHint?{runtimeHint}:{}),...explainApproval({rules,action:result.action,projectRoot,persists:Boolean(paths)&&!masked}),
+        },diagnostic));
       }else{
         /* R3 gate E4 (Q-R3-3): why the engine let it run, on the tool's row. */
         const decision=result.allowed?decisionFromSource(result.source):null;
-        if(decision&&event.toolCallId)emitDecision(event.toolCallId,decision);
+        if(decision&&event.toolCallId)emitDecision(event.toolCallId,decision.rule?{...decision,rule:diagnostic(decision.rule)}:decision);
         onApproval?.(null);
       }
     }).catch(onError);

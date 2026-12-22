@@ -38,6 +38,8 @@ export const STATI_INSTALLATO = Object.freeze({
   disco: { get etichetta() { return t('modelli.installed.onDisk'); }, tono: '' },
   incompleto: { get etichetta() { return t('modelli.installed.incomplete'); }, tono: 'warning' },
   guasto: { get etichetta() { return t('modelli.installed.failed'); }, tono: 'danger' },
+  // riga 88: il manifesto c'è ma il file dei pesi manca o ha un'altra misura (stato calcolato dal negozio, mai salvato)
+  mancante: { get etichetta() { return t('modelli.installed.missing'); }, tono: 'danger' },
 });
 
 /** Il verdetto «Entra», dall'esito del server. `null` se non ancora verificato. */
@@ -66,7 +68,7 @@ function quantizzazione(percorso = '') {
 /** Tutto ciò che la riga e il dettaglio devono dire di un modello. */
 export function datiModelloInstallato(modello = {}, { runtime = {}, fit = null } = {}) {
   const caricato = runtime.caricato && runtime.caricato === modello.id;
-  const stato = caricato ? 'caricato' : modello.state === 'incomplete' ? 'incompleto' : modello.state === 'failed' ? 'guasto' : 'disco';
+  const stato = caricato ? 'caricato' : modello.state === 'incomplete' ? 'incompleto' : modello.state === 'failed' ? 'guasto' : modello.state === 'missing' ? 'mancante' : 'disco';
   const contesto = contestoK(modello.contextLength);
   const verdetto = verdettoEntra(fit, runtime);
   const q = quantizzazione(modello.files?.[0]?.path) || quantizzazione(modello.path); // il nome del FILE porta la quantizzazione; `path` può essere la cartella
@@ -84,6 +86,7 @@ export function datiModelloInstallato(modello = {}, { runtime = {}, fit = null }
     licenza: modello.license || t('modelli.installed.licenseUndeclared'),
     percorso: modello.path || '',
     caricato: Boolean(caricato),
+    importato: modello.repo === 'local-upload',
   };
 }
 
@@ -128,7 +131,7 @@ export function creaRigaInstallata(dati, { selezionato = false, seleziona, docum
   if (dati.sottoDue) { sub.appendChild(documentObj.createElement('br')); sub.appendChild(documentObj.createTextNode(dati.sottoDue)); }
   testo.append(el(documentObj, 'span', 'talos-list-row__title', dati.nome), sub);
   const aside = el(documentObj, 'span', 'talos-list-row__aside');
-  if (dati.stato === 'caricato' || dati.stato === 'incompleto' || dati.stato === 'guasto') aside.appendChild(badge(documentObj, dati.etichettaStato, dati.tonoStato));
+  if (dati.stato === 'caricato' || dati.stato === 'incompleto' || dati.stato === 'guasto' || dati.stato === 'mancante') aside.appendChild(badge(documentObj, dati.etichettaStato, dati.tonoStato));
   if (dati.verdetto) aside.appendChild(badge(documentObj, dati.verdetto.etichetta, dati.verdetto.tono));
   b.append(ic, testo, aside);
   if (typeof seleziona === 'function') b.addEventListener('click', () => seleziona(dati.id));
@@ -408,6 +411,16 @@ export function aggiornaDettaglioInstallato(aside, dati, { runtime = {}, azioni 
     stima.appendChild(el(documentObj, 'span', 'talos-muted', t('modelli.installed.notCheckedOnMachine')));
   }
   aside.appendChild(stima);
+  if (dati.stato === 'mancante') {
+    // riga 88: niente «Verifica compatibilità» su un file che non c'è; si riscarica dal Hub, o si spiega cosa fare se era importato
+    const avviso = el(documentObj, 'p', 'talos-muted talos-lab__space', t(dati.importato ? 'modelli.installed.missingImportedHint' : 'modelli.installed.missingHint')); avviso.id = 'modelloMancante';
+    aside.appendChild(avviso);
+    if (!dati.importato) {
+      const riscarica = el(documentObj, 'button', 'talos-button talos-button--secondary talos-button--block', t('modelli.installed.downloadAgain')); riscarica.id = 'azioneModello'; riscarica.type = 'button'; riscarica.dataset.action = 'riscarica';
+      if (azioni.riscarica) riscarica.addEventListener('click', () => azioni.riscarica(dati.id));
+      aside.appendChild(riscarica);
+    }
+  } else {
   const azione = el(documentObj, 'button', 'talos-button talos-button--secondary talos-button--block'); azione.id = 'azioneModello'; azione.type = 'button';
   if (dati.caricato) { azione.dataset.action = 'memoria'; azione.textContent = runtime.unloading ? t('modelli.installed.releasing') : t('modelli.installed.releaseMemory'); azione.disabled = Boolean(runtime.unloading || runtime.loading || runtime.error); if (azioni.libera) azione.addEventListener('click', () => azioni.libera(dati.id)); }
   else { azione.dataset.action = 'verifica'; azione.dataset.verifyFit = dati.id; azione.textContent = t('modelli.installed.checkCompatibility'); if (azioni.verifica) azione.addEventListener('click', () => azioni.verifica(dati.id)); }
@@ -417,6 +430,7 @@ export function aggiornaDettaglioInstallato(aside, dati, { runtime = {}, azioni 
     ? t('modelli.installed.releaseEffect', { memory: gb(runtime.usatiDalModelloBytes), size: dati.dimensione })
     : t('modelli.installed.fileStays', { size: dati.dimensione });
   aside.appendChild(effetto);
+  }
   if (nodoFit) aside.appendChild(nodoFit);
   const cluster = el(documentObj, 'div', 'talos-cluster talos-lab__space');
   const pulsante = (testo, classe, nome, fn) => { const b = el(documentObj, 'button', classe, testo); b.type = 'button'; b.dataset.c = 'Button'; b.dataset.azione = nome; if (fn) b.addEventListener('click', () => fn(dati.id)); return b; };

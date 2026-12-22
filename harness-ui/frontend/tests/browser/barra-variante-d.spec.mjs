@@ -119,7 +119,9 @@ test('BARRA-B-02 — Spazi di lavoro apre la comparsa coi nomi; Esc la chiude e 
   const gruppo = page.locator('#gruppoLavoro');
   await expect(gruppo).toBeVisible();
   await expect(gruppo.locator('.talos-nav-item__label').filter({ hasText: 'Note' })).toBeVisible();
-  await expect(gruppo.locator('.talos-nav-item')).toHaveCount(8);
+  /* Dalla 0.2.9 la Galaxy è accesa di serie (`GALAXY_V2_ACCESO = true`, owner 18/12): la sua voce sta sotto «Bacheca», 8 + 1 */
+  await expect(gruppo.locator('[data-gx-nav]'), 'la voce della Galaxy, accesa di serie').toHaveCount(1);
+  await expect(gruppo.locator('.talos-nav-item')).toHaveCount(9);
   const box = await gruppo.boundingBox();
   expect(box.x, 'accanto alla striscia, non sopra').toBeGreaterThanOrEqual(64);
   await page.keyboard.press('Escape');

@@ -285,6 +285,7 @@ test('PE-10 — mappa completa; non esiste non è un registro rotto né un model
     esterno: null, // P-L: l'agente esterno non ha un catalogo remoto
     chatgpt: null, // 11/10/2026: i modelli del piano li dice l'account, non models.dev
     'locale-ospite': null, // 18/10/2026: il modello lo apre l'app che ospita r4, nessun catalogo remoto
+    tencent: null, // riga 286 (18/12/2026): models.dev non ha TokenHub; Hy4 arriva anche via OpenRouter tencent/hy4
   });
   const { catalogo } = await banco(t, { fetchFn: async () => assert.fail('nessun fetch senza mappa') });
   for (const id of ['ollama', 'local', 'inesistente', '__proto__']) {

@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {lstat,open,readFile,readdir} from 'node:fs/promises';
 import {realpathTolerant as realpath} from './real-path.ts';
+import {relativeAsciiFold} from './ascii-relative.ts';
 import path from 'node:path';
 
 export type PluginGuardVerdict='safe'|'caution'|'dangerous';
@@ -18,7 +19,8 @@ export const PLUGIN_GUARD_MAX_SOURCE_FILE_BYTES=1024*1024;
 export const PLUGIN_GUARD_MAX_SOURCE_BYTES=16*1024*1024;
 const SOURCE_FILE=/\.(?:[cm]?[jt]sx?|mjs|cjs|mts|cts|ps1|sh|bash|zsh)$/iu;
 
-function inside(root:string,candidate:string){const relative=path.relative(root,candidate);return relative===''||(!relative.startsWith(`..${path.sep}`)&&relative!=='..'&&!path.isAbsolute(relative));}
+/* Kelvin (lot 2): A-Z folded only, as NTFS compares; path.relative folds U+212A to k (ascii-relative.ts) */
+function inside(root:string,candidate:string){const relative=relativeAsciiFold(root,candidate);return relative===''||(!relative.startsWith(`..${path.sep}`)&&relative!=='..'&&!path.isAbsolute(relative));}
 function verdict(findings:readonly PluginGuardFinding[]):PluginGuardVerdict{return findings.some(finding=>finding.severity==='dangerous')?'dangerous':findings.length?'caution':'safe';}
 function report(findings:PluginGuardFinding[],capabilities:Set<string>):PluginGuardReport{return{verdict:verdict(findings),findings,capabilities:[...capabilities].sort()};}
 function finding(severity:PluginGuardFinding['severity'],code:string,origin:string,message:string):PluginGuardFinding{return{severity,code,origin,message};}

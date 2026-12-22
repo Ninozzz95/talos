@@ -115,10 +115,10 @@ for (const modo of ['dark', 'light']) {
       await f.locator('[data-segnala-apri]').click();
       const [url] = await page.evaluate(() => window.__aperti);
       const u = new URL(url);
-      expect([...u.searchParams.keys()]).toEqual(['template', 'title', 'cosa', 'diagnostica']);
+      expect([...u.searchParams.keys()]).toEqual(['template', 'title', 'what', 'diagnostics']);
       expect(u.searchParams.get('title')).toBe('[Bug] Il terminale si blocca coi test');
-      expect(u.searchParams.get('cosa')).toBe('L\'agente ha lanciato npm test e la riga è rimasta in corso per 5 minuti.');
-      expect(u.searchParams.get('diagnostica')).toContain('Accesso: Scrive nel progetto · Terminale acceso');
+      expect(u.searchParams.get('what')).toBe('L\'agente ha lanciato npm test e la riga è rimasta in corso per 5 minuti.');
+      expect(u.searchParams.get('diagnostics')).toContain('Accesso: Scrive nel progetto · Terminale acceso');
       expect(url.length).toBeLessThanOrEqual(6000);
     });
 
@@ -134,7 +134,7 @@ for (const modo of ['dark', 'light']) {
       await f.locator('[data-segnala-apri]').click();
       const [url] = await page.evaluate(() => window.__aperti);
       expect(url.length).toBeLessThanOrEqual(6000);
-      expect(new URL(url).searchParams.get('cosa').endsWith('…')).toBe(true);
+      expect(new URL(url).searchParams.get('what').endsWith('…')).toBe(true);
     });
 
     /* Revisione D del 29/10/2026 (F3): ciò che scrive la persona non si riscrive; una riga avvisa, e il pulsante resta attivo. */

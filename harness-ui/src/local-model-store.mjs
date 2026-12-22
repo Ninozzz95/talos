@@ -1,8 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { eProiettore } from './proiettore-visione.mjs';
 
 export const LOCAL_MODEL_STATES = ['incomplete', 'ready', 'failed'];
+/*
+ * ⛔ Row 88 (16/12): a «ready» manifest whose weights are gone, or have another
+ * size, reads as `missing`. It is COMPUTED on every read from the disk and
+ * never persisted (it is not in LOCAL_MODEL_STATES, setState refuses it), so
+ * the manifest stays as written and nothing is ever deleted on its own: putting
+ * the file back, or downloading it again, makes the model «ready» again.
+ */
+export const LOCAL_MODEL_MISSING = 'missing';
 
 export class LocalModelStoreError extends Error {
   constructor(message, code = 'MODEL_STORE_FAILED') {
@@ -90,9 +99,9 @@ const LETTURE_IN_PARALLELO = 32;
  * Una pozza di `limite` operai che si passano la lista: nessuna dipendenza
  * esterna (`p-limit` farebbe esattamente questo), ordine del risultato
  * conservato perché ogni operaio scrive nella SUA casella, non in coda.
- * ⛔ Un `catch` qui non ci va: `list()` deve continuare a fallire come prima se
- * un manifest è corrotto — la concorrenza cambia il COME si legge, mai il COSA
- * si risponde.
+ * ⛔ Un `catch` qui non ci va: la concorrenza cambia il COME si legge, mai il
+ * COSA si risponde. Row 88 (16/12): a corrupt manifest no longer fails list();
+ * the caller of this pool (list) catches it per id, not the pool.
  */
 async function mappaConLimite(elementi, limite, fn) {
   const esiti = new Array(elementi.length);
@@ -110,7 +119,7 @@ async function mappaConLimite(elementi, limite, fn) {
 
 export function createLocalModelStore({ rootDir, fsImpl = {}, now = () => new Date() } = {}) {
   if (typeof rootDir !== 'string' || !isAbsolute(rootDir)) throw new LocalModelStoreError('rootDir must be absolute', 'MODEL_STORE_MISCONFIGURED');
-  const fs = { mkdir, readFile, readdir, rename, rm, stat, writeFile, ...fsImpl };
+  const fs = { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile, ...fsImpl };
   const manifestDir = join(rootDir, 'manifests');
   const locks = new Set();
   const manifestPath = (id) => join(manifestDir, `${id}.json`);
@@ -167,6 +176,9 @@ export function createLocalModelStore({ rootDir, fsImpl = {}, now = () => new Da
   let revisione = 0;
   /** @type {{revisione: number, firma: number, modelli: Array}|null} */
   let elencoInCache = null;
+  /** Row 88: the manifests the last disk read of list() skipped as corrupt, sorted by id. */
+  let manifestiRotti = [];
+  const listCorrupt = () => manifestiRotti.map((voce) => ({ ...voce }));
 
   /**
    * La firma della cartella, o `null` se non si può leggere. `null` NON è una
@@ -199,7 +211,70 @@ export function createLocalModelStore({ rootDir, fsImpl = {}, now = () => new Da
     }
   }
 
+  /*
+   * Row 88: the weights of a «ready» manifest are checked where every reader
+   * opens them, `<root>/<manifest.path>/<file.path>` (server.mjs load and
+   * router). The vision projector is optional (the server opens the model
+   * without it), so only the weights count. Missing, not a file, or a size
+   * that is not the one in the manifest ⇒ `missing`. Any other stat error
+   * (permissions, a busy disk) says nothing about the file: the manifest wins.
+   * Same idea as Hermes' downloader, which re-checks the destination before
+   * trusting it (pm/downloader.py:283).
+   */
+  /*
+   * Row 88, third round: the real path of the root is the same for every
+   * model of one list(), so it is resolved once per call (200 models were
+   * 1.5-2.4 times slower than before row 88). Lazy: no ready model, no realpath.
+   */
+  function radiceVeraUnaVolta() {
+    let promessa;
+    return () => (promessa ??= fs.realpath(rootDir));
+  }
+
+  async function conIPesiVerificati(manifest, radiceVera = radiceVeraUnaVolta()) {
+    if (!manifest || manifest.state !== 'ready') return manifest;
+    for (const file of manifest.files) {
+      if (eProiettore(file.path)) continue;
+      let informazioni;
+      try { informazioni = await fs.stat(join(rootDir, manifest.path, file.path)); }
+      catch (error) {
+        if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return { ...manifest, state: LOCAL_MODEL_MISSING };
+        continue;
+      }
+      if (!informazioni?.isFile?.() || informazioni.size !== file.bytes) return { ...manifest, state: LOCAL_MODEL_MISSING };
+      if (!await dentroLaRadice(join(rootDir, manifest.path, file.path), radiceVera)) return { ...manifest, state: LOCAL_MODEL_MISSING };
+    }
+    return manifest;
+  }
+
+  /*
+   * Row 88: `stat` follows a junction, so a model folder that is a junction to
+   * a folder OUTSIDE the models root, with a file of the right size, read
+   * «ready». The real path of the weights must stay under the real path of the
+   * root (a root reached through a junction is fine: both sides are resolved).
+   * Same containment as Hermes, agent/file_safety.py:98-106 (`_is_under` on
+   * realpaths) and pm/packages.py:422 (a link is kept only if its realpath is
+   * under the root). ENOENT ⇒ outside; any other realpath error says nothing
+   * about the file, so it does not turn a model «missing».
+   */
+  async function dentroLaRadice(percorso, radiceVera) {
+    let radice;
+    let vero;
+    try {
+      radice = await radiceVera();
+      vero = await fs.realpath(percorso);
+    } catch (error) {
+      return !(error?.code === 'ENOENT' || error?.code === 'ENOTDIR');
+    }
+    const strada = relative(radice, vero);
+    return strada !== '' && !strada.startsWith('..') && !isAbsolute(strada);
+  }
+
   async function inspect(id) {
+    return conIPesiVerificati(await leggiManifesto(id));
+  }
+
+  async function leggiManifesto(id) {
     if (typeof id !== 'string' || !ID.test(id)) throw invalid('id is invalid');
     let contents;
     try {
@@ -232,9 +307,12 @@ export function createLocalModelStore({ rootDir, fsImpl = {}, now = () => new Da
     if (!LOCAL_MODEL_STATES.includes(state)) throw invalid('state is invalid');
     const current = await inspect(id);
     if (!current) throw new LocalModelStoreError(`model ${id} not found`, 'MODEL_NOT_FOUND');
-    const manifest = validateManifest({ ...current, state, updatedAt: now().toISOString() }, rootDir);
+    // Row 88: `name` lives in its own <id>.name.json, never in the manifest; inspect() adds it,
+    // so it is taken off before the strict validation and put back on the answer.
+    const { name, ...senzaNome } = current;
+    const manifest = validateManifest({ ...senzaNome, state, updatedAt: now().toISOString() }, rootDir);
     await persist(manifest);
-    return manifest;
+    return name === undefined ? manifest : { ...manifest, name };
   }
 
   /**
@@ -249,17 +327,33 @@ export function createLocalModelStore({ rootDir, fsImpl = {}, now = () => new Da
     const firma = await firmaDellaCartella();
     if (!fresco && elencoInCache && firma !== null
       && elencoInCache.firma === firma && elencoInCache.revisione === revisione) {
-      return structuredClone(elencoInCache.modelli);
+      const radiceVera = radiceVeraUnaVolta();
+      return mappaConLimite(structuredClone(elencoInCache.modelli), LETTURE_IN_PARALLELO, (modello) => conIPesiVerificati(modello, radiceVera));
     }
 
     let entries;
     try { entries = await fs.readdir(manifestDir, { withFileTypes: true }); }
-    catch (error) { if (error?.code === 'ENOENT') return []; throw new LocalModelStoreError(`cannot list models: ${error.message}`, 'MODEL_READ_FAILED'); }
+    catch (error) {
+      if (error?.code === 'ENOENT') { manifestiRotti = []; return []; }
+      throw new LocalModelStoreError(`cannot list models: ${error.message}`, 'MODEL_READ_FAILED');
+    }
     const identificativi = [];
+    /*
+     * Row 88, third round: a stray file whose name is not a valid id («x -
+     * Copia.json» made by Explorer, «_x.json», «.json») used to fail the whole
+     * list() with MODEL_INVALID. It is skipped and recorded like a corrupt
+     * manifest; the other models stay listed.
+     */
+    const estranei = [];
     for (const entry of entries) {
       const name = typeof entry === 'string' ? entry : entry.name;
       if (!name.endsWith('.json') || name.endsWith('.name.json')) continue;
-      identificativi.push(name.slice(0, -5));
+      const id = name.slice(0, -5);
+      if (!ID.test(id)) {
+        estranei.push(Object.freeze({ id, code: 'MODEL_CORRUPT', message: `manifest file ${name} is not a valid model id` }));
+        continue;
+      }
+      identificativi.push(id);
     }
     /*
      * La revisione si legge PRIMA delle letture: se una scrittura arriva mentre
@@ -268,7 +362,23 @@ export function createLocalModelStore({ rootDir, fsImpl = {}, now = () => new Da
      * fotografia scattata a metà di una scrittura.
      */
     const revisionePrimaDiLeggere = revisione;
-    const letti = await mappaConLimite(identificativi, LETTURE_IN_PARALLELO, (id) => inspect(id));
+    // Row 88: the cache keeps the manifests as read; the verdict on the weights is taken again on every list().
+    /*
+     * Row 88: one corrupt manifest used to make the whole list() fail, so every
+     * other model vanished. Now that id is skipped and recorded (listCorrupt),
+     * the others stay. Only MODEL_CORRUPT is skipped: a read error of the disk
+     * still fails the list, as before.
+     */
+    const rotti = [...estranei];
+    const letti = await mappaConLimite(identificativi, LETTURE_IN_PARALLELO, async (id) => {
+      try { return await leggiManifesto(id); }
+      catch (error) {
+        if (!(error instanceof LocalModelStoreError) || error.code !== 'MODEL_CORRUPT') throw error;
+        rotti.push(Object.freeze({ id, code: error.code, message: error.message }));
+        return null;
+      }
+    });
+    manifestiRotti = rotti.sort((a, b) => a.id.localeCompare(b.id));
     const models = letti.filter((model) => model).sort((a, b) => a.id.localeCompare(b.id));
 
     const firmaDopo = await firmaDellaCartella();
@@ -277,7 +387,8 @@ export function createLocalModelStore({ rootDir, fsImpl = {}, now = () => new Da
     } else {
       elencoInCache = null;
     }
-    return models;
+    const radiceVera = radiceVeraUnaVolta();
+    return mappaConLimite(models, LETTURE_IN_PARALLELO, (modello) => conIPesiVerificati(modello, radiceVera));
   }
 
   async function lock(id) {
@@ -342,5 +453,5 @@ export function createLocalModelStore({ rootDir, fsImpl = {}, now = () => new Da
     return { ...current, name: name.trim() };
   }
 
-  return Object.freeze({ inspect, list, register, setState, lock, unlock, remove, rename: renameModel });
+  return Object.freeze({ inspect, list, listCorrupt, register, setState, lock, unlock, remove, rename: renameModel });
 }

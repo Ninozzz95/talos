@@ -1,0 +1,102 @@
+/* Console Kali di TALOS Cyber (B5-UI, 16/12/2026): il bozzetto approvato `kali-variante-B.html` (una colonna), con i gettoni di
+   tokens.css e le primitive di primitives.css. Le classi proprie hanno il prefisso `tk-` e vivono sotto `.talos-kali`.
+   Niente barra «tieni premuto»: dal 16/12 si consente con un clic. */
+.talos-kali{display:flex;flex-direction:column;min-height:100%;background:var(--talos-background);color:var(--talos-text);font-family:var(--talos-font-ui)}
+.talos-kali .talos-button--piccolo{min-height:1.9rem;padding:0 .7rem;font-size:12.5px}
+.talos-kali .tk-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:var(--talos-radius-pill);font-size:12px;border:1px solid var(--talos-border);color:var(--talos-assistant-text)}
+.talos-kali .tk-badge--ok{border-color:#3e5c4a;color:var(--talos-success)}
+.talos-kali .tk-badge--attenzione{border-color:var(--talos-accent-border);color:var(--talos-warning);background:var(--talos-accent-soft)}
+.talos-kali .tk-badge--no{border-color:#6b3a3a;color:var(--talos-danger)}
+.talos-kali .tk-badge--info{border-color:#3d5470;color:var(--talos-info)}
+.talos-kali .tk-topbar{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--talos-border)}
+.talos-kali .tk-tab{padding:6px 12px;border-radius:9px;color:var(--talos-muted);font-size:13px;border:1px solid transparent}
+.talos-kali .tk-tab--on{color:var(--talos-text);background:var(--talos-card);border-color:var(--talos-border)}
+.talos-kali .tk-punto{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--talos-success);margin-right:6px}
+.talos-kali .tk-spazio{flex:1}
+.talos-kali .tk-colonna{display:flex;flex-direction:column;flex:1;min-height:0}
+.talos-kali .tk-ambito-barra{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--talos-border);background:var(--talos-panel)}
+.talos-kali .tk-ambito-barra .tk-titolo{font-weight:600}
+.talos-kali .tk-ambito-barra .tk-fine{margin-left:auto;display:flex;gap:6px}
+.talos-kali .tk-lab{border-left:3px solid var(--talos-info)}
+.talos-kali .tk-terminale{flex:1;min-height:340px;background:#141518;border-top:1px solid var(--talos-border-subtle);padding:14px 16px;font:12.5px/1.6 var(--talos-font-mono);color:#d9d6cf;overflow:auto;white-space:pre-wrap;margin:0}
+.talos-kali .tk-terminale .tk-p{color:var(--talos-success)}
+.talos-kali .tk-terminale .tk-d{color:var(--talos-info)}
+.talos-kali .tk-terminale .tk-g{color:var(--talos-muted)}
+.talos-kali .tk-terminale .tk-r{color:var(--talos-danger)}
+.talos-kali .tk-terminale .tk-a{color:var(--talos-warning)}
+.talos-kali .tk-cursore{display:inline-block;width:8px;height:15px;background:var(--talos-accent);vertical-align:text-bottom;animation:tk-bl 1.1s steps(1) infinite}
+@keyframes tk-bl{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.talos-kali .tk-cursore{animation:none}}
+.talos-kali .tk-cassetto{border-top:1px solid var(--talos-border);background:var(--talos-panel)}
+.talos-kali .tk-cassetto>summary{display:flex;align-items:center;gap:8px;padding:8px 16px;cursor:pointer;font-size:12.5px;color:var(--talos-muted)}
+.talos-kali .tk-registro{display:flex;flex-direction:column;min-width:0;max-height:420px}
+.talos-kali .tk-registro h3{margin:0;font-size:13px}
+.talos-kali .tk-registro-testa{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--talos-border)}
+.talos-kali .tk-catena{margin:10px 14px;padding:9px 12px;border-radius:11px;border:1px solid #3e5c4a;background:rgb(131 194 157 / 7%);font-size:12.5px;color:var(--talos-success)}
+.talos-kali .tk-catena--rotta{border-color:#6b3a3a;background:rgb(225 131 131 / 6%);color:var(--talos-danger)}
+.talos-kali .tk-catena small{display:block;color:var(--talos-muted);margin-top:2px}
+.talos-kali .tk-voci{list-style:none;margin:0;padding:0 8px 8px;overflow:auto;flex:1}
+.talos-kali .tk-voce{display:grid;grid-template-columns:44px 1fr auto;gap:2px 8px;padding:8px 6px;border-bottom:1px solid var(--talos-border-subtle);font-size:12px}
+.talos-kali .tk-voce .tk-ora{color:var(--talos-muted);font-family:var(--talos-font-mono);font-size:11.5px}
+.talos-kali .tk-voce code{grid-column:2/4;overflow-wrap:anywhere;color:var(--talos-assistant-text)}
+.talos-kali .tk-voce .tk-chi{color:var(--talos-muted)}
+.talos-kali .tk-voce .tk-esito{justify-self:end}
+.talos-kali .tk-ok{color:var(--talos-success)}
+.talos-kali .tk-no{color:var(--talos-danger)}
+.talos-kali .tk-at{color:var(--talos-warning)}
+.talos-kali .tk-voce .tk-firma{grid-column:2/4;color:var(--talos-muted);font-size:11px}
+.talos-kali .tk-registro-piede{padding:10px 14px;border-top:1px solid var(--talos-border);display:flex;gap:6px;flex-wrap:wrap}
+.talos-kali details.tk-avanzato{margin:12px 0 0;border:1px solid var(--talos-border);border-radius:11px;padding:8px 12px;background:var(--talos-card-subtle)}
+.talos-kali details.tk-avanzato summary{cursor:pointer;color:var(--talos-muted);font-size:12.5px}
+.talos-kali details.tk-avanzato dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:8px 0 2px;font-size:12.5px}
+.talos-kali details.tk-avanzato dt{color:var(--talos-muted)}
+.talos-kali details.tk-avanzato dd{margin:0;overflow-wrap:anywhere}
+.talos-kali .tk-pagina{flex:1;display:flex;justify-content:center;padding:36px 20px;overflow:auto}
+.talos-kali .tk-scheda{width:min(680px,100%);background:var(--talos-panel);border:1px solid var(--talos-border);border-radius:var(--talos-radius-card);box-shadow:var(--talos-shadow-card);padding:22px 24px;align-self:flex-start}
+.talos-kali .tk-scheda h2{margin:0 0 6px;font-size:19px}
+.talos-kali .tk-scheda h3{margin:18px 0 4px;font-size:15px}
+.talos-kali .tk-scheda p{margin:6px 0;color:var(--talos-assistant-text)}
+.talos-kali .tk-sotto{color:var(--talos-muted);font-size:12.5px}
+.talos-kali .tk-riquadri{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+.talos-kali .tk-riquadro{border:1px solid var(--talos-border);border-radius:11px;padding:10px 12px;background:var(--talos-card-subtle)}
+.talos-kali .tk-riquadro b{display:block;font-size:17px}
+.talos-kali .tk-riquadro span{color:var(--talos-muted);font-size:12px}
+.talos-kali .tk-elenco-punti{margin:10px 0;padding-left:18px;color:var(--talos-assistant-text)}
+.talos-kali .tk-elenco-punti li{margin:3px 0}
+.talos-kali .tk-azioni{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;align-items:center}
+.talos-kali .tk-carte{padding:0 16px}
+.talos-kali .talos-approval--rifiuto{border-color:#6b3a3a}
+.talos-kali .talos-approval__cmd{padding:10px 14px;background:#141518;border-bottom:1px solid var(--talos-border);font:12.5px/1.5 var(--talos-font-mono);overflow-wrap:anywhere}
+.talos-kali .tk-seconda{margin:0 14px 12px;padding:10px 12px;border:1px dashed var(--talos-danger);border-radius:11px;background:rgb(225 131 131 / 6%)}
+.talos-kali .tk-seconda p{margin:3px 0;font-size:13px}
+.talos-kali .tk-campo{display:grid;gap:4px;margin:10px 0}
+.talos-kali .tk-campo label{font-size:12.5px;color:var(--talos-muted)}
+.talos-kali .tk-campo input,.talos-kali .tk-seconda input{font:13px var(--talos-font-ui);color:var(--talos-text);background:var(--talos-window-bg);border:1px solid var(--talos-border-strong);border-radius:9px;padding:8px 10px}
+.talos-kali .tk-seconda input{width:100%;box-sizing:border-box;margin-top:6px}
+.talos-kali .tk-errore{color:var(--talos-danger);font-size:12.5px}
+.talos-kali .tk-riga2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.talos-kali .tk-bersagli{list-style:none;margin:6px 0;padding:0;display:grid;gap:6px}
+.talos-kali .tk-bersagli li{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--talos-border);border-radius:9px;font-size:13px}
+.talos-kali .tk-bersagli li code{flex:1}
+.talos-kali .tk-schede-prova{display:flex;gap:6px;margin:8px 0}
+.talos-kali .tk-prova{border:1px solid var(--talos-border);border-radius:11px;padding:12px;background:#141518}
+.talos-kali .tk-copia{display:flex;gap:8px;align-items:center;margin:6px 0}
+.talos-kali .tk-copia code{flex:1;padding:6px 8px;border:1px solid var(--talos-border);border-radius:7px;background:var(--talos-window-bg);overflow-wrap:anywhere}
+.talos-kali .tk-passi{counter-reset:tkp;list-style:none;padding:0;margin:8px 0}
+.talos-kali .tk-passi>li{counter-increment:tkp;position:relative;padding-left:26px;margin:6px 0;font-size:13px}
+.talos-kali .tk-passi>li::before{content:counter(tkp);position:absolute;left:0;top:1px;width:18px;height:18px;border-radius:50%;background:var(--talos-card);border:1px solid var(--talos-border-strong);font-size:11px;display:grid;place-items:center}
+.talos-kali .tk-interruttore{display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
+.talos-kali .tk-interruttore input{position:absolute;opacity:0;width:1px;height:1px}
+.talos-kali .tk-interruttore i{flex:none;width:34px;height:20px;border-radius:10px;background:var(--talos-card);border:1px solid var(--talos-border-strong);position:relative}
+.talos-kali .tk-interruttore i::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--talos-muted)}
+.talos-kali .tk-interruttore input:checked+i{background:var(--talos-accent-soft);border-color:var(--talos-accent)}
+.talos-kali .tk-interruttore input:checked+i::after{left:16px;background:var(--talos-accent)}
+.talos-kali .tk-interruttore input:focus-visible+i{outline:2px solid var(--talos-accent);outline-offset:2px}
+/* Giro 2 (16/12/2026): la console montata nel Terminale (bozzetto B) */
+.talos-kali-casa{flex:1 1 auto;min-height:0;overflow:auto}
+.talos-kali-casa[hidden]{display:none}
+.talos-schede__kali.tk-scheda-kali--on{background:var(--talos-surface-2,rgba(255,255,255,.06));color:var(--talos-text);box-shadow:inset 0 -2px 0 var(--talos-warning,#d29922)}
+.talos-kali .tk-ambito-dettagli dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0}
+.talos-kali .tk-ambito-dettagli dt{color:var(--talos-muted)}
+.talos-kali .tk-ambito-dettagli dd{margin:0}
+.talos-kali .tk-avviso{margin:4px 0}

@@ -13,7 +13,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse as creaOspiteVero, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
+// prove veloci 4j: the two checks after an action (250 + 600 ms) wait 1 ms; same number of re-reads, same results
+const creaOspiteComputerUse = (opzioni) => creaOspiteVero({ attesaVerifica: [1, 1], ...opzioni });
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
@@ -96,6 +98,7 @@ function sessione({ testoDellaPersona, risposte }) {
     domande, contenuti, eventi,
     valore: {
       testoDellaPersona,
+      motoRidotto: true, // prove veloci 4j: the cursor does not fly (250-850 ms in 50 ms slices); the click and its checks stay the same
       chiediModello: async ({ contenuto }) => { contenuti.push(contenuto); const r = risposte[Math.min(n, risposte.length - 1)]; n += 1; return { testo: JSON.stringify(r), usage: null }; },
       chiediDomanda: async (q) => { validaDomandeUtente(q); domande.push(q[0].question); return { status: 'answered', answers: { [q[0].id]: 'Allow' } }; },
       emetti: (nome, dati) => { eventi.push({ nome, dati }); },

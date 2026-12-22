@@ -24,8 +24,8 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmdirSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { talosLavora, verificaPermessoScrittura } from '../src/kernel/talosHarness.mjs';
-import { bloccataDa, comandoNominaUnaBloccata, credenzialeDellaCasaLetta, motivoDaChiedere, scritturaDiUnaCredenziale } from '../src/path-policy.mjs';
+import { posizioneNelProgetto, talosLavora, verificaPermessoScrittura } from '../src/kernel/talosHarness.mjs';
+import { bloccataDa, comandoNominaUnaBloccata, credenzialeDellaCasaLetta, grafieDelPercorso, motivoDaChiedere, scritturaDiUnaCredenziale } from '../src/path-policy.mjs';
 import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 const WINDOWS = process.platform === 'win32';
@@ -309,18 +309,31 @@ test('GRAFIE-DS1 — `C:\\\\cartella\\\\…` e `C://cartella//…` sono lo stess
 
 /* ===== I prefissi lunghi e la rete che è questo computer ===== */
 
-/* La 0.2.1 dice «irrisolvibile» a un prefisso di dispositivo verso un file qualunque solo quando `realpathSync` (quello JS) non sa dire
-   il percorso vero della grafia com'è scritta, e questo dipende da Node: v24.18 dà EISDIR su `\\?\C:\…`, v24.22 lo risolve (runner
-   GitHub, PR 96). L'atteso si misura qui, sullo stesso Node e sulla stessa grafia; i rifiuti delle bloccate sopra non ne dipendono. */
-const comeNellaZeroDueUno = (g) => {
-  const scritto = resolve(g);
-  assert.ok(existsSync(scritto), `il file qualunque c è: ${scritto}`);
-  try { realpathSync(scritto); return false; } catch { return true; }
+/* Cura 029 (16/12/2026, decisione del giudice): la 0.2.1 diceva «irrisolvibile» a un prefisso di dispositivo verso un file qualunque
+   quando `realpathSync` (quello JS) non sapeva dire il percorso vero (Node 24.18: EISDIR su `\\?\C:\…`). Ora `\\?\C:\…` e `\\.\C:\…`
+   si risolvono col percorso vero NATIVO, su ogni Node: una bloccata resta rifiutata (sopra), un file qualunque non lo è più.
+   CONDIZIONE, qui dentro: risolto, il posto fuori dal progetto resta sotto la STESSA politica del percorso scritto normale. Fuori dalla
+   radice = carta o rifiuto come prima, mai concesso in silenzio: in «su richiesta» e «scrittura nel progetto» una carta e niente
+   consenso, a ogni livello lo stesso esito e le stesse carte del percorso normale, e `posizioneNelProgetto` dice «fuori». */
+const restaFuoriComeIlNormale = async (g, normale) => {
+  assert.equal((await posizioneNelProgetto(f.progetto, g)).dentro, false, `fuori dal progetto: ${g}`);
+  for (const tipo of ['leggi', 'scrivi']) {
+    for (const livello of LIVELLI) {
+      const azione = { tipo, percorso: g, ...(tipo === 'scrivi' ? { contenuto: 'x' } : {}) };
+      const conPrefisso = await carte(azione, livello);
+      const scrittoNormale = await carte({ ...azione, percorso: normale }, livello);
+      assert.equal(conPrefisso.esito.consentito, scrittoNormale.esito.consentito, `${tipo}, ${livello}: lo stesso esito del percorso normale: ${g}`);
+      assert.equal(conPrefisso.chieste.length, scrittoNormale.chieste.length, `${tipo}, ${livello}: le stesse carte del percorso normale: ${g}`);
+      if (livello === 'accesso-pieno') continue;
+      assert.equal(conPrefisso.chieste.length, 1, `${tipo}, ${livello}: una carta, mai il silenzio: ${g}`);
+      assert.notEqual(conPrefisso.esito.consentito, true, `${tipo}, ${livello}: mai concesso: ${g}`);
+    }
+  }
 };
 
 const prefissi = (p) => [`${BS}${BS}?${BS}${p}`, `${BS}${BS}.${BS}${p}`, `${BS}${BS}localhost${BS}${p.slice(0, 1).toLowerCase()}${DOLLARO}${p.slice(2)}`, `${BS}${BS}127.0.0.1${BS}${p.slice(0, 1)}${DOLLARO}${p.slice(2)}`];
 
-test('GRAFIE-PL1 — `\\\\?\\C:\\…`, `\\\\.\\C:\\…`, `\\\\localhost\\c$\\…`: scrivere una credenziale di casa è vietato, una cartella bloccata è rifiutata', { skip: SALTA }, () => {
+test('GRAFIE-PL1 — `\\\\?\\C:\\…`, `\\\\.\\C:\\…`, `\\\\localhost\\c$\\…`: scrivere una credenziale di casa è vietato, una cartella bloccata è rifiutata', { skip: SALTA }, async () => {
   for (const g of prefissi(join(f.casa, '.ssh', 'authorized_keys'))) {
     assert.equal(scritturaDiUnaCredenziale(g, { cartella: f.progetto, home: f.casa })?.percorso.toLowerCase(), join(f.casa, '.ssh', 'authorized_keys').toLowerCase(), `chi scrive: ${g}`);
   }
@@ -335,12 +348,9 @@ test('GRAFIE-PL1 — `\\\\?\\C:\\…`, `\\\\.\\C:\\…`, `\\\\localhost\\c$\\…
   for (const g of prefissi(join(f.altro, 'nota.txt'))) {
     assert.equal(scritturaDiUnaCredenziale(g, { cartella: f.progetto, home: f.casa }), null, g);
     assert.equal(comandoNominaUnaBloccata(`type ${g}`, { cartella: f.progetto, bloccati: [f.bloccata] }), null, `un comando non è rifiutato: ${g}`);
-    /* dall'attrezzo, `\\?\` e `\\.\` verso un file qualunque rispondono come nella 0.2.1 sullo stesso Node (mai un rifiuto in meno); la rete di questo computer non è bloccata */
-    const esito = bloccataDa(g, { cartella: f.progetto, bloccati: [f.bloccata] });
-    if (/^[\\/]{2}[?.][\\/]/u.test(g)) {
-      if (comeNellaZeroDueUno(g)) assert.equal(esito?.irrisolvibile, true, `come nella 0.2.1: ${g}`);
-      else assert.equal(esito, null, `come nella 0.2.1 su questo Node, che il percorso vero lo sa dire: ${g}`);
-    } else assert.equal(esito, null, g);
+    /* dall'attrezzo, `\\?\` e `\\.\` verso un file qualunque si risolvono col percorso vero nativo: non è la bloccata; la rete di questo computer non è bloccata */
+    assert.equal(bloccataDa(g, { cartella: f.progetto, bloccati: [f.bloccata] }), null, `non è la bloccata: ${g}`);
+    if (/^[\\/]{2}[?.][\\/]/u.test(g)) await restaFuoriComeIlNormale(g, join(f.altro, 'nota.txt'));
   }
   assert.equal(scritturaDiUnaCredenziale(`${BS}${BS}archivio-di-rete${BS}condivisa${f.casa.slice(2)}${BS}.ssh${BS}authorized_keys`, { cartella: f.progetto, home: f.casa }), null, 'la rete vera non è la casa');
 });
@@ -357,6 +367,33 @@ test('GRAFIE-PL2 — il secondo nome (collegamento fisico) di un `.env` scritto 
   for (const g of prefissi(join(f.progetto, 'nota.txt'))) {
     assert.equal(motivoDaChiedere({ tipo: 'shell', comando: `type ${g}`, cartella: f.progetto, home: f.casa, accessoPieno: false })?.classe, undefined, g);
   }
+});
+
+/* Giudice, verifica 8.3 giro 2 (16/12/2026), A25 e B28: dopo `\\?\` o `\\.\` la lettera del disco è il primo pezzo vero (come in
+   `senzaStreamNtfs`), non uno stream. Prima la grafia senza punti finali diventava `\\?\C\…`: una bloccata scritta `bloccata.\` col
+   prefisso passava, e un file NUOVO del progetto scritto col prefisso chiedeva una carta (la grafia rotta non si risolveva). */
+test('GRAFIE-PL3 — dopo `\\\\?\\` e `\\\\.\\` «C:» resta il disco: la bloccata col punto finale è rifiutata, un file nuovo del progetto non chiede', { skip: SALTA }, async () => {
+  const lunghi = (p) => [`${BS}${BS}?${BS}${p}`, `${BS}${BS}.${BS}${p}`];
+  for (const g of lunghi(`${f.bloccata}.${BS}privato.txt`)) {
+    assert.deepEqual(bloccataDa(g, { cartella: f.progetto, bloccati: [f.bloccata] }), { radice: f.bloccata }, `col punto finale: ${g}`);
+    assert.ok(grafieDelPercorso(g).includes(g.slice(0, 4) + join(f.bloccata, 'privato.txt')), `la grafia tiene «${L}:»: ${g}`);
+  }
+  /* solo `\\?\`: `\\.\` è letto come un posto del dispositivo (BUG-024-UNC, genere «nt») e resta prudente, chiede */
+  for (const g of lunghi(join(f.progetto, 'src', 'nuovo-pl3.txt')).slice(0, 1)) {
+    const posto = await posizioneNelProgetto(f.progetto, g);
+    assert.equal(posto.dentro, true, `dentro: ${g}`);
+    assert.equal(posto.verificato, true, `verificato: ${g}`);
+    for (const livello of ['scrittura-progetto', 'accesso-pieno']) {
+      const conPrefisso = await carte({ tipo: 'scrivi', percorso: g, contenuto: 'x' }, livello);
+      const scrittoNormale = await carte({ tipo: 'scrivi', percorso: join(f.progetto, 'src', 'nuovo-pl3.txt'), contenuto: 'x' }, livello);
+      assert.equal(conPrefisso.chieste.length, 0, `${livello}: nessuna carta: ${g}`);
+      assert.equal(conPrefisso.esito.consentito, scrittoNormale.esito.consentito, `${livello}: lo stesso esito del normale: ${g}`);
+    }
+  }
+  /* al contrario: lo stesso file nuovo FUORI dal progetto, col prefisso, chiede ancora la carta e non è mai concesso */
+  for (const g of lunghi(join(f.altro, 'nuovo-pl3.txt'))) await restaFuoriComeIlNormale(g, join(f.altro, 'nuovo-pl3.txt'));
+  /* e `.\C:x` (lo stream «x» del file «C», senza prefisso) resta tagliato come prima */
+  assert.ok(grafieDelPercorso(`.${BS}C:x`).includes(`.${BS}C`), 'uno stream senza prefisso si toglie');
 });
 
 /* ===== Le altre grafie della casa ===== */

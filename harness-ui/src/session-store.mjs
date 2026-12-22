@@ -39,6 +39,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { rigaJson } from './kernel/riga-json.mjs';
+import { domandaPerIlDisco } from './forme-di-segreto.mjs';
 import { promises as fsp, constants as fsConstants, createReadStream, createWriteStream, mkdirSync, appendFileSync, closeSync, existsSync, fstatSync, fsyncSync, linkSync, openSync, readdirSync, readFileSync, readSync, statSync, truncateSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
@@ -589,7 +590,7 @@ function verificaCodaAppendibile(percorso) {
  * già scritti coi caratteri crudi tornano leggibili.
  */
 export function rigaDelGiornale(record) {
-  return rigaJson(record);
+  return rigaJson(domandaPerIlDisco(record));
 }
 
 /*

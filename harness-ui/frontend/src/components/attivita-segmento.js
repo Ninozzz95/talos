@@ -38,7 +38,7 @@ import { ORDINE_SPECIE, SPECIE_ATTREZZI, fraseSpecie, iconaSpecie, nomeLeggibile
 import { argomentoDelRagionamento, etichettaRagionamento, formattaDurataRagionamento } from './ragionamento.js';
 import { leggiEsitoComando } from './esito-comando.js';
 import { accorciaPercorso } from './schede.js';
-import { oscuraPerStruttura } from '../../../src/forme-di-segreto.mjs';
+import { oscuraPerStruttura } from '../condivisi/forme-di-segreto.mjs';
 
 void renderizzaMarkdown; // il ragionamento aperto usa il renderer condiviso, che il prodotto monta da `app.js` (D14): qui non c'è una seconda copia
 

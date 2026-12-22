@@ -13,7 +13,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE, fraseFinale } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE, fraseFinale } from './freno-finto-029.mjs';
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
 import { creaRegistroLuoghi } from '../src/computer-use/luoghi-ricordati.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';

@@ -86,8 +86,9 @@ test('NUCLEO-VISTA-01: in Normale si legge la vista senza carta (nelle tre grafi
     ['shell', { comando: 'node leggi.mjs "$TALOS_ALLEGATI/nota.txt"' }],
     ['shell', { comando: 'node variabile.mjs' }],
     ['shell', { comando: 'node elenca.mjs "${TALOS_ALLEGATI}"' }],
-  ] });
-  assert.equal(chieste.length, 0, 'nessuna carta per leggere la vista');
+  ], chiedi: async () => true });
+  /* decisione dell owner 17/12 14:39 («solo letture semplici»): uno script del progetto che nomina la vista chiede la carta (qui accettata) */
+  assert.equal(chieste.length, 3, 'una carta per ogni script che nomina la vista; node variabile.mjs non la nomina');
   assert.match(esiti[0], /contenuto della nota/u);
   assert.match(esiti[1], /contenuto della nota/u);
   assert.match(esiti[2], /vista=\$TALOS_ALLEGATI/u, 'la variabile c è, e nell uscita si legge col suo nome');
@@ -133,7 +134,7 @@ test('NUCLEO-VISTA-a: un allegato cambiato dopo il caricamento esce dalla vista 
   const b = banco(t);
   writeFileSync(b.dati.percorso, 'manomesso');
   scriptDiProva(b);
-  const { esiti } = await giro(b, { chiamate: [['shell', { comando: 'node elenca.mjs "$TALOS_ALLEGATI"' }]] });
+  const { esiti } = await giro(b, { chiamate: [['shell', { comando: 'node elenca.mjs "$TALOS_ALLEGATI"' }]], chiedi: async () => true });
   assert.match(esiti[0], /WARNING: attached file changed after upload.*dati\.bin/u);
   assert.match(esiti[0], /nota\.txt/u);
   assert.doesNotMatch(esiti[0].split('WARNING')[0], /dati\.bin/u, 'il file cambiato non è nella vista');

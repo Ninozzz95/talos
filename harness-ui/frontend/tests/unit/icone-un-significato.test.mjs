@@ -81,8 +81,13 @@ test('ICONE-08 un significato, un disegno: i punti che uno scambio avrebbe rotto
   assert.deepEqual(cervello, ['index.template.html', 'src/components/attivita-segmento.js'].sort(), 'il cervello è del Ragionamento');
   // unione del 03/11: le parole del computer use («send» come azione protetta, e il suo testo inglese) non sono icone
   const parole = (p) => p === 'src/components/computer-use/parole.js' || p.startsWith('src/i18n/');
-  assert.equal(usiDi('send', tutti().filter((p) => !parole(p)).map((p) => righeDiCodice(p).join('\n')).filter((_, i, l) => l.length).join('\n').replace(/data-[a-z-]*="send"/gu, '')), 0, 'l\'aeroplanino non c\'è più');
-  assert.equal(usiDi('send', "x = icona(doc, 'send')"), 1, 'al contrario: un\'icona vera si conta ancora');
+  /* 20/12/2026: la conferma d'invio del computer use (08bc98a06) usa «send» come FASE della sessione e come AZIONE del pulsante, col
+     disegno `mail`. Si tolgono solo quelle forme esatte, non i due file: un aeroplanino scritto lì dentro si conta ancora. */
+  const senzaNomiDiFase = (testo) => testo.replace(/data-[a-z-]*="send"/gu, '').replace(/\.phase === 'send'/gu, '')
+    .replace(/'payment','send'\]\.includes\(s\.phase\)/gu, '').replace(/\bbtn\('send',/gu, '').replace(/approve:'send',send:'send' \}\)\[a\]/gu, '');
+  assert.equal(usiDi('send', senzaNomiDiFase(tutti().filter((p) => !parole(p)).map((p) => righeDiCodice(p).join('\n')).join('\n'))), 0, 'l\'aeroplanino non c\'è più');
+  assert.equal(usiDi('send', senzaNomiDiFase("x = icona(doc, 'send')")), 1, 'al contrario: un\'icona vera si conta ancora');
+  assert.equal(usiDi('send', senzaNomiDiFase("btn('send',conta('approve',1),'send','primary'); I('send')")), 2, 'al contrario: l\'azione no, il suo disegno sì');
   const memoria = leggi('src/components/memoria.js');
   assert.equal(new Set([...memoria.matchAll(/icona:'([a-z-]+)'/gu)].map((m) => m[1])).size, 1, 'una sola icona per tutti i generi');
 });

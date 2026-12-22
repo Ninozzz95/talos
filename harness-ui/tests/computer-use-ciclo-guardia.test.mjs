@@ -40,7 +40,7 @@ test('GUARDIA-CICLO-01: spenta di serie (anche con valori che non sono true): ne
   for (const guardia of [undefined, { accesa: false }, { accesa: 'true' }, { accesa: 1 }, null]) {
     const p = porte({ risposte: [{ azioni: [premi(), premi()] }] });
     const r = await eseguiCompito({ testoDellaPersona: 'vai avanti', politica: PIENO, porte: p.porte, ...(guardia === undefined ? {} : { guardia }) });
-    assert.equal(r.esito, 'riuscito', JSON.stringify(guardia));
+    assert.equal(r.outcome, 'unverified', JSON.stringify(guardia));
     assert.equal(domandeGuardia(p).length, 0);
     assert.equal(eventiGuardia(p).length, 0);
     assert.equal(p.eseguite.length, 2, 'spenta: il lotto resta di due azioni');
@@ -50,7 +50,7 @@ test('GUARDIA-CICLO-01: spenta di serie (anche con valori che non sono true): ne
 test('GUARDIA-CICLO-02: accesa su un sito delicato, la carta viene PRIMA di qualunque azione, e dopo il sì si va', async () => {
   const p = porte({ risposte: [{ azioni: [premi()] }] });
   const r = await eseguiCompito({ testoDellaPersona: 'vai avanti', politica: PIENO, porte: p.porte, guardia: ACCESA });
-  assert.equal(r.esito, 'riuscito');
+  assert.equal(r.outcome, 'unverified');
   assert.equal(p.ordine[0], 'domanda:guardia', 'la carta prima di tutto');
   // variante A (decisione 145): la carta dice che torna ogni 5 minuti di azioni
   assert.deepEqual(domandeGuardia(p)[0], { motivo: 'guardia', tipo: 'guardia', sito: 'unicredit.it', perche: 'ingresso', rinnovo: 'ogni-5-minuti-di-azioni' });
@@ -80,7 +80,7 @@ test('GUARDIA-CICLO-04: senza la porta della persona la guardia ferma, non va av
 test('GUARDIA-CICLO-05 (variante A): dentro la guardia il lotto si chiude dopo un\'azione che cambia qualcosa; il resto non parte', async () => {
   const p = porte({ risposte: [{ azioni: [premi(), premi('b2'), premi()] }, { fine: { riuscito: true } }] });
   const r = await eseguiCompito({ testoDellaPersona: 'x', politica: PIENO, porte: p.porte, guardia: ACCESA });
-  assert.equal(r.esito, 'riuscito');
+  assert.equal(r.outcome, 'unverified');
   assert.equal(p.eseguite.length, 1);
   // giro 2 della 0.2.1-CU: il resto di un lotto sta su UNA riga che dice quante azioni e di che tipo (prima erano due righe, una per azione)
   assert.deepEqual(r.storia.filter((riga) => riga.includes('non-eseguita')), ['passo 1: azioni 2-3 del lotto (premi ×2) → non-eseguita'], r.storia.join(' | '));
@@ -102,7 +102,7 @@ test('GUARDIA-CICLO-07: a metà lotto lo schermo entra in una banca: il resto de
   // prima azione sul negozio; da lì in poi lo schermo è la banca
   const p = porte({ risposte: [{ azioni: [premi(), premi('b2'), premi()] }, { azioni: [premi()] }], guarda: (fatte) => (fatte === 0 ? negozio() : banca()) });
   const r = await eseguiCompito({ testoDellaPersona: 'x', politica: PIENO, porte: p.porte, guardia: ACCESA });
-  assert.equal(r.esito, 'riuscito');
+  assert.equal(r.outcome, 'unverified');
   const primaDomanda = p.ordine.indexOf('domanda:guardia');
   assert.equal(primaDomanda, 1, `una sola azione prima della carta: ${p.ordine.join(',')}`);
   assert.ok(r.storia.some((riga) => riga.includes('non-eseguita')));
@@ -183,7 +183,7 @@ test('GUARDIA-CICLO-14: nell\'app di una banca (decisione 145 bis) la carta arri
   const app = (over = {}) => ({ frenoArmato: true, elementi: ELEMENTI, app: 'com.unicredit', ...over });
   const p = porte({ risposte: [{ azioni: [premi(), premi('b2')] }], guarda: () => app() });
   const r = await eseguiCompito({ testoDellaPersona: 'x', politica: PIENO, porte: p.porte, guardia: ACCESA });
-  assert.equal(r.esito, 'riuscito');
+  assert.equal(r.outcome, 'unverified');
   assert.equal(p.ordine[0], 'domanda:guardia');
   assert.deepEqual(domandeGuardia(p)[0], { motivo: 'guardia', tipo: 'guardia', sito: 'com.unicredit', perche: 'ingresso', rinnovo: 'ogni-5-minuti-di-azioni', genere: 'app' });
   // variante A: la carta arriva sul posto, prima dell'azione del passo 1 (non più in cima al giro, passo 0)
@@ -246,7 +246,7 @@ test('GUARDIA-CICLO-18 (D2): una lettura senza indirizzo nella STESSA app resta 
   const p = porte({ risposte: [{ azioni: [premi()] }, { azioni: [premi(), premi('b2'), premi()] }, { fine: { riuscito: true } }],
     guarda: (fatte) => (fatte === 0 ? banca({ app: 'Microsoft Edge' }) : { frenoArmato: true, elementi: ELEMENTI, app: 'Microsoft Edge' }) });
   const r = await eseguiCompito({ testoDellaPersona: 'x', politica: PIENO, porte: p.porte, guardia: ACCESA });
-  assert.equal(r.esito, 'riuscito');
+  assert.equal(r.outcome, 'unverified');
   assert.equal(p.eseguite.length, 2, 'dentro la guardia UNA azione per passo');
   const q = porte({ risposte: [{ azioni: [premi()] }, { azioni: [premi(), premi('b2')] }, { fine: { riuscito: true } }],
     guarda: (fatte) => (fatte === 0 ? banca({ app: 'Microsoft Edge' }) : { frenoArmato: true, elementi: ELEMENTI, app: 'Blocco note' }) });

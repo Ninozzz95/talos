@@ -1,10 +1,12 @@
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {compileRuleSet,evaluateRules,PATH_BOUNDARY_RULE,realPath} from './evaluate.ts';
+import {relativeAsciiFold} from './ascii-relative.ts';
+import {compileRuleSet,evaluateRules,insideAlias,PATH_BOUNDARY_RULE,realPath} from './evaluate.ts';
 /* A5h (0.7.0): an agent's card keeps its mark when it names a control file; A5i (0.6.17): a file command toward a TALOS control file
    asks in accept edits. Both by the kernel's own rule (path-policy.mjs ePercorsoDiControllo) */
 import {namesControlFile} from './control-path.ts';
+import {pathSpellings} from './real-path.ts';
 /* 0.6.17, the cmd cure: on Windows the command runs through cmd.exe, which reads quotes, `\"`, `, ; =` and `!VAR!` its own way */
 import {cmdUnreadableFileCommand,SHELL_IS_CMD} from './cmd-reading.ts';
 import {commandNamesAnotherComputer,commandNamesHomeCredential,isAnotherComputer,isHomeCredential} from './home-credentials.ts';
@@ -25,7 +27,7 @@ export interface PermissionEngine{decide(action:PermissionAction,context:{intera
 const FS_EDIT_OPTIONS:Record<string,Set<string>>={
   mkdir:new Set(['-p','-v']),touch:new Set(['-a','-m','-c']),rm:new Set(['-r','-R','-f','-rf','-fr','-d']),rmdir:new Set(['-p']),cp:new Set(['-r','-R','-f','-n','-p']),mv:new Set(['-f','-n']),
 };
-function insideProject(root:string,candidate:string){const rel=path.relative(path.resolve(root),path.resolve(candidate));return rel===''||(!rel.startsWith(`..${path.sep}`)&&rel!=='..'&&!path.isAbsolute(rel));}
+function insideProject(root:string,candidate:string){const rel=relativeAsciiFold(path.resolve(root),path.resolve(candidate));return rel===''||(!rel.startsWith(`..${path.sep}`)&&rel!=='..'&&!path.isAbsolute(rel));}
 /* A5i, 0.6.17 (19/11/2026). acceptEdits says yes alone to a filesystem command only when every operand, after what the shell would
    expand, lands inside the project and never where Write/Edit stop; in doubt it asks. Measured on 0.6.16: `~/x` was read as a folder
    INSIDE the project (the shell sends it to the home: GNU Bash manual, «Tilde Expansion»; Codex utils/absolute-path/src/lib.rs:28-36),
@@ -100,12 +102,15 @@ export function acceptEditsFilesystemCommand(command:string,projectRoot:string,i
   for(const operand of operands){
     /* `C:x` is read on that drive's current folder, which TALOS does not know */
     if(/^[A-Za-z]:(?![\\/])/u.test(operand))return false;
-    const abs=path.isAbsolute(operand)?path.resolve(operand):path.resolve(root,operand);
-    if(!insideProject(root,abs)||abs===root||protectedFirstSegment(path.relative(root,abs)))return false;
-    /* through a link, as Write is judged (evaluate.ts hardPathDeny): the real path must be inside and unprotected too; R5: the real
-       path of what the shell walks, `..` climbing from the folder a link leads to */
-    let real:string;try{real=realPath(walkedPath(root,operand));}catch{return false;}
-    if(!insideProject(realRoot,real)||real===realRoot||protectedFirstSegment(path.relative(realRoot,real)))return false;
+    /* short-names review (16/12/2026): cmd reads `giunz.\x` as `giunz\x`, so every spelling is judged (real-path.ts pathSpellings) */
+    for(const spelling of pathSpellings(operand)){
+      const abs=path.isAbsolute(spelling)?path.resolve(spelling):path.resolve(root,spelling);
+      if(!insideProject(root,abs)||abs===root||protectedFirstSegment(path.relative(root,abs)))return false;
+      /* through a link, as Write is judged (evaluate.ts hardPathDeny): the real path must be inside and unprotected too; R5: the real
+         path of what the shell walks, `..` climbing from the folder a link leads to */
+      let real:string;try{real=realPath(walkedPath(root,spelling));}catch{return false;}
+      if(!insideProject(realRoot,real)||real===realRoot||protectedFirstSegment(path.relative(realRoot,real)))return false;
+    }
   }
   return true;
 }
@@ -113,14 +118,18 @@ export function acceptEditsFilesystemCommand(command:string,projectRoot:string,i
 const PROTECTED_PROJECT_ROOTS=new Set(['.git','.talos-cli','.github','.vscode','.idea','.husky']);
 function protectedProjectMutation(action:PermissionAction,root:string):boolean{
   if(!['Write','Edit'].includes(action.tool)||!action.resource)return false;
-  const abs=path.isAbsolute(action.resource)?path.resolve(action.resource):path.resolve(root,action.resource);if(!insideProject(root,abs))return false;
-  const first=path.relative(path.resolve(root),abs).split(path.sep)[0]??'';return PROTECTED_PROJECT_ROOTS.has(first);
+  /* verification 8.3: `\\?\<project>\.git\…` is the project's .git, judged on the project's own spelling */
+  const written=path.isAbsolute(action.resource)?path.resolve(action.resource):path.resolve(root,action.resource);
+  const abs=insideProject(root,written)?written:insideAlias(written,root)?.form;if(!abs)return false;
+  const first=path.relative(path.resolve(root),abs).split(path.sep)[0]??'';
+  /* judge 17/12 (VERIFICA lot 2, HIGH): `.GIT`, `.git.` and `.git ` are the same folder on Windows; folded like protectedFirstSegment */
+  return PROTECTED_PROJECT_ROOTS.has(first.replace(/[. ]+$/u,'').toLowerCase());
 }
 /* A5h cure round 1: a session grant is the action without the card's «at most this session» */
 function grantKey(action:PermissionAction):string{const {sessionOnly:_once,...rest}=action;return JSON.stringify(rest);}
 /* The same session-id shape output-store.ts accepts for a folder name: one plain segment, never a path. */
 const OWN_SESSION=/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
-function outsideWrite(action:PermissionAction,root:string){if(!['Write','Edit'].includes(action.tool)||!action.resource)return false;const rel=path.relative(path.resolve(root),path.resolve(root,action.resource));return rel==='..'||rel.startsWith(`..${path.sep}`)||path.isAbsolute(rel);}
+function outsideWrite(action:PermissionAction,root:string){if(!['Write','Edit'].includes(action.tool)||!action.resource)return false;const rel=relativeAsciiFold(path.resolve(root),path.resolve(root,action.resource));return(rel==='..'||rel.startsWith(`..${path.sep}`)||path.isAbsolute(rel))&&!insideAlias(path.resolve(root,action.resource),root);}
 /** The kernel's questions that only a person answers (see `decide`). */
 export const PERSON_ONLY_OPERATIONS:ReadonlySet<string>=new Set(['provider_exclude','provider_allow','giri-in-tondo','chatgpt_account','research_start']);
 /** Decision 158 (owner 04/11/2026): of those, Full access answers all but the deep research, which spends money. */
@@ -310,6 +319,12 @@ export function createPermissionEngine({projectRoot,rules,mode,classifier,persis
        marked secret — and unlike a project secret, Full access does not lift them either (home-credentials.ts). */
     const homeCredential=action.homeCredential===true||['Read','Write','Edit','Bash'].includes(action.tool)&&(isHomeCredential(action.sensitivePath,{cwd:projectRoot})||isHomeCredential(action.resource,{cwd:projectRoot})||(action.tool==='Bash'&&commandNamesHomeCredential(action.command,{cwd:projectRoot})));
     const plain=bypassable&&!homeCredential;
+    /* Row 78. Trust, explicit deny/ask, forced cards and credentials still win. The kernel alone
+       knows whether the executor will recheck this local read and launch its protected form. */
+    if(action.tool==='Bash'&&action.localRead===true&&plain&&!action.sensitive&&!action.shellWrites
+        &&base.effect==='ask'&&!base.rule&&base.reason==='no rule matched'){
+      return{kind:'allow',source:'rule'};
+    }
     /* Desktop 0.2.6, the safety net (owner via judge v3174, 9bb0183b0): on the PC «always» on the shell lets a command run on its own only
        when Read only reads it as a read; a command that writes asks, and only «Always for this exact command» answers it. The CLI's «always»
        for the shell is a rule for every command (`Bash(*)`, `Bash(**)`): on the kernel's card of a command that writes (`shellWrites`) it does
@@ -317,7 +332,7 @@ export function createPermissionEngine({projectRoot,rules,mode,classifier,persis
        (a narrower one) still answers. What is left is an ask without a rule: Full access, accept edits and the classifier judge it as before.
        Hermes approval/floors.py:240 (an allowlist entry matches the exact command text); Codex shell-command/src/bash.rs:27 (redirections
        and substitutions make a command unknown, so it is not auto-approved). */
-    if(base.effect==='allow'&&action.tool==='Bash'&&action.shellWrites){
+    if(base.effect==='allow'&&action.tool==='Bash'&&(action.shellWrites||action.localRead===false)){
       const narrow=evaluateRules({...compiled,allow:compiled.allow.filter(rule=>!(rule.tool==='Bash'&&EVERY_COMMAND.has(rule.pattern.trim())))},action,{projectRoot,readableRoots,fullAccess:context.mode==='bypassPermissions'});
       if(narrow.effect!=='allow'||!narrow.rule)base={effect:'ask',reason:SHELL_WRITES_WHY};
     }

@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { nomeUmanoAttrezzo as nomeUmanoAttrezzoCondiviso, nomeDiRipiegoAttrezzo } from '../frontend/src/components/nomi-attrezzi.js';
+import { nomeStrumentoEsterno } from '../frontend/src/components/abbonamento-claude.js';
 import { t as tr, tn as trn } from '../frontend/src/components/lingua.js'; // corsia A della lingua (03/10/2026): il sorgente porta le chiavi, le frasi stanno nel dizionario
 
 const root =join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,7 +25,8 @@ function ok(testo, regex, messaggio) { assert.ok(regex.test(testo), messaggio ||
  * test valuta la funzione VERA di app.js con la mappa VERA (trovato dalla suite intera dopo la fusione della corsia C:
  * `ReferenceError: nomeUmanoAttrezzoCondiviso is not defined`, tre rossi che nessun cancello della corsia vedeva).
  */
-const LEGAMI_NOMI = { nomeUmanoAttrezzoCondiviso, nomeDiRipiegoAttrezzo };
+// 89a8ccc92 and b2aceffee: the function also names the tools of the Claude subscription, with the real rule of that component.
+const LEGAMI_NOMI = { nomeUmanoAttrezzoCondiviso, nomeDiRipiegoAttrezzo, nomeStrumentoEsterno };
 
 function funzioneDalMonolite(nome, { state = {}, deps = [], legami = LEGAMI_NOMI } = {}) {
   const estrai = (n) => {

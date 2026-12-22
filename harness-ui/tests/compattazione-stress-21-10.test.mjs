@@ -16,7 +16,7 @@ import test from 'node:test';
 
 import { talosLavora } from '../src/kernel/talosHarness.desktop-hotfix.mjs';
 import { VARIABILE_TETTO_TOKEN } from '../src/kernel/compattazione-desktop.mjs';
-import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
+import { rimuoviCartellaDiProvaQuandoLibera } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 const CONSEGNA = 'CONSEGNA-STRESS: leggi grande.txt più volte e riferisci.';
 const PREAMBOLO = 'PREAMBOLO-PROGETTO ' + 'x'.repeat(12_000);
@@ -41,7 +41,9 @@ const RIASSUNTORI = {
 function cartellaDiProva(t) {
   const dir = mkdtempSync(join(tmpdir(), 'talos-comp-stress-'));
   writeFileSync(join(dir, 'grande.txt'), `${'g'.repeat(79)}\n`.repeat(50));
-  t.after(() => rimuoviCartellaDiProva(dir));
+  // PR 129 (0.2.8): EPERM on the Windows runner even after the 10 retries (500 ms) of rimuoviCartellaDiProva, as R21-D1 and C6BIS
+  // in e169498de: the turn under test still holds the folder for a while. Wait until it lets go, up to 15 s, then an error stays one.
+  t.after(() => rimuoviCartellaDiProvaQuandoLibera(dir));
   return dir;
 }
 function conTetto(t, valore) {

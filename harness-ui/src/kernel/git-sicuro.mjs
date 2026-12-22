@@ -20,7 +20,7 @@
  *   `cartellaGitDelComando` per `-C`.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { ambienteSenzaVariabiliDelServer } from '../ambiente-solo-server.mjs';
@@ -55,6 +55,42 @@ export const SEMPRE_NELLE_LETTURE = Object.freeze([
   Object.freeze(['diff.ignoreSubmodules', 'all']),
   Object.freeze(['log.showSignature', 'false']),
 ]);
+
+/* Giro 6 della riga 78 (verifica R5 ROSSA): oltre alle chiavi che ESEGUONO, quelle che fanno LEGGERE a git un file nominato dalla
+   configurazione. Un `core.attributesFile` o un `mailmap.file` fuori dal progetto finiva nella risposta di `git log` (stderr degli
+   attributi, autore del mailmap). Al lancio delle letture su richiesta si spengono TUTTE quelle che una lettura apre (elenco controllato
+   contro `git help --config` da R78-82); misurato con Git 2.55.0.windows.3 che il vuoto spegne, salvo `diff.orderFile` (vuoto = errore
+   fatale: /dev/null) e `log.mailmap` (booleano, spegne anche `mailmap.blob` e il .mailmap). `include.path` vuoto da riga è un errore
+   fatale: le inclusioni della cartella le ferma già la sonda della .git (`[include` = carta). */
+export const CHIAVI_DEI_FILE_SPENTE = Object.freeze([
+  ['core.attributesFile', ''], ['core.excludesFile', ''], ['mailmap.file', ''], ['mailmap.blob', ''], ['log.mailmap', 'false'],
+  ['diff.orderFile', '/dev/null'], ['commit.template', ''], ['blame.ignoreRevsFile', ''], ['gpg.ssh.allowedSignersFile', ''],
+  ['gpg.ssh.revocationFile', ''],
+].map((c) => Object.freeze(c)));
+/* Difesa doppia: le chiavi il cui valore è un PERCORSO che una lettura può aprire. Con `soloNellaCartella` uno che esce dalla cartella
+   (assoluto, ~, %(prefix), .., una giunzione o un hardlink lungo la strada) è un motivo di carta, anche se il lancio lo spegne.
+   Gruppi semplici: lo schema va anche a `git config --get-regexp` (regex POSIX estese, niente `(?:`). */
+export const SCHEMA_CHIAVI_DEI_FILE = '^(core\\.(attributesfile|excludesfile|hookspath|worktree)|mailmap\\.file|commit\\.template|blame\\.ignorerevsfile|diff\\.orderfile|gpg\\.ssh\\.(allowedsignersfile|revocationfile)|include\\.path|includeif\\..+\\.path|submodule\\..+\\.gitdir)$';
+const CHIAVE_DEI_FILE = new RegExp(SCHEMA_CHIAVI_DEI_FILE, 'u');
+/** Il valore di una chiave dei file resta nella cartella: relativo vale sia dalla radice sia dalla .git (dove git lancia le letture). */
+function fileNellaCartella(cartella, valore) {
+  if (valore === '') return true; // vuoto spegne
+  if (valore === null || /^(?:~|%\()/u.test(valore)) return false;
+  const radice = path.resolve(cartella);
+  const candidati = path.isAbsolute(valore) ? [valore] : [path.resolve(radice, valore), path.resolve(radice, '.git', valore)];
+  return candidati.every((c) => {
+    const rel = path.relative(radice, path.resolve(c));
+    if (rel.startsWith('..') || path.isAbsolute(rel)) return false;
+    let qui = radice;
+    for (const parte of rel.split(path.sep).filter(Boolean)) {
+      qui = path.join(qui, parte);
+      let s;
+      try { s = lstatSync(qui); } catch (e) { return e?.code === 'ENOENT' || e?.code === 'ENOTDIR'; } // un file che non c'è non si legge
+      if (s.isSymbolicLink() || (s.isFile() && s.nlink > 1)) return false;
+    }
+    return true;
+  });
+}
 
 const AMBITI_DELLA_CARTELLA = new Set(['local', 'worktree']);
 const TEMPO_MASSIMO_MS = 4_000;
@@ -202,9 +238,9 @@ function gancioPresente(file) {
   }
   return false;
 }
-export async function programmiDiUnaLettura(cartella, { opzioni = [], ambiente = {}, alias, firmeNellaRiga = false, comeLaBase = false, soloStoria = false, eseguiGit = eseguiGitReale, esisteGancio = gancioPresente, profondita = PROFONDITA_SOTTOMODULI } = {}) {
+export async function programmiDiUnaLettura(cartella, { opzioni = [], ambiente = {}, alias, firmeNellaRiga = false, comeLaBase = false, soloStoria = false, eseguiGit = eseguiGitReale, esisteGancio = gancioPresente, profondita = PROFONDITA_SOTTOMODULI, verificaIndice, soloNellaCartella = false } = {}) {
   if (typeof cartella !== 'string' || !cartella) return [];
-  const schema = alias === undefined ? SCHEMA_DELLE_LETTURE : `${SCHEMA_DELLE_LETTURE}|^alias\\..+$`;
+  const schema = `${alias === undefined ? SCHEMA_DELLE_LETTURE : `${SCHEMA_DELLE_LETTURE}|^alias\\..+$`}${soloNellaCartella ? `|${SCHEMA_CHIAVI_DEI_FILE}` : ''}`;
   /* tre letture di git insieme (misura del rumore: una dopo l'altra ~120 ms a comando, insieme quanto una): la configurazione, dove stanno
      cartella comune e albero di lavoro, l'indice letto senza riscriverlo (GIT_OPTIONAL_LOCKS=0) e coi comandi del deposito spenti — le `-c`
      dopo quelle della riga vincono. Nessuna delle tre esegue niente. */
@@ -229,6 +265,7 @@ export async function programmiDiUnaLettura(cartella, { opzioni = [], ambiente =
   const motivi = [];
   if ([...effettive.values()].some((r) => r.chiave === 'extensions.partialclone' || /^remote\..+\.partialclonefilter$/u.test(r.chiave) || (/^remote\..+\.promisor$/u.test(r.chiave) && vero(r.chiave)))) motivi.push('clone-parziale');
   if (comeLaBase) for (const r of righe) if (AMBITI_DELLA_CARTELLA.has(r.ambito) && CHIAVI_DI_7165B06C4.test(r.chiave)) motivi.push(r.chiave);
+  if (soloNellaCartella) for (const r of righe) if (dellaCartella(r) && CHIAVE_DEI_FILE.test(r.chiave) && !fileNellaCartella(cartella, r.valore)) motivi.push(`fuori:${r.chiave}`);
   for (const r of effettive.values()) {
     if (soloStoria && /^filter\..+\.(?:clean|process)$/u.test(r.chiave)) continue; // log/show/shortlog/rev-parse non passano dai filtri (il pavimento qui sopra resta)
     if (dellaCartella(r) && accesa(r) && (CHIAVI_CHE_UNA_LETTURA_ESEGUE.test(r.chiave) || (alias !== undefined && r.chiave === `alias.${alias}`) || (firme && CHIAVI_DELLA_FIRMA.test(r.chiave)))) motivi.push(r.chiave);
@@ -239,6 +276,12 @@ export async function programmiDiUnaLettura(cartella, { opzioni = [], ambiente =
     if (comando && accesa(comando) && GANCI_DELLE_LETTURE.includes((r.valore ?? '').trim()) && (dellaCartella(r) || dellaCartella(comando))) motivi.push(comando.chiave);
   }
   const [comune, radice] = (dove ?? '').split('\n').map((x) => x.trim());
+  // Su richiesta senza pathspec: fermarsi prima di cercare sottomoduli.
+  // Solo show con hash esplicito deve anche distinguere un commit da un blob.
+  if (verificaIndice) {
+    const tipoOggetto = async (id) => (await eseguiGit([...opzioni, 'cat-file', '-t', id], cartella, ambiente))?.trim();
+    if (!await verificaIndice(indice, Boolean(comune && radice), tipoOggetto)) return null;
+  }
   if (!comune || !radice) return [...new Set(motivi)]; // nudo o fuori da un deposito: nessun indice da riscrivere, nessun sottomodulo
   const hp = effettive.get('core.hookspath'), v = hp?.valore; // la cartella dei ganci: quella comune, o dove la sposta il valore effettivo
   if (hp !== undefined && (v === null || /^(?:~[^\\/]|%\()/u.test(v))) motivi.push('core.hookspath'); // senza valore, ~altro, %(prefix): lo sa solo git
@@ -274,7 +317,7 @@ export function aggiunteConChiaviSpente(envBase = {}, chiavi = []) {
   const aggiunte = {};
   const metti = (chiave, valore) => { aggiunte[`GIT_CONFIG_KEY_${n}`] = chiave; aggiunte[`GIT_CONFIG_VALUE_${n}`] = valore; n += 1; };
   for (const [chiave, valore] of SEMPRE_NELLE_LETTURE) metti(chiave, valore);
-  for (const chiave of chiavi ?? []) metti(chiave, chiave === 'core.fsmonitor' ? 'false' : '');
+  for (const chiave of chiavi ?? []) if (Array.isArray(chiave)) metti(chiave[0], chiave[1]); else metti(chiave, chiave === 'core.fsmonitor' ? 'false' : '');
   aggiunte.GIT_CONFIG_COUNT = String(n);
   /* revisione 3 (Mobile): una lettura non riscrive l'indice della persona, quindi niente `post-index-change` nemmeno così */
   aggiunte.GIT_OPTIONAL_LOCKS = '0';

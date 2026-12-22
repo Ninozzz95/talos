@@ -104,6 +104,14 @@ test('the background logs of the model and of the person\'s ! go to the data of 
   assert.equal('cartellaSfondo' in (await turn({modello:'openrouter:test/small'})),false,'one road only: the registry, for the model and for !');
 });
 
+/* B1 (16/12/2026): the project skills the person trusts are pinned in TALOS's data, never in the kernel's own folder of the repository */
+test('the registry pins skill trust under the data of TALOS, not in harness-ui/.skill-trust',async()=>{
+  const {seen}=await compose(null);
+  const folder=String(seen.registry.cartellaTrustSkill);
+  assert.ok(folder.endsWith(join('data','trust','skills')),folder);
+  assert.ok(!folder.startsWith(REPO_ROOT),'never under the repository');
+});
+
 /* Form B, No (a): the kernel hears it once per session; no hook, connection or plugin passes, even one trusted by itself in the past */
 test('a folder the person said No to reaches the kernel closed; otherwise nothing changes',async()=>{
   const closed=await compose(null,{},{projectUntrusted:true});

@@ -23,9 +23,10 @@ import { raiseCeilingCommandHash, resolveNodeCommandHash, runControlCommandHash 
 import { aumentoDelTettoPerRiprova, chiusuraConPassiMessiDaParte, workflowStateProjection } from './workflow/run.mjs';
 import { decidiDopoFallimento } from './workflow/scheduler.mjs';
 import {
-  appendEvent, listActiveCapacityClaims, listRunIds, lookupCommandReceipt, readDefinition, readRunState,
+  appendEvent, listActiveCapacityClaims, listRunIds, lookupCommandReceipt, readDefinition, readRunHistory, readRunState,
   withGlobalAdmission,
 } from './workflow/store.mjs';
+import { isProgramRunCreated } from './workflow/programma-core.mjs';
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const RESULT_KINDS = new Set(['json', 'text', 'artifact', 'commit', 'test-report', 'patch']);
@@ -180,6 +181,10 @@ export function createWorkflowOrchestrator({
     const created = events[0];
     if (created?.type !== 'run_created') {
       throw orchestratorError('run has no durable run_created fact', 'WORKFLOW_RUN_NOT_FOUND');
+    }
+    // Flussi L1 passo 2: a run of kind «programma» has no approved Definition and is driven by its program, never from here
+    if (isProgramRunCreated(created)) {
+      throw orchestratorError('a program run is driven by its program, not by the workflow runtime', 'WORKFLOW_PROGRAM_RUN_NOT_CONTROLLABLE');
     }
     const definition = await readDefinition(store, {
       workflowId: created.payload.workflowId,
@@ -343,9 +348,14 @@ export function createWorkflowOrchestrator({
     runtimeState = 'recovering';
     recoveryError = null;
     try {
-      await activityRunner.recover({ runIds: recoveryRunIds, signal });
+      // Flussi L1 passo 2: a program run is recovered by its program when it opens again (its own runner), never here
+      const runDelGrafo = [];
+      for (const runId of recoveryRunIds) {
+        if (!isProgramRunCreated((await readRunHistory(store, { runId })).events[0])) runDelGrafo.push(runId);
+      }
+      await activityRunner.recover({ runIds: runDelGrafo, signal });
       // C3: un'azione della persona interrotta a metà (fatto decisivo scritto, salti o ripresa no) si completa al riavvio
-      for (const runId of recoveryRunIds) await enqueue(operationQueues, runId, () => chiudiDopoLAzione(runId));
+      for (const runId of runDelGrafo) await enqueue(operationQueues, runId, () => chiudiDopoLAzione(runId));
       runtimeState = 'ready';
       return status();
     } catch (error) {

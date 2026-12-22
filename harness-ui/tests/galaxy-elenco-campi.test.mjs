@@ -377,9 +377,9 @@ test('GALAXY-ELENCO-12 a capo dentro un segreto: oscurato in motivoAttesa.cosa e
   assert.ok(!pem.cosa.includes('MIIEow'), `il corpo del blocco tagliato in motivoAttesa.cosa: ${JSON.stringify(pem.cosa)}`);
 });
 
-/* Giro 3 (giudice v3252): l'interruttore `galaxyV2`, SPENTO di serie finché la prova dal vivo del lotto 10 non è verde. Spento, la rotta
-   della storia non c'è (404 come una rotta inventata, a ogni domanda); i campi facoltativi dell'elenco restano (solo in aggiunta, 0,02 ms). */
-test('GALAXY-ELENCO-13 interruttore galaxyV2 spento di serie: /api/v1/galaxy/storia risponde 404; acceso risponde; l\'elenco tiene i campi', async (t) => {
+/* Giro 3 (giudice v3252): l'interruttore `galaxyV2`. Decisione dell'owner del 18/12 13:23: ACCESO di serie nella 0.2.9. Spento a mano, la
+   rotta della storia non c'è (404 come una rotta inventata, a ogni domanda); i campi facoltativi dell'elenco restano (solo in aggiunta, 0,02 ms). */
+test('GALAXY-ELENCO-13 interruttore galaxyV2 acceso di serie: /api/v1/galaxy/storia risponde; spento risponde 404; l\'elenco tiene i campi', async (t) => {
   const s = await scena(t);
   const { sessionId } = s.registry.avvia('task');
   s.runs[0].onEvento({ type: 'RunError', message: 'boom' });
@@ -387,16 +387,18 @@ test('GALAXY-ELENCO-13 interruttore galaxyV2 spento di serie: /api/v1/galaxy/sto
   const chiamaCon = (opzioni) => creaChiamataInterna({
     httpApp: createHttpApp({ senzaGettone: 'prove', staticHandler: async () => null, sessionRegistry: s.registry, ...opzioni }), porta: 4982,
   });
-  for (const [nome, opzioni] of [['di serie', {}], ['spento', { galaxyV2AccesoFn: () => false }], ['non il vero true', { galaxyV2AccesoFn: () => 'true' }]]) {
+  for (const [nome, opzioni] of [['spento', { galaxyV2AccesoFn: () => false }], ['non il vero true', { galaxyV2AccesoFn: () => 'true' }]]) {
     for (const q of ['?minuti=60', '', '?minuti=0']) {
       const r = await chiamaCon(opzioni)({ metodo: 'GET', percorso: `/api/v1/galaxy/storia${q}` }).catch((e) => e);
       assert.equal(r?.stato, 404, `${nome} ${q}: ${r?.stato} ${r?.code}`);
       assert.equal(r?.code, 'NOT_FOUND', `${nome} ${q}`);
     }
   }
-  const acceso = await chiamaCon({ galaxyV2AccesoFn: () => true })({ metodo: 'GET', percorso: '/api/v1/galaxy/storia?minuti=60' });
-  assert.equal(acceso.stato, 200);
-  assert.deepEqual(acceso.dati.sessioni.map((x) => x.sessionId), [sessionId], 'acceso: la storia dell\'ora');
+  for (const [nome, opzioni] of [['di serie', {}], ['acceso', { galaxyV2AccesoFn: () => true }]]) {
+    const acceso = await chiamaCon(opzioni)({ metodo: 'GET', percorso: '/api/v1/galaxy/storia?minuti=60' });
+    assert.equal(acceso.stato, 200, nome);
+    assert.deepEqual(acceso.dati.sessioni.map((x) => x.sessionId), [sessionId], `${nome}: la storia dell'ora`);
+  }
   const { GALAXY_V2_ACCESO } = await import('../src/galaxy-campi-elenco.mjs');
-  assert.equal(GALAXY_V2_ACCESO, false, 'la costante dell\'interruttore: di serie spento');
+  assert.equal(GALAXY_V2_ACCESO, true, 'la costante dell\'interruttore: di serie acceso (owner 18/12 13:23)');
 });

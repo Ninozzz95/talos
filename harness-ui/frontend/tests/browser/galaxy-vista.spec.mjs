@@ -34,10 +34,13 @@ const SONDA = () => {
   }
   const r = window.requestAnimationFrame; window.requestAnimationFrame = (f) => r((t) => { c.fot += 1; f(t); });
 };
-/* [stile, movimento, al massimo, almeno]: un carico della macchina può solo abbassare i fotogrammi, mai alzarli oltre il passo */
-const PASSI = [['rich', 'no-preference', 18, 9], ['rich', 'reduce', 14.5, 7], ['minimal', 'no-preference', 36, 20]];
-for (const [aspetto, moto, massimo, minimo] of PASSI) {
-  test(`GALAXY-VISTA-01 G-d: ${aspetto} con movimento ${moto}: la tela viva si ridisegna al passo del suo stile (fra ${minimo} e ${massimo} volte al secondo)`, async ({ browser }) => {
+/* [stile, movimento, al massimo, almeno, rAF al massimo]: un carico della macchina può solo abbassare i fotogrammi, mai alzarli oltre il passo.
+   Movimento ridotto (cura 9a7aafeec, giudice 18/12): le dissolvenze si fermano e il ciclo dorme fra un cambio e l'altro, quindi a vista ferma
+   la Galaxy disegna 0 volte; l'unico rAF rimasto (al più 1 al secondo) è della barra dell'app (barra-comparsa.js), non della Galaxy */
+const PASSI = [['rich', 'no-preference', 18, 9], ['rich', 'reduce', 0, 0, 1], ['minimal', 'no-preference', 36, 20]];
+for (const [aspetto, moto, massimo, minimo, rafMassimo] of PASSI) {
+  const passo = massimo === 0 ? 'a vista ferma la tela non si ridisegna (0 volte al secondo)' : `la tela viva si ridisegna al passo del suo stile (fra ${minimo} e ${massimo} volte al secondo)`;
+  test(`GALAXY-VISTA-01 G-d: ${aspetto} con movimento ${moto}: ${passo}`, async ({ browser }) => {
     test.setTimeout(60_000);
     const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, reducedMotion: moto, locale: 'it-IT', storageState: test.info().project.use.storageState });
     const page = await ctx.newPage();
@@ -51,6 +54,7 @@ for (const [aspetto, moto, massimo, minimo] of PASSI) {
     await ctx.close();
     expect(r.telaAlSecondo, `${aspetto} ${moto}`).toBeLessThanOrEqual(massimo);
     expect(r.telaAlSecondo, `${aspetto} ${moto}`).toBeGreaterThanOrEqual(minimo);
+    if (rafMassimo !== undefined) expect(r.rafAlSecondo, `${aspetto} ${moto}: il ciclo della Galaxy dorme`).toBeLessThanOrEqual(rafMassimo);
   });
 }
 

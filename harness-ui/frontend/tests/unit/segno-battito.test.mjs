@@ -73,7 +73,8 @@ async function ingresso({ query = '?fx=0&fy=0&fw=1920&fh=1080&scala=1', canaleRo
   const media = { matches: mediaRidotto, addEventListener: (nome, fn) => { ascolta.media[nome] = fn; } };
   const contesto = {
     document, window, location: { search: query, origin: 'http://127.0.0.1:51234' },
-    matchMedia: () => media,
+    // the page also asks for the light theme: only the reduced-motion query gets the preference driven by the test
+    matchMedia: (query) => (query.includes('prefers-reduced-motion') ? media : { matches: false, addEventListener: () => {} }),
     BroadcastChannel: class { constructor() { if (canaleRotto) throw new Error('canale rotto'); this.onmessage = null; } },
     requestAnimationFrame: f.fotogramma,
     setTimeout: clock.timer.setTimeout, clearTimeout: clock.timer.clearTimeout, setInterval: clock.timer.setInterval, clearInterval: clock.timer.clearInterval,

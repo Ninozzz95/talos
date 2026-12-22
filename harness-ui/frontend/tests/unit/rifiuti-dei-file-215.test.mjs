@@ -154,6 +154,7 @@ test('RF-06 (f) «Accoda» a giro acceso manda la bolla con l\'allegato, come l\
   const allegatiComposer = [{ tipo: 'file', nome: 'note.txt', allegatoId: '0123456789abcdef01234567', percorso: 'attachments/0123456789abcdef01234567/note.txt' }];
   const finti = {
     attendiUploadAllegati: () => false,
+    immaginiFermate: () => false, // riga 308, D8: un file, non un immagine verso l Agente sul PC
     ricordaTestoInviato: () => {},
     testoConAllegati: (t) => `${t}\n\n[allegato: attachments/0123456789abcdef01234567/note.txt]`,
     bollaDaInviare: (testo, completo, allegati) => ({ testo, allegati: allegati.map((a) => ({ nome: a.nome, allegatoId: a.allegatoId })) }),

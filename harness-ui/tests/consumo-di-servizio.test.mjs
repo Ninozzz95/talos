@@ -16,7 +16,7 @@ test('CONSUMO-SERVIZIO-01 — nome e schema fissi (contratto §5.1: non cambiano
   assert.equal(NOME_CONSUMO_DI_SERVIZIO, 'consumo-di-servizio');
   assert.equal(SCHEMA_CONSUMO_DI_SERVIZIO, 'talos.consumo-di-servizio.v1');
   // 04/11/2026 (revisione del passo 5, difetto 6): 'computer-use' in coda, gli altri allo stesso posto
-  assert.deepEqual([...SCOPI_DI_SERVIZIO], ['riassunto', 'compact', 'giudice', 'motore', 'obiettivo', 'domanda', 'computer-use']);
+  assert.deepEqual([...SCOPI_DI_SERVIZIO], ['riassunto', 'compact', 'giudice', 'motore', 'obiettivo', 'domanda', 'computer-use', 'preriscaldo']);
   const evento = eventoConsumoDiServizio({ ...base, usage: { prompt_tokens: 10, completion_tokens: 2 } });
   assert.equal(evento.type, 'CUSTOM');
   assert.equal(evento.name, 'consumo-di-servizio');

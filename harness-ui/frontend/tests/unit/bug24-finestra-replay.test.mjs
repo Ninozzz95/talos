@@ -576,10 +576,11 @@ test('B24-09 R1-GENERAZIONE-STANTIA: il frame vecchio non consuma storia nuova n
 
 function bancoCambioSessione(b) {
   const niente = () => {};
+  b.state.realSession.approvazioniPendenti ??= new Map(); // in app.js lo stato nasce con la mappa vuota: il cambio ferma le carte in attesa prima di buttarle
   Object.assign(b, { AbortController, outputSessionController: new AbortController(),
     fermaFondoRipristino: b.fermaFondoRipristino ?? null,
     fermaRiarmoRuotaConversazione: b.fermaRiarmoRuotaConversazione ?? null,
-    providerRetryUi: { reset: niente }, risultatiDelegaMostrati: new Set(), dialoghiAgenteMostrati: new Set(), ultimoEventoGrafoMadre: null,
+    providerRetryUi: { reset: niente, sospendi: niente }, risultatiDelegaMostrati: new Set(), dialoghiAgenteMostrati: new Set(), ultimoEventoGrafoMadre: null,
     frameGrafoMadre: null, agentiInDiretta: new Map(), frameAgentiInDiretta: null, figliLettura: 0,
     figliErrore: null, figliAggiornati: null, contextCompactor: null, contextMonitor: null,
     contextChatSnapshot: null, richiestaCacheSessione: null,
@@ -610,6 +611,7 @@ function bancoCambioSessione(b) {
     'renderizzaFasciaObiettivo', // /goal G6 (15/10/2026): la fascia dell'obiettivo si spegne al cambio (prove in obiettivo-fascia)
     'lasciaModalitaVeloce', // FE-047: la scelta veloce si lascia col cambio di sessione (prove in modalita-veloce)
     'parcheggiaBozzaAllegati', // D27: la bozza di una chat ha la sua prova (CHAT-FILES-BOZZA)
+    'togliAvvisiChatSparita', // riga 41 (19/12/2026): l'avviso della chat sparita si toglie al cambio (prove in chat-sparita)
     'aggiornaBarraApprovazioni', 'chiamataDeiPassi', // FE-011 e Passi, unione del 03/11: hanno le loro prove
     'parcheggiaChatAperta']) b[nome] = niente; // B1 (10/10/2026): il parcheggio della chat lasciata ha le sue prove (chat-pronte, b1-chat-pronte)
   return funzione('nuovaGenerazioneSessione', b);
@@ -1176,6 +1178,9 @@ function bancoBolleRigiocate({ restoring = false, differito = false } = {}) {
     // row 247 (0.2.8): handleRealEvent hands every event to the chat's edit wait (its tests are in blocchi-modifica-028); the harness
     // lacked it and B24-44..47 died with «modificaDellaChat is not defined» on the CI of PR 126. sessioneDegliEventi is null outside a run.
     modificaDellaChat: { evento() {} }, sessioneDegliEventi: null,
+    evoluzioneUiViva: null, // EV1-WOW (0.2.10): null finché la persona non apre Evolution, come in app.js (`let evoluzioneUiViva = null`)
+    consumoSessione: null, // 029 fase 1b (16/12/2026): la riga del consumo, aggiornata dal gestore degli eventi (prove in consumo-pannello.test.mjs)
+    paginaConsumo: null, // 029 fase 1b parte 2: la pagina «Consumo» della Bacheca, idem (prove in consumo-pagina.test.mjs)
     // l'Assistente (giro di cura A+B+C, 11/11/2026): i suoi eventi vanno al pannello solo dal vivo (B24-47); il pannello ha le sue prove in `a-lato.test.mjs`
     EVENTI_DELL_ASSISTENTE, chatALato: { eventi: [], evento(e) { this.eventi.push(e.name); } },
     runRealeAttivo: () => false, interpretaEventoCompattazione: () => null,

@@ -116,7 +116,14 @@ export function leggiRuntimeAgenteEsterno(runtime, { env = process.env } = {}) {
 const inizializzazioneSchema = z.object({ protocolVersion: z.number().int(),
   agentInfo: z.object({ name: z.string(), title: z.string().optional(), version: z.string() }).nullish(),
 });
-const fineSchema = z.object({ stopReason: z.enum(['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled']) });
+const fineSchema = z.object({ stopReason: z.enum(['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled']), _meta: z.record(z.string(), z.unknown()).nullish() });
+/* A1 TALOS Cyber (15/12/2026): la categoria di un rifiuto ACP, se l'agente la mette in `_meta` (forma non standard, da confermare con A0).
+   Solo una parola; senza, null: mai una categoria inventata. */
+function dettagliDelRifiutoAcp(meta) {
+  const d = meta?.stopDetails ?? meta?.stop_details;
+  const c = d && typeof d === 'object' && typeof d.category === 'string' && /^[a-z][a-z_]{0,39}$/u.test(d.category) ? d.category : null;
+  return { native_finish_reason: 'refusal', stop_details: { type: 'refusal', category: c } };
+}
 const testoSchema = z.object({ type: z.literal('text'), text: testo });
 const notificaSchema = z.object({ sessionId: z.string(), update: z.object({ sessionUpdate: z.string() }).passthrough() });
 const permessoSchema = z.object({ sessionId: z.string(), toolCall: z.object({ toolCallId: z.string() }),
@@ -316,7 +323,7 @@ export async function rispostaAgenteAcp({ runtime, body, signal, env = process.e
   const oscura = { testo: redattore(segreti), ragionamento: redattore(segreti) };
   const stop = new AbortController();
   const segnale = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
-  let controller, bytes = 0, abbandonata = false, testoIntero = '', ragionamentoIntero = '', motivoFinale = 'stop';
+  let controller, bytes = 0, abbandonata = false, testoIntero = '', ragionamentoIntero = '', motivoFinale = 'stop', dettagliFinali = {};
   const encoder = new TextEncoder();
   function invia(dato) {
     if (abbandonata) return;
@@ -325,8 +332,8 @@ export async function rispostaAgenteAcp({ runtime, body, signal, env = process.e
     if (bytes > 8 * LIMITE) throw errore('ACP_PROTOCOL_INVALID');
     controller.enqueue(b);
   }
-  function chunk(delta, finish_reason = null) {
-    invia({ object: 'chat.completion.chunk', model: 'esterno:predefinito', choices: [{ index: 0, delta, finish_reason }] });
+  function chunk(delta, finish_reason = null, extra = {}) {
+    invia({ object: 'chat.completion.chunk', model: 'esterno:predefinito', choices: [{ index: 0, delta, finish_reason, ...extra }] });
   }
   function pubblica(tipo, valore) {
     if (!valore) return;
@@ -354,7 +361,8 @@ export async function rispostaAgenteAcp({ runtime, body, signal, env = process.e
       pubblica('testo', oscura.testo('', true));
       pubblica('ragionamento', oscura.ragionamento('', true));
       motivoFinale = ['max_tokens', 'max_turn_requests'].includes(fine.stopReason) ? 'length' : fine.stopReason === 'refusal' ? 'content_filter' : 'stop';
-      chunk({}, motivoFinale);
+      if (fine.stopReason === 'refusal') dettagliFinali = dettagliDelRifiutoAcp(fine._meta);
+      chunk({}, motivoFinale, dettagliFinali);
       invia('[DONE]');
       if (!abbandonata) controller.close();
     } catch (e) {
@@ -370,7 +378,7 @@ export async function rispostaAgenteAcp({ runtime, body, signal, env = process.e
     await new Response(stream).text(); await conclusione;
     return Response.json({ object: 'chat.completion', model: body.model,
       choices: [{ index: 0, message: { role: 'assistant', content: testoIntero,
-        ...(ragionamentoIntero ? { reasoning_content: ragionamentoIntero } : {}) }, finish_reason: motivoFinale }] });
+        ...(ragionamentoIntero ? { reasoning_content: ragionamentoIntero } : {}) }, finish_reason: motivoFinale, ...dettagliFinali }] });
   }
   return new Response(stream, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' } });
 }

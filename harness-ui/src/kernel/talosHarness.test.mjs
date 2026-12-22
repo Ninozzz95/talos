@@ -3331,7 +3331,11 @@ describe('talosLavora — verificaPermessoScrittura (livelloAccesso/chiediApprov
     })
 
     it('⛔⛔⛔ e AL CONTRARIO — livelloAccesso:\'scrittura-area\' RIFIUTA scrivi che esce dal workspace (../fuori.txt)', async () => {
-        const cartella = cartellaVuota(it)
+        // 18/12: the workspace lives inside a parent folder of its own, so ../fuori.txt is checked where only this test can put it
+        // (the system Temp may hold a foreign fuori.txt: it made this red on a machine since 20/11, with the product refusing correctly)
+        const madre = cartellaVuota(it)
+        const cartella = join(madre, 'area')
+        mkdirSync(cartella)
         const CHIAMA_SCRIVI_FUORI = { role: 'assistant', content: null, tool_calls: [{ id: 'call_1', function: { name: 'scrivi', arguments: '{"percorso":"../fuori.txt","contenuto":"ciao"}' } }] }
         const rete = reteDiRisposte(CHIAMA_SCRIVI_FUORI, CONCLUSO_SUBITO)
         const esito = await talosLavora({ cartella, task: TASK, modello: 'x', chiave: 'y', fetchDiRete: rete.fetch, livelloAccesso: 'scrittura-area' })
@@ -3339,7 +3343,7 @@ describe('talosLavora — verificaPermessoScrittura (livelloAccesso/chiediApprov
         const messaggioTool = rete.chiamate[1].corpo.messages.find((m) => m.role === 'tool')
         assert.match(messaggioTool.content, /^REFUSED\./)
         assert.match(messaggioTool.content, /does not resolve inside the current workspace/)
-        assert.equal(existsSync(join(dirname(cartella), 'fuori.txt')), false, 'niente deve finire fuori dal workspace')
+        assert.equal(existsSync(join(madre, 'fuori.txt')), false, 'niente deve finire fuori dal workspace')
     })
 
     it('⛔⛔ e AL CONTRARIO — livelloAccesso:\'scrittura-area\' RIFIUTA shell (un controllo di percorso non vede dove un comando esce)', async () => {
@@ -3600,7 +3604,7 @@ describe('talosLavora — verificaPermessoScrittura (livelloAccesso/chiediApprov
             chiediApprovazioneFn: async (azione) => { azioniViste.push(azione); return true },
         })
         assert.equal(esito.comeFinita, 'concluso')
-        assert.deepEqual(azioniViste, [{ tipo: 'prova', toolCallId: 'call_1', comando: 'echo segno>marker-prova.txt' }])
+        assert.deepEqual(azioniViste, [{ tipo: 'prova', toolCallId: 'call_1', comando: 'echo segno>marker-prova.txt', shellDellaCarta: process.platform === 'win32' ? 'cmd' : 'sh' }])
         assert.equal(existsSync(join(cartella, 'marker-prova.txt')), true, 'con il consenso, prova gira davvero')
     })
 

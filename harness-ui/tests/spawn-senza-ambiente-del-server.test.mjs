@@ -26,6 +26,9 @@ const CHIAMATA = /\b(spawn|spawnSync|execFile|execFileSync|execSync|fork)\(/;
  *    resta aperto `wsl.exe -l -v` (sola lettura, argomenti fissi) — dichiarato nell'inventario.
  *  - `difesa-ricerca-programmi.mjs` nomina `spawnSync` solo in un commento. */
 const ESENTI = new Set(['src/process-policy.mjs', 'src/hf-model-transfer.mjs', 'src/kernel/talosHarness.mjs', 'src/difesa-ricerca-programmi.mjs']);
+/* Una riga che è TUTTA un letterale regex dato a una costante (`const RE_X = /…exec(…/u`) nomina i lanci, non ne fa: il pavimento dei comandi
+ * li riconosce così dal d0dee41e0/3032f7f4b (16/12). Qualunque cosa dopo la regex la rimette sotto il cancello. */
+const SOLO_REGEX = /^\s*(?:export )?const \w+ = \/(?:[^\\/[]|\\.|\[(?:[^\]\\]|\\.)*\])+\/[a-z]*;?\s*$/;
 const PASSA_DALLA_POLITICA = /policy\.(spawn|execFile)|processPolicy\.|_PROCESS_POLICY\./;
 
 function fileSorgente(cartella, fuori = []) {
@@ -40,6 +43,11 @@ function fileSorgente(cartella, fuori = []) {
 /** L'oggetto opzioni sta quasi sempre sulla riga della chiamata o nelle tre dopo. */
 function finestra(righe, i) { return righe.slice(i, i + 4).join('\n'); }
 
+test('SPAWN-AMBIENTE-00 — una costante regex non è un lancio; un lancio accanto a una regex sì', () => {
+  assert.ok(SOLO_REGEX.test('const RE_X = /\\b(?:exec(?:Sync)?|eval)\\s*\\(|[/(]spawn(/iu'));
+  for (const riga of ['const a = /x/u; spawn(p)', 'const a = spawn(p, [/x/])', 'const a = /x/.test(b) ? spawn(p) : 1', "spawn('/bin/x/')"]) assert.equal(SOLO_REGEX.test(riga), false, riga);
+});
+
 test('SPAWN-AMBIENTE-01 — ogni lancio di processo in `src/` dichiara il suo `env`, o passa dalla politica', () => {
   const nudi = [];
   let visti = 0;
@@ -48,7 +56,7 @@ test('SPAWN-AMBIENTE-01 — ogni lancio di processo in `src/` dichiara il suo `e
     if (ESENTI.has(rel)) continue;
     const righe = readFileSync(file, 'utf8').split('\n');
     righe.forEach((riga, i) => {
-      if (!CHIAMATA.test(riga) || /^\s*(\*|\/\/|\/\*)/.test(riga) || PASSA_DALLA_POLITICA.test(riga)) return;
+      if (!CHIAMATA.test(riga) || /^\s*(\*|\/\/|\/\*)/.test(riga) || SOLO_REGEX.test(riga) || PASSA_DALLA_POLITICA.test(riga)) return;
       if (/return spawn\(percorso, argomenti, opzioni\)/.test(riga)) { visti += 1; return; } // browser-vivo: `opzioni` viene da `opzioniAvvioBrowser()`, provato a parte
       visti += 1;
       if (!/\benv\s*:/.test(finestra(righe, i))) nudi.push(`${rel}:${i + 1}  ${riga.trim().slice(0, 110)}`);

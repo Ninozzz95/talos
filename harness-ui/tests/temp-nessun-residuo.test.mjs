@@ -95,7 +95,7 @@ async function corriNellaTempPrivata(t, file, cwd) {
   delete env.NODE_TEST_CONTEXT;
   let uscita;
   try {
-    uscita = await execFileAsync(process.execPath, ['--test', file], { cwd, env, maxBuffer: 16 * 1024 * 1024, timeout: 300_000 });
+    uscita = await execFileAsync(process.execPath, ['--test', file], { cwd, env, maxBuffer: 16 * 1024 * 1024, timeout: 600_000 });
   } catch (errore) {
     uscita = { stdout: errore.stdout ?? '', stderr: errore.stderr ?? '' };
   }

@@ -38,6 +38,7 @@ test('SSE session sends id before data, heartbeats, and removes listeners/timer 
   sse.send({ _sequenza: 4, type: 'TextMessageContent', delta: 'ciao' });
   timer.fn();
   assert.equal(response.noDelay, true);
+  assert.equal(response.frames[0], ':ok\nretry: 250\n\n'); // riga 309: the client retries after 250 ms, from Last-Event-ID, in the opening comment block
   assert.equal(response.frames[1], 'id: 4\n');
   assert.match(response.frames[2], /^data: \{"_sequenza":4/);
   assert.equal(response.frames.at(-1), ':battito\n\n');

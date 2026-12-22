@@ -28,13 +28,13 @@ test('GALAXY-L6-01 spenta di serie: niente parametro e niente memoria = spenta',
   assert.equal(galaxyV2Accesa({ storage: memoria(), search: '' }), false);
   assert.equal(galaxyV2Accesa({ storage: null, search: '' }), false);
 });
-test('GALAXY-L6-02 ?galaxy-v2=1 accende e si ricorda; ?galaxy-v2=0 spegne e dimentica', () => {
+test('GALAXY-L6-02 ?galaxy-v2=1 accende e si ricorda; ?galaxy-v2=0 spegne e si ricorda (owner 18/12: la persona la spegne)', () => {
   const s = memoria();
   assert.equal(galaxyV2Accesa({ storage: s, search: '?galaxy-v2=1' }), true);
   assert.equal(s.getItem(CHIAVE_GALAXY_V2), '1');
   assert.equal(galaxyV2Accesa({ storage: s, search: '' }), true);
   assert.equal(galaxyV2Accesa({ storage: s, search: '?galaxy-v2=0' }), false);
-  assert.equal(s.getItem(CHIAVE_GALAXY_V2), null);
+  assert.equal(s.getItem(CHIAVE_GALAXY_V2), '0', 'spenta dalla persona: si ricorda, accesa di serie non vale più per lei');
   assert.equal(galaxyV2Accesa({ storage: s, search: '' }), false);
 });
 

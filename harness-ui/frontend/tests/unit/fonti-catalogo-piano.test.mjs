@@ -37,7 +37,7 @@ test('REV22-I4 — se cade l\'elenco dei fornitori lo sa chi chiama; chi legge `
 
 test('REV22-I5 — il selettore della chat passa da qui: una lista sola', () => {
   const app = readFileSync(new URL('../../src/legacy/app.js', import.meta.url), 'utf8');
-  assert.match(app, /await leggiCataloghiDiretti\(apiGet\)/u);
+  assert.match(app, /await leggiCataloghiDiretti\(apiGet[,)]/u);
   assert.doesNotMatch(app, /apiGet\(`\/api\/v1\/providers\/\$\{id\}\/models`\)/u);
 });
 

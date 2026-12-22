@@ -24,6 +24,9 @@ test('the bundle runs when started through a link to it, as npm installs the bin
   assert.equal(direct.stdout.trim(),CLI_VERSION,`direct run: ${direct.stderr}`);
   const linked=spawnSync(process.execPath,[join(link,'main.js'),'--version'],{encoding:'utf8',timeout:60_000});
   assert.equal(linked.stdout.trim(),CLI_VERSION,`through the link TALOS must still run (exit ${linked.status}): ${linked.stderr}`);
+  /* VELOCITY V1: a lone --version is answered by the entry itself; with a second argument the full program (main.ts) answers */
+  const full=spawnSync(process.execPath,[join(link,'main.js'),'--version','--json'],{encoding:'utf8',timeout:60_000});
+  assert.equal(full.stdout.trim(),CLI_VERSION,`through the link the full program must still run (exit ${full.status}): ${full.stderr}`);
 });
 
 test('imported, never run: the entry check is false for a module that imports main',async()=>{

@@ -6,6 +6,32 @@ import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 
 import { copyVendoredAssets } from './copy-vendored-assets.mjs';
+import { MAX_STATIC_BYTES } from '../../src/static-files.mjs';
+
+/*
+ * 0.2.9 (judge 19/12 14:08): the static server refuses any file over `MAX_STATIC_BYTES` (`src/static-files.mjs`, read from
+ * there, never copied) with PAYLOAD_LIMIT, i.e. a blank window for the user. `app.js` sits at 8,375,976 bytes on a cap of
+ * 8,388,608: the build must stop on its own, with file, bytes and cap, before anything is published.
+ * `soglia` is the fraction of the cap allowed (1 = 100 %); the 0.2.10 calls the same function at 0.95.
+ */
+export async function controllaTettoDegliAsset(soglia = 1, { cartella, tetto = MAX_STATIC_BYTES } = {}) {
+  if (!(soglia > 0 && soglia <= 1)) throw new TypeError(`controllaTettoDegliAsset: threshold must be in (0, 1], got ${soglia}`);
+  const limite = Math.floor(tetto * soglia);
+  const oltre = [];
+  for (const relativo of await listFiles(cartella)) {
+    const { size } = await stat(path.join(cartella, ...relativo.split('/')));
+    if (size > limite) oltre.push({ file: relativo, byte: size });
+  }
+  if (oltre.length) {
+    const righe = oltre.map(({ file, byte }) => `  ${file}: ${byte} bytes > ${limite} bytes`).join('\n');
+    const errore = new Error(`Build stopped: ${oltre.length} asset(s) over ${Math.round(soglia * 100)} % of MAX_STATIC_BYTES `
+      + `(${tetto} bytes, src/static-files.mjs); the static server would refuse them:\n${righe}`);
+    errore.code = 'ASSET_OLTRE_TETTO';
+    errore.oltre = oltre;
+    throw errore;
+  }
+  return { limite, tetto };
+}
 
 const FRONTEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /*
@@ -202,6 +228,8 @@ async function costruisciIn(output, { entryPoint, htmlTemplate, mode }) {
   await writeFile(path.join(output, 'bolla.html'), await readFile(path.join(FRONTEND_ROOT, 'bolla.template.html'), 'utf8'), 'utf8');
   await writeFile(path.join(output, 'segno.html'), await readFile(path.join(FRONTEND_ROOT, 'segno.template.html'), 'utf8'), 'utf8'); // FE-070: il segno del computer use, una finestra per schermo
   await copyVendoredAssets({ frontendRoot: FRONTEND_ROOT, outputDir: output });
+  // 0.2.9: an asset over the static server cap is a build error here, before publication, not a 413 in the user's window.
+  await controllaTettoDegliAsset(1, { cartella: output });
   return writeBuildManifest(output, result.metafile, mode);
 }
 

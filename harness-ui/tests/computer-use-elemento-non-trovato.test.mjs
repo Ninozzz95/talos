@@ -67,7 +67,7 @@ test('ENT-2 (CLI M2 and M6, Performance MB, Phone MT5): in a batch the actions a
     for (const seconda of [{ tipo: 'scrivi', ref: 'c1', testo: 'ciao' }, VERO]) {
       const p = porte({ risposte: [{ azioni: [FANTASMA, seconda] }, { fine: { riuscito: true } }] });
       const { r } = await corsa(p, POLITICHE[nome]);
-      assert.equal(r.esito, 'riuscito', `${nome}: ${r.motivo}`);
+      assert.equal(r.outcome, 'unverified', `${nome}: ${r.motivo}`);
       assert.deepEqual(p.eseguite, [], `${nome}: the action after the missing element started`);
       assert.ok(r.storia.includes(`passo 1: ${seconda.tipo} → non-eseguita`), `${nome}: ${JSON.stringify(r.storia)}`);
       assert.equal(p.catture, 2, `${nome}: one capture per model request, none for the actions that did not start`);
@@ -148,7 +148,7 @@ test('ENT-7 (Performance R1, part a): the third «element not found» of a task 
   // a healthy task that meets it twice and then finishes is NOT closed
   const sano = porte({ risposte: [{ azioni: [FANTASMA] }, { azioni: [VERO] }, { azioni: [FANTASMA] }, { azioni: [VERO] }, { fine: { riuscito: true } }], agisci: () => ({ esito: 'confermata' }) });
   const s = await corsa(sano);
-  assert.deepEqual([s.r.esito, s.r.motivo, s.r.passi, sano.eseguite.length, s.nonTrovati], ['riuscito', 'completato', 5, 2, 2]);
+  assert.deepEqual([s.r.outcome, s.r.motivo, s.r.passi, sano.eseguite.length, s.nonTrovati], ['unverified', 'non-verificato', 5, 2, 2]);
   // the limit comes from `limiti`
   const cinque = porte({ risposte: SEMPRE((k) => [k % 2 ? FANTASMA : VERO]), agisci: () => ({ esito: 'confermata' }) });
   const c = await corsa(cinque, POLITICHE.pcAccessoPieno, { elementiNonTrovati: 5 });
@@ -162,12 +162,12 @@ test('ENT-7 (Performance R1, part a): the third «element not found» of a task 
 test('ENT-8: what must NOT close a task: blind clicks alone are not failures, and a real success after a blind click resets the failures in a row', async () => {
   const soli = porte({ risposte: [{ azioni: [BUIO] }, { azioni: [BUIO] }, { azioni: [BUIO] }, { azioni: [BUIO] }, { fine: { riuscito: true } }] });
   const a = await corsa(soli);
-  assert.deepEqual([a.r.esito, a.r.passi, soli.eseguite.length], ['riuscito', 5, 4]);
+  assert.deepEqual([a.r.outcome, a.r.passi, soli.eseguite.length], ['unverified', 5, 4]);
   for (const riga of a.r.storia) assert.ok(riga.includes(SUGGERIMENTI.clicAlBuio) && riga.includes('→ non-verificabile'), riga);
   // missing element, blind click (screen as before), REAL press, missing element, done ⇒ succeeded: the press in the middle reset the count
   const misto = porte({ risposte: [{ azioni: [FANTASMA] }, { azioni: [BUIO] }, { azioni: [VERO] }, { azioni: [FANTASMA] }, { fine: { riuscito: true } }] });
   const b = await corsa(misto);
-  assert.deepEqual([b.r.esito, b.r.motivo, b.r.passi, misto.eseguite], ['riuscito', 'completato', 5, ['clic', 'premi']]);
+  assert.deepEqual([b.r.outcome, b.r.motivo, b.r.passi, misto.eseguite], ['unverified', 'non-verificato', 5, ['clic', 'premi']]);
   // a blind click judged against the screen read BEFORE it, not against an older one: changed, blind click, unchanged ⇒ still 1 failure
   let titolo = 'A';
   const fresco = porte({ risposte: [{ azioni: [FANTASMA] }, { azioni: [VERO] }, { azioni: [FANTASMA] }, { azioni: [BUIO] }, { azioni: [FANTASMA] }],

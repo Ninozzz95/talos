@@ -15,11 +15,12 @@ test('owner inspection — provider + model + first TUI turn reaches the real ru
       repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:MODEL,env:{...process.env},
       environmentKeys:'consent',keyring:fakeKeyring(),
     } as any);
-    context.providerStore.setKey('openrouter',key);
-    await context.tuiCatalog.chooseProvider('openrouter');
-
-    const tui=await mountTui({context,projectRoot:h.project,paths:h.paths,model:MODEL});
+    /* 22/12/2026: from here on the runtime is open, so whatever fails (the provider choice, the boot, an expectation) closes it */
+    let tui:Awaited<ReturnType<typeof mountTui>>|null=null;
     try{
+      context.providerStore.setKey('openrouter',key);
+      await context.tuiCatalog.chooseProvider('openrouter');
+      tui=await mountTui({context,projectRoot:h.project,paths:h.paths,model:MODEL});
       await tui.typeAndEnter('hello from owner inspection');
       const answer=await tui.until(frame=>frame.includes('OK'),'the first streamed assistant reply',30000);
       assert.match(answer,/OK/u);
@@ -36,8 +37,7 @@ test('owner inspection — provider + model + first TUI turn reaches the real ru
       assert.equal(chats.length,1,'the first turn must reach the selected provider exactly once');
       assert.equal(chats[0]?.authorizedAs,'good','the request must use the selected provider credential');
     }finally{
-      tui.unmount();
-      await context.runtime.close();
+      try{tui?.unmount();}finally{await context.runtime.close();}
     }
   }finally{await provider.close();}
 }));

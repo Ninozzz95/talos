@@ -67,7 +67,9 @@ const rejects = (value, pattern = /event/i) => assert.throws(
 test('EVENT-TYPE-CLOSED-SET / EVENT-NO-NODE-READY-DURABLE / EVENT-NO-NODE-LEASED-DURABLE', () => {
   // C3 (09/10/2026): +2, `node_set_aside` e `run_succeeded_with_set_aside` (le azioni della persona su un passo fallito);
   // C3 tappa 2a: +1, `uncertain_resolved` (la persona decide di un passo incerto); tappa 3: +1, `budget_ceiling_raised`
-  assert.equal(WORKFLOW_EVENT_TYPES.length, 59);
+  // Flussi L1 passo 2 (16bfc4c2a, 17/12/2026): +4, i fatti di un giro di un programma
+  assert.equal(WORKFLOW_EVENT_TYPES.length, 63);
+  for (const tipo of ['program_call_declared', 'program_call_retried', 'program_child_recorded', 'program_call_adopted']) assert.ok(WORKFLOW_EVENT_TYPES.includes(tipo), tipo);
   assert.ok(WORKFLOW_EVENT_TYPES.includes('uncertain_resolved'));
   assert.ok(WORKFLOW_EVENT_TYPES.includes('budget_ceiling_raised'));
   assert.ok(WORKFLOW_EVENT_TYPES.includes('node_set_aside') && WORKFLOW_EVENT_TYPES.includes('run_succeeded_with_set_aside'));

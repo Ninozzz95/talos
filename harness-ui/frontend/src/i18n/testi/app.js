@@ -957,6 +957,19 @@ export default {
     'activity.arg.type': 'tipo',
     'activity.arg.until': 'fino a',
     'activity.arg.url': 'URL',
+    // riga 308, giro 4: gli argomenti di Claude Code sulla carta del permesso dell’Agente sul PC
+    'activity.arg.allowed_domains': 'siti ammessi',
+    'activity.arg.blocked_domains': 'siti esclusi',
+    'activity.arg.cell_id': 'cella',
+    'activity.arg.cell_type': 'tipo di cella',
+    'activity.arg.edit_mode': 'tipo di modifica',
+    'activity.arg.glob': 'filtro dei file',
+    'activity.arg.head_limit': 'righe al massimo',
+    'activity.arg.multiline': 'su più righe',
+    'activity.arg.new_source': 'contenuto nuovo',
+    'activity.arg.output_mode': 'forma del risultato',
+    'activity.arg.run_in_background': 'in sottofondo',
+    'activity.arg.timeout': 'tempo massimo',
     'activity.arg.why': 'perché',
     'activity.arg.window': 'finestra',
     'activity.arg.workflow': 'workflow',
@@ -1102,7 +1115,7 @@ export default {
     'approval.wantsListFolder': 'Vuole vedere i file di questa cartella:',
     'approval.wantsRunCommand': 'Vuole eseguire questo comando nel terminale:',
     'approval.wantsRunCommandControlFile': 'Vuole eseguire un comando che tocca le impostazioni di Uso del computer (cosa TALOS può fare su questo computer). Solo tu puoi consentirlo, una volta:',
-    'approval.wantsRunCommandGitHooks': 'Vuole eseguire un comando che cambia le impostazioni di git di questo progetto: possono far partire programmi più tardi, quando usi git. Solo tu puoi consentirlo, una volta:',
+    'approval.wantsRunCommandGitHooks': 'Vuole eseguire un comando che cambia le impostazioni di git di questo progetto: possono far partire programmi ora o più tardi, quando usi git. Solo tu puoi consentirlo, una volta:',
     'approval.wantsUseConnectorTool': 'Vuole usare uno strumento di un connettore:', // P018, 11/11/2026
     'approval.wantsUsePluginTool': 'Vuole usare uno strumento di un plugin:', // P018 giro 2, 11/11/2026
     'approval.wantsUseForgeTool': 'Vuole usare uno strumento di Tool Forge:', // P018 giro 2
@@ -2760,6 +2773,19 @@ export default {
     'activity.arg.type': 'type',
     'activity.arg.until': 'until',
     'activity.arg.url': 'URL',
+    // row 308, round 4: Claude Code arguments on the permission card of the Agent on this PC
+    'activity.arg.allowed_domains': 'allowed sites',
+    'activity.arg.blocked_domains': 'blocked sites',
+    'activity.arg.cell_id': 'cell',
+    'activity.arg.cell_type': 'cell type',
+    'activity.arg.edit_mode': 'edit mode',
+    'activity.arg.glob': 'file filter',
+    'activity.arg.head_limit': 'line limit',
+    'activity.arg.multiline': 'multiline',
+    'activity.arg.new_source': 'new content',
+    'activity.arg.output_mode': 'output mode',
+    'activity.arg.run_in_background': 'in the background',
+    'activity.arg.timeout': 'timeout',
     'activity.arg.why': 'why',
     'activity.arg.window': 'window',
     'activity.arg.workflow': 'workflow',
@@ -2905,7 +2931,7 @@ export default {
     'approval.wantsListFolder': 'It wants to see the files in this folder:',
     'approval.wantsRunCommand': 'It wants to run this command in the terminal:',
     'approval.wantsRunCommandControlFile': 'It wants to run a command that touches the Computer use settings (what TALOS may do on this computer). Only you can allow it, one time:',
-    'approval.wantsRunCommandGitHooks': 'It wants to run a command that changes the git settings of this project: they can start programs later, when you use git. Only you can allow it, one time:',
+    'approval.wantsRunCommandGitHooks': 'It wants to run a command that changes the git settings of this project: they can start programs now or later, when you use git. Only you can allow it, one time:',
     'approval.wantsUseConnectorTool': 'It wants to use a tool of a connector:', // P018, 11/11/2026
     'approval.wantsUsePluginTool': 'It wants to use a tool of a plugin:', // P018 round 2, 11/11/2026
     'approval.wantsUseForgeTool': 'It wants to use a Tool Forge tool:', // P018 round 2

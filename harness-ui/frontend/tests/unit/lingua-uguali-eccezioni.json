@@ -37,7 +37,19 @@
   "galaxy.settingsGalaxy": "Galaxy V2 (06/12/2026): la scelta di Impostazioni «Nuova sessione si apre in: Finestra · Galaxy» nomina la schermata col suo nome",
   "galaxy.lookMinimal": "Galaxy V2 (06/12/2026): «Minimal» è il nome dell aspetto approvato (bozzetto MINIMAL-B13), uguale nelle due lingue",
   "galaxy.winItem": "Galaxy V2 (06/12/2026, Cielo8 carta 8): la voce del menu di Windows ha oggi le parole italiane soltanto; la carta le mostra come sono",
-  "app.settings.attachments.chatSizeOne": "Riga 8 (PC 0.2.7), allegati grandi in Impostazioni: «1 file · {grandezza}» al singolare è uguale nelle due lingue, come app.files.countOne; il plurale chatSizeMany è tradotto («{file} file» / «{file} files»)"
+  "app.settings.attachments.chatSizeOne": "Riga 8 (PC 0.2.7), allegati grandi in Impostazioni: «1 file · {grandezza}» al singolare è uguale nelle due lingue, come app.files.countOne; il plurale chatSizeMany è tradotto («{file} file» / «{file} files»)",
+  "consumo.durata.minuti": "029 fase 1b (16/12/2026), consumo della sessione: solo un formato di numeri e unità (min, h, M, k, trattino), senza parole, uguale nelle due lingue",
+  "consumo.durata.ore": "029 fase 1b (16/12/2026), consumo della sessione: solo un formato di numeri e unità (min, h, M, k, trattino), senza parole, uguale nelle due lingue",
+  "consumo.num.corto.milioni": "029 fase 1b (16/12/2026), consumo della sessione: solo un formato di numeri e unità (min, h, M, k, trattino), senza parole, uguale nelle due lingue",
+  "consumo.riga.nessunDato": "029 fase 1b (16/12/2026), consumo della sessione: solo un formato di numeri e unità (min, h, M, k, trattino), senza parole, uguale nelle due lingue",
+  "cyber.tab.gitBash": "Cyber B (16/12/2026): «Git Bash» è il nome proprio del programma, uguale nelle due lingue",
+  "cyber.tab.powershell": "Cyber B (16/12/2026): «PowerShell» è il nome proprio del programma, uguale nelle due lingue",
+  "cyber.tab.kali": "Cyber B (16/12/2026): «Kali» è il nome proprio della distribuzione Linux, uguale nelle due lingue",
+  "cyber.spenta.mega": "Cyber B (16/12/2026): «{mb} MB» è solo un numero con la sigla dell unità, uguale nelle due lingue",
+  "cyber.nuovo.file": "Cyber B (16/12/2026): «File» è la parola usata così anche in italiano (come nelle altre eccezioni sui file)",
+  "computer.send.cc": "Cura 029 (18/12/2026): «Cc» è la sigla del campo copia nei programmi di posta, uguale in italiano e in inglese (mockup P07 scene 06 e 19).",
+  "computer.send.chat": "Cura 029 (18/12/2026): «Chat» si dice così anche in italiano (mockup P07, il pulsante che porta la carta nella chat).",
+  "computer.send.no": "Cura 029 (18/12/2026): «No» è la stessa parola in italiano e in inglese (mockup P07, togli un destinatario)."
  },
  "chiavi": [
   "app.attachments.promptAttachmentLine",
@@ -424,6 +436,18 @@
   "galaxy.settingsGalaxy",
   "galaxy.title",
   "galaxy.winItem",
-  "app.settings.attachments.chatSizeOne"
+  "app.settings.attachments.chatSizeOne",
+  "consumo.durata.minuti",
+  "consumo.durata.ore",
+  "consumo.num.corto.milioni",
+  "consumo.riga.nessunDato",
+  "cyber.tab.gitBash",
+  "cyber.tab.powershell",
+  "cyber.tab.kali",
+  "cyber.spenta.mega",
+  "cyber.nuovo.file",
+  "computer.send.cc",
+  "computer.send.chat",
+  "computer.send.no"
  ]
 }

@@ -145,7 +145,7 @@ test('U4 (8c): healthy tasks that rewrite the same field end well: an email corr
         el('err', 'testo', st.n ? `Indirizzo non valido: ${st.v}` : '')] }),
       agisci: (a, b) => { if (a.tipo === 'scrivi') { st.v = a.testo; st.n += 1; return { esito: 'non-verificabile' }; } if (b?.ref === 'sa') { if (st.n < k) return { esito: 'rifiutata', motivo: 'altro' }; st.ok = true; } return { esito: 'non-verificabile' }; } });
     const r = await eseguiCompito({ testoDellaPersona: 'salva il modulo', politica: PIENO, porte: p.porte });
-    assert.deepEqual([r.esito, st.ok], ['riuscito', true], `email ${k}`);
+    assert.deepEqual([r.outcome, st.ok], ['unverified', true], `email ${k}`);
   }
   for (const k of [2, 3, 4]) {
     const st = { n: 0, ok: false };
@@ -153,7 +153,7 @@ test('U4 (8c): healthy tasks that rewrite the same field end well: an email corr
       guarda: () => ({ frenoArmato: true, app: 'chrome', dominio: 'negozio.example', titolo: 'Carrello', elementi: [el('cs', 'campo', 'Codice sconto'), el('ap', 'pulsante', 'Applica'), el('x', 'testo', st.n ? 'Codice non valido' : '')] }),
       agisci: (a, b) => { if (a.tipo === 'scrivi') { st.n += 1; return { esito: 'non-verificabile' }; } if (b?.ref === 'ap') { if (st.n < k) return { esito: 'rifiutata', motivo: 'altro' }; st.ok = true; } return { esito: 'non-verificabile' }; } });
     const r = await eseguiCompito({ testoDellaPersona: 'prova i codici sconto BENVENUTO, NATALE, AMICI, FEDELTA', politica: PIENO, porte: p.porte });
-    assert.deepEqual([r.esito, st.ok], ['riuscito', true], `codes ${k}`);
+    assert.deepEqual([r.outcome, st.ok], ['unverified', true], `codes ${k}`);
   }
 });
 
@@ -170,7 +170,7 @@ test('U4 (8c, the reviewer\'s «key without role»): a checkbox «Accetto» and 
       return { esito: 'non-verificabile' };
     } });
   const r = await eseguiCompito({ testoDellaPersona: 'iscriviti', politica: PIENO, porte: p.porte });
-  assert.deepEqual([r.esito, st.ok], ['riuscito', true], JSON.stringify(r.storia.slice(-3)));
+  assert.deepEqual([r.outcome, st.ok], ['unverified', true], JSON.stringify(r.storia.slice(-3)));
 });
 
 // ------------------------------------------------ U5 the guard's checkout yes and a blind click ------------------------------------------------

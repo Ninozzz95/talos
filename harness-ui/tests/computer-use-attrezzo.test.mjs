@@ -10,7 +10,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { creaOspiteComputerUse, pianoDallaFrase, segnaRiservati, NOME_COMPUTER_USE, LATO_MASSIMO_SCHERMATA } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, pianoDallaFrase, segnaRiservati, NOME_COMPUTER_USE, LATO_MASSIMO_SCHERMATA } from './freno-finto-029.mjs';
 import { NON_DISPONIBILE } from '../src/computer-use/aiutante-mcp.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
@@ -92,13 +92,15 @@ test('ATT-01: compito normale in permesso Normale ⇒ UNA carta (il consenso del
   const ospite = creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) });
   const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI });
   const r = await esegui(ospite, s);
-  assert.equal(r.ok, true, r.testo);
+  assert.equal(r.outcome, 'unverified', r.testo);
+  assert.equal(r.ok, false);
+  assert.doesNotMatch(r.testo, /succeeded|result verified/u);
   assert.equal(s.domande.length, 1, 'una carta sola');
   assert.equal(s.domande[0].length, 1);
   assert.deepEqual(aiutante.azioni.map((a) => a.nome), ['type_text']);
   assert.equal(aiutante.azioni[0].argomenti.text, 'ciao');
   assert.equal(aiutante.azioni[0].argomenti.element_token, 't1');
-  assert.match(r.testo, /^Task NOT verified[^\n]* Computer use finished: succeeded/u); // cure of 27/11: no check of the result ⇒ said first
+  assert.match(r.testo, /^Task NOT verified[^\n]*Check before retrying/u); // cure of 27/11: no check of the result ⇒ said first
   assert.doesNotMatch(r.testo, /base64|data:image/u, 'testo per il modello senza schermate');
   assert.equal(aiutante.compitiAperti(), 0, 'il compito si chiude: l\'aiutante può spegnersi');
 });
@@ -106,12 +108,12 @@ test('ATT-01: compito normale in permesso Normale ⇒ UNA carta (il consenso del
 test('ATT-02: Accesso pieno ⇒ zero carte; luoghi tutti ricordati ⇒ la carta iniziale resta (decisione 239); «Consenti sempre» salva il luogo', async () => {
   const pieno = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI });
   const r1 = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto()) }), pieno, { livello: 'accesso-pieno' });
-  assert.equal(r1.ok, true, r1.testo);
+  assert.equal(r1.outcome, 'unverified', r1.testo);
   assert.equal(pieno.domande.length, 0);
   const ricordati = []; const registroLuoghi = { perIlCiclo: async () => ({ domini: [], app: ['notepad'] }), ricorda: async (l) => { ricordati.push(l); } };
   const ricordato = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI });
   const r2 = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutanteFinto()), registroLuoghi }), ricordato);
-  assert.equal(r2.ok, true, r2.testo);
+  assert.equal(r2.outcome, 'unverified', r2.testo);
   assert.equal(ricordato.domande.length, 1, 'decisione 239 (owner 05/11): coi luoghi ricordati la carta iniziale resta');
   const sempre = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: SCRIVI_E_FINISCI, rispostaCarta: 'Always allow' });
   const vuoto = { perIlCiclo: async () => ({ domini: [], app: [] }), ricorda: async (l) => { ricordati.push(l); } };
@@ -163,7 +165,7 @@ test('ATT-05: al terzo passo nel contesto di chiedi c\'è UNA immagine, col lato
     { done: { success: true } },
   ] });
   const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante), ridimensiona }), s);
-  assert.equal(r.ok, true, r.testo);
+  assert.equal(r.outcome, 'unverified', r.testo);
   assert.ok(s.modello.richieste.length >= 3);
   const terza = s.modello.richieste[2];
   const immagini = terza.filter((p) => p.type === 'image_url');
@@ -209,7 +211,7 @@ test('ATT-07: il vocabolario arriva all\'aiutante coi nomi letti nel suo sorgent
     { done: { success: true } },
   ] });
   const r = await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s);
-  assert.equal(r.ok, true, r.testo);
+  assert.equal(r.outcome, 'unverified', r.testo);
   assert.deepEqual(aiutante.azioni, [
     // revisione O e T: un tasto con ref su un CAMPO va all'elemento valutato dalla politica (element_token, senza window_id); una
     // combinazione passa da press_key con `modifiers`, perché `hotkey` in sottofondo non mette a fuoco l'elemento (hotkey.rs:362-380)

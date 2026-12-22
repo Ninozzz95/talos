@@ -13,7 +13,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { creaSessioneAttiva, TIPO_SEGNALE_SESSIONE } from '../src/computer-use/sessione-attiva.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, frenoFinto, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { porteDelComputerUse } from '../src/computer-use/interruttore.mjs';
 import { createHttpApp } from '../src/http-app.mjs';
 import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.mjs';
@@ -95,7 +95,7 @@ test('SA-05: dall\'ospite — accesa mentre il compito gira, spenta a esito; il 
   sa.ascolta((e) => visti.push(e));
   let durante = null;
   const ospite = creaOspiteComputerUse({ aiutante: aiutanteFinto(), sessioneAttiva: sa,
-    esegui: async () => { durante = sa.istantanea(); return { esito: 'riuscito', motivo: null, passi: 1 }; } });
+    esegui: async () => { durante = sa.istantanea(); return { esito: 'riuscito', verificato: true, motivo: 'completato', passi: 1 }; } });
   const r = await chiamaOspite(ospite, sessioneFinta({ sessionId: 's-cu' }));
   assert.equal(r.ok, true, r.testo);
   assert.deepEqual(durante, ev('s-cu', true), 'durante il compito la sessione è attiva');
@@ -112,17 +112,17 @@ test('SA-06: AL CONTRARIO — spenta anche se il ciclo lancia; mai accesa se l\'
   assert.deepEqual(visti, [ev('s-err', true), ev('s-err', false)], 'il ciclo morto spegne lo stesso');
   visti.length = 0;
   let girato = false;
-  const chiuso = creaOspiteComputerUse({ aiutante: aiutanteFinto({ apre: false }), sessioneAttiva: sa, esegui: async () => { girato = true; return { esito: 'riuscito', motivo: null, passi: 1 }; } });
+  const chiuso = creaOspiteComputerUse({ aiutante: aiutanteFinto({ apre: false }), sessioneAttiva: sa, esegui: async () => { girato = true; return { esito: 'riuscito', verificato: true, motivo: 'completato', passi: 1 }; } });
   const r1 = await chiamaOspite(chiuso, sessioneFinta({ sessionId: 's-chiuso' }));
   assert.equal(r1.ok, false);
   assert.equal(girato, false);
-  const senzaId = creaOspiteComputerUse({ aiutante: aiutanteFinto(), sessioneAttiva: sa, esegui: async () => ({ esito: 'riuscito', motivo: null, passi: 1 }) });
+  const senzaId = creaOspiteComputerUse({ aiutante: aiutanteFinto(), sessioneAttiva: sa, esegui: async () => ({ esito: 'riuscito', verificato: true, motivo: 'completato', passi: 1 }) });
   for (const sessionId of [undefined, '', 7]) {
     const r = await chiamaOspite(senzaId, sessioneFinta(sessionId === undefined ? {} : { sessionId }));
     assert.equal(r.ok, true, 'senza id il compito gira lo stesso');
   }
   assert.deepEqual(visti, [], 'mai un segnale senza una sessione vera');
-  const senzaSegnale = creaOspiteComputerUse({ aiutante: aiutanteFinto(), esegui: async () => ({ esito: 'riuscito', motivo: null, passi: 1 }) });
+  const senzaSegnale = creaOspiteComputerUse({ aiutante: aiutanteFinto(), esegui: async () => ({ esito: 'riuscito', verificato: true, motivo: 'completato', passi: 1 }) });
   assert.equal((await chiamaOspite(senzaSegnale, sessioneFinta({ sessionId: 's' }))).ok, true, 'senza il segnale (CLI, telefono) nulla cambia');
 });
 
@@ -194,7 +194,7 @@ test('SA-11: l\'ospite filtra da sé l\'id — vuoto, assente o non stringa non 
   /* una spia, non il segnale vero: quello vero scarta da solo '' e 7, e coprirebbe un ospite che li passa */
   const chiamate = [];
   const spia = { segna: (id, attivo) => { chiamate.push([id, attivo]); } };
-  const ospite = creaOspiteComputerUse({ aiutante: aiutanteFinto(), sessioneAttiva: spia, esegui: async () => ({ esito: 'riuscito', motivo: null, passi: 1 }) });
+  const ospite = creaOspiteComputerUse({ aiutante: aiutanteFinto(), sessioneAttiva: spia, esegui: async () => ({ esito: 'riuscito', verificato: true, motivo: 'completato', passi: 1 }) });
   for (const sessionId of [undefined, '', 7, null, { id: 's' }]) {
     const r = await chiamaOspite(ospite, sessioneFinta(sessionId === undefined ? {} : { sessionId }));
     assert.equal(r.ok, true, 'il compito gira lo stesso');
@@ -208,7 +208,7 @@ test('SA-12: un segnale che lancia non ferma il compito (Hermes: l\'eccezione di
   let girato = 0;
   const rotto = { segna() { throw new Error('segnale rotto'); } };
   const ospite = creaOspiteComputerUse({ aiutante: aiutanteFinto(), sessioneAttiva: rotto,
-    esegui: async () => { girato += 1; return { esito: 'riuscito', motivo: null, passi: 1 }; } });
+    esegui: async () => { girato += 1; return { esito: 'riuscito', verificato: true, motivo: 'completato', passi: 1 }; } });
   const r = await chiamaOspite(ospite, sessioneFinta({ sessionId: 's-rotto' }));
   assert.equal(r.ok, true, r.testo);
   assert.equal(girato, 1, 'il ciclo è partito');
@@ -217,7 +217,7 @@ test('SA-12: un segnale che lancia non ferma il compito (Hermes: l\'eccezione di
 test('SA-10: l\'interruttore — acceso dà al server il segnale; spento niente', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'cu-sa-'));
   try {
-    const acceso = porteDelComputerUse({ fileLuoghi: join(dir, 'l.json'), acceso: true, aiutante: aiutanteFinto() });
+    const acceso = porteDelComputerUse({ fileLuoghi: join(dir, 'l.json'), acceso: true, aiutante: aiutanteFinto(), sensoreInput: frenoFinto() });
     assert.equal(typeof acceso.perHttp.sessioneAttivaFn, 'function');
     const sa = acceso.perHttp.sessioneAttivaFn();
     assert.equal(typeof sa?.ascolta, 'function');

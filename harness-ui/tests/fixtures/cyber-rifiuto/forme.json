@@ -1,0 +1,21 @@
+{
+  "_fonte": "platform.claude.com «Refusals and fallback» e «Handle streaming refusals», letti il 15/12/2026: stop_reason refusal, stop_details {type, category, explanation} sempre presente su un rifiuto, category e explanation possono essere null; in streaming stop_details arriva su message_delta. Fixture da documentazione, da confermare con A0 (sonda dal vivo non fatta).",
+  "anthropicCyberJson": { "id": "msg_c1", "type": "message", "role": "assistant", "model": "claude-sonnet-5", "content": [], "stop_reason": "refusal", "stop_sequence": null, "stop_details": { "type": "refusal", "category": "cyber", "explanation": "This request was declined by a cyber safety classifier." }, "usage": { "input_tokens": 10, "output_tokens": 1 } },
+  "anthropicNullJson": { "id": "msg_n1", "type": "message", "role": "assistant", "model": "claude-sonnet-5", "content": [], "stop_reason": "refusal", "stop_sequence": null, "stop_details": { "type": "refusal", "category": null, "explanation": null }, "usage": { "input_tokens": 10, "output_tokens": 1 } },
+  "anthropicCyberSse": [
+    { "type": "message_start", "message": { "id": "msg_c2", "type": "message", "role": "assistant", "model": "claude-sonnet-5", "content": [], "stop_reason": null, "stop_sequence": null, "usage": { "input_tokens": 10, "output_tokens": 0 } } },
+    { "type": "message_delta", "delta": { "stop_reason": "refusal", "stop_sequence": null, "stop_details": { "type": "refusal", "category": "cyber", "explanation": "This request was declined by a cyber safety classifier." } }, "usage": { "output_tokens": 1 } },
+    { "type": "message_stop" }
+  ],
+  "anthropicNullSse": [
+    { "type": "message_start", "message": { "id": "msg_n2", "type": "message", "role": "assistant", "model": "claude-sonnet-5", "content": [], "stop_reason": null, "stop_sequence": null, "usage": { "input_tokens": 10, "output_tokens": 0 } } },
+    { "type": "message_delta", "delta": { "stop_reason": "refusal", "stop_sequence": null, "stop_details": { "type": "refusal", "category": null, "explanation": null } }, "usage": { "output_tokens": 1 } },
+    { "type": "message_stop" }
+  ],
+  "compatibileCyber": { "index": 0, "delta": { "content": null }, "finish_reason": "content_filter", "native_finish_reason": "refusal", "stop_details": { "type": "refusal", "category": "cyber", "explanation": null } },
+  "compatibileTestoPoiCyber": [
+    { "index": 0, "delta": { "content": "Ecco la prima parte" } },
+    { "index": 0, "delta": {}, "finish_reason": "content_filter", "native_finish_reason": "refusal", "stop_details": { "type": "refusal", "category": "cyber", "explanation": null } }
+  ],
+  "acpCyber": { "stopReason": "refusal", "_meta": { "stopDetails": { "type": "refusal", "category": "cyber" } } }
+}

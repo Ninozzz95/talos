@@ -1,10 +1,17 @@
-import test from 'node:test';
+import { describe, test as provaVera } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { tabellaDaRighe, sommaAlbero, sommaPerMarcatore, creaCampionatoreRisorse, COPIONE_WSL } from '../src/risorse-processi.mjs';
 import { percorsoWsl } from '../src/taskkill-di-sistema.mjs';
+
+/*
+ * Prove veloci (owner 17/12): le prove si registrano qui e girano insieme nel `describe` in fondo al file. Le due che misurano la CPU
+ *   lungo un tempo vero (C1-RIS-04 e C1-RIS-07: due campioni a 1,5 s) restano in fila, da sole, con `provaVera`.
+ */
+const prove = [];
+const test = (...argomenti) => { prove.push(argomenti); };
 
 /*
  * C1 (owner 10/10/2026, «CPU e memoria per processo, misurate da noi, solo a scheda aperta», poi «Anche WSL, adesso») —
@@ -130,7 +137,7 @@ test('C1-RIS-06 — a reader that never answers is switched off and the sample s
   c.chiudi();
 });
 
-test('C1-RIS-04 — Windows, for real: the persistent PowerShell measures a busy child; then it switches itself off', { skip: process.platform !== 'win32' }, async () => {
+provaVera('C1-RIS-04 — Windows, for real: the persistent PowerShell measures a busy child; then it switches itself off', { skip: process.platform !== 'win32' }, async () => {
   const occupato = spawn(process.execPath, ['-e', 'const f=Date.now()+60000; let x=0; while(Date.now()<f){x++}'], { windowsHide: true });
   // 11/10/2026, PR #58: on a loaded CI runner the cold start of PowerShell + CIM took more than the product's 8 s cap, the
   // first sample came back empty (the designed «—») and this test, which is about the real measure, turned red.
@@ -159,7 +166,7 @@ const distroVera = (() => {
   return r.status === 0 ? 'Ubuntu' : null;
 })();
 
-test('C1-RIS-07 — WSL, for real: a marked busy command inside the distro is found and uses CPU; an unmarked one is not counted', { skip: distroVera ? false : 'no WSL distro', timeout: 60_000 }, async () => {
+provaVera('C1-RIS-07 — WSL, for real: a marked busy command inside the distro is found and uses CPU; an unmarked one is not counted', { skip: distroVera ? false : 'no WSL distro', timeout: 60_000 }, async () => {
   const marcatore = `tprova${process.pid}`;
   const occupato = spawn('wsl.exe', ['-d', distroVera, '--exec', 'bash', '-lc', `export TALOS_CMD_ID='${marcatore}'\nsh -c 'end=$(($(date +%s)+15)); while [ $(date +%s) -lt $end ]; do :; done' & sleep 15`], { windowsHide: true });
   // 11/10/2026, PR #58: on a loaded CI runner the cold start of PowerShell + CIM took more than the product's 8 s cap, the
@@ -823,4 +830,8 @@ test('P05-20 — a cap of 0 asks nothing; the kept answers are bounded (rows out
     adesso += 30_001;
     chiesti = []; await d.misura({ pid: [61] }); assert.deepEqual(chiesti, [4100, 4101], 'after a longer pause they are asked again');
   } finally { d.chiudi(); }
+});
+
+describe('C1 e P-05 — risorse dei processi (prove insieme)', { concurrency: true }, () => {
+  for (const argomenti of prove) provaVera(...argomenti);
 });

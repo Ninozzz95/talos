@@ -10,7 +10,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as attrezzo from '../src/computer-use/attrezzo.mjs';
+import * as attrezzo from './freno-finto-029.mjs';
 const { creaOspiteComputerUse, NOME_COMPUTER_USE } = attrezzo;
 const scansaDelGuscio = (...a) => attrezzo.scansaDelGuscio(...a);
 const finestreDelSegnoDi = (...a) => attrezzo.finestreDelSegnoDi(...a);
@@ -172,7 +172,7 @@ const soloBool = (g) => g.scansati.filter((x) => typeof x === 'boolean');
 
 test('ST-10 normal end: the window goes aside AFTER the task card (the card is seen), comes back at the end', async () => {
   const g = await compito(scena({ finestre: [DESKTOP, CHAT] }), { risposte: [CLIC(), FINE] });
-  assert.equal(g.esito.ok, true, g.esito.testo);
+  assert.equal(g.esito.outcome, 'unverified', g.esito.testo);
   assert.deepEqual(g.scansati, [{ carta: true }, true, false], 'card with the window in place, then aside, then back once');
 });
 

@@ -564,6 +564,7 @@ export const screen={
   'screen.slash.panel':'Open or close the right panel, or open one of its cards',
   'screen.slash.panelUsage':'[context | agents]',
   'screen.slash.diff':'Current Git diff, file by file',
+  'screen.slash.security':'Security review of the changes: staged first, otherwise since the last commit',
   'screen.slash.status':'Version, model, project, connections',
   'screen.slash.context':'What fills the context window',
   'screen.slash.transcript':'Search the whole conversation (ctrl+o)',
@@ -931,6 +932,15 @@ export const screen={
   'screen.summaryModel.other':"The summary model {model} can't be used. Summaries go on without it.",
   'screen.resultsShortened.one':'{count} result shortened: TALOS may not have seen everything.',
   'screen.resultsShortened.other':'{count} results shortened: TALOS may not have seen everything.',
+  /* Lot 2, point 3: a sub-agent left work in its own worktree (kernel talos.worktree-da-unire), the PC's sentence app.worktree.toMerge */
+  'screen.worktreeToMerge':'A sub-agent left work to merge on branch {branch}, in {path}',
+  /* Lot 2, point 2: a task handed to an agent in the cloud (kernel talos.agente-in-cloud v2), the PC's words chat.cloudAgent */
+  'screen.cloudAgent.started':'Task handed to {agent} in the cloud',
+  'screen.cloudAgent.finished':'{agent} finished the task in the cloud',
+  'screen.cloudAgent.stopped':'{agent} stopped before finishing the task in the cloud',
+  'screen.cloudAgent.tokens.one':' · {n} token','screen.cloudAgent.tokens.other':' · {n} tokens',
+  'screen.cloudAgent.cost':' · {cost}',
+  'screen.cloudAgent.unnamed':'A cloud agent',
   'screen.shelf.waiting':'? waiting','screen.shelf.stopped':'■ stopped','screen.shelf.done':'✓ done','screen.shelf.empty':'No conversations yet. They land here as disks.',
   'screen.shelf.listOnly':'The shelf does not fit this window: here is the list.','screen.shelf.working':'{count} working',
   'screen.shelf.coming':'Coming: {title}','screen.shelf.textProject':'Project {name}.','screen.shelf.textSession':'Conversation {title}: context {context}, {state}.',

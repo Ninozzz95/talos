@@ -613,13 +613,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## Attribuzioni APK conservate dal NOTICE precedente — R-05A, 13/09/2026
+## APK attributions kept from the previous NOTICE — licence review of 13/09/2026
 
-Gli avvisi qui sotto sono conservati integralmente come inventario storico delle
-terze parti. Il classificatore del progetto, talos.onnx, segue ora
-AGPL-3.0-only per decisione del titolare; la sua precedente dichiarazione Apache
-resta riferita alle copie già concesse con quella licenza. Le licenze delle
-altre opere e dei font restano quelle indicate. Gli avvisi desktop sono in
+The notices below are kept in full as the historical inventory of third-party
+components. The project's classifier, talos.onnx, now follows AGPL-3.0-only by
+decision of the owner; its earlier Apache statement still applies to the copies
+already granted under that licence. The licences of the other works and of the
+fonts stay as stated. The desktop notices are in
 [harness-ui/THIRD_PARTY_NOTICES.md](harness-ui/THIRD_PARTY_NOTICES.md).
 
 ═══════════════════════════════════════════════════════════════════════════════

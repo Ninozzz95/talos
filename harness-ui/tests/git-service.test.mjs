@@ -9,26 +9,46 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, appendFileSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import { analizzaStatoPorcelain, creaServizioGit, normalizzaPercorso, GitServiceError } from '../src/git-service.mjs';
 
 const QUI = dirname(fileURLToPath(import.meta.url));
+
+/*
+ * 17/12 (prove veloci, pezzo 4a): `git init` gira UNA volta per file, in un deposito MODELLO; ogni prova
+ * riceve una COPIA sua della cartella `.git` (nessuno stato condiviso fra prove) e l identita scritta
+ * direttamente in `.git/config`: 3 lanci di git in meno per repository. Il modello nasce con
+ * GIT_CONFIG_NOSYSTEM e una HOME vuota (niente config di chi lancia), ma col ramo `master` che git
+ * userebbe comunque; il codice sotto prova e i comandi delle prove lanciano git vero, come prima.
+ */
+const CASA_MODELLO = mkdtempSync(join(tmpdir(), 'talos-git-modello-'));
+after(() => rmSync(CASA_MODELLO, { recursive: true, force: true }));
+const GIT_MODELLO = join(CASA_MODELLO, 'repo', '.git');
+mkdirSync(join(CASA_MODELLO, 'home'));
+mkdirSync(join(CASA_MODELLO, 'repo'));
+execFileSync('git', ['init', '-q', '-b', 'master'], {
+  cwd: join(CASA_MODELLO, 'repo'),
+  stdio: ['ignore', 'pipe', 'pipe'],
+  env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', HOME: join(CASA_MODELLO, 'home'), USERPROFILE: join(CASA_MODELLO, 'home'), XDG_CONFIG_HOME: join(CASA_MODELLO, 'home') },
+});
+
+/** `git init` senza lanciare git: copia del modello, identita opzionale scritta nella config locale. */
+function inizializzaDaModello(cartella, identita = null) {
+  cpSync(GIT_MODELLO, join(cartella, '.git'), { recursive: true });
+  if (identita) appendFileSync(join(cartella, '.git', 'config'), `[user]\n\temail = ${identita.email}\n\tname = ${identita.name}\n`);
+}
 
 /** Un repository vero e usa-e-getta, con identità LOCALE (i test non dipendono dal `~/.gitconfig` di chi li lancia). */
 function repoVero(t, { conIdentita = true } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'talos-git-test-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const g = (...args) => execFileSync('git', args, { cwd: base, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  g('init', '-q');
-  if (conIdentita) {
-    g('config', 'user.email', 'prova@example.invalid');
-    g('config', 'user.name', 'Prova');
-  }
+  inizializzaDaModello(base, conIdentita ? { email: 'prova@example.invalid', name: 'Prova' } : null);
   return { base, g };
 }
 
@@ -164,7 +184,7 @@ test('⛔⛔⛔ un repository ANNIDATO non si attraversa: si vede la cartella, m
   g('commit', '-q', '-m', 'base');
   const annidato = join(base, 'annidato');
   mkdirSync(annidato);
-  execFileSync('git', ['init', '-q'], { cwd: annidato });
+  inizializzaDaModello(annidato);
   writeFileSync(join(annidato, 'segreto.txt'), 's\n');
   writeFileSync(join(annidato, 'altro-segreto.txt'), 's\n');
   // Una cartella non tracciata NORMALE, per il confronto: quella non è un repo.
@@ -235,7 +255,7 @@ test('⛔⛔⛔ una cartella di sessione INTERAMENTE non tracciata non diventa U
   writeFileSync(join(sessione, 'giu', 'due.txt'), '2\n');
   const annidato = join(sessione, 'annidato');
   mkdirSync(annidato);
-  execFileSync('git', ['init', '-q'], { cwd: annidato });
+  inizializzaDaModello(annidato);
   writeFileSync(join(annidato, 'segreto.txt'), 's\n');
 
   const git = servizio({ s1: sessione });
@@ -507,8 +527,8 @@ test('⛔⛔⛔ PIN — il remoto ha regole scritte: `push` in UN posto, sempre 
      (decisione 25): `perLaPr`, la bozza di una PR (base, rami del remoto, commit) — sola lettura, nessuna rete; GitHub sta in
      `gh-service.mjs`, mai qui. ⭐ 28/09 — `inizializza`, il `git init` del pulsante «come VS Code»: locale, nessuna rete.
      ⭐ 21/10 (C-3, revisione del lotto della sera) — `commitDellaCartella`, i commit della cartella dalla data del committer per il
-     confutatore del /goal: sola lettura, nessuna rete. ⭐ 31/10 (D2) — `rinomineDelRepository`, solo per il cancello del ponte: sola lettura, nessuna rotta. */
-  assert.deepEqual(superficie, ['accantona', 'accantonati', 'annulla', 'annullaUltimoCommit', 'cambiaRamo', 'commit', 'commitDellaCartella', 'commitPreparato', 'creaRamo', 'diff', 'diffFra', 'diffPerMessaggio', 'eliminaRamo', 'fermaRecupero', 'inizializza', 'invia', 'modificaUltimoCommit', 'modificheFra', 'perLaPr', 'pezzo', 'rami', 'ramo', 'recupera', 'remoti', 'rinominaRamo', 'rinomineDelRepository', 'riprendiAccantonato', 'scarica', 'scartaAccantonato', 'sincronizzazione', 'stage', 'stato', 'storia', 'unstage']);
+     confutatore del /goal: sola lettura, nessuna rete. ⭐ 31/10 (D2) — `rinomineDelRepository`, solo per il cancello del ponte: sola lettura, nessuna rotta. ⭐ 16/12 (giro 4 di A2 di TALOS Cyber) — `gettoneDellaPersona`, il gettone «salva comunque» della carta: nessuna rete, nessuna scrittura. */
+  assert.deepEqual(superficie, ['accantona', 'accantonati', 'annulla', 'annullaUltimoCommit', 'cambiaRamo', 'commit', 'commitDellaCartella', 'commitPreparato', 'creaRamo', 'diff', 'diffFra', 'diffPerMessaggio', 'eliminaRamo', 'fermaRecupero', 'gettoneDellaPersona', 'inizializza', 'invia', 'modificaUltimoCommit', 'modificheFra', 'perLaPr', 'pezzo', 'rami', 'ramo', 'recupera', 'remoti', 'rinominaRamo', 'rinomineDelRepository', 'riprendiAccantonato', 'scarica', 'scartaAccantonato', 'sincronizzazione', 'stage', 'stato', 'storia', 'unstage']);
 });
 
 /* ═══════════════════ 11. Il perché del Buffer, e le briciole ═══════════════════ */
@@ -600,9 +620,7 @@ test('WORKFLOW-BASELINE-CHARACTERIZATION — un submodule dirty è osservato com
   const sorgente = mkdtempSync(join(tmpdir(), 'talos-git-submodule-source-'));
   t.after(() => rmSync(sorgente, { recursive: true, force: true }));
   const sg = (...args) => execFileSync('git', args, { cwd: sorgente, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  sg('init', '-q');
-  sg('config', 'user.email', 'sub@example.invalid');
-  sg('config', 'user.name', 'Submodule');
+  inizializzaDaModello(sorgente, { email: 'sub@example.invalid', name: 'Submodule' });
   writeFileSync(join(sorgente, 'dentro.txt'), 'base\n');
   sg('add', '--', 'dentro.txt');
   sg('commit', '-q', '-m', 'base');
@@ -704,7 +722,7 @@ test('INIT-04 — il ramo iniziale: main SOLO se non è configurato; e un rifiut
   let configurato = null;
   let rifiuto = 'fatal: not a git repository (or any of the parent directories): .git\n';
   const eseguiGitFn = async (_cartella, argomenti) => {
-    chiamate.push(argomenti.filter((a) => a !== '--no-optional-locks' && a !== '--literal-pathspecs'));
+    chiamate.push(argomenti.filter((a) => a !== '--no-optional-locks' && a !== '--literal-pathspecs' && a !== '--no-replace-objects'));
     if (argomenti.includes('--git-dir')) return { codice: 128, stdout: '', stderr: rifiuto };
     if (argomenti.includes('--get')) return configurato ? { codice: 0, stdout: `${configurato}\n`, stderr: '' } : { codice: 1, stdout: '', stderr: '' };
     return { codice: 0, stdout: '', stderr: '' };

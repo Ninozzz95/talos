@@ -25,7 +25,7 @@ import { ID_CATALOGO_IN_UI } from '../provider-registry.mjs';
 import { creaRotteNotifiche } from '../notifiche-rotte.mjs';
 import { applicaToccaLaConversazione, voceCheVuoleIlPc, fraseDelPcPerIlDispositivo } from '../impostazioni/rotte-impostazioni.mjs';
 import { PREFISSO_ROTTE_LUOGHI, creaRotteLuoghi } from '../computer-use/luoghi-rotte.mjs';
-import { bloccataDa, indiceDeiNomi, isPathInside } from '../path-policy.mjs';
+import { bloccataDa, indiceDeiNomi, isPathInsidePerNegare } from '../path-policy.mjs';
 import { eventiDentroIlTetto } from './evento-dentro-il-tetto.mjs';
 import { allineaSessioneDaFuori } from '../iscrizione-sessione.mjs'; // S3: la stessa porta dell'apertura HTTP
 import { testoSfondoPerGliEventi } from '../kernel/talosHarness.mjs'; // revisione del blocco 26 (R26-1/2): ogni forma del percorso, non solo quella esatta
@@ -762,7 +762,7 @@ export function creaOperazioni({ chiama, sessionRegistry, iscriviConRigiocata, c
       if (op === 'session.git.changes-diff' && (args.a === undefined || args.a === null)) return [];
       try {
         /* un blocco fuori dal repository non è toccato da nessuna rinomina: 4 processi git in meno a ogni voce coi percorsi. Uno che contiene il repository ha già fermato tutto prima di qui */
-        const riguarda = (radiceRepo) => { const vera = vero(radiceRepo); return bloccati.flatMap((b) => [b, vero(b)]).some((b) => isPathInside(vera, b)); };
+        const riguarda = (radiceRepo) => { const vera = vero(radiceRepo); return bloccati.flatMap((b) => [b, vero(b)]).some((b) => isPathInsidePerNegare(vera, b)); };
         const letta = await rinomineDi({ sessionId, cartella, confronto: op === 'session.git.changes-diff' ? { da: args.da, a: args.a } : null, riguarda });
         if (letta?.code === 'NOT_FOUND' && sessionRegistry?.esiste?.(sessionId)) throw conStato(errore('GIT_STORE_UNAVAILABLE', 'Git is not available on this computer.'), 503);
         if (!Array.isArray(letta?.coppie)) throw errore(letta?.code ?? 'GIT_COMMAND_FAILED', String(letta?.erroreAvvio ?? 'Git could not read the renames.'));
@@ -787,7 +787,7 @@ export function creaOperazioni({ chiama, sessionRegistry, iscriviConRigiocata, c
       /* D2: da una sottocartella il blocco sta fuori dall'area, e la rinomina porta il contenuto dentro. Una rinomina tutta fuori dalla cartella non entra in queste due voci */
       if (VOCI_DEL_PREPARATO.has(op) && conBlocchi && cartella) {
         const qui = vero(cartella);
-        if ((await nomiDelleRinomine()).some((n) => isPathInside(qui, n))) throw cartellaBloccata();
+        if ((await nomiDelleRinomine()).some((n) => isPathInsidePerNegare(qui, n))) throw cartellaBloccata();
       }
     }
     await chiediConsenso();

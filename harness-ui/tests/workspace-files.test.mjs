@@ -808,7 +808,7 @@ test('apriInEsploraFile: la RADICE (percorso vuoto) si apre - UN argomento argv,
     assert.deepEqual(esito, { aperto: true });
     assert.equal(visto.comando, 'explorer.exe');
     assert.equal(visto.argomenti.length, 1, 'un solo argomento: niente stringa di comando, niente shell');
-    assert.equal(realpathSync(visto.argomenti[0]), realpathSync(radice));
+    assert.equal(realpathSync.native(visto.argomenti[0]), realpathSync.native(radice)); // plain realpathSync keeps an 8.3 short name
     assert.equal(visto.argomenti[0].includes('/select'), false, 'apri NON e rivela: /select aprirebbe il GENITORE del workspace');
     assert.equal(typeof visto.opzioni, 'object', 'se qui arriva una FUNZIONE, il richiamo e finito nel posto sbagliato (difetto 10/09)');
   } finally {
@@ -827,7 +827,7 @@ test('apriInEsploraFile: una CARTELLA dentro il workspace si apre, e anche un fi
         execFileFn: (comando, argomenti, opzioni, callback) => { visto = argomenti; callback(null); },
       });
       assert.deepEqual(esito, { aperto: true }, percorso + ' doveva aprirsi');
-      assert.equal(realpathSync(visto[0]), realpathSync(join(radice, percorso)));
+      assert.equal(realpathSync.native(visto[0]), realpathSync.native(join(radice, percorso)));
     }
   } finally {
     rimuoviCartellaDiProva(radice);

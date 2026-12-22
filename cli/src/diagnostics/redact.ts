@@ -5,7 +5,7 @@ function marker(value:string){return `[REDACTED:${Buffer.byteLength(value,'utf8'
 function escapeRe(value:string){return value.replace(/[.*+?^${}()|[\]\\]/gu,'\\$&');}
 function redactAssignments(input:string){let out=input;
   out=out.replace(/\b(authorization)\b(\s*:\s*)([^\r\n]+)/giu,(_m,key,sep,value)=>`${key}${sep}${marker(String(value).trim())}`);
-  out=out.replace(/\b(x-api-key|api[-_]?key|token|secret|password)\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s;\r\n,]+)/giu,(_m,key,sep,raw)=>{const text=String(raw);const quoted=(text.startsWith('"')&&text.endsWith('"'))||(text.startsWith("'")&&text.endsWith("'"));const value=quoted?text.slice(1,-1):text;return `${key}${sep}${quoted?text[0]:''}${marker(value)}${quoted?text.at(-1):''}`;});
+  out=out.replace(/\b(x-api-key|(?:\w+_)?(?:api[-_]?key|token|secret|password))\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s;\r\n,]+)/giu,(_m,key,sep,raw)=>{const text=String(raw);const quoted=(text.startsWith('"')&&text.endsWith('"'))||(text.startsWith("'")&&text.endsWith("'"));const value=quoted?text.slice(1,-1):text;return `${key}${sep}${quoted?text[0]:''}${marker(value)}${quoted?text.at(-1):''}`;});
   return out;
 }
 /*
@@ -42,7 +42,19 @@ function redactSecretValues(input:string){
   for(const pattern of SECRET_VALUE_PATTERNS)out=out.replace(pattern,match=>marker(match));
   return out.replace(BEARER,(_m,scheme:string,token:string)=>`${scheme}${marker(token)}`);
 }
-export function createRedactor(secrets:Iterable<string>){const values=[...new Set([...secrets].filter(x=>typeof x==='string'&&x.length>0))].sort((a,b)=>b.length-a.length);return{text(input:string){let out=redactSecretValues(redactAssignments(String(input)));for(const secret of values)out=out.replace(new RegExp(escapeRe(secret),'gu'),marker(secret));return out;},value(input:unknown){return redactObject(input,values);}};}
+export function createRedactor(secrets:Iterable<string>){
+  const values=[...new Set([...secrets].filter(x=>typeof x==='string'&&x.length>0))].sort((a,b)=>b.length-a.length);
+  function exact(input:string){
+    let out=input;
+    for(const secret of values)out=out.replace(new RegExp(escapeRe(secret),'gu'),marker(secret));
+    return out;
+  }
+  return{
+    exact,
+    text(input:string){return exact(redactSecretValues(redactAssignments(String(input))));},
+    value(input:unknown){return redactObject(input,values);},
+  };
+}
 export function redactObject(value:unknown,secrets:Iterable<string>=[],options:{keepNumbers?:boolean}={}):unknown{const r=createRedactor(secrets);function visit(v:unknown):unknown{if(Array.isArray(v))return v.map(visit);if(v&&typeof v==='object'){const out:Record<string,unknown>={};for(const[k,x]of Object.entries(v as Record<string,unknown>)){if(SECRET_KEY.test(k)){if(options.keepNumbers===true){if(typeof x==='number'||typeof x==='boolean'||x===null){out[k]=x;continue;}if(x&&typeof x==='object'&&!Array.isArray(x)&&COUNTER_KEY.test(k)){out[k]=visit(x);continue;}}out[k]=typeof x==='string'?marker(x):'[REDACTED]';continue;}out[k]=visit(x);}return out;}if(typeof v==='string')return r.text(v);return v;}return visit(value);}
 export function secretValuesFromEnvironment(env:Record<string,string|undefined>){const rows:string[]=[];for(const[k,v]of Object.entries(env))if(v&&SECRET_KEY.test(k))rows.push(v);return rows;}
 

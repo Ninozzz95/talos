@@ -253,7 +253,7 @@ export function creaClientGrafo({ fetchFn = globalThis.fetch, API = (p) => p, se
    *   `draft-ietf-httpapi-idempotency-key-header`). Per Riprova la rilettura non può provare l'esito (i falliti ripartono e
    *   possono rifallire): resta «non si sa», detto.
    */
-  const COMANDI_RUN = Object.freeze(['pause', 'resume', 'cancel', 'retry', 'raise-ceiling']);
+  const COMANDI_RUN = Object.freeze(['pause', 'resume', 'cancel', 'retry', 'raise-ceiling', 'close-now']);
   const riuscitoDaStato = Object.freeze({
     pause: (p) => p.status === 'paused' || p.pauseRequested === true,
     resume: (p) => p.status === 'running' && p.pauseRequested !== true,
@@ -261,6 +261,8 @@ export function creaClientGrafo({ fetchFn = globalThis.fetch, API = (p) => p, se
     retry: () => false,
     // C3 tappa 3: il tetto è alzato quando il run non aspetta più per il budget (gli altri motivi, se ci sono, restano)
     'raise-ceiling': (p) => ['running', 'needs_attention'].includes(p.status) && !(p.attentionReasons ?? []).includes('budget_overrun'),
+    // funzione 029: «Close now» on a stopped run; a lost answer is never read back as done (the server count is the proof)
+    'close-now': () => false,
   });
   async function comando(s, azione, { uuid = () => globalThis.crypto.randomUUID(), amount } = {}) {
     if (s?.tipo !== 'run' || !COMANDI_RUN.includes(azione)) throw new Error('invalid run command');

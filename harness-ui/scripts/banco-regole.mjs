@@ -118,7 +118,7 @@ export function regolaEsperti(righe, { soglia = 0.1 } = {}) {
  */
 export function verdettoBraccio({ braccio, corse, ripetizioni }) {
   const atteso = String(braccio).endsWith('|router') ? 'router' : 'oggi';
-  const buona = (c) => c.tutteOk === true && !c.errore && c.motoreUsato === atteso && !c.ripiegoProcessore;
+  const buona = (c) => c.tutteOk === true && compitoRiuscito(c) && !c.errore && c.motoreUsato === atteso && !c.ripiegoProcessore;
   /* 02/11, Performance's review S2-1: a run taken while the machine paged is set aside and redone, never counted either way */
   const pulite = corse.filter((c) => !c.sottoPressione);
   const daRifare = corse.length - pulite.length;
@@ -131,6 +131,10 @@ export function verdettoBraccio({ braccio, corse, ripetizioni }) {
 
 /** Owner: router 5% and the new version 5%: no worsening over 5% on opening and first sign, and answers not worse. Medians on the runs that really ran there. */
 export function regolaNonPeggiore(base, prova, { soglia = 0.05, ripetizioni = 3 } = {}) {
+  // Check before filtering on tutteOk. A fourth, failed copy cannot disappear behind three successes.
+  if ([...base, ...prova].some(c => !c.errore && !c.sottoPressione && !compitoRiuscito(c))) {
+    return { esito: 'non passa', motivo: 'ricopia incompleta o errata' };
+  }
   const pulite = (x) => x.filter((c) => !c.errore && c.tutteOk === true && !c.sottoPressione); // 02/11 S2-1: paging slows opening and first sign
   const a = pulite(base);
   const b = pulite(prova);
@@ -142,8 +146,8 @@ export function regolaNonPeggiore(base, prova, { soglia = 0.05, ripetizioni = 3 
     if ([...x, ...y].some((n) => !numero(n))) return { esito: 'non misurato', manca: nome };
     confronti[nome] = mediana(y) / mediana(x) - 1;
   }
-  const rinomine = [a, b].map((g) => g.filter((c) => c.ricopia?.rinomina === true).length);
-  const esito = Object.values(confronti).every((d) => alPiu(d, soglia)) && rinomine[1] >= rinomine[0] ? 'passa' : 'non passa';
+  const rinomine = [a.length, b.length];
+  const esito = Object.values(confronti).every((d) => alPiu(d, soglia)) ? 'passa' : 'non passa';
   return { confronti: Object.fromEntries(Object.entries(confronti).map(([k, v]) => [k, tre(v)])), rinomine, esito };
 }
 
@@ -238,17 +242,19 @@ export function regolaScheda({ inizio, fine, riferimento = null, caloMassimo = 0
  */
 export function regolaEmulati(righe, { compiti = ['legge', 'chiama', 'non-chiama'], ripetizioni = 3, margine = 300 } = {}) {
   const di = (caso) => righe.filter((r) => r.caso === caso);
-  const riuscite = (caso) => di(caso).filter((r) => r.riuscito === true).length;
+  const valida = r => r.riuscito === true && !r.errore && !tagliataAlLimite(r);
+  const riuscite = (caso) => di(caso).filter(valida).length;
   const emulata = di('emulata');
   if (emulata.some((r) => r.nonEmulabile)) return { esito: 'non misurato', motivo: 'il template dichiara gli attrezzi' };
   const mancanti = compiti.filter((c) => emulata.filter((r) => r.compito === c && !r.errore).length < ripetizioni);
   if (mancanti.length) return { esito: 'non misurato', mancanti };
+  if (!emulata.every(valida)) return { esito: 'non passa', motivo: 'compito fallito' };
   /* fourth review, D1: what is read again against the new piece, not against the whole: the result of a tool can be most of the prompt, and that is right */
   const passi = emulata.filter((r) => numero(r.promptDopo) && numero(r.pezzoNuovo));
   if (!passi.length) return { esito: 'non misurato', motivo: 'prefisso non letto' };
   const fuoriDalPezzo = Math.max(...passi.map((r) => r.promptDopo - r.pezzoNuovo));
   const conteggio = { emulata: riuscite('emulata'), libero: riuscite('libero'), chat: riuscite('chat') };
-  return { conteggio, fuoriDalPezzo, esito: emulata.every((r) => r.riuscito === true) && fuoriDalPezzo <= margine ? 'passa' : 'non passa' };
+  return { conteggio, fuoriDalPezzo, esito: fuoriDalPezzo <= margine ? 'passa' : 'non passa' };
 }
 
 /**
@@ -268,12 +274,28 @@ export function regolaCopiaInRam(righe, { soglia = 0.05, ripetizioni = 3, quotaR
   return { ram, primo: tre(primo), scrittura: tre(scrittura), apertura: tre(apertura), esito: ram[1] <= ram[0] * quotaRam && alPiu(primo, soglia) && alPiu(scrittura, soglia) ? 'passa' : 'non passa' };
 }
 
-/**
- * Fourth review, D2: the rename in one place. `\b`: the file also has `cartellaScratchAttesa`, which a right answer keeps.
- */
-export function rinominaRiuscita(testo) {
-  const t = String(testo ?? '');
-  return /\bscratchFolder\b/u.test(t) && !/\bcartellaScratch\b/u.test(t);
+export const MAX_RICOPIA = 4000;
+export function tagliataAlLimite({ finishReason, genN, tagliata } = {}) {
+  return tagliata === true || ['length', 'max_tokens', 'max_output_tokens'].includes(finishReason) || genN >= MAX_RICOPIA;
+}
+const compitoRiuscito = c => c.ricopia?.rinomina === true && !tagliataAlLimite(c.ricopia);
+
+/** Compare the entire fixture. Keep cartellaScratchAttesa and every unrelated line intact. */
+export function rinominaRiuscita(testo, originale, misura) {
+  const normalizza = s => s.replace(/\r\n/gu, '\n').trim();
+  return typeof testo === 'string' && typeof originale === 'string' && /\bcartellaScratch\b/u.test(originale)
+    && !tagliataAlLimite(misura) && normalizza(testo) === normalizza(originale.replace(/\bcartellaScratch\b/gu, 'scratchFolder'));
+}
+
+export function argomentiDelCompito(chiamate, nome, originale) {
+  if (!Array.isArray(chiamate) || chiamate.length !== 1) return null;
+  const c = chiamate[0];
+  if (!c?.id || c.function?.name !== nome || typeof c.function.arguments !== 'string') return null;
+  let a;
+  try { a = JSON.parse(c.function.arguments); } catch { return null; }
+  if (nome === 'get_time') return typeof a?.city === 'string' && /^(?:Rome|Roma)$/iu.test(a.city.trim()) ? a : null;
+  if (a?.path !== 'src/scratch.mjs') return null;
+  return nome === 'read_file' || (nome === 'write_file' && rinominaRiuscita(a.content, originale)) ? a : null;
 }
 
 /**

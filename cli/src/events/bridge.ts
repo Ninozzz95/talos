@@ -5,6 +5,8 @@ import {MCP_START_FAILED} from '../runtime/provider-attempts.ts';
 import {createCompactionWarnings} from '../protocol/v2/events.ts';
 import {requestTooLargeOf} from '../runtime/request-too-large.ts';
 import {contextFullOf} from '../runtime/context-full.ts';
+import {WORKTREE_TO_MERGE_EVENT,worktreeToMergeOf} from '../runtime/worktree-to-merge.ts';
+import {CLOUD_AGENT_EVENT,cloudAgentOf} from '../runtime/cloud-agent.ts';
 
 export type ToolLifecycleStatus='completed'|'failed'|'cancelled'|'unknown';
 export type ToolOutcomeEvidence={
@@ -153,6 +155,16 @@ export function createEventBridge(sessionId:string,clock:()=>string=()=>new Date
       /* 0.6.9: a trusted MCP server that did not start keeps its own code and its server (MCP_START_FAILED) */
       const mcp=value?.code===MCP_START_FAILED&&typeof value?.serverId==='string'?{code:MCP_START_FAILED,serverId:value.serverId}:null;
       seq+=1;return{schema:'talos.cli.event.v1',seq,ts:clock(),sessionId,type:'warning',data:clean(mcp?{...mcp,message}:{code:'CLI_NOTICE',message},redactor.text) as Record<string,unknown>};
+    }
+    /* Lot 2, point 3: a sub-agent left work in its own worktree, as v2 says it (runtime/worktree-to-merge.ts): a warning with its facts */
+    /* Lot 2, point 2: a task handed to an agent in the cloud, as v2 says it (runtime/cloud-agent.ts) */
+    if(r.type==='CUSTOM'&&r.name===CLOUD_AGENT_EVENT){
+      const data=cloudAgentOf(clean(r.value,redactor.text),r.value);if(!data)return null;
+      seq+=1;return{schema:'talos.cli.event.v1',seq,ts:clock(),sessionId,type:'warning',data:{...data}};
+    }
+    if(r.type==='CUSTOM'&&r.name===WORKTREE_TO_MERGE_EVENT){
+      const data=worktreeToMergeOf(clean(r.value,redactor.text));if(!data)return null;
+      seq+=1;return{schema:'talos.cli.event.v1',seq,ts:clock(),sessionId,type:'warning',data:{...data}};
     }
     let type=MAP[String(r.type)];
     let source:Record<string,unknown>={...r};

@@ -34,8 +34,12 @@ import {
   randomUUID,
   timingSafeEqual,
 } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, linkSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { chmod, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { userInfo } from 'node:os';
 import path from 'node:path';
+import { radiceDiSistema } from './taskkill-di-sistema.mjs';
 import { fileURLToPath } from 'node:url';
 
 const PRIVATE_KEY_ENV = 'TALOS_HARNESS_RECEIPT_PRIVATE_KEY_B64';
@@ -60,12 +64,145 @@ export function generateHarnessReceiptKeypair() {
   return keypair;
 }
 
-export async function ensureHarnessReceiptKeypairEnvFile(envFile) {
+/* B5 giro 3 (16/12/2026): icacls per percorso pieno e con il solo SystemRoot, come `llama-router-supervisor.mjs` `icaclsDiSistema`. */
+const icaclsDiSistema = (args) => execFileSync(path.win32.join(radiceDiSistema(process.env.SystemRoot), 'System32', 'icacls.exe'), args,
+  { stdio: 'ignore', windowsHide: true, timeout: 5_000, env: { SystemRoot: radiceDiSistema(process.env.SystemRoot) } });
+
+/**
+ * B5 giro 3 (verifica-b5r2, difetto «0600 su Windows non protegge nulla»): il file delle chiavi vale solo per l'utente corrente.
+ * Stesso stampo di `llama-router-supervisor.mjs` `scriviChiaveProtetta` (Atomic `config/windows-acl.ts:53-84`): `/inheritance:r
+ * /grant:r <utente>:F`, una lettura di prova, `/reset` se ci ha chiusi fuori. Si chiama sul temporaneo VUOTO, prima della chiave.
+ * Fuori da Windows vale il modo 0600. Al meglio: senza icacls il file tiene l'ACL della cartella. @returns {boolean} true se è solo nostro.
+ */
+export function proteggiSoloUtente(percorso, { piattaforma = process.platform, utente = () => userInfo().username,
+  eseguiIcacls = icaclsDiSistema, leggi = readFileSync } = {}) {
+  if (piattaforma !== 'win32') return true;
+  let nome = '';
+  try { nome = utente(); } catch { /* nessun database degli utenti */ }
+  if (!nome) return false;
+  let protetto = false;
+  try { eseguiIcacls([percorso, '/inheritance:r', '/grant:r', `${nome}:F`]); protetto = true; } catch { /* resta l'ACL della cartella */ }
+  try { leggi(percorso); } catch { protetto = false; try { eseguiIcacls([percorso, '/reset']); } catch { /* la scrittura dopo lo dirà */ } }
+  return protetto;
+}
+
+export async function ensureHarnessReceiptKeypairEnvFile(envFile, { proteggi = proteggiSoloUtente } = {}) {
   const absolutePath = path.resolve(envFile);
   const contents = await readFile(absolutePath, 'utf8').catch((error) => {
     if (error?.code === 'ENOENT') return '';
     throw error;
   });
+  const plan = planHarnessReceiptKeypairEnv(contents);
+  if (!plan.updated) {
+    await chmod(absolutePath, 0o600).catch((error) => {
+      if (process.platform !== 'win32') throw error;
+    });
+
+    return { created: false, keypair: plan.keypair };
+  }
+
+  const temporaryPath = `${absolutePath}.tmp-${process.pid}-${randomUUID()}`;
+
+  try {
+    await writeFile(temporaryPath, '', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    // B5 giro 3: l'ACL dell'utente prima che la chiave tocchi il disco; il rename la porta con sé. Giro 4 (I5): se manca, lo si dice.
+    if (!proteggi(temporaryPath)) process.emitWarning('The receipt key file could not be restricted to the current user (icacls failed); it keeps the folder permissions.', { code: 'TALOS_CHIAVI_NON_PROTETTE' });
+    await writeFile(temporaryPath, plan.updated, { encoding: 'utf8' });
+    await rename(temporaryPath, absolutePath);
+    await chmod(absolutePath, 0o600).catch((error) => {
+      if (process.platform !== 'win32') throw error;
+    });
+  } catch (error) {
+    await rm(temporaryPath, { force: true }).catch(() => {});
+    throw error;
+  }
+
+  return { created: true, keypair: plan.keypair };
+}
+
+/*
+ * TALOS Cyber B5 giro 2 (16/12/2026): la coppia per il server, che la prepara da solo alla prima domanda della Console Kali
+ * (`kali-del-server.mjs`). Stesso file `.env`, stesse tre variabili, stessa validazione: nessun formato nuovo.
+ * Giro 3 (verifica-b5r2, difetti A, B, C), file DEDICATO del server, quindi più severo di quello del lanciatore:
+ *   - un file che c'è ma è vuoto, a byte nulli, parziale o non valido NON si riscrive mai: errore `KALI_CHIAVI_ROTTE` col motivo
+ *     (`chiavi-vuote`, `chiavi-parziali`, `chiavi-non-valide`). Una chiave nuova sopra farebbe sembrare manomesso il registro già scritto
+ *     (un crash su questo PC ha già azzerato file a byte nulli);
+ *   - la creazione è esclusiva: temporaneo pieno (wx, ACL dell'utente da vuoto), poi `link` verso il nome finale, che fallisce con EEXIST
+ *     se un altro avvio è arrivato prima; in quel caso, e sempre alla fine, si RILEGGE il file: tutti usano la coppia che c'è sul disco.
+ *     Dove il link fisico non c'è, il nome finale si crea con `wx` (stesso «solo se manca»); se poi l'ACL dell'utente
+ *     non si mette, quel file si toglie e vale `chiavi-non-protette` (giro 5).
+ */
+export const TETTO_FILE_CHIAVI = 64 * 1024;
+const LINK_NON_SUPPORTATO = new Set(['EPERM', 'ENOTSUP', 'ENOSYS', 'EXDEV', 'EOPNOTSUPP', 'EINVAL']);
+
+function chiaviRotte(motivo, messaggio) {
+  return Object.assign(new Error(messaggio), { code: 'KALI_CHIAVI_ROTTE', reason: motivo });
+}
+
+/** La coppia dal testo di un file che ESISTE già: valida, o un errore `KALI_CHIAVI_ROTTE` col motivo. Mai una coppia nuova. */
+export function coppiaDalFileEsistente(contents) {
+  if (contents.replace(/[\s\0]/gu, '') === '') throw chiaviRotte('chiavi-vuote', 'The Kali log key file is empty.');
+  let parsed;
+  try { parsed = parseEnv(contents); } catch { throw chiaviRotte('chiavi-non-valide', 'The Kali log key file has duplicate entries.'); }
+  const configured = {
+    keyId: parsed.get(KEY_ID_ENV)?.trim() ?? '',
+    privateKeyBase64: parsed.get(PRIVATE_KEY_ENV)?.trim() ?? '',
+    publicKeyBase64: parsed.get(PUBLIC_KEY_ENV)?.trim() ?? '',
+  };
+  const presentCount = Object.values(configured).filter((value) => value !== '').length;
+  if (presentCount === 0) throw chiaviRotte('chiavi-non-valide', 'The Kali log key file has no key.');
+  if (presentCount < 3) throw chiaviRotte('chiavi-parziali', 'The Kali log key file is partial.');
+  try { assertValidHarnessReceiptKeypair(configured); } catch { throw chiaviRotte('chiavi-non-valide', 'The Kali log key file is not a valid pair.'); }
+  return configured;
+}
+
+function leggiFileChiavi(absolutePath) {
+  let s;
+  try { s = lstatSync(absolutePath); } catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
+  if (!s.isFile() || s.isSymbolicLink()) throw chiaviRotte('chiavi-non-valide', 'The Kali log key file is not a regular file.');
+  if (s.size > TETTO_FILE_CHIAVI) throw chiaviRotte('chiavi-non-valide', 'The Kali log key file is too large.');
+  return readFileSync(absolutePath, 'utf8');
+}
+
+export function chiaviRicevuteDelServerSync(envFile, { proteggi = proteggiSoloUtente, collega = linkSync } = {}) {
+  const absolutePath = path.resolve(envFile);
+  const esistente = leggiFileChiavi(absolutePath);
+  if (esistente !== null) return { created: false, keypair: coppiaDalFileEsistente(esistente) };
+  const keypair = generateHarnessReceiptKeypair();
+  const testo = setEnvValues('', new Map([
+    [PRIVATE_KEY_ENV, keypair.privateKeyBase64],
+    [PUBLIC_KEY_ENV, keypair.publicKeyBase64],
+    [KEY_ID_ENV, keypair.keyId],
+  ]));
+  const temporaryPath = `${absolutePath}.tmp-${process.pid}-${randomUUID()}`;
+  try {
+    writeFileSync(temporaryPath, '', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    /* Giro 4 (verifica-b5r3, I5): senza l'ACL dell'utente le chiavi non nascono; il motivo arriva al 503, la chiave no. */
+    if (!proteggi(temporaryPath)) throw chiaviRotte('chiavi-non-protette', 'The Kali log key file could not be restricted to the current user.');
+    writeFileSync(temporaryPath, testo, { encoding: 'utf8' });
+    try { collega(temporaryPath, absolutePath); } catch (error) {
+      if (error?.code === 'EEXIST') { /* un altro avvio è arrivato prima: si rilegge sotto */ }
+      else if (LINK_NON_SUPPORTATO.has(error?.code)) {
+        let creato = false;
+        try { writeFileSync(absolutePath, testo, { encoding: 'utf8', flag: 'wx', mode: 0o600 }); creato = true; }
+        catch (secondo) { if (secondo?.code !== 'EEXIST') throw secondo; }
+        /* Giro 5 (B5R4, I5 nel ripiego senza link): se l'ACL non si mette sul file finale, lo togliamo noi e niente chiavi. */
+        if (creato && !proteggi(absolutePath)) {
+          rmSync(absolutePath, { force: true });
+          throw chiaviRotte('chiavi-non-protette', 'The Kali log key file could not be restricted to the current user.');
+        }
+      } else throw error;
+    }
+  } finally {
+    rmSync(temporaryPath, { force: true });
+  }
+  try { chmodSync(absolutePath, 0o600); } catch (error) { if (process.platform !== 'win32') throw error; }
+  const suDisco = coppiaDalFileEsistente(leggiFileChiavi(absolutePath) ?? '');
+  return { created: suDisco.keyId === keypair.keyId, keypair: suDisco };
+}
+
+/** The shared decision: the valid pair already in `contents` (`updated: null`), or a new pair and the new file text. */
+function planHarnessReceiptKeypairEnv(contents) {
   const parsed = parseEnv(contents);
   const configured = {
     keyId: parsed.get(KEY_ID_ENV)?.trim() ?? '',
@@ -79,11 +216,7 @@ export async function ensureHarnessReceiptKeypairEnvFile(envFile) {
   }
   if (presentCount === 3) {
     assertValidHarnessReceiptKeypair(configured);
-    await chmod(absolutePath, 0o600).catch((error) => {
-      if (process.platform !== 'win32') throw error;
-    });
-
-    return { created: false, keypair: configured };
+    return { keypair: configured, updated: null };
   }
 
   const keypair = generateHarnessReceiptKeypair();
@@ -92,20 +225,7 @@ export async function ensureHarnessReceiptKeypairEnvFile(envFile) {
     [PUBLIC_KEY_ENV, keypair.publicKeyBase64],
     [KEY_ID_ENV, keypair.keyId],
   ]));
-  const temporaryPath = `${absolutePath}.tmp-${process.pid}-${randomUUID()}`;
-
-  try {
-    await writeFile(temporaryPath, updated, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
-    await rename(temporaryPath, absolutePath);
-    await chmod(absolutePath, 0o600).catch((error) => {
-      if (process.platform !== 'win32') throw error;
-    });
-  } catch (error) {
-    await rm(temporaryPath, { force: true }).catch(() => {});
-    throw error;
-  }
-
-  return { created: true, keypair };
+  return { keypair, updated };
 }
 
 function assertValidHarnessReceiptKeypair(keypair) {

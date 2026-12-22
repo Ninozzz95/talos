@@ -4,7 +4,7 @@
  * senza scelte, e non si spegneva (misurato col proxy che rifiuta: `C:/T/rete-021/misura/rossa-variabile-off`, 09/11/2026 23:13:15).
  * Ogni prova conta le chiamate della rete finta: «spento» vuol dire ZERO chiamate, non «una chiamata che fallisce».
  */
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -31,6 +31,11 @@ function cartella(t) {
 async function sceltaSulDisco(file) {
   const letta = () => { try { return JSON.parse(readFileSync(file, 'utf8')).openrouterScelto === true; } catch { return false; } };
   for (const fine = Date.now() + 5_000; !letta() && Date.now() < fine;) await new Promise((r) => setTimeout(r, 20));
+}
+/** Waits for `promessa` at most `ms`, then clears the timer: a ceiling left armed kept the test process alive for up to 15 s after the last test. */
+function entro(promessa, ms) {
+  let timer;
+  return Promise.race([promessa, new Promise((r) => { timer = setTimeout(r, ms); })]).finally(() => clearTimeout(timer));
 }
 /** Una rete finta che conta: ogni chiamata è una richiesta che sarebbe uscita verso openrouter.ai. */
 function reteFinta() {
@@ -364,7 +369,7 @@ async function serverVeroConProxy(t, { variabileOff }) {
   figlio.stderr.on('data', (c) => { scritto += c; });
   figlio.stdin.end(`TALOS_HARNESS_UI_TOKEN=${gettone}\n`);
   t.after(async () => {
-    if (figlio.exitCode === null && figlio.signalCode === null) { figlio.kill(); await Promise.race([uscita, new Promise((r) => setTimeout(r, 15_000))]); }
+    if (figlio.exitCode === null && figlio.signalCode === null) { figlio.kill(); await entro(uscita, 15_000); }
     await new Promise((r) => proxy.close(r));
     await rimuoviCartellaDiProvaAttesa(radice);
   });
@@ -377,49 +382,52 @@ async function serverVeroConProxy(t, { variabileOff }) {
   return { chiedi, versoOpenRouter };
 }
 
-test('CP-14: il server vero — con TALOS_HARNESS_UI_CATALOGO_PUBBLICO=off e una chiave OpenRouter (finta) ZERO richieste a openrouter.ai; senza la variabile la richiesta passa (controllo)', { timeout: 180_000 }, async (t) => {
-  for (const variabileOff of [false, true]) {
-    const { chiedi, versoOpenRouter } = await serverVeroConProxy(t, { variabileOff });
+/* CP-14 and CP-15 each start their own real server with its own proxy, folders and port: they run side by side (CP-15 spends 36 s on the real clock). */
+describe('CP-14 e CP-15: due server veri, ognuno col suo proxy, le sue cartelle e la sua porta', { concurrency: true }, () => {
+  test('CP-14: il server vero — con TALOS_HARNESS_UI_CATALOGO_PUBBLICO=off e una chiave OpenRouter (finta) ZERO richieste a openrouter.ai; senza la variabile la richiesta passa (controllo)', { timeout: 180_000 }, async (t) => {
+    for (const variabileOff of [false, true]) {
+      const { chiedi, versoOpenRouter } = await serverVeroConProxy(t, { variabileOff });
+      const chiave = await chiedi('/api/v1/providers/openrouter/key', 'POST', { key: 'sk-or-v1-' + '0'.repeat(64) });
+      assert.equal(chiave.status, 200, `chiave finta: ${await chiave.text()}`);
+      for (const forza of ['', '?forza=1', '?forza=1']) {
+        const r = await chiedi(`/api/v1/models${forza}`);
+        await r.arrayBuffer();
+      }
+      const impostazione = await (await chiedi(URL_IMP)).json();
+      await new Promise((r) => setTimeout(r, 300));
+      if (variabileOff) {
+        assert.deepEqual(versoOpenRouter(), [], 'variabile off con la chiave: nessuna richiesta a openrouter.ai');
+        assert.deepEqual(impostazione.data, { acceso: false, spentoDallAmbiente: true });
+      } else {
+        assert.ok(versoOpenRouter().length >= 1, 'controllo: senza la variabile, con la chiave, la richiesta passa dal proxy');
+      }
+    }
+  });
+
+  /*
+   * CP-15 — IL TETTO AI TENTATIVI, sul server VERO (ripasso del revisore unico, 11/11/2026 22:01, punto 3 ROSSO; giudice v1559). Prima:
+   *   con OpenRouter che non risponde, ogni schermata che chiedeva l'elenco faceva partire un tentativo nuovo (misurato dal revisore:
+   *   20 CONNECT in 10 minuti, uno ogni 30 s). Ora un fallimento conta come una lettura: UNA ripetizione dopo 30 s, poi niente prima di
+   *   10 minuti; e le richieste che arrivano insieme condividono la stessa lettura in volo. Qui: la rete rifiuta sempre, cinque
+   *   schermate insieme all'apertura e poi una ogni 3 s per 36 s (17 richieste) ⇒ al più 2 CONNECT a openrouter.ai.
+   *   I 10 minuti interi stanno in MC-TETTO-01 (orologio finto) e nella misura dal vivo del rapporto (orologio vero, in sottofondo).
+   */
+  test('CP-15: il server vero, la rete che rifiuta sempre — 5 richieste insieme e poi una ogni 3 s per 36 s: al più 2 tentativi verso openrouter.ai', { timeout: 180_000 }, async (t) => {
+    const { chiedi, versoOpenRouter } = await serverVeroConProxy(t, { variabileOff: false });
     const chiave = await chiedi('/api/v1/providers/openrouter/key', 'POST', { key: 'sk-or-v1-' + '0'.repeat(64) });
     assert.equal(chiave.status, 200, `chiave finta: ${await chiave.text()}`);
-    for (const forza of ['', '?forza=1', '?forza=1']) {
-      const r = await chiedi(`/api/v1/models${forza}`);
-      await r.arrayBuffer();
-    }
-    const impostazione = await (await chiedi(URL_IMP)).json();
+    const leggi = async () => { const r = await chiedi('/api/v1/models'); assert.equal(r.status, 200); return (await r.json()).data; };
+    const insieme = await Promise.all(Array.from({ length: 5 }, leggi));
+    assert.ok(insieme.every((d) => d.modelli.length > 0), 'il selettore resta in piedi con l elenco incorporato');
     await new Promise((r) => setTimeout(r, 300));
-    if (variabileOff) {
-      assert.deepEqual(versoOpenRouter(), [], 'variabile off con la chiave: nessuna richiesta a openrouter.ai');
-      assert.deepEqual(impostazione.data, { acceso: false, spentoDallAmbiente: true });
-    } else {
-      assert.ok(versoOpenRouter().length >= 1, 'controllo: senza la variabile, con la chiave, la richiesta passa dal proxy');
-    }
-  }
-});
-
-/*
- * CP-15 — IL TETTO AI TENTATIVI, sul server VERO (ripasso del revisore unico, 11/11/2026 22:01, punto 3 ROSSO; giudice v1559). Prima:
- *   con OpenRouter che non risponde, ogni schermata che chiedeva l'elenco faceva partire un tentativo nuovo (misurato dal revisore:
- *   20 CONNECT in 10 minuti, uno ogni 30 s). Ora un fallimento conta come una lettura: UNA ripetizione dopo 30 s, poi niente prima di
- *   10 minuti; e le richieste che arrivano insieme condividono la stessa lettura in volo. Qui: la rete rifiuta sempre, cinque
- *   schermate insieme all'apertura e poi una ogni 3 s per 36 s (17 richieste) ⇒ al più 2 CONNECT a openrouter.ai.
- *   I 10 minuti interi stanno in MC-TETTO-01 (orologio finto) e nella misura dal vivo del rapporto (orologio vero, in sottofondo).
- */
-test('CP-15: il server vero, la rete che rifiuta sempre — 5 richieste insieme e poi una ogni 3 s per 36 s: al più 2 tentativi verso openrouter.ai', { timeout: 180_000 }, async (t) => {
-  const { chiedi, versoOpenRouter } = await serverVeroConProxy(t, { variabileOff: false });
-  const chiave = await chiedi('/api/v1/providers/openrouter/key', 'POST', { key: 'sk-or-v1-' + '0'.repeat(64) });
-  assert.equal(chiave.status, 200, `chiave finta: ${await chiave.text()}`);
-  const leggi = async () => { const r = await chiedi('/api/v1/models'); assert.equal(r.status, 200); return (await r.json()).data; };
-  const insieme = await Promise.all(Array.from({ length: 5 }, leggi));
-  assert.ok(insieme.every((d) => d.modelli.length > 0), 'il selettore resta in piedi con l elenco incorporato');
-  await new Promise((r) => setTimeout(r, 300));
-  assert.ok(versoOpenRouter().length <= 1, `cinque schermate insieme, una sola lettura in volo: ${versoOpenRouter().length}`);
-  const inizio = Date.now();
-  let richieste = 5;
-  while (Date.now() - inizio < 36_000) { await new Promise((r) => setTimeout(r, 3_000)); await leggi(); richieste += 1; }
-  await new Promise((r) => setTimeout(r, 300));
-  assert.ok(richieste >= 15, `richieste fatte: ${richieste}`);
-  assert.ok(versoOpenRouter().length <= 2, `${richieste} richieste in ${Math.round((Date.now() - inizio) / 1000)} s con la rete che rifiuta: ${versoOpenRouter().length} tentativi (tetto 2)`);
+    assert.ok(versoOpenRouter().length <= 1, `cinque schermate insieme, una sola lettura in volo: ${versoOpenRouter().length}`);
+    const inizio = Date.now();
+    let richieste = 5;
+    while (Date.now() - inizio < 36_000) { await new Promise((r) => setTimeout(r, 3_000)); await leggi(); richieste += 1; }
+    await new Promise((r) => setTimeout(r, 300));
+    assert.ok(richieste >= 15, `richieste fatte: ${richieste}`);
+    assert.ok(versoOpenRouter().length <= 2, `${richieste} richieste in ${Math.round((Date.now() - inizio) / 1000)} s con la rete che rifiuta: ${versoOpenRouter().length} tentativi (tetto 2)`);
+  });
 });
 
 /*

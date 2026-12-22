@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { buildProduction } from '../../scripts/build.mjs';
+import { buildProduction, controllaTettoDegliAsset } from '../../scripts/build.mjs';
+import { MAX_STATIC_BYTES } from '../../../src/static-files.mjs';
 import { rimuoviCartellaDiProvaAttesa } from '../../../tests/aiuto/rimuovi-cartella-di-prova.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -73,4 +74,39 @@ test('F5-BUILD-TETTO AL CONTRARIO: oltre 8 MiB il gestore statico rifiuta con PA
   const serviDiTaglia = (n) => createStaticHandler('/finto', { readFile: async () => Buffer.alloc(n) });
   assert.equal((await serviDiTaglia(TETTO)('/app.js'))?.statusCode, 200);
   await assert.rejects(serviDiTaglia(TETTO + 1)('/app.js'), (errore) => errore.code === 'PAYLOAD_LIMIT');
+});
+
+test('F5-BUILD-TETTO-BUILD: an asset over MAX_STATIC_BYTES stops the build with file, bytes and cap; at the cap it passes', async () => {
+  const cartella = await mkdtemp(path.join(tmpdir(), 'talos-tetto-asset-'));
+  try {
+    await mkdir(path.join(cartella, 'fonts'));
+    await writeFile(path.join(cartella, 'fonts', 'piccolo.woff2'), 'x');
+    await writeFile(path.join(cartella, 'app.js'), '');
+    await truncate(path.join(cartella, 'app.js'), MAX_STATIC_BYTES);
+    assert.deepEqual(await controllaTettoDegliAsset(1, { cartella }), { limite: MAX_STATIC_BYTES, tetto: MAX_STATIC_BYTES }, 'exactly at the cap the server still serves it');
+    await truncate(path.join(cartella, 'app.js'), MAX_STATIC_BYTES + 1);
+    await assert.rejects(controllaTettoDegliAsset(1, { cartella }), (errore) => {
+      assert.equal(errore.code, 'ASSET_OLTRE_TETTO');
+      assert.deepEqual(errore.oltre, [{ file: 'app.js', byte: MAX_STATIC_BYTES + 1 }]);
+      assert.match(errore.message, new RegExp(`app\\.js: ${MAX_STATIC_BYTES + 1} bytes > ${MAX_STATIC_BYTES} bytes`, 'u'));
+      assert.match(errore.message, /MAX_STATIC_BYTES \(8388608 bytes, src\/static-files\.mjs\)/u);
+      return true;
+    });
+    // The 0.2.10 calls the same function at 95 %: the threshold is a fraction of the cap read from the server.
+    await truncate(path.join(cartella, 'app.js'), Math.floor(MAX_STATIC_BYTES * 0.95) + 1);
+    await assert.rejects(controllaTettoDegliAsset(0.95, { cartella }), { code: 'ASSET_OLTRE_TETTO' });
+    await controllaTettoDegliAsset(1, { cartella });
+    await assert.rejects(controllaTettoDegliAsset(0, { cartella }), TypeError);
+  } finally {
+    await rimuoviCartellaDiProvaAttesa(cartella);
+  }
+});
+
+test('F5-BUILD-TETTO-BUILD: the build calls the check on the staging folder before the manifest, with the cap read from the server', async () => {
+  const fonte = await readFile(path.resolve(here, '../../scripts/build.mjs'), 'utf8');
+  const chiamata = fonte.indexOf('await controllaTettoDegliAsset(1, { cartella: output });');
+  assert.ok(chiamata > fonte.indexOf('async function costruisciIn('), 'the check runs inside costruisciIn, on the staging folder');
+  assert.ok(chiamata < fonte.indexOf('return writeBuildManifest(output'), 'the check runs before the manifest and before publication');
+  assert.match(fonte, /import \{ MAX_STATIC_BYTES \} from '\.\.\/\.\.\/src\/static-files\.mjs';/u);
+  assert.doesNotMatch(fonte, /8_?388_?608/u, 'the cap is read from src/static-files.mjs, never copied');
 });

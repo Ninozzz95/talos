@@ -50,7 +50,7 @@ test('ZONA-01: un clic dentro la bolla non parte, uno fuori sì; la storia dice 
   assert.deepEqual(dentro.p.eseguite, []);
   assert.ok(dentro.r.storia.some((r) => /coperto da una finestra di TALOS/u.test(r)));
   assert.equal(dentro.p.eventi.find((e) => e.nome === EVENTI.passo && e.dati.fase === 'esito')?.dati.motivo, 'coperto-da-talos');
-  assert.equal(dentro.r.esito, 'riuscito', 'non è un errore del modello: il compito va avanti');
+  assert.equal(dentro.r.outcome, 'unverified', 'non è un errore del modello: il compito va avanti');
   assert.equal((await unaAzione({ tipo: 'clic', x: 99, y: 120 })).p.eseguite.length, 1, 'a sinistra, fuori di un pixel');
   assert.equal((await unaAzione({ tipo: 'clic', x: 150, y: 120 })).p.eseguite.length, 1, 'a destra, fuori: la zona è semiaperta');
   assert.equal((await unaAzione({ tipo: 'clic', x: 120, y: 140 })).p.eseguite.length, 1, 'sotto, fuori');
@@ -89,7 +89,7 @@ test('ZONA-05: due fonti unite; una assente, malformata o che lancia lascia vale
   const lancia = { zoneDiTalos: () => { throw new Error('guscio'); } };
   assert.equal((await unaAzione({ tipo: 'clic', x: 120, y: 120 }, {}, lancia)).p.eseguite.length, 0, 'guscio che lancia: vale l\'aiutante');
   const fuoriConGuscioRotto = await unaAzione({ tipo: 'clic', x: 300, y: 300 }, {}, lancia);
-  assert.deepEqual([fuoriConGuscioRotto.r.esito, fuoriConGuscioRotto.p.eseguite.length], ['riuscito', 1], 'e il compito va avanti');
+  assert.deepEqual([fuoriConGuscioRotto.r.outcome, fuoriConGuscioRotto.p.eseguite.length], ['unverified', 1], 'e il compito va avanti');
   assert.equal((await unaAzione({ tipo: 'clic', x: 120, y: 120 }, {}, guscio('niente'))).p.eseguite.length, 0, 'guscio malformato');
   assert.equal((await unaAzione({ tipo: 'clic', x: 320, y: 320 }, { zoneDiTalos: null }, guscio([{ x: 310, y: 310, w: 20, h: 20 }]))).p.eseguite.length, 0, 'aiutante assente');
   for (const z of [{ x: 100, y: 100, w: 0, h: 40 }, { x: 100, y: 100, w: 50, h: -1 }, { x: 'a', y: 100, w: 50, h: 40 }, { x: 100, y: 100, w: Infinity, h: 40 }, null]) {
@@ -106,7 +106,7 @@ test('ZONA-06: secondo schermo a sinistra, coordinate negative', async () => {
 test('ZONA-07: coperto non conta fra i fallimenti di fila: due di fila e il compito va avanti', async () => {
   const p = porte({ guarda: () => schermoBolla(), risposte: [{ azioni: [{ tipo: 'clic', x: 120, y: 120 }] }, { azioni: [{ tipo: 'clic', x: 121, y: 121 }] }, { azioni: [{ tipo: 'premi', ref: 'fuori' }] }, fine] });
   const r = await eseguiCompito({ testoDellaPersona: 'vai avanti', politica: PIENO, porte: p.porte, limiti: { fallimentiDiFila: 2 } });
-  assert.deepEqual([r.esito, p.eseguite.map((e) => e.nome)], ['riuscito', ['Indietro']]);
+  assert.deepEqual([r.outcome, p.eseguite.map((e) => e.nome)], ['unverified', ['Indietro']]);
 });
 
 test('ZONA-08: un pagamento sotto la bolla non chiede la carta: non partirebbe comunque', async () => {
@@ -136,7 +136,7 @@ async function compito({ risposta = 'si', ricordati, guarda = () => sito(), risp
 // decisione 239 (owner 05/11): la carta iniziale c'è sempre, anche coi luoghi tutti ricordati; i ricordati la carta li segna come tali
 test('SEMPRE-01: piano tutto ricordato: la carta c\'è lo stesso, coi luoghi segnati «ricordato»; nessuna decisione «ricordato»', async () => {
   const a = await compito({ ricordati: { domini: ['negozio.example'] } });
-  assert.deepEqual([a.r.esito, a.p.consensi.length, a.p.eseguite.length], ['riuscito', 1, 1]);
+  assert.deepEqual([a.r.outcome, a.p.consensi.length, a.p.eseguite.length], ['unverified', 1, 1]);
   assert.deepEqual(a.p.consensi[0].domini, [{ nome: 'negozio.example', ricordato: true }]);
   assert.deepEqual(a.r.decisioni.filter((d) => d.azione === 'consenso'), []);
   const b = await compito({ ricordati: { domini: ['negozio.example'] }, piano: { domini: ['negozio.example'], app: ['Esplora file'] } });
@@ -152,22 +152,22 @@ test('SEMPRE-02: piano vuoto non salta mai; elenco malformato = vuoto, non lanci
   assert.equal((await compito({ ricordati: { domini: ['negozio.example'] }, piano: { domini: [] }, guarda: () => sito({ dominio: undefined }) })).p.consensi.length, 1);
   for (const ricordati of [{ domini: 'negozio.example' }, { domini: [3, null, ''] }, null, 'x']) {
     const x = await compito({ ricordati });
-    assert.deepEqual([x.r.esito, x.p.consensi.length], ['riuscito', 1], JSON.stringify(ricordati));
+    assert.deepEqual([x.r.outcome, x.p.consensi.length], ['unverified', 1], JSON.stringify(ricordati));
   }
 });
 
 test('SEMPRE-03: «sempre» salva una volta i luoghi della carta; «si» mai; un salvataggio che lancia o non risponde non ferma il compito', async () => {
   const s = await compito({ risposta: 'sempre', piano: { domini: ['negozio.example'], app: ['Esplora file'] } });
-  assert.deepEqual([s.r.esito, s.p.salvati], ['riuscito', [{ domini: ['negozio.example'], app: ['Esplora file'] }]]);
+  assert.deepEqual([s.r.outcome, s.p.salvati], ['unverified', [{ domini: ['negozio.example'], app: ['Esplora file'] }]]);
   assert.ok(s.r.decisioni.some((d) => d.azione === 'consenso' && d.fonte === 'sempre'));
   assert.deepEqual((await compito({ risposta: 'si' })).p.salvati, []);
   const lancia = await compito({ risposta: 'sempre', extra: { ricordaLuoghi: async () => { throw new Error('disco'); } } });
-  assert.equal(lancia.r.esito, 'riuscito'); assert.ok(lancia.r.storia.includes('elenco dei luoghi ricordati non salvato'));
+  assert.equal(lancia.r.outcome, 'unverified'); assert.ok(lancia.r.storia.includes('elenco dei luoghi ricordati non salvato'));
   const mai = porte({ guarda: () => sito(), risposte: [{ azioni: [{ tipo: 'premi', ref: 'b1' }] }, fine] });
   mai.porte.consensoDelCompito = () => 'sempre'; mai.porte.ricordaLuoghi = () => new Promise(() => {});
   mai.porte.motoRidotto = true; // decisione 252: niente volo del cursore, il tetto di 30 ms qui prova solo il salvataggio appeso
   const r = await eseguiCompito({ testoDellaPersona: 'x', piano: { domini: ['negozio.example'] }, politica: NORMALE, porte: mai.porte, limiti: { msPerPasso: 30, msAnnullamento: 5 } });
-  assert.equal(r.esito, 'riuscito');
+  assert.equal(r.outcome, 'unverified');
 });
 
 test('SEMPRE-04: sottodominio coperto; un dominio che finisce con lo stesso testo no (letto dal segno «ricordato» della carta)', async () => {
@@ -232,7 +232,7 @@ test('SEMPRE-09: togliere vale subito (anche a metà compito), aggiungere no; un
   const tolto = await compito({ guarda: altrove(), risposte: clic(3), ricordati: { domini: ['banca.example'] }, extra: fino(2, { domini: ['banca.example'] }, { domini: [] }) });
   assert.equal(tolto.p.consensi.length, 2);
   assert.deepEqual([tolto.p.consensi[1].nuovo, tolto.p.consensi[1].tolto], [{ dominio: 'banca.example' }, true]);
-  assert.equal(tolto.r.esito, 'riuscito');
+  assert.equal(tolto.r.outcome, 'unverified');
   // tolto e la persona dice no: niente parte da lì in poi
   const no = await compito({ guarda: altrove(), risposte: clic(3), ricordati: { domini: ['banca.example'] }, risposta: (d) => (d.tolto ? 'no' : 'si'),
     extra: fino(2, { domini: ['banca.example'] }, { domini: [] }) });

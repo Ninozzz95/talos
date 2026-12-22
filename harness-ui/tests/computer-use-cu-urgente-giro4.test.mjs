@@ -14,7 +14,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE, pianoDallaFrase } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE, pianoDallaFrase } from './freno-finto-029.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 
 // a PNG header (1280x720) and a trailing byte: two versions of the same window differ only in that byte (the comparison falls back to the hash)
@@ -129,7 +129,7 @@ const nuovoNotepad = ({ id = 801, pid = 8001, pidFinestra = pid, titolo = 'Senza
 test('G4-1 «apri Chrome e cerca gattini su YouTube»: youtube.com is a place of the task in the FIRST card, Chrome opens on it, no second card', async () => {
   const a = scena({ finestre: [DESKTOP, CHAT], lancia: nuovaChrome() });
   const g = await compito(a, { testo: 'apri Chrome e cerca gattini su YouTube', risposte: [{ actions: [{ type: 'press', ref: 'e2' }] }, FINE] });
-  assert.equal(g.esito.ok, true, g.esito.testo);
+  assert.equal(g.esito.outcome, 'unverified', g.esito.testo);
   assert.match(g.domande[0], /Luoghi: youtube\.com, chrome\./u);
   assert.deepEqual(a.lanci[0].additional_arguments, ['--new-window', 'https://youtube.com/']);
   assert.equal(g.carte.length, 1, JSON.stringify(g.domande)); // live: «TALOS è arrivato su "youtube.com", fuori dai luoghi»
@@ -151,7 +151,7 @@ test('G4-1 the closed map only: product names, written addresses, unknown brands
 test('G4-2 the AMD DVR overlay (amdow, always on top) is not the person\'s window: no «no longer in front» card, the task goes on', async () => {
   const a = scena({ finestre: [DESKTOP, NOTE_DELLA_PERSONA, CHAT, AMD], lancia: nuovoNotepad() });
   const g = await compito(a, { testo: 'apri Blocco note e scrivi ciao', risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'ciao' }] }, FINE] });
-  assert.equal(g.esito.ok, true, g.esito.testo);
+  assert.equal(g.esito.outcome, 'unverified', g.esito.testo);
   assert.ok(!g.domande.some((q) => davanti.test(q)), JSON.stringify(g.domande));
   assert.equal(g.carte.length, 1, JSON.stringify(g.domande));
   assert.ok(!a.letture.includes(950) && !a.letture.includes(777), `read: ${a.letture}`);
@@ -300,7 +300,7 @@ test('G4-4 «apri Blocco note» resumes the last session («*prova.txt»): TALOS
     if (nome === 'press_key' && argomenti.key === 'n' && argomenti.modifiers?.includes('ctrl') && f) f.title = 'Senza titolo - Blocco note';
   } });
   const g = await compito(a, { testo: 'apri Blocco note e scrivi ciao', risposte: [{ actions: [{ type: 'type', ref: 'e1', text: 'ciao' }] }, FINE] });
-  assert.equal(g.esito.ok, true, g.esito.testo);
+  assert.equal(g.esito.outcome, 'unverified', g.esito.testo);
   assert.deepEqual(a.azioni[0], { nome: 'press_key', argomenti: { key: 'n', modifiers: ['ctrl'], pid: 8001, element_token: 't801', delivery_mode: 'foreground' } });
   assert.match(g.prompt[0], /title "Senza titolo - Blocco note"/u); // the model never sees the resumed tab in front
   assert.deepEqual(a.azioni.slice(1).map((x) => x.nome), ['type_text']);
@@ -321,7 +321,7 @@ test('G4-5 Settings already open (one window, under ApplicationFrameHost): after
   // live (sonda-1.json): SystemSettings.exe and its ApplicationFrameHost frame, the same area; ms-settings: gives no pid and no window
   const a = scena({ finestre: [DESKTOP, CHAT, AFH(), SETTINGS()], lancia: (x) => (x.urls?.[0]?.startsWith('ms-settings:') ? { pid: null, windows: [] } : null) });
   const g = await compito(a, { testo: 'apri le Impostazioni di Windows e vai alla pagina Schermo', risposte: [(p) => (/Window: app "(?:applicationframehost|systemsettings)"/u.test(p) ? FINE : { actions: [{ type: 'open', url: 'ms-settings:display' }] })] });
-  assert.equal(g.esito.ok, true, g.esito.testo);
+  assert.equal(g.esito.outcome, 'unverified', g.esito.testo);
   // the ApplicationFrameHost frame is read and driven (what cua-driver hands back after a UWP launch), not the inner SystemSettings window
   assert.equal(a.letture[0], 347, `Settings never read through its frame: ${a.letture}`);
   // fifth round (f): the frame's tree is poor here, so TALOS tries the SystemSettings child ONCE; it gives no more, it is not read again
@@ -378,7 +378,7 @@ test('G4-6 keys that change the screen never count, and a change in between star
   const a = scena({ finestre: [DESKTOP, CHAT], lancia: nuovoNotepad({ reagisce: true }) });
   let k = 0;
   const g = await compito(a, { testo: 'apri Blocco note e scrivi', risposte: [() => { k += 1; return k > 6 ? FINE : { actions: [{ type: 'keys', ref: 'e1', keys: 'a' }] }; }] });
-  assert.equal(g.esito.ok, true, g.esito.testo);
+  assert.equal(g.esito.outcome, 'unverified', g.esito.testo);
   assert.ok(!g.prompt.some((p) => /had no visible effect/u.test(p)));
   // two without effect, then another kind of action (a press), then two more: never three keys in a row
   const b = scena({ finestre: [DESKTOP, CHAT], lancia: nuovoNotepad() });

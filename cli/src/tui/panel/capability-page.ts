@@ -11,7 +11,7 @@ import {t,tn,type MessageId} from '../../i18n/index.ts';
 import {S,wrap,type PanelItem,type SegRow} from './sheet.ts';
 
 export type CapabilityTool={name:string;description:string;tokens:number;mcp:boolean};
-export type CapabilitySkill={id:string;name:string;description:string|null;where:string};
+export type CapabilitySkill={id:string;name:string;description:string|null;where:string;trusted?:boolean};
 export type CapabilityData={tools:readonly CapabilityTool[]|null;skills:readonly CapabilitySkill[];connectors:readonly McpServerView[];plugins:readonly PluginView[];hooks:readonly HookView[]};
 export const CAPABILITY_TABS=['tools','skills','connectors','plugins','hooks'] as const;
 export type CapabilityTab=(typeof CAPABILITY_TABS)[number];
@@ -30,11 +30,21 @@ export function capabilityTools(tools:readonly unknown[]):CapabilityTool[]{
 const firstLine=(text:string)=>text.split('\n').find(line=>line.trim())?.trim()??'';
 const badge=(word:MessageId,roles:readonly string[])=>({badge:t(word),badgeRoles:[...roles,'band']});
 const trustBadge=(trusted:boolean,quarantined=false)=>quarantined?badge('panel.capability.quarantined',['err']):trusted?badge('panel.capability.trusted',['ok']):badge('panel.capability.toTrust',['warn']);
+/* B1 of row 117 (16/12/2026, REV-B 1 and 5): the Skills tab reads what the kernel offers the model (skill-registry.mjs `skillDaOffrire`),
+   never the raw load. Trusted skills are rows, untrusted ones stay visible with the «To trust» badge (their body never comes here), and
+   each registry error (a broken skill, a conflict) is its own sentence instead of a silent gap. */
+export function capabilitySkills(loaded:{skills?:unknown;nonFidate?:unknown;errori?:unknown}|null|undefined,where:string):{skills:CapabilitySkill[];errors:string[]}{
+  const rows=(list:unknown,trusted:boolean):CapabilitySkill[]=>(Array.isArray(list)?list:[]).flatMap((s:any)=>s&&typeof s.id==='string'
+    ?[{id:s.id,name:typeof s.name==='string'?s.name:s.id,description:typeof s.description==='string'?s.description:null,where,trusted}]:[]);
+  const trusted=rows(loaded?.skills,true);const shown=new Set(trusted.map(skill=>skill.id));
+  const errors=(Array.isArray(loaded?.errori)?loaded.errori:[]).map((e:any)=>typeof e?.frase==='string'&&e.frase?e.frase:typeof e?.codice==='string'&&e.codice?e.codice:'SKILL_REGISTRY_INVALID');
+  return{skills:[...trusted,...rows(loaded?.nonFidate,false).filter(skill=>!shown.has(skill.id))],errors};
+}
 const HEALTH:Record<string,MessageId>={'not-probed':'panel.capability.health.notProbed',healthy:'panel.capability.health.healthy',degraded:'panel.capability.health.degraded',failed:'panel.capability.health.failed'};
 
 export function capabilityItems(data:CapabilityData,tab:CapabilityTab):PanelItem[]{
   if(tab==='tools')return(data.tools??[]).map(tool=>({id:tool.name,label:tool.name,meta:t('panel.capability.tokens',{tokens:tool.tokens}),desc:firstLine(tool.description),...(tool.mcp?badge('panel.capability.mcp',['dim']):{})}));
-  if(tab==='skills')return data.skills.map(skill=>({id:skill.id,label:skill.name,desc:skill.description??'',meta:skill.where}));
+  if(tab==='skills')return data.skills.map(skill=>({id:skill.id,label:skill.name,desc:skill.description??'',meta:skill.where,...(skill.trusted===false?trustBadge(false):{})}));
   if(tab==='connectors')return data.connectors.map(row=>({id:row.id,label:row.id,desc:[t(HEALTH[row.health.state]??'panel.capability.health.notProbed'),row.health.latencyMs!==null?`${row.health.latencyMs} ms`:'',row.health.message??''].filter(Boolean).join(' · '),...trustBadge(row.trust.trusted)}));
   if(tab==='plugins')return data.plugins.map(row=>({id:row.id,label:row.name??row.id,desc:row.description??'',...trustBadge(row.trust.effectiveTrusted,row.quarantine.active)}));
   return data.hooks.map(row=>({id:row.id,label:row.id,desc:row.events.join(' · '),meta:row.launch.command,...trustBadge(row.trust.trusted,row.quarantine.active)}));

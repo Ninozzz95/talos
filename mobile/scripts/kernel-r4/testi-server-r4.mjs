@@ -14,9 +14,9 @@
  */
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, posix, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -250,15 +250,41 @@ export function fornitoriDalRegistro(registro, testiServer) {
     }
 }
 
+/** La cartella da cui un import del registro non può uscire: fuori di lì non è più il nucleo del server. */
+const RADICE_SORGENTI_R4 = 'harness-ui/src/'
+const IMPORT_STATICO = /^[ \t]*(?:import|export)\b(?:[^'"`;]*?\bfrom)?\s*(['"])(\.{1,2}\/[^'"\n]+)\1/gmu
+
+/**
+ * Copia da git, nella stessa disposizione relativa, un modulo e tutti i suoi import relativi statici (anche annidati). Node risolve un
+ * import relativo dalla posizione del file che importa (nodejs.org/api/esm.html, letto il 20/12): con la stessa disposizione i
+ * percorsi restano giusti senza riscrivere niente e senza nominare i file a mano. Rende i byte del modulo di partenza.
+ */
+function copiaModuloConImport({ r4, commit, percorso, cartella }) {
+    const copiati = new Map()
+    const daCopiare = [percorso]
+    while (daCopiare.length) {
+        const file = daCopiare.pop()
+        if (copiati.has(file)) continue
+        const sorgente = execFileSync('git', ['-C', r4, 'show', `${commit}:${file}`])
+        copiati.set(file, sorgente)
+        mkdirSync(dirname(join(cartella, file)), { recursive: true })
+        writeFileSync(join(cartella, file), sorgente)
+        for (const [, , riferimento] of sorgente.toString('utf8').matchAll(IMPORT_STATICO)) {
+            const importato = posix.join(posix.dirname(file), riferimento)
+            if (!importato.startsWith(RADICE_SORGENTI_R4)) throw new Error(`${file}: l'import «${riferimento}» esce da ${RADICE_SORGENTI_R4} (${importato})`)
+            daCopiare.push(importato)
+        }
+    }
+    return copiati.get(percorso)
+}
+
 /** `fornitori-r4.json`: il registro di r4 a quel commit (letto come modulo, da git) e i nomi del dizionario `server` dello stesso commit. */
 export async function estraiFornitoriR4({ r4, commit }) {
     const completo = execFileSync('git', ['-C', r4, 'rev-parse', '--verify', `${commit}^{commit}`], { encoding: 'utf8' }).trim()
-    const sorgente = execFileSync('git', ['-C', r4, 'show', `${completo}:${PERCORSO_REGISTRO_FORNITORI}`])
     const cartella = mkdtempSync(join(tmpdir(), 'fornitori-r4-'))
     try {
-        const file = join(cartella, 'registro.mjs')
-        writeFileSync(file, sorgente)
-        const registro = await import(pathToFileURL(file).href)
+        const sorgente = copiaModuloConImport({ r4, commit: completo, percorso: PERCORSO_REGISTRO_FORNITORI, cartella })
+        const registro = await import(pathToFileURL(join(cartella, PERCORSO_REGISTRO_FORNITORI)).href)
         const testi = await estraiTestiServerR4({ r4, commit: completo })
         return {
             schema: SCHEMA_FORNITORI_R4,

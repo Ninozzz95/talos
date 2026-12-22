@@ -246,7 +246,9 @@ export async function mountTui({context,projectRoot,paths,model='openai:gpt-5-mi
   const write=(text:string)=>{stdin.write(text);};
   // The boot screen leaves on a key once the runtime is ready; the right arrow does nothing else.
   const deadline=Date.now()+20000;
-  while(!last().includes(' · shift+tab')){if(Date.now()>deadline)throw new Error(`boot did not end: ${JSON.stringify(last().slice(-800))}`);write(KEYS.right);await new Promise(resolve=>setTimeout(resolve,50));}
+  // A boot that never ends unmounts what it mounted: the caller has no handle on it yet, and a live screen keeps the file open.
+  try{while(!last().includes(' · shift+tab')){if(Date.now()>deadline)throw new Error(`boot did not end: ${JSON.stringify(last().slice(-800))}`);write(KEYS.right);await new Promise(resolve=>setTimeout(resolve,50));}}
+  catch(error){app.unmount();throw error;}
   const typeAndEnter=async(text:string)=>{write(text);await until(frame=>frame.includes(`› ${text}`),`the composer to hold ${JSON.stringify(text)}`);write(KEYS.enter);};
   return{frames,last,write,until,typeAndEnter,starts,resumes,unmount:()=>app.unmount()};
 }

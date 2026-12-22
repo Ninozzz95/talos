@@ -15,7 +15,7 @@
  *   `cua_backend.py:175-184` (`sanitized_cua_driver_env`). Qui con una lista di chiavi AMMESSE, non di chiavi tolte: la chiave di un
  *   fornitore nuovo resta fuori senza che nessuno se ne ricordi.
  */
-import { spawn as spawnReale } from 'node:child_process';
+import { execFile, spawn as spawnReale } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile as readFileReale } from 'node:fs/promises';
@@ -40,6 +40,31 @@ export const MS_INATTIVO = 5 * 60_000;
 const MS_RISPOSTA = 20_000;
 const MS_USCITA = 2_000;
 const SHA256 = /^[a-f0-9]{64}$/u;
+
+function firmaWindows(exe) {
+  if (process.platform !== 'win32' || !isAbsolute(exe) || !process.env.SystemRoot) return false;
+  const shell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  return new Promise(resolve => {
+    execFile(shell, ['-NoProfile', '-NonInteractive', '-Command',
+      'if ((Get-AuthenticodeSignature -LiteralPath $env:TALOS_FILE).Status -ne "Valid") { exit 1 }'],
+    { env: { ...ambientePulito(), TALOS_FILE: exe }, timeout: 5000, windowsHide: true, maxBuffer: 4096 },
+    error => resolve(!error));
+  });
+}
+
+// La preparazione non apre l'aiutante. Al lancio si rileggono comunque tutti i byte.
+export async function verificaAiutante({ exe = percorsoAiutantePredefinito(), improntaAttesa = IMPRONTA_AIUTANTE_PC,
+  leggi = readFileReale, firma = leggi === readFileReale ? firmaWindows : null } = {}) {
+  const no = reason => ({ ok: false, signature: false, reason });
+  if (typeof improntaAttesa !== 'string' || !SHA256.test(improntaAttesa)) return no('impronta-non-fissata');
+  try {
+    const vista = createHash('sha256').update(await leggi(exe)).digest('hex');
+    if (vista !== improntaAttesa) return no('impronta');
+  } catch { return no('binario'); }
+  let signature = false;
+  try { signature = await firma?.(exe) === true; } catch { /* firma non attestata */ }
+  return { ok: true, signature, reason: null };
+}
 
 /** Le sole variabili d'ambiente che il figlio riceve (Windows ne vuole alcune per avviarsi e per le cartelle dell'utente). */
 export const AMBIENTE_AMMESSO = Object.freeze(['SystemRoot', 'SYSTEMROOT', 'windir', 'WINDIR', 'SystemDrive', 'SYSTEMDRIVE', 'PATH', 'Path',
@@ -153,7 +178,7 @@ export function creaAiutanteMcp({ exe, improntaAttesa = IMPRONTA_AIUTANTE_PC, av
     fermaTimer();
     const f = figlio; figlio = null; pronto = null; resto = '';
     diCursore(); // il suo cursore se ne va con lui
-    for (const fine of [...attese.values()]) fine({ error: { message: 'closed' } });
+    for (const fine of [...attese.values()]) fine({ error: { message: 'closed' }, disconnesso: true });
     attese.clear();
     if (!f) return;
     try { f.stdin?.end(); } catch { /* già chiuso */ }
@@ -163,26 +188,23 @@ export function creaAiutanteMcp({ exe, improntaAttesa = IMPRONTA_AIUTANTE_PC, av
   };
 
   /** Impronta controllata a OGNI avvio: un `.exe` cambiato fra due compiti non parte. */
-  const controllaImpronta = async () => {
-    if (typeof improntaAttesa !== 'string' || !SHA256.test(improntaAttesa)) return 'impronta-non-fissata';
-    let byte;
-    try { byte = await leggi(exe); } catch { return 'binario'; }
-    const vista = createHash('sha256').update(byte).digest('hex');
-    return vista === improntaAttesa ? null : 'impronta';
-  };
+  const controllaImpronta = async () => (await verificaAiutante({ exe, improntaAttesa, leggi, firma: null })).reason;
 
   const scrivi = (m) => { try { if (!figlio?.stdin) return false; figlio.stdin.write(`${JSON.stringify(m)}\n`); return true; } catch { return false; } };
   const chiediRpc = (method, params, segnale) => new Promise((fine) => {
     if (!figlio) { fine({ error: { message: 'closed' } }); return; }
+    if (segnale?.aborted) { fine({ error: { message: 'aborted' } }); return; }
     id += 1; const mio = id;
     let t = null;
     const chiudiAttesa = (m) => { clearTimeout(t); segnale?.removeEventListener?.('abort', suAbort); attese.delete(mio); fine(m); };
-    const annulla = (motivo) => { scrivi({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: mio, reason: motivo } }); chiudiAttesa({ error: { message: motivo } }); };
+    const annulla = (motivo) => {
+      scrivi({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: mio, reason: motivo } });
+      chiudiAttesa({ error: { message: motivo }, interrotto: true });
+    };
     const suAbort = () => annulla('aborted');
     t = setTimeout(() => annulla('timeout'), msRisposta);
     t.unref?.();
     attese.set(mio, chiudiAttesa);
-    if (segnale?.aborted) { suAbort(); return; }
     segnale?.addEventListener?.('abort', suAbort, { once: true });
     if (!scrivi({ jsonrpc: '2.0', id: mio, method, params })) chiudiAttesa({ error: { message: 'closed' } });
   });
@@ -222,6 +244,7 @@ export function creaAiutanteMcp({ exe, improntaAttesa = IMPRONTA_AIUTANTE_PC, av
     }
     f.stdout?.setEncoding?.('utf8');
     f.stdout?.on('data', (d) => {
+      if (figlio !== f) return;
       resto += d;
       // si divide solo su \n (trappola U+2028 delle righe JSON)
       for (let i = resto.indexOf('\n'); i >= 0; i = resto.indexOf('\n')) {
@@ -254,15 +277,36 @@ export function creaAiutanteMcp({ exe, improntaAttesa = IMPRONTA_AIUTANTE_PC, av
   return {
     apri,
     /** Uno strumento dell'aiutante: `{ ok, dati, immagine: { base64, mime } | null, errore }`. Mai un'eccezione. */
-    async chiama(nome, argomenti = {}, segnale) {
+    async chiama(nome, argomenti = {}, segnale, dopoRiapertura) {
       if (cursorePerso) return NESSUN_CURSORE;
       if (riapertura || (!figlio && daRiaprire)) {
         if (!(await (riapertura ?? riapri()))) return NESSUN_CURSORE; // giro 6: la ripartenza già in corso si aspetta, mai un secondo avvio
+        // L'attestazione di prima dell'initialize non vale dopo un riavvio.
+        if (dopoRiapertura) {
+          let ok = false;
+          try { ok = await dopoRiapertura() === true; } catch { /* misura persa */ }
+          if (!ok) return { ok: false, errore: 'aborted', dispatched: false };
+        }
       }
       if (!figlio) return { ok: false, dati: null, immagine: null, errore: 'not-started' };
       inVolo += 1;
       let r;
-      try { r = await chiediRpc('tools/call', { name: nome, arguments: argomenti }, segnale); } finally { inVolo -= 1; alConfine(); }
+      const f = figlio;
+      try {
+        r = await chiediRpc('tools/call', { name: nome, arguments: argomenti }, segnale);
+        // notifications/cancelled non garantisce che l'input sia cessato. Blocca il riuso e aspetta l'uscita.
+        if (r.disconnesso) return { ok: false, errore: 'closed', dati: null, immagine: null, incerta: true, fermo: f.exitCode != null };
+        if (r.interrotto) {
+          const fermo = await new Promise((resolve) => {
+            const timer = setTimeout(() => resolve(false), 1000);
+            f.once('exit', () => { clearTimeout(timer); resolve(true); });
+            if (figlio === f) spegni();
+            try { f.kill(); } catch { /* senza exit l'arresto rimane incerto */ }
+          });
+          if (!fermo) chiuso = true;
+          return { ok: false, errore: r.error.message, dati: null, immagine: null, incerta: true, fermo };
+        }
+      } finally { inVolo -= 1; alConfine(); }
       const ris = r.result ?? {};
       const parti = Array.isArray(ris.content) ? ris.content : [];
       const img = parti.find((p) => p?.type === 'image' && typeof p.data === 'string');
@@ -285,6 +329,7 @@ export function creaAiutanteMcp({ exe, improntaAttesa = IMPRONTA_AIUTANTE_PC, av
       if (p === null || typeof p !== 'object' || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
       ultimoPunto = { x: Math.round(p.x), y: Math.round(p.y) };
     },
+    dimenticaPunto() { ultimoPunto = null; },
     /** Il guscio ha detto che il segno cambia (`desktop/child-bootstrap.mjs` ha già aggiornato l'ambiente). Si chiude SOLO un figlio partito senza il suo
         cursore mentre adesso il segno non si vede: un figlio col cursore, o il segno ancora acceso, non riparte mai per niente. */
     segnoCambiato() {

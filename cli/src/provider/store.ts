@@ -5,7 +5,8 @@ import {t} from '../i18n/index.ts';
 import {CliRuntimeError} from '../runtime/types.ts';
 import {CREDENTIAL_STORES,type CredentialStoreKind} from '../config/types.ts';
 export type {CredentialStoreKind};
-export type KeyringAdapter={get(service:string,account:string):Promise<string|null>|string|null;set(service:string,account:string,value:string):Promise<void>|void;remove(service:string,account:string):Promise<void>|void};
+/* row 86 round 3: `elenca` (optional) lists the accounts of a service, for the report check (segnalazione-segreti-portachiavi.mjs) */
+export type KeyringAdapter={elenca?(service:string):string[];getRigoroso?(service:string,account:string):string|null;get(service:string,account:string):Promise<string|null>|string|null;set(service:string,account:string,value:string):Promise<void>|void;remove(service:string,account:string):Promise<void>|void};
 export type ProviderDefinition={env:string[];requiresKey:boolean;label?:string};
 const SERVICE='talos-cli-provider';
 function cleanKey(v:string):string{const x=v.trim();if(!x||x.length>4096||/[\r\n\0]/u.test(x))throw new Error('PROVIDER_KEY_INVALID');return x;}
@@ -83,7 +84,8 @@ const MEMORY_STORES=new Map<string,Map<string,string>>();
 export function createMemoryKeyring(scope:string):KeyringAdapter{
   let values=MEMORY_STORES.get(scope);if(!values){values=new Map();MEMORY_STORES.set(scope,values);}
   const map=values;const key=(service:string,account:string)=>`${service}\u0000${account}`;
-  return{get:(service,account)=>map.get(key(service,account))??null,set:(service,account,value)=>{map.set(key(service,account),value);},remove:(service,account)=>{map.delete(key(service,account));}};
+  const listed=(service:string,keys:Iterable<string>)=>[...keys].filter(k=>k.startsWith(`${service}\u0000`)).map(k=>k.slice(service.length+1));
+  return{elenca:service=>listed(service,map.keys()),get:(service,account)=>map.get(key(service,account))??null,set:(service,account,value)=>{map.set(key(service,account),value);},remove:(service,account)=>{map.delete(key(service,account));}};
 }
 
 /*
@@ -101,6 +103,7 @@ export function createFileKeyring(file:string):KeyringAdapter{
   const read=():Record<string,string>=>{try{const data=JSON.parse(readFileSync(file,'utf8'));return data&&typeof data==='object'&&!Array.isArray(data)?data:{};}catch{return{};}};
   const write=(values:Record<string,string>)=>{mkdirSync(dirname(file),{recursive:true});const temp=`${file}.${process.pid}.tmp`;writeFileSync(temp,JSON.stringify(values),{mode:0o600});renameSync(temp,file);};
   return{
+    elenca:service=>Object.keys(read()).filter(k=>k.startsWith(`${service}\u0000`)).map(k=>k.slice(service.length+1)),
     get:(service,account)=>{const v=read()[key(service,account)];return typeof v==='string'?v:null;},
     set:(service,account,value)=>{const values=read();values[key(service,account)]=value;write(values);},
     remove:(service,account)=>{const values=read();if(key(service,account) in values){delete values[key(service,account)];write(values);}},

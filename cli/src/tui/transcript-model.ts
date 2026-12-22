@@ -383,6 +383,17 @@ export function appendTranscriptMessage(model:TranscriptModel,input:{id?:string;
 export function appendTranscriptAnswers(model:TranscriptModel,id:string,pairs:Array<{title:string;answer:string}>,{valuesOnScreenOnly=false}:{valuesOnScreenOnly?:boolean}={}):TranscriptModel{
   return put(model,{kind:'answers',id,pairs,...(valuesOnScreenOnly?{valuesOnScreenOnly:true as const}:{})});
 }
+/*
+ * Lot 2, point 2: the cloud agent's row (event-adapter.ts, `cloudagent:start:<child>` / `cloudagent:end:<child>`) is ONE item per
+ * child, as the PC's `aggiornaRigaAgenteInCloud`: the end replaces the start, a start replayed after the end changes nothing.
+ */
+export const CLOUD_AGENT_ROW='cloudagent:';
+function cloudAgentItem(model:TranscriptModel,text:string,eventId:string|undefined):TranscriptModel|null{
+  const match=/^cloudagent:(start|end):(.+)$/u.exec(eventId??'');if(!match)return null;
+  const id='warning:'+CLOUD_AGENT_ROW+match[2];
+  if(match[1]==='start'&&model.items.some(row=>row.id===id))return model;
+  return put(model,{kind:'warning',id,text:tail(text,MAX_WARNING_CHARS)});
+}
 export function appendTranscriptWarning(model:TranscriptModel,text:string,id?:string,detail?:string):TranscriptModel{
   let base=model,itemId=id?'warning:'+id:'';
   if(!itemId){const next=localId(model,'warning');itemId=next.id;base=next.model;}
@@ -553,6 +564,7 @@ export function reduceTranscriptEvent(model:TranscriptModel,event:TuiEvent):Tran
     }
     return{...next,pendingApproval:null};
   }
+  if(event.type==='warning'){const cloud=cloudAgentItem(model,event.message,event.eventId);if(cloud)return cloud;}
   if(event.type==='warning')return appendTranscriptWarning(model,event.message,event.eventId,event.raw);
   /* F-Q1 (owner 03/10, «Come Claude Code, completo»): a queued item enters the conversation where the kernel delivered it — a
      person's message as their own message, a sub-agent's result as its agent row. While it waits it is not a transcript item. */

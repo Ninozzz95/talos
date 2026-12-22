@@ -32,7 +32,7 @@ test('SEGNO-FINESTRA-02 la finestra: trasparente, senza cornice, senza fuoco, so
     [false, true, false, true, true, false, false, false, false]);
   assert.equal(o.backgroundColor, '#00000000');
   assert.equal(o.paintWhenInitiallyHidden, true, 'giro 6: nascosta e appena nata disegna, se no il primo battito non arriva mai');
-  assert.deepEqual(o.webPreferences, { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false });
+  assert.deepEqual(o.webPreferences, { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, spellcheck: false });
   assert.equal('partition' in o.webPreferences, false, 'senza partition cookie e BroadcastChannel della bolla non si vedono');
   assert.equal('preload' in o.webPreferences, false, 'niente ipc');
   const f = finti();

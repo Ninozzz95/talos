@@ -268,7 +268,18 @@ test('LANC-LICENZE-01 — le licenze delle crate dentro l exe viaggiano con lui:
   assert.doesNotMatch(avvisi, /C:\\Users|Downloads/, 'nessun percorso di una macchina');
 });
 
-test('LANC-LIMITI-01 — i limiti noti dell aiutante stanno nel registro delle versioni del PC, in inglese POI in italiano', () => {
+/* Documenti pubblici solo in inglese (registro delle richieste dell owner, righe 273 del 29/11 e 292 del 02/12): il commit 80d813621
+   del 16/12 ha tolto dai CHANGELOG le parti «### In italiano». Le frasi dei limiti restano in inglese e ora devono stare DENTRO la
+   sezione della 0.2.3, la versione che le ha portate (prima bastava «prima della parte italiana»); nessuna parte italiana torna. */
+function nellaSezioneDella023(piatto) {
+  const inizio = piatto.indexOf('## desktop-v0.2.3 ');
+  const fine = piatto.indexOf('## desktop-v0.2.2 ');
+  assert.ok(inizio > 0 && fine > inizio, 'le sezioni 0.2.3 e 0.2.2 del CHANGELOG del PC');
+  assert.equal(piatto.indexOf('### In italiano'), -1, 'documenti pubblici solo in inglese: nessuna parte italiana');
+  return (frase) => { const i = piatto.indexOf(frase); return i > inizio && i < fine; };
+}
+
+test('LANC-LIMITI-01 — i limiti noti dell aiutante stanno nel registro delle versioni del PC, in inglese, nella sezione della 0.2.3', () => {
   const testo = readFileSync(new URL('../desktop/CHANGELOG.md', import.meta.url), 'utf8');
   const inglese = [
     'stays tied to it: Stop or closing the conversation also closes it',
@@ -295,24 +306,6 @@ test('LANC-LIMITI-01 — i limiti noti dell aiutante stanno nel registro delle v
     'if Windows refuses that safety net, and then *Report a problem* says so',
     'A Stop given just before a command that ends at once has started does not prevent it',
   ];
-  const italiano = [
-    'resta legato a lui: Stop o la chiusura della conversazione chiudono anche',
-    'Una corsa a colpo singolo (anche dal terminale) non esce finché i programmi lasciati accesi dai suoi comandi non sono',
-    'I comandi che girano in Linux (WSL) non passano dall\'aiutante',
-    'si controlla con la sua impronta prima di ogni comando',
-    'Se aggiorni TALOS mentre programmi lasciati accesi da un comando finito sono ancora accesi, restano accesi e non sono più seguiti',
-    'Il rilascio costruisce l\'aiutante da sé, dallo stesso commit dell\'app',
-    'non portano un numero di versione',
-    'Un aiutante che parte e poi non risponde viene chiuso dopo dieci secondi',
-    'Stop non avvia nessun file',
-    'un programma che può scrivere nella cartella di TALOS può sostituirli tutti e due',
-    'misurato su un file di 276.992 byte',
-    'Se l\'aiutante si ferma subito dopo aver annunciato il comando, TALOS non fa partire quel comando una seconda volta: può essere girato o no',
-    'non riceve questa nota',
-    'Il gruppo di un comando non ha un nome',
-    'se Windows rifiuta quell\'appoggio, e allora *Segnala un problema* lo dice',
-    'Uno Stop dato appena prima che parta un comando che finisce subito non lo ferma',
-  ];
   const piatto = testo.replace(/\s+/g, ' ');
   const dove = (frase) => piatto.indexOf(frase);
   // cure dopo il ripasso (12/11): il limite «un aiutante appeso non viene riconosciuto» non è più vero, e non deve restare scritto
@@ -323,11 +316,8 @@ test('LANC-LIMITI-01 — i limiti noti dell aiutante stanno nel registro delle v
   for (const vecchia of ['that command does not run: TALOS does not start it a second time', 'quel comando non gira: TALOS non lo fa partire una seconda volta']) assert.equal(dove(vecchia), -1, vecchia);
   // e i dieci secondi scritti sono quelli del nucleo
   assert.equal(SOGLIA_AVVIO_MS, 10_000);
-  for (const frase of [...inglese, ...italiano]) assert.ok(dove(frase) > 0, frase);
-  const inItaliano = piatto.indexOf('### In italiano');
-  const prossimaVersione = piatto.indexOf('## desktop-v0.2.1');
-  for (const frase of inglese) assert.ok(dove(frase) < inItaliano, `in inglese, prima della parte italiana: ${frase}`);
-  for (const frase of italiano) assert.ok(dove(frase) > inItaliano && dove(frase) < prossimaVersione, `in italiano, nella stessa versione: ${frase}`);
+  const in023 = nellaSezioneDella023(piatto);
+  for (const frase of inglese) assert.ok(in023(frase), `in inglese, nella sezione della 0.2.3: ${frase}`);
 });
 
 test('LANC-PUBBLICO-01 —ciò che esce sul repo pubblico: le tre righe di .gitignore-pubblico, nessun percorso personale o nome interno, CRT statico e costruzione riproducibile', () => {
@@ -363,20 +353,8 @@ test('LANC-LIMITI-02 — giro 3: mai un colpo per numero (con le misure vere), S
     'it asks the helper that is already running, the only one that holds the group of the command',
     'If Windows refuses to let the programs go when the command ends or goes to the background, they stop when TALOS closes or is updated instead',
   ];
-  const italiano = [
-    'TALOS non ferma mai l\'aiutante per numero',
-    'solo dal collegamento che TALOS tiene con lui da quando è partito',
-    'TALOS vede un\'uscita 0,86 millesimi di secondo dopo che è successa il valore di mezzo, 3,39 al massimo',
-    'Un comando che gira senza l\'aiutante (vedi sopra) si ferma ancora per numero',
-    'Fuori dal gruppo Stop chiude la shell del comando e i programmi che ha avviato',
-    'chiede all\'aiutante che sta già girando, il solo che tiene il gruppo del comando',
-    'Se Windows rifiuta di lasciare andare i programmi quando il comando finisce o va in sottofondo, si fermano invece quando TALOS si chiude o si aggiorna',
-  ];
-  for (const frase of [...inglese, ...italiano]) assert.ok(dove(frase) > 0, frase);
-  const inItaliano = piatto.indexOf('### In italiano');
-  const prossimaVersione = piatto.indexOf('## desktop-v0.2.1');
-  for (const frase of inglese) assert.ok(dove(frase) < inItaliano, `in inglese, prima della parte italiana: ${frase}`);
-  for (const frase of italiano) assert.ok(dove(frase) > inItaliano && dove(frase) < prossimaVersione, `in italiano, nella stessa versione: ${frase}`);
+  const in023 = nellaSezioneDella023(piatto);
+  for (const frase of inglese) assert.ok(in023(frase), `in inglese, nella sezione della 0.2.3: ${frase}`);
   // le frasi diventate false col colpo per maniglia non restano
   for (const vecchia of [
     'TALOS never sends a forced stop to a helper it has already seen exit',
@@ -388,9 +366,9 @@ test('LANC-LIMITI-02 — giro 3: mai un colpo per numero (con le misure vere), S
     'If you update TALOS while such programs are still running', 'Se aggiorni TALOS mentre questi programmi sono ancora accesi',
     'If Windows refuses to let them go when the command starts', 'Se Windows rifiuta di lasciarli andare quando il comando parte',
   ]) assert.equal(dove(vecchia), -1, vecchia);
-  // la frase doppia («If Windows refuses that safety net» due volte di fila) se ne va: una volta per lingua
+  // la frase doppia («If Windows refuses that safety net» due volte di fila) se ne va: una volta sola, in inglese (solo inglese, 80d813621)
   assert.equal(piatto.split('if Windows refuses that safety net').length - 1 + piatto.split('If Windows refuses that safety net').length - 1, 1, 'EN: una volta');
-  assert.equal(piatto.split('se Windows rifiuta quell\'appoggio').length - 1 + piatto.split('Se Windows rifiuta quell\'appoggio').length - 1, 1, 'IT: una volta');
+  assert.equal(piatto.split('se Windows rifiuta quell\'appoggio').length - 1 + piatto.split('Se Windows rifiuta quell\'appoggio').length - 1, 0, 'IT: più nessuna');
 });
 
 // Giro piccolo g4 del lanciatore (13/11/2026): il gruppo non ha più un nome e Stop passa dal lanciatore; le misure vere, EN poi IT
@@ -404,18 +382,8 @@ test('LANC-LIMITI-03 — giro g4: il gruppo senza nome con le misure prima e dop
     'Stop reaches both 5 times out of 5 and the other program is never touched',
     'Stop still reaches them then: with that refusal forced on purpose, 5 times out of 5',
   ];
-  const italiano = [
-    'nessun altro programma può prenderlo prima o aprirlo, e Stop raggiunge il comando e ogni programma che ha lasciato acceso attraverso l\'aiutante',
-    'Stop lo raggiungeva 0 volte su 5',
-    'chiudeva il gruppo dell\'altro programma 5 volte su 5',
-    'Stop li raggiunge tutti e due 5 volte su 5 e l\'altro programma non viene mai toccato',
-    'Stop li raggiunge anche allora: con quel rifiuto forzato apposta, 5 volte su 5',
-  ];
-  for (const frase of [...inglese, ...italiano]) assert.ok(dove(frase) > 0, frase);
-  const inItaliano = piatto.indexOf('### In italiano');
-  const prossimaVersione = piatto.indexOf('## desktop-v0.2.1');
-  for (const frase of inglese) assert.ok(dove(frase) < inItaliano, `in inglese, prima della parte italiana: ${frase}`);
-  for (const frase of italiano) assert.ok(dove(frase) > inItaliano && dove(frase) < prossimaVersione, `in italiano, nella stessa versione: ${frase}`);
+  const in023 = nellaSezioneDella023(piatto);
+  for (const frase of inglese) assert.ok(in023(frase), `in inglese, nella sezione della 0.2.3: ${frase}`);
   for (const vecchia of [
     'and again before it is used to stop one', 'e di nuovo prima di usarlo per fermarne uno',
     'has already taken the name TALOS gives to the group of a command', 'ha già preso il nome che TALOS dà al gruppo di un comando',
@@ -437,19 +405,8 @@ test('LANC-LIMITI-04 — strada Codex: in primo piano il comando si ferma con l 
     'If Windows does not let the helper close the group, the helper ties the group to itself again and exits',
     'If TALOS can no longer write to the helper, it closes the helper',
   ];
-  const italiano = [
-    'Mentre un comando gira in primo piano, l\'aiutante tiene il suo gruppo legato a sé, come fa Codex',
-    'restavano accesi 10 volte su 10, senza più essere seguiti; con questa modifica 0 volte su 10',
-    'anche un programma partito con `start` mentre il comando gira ancora in primo piano si ferma se l\'aiutante si ferma prima che il comando finisca',
-    'Misurato su 20 comandi in sottofondo con TALOS fermato di colpo e fatto ripartire: 20 ripresi, un arresto ciascuno',
-    'Se Windows non lascia all\'aiutante chiudere il gruppo, l\'aiutante lo rilega a sé ed esce',
-    'Se TALOS non può più scrivere all\'aiutante, lo chiude',
-  ];
-  for (const frase of [...inglese, ...italiano]) assert.ok(dove(frase) > 0, frase);
-  const inItaliano = piatto.indexOf('### In italiano');
-  const prossimaVersione = piatto.indexOf('## desktop-v0.2.1');
-  for (const frase of inglese) assert.ok(dove(frase) < inItaliano, `in inglese, prima della parte italiana: ${frase}`);
-  for (const frase of italiano) assert.ok(dove(frase) > inItaliano && dove(frase) < prossimaVersione, `in italiano, nella stessa versione: ${frase}`);
+  const in023 = nellaSezioneDella023(piatto);
+  for (const frase of inglese) assert.ok(in023(frase), `in inglese, nella sezione della 0.2.3: ${frase}`);
 });
 
 // Cura unica dei gialli dei revisori A, B e C (13/11/2026): ciò che il testo prometteva di più, i limiti nuovi e le due gare non
@@ -473,26 +430,8 @@ test('LANC-LIMITI-05 — revisori A, B e C: programma col padre già uscito, tut
     'A package built on a PC without a fixed fingerprint carries no helper and says so',
     'The terminal version of TALOS does not carry the helper in its package, so for whoever uses it nothing changes',
   ];
-  const italiano = [
-    'Fuori dal gruppo un programma il cui padre è già uscito non si trova',
-    '`start`, `start /b`, `cmd /c start`, `Start-Process` di PowerShell e un server di sviluppo come `npm run dev`',
-    'Allora manca anche il legame del primo piano: un comando in primo piano resta acceso se l\'aiutante o TALOS si fermano, e il log lo dice',
-    'Continua da solo, e il log dice che TALOS non vede più quando finisce',
-    'Se TALOS non può più scrivere all\'aiutante quando il comando va in sottofondo, il comando si ferma lo stesso se l\'aiutante o TALOS si fermano, e ora il log lo dice',
-    'Se Windows rifiuta anche questo, l\'aiutante chiude uno per uno i programmi che Windows conferma nel gruppo, come fa Codex',
-    'Se Windows dà il numero di un programma già fermato a un altro programma mentre TALOS aspetta che esca',
-    'Due gare rare non sono chiuse',
-    'Codex mette in fila le due cose con un lucchetto',
-    'a un programma partito dopo la shell, quel programma può essere fermato',
-    'il rilascio si ferma se l\'impronta manca o non torna: nessun rilascio esce senza l\'aiutante',
-    'Un pacchetto costruito su un PC senza un\'impronta fissata non porta l\'aiutante e lo dice',
-    'La versione di TALOS per il terminale non porta l\'aiutante nel suo pacchetto, quindi per chi la usa non cambia niente',
-  ];
-  for (const frase of [...inglese, ...italiano]) assert.ok(dove(frase) > 0, frase);
-  const inItaliano = piatto.indexOf('### In italiano');
-  const prossimaVersione = piatto.indexOf('## desktop-v0.2.1');
-  for (const frase of inglese) assert.ok(dove(frase) < inItaliano, `in inglese, prima della parte italiana: ${frase}`);
-  for (const frase of italiano) assert.ok(dove(frase) > inItaliano && dove(frase) < prossimaVersione, `in italiano, nella stessa versione: ${frase}`);
+  const in023 = nellaSezioneDella023(piatto);
+  for (const frase of inglese) assert.ok(in023(frase), `in inglese, nella sezione della 0.2.3: ${frase}`);
   // la frase della CLI dell autore (rapporto g5) era falsa per la CLI impacchettata: non entra
   for (const falsa of ['closing the CLI now stops it', 'chiudere la CLI ora lo ferma']) assert.equal(dove(falsa), -1, falsa);
   // 13/11 (giudice v1816): «nessuna app lo porta» e «si scrive a mano dopo la prima corsa pubblica» non sono più vere
@@ -517,19 +456,8 @@ test('LANC-LIMITI-06 — quinto giro: l impronta che nessuno scrive da solo, lo 
     'a number given to another program is seen about a minute late (60 seconds, 3 times out of 3 with the processor 23 to 37% busy), and later when the PC is busy (73 seconds, once, with the processor 56% busy)',
     'before, it was ignored 6 times out of 6 while TALOS answered that it had stopped it',
   ]
-  const italiano = [
-    'porta la parte di TALOS che parla con l\'aiutante ma non l\'aiutante, quindi lì l\'aiutante non parte mai',
-    'controllo legge l\'ora in cui sono partiti i programmi e dura da 1,7 a 2,1 secondi (15 controlli misurati sul nostro PC col processore occupato dal 23 al 37%)',
-    '11 controlli in 50 secondi, 22,8 secondi passati a controllare',
-    '13 controlli nei primi dieci minuti invece di 120',
-    'un numero dato a un altro programma si vede circa un minuto più tardi (60 secondi, 3 volte su 3 col processore occupato dal 23 al 37%), e più tardi ancora se il PC è carico (73 secondi, una volta, col processore occupato al 56%)',
-    'prima veniva ignorato 6 volte su 6 mentre TALOS rispondeva di averlo fermato',
-  ]
-  for (const frase of [...inglese, ...italiano]) assert.ok(dove(frase) > 0, frase)
-  const inItaliano = piatto.indexOf('### In italiano')
-  const prossimaVersione = piatto.indexOf('## desktop-v0.2.1')
-  for (const frase of inglese) assert.ok(dove(frase) < inItaliano, `in inglese, prima della parte italiana: ${frase}`)
-  for (const frase of italiano) assert.ok(dove(frase) > inItaliano && dove(frase) < prossimaVersione, `in italiano, nella stessa versione: ${frase}`)
+  const in023 = nellaSezioneDella023(piatto)
+  for (const frase of inglese) assert.ok(in023(frase), `in inglese, nella sezione della 0.2.3: ${frase}`)
   for (const falsa of [
     'and the release build fixes it', 'e la fissa la build di rilascio',
     'the release says so a month before, and stops when it has expired', 'il rilascio lo dice un mese prima, e si ferma quando è scaduto',
@@ -565,10 +493,7 @@ test('LANC-LIMITI-07 — dopo l unione la vecchia storia del quinto giro (nessun
  */
 test('LANC-LIMITI-08 — unione: i numeri e le promesse del CHANGELOG vengono dal codice (controlli nei primi dieci minuti, rilascio che si ferma senza impronta, pacchetto che porta l aiutante); EN e IT uguali', async () => {
   const piatto = readFileSync(new URL('../desktop/CHANGELOG.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
-  const inItaliano = piatto.indexOf('### In italiano')
-  const prossimaVersione = piatto.indexOf('## desktop-v0.2.1')
-  const inglese = (frase) => { const i = piatto.indexOf(frase); return i > 0 && i < inItaliano }
-  const italiano = (frase) => { const i = piatto.indexOf(frase); return i > inItaliano && i < prossimaVersione }
+  const inglese = nellaSezioneDella023(piatto)
   // (a) la sorveglianza rifatta: passo che raddoppia da 1 giro fino al tetto, un giro ogni `ogniMs`
   const registro = readFileSync(new URL('../src/session-registry.mjs', import.meta.url), 'utf8')
   const tetto = Number(/const RILETTURA_TETTO_GIRI = (\d+);/u.exec(registro)?.[1])
@@ -581,7 +506,6 @@ test('LANC-LIMITI-08 — unione: i numeri e le promesse del CHANGELOG vengono da
     passo = Math.min(2 * passo, tetto); attesa = passo - 1; controlli += 1
   }
   assert.ok(inglese(`(${controlli} checks in the first ten minutes`), `EN: ${controlli} controlli rifatti dal codice`)
-  assert.ok(italiano(`(${controlli} controlli nei primi dieci minuti`), `IT: ${controlli} controlli rifatti dal codice`)
   // (b) il rilascio senza impronta si ferma davvero, e il CHANGELOG lo dice così in EN e IT
   const { copiaLanciatore } = await import('../desktop/scripts/lanciatore-nel-pacchetto.mjs')
   const dir = cartellaDiProva('talos-lanciatore-unione-')
@@ -591,7 +515,6 @@ test('LANC-LIMITI-08 — unione: i numeri e le promesse del CHANGELOG vengono da
     assert.equal(existsSync(join(dir, 'staging')), false, 'niente copiato')
   } finally { rimuoviCartellaDiProva(dir) }
   assert.ok(inglese('the release stops if the fingerprint is missing or does not match'), 'EN: il rilascio si ferma')
-  assert.ok(italiano('il rilascio si ferma se l\'impronta manca o non torna'), 'IT: il rilascio si ferma')
   for (const molle of ['the release warns if', 'il rilascio avvisa se']) assert.equal(piatto.indexOf(molle), -1, molle)
   // (c) il pacchetto porta l aiutante: la storia «nessun pacchetto lo porta» non può stare
   const prepara = readFileSync(new URL('../desktop/scripts/prepara-pacchetto.mjs', import.meta.url), 'utf8')

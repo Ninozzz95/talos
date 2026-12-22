@@ -98,6 +98,8 @@ export const tools={
   'tool.run_script.label':'Run a script of tool calls','tool.run_script.verb':'Running a script of tool calls',
   'tool.report_problem.label':'Report a problem','tool.report_problem.verb':'Drafting a problem report',
   'tool.allegati_spazio.label':'Attachment space','tool.allegati_spazio.verb':'Reading the attachment space',
+  'tool.workflow_run.label':'Run a workflow program','tool.workflow_run.verb':'Running a workflow program',
+  'tool.workflow_guide.label':'Workflow guide','tool.workflow_guide.verb':'Reading the workflow guide',
   'tool.pause_child.label':'Pause sub-agent','tool.pause_child.verb':'Pausing a sub-agent',
   'tool.resume_child.label':'Resume sub-agent','tool.resume_child.verb':'Resuming a sub-agent',
   'tool.stop_child.label':'Stop sub-agent','tool.stop_child.verb':'Stopping a sub-agent',
@@ -156,6 +158,8 @@ export const tools={
   'tool.arg.modello':'model',
   /* kernel 048c3b738: delega_sottotask's optional `allegati`, the attached files a child may read; an Italian key, English on the screen */
   'tool.arg.allegati':'attachments',
+  /* desktop 0.2.9: the Italian keys of workflow_run and workflow_guide */
+  'tool.arg.programma':'program','tool.arg.argomenti':'arguments','tool.arg.argomento':'topic',
   /* r4: the Italian keys of the automation tools */
   'tool.arg.istruzioni':'instructions','tool.arg.pianificazione':'schedule','tool.arg.permessi':'permissions',
   'tool.arg.coordinazione':'coordination','tool.arg.ripeti':'repeat','tool.arg.prossimoGiroAlle':'next run at',

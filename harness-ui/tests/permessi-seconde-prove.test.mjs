@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { posizioneNelProgetto, verificaPermessoScrittura } from '../src/kernel/talosHarness.mjs';
 import { bloccataDa, comandoNominaUnaBloccata, credenzialeDellaCasaLetta, motivoDaChiedere, scritturaDiUnaCredenziale } from '../src/path-policy.mjs';
 import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
@@ -195,19 +196,34 @@ test('SECONDA-P13 — una cartella bloccata sul disco nominato in un altro pezzo
   assert.equal(comandoNominaUnaBloccata(`copy ${w('/libera/x.txt')} D:${BS}y`, { cartella: w('C:/lavori/progetto'), bloccati, realpathFn: eperm }), null, 'al contrario');
 });
 
-test('SECONDA-P14 — il posto di sempre che non si sa dire si rifiuta come nella 0.2.1, e così i prefissi di dispositivo scritti con le barre dritte', { skip: SALTA }, () => {
+test('SECONDA-P14 — il posto di sempre che non si sa dire si rifiuta come nella 0.2.1, e così i prefissi di dispositivo scritti con le barre dritte', { skip: SALTA }, async () => {
   const nonSiSa = () => { throw new Error('percorso vero che non si sa dire'); };
   assert.deepEqual(bloccataDa(`src${BS}x.js`, { cartella: f.progetto, bloccati: [f.bloccata], realpathFn: nonSiSa }), { radice: f.bloccata, irrisolvibile: true });
   for (const g of [`//?/${dritte(join(f.altro, 'nota.txt'))}`, `//./${dritte(join(f.altro, 'nota.txt'))}`]) {
-    /* la 0.2.1 dice «irrisolvibile» solo quando `realpathSync` (quello JS) non sa dire il percorso vero della grafia com'è scritta, e
-       questo dipende da Node: v24.18 dà EISDIR su `\\?\C:\…`, v24.22 lo risolve (runner GitHub, PR 96). L'atteso si misura qui. */
-    const scritto = resolve(g);
-    assert.ok(existsSync(scritto), `il file qualunque c è: ${scritto}`);
-    let nonSiSaDire = false;
-    try { realpathSync(scritto); } catch { nonSiSaDire = true; }
-    const esito = bloccataDa(g, { cartella: f.progetto, bloccati: [f.bloccata] });
-    if (nonSiSaDire) assert.equal(esito?.irrisolvibile, true, `come nella 0.2.1: ${g}`);
-    else assert.equal(esito, null, `come nella 0.2.1 su questo Node, che il percorso vero lo sa dire: ${g}`);
+    /* Cura 029 (16/12/2026, decisione del giudice): la 0.2.1 diceva «irrisolvibile» quando `realpathSync` (quello JS) non sapeva dire il
+       percorso vero (Node 24.18: EISDIR su `\\?\C:\…`); ora i prefissi di dispositivo si risolvono col percorso vero NATIVO, su ogni Node.
+       Un file qualunque non è la bloccata. CONDIZIONE, qui dentro: risolto, il posto fuori dal progetto resta sotto la STESSA politica del
+       percorso scritto normale. Fuori dalla radice = carta o rifiuto come prima, mai concesso in silenzio. */
+    const normale = join(f.altro, 'nota.txt');
+    assert.ok(existsSync(resolve(g)), `il file qualunque c è: ${resolve(g)}`);
+    assert.equal(bloccataDa(g, { cartella: f.progetto, bloccati: [f.bloccata] }), null, `non è la bloccata: ${g}`);
+    assert.equal((await posizioneNelProgetto(f.progetto, g)).dentro, false, `fuori dal progetto: ${g}`);
+    for (const tipo of ['leggi', 'scrivi']) {
+      for (const livello of ['accesso-pieno', 'scrittura-progetto', 'su-richiesta']) {
+        const carte = async (percorso) => {
+          const chieste = [];
+          const esito = await verificaPermessoScrittura({ toolCallId: 'k', tipo, percorso, ...(tipo === 'scrivi' ? { contenuto: 'x' } : {}) }, { livelloAccesso: livello, cartella: f.progetto, consensiSessione: {}, permessiPerAttrezzo: {}, chiediApprovazioneFn: async (a) => { chieste.push(a); return false; } });
+          return { chieste, esito };
+        };
+        const conPrefisso = await carte(g);
+        const scrittoNormale = await carte(normale);
+        assert.equal(conPrefisso.esito.consentito, scrittoNormale.esito.consentito, `${tipo}, ${livello}: lo stesso esito del percorso normale: ${g}`);
+        assert.equal(conPrefisso.chieste.length, scrittoNormale.chieste.length, `${tipo}, ${livello}: le stesse carte del percorso normale: ${g}`);
+        if (livello === 'accesso-pieno') continue;
+        assert.equal(conPrefisso.chieste.length, 1, `${tipo}, ${livello}: una carta, mai il silenzio: ${g}`);
+        assert.notEqual(conPrefisso.esito.consentito, true, `${tipo}, ${livello}: mai concesso: ${g}`);
+      }
+    }
   }
   assert.deepEqual(bloccataDa(`//?/${dritte(join(f.bloccata, 'privato.txt'))}`, { cartella: f.progetto, bloccati: [f.bloccata] }), { radice: f.bloccata }, 'la bloccata stessa: rifiutata');
 });
@@ -231,7 +247,7 @@ mkdirSync(join(gemello, 'src', 'kernel', 'fermo-0.2.1-5e9fdc1b9'), { recursive: 
    Riga 199 (0.2.5): e riconosce la rete dal testo con `kernel/file-namespace-contract.mjs` (soli builtin): anche lui nel gemello.
    Riga 252: e sa dove scrive un comando con `kernel/scritture-della-shell.mjs`, che usa `kernel/cancellazioni-critiche.mjs` e il suo fermo 0.2.1 (soli builtin): anche loro.
    Lavoro 06g: il lettore prende le chiavi di git che avviano un programma da `kernel/git-sicuro.mjs`, che usa `ambiente-solo-server.mjs`: anche loro. */
-for (const nome of ['path-policy.mjs', 'forme-di-segreto.mjs', 'kernel/apici-ansi-c.mjs', 'kernel/file-namespace-contract.mjs', 'kernel/scritture-della-shell.mjs', 'kernel/cancellazioni-critiche.mjs', 'kernel/fermo-0.2.1-5e9fdc1b9/cancellazioni-critiche.mjs', 'kernel/git-sicuro.mjs', 'ambiente-solo-server.mjs']) {
+for (const nome of ['path-policy.mjs', 'vero-percorso.mjs', 'forme-di-segreto.mjs', 'kernel/apici-ansi-c.mjs', 'kernel/file-namespace-contract.mjs', 'kernel/scritture-della-shell.mjs', 'kernel/cancellazioni-critiche.mjs', 'kernel/fermo-0.2.1-5e9fdc1b9/cancellazioni-critiche.mjs', 'kernel/git-sicuro.mjs', 'ambiente-solo-server.mjs']) {
   const testo = readFileSync(join(SRC, nome), 'utf8');
   writeFileSync(join(gemello, 'src', nome), testo.replaceAll("from 'node:path'", () => "from 'node:path/posix'").replaceAll('process.platform', () => "'linux'"));
 }

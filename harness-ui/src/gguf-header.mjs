@@ -80,6 +80,8 @@ function readTypedValue(cursor, type) {
   return undefined; // istruzione morta, solo per lint: fail() lancia sempre
 }
 
+const MAX_STRATI = 512; // llama.cpp LLAMA_MAX_LAYERS (src/llama-hparams.h:11)
+
 function positiveSafeInteger(value, label) {
   const n = typeof value === 'bigint' ? Number(value) : value;
   if (!Number.isSafeInteger(n) || n <= 0) fail(`${label} is missing or not a positive integer`, 'GGUF_HEADER_METADATA_MISSING');
@@ -120,10 +122,66 @@ function positiveSafeInteger(value, label) {
  * teste si ricade sull'`embedding_length` intero: resta una
  * sovrastima, ma dichiarata — meglio "forse non ci sta" che un OOM vero.
  */
-function kvBytesPerToken({ blockCount, embeddingLength, headCount, headCountKv }) {
-  const dimensioneKv = (Number.isSafeInteger(headCount) && headCount > 0 && Number.isSafeInteger(headCountKv) && headCountKv > 0)
-    ? (embeddingLength / headCount) * headCountKv
-    : embeddingLength;
+/*
+ * ⛔ Row 89 (16/12) — hybrid models. `head_count` and `head_count_kv` may be
+ * a PER-LAYER array (gguf_writer.py:798-802 writes an int or an array), and a
+ * 0 in `head_count_kv` is a layer with no attention, hence no KV cache: on
+ * LFM2 the convolution layers (conversion/lfm2.py:46-47). llama.cpp reads them
+ * with get_key_or_arr, `head_count_kv` defaulting to `head_count`
+ * (llama-model.cpp:1696-1699), rejects an array whose length is not the layer
+ * count (llama-model-loader.cpp:482-483) and sizes each layer as
+ * `n_embd_head_k(il) * n_head_kv(il)` (llama-hparams.cpp:156-159). Before
+ * this, an array fell back to the full embedding on EVERY layer: LFM2.5-24B-A2B
+ * came out at 320 KiB per token instead of 20.
+ * Returns one entry per layer, `undefined` when the key is absent, or `null`
+ * when it is unusable (wrong length, negative or non-integer values).
+ */
+function contePerStrato(valore, blockCount) {
+  if (Array.isArray(valore)) {
+    if (valore.length !== blockCount) return null;
+    const conte = valore.map((v) => (typeof v === 'bigint' ? Number(v) : v));
+    return conte.every((n) => Number.isSafeInteger(n) && n >= 0) ? conte : null;
+  }
+  const n = typeof valore === 'bigint' ? Number(valore) : valore;
+  // Row 89, second round: a single value stays ONE number, never an array of block_count copies (2^31 copies killed node).
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}
+
+const alloStrato = (conte, strato) => (Array.isArray(conte) ? conte[strato] : conte);
+
+/*
+ * Row 89, second round: the head size is `attention.key_length` (K) and
+ * `attention.value_length` (V) when the file declares them, as llama.cpp
+ * reads them (llama-model.cpp:1745-1749) and Hermes too (gguf.py:217-227);
+ * E/H is only the default. On Qwen3, gpt-oss, Gemma or Nemotron-H the declared
+ * size is larger than E/H, and E/H gave half the real cache. Never under:
+ * V without value_length takes the larger of key_length and E/H (llama.cpp
+ * defaults V to E/H, Hermes to key_length), and the SWA sizes, when larger,
+ * count on every layer.
+ */
+function kvBytesPerToken({ blockCount, embeddingLength, headCount, headCountKv, keyLength, valueLength }) {
+  const teste = contePerStrato(headCount, blockCount);
+  const testeKvDichiarate = contePerStrato(headCountKv, blockCount);
+  const testeKv = testeKvDichiarate === undefined ? teste : testeKvDichiarate;
+  const piena = 2 * embeddingLength * blockCount; // K and V of the full embedding on every layer: the declared overestimate
+  let valoriKv = 0;
+  if (teste === null || testeKv === null || testeKv === undefined) {
+    valoriKv = piena;
+  } else {
+    for (let strato = 0; strato < blockCount; strato += 1) {
+      const kv = alloStrato(testeKv, strato);
+      if (kv === 0) continue; // a layer with no attention keeps no KV cache
+      const q = teste === undefined ? undefined : alloStrato(teste, strato);
+      const testaDaEmbedding = q > 0 ? embeddingLength / q : undefined;
+      const testaK = keyLength ?? testaDaEmbedding;
+      const testaV = valueLength ?? (keyLength !== undefined && testaDaEmbedding !== undefined ? Math.max(keyLength, testaDaEmbedding) : testaK);
+      // ⛔ No head size at all on a layer that keeps a cache: the full embedding, never 0.
+      valoriKv += testaK !== undefined ? testaK * kv : embeddingLength;
+      valoriKv += testaV !== undefined ? testaV * kv : embeddingLength;
+    }
+    // ⛔ No attention layer at all is not a model we know how to size: declared overestimate, never 0.
+    if (!(valoriKv > 0)) valoriKv = piena;
+  }
   /*
    * ⛔ 02/9 — `Math.ceil` non è cosmetico: su un modello reale (il Qwen3 27B
    * dell'owner) `embedding_length / head_count` NON è esatto e il prodotto
@@ -133,7 +191,7 @@ function kvBytesPerToken({ blockCount, embeddingLength, headCount, headCountKv }
    * dichiarato illeggibile. Si arrotonda PER ECCESSO, nella stessa
    * direzione conservativa del resto della stima.
    */
-  return Math.ceil(2 * blockCount * dimensioneKv * 2); // K+V, e 2 byte per valore (fp16)
+  return Math.ceil(valoriKv * 2); // 2 byte per valore (fp16); valoriKv already holds K and V summed over the layers
 }
 
 /**
@@ -145,8 +203,8 @@ function kvBytesPerToken({ blockCount, embeddingLength, headCount, headCountKv }
  * invece dei 65.536 richiesti: un fattore 4 di sovrastima sopra a quello
  * della GQA.
  */
-function estimateWorkingBytes({ fileBytes, blockCount, contextLength, embeddingLength, headCount, headCountKv }) {
-  return fileBytes + kvBytesPerToken({ blockCount, embeddingLength, headCount, headCountKv }) * contextLength;
+function estimateWorkingBytes({ fileBytes, contextLength, ...forma }) {
+  return fileBytes + kvBytesPerToken(forma) * contextLength;
 }
 
 
@@ -180,6 +238,8 @@ export async function readGgufHeader(path) {
     const contextLength = positiveSafeInteger(metadata.get(`${architecture}.context_length`), `${architecture}.context_length`);
     const embeddingLength = positiveSafeInteger(metadata.get(`${architecture}.embedding_length`), `${architecture}.embedding_length`);
     const blockCount = positiveSafeInteger(metadata.get(`${architecture}.block_count`), `${architecture}.block_count`);
+    // Row 89, second round: llama.cpp refuses more than LLAMA_MAX_LAYERS = 512 (llama-hparams.h:11, llama-model.cpp:1621); a hostile 2^31 ran node out of memory.
+    if (blockCount > MAX_STRATI) fail(`${architecture}.block_count ${blockCount} is above ${MAX_STRATI} layers`, 'GGUF_HEADER_INVALID');
     /*
      * ⛔ I conteggi delle teste sono OPZIONALI, a differenza dei tre
      * sopra: un file che non li dichiara resta leggibile e si stima con
@@ -190,8 +250,14 @@ export async function readGgufHeader(path) {
       const n = typeof valore === 'bigint' ? Number(valore) : valore;
       return Number.isSafeInteger(n) && n > 0 ? n : undefined;
     };
-    const headCount = numeroInteroOpzionale(metadata.get(`${architecture}.attention.head_count`));
-    const headCountKv = numeroInteroOpzionale(metadata.get(`${architecture}.attention.head_count_kv`));
+    // Row 89: the head counts go through raw, scalar or per-layer array; kvBytesPerToken reads both shapes.
+    const headCount = metadata.get(`${architecture}.attention.head_count`);
+    const headCountKv = metadata.get(`${architecture}.attention.head_count_kv`);
+    // Row 89, second round: declared head sizes; the SWA one counts when larger (Hermes gguf.py:135-142 reads both).
+    const piuGrande = (...valori) => { const noti = valori.map(numeroInteroOpzionale).filter((n) => n !== undefined); return noti.length ? Math.max(...noti) : undefined; };
+    const keyLength = piuGrande(metadata.get(`${architecture}.attention.key_length`), metadata.get(`${architecture}.attention.key_length_swa`));
+    const valueLength = piuGrande(metadata.get(`${architecture}.attention.value_length`), metadata.get(`${architecture}.attention.value_length_swa`));
+    const forma = { blockCount, embeddingLength, headCount, headCountKv, keyLength, valueLength };
     // L1-d (20/10/2026): quanti esperti (MoE). Facoltativo come le teste: un modello denso non lo dichiara.
     const expertCount = numeroInteroOpzionale(metadata.get(`${architecture}.expert_count`));
 
@@ -201,8 +267,8 @@ export async function readGgufHeader(path) {
       trainedContext: contextLength,
       ...(expertCount !== undefined ? { expertCount } : {}),
       /** ⭐ 02/9 — il costo per TOKEN, così chi chiama può stimare sul contesto che gli serve invece che su quello addestrato. */
-      kvCacheBytesPerToken: kvBytesPerToken({ blockCount, embeddingLength, headCount, headCountKv }),
-      estimatedWorkingBytes: estimateWorkingBytes({ fileBytes, blockCount, contextLength, embeddingLength, headCount, headCountKv }),
+      kvCacheBytesPerToken: kvBytesPerToken(forma),
+      estimatedWorkingBytes: estimateWorkingBytes({ fileBytes, contextLength, ...forma }),
     };
   } finally {
     await handle.close();

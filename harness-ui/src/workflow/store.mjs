@@ -22,6 +22,7 @@ import {
 import { workflowApply, workflowReplay, workflowReplayWithHistory, workflowStateChanges, workflowStateHash } from './run.mjs';
 import { FATTI_DI_FINE_DEL_RUN, STATI_FINALI_DEL_PASSO, STATI_FINALI_DEL_RUN } from './stati-finali.mjs';
 import { acquireStoreOwner, releaseStoreOwner } from './store-owner.mjs';
+import { isProgramRunCreated, programRunRecord } from './programma-core.mjs';
 import { pubblicaUnaVolta } from './pubblica-una-volta.mjs'; // 11/10/2026: con un ripiego dove i link sono vietati (Android, exFAT)
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -538,7 +539,8 @@ async function runDefinition(store, runId) {
 /* `conStoria`: lo stesso rigioco raccoglie anche la storia pubblica degli stati (`workflowStateChanges`, decisione owner 29):
    chi costruisce la cache la paga una volta sola, dentro il giro che faceva già. */
 async function replayJournal(store, runId, events, { conStoria = false } = {}) {
-  const definition = await runDefinition(store, runId);
+  // Flussi L1 passo 2: a program run has no definition/record.json; its record comes from its own run_created
+  const definition = isProgramRunCreated(events[0]) ? programRunRecord(events[0]) : await runDefinition(store, runId);
   try {
     if (!conStoria) return { definition, state: workflowReplay({ definition: definition.core, runId, events }) };
     /* Owner 26/09/2026: rigioco lineare, sul posto (`run.mjs`, `workflowReplayWithHistory`) — era quadratico, 1.000 passi = 52 s. */
@@ -1249,6 +1251,47 @@ export async function createRun(store, { event } = {}) {
   return { runId: created.runId, event: structuredClone(created), definition: structuredClone(definition) };
 }
 
+/*
+ * Flussi L1 passo 2 (16/12/2026): a program run is born like a graph run (hidden build folder, one rename, its first fact
+ * checked by the reducer first) but binds no Definition and no approval: its Core is synthesized from run_created
+ * (programma-core.mjs), so nothing is copied into definition/.
+ */
+export async function createProgramRun(store, { event } = {}) {
+  assertWritable(store);
+  const created = store.upgradeEventFn(event);
+  if (!isProgramRunCreated(created) || created.seq !== 1) {
+    throw storeError('A program run must start with a program run_created at seq 1', 'WORKFLOW_RUN_CREATE_INVALID');
+  }
+  const root = runRoot(store, created.runId);
+  if (await pathExists(root)) throw storeError('Workflow run already exists', 'WORKFLOW_RUN_CONFLICT');
+  try {
+    workflowReplay({ definition: programRunRecord(created).core, runId: created.runId, events: [created] });
+  } catch (error) {
+    throw storeError(`Workflow run_created is not valid for a program: ${error.message}`, 'WORKFLOW_RUN_CREATE_INVALID', error);
+  }
+  const build = join(store.root, 'runs', `.creating-${created.runId}-${randomUUID()}`);
+  let published = false;
+  try {
+    await ensureContainedDirectory(store.root, join(build, 'journal'));
+    await ensureContainedDirectory(store.root, join(build, 'checkpoints'));
+    const record = { seq: 1, event: created, prevRecordHash: 'GENESIS', recordHash: null };
+    record.recordHash = canonicalHash({ seq: record.seq, event: record.event, prevRecordHash: record.prevRecordHash });
+    await writeTemporary(join(build, 'journal', '000001.jsonl'), jsonBytes(record));
+    await store.failpoint?.('store.run.before_publish', { runId: created.runId });
+    await enqueueRun(store, created.runId, async () => {
+      await publishDirectory(build, root);
+      published = true;
+      await verifiedRunCache(store, created.runId);
+    });
+  } catch (error) {
+    if (!published) { try { await rm(build, { recursive: true, force: true }); } catch {} }
+    if (published) store.state = 'needs_attention';
+    if (!published && error?.code === 'EEXIST') throw storeError('Workflow run already exists', 'WORKFLOW_RUN_CONFLICT', error);
+    throw error;
+  }
+  return { runId: created.runId, event: structuredClone(created) };
+}
+
 export async function appendEvent(store, { event } = {}) {
   assertWritable(store);
   const runId = requireRunId(event?.runId);
@@ -1332,6 +1375,58 @@ export async function listRunIds(store) {
     .filter((entry) => entry.isDirectory() && UUID_V4.test(entry.name) && !store.quarantineMarked?.has(entry.name))
     .map((entry) => entry.name)
     .sort((left, right) => left.localeCompare(right, 'en'));
+}
+
+/**
+ * Flussi L1 passo 2: the store run of one program run (programId + the program's own run id), found from the FIRST record
+ * of each run only: a small read per run, never a replay. The record must be the hash-chained genesis of that run; the caller
+ * then reads the run through the verified path. Null when there is none.
+ */
+export async function findProgramRun(store, { programId, programRunId } = {}) {
+  assertReadable(store);
+  let runIds;
+  try { runIds = await listRunIds(store); } catch (error) {
+    if (error?.code === 'ENOENT') return null; // a store that never held a run has no runs/ folder yet
+    throw error;
+  }
+  for (const runId of runIds) {
+    const riga = await primaRiga(join(runRoot(store, runId), 'journal', '000001.jsonl'));
+    if (riga === null) continue;
+    let record;
+    try { record = JSON.parse(riga); } catch { continue; }
+    const event = record?.event;
+    if (record?.seq !== 1 || record.prevRecordHash !== 'GENESIS' || event?.runId !== runId || !isProgramRunCreated(event)) continue;
+    if (event.payload.programId !== programId || event.payload.programRunId !== programRunId) continue;
+    if (record.recordHash !== canonicalHash({ seq: record.seq, event: record.event, prevRecordHash: record.prevRecordHash })) continue;
+    return runId;
+  }
+  return null;
+}
+
+/** The first line of a journal segment (at most 1 MiB), or null when the file is missing or has no whole first line. */
+async function primaRiga(path) {
+  let handle;
+  try { handle = await open(path, 'r'); } catch (error) {
+    if (error?.code === 'ENOENT') return null;
+    throw error;
+  }
+  try {
+    const pezzi = [];
+    let letti = 0;
+    while (letti < 1_048_576) {
+      const buffer = Buffer.alloc(65_536);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, letti);
+      if (bytesRead === 0) return null;
+      const fine = buffer.subarray(0, bytesRead).indexOf(0x0a);
+      if (fine !== -1) {
+        pezzi.push(buffer.subarray(0, fine));
+        return Buffer.concat(pezzi).toString('utf8');
+      }
+      pezzi.push(buffer.subarray(0, bytesRead));
+      letti += bytesRead;
+    }
+    return null;
+  } finally { await handle.close(); }
 }
 
 export async function writeCheckpoint(store, { checkpoint } = {}) {
@@ -1430,8 +1525,9 @@ export async function listRunSummariesForSession(store, { rootSessionId } = {}) 
     const { state, events } = letto;
     if (events[0]?.type === 'run_created' && events[0].payload.rootSessionId === rootSessionId) {
       const { workflowId, definitionVersion: version, definitionHash } = events[0].payload;
-      const key = `${workflowId}:${version}`;
-      if (!definitions.has(key)) definitions.set(key, await readDefinition(store, { workflowId, version }));
+      const programma = isProgramRunCreated(events[0]);
+      const key = programma ? `programma:${entry.name}` : `${workflowId}:${version}`;
+      if (!definitions.has(key)) definitions.set(key, programma ? programRunRecord(events[0]) : await readDefinition(store, { workflowId, version }));
       const definition = definitions.get(key);
       if (definition.definitionHash !== definitionHash) {
         throw storeError('Workflow run does not match its verified Definition', 'WORKFLOW_STORE_CORRUPT');
@@ -1449,13 +1545,17 @@ export async function listRunSummariesForSession(store, { rootSessionId } = {}) 
         .map((event) => event.payload?.model).filter((model) => typeof model === 'string' && model));
       /* F3 Workflow UI (25/09/2026): la card della proposta nel transcript deve ritrovare, anche dopo una ricarica, il SUO run
          e dirne lo stato — prima la riga portava solo id e data, e nessuna lettura pubblica legava un run al suo workflow. */
-      matches.push({ runId: entry.name, createdAt: events[0].at, workflowId: events[0].payload.workflowId,
+      matches.push({ runId: entry.name, ...(programma ? { kind: 'programma' } : {}), createdAt: events[0].at, workflowId: events[0].payload.workflowId,
         version, status: state.run?.status ?? null, title: definition.core.title,
         startedAt, finishedAt, durationMs,
         steps: { total: nodeStates.length, terminal: nodeStates.filter((status) => terminal.has(status)).length,
           failed: nodeStates.filter((status) => status === 'failed').length,
           active: nodeStates.filter((status) => active.has(status)).length },
-        model: models.size === 0 ? 'unknown' : models.size === 1 ? [...models][0] : 'mixed' });
+        model: models.size === 0 ? 'unknown' : models.size === 1 ? [...models][0] : 'mixed',
+        /* G1 flows L2, piece d1 (17/12/2026): fingerprint and dry-run estimate only when run_created carries them; a run
+           recorded before them lists byte for byte as before (judge condition 5), nothing is migrated. */
+        ...(typeof events[0].payload.impronta === 'string' ? { impronta: events[0].payload.impronta } : {}),
+        ...(events[0].payload.stima ? { stima: structuredClone(events[0].payload.stima) } : {}) });
     }
   }
   return matches.sort((left, right) => comparableUtcTimestamp(right.createdAt).localeCompare(comparableUtcTimestamp(left.createdAt), 'en')

@@ -1,3 +1,26 @@
+/** Measure the template's marginal tool cost on the final chat body. No estimates or raw data in diagnostics. */
+export async function measureRenderedToolTokens(supervisor, body, signal) {
+  if (!Array.isArray(body?.tools) || !body.tools.length) return null;
+  const { tools, tool_choice, ...without } = body;
+  const timeout = AbortSignal.timeout(10_000);
+  const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const count = async request => {
+    deadline.throwIfAborted();
+    const response = await supervisor.request('/v1/chat/completions/input_tokens', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal: deadline,
+    });
+    if (!response.ok) { await response.body?.cancel(); return null; }
+    const n = (await response.json())?.input_tokens;
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  };
+  try {
+    const withTools = await count(body);
+    const withoutTools = withTools === null ? null : await count(without);
+    if (withoutTools !== null) return { exact: true, withTools, withoutTools, delta: withTools - withoutTools };
+  } catch { signal?.throwIfAborted(); }
+  return { exact: false, delta: null };
+}
+
 /** Comparisons deliberately contain no original values or token IDs. */
 export function commonPrefix(a, b) {
   let i = 0;

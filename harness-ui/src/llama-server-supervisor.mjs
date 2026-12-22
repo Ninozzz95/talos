@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createLlamaBinaryProbe } from './llama-binary-probe.mjs';
+import { argomentiAnticipo, templateConRagionamento } from './compito-locale.mjs';
 import { createServer } from 'node:net';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { createProcessPolicy, DEFAULT_ENV_ALLOWLIST } from './process-policy.mjs';
@@ -219,7 +220,7 @@ export async function finestraDiSerie(modelPath, { leggiIntestazione = readGgufH
  */
 export function supportaSpeculativaNgram(testoAiuto) {
   if (typeof testoAiuto !== 'string' || testoAiuto === '') return false;
-  const riga = /--spec-type[^\n]*/u.exec(testoAiuto);
+  const riga = /--spec-type[^\n]*(?:\n[ \t]+(?![ \t-])[^\n]*)*/u.exec(testoAiuto);
   return Boolean(riga && riga[0].includes('ngram-mod'));
 }
 
@@ -273,6 +274,18 @@ export const VARIABILE_CHIAVE = 'LLAMA_API_KEY';
  * scheda (`common/common.h:490`, b11960); la memoria del proiettore la dice `memoriaDelProiettoreMiB` (`proiettore-visione.mjs`).
  */
 export const MARGINE_FIT_DI_SERIE_MIB = 1024;
+function datiFile(path) {
+  try { const s = statSync(path); return [path, s.size, s.mtimeMs, s.ctimeMs]; }
+  catch { return [path, null]; }
+}
+
+// Headroom after weights and the fitter's safety margin only suggests a batch. Let the
+// upstream fitter price KV and compute buffers at the exact context before committing to it.
+function lottoIniziale(libera, bytes, margine) {
+  if (libera === null) return [];
+  const spazio = bytes > 0 ? libera - Math.ceil(bytes / 2 ** 20) - MARGINE_FIT_DI_SERIE_MIB - margine : 0;
+  return ['-b', spazio >= 8192 ? '4096' : '2048', '-ub', spazio >= 4096 ? '2048' : spazio >= 2048 ? '1024' : '512'];
+}
 export { memoriaDelProiettoreMiB };
 
 /** `llama-fit-params` sta nella stessa cartella di `llama-server`, con la stessa estensione. */
@@ -379,6 +392,7 @@ export function createLlamaServerSupervisor({
    * stiamo toccando.
    */
   gpuLayers = 0,
+  lottoBanco = null, kvBanco = null,
   /** L1 (20/10/2026), quarta revisione D3: dove si ricordano le finestre vere fra un avvio dell'app e l'altro (null = solo in memoria). */
   finestreFile = null,
   pollIntervalMs = DEFAULT_POLL_MS,
@@ -441,6 +455,7 @@ export function createLlamaServerSupervisor({
    * R-03: si ricordano PER BINARIO — la riserva CPU non offre le stesse cose. */
   const aiutoPerBinario = new Map();
   const leveMemorizzate = new Map();
+  let ultimaLibera;
   /* L1-c, revisione del 20/10 (T3): la finestra VERA di ogni modello già acceso in questo processo. Le soglie della compattazione
      si calcolano prima che il motore parta: per un modello visto si usa questa, senza aspettare che sia di nuovo pronto. */
   const finestreViste = new Map();
@@ -499,12 +514,13 @@ export function createLlamaServerSupervisor({
   }
 
   async function aiutoDelBinario(binario, operation) {
-    if (!aiutoPerBinario.has(binario)) {
+    const chiave = JSON.stringify(datiFile(binario));
+    if (!aiutoPerBinario.has(chiave)) {
       const help = await probeBinary(binario, ['--help'], 10_000, { signal: operation.controller.signal });
       checkStart(operation); // A cancelled observation must never populate the cache.
-      aiutoPerBinario.set(binario, help);
+      aiutoPerBinario.set(chiave, help);
     }
-    return aiutoPerBinario.get(binario) ?? '';
+    return aiutoPerBinario.get(chiave) ?? '';
   }
 
   async function speculativaDisponibile(binario, operation) {
@@ -549,9 +565,15 @@ export function createLlamaServerSupervisor({
    */
   async function leveVelocita(binario, modelPath, contextLength, operation, margineProiettoreMiB = 0) {
     checkStart(operation);
-    const chiave = `${binario}|${modelPath}|${contextLength ?? ''}|${margineProiettoreMiB}`;
-    if (leveMemorizzate.has(chiave)) return leveMemorizzate.get(chiave);
     const fitter = percorsoFitter(binario);
+    const misura = scheda?.liberaMiB?.();
+    const libera = Number.isSafeInteger(misura) && misura >= 0 ? misura : null;
+    if (libera !== ultimaLibera || (scheda && libera === null)) leveMemorizzate.clear();
+    ultimaLibera = libera;
+    const modello = datiFile(modelPath);
+    let lotto = lottoBanco ? ['-b', String(lottoBanco[0]), '-ub', String(lottoBanco[1])] : lottoIniziale(libera, modello[1], margineProiettoreMiB);
+    const chiave = JSON.stringify([datiFile(binario), fitter && datiFile(fitter), modello, contextLength, margineProiettoreMiB, libera, lotto, kvBanco]);
+    if (leveMemorizzate.has(chiave)) return leveMemorizzate.get(chiave);
     /* 02/11/2026, forma «proiettore nel conto»: il server aggiunge la memoria del proiettore al margine di --fit
        (`tools/server/server-context.cpp:1271-1286`, b11960), la sonda non lo conosce (`tools/fit-params/fit-params.cpp:34-35`): le si dà
        lo stesso margine. Senza proiettore gli argomenti restano quelli di prima. */
@@ -561,17 +583,35 @@ export function createLlamaServerSupervisor({
     ];
     let kv = { tipo: 'q8_0', perche: 'the binary fitter was not found: staying on the previous quantized KV' };
     if (fitter) {
-      const conF16 = leggiNglDalFitter(await probeBinary(fitter, ['-m', modelPath, ...contesto, '-fa', '1'], 30_000, { signal: operation.controller.signal }) ?? '');
-      checkStart(operation);
-      const conQ8 = conF16 === 'tutto'
-        ? null
-        : leggiNglDalFitter(await probeBinary(fitter, ['-m', modelPath, ...contesto, '-fa', '1', '-ctk', 'q8_0', '-ctv', 'q8_0'], 30_000, { signal: operation.controller.signal }) ?? '');
-      checkStart(operation);
+      const sonda = async tipo => {
+        const cache = tipo === 'f16' ? [] : ['-ctk', tipo, '-ctv', tipo];
+        const out = await probeBinary(fitter, ['-m', modelPath, ...contesto, ...lotto, '-fa', '1', ...cache], 30_000, { signal: operation.controller.signal });
+        checkStart(operation);
+        return leggiNglDalFitter(out);
+      };
+      const iniziale = lotto;
+      let conF16 = kvBanco === 'q8_0' ? null : await sonda('f16');
+      if (!lottoBanco && lotto.length && lotto[3] !== '512' && conF16 !== 'tutto') {
+        lotto = ['-b', '2048', '-ub', '512'];
+        conF16 = await sonda('f16');
+      }
+      let conQ8 = null;
+      if (conF16 !== 'tutto' && kvBanco !== 'f16') {
+        const ridotto = lotto;
+        lotto = iniziale;
+        conQ8 = await sonda('q8_0');
+        if (conQ8 !== 'tutto' && ridotto !== iniziale) {
+          lotto = ridotto;
+          conQ8 = await sonda('q8_0');
+        }
+      }
       kv = decidiTipoKvCache({ nglConF16: conF16, nglConQ8: conQ8 });
+      if (kvBanco) kv = { tipo: kvBanco, perche: 'benchmark', tuttoSullaScheda: (kvBanco === 'f16' ? conF16 : conQ8) === 'tutto' };
+      else if (conF16 === null && conQ8 === 'tutto' && libera !== null) kv.tuttoSullaScheda = true;
     }
-    const leve = { kv, speculativa: await speculativaDisponibile(binario, operation) };
+    const leve = { kv, lotto, libera, speculativa: await speculativaDisponibile(binario, operation) };
     checkStart(operation);
-    leveMemorizzate.set(chiave, leve);
+    if (!scheda || kv.tuttoSullaScheda !== undefined) leveMemorizzate.set(chiave, leve);
     return leve;
   }
 
@@ -607,6 +647,10 @@ export function createLlamaServerSupervisor({
       fotoAttive: Boolean(current.cartellaFoto),
       processo: current.numeroProcesso ?? null,
       firmaScheda: current.firmaScheda ?? null, // l'impronta di come questo processo tiene la scheda (identità delle foto)
+      ...(current.parametriLocali ? { parametriLocali: { ...current.parametriLocali } } : {}),
+      ...(current.ragionamentoDisponibile ? { ragionamentoDisponibile: true } : {}),
+      ...(current.anticipo ? { anticipo: current.anticipo } : {}),
+      ...(current.firmaMigrazione ? { firmaMigrazione: current.firmaMigrazione } : {}),
       ...(typeof current.vede === 'boolean' ? { vede: current.vede } : {}), // vista locale: letto da `/props`, solo se il motore lo dice
       /* 02/11/2026: il proiettore passato a questo processo, e perché un proiettore del modello NON è stato passato (mai di nascosto) */
       ...(current.proiettore ? { proiettore: current.proiettore } : {}),
@@ -651,6 +695,7 @@ export function createLlamaServerSupervisor({
       }
       entry.residuoStderr = '';
       entry.closed = true;
+      if (entry.ultimeRighe.some(r => FIRME_MEMORIA.some(f => r.includes(f)))) leveMemorizzate.clear();
       if (current === entry && entry.state !== 'stopping') {
         entry.state = 'failed';
         state = 'failed';
@@ -769,6 +814,13 @@ export function createLlamaServerSupervisor({
       });
       if (!risposta?.ok || typeof risposta.json !== 'function') return null;
       const props = await risposta.json();
+      entry.ragionamentoDisponibile = templateConRagionamento(props, entry.budgetDisponibile);
+      // Migration is calibrated separately on the exact text model, binary, template and launch options.
+      // Never publish the path or template. Ordinary snapshots continue to require firmaScheda.
+      if (entry.baseMigrazione && props?.total_slots === 1 && props.build_info && props.chat_template && !props.modalities?.vision) {
+        entry.firmaMigrazione = createHash('sha256').update(JSON.stringify([entry.baseMigrazione, props.build_info,
+          props.chat_template, props.chat_template_tool_use, motore.variante, motore.dispositivi])).digest('hex');
+      }
       /* 01/11/2026, vista locale (forma, punto 5; Performance e Mobile): dalla stessa lettura, se questo processo VEDE le immagini
          (`modalities.vision`, misurato su b11960: true col proiettore). Un campo che manca resta ignoto (null), mai false. */
       const vista = props?.modalities?.vision;
@@ -899,17 +951,28 @@ export function createLlamaServerSupervisor({
       checkStart(operation);
       ngl99 = false;
     }
-    return { conOffload, finestraScelta, finestra, leve, ngl99 };
+    // At a measured pressure even a dense model can spill. Do not force full residency or
+    // --load-mode none when the fitter could not establish that it fits.
+    if (conOffload && leve.libera !== null && leve.kv.tuttoSullaScheda !== true) ngl99 = false;
+    const aiuto = aiutoPerBinario.get(JSON.stringify(datiFile(binario))) ?? '';
+    const specifici = argomentiAnticipo(operation.anticipo, leve.speculativa, aiuto);
+    // Keep workload hints outside the memoized fit, including for a CPU fallback.
+    const budgetDisponibile = speculativaNgram === 'off' ? null : /--reasoning-budget(?:\s|$)/u.test(aiuto);
+    const anticipo = !specifici.length ? 'spento' : specifici.length === 2 ? 'auto' : operation.anticipo;
+    return { conOffload, finestraScelta, finestra, ngl99, budgetDisponibile, anticipo,
+      leve: { ...leve, specifici, spentaPerCompito: operation.anticipo === 'spento', speculativa: specifici.length > 0 } };
   }
 
   /** The lines that declare the choices, in today's order (they used to be emitted inline in `lanciaProcesso`). */
   function righeDelleScelte({ conOffload, finestraScelta, leve, ngl99 }, binario, m = motore) {
     const righe = [];
     if (finestraScelta) righe.push(`[talos] context window ${finestraScelta.finestra} — ${finestraScelta.perche}\n`);
-    if (conOffload && !ngl99) righe.push('[talos] GPU layers: chosen by --fit (a mixture-of-experts model that does not fit whole at this window)\n');
+    if (conOffload && !ngl99) righe.push('[talos] GPU layers: chosen by --fit (full residency not confirmed at this window)\n');
+    if (leve.lotto?.length) righe.push(`[talos] free GPU memory ${leve.libera} MiB, ${leve.lotto.join(' ')}\n`);
     righe.push(`[talos] engine ${m.variante}${m.ripiego ? ` (fallback from ${m.ripiego.da})` : ''}: ${binario}\n`);
     righe.push(`[talos] KV cache ${leve.kv.tipo} — ${leve.kv.perche}\n`);
-    righe.push(`[talos] n-gram speculative decoding: ${leve.speculativa ? 'on (--spec-type ngram-mod)' : 'not offered by this binary'}\n`);
+    const anticipo = leve.speculativa ? 'on (' + leve.specifici.join(' ') + ')' : leve.spentaPerCompito ? 'off for this task' : 'not offered by this binary';
+    righe.push(`[talos] n-gram speculative decoding: ${anticipo}\n`);
     return righe;
   }
 
@@ -945,14 +1008,14 @@ export function createLlamaServerSupervisor({
        * lo decide il fitter del binario (vedi `decidiTipoKvCache`).
        */
       ...(conOffload
-        ? ['-fa', '1', '--cache-type-k', leve.kv.tipo, '--cache-type-v', leve.kv.tipo]
+        ? [...leve.lotto, '-fa', '1', '--cache-type-k', leve.kv.tipo, '--cache-type-v', leve.kv.tipo]
         : []),
       /*
        * ⭐⭐⭐ BC-13 — decodifica speculativa a n-grammi, SENZA modello draft,
        * solo se QUESTO binario la offre (un binario più vecchio morirebbe con
        * «unknown argument»). Misure nel commento di `supportaSpeculativaNgram`.
        */
-      ...(leve.speculativa ? ['--spec-type', 'ngram-mod'] : []),
+      ...leve.specifici,
       /*
        * L1 del motore locale (owner 20/10/2026): UNO slot. Di serie llama-server b10517 apre 4 slot su UNA cache unificata grande
        * quanto la finestra (`n_slots = 4, n_ctx_slot = 65536, kv_unified = 'true'`): due richieste insieme — il riassunto di
@@ -1012,6 +1075,12 @@ export function createLlamaServerSupervisor({
     processiAvviati += 1;
     entry.numeroProcesso = processiAvviati;
     const argomentiScelti = argomentiDelModello(scelte, ngl);
+    entry.budgetDisponibile = scelte.budgetDisponibile;
+    if (operation.anticipo) entry.anticipo = scelte.anticipo;
+    if (scelte.leve.lotto?.length) {
+      const { lotto, libera, kv } = scelte.leve;
+      entry.parametriLocali = { liberaMiB: libera, batch: Number(lotto[1]), ubatch: Number(lotto[3]), kv: kv.tipo, livelli: scelte.ngl99 ? ngl : 'fit' };
+    }
     /*
      * 01/11/2026, «Memoria delle conversazioni»: l'impronta di COME questo processo tiene la scheda, come lo `spec` di Jan (`slots.rs:13-16`,
      * :47-58): il binario (percorso, peso, data: una build nuova cambia la disposizione della cache senza dirlo), gli argomenti del modello
@@ -1026,6 +1095,10 @@ export function createLlamaServerSupervisor({
     let firmaProiettore = null;
     if (proiettore) { firmaProiettore = [proiettore.path, null, null]; try { const st = statSync(proiettore.path); firmaProiettore = [proiettore.path, st.size, Math.trunc(st.mtimeMs)]; } catch { /* resta il percorso */ } }
     entry.firmaScheda = createHash('sha256').update(JSON.stringify(firmaProiettore ? [firmaBinario, firmaModello, argomentiScelti, firmaProiettore] : [firmaBinario, firmaModello, argomentiScelti])).digest('hex');
+    if (fotoQui && !proiettore && firmaBinario[1] > 0 && firmaModello[0] > 0 && argomentiScelti[0] === '-c') {
+      const percorso = path => process.platform === 'win32' ? path.replaceAll('/', '\\').toLowerCase() : path;
+      entry.baseMigrazione = [[percorso(binario), ...firmaBinario.slice(1)], percorso(modelPath), firmaModello, argomentiScelti.slice(2)];
+    }
     entry.child = processPolicy.spawn(binario, [
       '-m', modelPath,
       ...(proiettore ? ['--mmproj', proiettore.path] : []), // 02/11/2026: la vista locale, solo col proiettore controllato in `start`
@@ -1138,14 +1211,14 @@ export function createLlamaServerSupervisor({
     return { path: proiettore.path, bytes: st.size, ...(Number.isFinite(proiettore.memoriaMiB) && proiettore.memoriaMiB > 0 ? { memoriaMiB: proiettore.memoriaMiB } : {}) };
   }
 
-  async function start({ modelId, modelPath, port, contextLength, finestraDiRiserva, signal, proiettore = null } = {}) {
+  async function start({ modelId, modelPath, port, contextLength, finestraDiRiserva, signal, proiettore = null, anticipo } = {}) {
     if (pendingStart || stopPromise || (current && ['loading', 'ready', 'stopping'].includes(current.state))) {
       throw new LlamaServerSupervisorError('runtime is already active', 'RUNTIME_ALREADY_RUNNING');
     }
     if (typeof modelPath !== 'string' || !isAbsolute(modelPath)) throw invalid('modelPath must be absolute');
     if (signal?.aborted) throw cancelled();
     let complete;
-    const operation = { controller: new AbortController(), modelId, locked: false, entry: null, startedAt: now().toISOString(),
+    const operation = { controller: new AbortController(), modelId, anticipo, locked: false, entry: null, startedAt: now().toISOString(),
       done: new Promise(resolve => { complete = resolve; }) };
     const onAbort = () => operation.controller.abort(cancelled());
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -1231,6 +1304,7 @@ export function createLlamaServerSupervisor({
       } catch (primo) {
         checkStart(operation); // Stop is never a reason to start a CPU fallback.
         const guasto = motore.variante === 'vulkan' && primo.code === 'RUNTIME_PROCESS_FAILED' ? classificaGuastoVulkan(primo.righeMotore ?? []) : null;
+        if (guasto?.classe === 'memoria' || primo.code === 'RUNTIME_OUT_OF_MEMORY') leveMemorizzate.clear();
         /* L1-d, revisione del 20/10 (T4): se la finestra l'abbiamo scelta NOI e la scheda la rifiuta (un fitter ottimista, altri
            programmi che hanno preso memoria nel frattempo), si riprova UNA volta con la finestra di riserva — quella di prima. Una
            finestra chiesta da chi carica non si cambia: lì il «memoria piena» resta la carta onesta di sempre. */
@@ -1341,8 +1415,8 @@ export function createLlamaServerSupervisor({
    *   · `attendiUscita`: the A-7 wait for the process `stop()` did not wait for, so a router load never starts beside it (A-R4: a stop
    *     during the wait does not wait).
    */
-  async function sceltePerIlRouter({ modelPath, contextLength, finestraDiRiserva, signal, check, proiettore = null } = {}) {
-    const operation = { controller: { signal: signal ?? new AbortController().signal }, check: typeof check === 'function' ? check : () => {} };
+  async function sceltePerIlRouter({ modelPath, contextLength, finestraDiRiserva, signal, check, proiettore = null, anticipo } = {}) {
+    const operation = { controller: { signal: signal ?? new AbortController().signal }, anticipo, check: typeof check === 'function' ? check : () => {} };
     /* 02/11/2026, form «proiettore nel conto», point 3 for the router: the same check of the file and the same margin as the direct road */
     const vista = proiettoreUsabile(proiettore, operation);
     const margineProiettoreMiB = memoriaDelProiettoreMiB(vista);
@@ -1350,6 +1424,8 @@ export function createLlamaServerSupervisor({
     const primario = { variante: motoreIniziale.variante, ripiego: null };
     return {
       argomenti: argomentiDelModello(scelte, gpuLayers, primario),
+      budgetDisponibile: scelte.budgetDisponibile,
+      ...(anticipo ? { anticipo: scelte.anticipo } : {}),
       finestra: Number.isInteger(scelte.finestra) && scelte.finestra > 0 ? scelte.finestra : null,
       finestraNostra: scelte.finestraScelta ? scelte.finestraScelta.finestra : null,
       righe: righeDelleScelte(scelte, binaryPath, primario),

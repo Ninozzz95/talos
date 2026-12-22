@@ -38,7 +38,9 @@ b.gx-p-serve,.gx-coda .gx-p-serve{font-weight:600}
 /* barra in alto */
 .gx-su{position:absolute;left:14px;right:14px;top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;pointer-events:none;z-index:4}
 .gx-su>*{pointer-events:auto}
-.gx-tit{margin-right:6px;min-width:0}
+/* Prova dal vivo 18/12, difetto 6: a zoom di progetto sole e pianeti passavano sotto il titolo e la frase «A cosa serve», senza fondo: un velo
+   del colore del cielo con l'orlo sfumato (sul cielo vuoto non si vede, su un corpo lo copre). Hermes vela il centro affollato, star-map.tsx:601-603. */
+.gx-tit{margin:0 6px 0 -8px;padding:2px 8px 3px;min-width:0;border-radius:10px;background:color-mix(in srgb,var(--gx-cielo) 80%,transparent);box-shadow:0 0 14px 6px color-mix(in srgb,var(--gx-cielo) 80%,transparent)}
 .gx-tit h1{margin:0;font-size:20px;line-height:1.1;font-weight:600;letter-spacing:-.02em;color:var(--gx-testo)}
 .gx-tit p{margin:2px 0 0;font-size:12.5px;color:var(--gx-tenue)}
 .gx-filtri{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px}
@@ -65,6 +67,7 @@ b.gx-p-serve,.gx-coda .gx-p-serve{font-weight:600}
 .gx-tondo:hover{border-color:var(--gx-anello)}
 .gx-tondo[aria-pressed="true"]{border-color:var(--gx-anello);background:rgb(127 127 127 / 16%)}
 .gx-c8{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12.5px;color:var(--gx-tenue)}
+.gx-c8>span{padding:2px 6px;border-radius:8px;background:color-mix(in srgb,var(--gx-cielo) 80%,transparent);box-shadow:0 0 14px 6px color-mix(in srgb,var(--gx-cielo) 80%,transparent)}
 .gx-c8 button{min-height:28px;padding:0 10px;border:1px solid var(--gx-bordo);border-radius:9px;background:var(--gx-vetro);color:var(--gx-testo);cursor:pointer;font-weight:600}
 .gx-c8 button[aria-pressed="true"]{border-color:var(--gx-anello)}
 
@@ -148,6 +151,24 @@ button.gx-riga{cursor:pointer}button.gx-riga:hover{background:rgb(127 127 127 / 
 .gx-angolo .gx-tondo{opacity:.35;transition:opacity .15s;font-size:16px}
 .gx-vicino .gx-angolo .gx-tondo,.gx-angolo .gx-tondo:focus-visible,.gx-angolo .gx-tondo:hover{opacity:1}
 .gx-fermo .gx-brilla{visibility:hidden}
+/* Prova dal vivo 18/12, difetto 5: a finestra stretta (900x600, la vista ~620 px) la barra di sopra andava su quattro righe (fino a 213 px su 600)
+   e quella di sotto su due: alla mappa restavano ~290 px. Vista stretta: titolo, ricerca, Mappa/Elenco, movimento e «Dove sono le 8» su una riga,
+   i filtri su una seconda riga che scorre se non ci sta; sotto, una riga. Niente si toglie: le scritte dei bottoni diventano testo nascosto alla
+   vista (resta ai lettori di schermo) e restano nel suggerimento del bottone. Come Hermes, che stringe le sue tabelle con @container
+   (apps/desktop/src/app/agent-settings/history.css:869).
+   Giro 2: il blocco sta DOPO le regole di base della barra di sotto, che a pari specificità vincevano (a 900x600 il «⋯» andava a capo). */
+.gx-vista{container-type:inline-size}
+@container (max-width:760px){
+  .gx-filtri{order:2;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .gx-filtri button{flex:none;padding:0 7px;gap:4px}
+  .gx-cerca{width:auto;flex:1 1 110px;min-width:96px}
+  .gx-c8{flex-basis:auto}
+  .gx-scambio button>span,.gx-su>.gx-tondo>span,.gx-giu>.gx-tondo>span,.gx-indietro>.gx-tondo>span,.gx-indietro>label,.gx-c8>span{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;background:none;box-shadow:none}
+  .gx-scambio button,.gx-tondo{padding:0 9px}
+  .gx-cursore{width:96px}
+  .gx-quando{min-width:54px}
+  .gx-livello{min-width:56px}
+}
 
 /* fogli, vuoto, elenco, menu, nuvoletta */
 .gx-foglio{position:absolute;left:14px;bottom:calc(var(--gx-giu-h,62px) + 4px);width:min(420px,calc(100% - 28px));max-height:calc(100% - var(--gx-su-h,120px) - var(--gx-giu-h,62px) - 8px);overflow:auto;padding:14px 16px;z-index:6}
@@ -173,7 +194,7 @@ button.gx-riga{cursor:pointer}button.gx-riga:hover{background:rgb(127 127 127 / 
 .gx-menu [role=menuitem]{display:block;width:100%;padding:7px 10px;border:0;border-radius:8px;background:transparent;text-align:left;cursor:pointer;font-size:13px}
 .gx-menu [role=menuitem]:hover,.gx-menu [role=menuitem]:focus{background:rgb(127 127 127 / 16%);outline:none}
 .gx-menu .gx-serve{color:var(--gx-p-serve);font-weight:600}.gx-menu .gx-pr{font-weight:600}
-.gx-passa{position:absolute;z-index:7;max-width:300px;padding:7px 10px;pointer-events:none;display:grid;gap:2px}
+.gx-passa{position:absolute;z-index:7;max-width:300px;padding:7px 10px;pointer-events:none;display:grid;gap:2px;overflow:auto}
 .gx-passa b{font-size:13px}.gx-passa .gx-st{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600}.gx-passa small{font-size:12px;color:var(--gx-tenue)}
 
 /* le 8 del Cielo */
@@ -213,3 +234,5 @@ button.gx-riga{cursor:pointer}button.gx-riga:hover{background:rgb(127 127 127 / 
 .gx-impo-op .talos-setting__help{margin:2px 0 0;color:var(--talos-muted);font-size:12px}
 
 @media (prefers-reduced-motion: reduce){.gx-faro,.gx-scuoti{animation:none}.gx-mini,.gx-ind-pop,.gx-angolo .gx-tondo{transition:none}}
+/* cura 17/12: anche «Riduci movimento» di TALOS (la vista mette gx-ridotto) */
+.gx-ridotto .gx-faro,.gx-ridotto .gx-scuoti{animation:none}.gx-ridotto .gx-mini,.gx-ridotto .gx-ind-pop,.gx-ridotto .gx-angolo .gx-tondo{transition:none}

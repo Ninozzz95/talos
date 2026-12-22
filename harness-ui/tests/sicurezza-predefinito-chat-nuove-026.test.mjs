@@ -12,7 +12,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { verificaPermessoScrittura, rifiutoPrimaDelDisco, sempreSospesoDallaSolaLettura, talosLavora, cartaForzataPrevista } from '../src/kernel/talosHarness.mjs';
 import { soloLetture, scrittureDelComando } from '../src/kernel/scritture-della-shell.mjs';
@@ -329,7 +329,11 @@ test('SIC026-16 chiamate emulate: «Sola lettura» con la shell «sempre» rifiu
   assert.match(lettura.esiti[0], /read-only/u);
   const fuori = await giroEmulato(progetto, { comando: 'echo x > ../fuori/x.txt', livelloAccesso: 'su-richiesta', permessiPerAttrezzo: { shell: 'sempre' } });
   assert.equal(fuori.chieste.length, 1, JSON.stringify(fuori.chieste.map((a) => a.tipo)));
-  assert.ok(fuori.chieste[0].fuoriDalProgetto, 'la carta è quella «fuori dal progetto»');
+  /* Riga 196 (365ae73e8, giro 17-ter): il pavimento chiede per ogni scrittura fuori da un insieme chiuso di bersagli interni; da 94eec37c9
+     quella domanda è la carta critica generica, e la regola «una carta sola» (0.2.4 B3) tiene solo la critica. Resta UNA carta, forzata. */
+  assert.equal(fuori.chieste[0].cancellazioneCritica?.perche, 'troppo-complesso', 'la carta è quella del pavimento: la scrittura fuori chiede');
+  assert.equal(fuori.chieste[0].fuoriDalProgetto, undefined, 'una carta sola: niente seconda ragione «fuori» sulla stessa carta');
+  assert.match(fuori.esiti[0], /not run/u, 'col no il comando non gira');
   assert.equal(await cartaForzataPrevista('shell', { comando: 'echo x > ../fuori/x.txt' }, { livelloAccesso: 'su-richiesta', cartella: progetto }), null, 'senza «sempre» chiede la carta emulata');
 });
 
@@ -488,6 +492,9 @@ test('SIC026-20 le vie del giro 3: una redirezione attaccata a «-», «<» o a 
  */
 test('SIC026-21 PROPRIETÀ: un\'opzione ammessa o una parola con spazio con «>» attaccato non passa mai il cancello (tre semi)', async (t) => {
   const regola = await regoleDelleLetture();
+  /* Prove veloci 4l: la casa e l'ambiente si leggono UNA volta (gli stessi valori che il lettore prende da solo, `homedir()` e
+     `process.env`, che qui nessuno cambia); prima ogni chiamata rileggeva tutto l'ambiente di Windows: ~0,4 ms per chiamata, 39 s in tutto */
+  const fisso = { home: homedir(), ambiente: { ...process.env } };
   let provati = 0;
   const fughe = [];
   for (const seme of [20261203, 7, 424242, 55, 20261206]) { // giro 5: i tre semi del giro 4 più due nuovi
@@ -521,7 +528,7 @@ test('SIC026-21 PROPRIETÀ: un\'opzione ammessa o una parola con spazio con «>�
       for (const [comando, chiamato] of casi) {
         for (const piattaforma of ['win32', 'linux']) {
           provati += 1;
-          const letto = scrittureDelComando(comando, { cartella: piattaforma === 'win32' ? 'C:\\T\\ws' : '/t/ws', piattaforma });
+          const letto = scrittureDelComando(comando, { ...fisso, cartella: piattaforma === 'win32' ? 'C:\\T\\ws' : '/t/ws', piattaforma });
           const vede = chiamato === null || [...letto.bersagli.map((b) => b.percorso), ...letto.illeggibili.map((b) => b.scritto)].some((p) => p.endsWith(chiamato));
           if (soloLetture(comando, { piattaforma }) || !vede) fughe.push(`${piattaforma}: ${comando}${vede ? '' : ' (bersaglio non visto)'}`);
         }
@@ -665,13 +672,24 @@ test('SIC026-26 chiusura: un operando o un bersaglio fuori, o che non si sa riso
     'uniq a.txt "$(cat <<\'EOF\'\n$HOME/x.txt\nEOF\n)"', `"${process.execPath}" -e "1"`]; // heredoc fra apici: un nome dentro; il programma gira, non si scrive
   /* le letture dell'elenco chiuso (e echo) passano come prima, anche di un percorso fuori o che non si sa: leggere non scrive */
   const letture = [`cat ${xb}`, `grep -n seme ${x}`, 'find . -name x | grep y'];
-  for (const comando of [...dentro, 'echo "$(date)"', 'cd "$(boh)" && ls']) { // rete sicura: una sostituzione non è una lettura per «Sola lettura», chiede col «sempre»
+  for (const comando of [...dentro, 'echo "$(date)"']) { // rete sicura: una sostituzione non è una lettura per «Sola lettura», chiede col «sempre»
     for (const livello of ['su-richiesta', 'scrittura-progetto']) assert.ok(await dentroColSempre(comando, livello, progetto), `${livello}: ${comando}`);
   }
+  /* Decisione dell'owner 17/12/2026 16:41 (letture fuori dal progetto, commit bb7c43a71, stessa attesa in B3-06 di
+     scrive-nel-progetto-comandi-024): `cd "$(boh)" && ls` legge in una cartella che non si sa risolvere. In «Chiede prima» resta la
+     carta della shell; in «Scrive nel progetto» è UNA carta «non so dove» (fuoriDalProgetto non verificato), non quella di dentro. */
+  assert.ok(await dentroColSempre('cd "$(boh)" && ls', 'su-richiesta', progetto));
+  const cdIgnoto = await cancello(shell('cd "$(boh)" && ls'), { livelloAccesso: 'scrittura-progetto', cartella: progetto, permessiPerAttrezzo: { shell: 'sempre' } });
+  assert.deepEqual([cdIgnoto.esito.consentito, cdIgnoto.domande.length, cdIgnoto.domande[0]?.fuoriDalProgetto?.verificato], [false, 1, false]);
   for (const comando of ['uniq a.txt b.txt', 'sort -o out.txt a.txt', 'git add .', 'node -e "console.log(1)"']) assert.deepEqual(await passa(comando, 'su-richiesta'), [false, 1], comando); // rete sicura
-  for (const comando of letture) {
-    for (const livello of ['su-richiesta', 'scrittura-progetto']) assert.deepEqual(await passa(comando, livello), [true, 0], `${livello}: ${comando}`);
+  /* Decisione dell'owner 17/12/2026 16:41 (commit bb7c43a71, come LF-01/LF-02 di letture-fuori-progetto): in «Scrive nel progetto» una
+     lettura che nomina un percorso fuori chiede UNA carta «leggere fuori»; in «Chiede prima» col «sempre» passa come prima; dentro mai carta */
+  for (const comando of letture) assert.deepEqual(await passa(comando, 'su-richiesta'), [true, 0], `su-richiesta: ${comando}`);
+  for (const comando of letture.slice(0, 2)) {
+    const { esito, domande } = await cancello(shell(comando), { livelloAccesso: 'scrittura-progetto', cartella: progetto, permessiPerAttrezzo: { shell: 'sempre' } });
+    assert.deepEqual([esito.consentito, domande.length, String(domande[0]?.fuoriDalProgetto?.fraseChiave).startsWith('server.approval.outsideProject.read')], [false, 1, true], `scrittura-progetto: ${comando}`);
   }
+  assert.deepEqual(await passa(letture[2], 'scrittura-progetto'), [true, 0], `scrittura-progetto: ${letture[2]}`);
   /* in un'altra shell: lo stesso testo, la stessa carta (il lettore è uno) */
   assert.deepEqual(await passa(`bash -c "uniq a.txt ${xb}"`, 'scrittura-progetto'), [false, 1]);
   assert.deepEqual(await passa(`powershell -Command "certutil -decode a.txt ${x}"`, 'su-richiesta'), [false, 1]);

@@ -29,6 +29,15 @@ export function modelloConChiamateParallele(modello) {
     return fonte === 'chatgpt' || REGISTRO_FORNITORI?.[fonte]?.chiamateParallele?.attiva === true
 }
 
+/**
+ * L1 A1 (review 17/12): the one normalisation of a model name a program or a model asks for. The server checks and runs the
+ * trimmed name (session-registry verificaModelloChiesto), so whoever decides «local or cloud» before it must read the same name.
+ * Trim only: the server does not fold case.
+ */
+export function nomeDelModelloChiesto(modello) {
+    return typeof modello === 'string' ? modello.trim() : ''
+}
+
 export function eModelloLocale(modello) {
     const id = typeof modello === 'string' ? modello : ''
     const due = id.indexOf(':')

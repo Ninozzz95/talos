@@ -22,11 +22,11 @@ test('SEGN-UI-01 — l\'indirizzo: modello del repo, titolo con l\'etichetta del
   const r = indirizzoSegnalazione({ tipo: 'wrong_answer', titolo: 'Risposta & conti sbagliati?', descrizione: 'Ha detto 2+2=5 #male', diagnostica: DIAG });
   const u = new URL(r.url);
   assert.equal(`${u.origin}${u.pathname}`, INDIRIZZO_NUOVA_SEGNALAZIONE);
-  assert.deepEqual([...u.searchParams.keys()], ['template', 'title', 'cosa', 'diagnostica']);
+  assert.deepEqual([...u.searchParams.keys()], ['template', 'title', 'what', 'diagnostics']);
   assert.equal(u.searchParams.get('template'), 'desktop.yml');
   assert.equal(u.searchParams.get('title'), '[Wrong answer] Risposta & conti sbagliati?');
-  assert.equal(u.searchParams.get('cosa'), 'Ha detto 2+2=5 #male');
-  assert.equal(u.searchParams.get('diagnostica'), DIAG);
+  assert.equal(u.searchParams.get('what'), 'Ha detto 2+2=5 #male');
+  assert.equal(u.searchParams.get('diagnostics'), DIAG);
   assert.doesNotMatch(r.url, /labels=/u, 'nessuna etichetta nell\'indirizzo: chi non ha il permesso riceverebbe 404');
   assert.doesNotMatch(r.url.split('?')[1], /[&#]male|=5 /u, 'i caratteri speciali sono codificati');
   assert.deepEqual([r.tagliata, r.diagnosticaFuori], [false, false]);
@@ -43,14 +43,14 @@ test('SEGN-UI-02 — il tetto è sul corpo CODIFICATO: una descrizione lunga si 
   assert.ok(r.url.length <= TETTO_INDIRIZZO, `${r.url.length}`);
   assert.equal(r.tagliata, true);
   assert.equal(r.diagnosticaFuori, false);
-  const cosa = new URL(r.url).searchParams.get('cosa');
+  const cosa = new URL(r.url).searchParams.get('what');
   assert.ok(cosa.endsWith('…') && cosa.length > 500, 'accorciata il meno possibile');
   // il più grande che entra: un carattere in più (coi suoi puntini) non entrerebbe
   const unoInPiu = indirizzoSegnalazione({ tipo: 'bug', titolo: 'Lungo', descrizione: `${lunga.slice(0, cosa.length)}…`, diagnostica: DIAG, tetto: Infinity });
   assert.ok(unoInPiu.url.length > TETTO_INDIRIZZO);
   // una coppia di surrogati non si spezza
   const emoji = indirizzoSegnalazione({ tipo: 'bug', titolo: 'x', descrizione: '😀'.repeat(2000), diagnostica: null });
-  assert.doesNotMatch(new URL(emoji.url).searchParams.get('cosa'), /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/u);
+  assert.doesNotMatch(new URL(emoji.url).searchParams.get('what'), /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/u);
 });
 
 test('SEGN-UI-03 — se la diagnostica non ci sta accanto a una descrizione utile, esce dall\'indirizzo e la finestra dice di incollarla', () => {
@@ -59,7 +59,7 @@ test('SEGN-UI-03 — se la diagnostica non ci sta accanto a una descrizione util
   assert.ok(r.url.length <= TETTO_INDIRIZZO);
   assert.equal(r.diagnosticaFuori, true);
   assert.equal(new URL(r.url).searchParams.has('diagnostica'), false);
-  assert.equal(new URL(r.url).searchParams.get('cosa'), 'y'.repeat(800), 'la descrizione resta intera');
+  assert.equal(new URL(r.url).searchParams.get('what'), 'y'.repeat(800), 'la descrizione resta intera');
 });
 
 test('SEGN-UI-04 — il testo da copiare: intero (niente taglio), con o senza diagnostica', () => {
@@ -196,7 +196,7 @@ test('SEGN-UI-MODELLO — il modello citato dal pulsante sta nel repo, coi campi
   const modello = readFileSync(new URL(`../../../../.github/ISSUE_TEMPLATE/${MODELLO_GITHUB}`, import.meta.url), 'utf8');
   const u = new URL(indirizzoSegnalazione({ tipo: 'bug', titolo: 't', descrizione: 'd', diagnostica: DIAG }).url);
   const campi = [...u.searchParams.keys()].filter((k) => !['template', 'title'].includes(k));
-  assert.ok(campi.includes('diagnostica'), `campi: ${campi}`);
+  assert.ok(campi.includes('diagnostics'), `campi: ${campi}`);
   for (const campo of campi) assert.match(modello, new RegExp(`^\\s+id: ${campo}$`, 'mu'), `manca il campo ${campo}`);
   assert.match(modello, /^labels: \[desktop\]$/mu);
 });
@@ -255,17 +255,21 @@ test('SEGN-UI-08 (riga 65) nella finestra: con la chiave «Apri su GitHub» non 
   impostaLingua('it');
   const doc = documento();
   const aperti = [];
-  const finestra = segnala.creaSegnalaProblema({ leggiDiagnostica: async () => { throw new Error('no'); }, apriIndirizzo: (u) => aperti.push(u), copia: async () => {}, document: doc });
+  const { preparaPerLaFinestra } = await import('../../../src/segnalazione-prepara.mjs'); // cura 1, pezzo 2: la logica vera della rotta
+  const finestra = segnala.creaSegnalaProblema({ leggiDiagnostica: async () => { throw new Error('no'); }, apriIndirizzo: (u) => aperti.push(u), copia: async () => {}, preparaSulServer: async (i) => preparaPerLaFinestra(i, {}), document: doc });
+  const pausa = () => new Promise((r) => setTimeout(r, 0));
   await finestra.apri({});
   const campo = (sel) => doc.body.querySelector(sel);
   const titolo = [...doc.body.querySelectorAll('input')][0]; // il primo campo è il titolo
   titolo.value = `errore ${CHIAVE}`;
   titolo.dispatchEvent(new Event('input'));
+  await pausa();
   const togli = campo('[data-segnala-togli]');
   assert.equal(togli.hidden, false, 'il pulsante compare');
   clic(campo('[data-segnala-apri]'));
   assert.equal(aperti.length, 0, 'con la chiave non apre');
   clic(togli);
+  await pausa();
   assert.equal(titolo.value, 'errore [chiave tolta]');
   assert.equal(togli.hidden, true);
   clic(campo('[data-segnala-apri]'));

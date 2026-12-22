@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { createSessionRegistry } from '../src/session-registry.mjs';
 import { createHttpApp } from '../src/http-app.mjs';
 import { NOME_COMPUTER_USE } from '../src/kernel/talosHarness.mjs';
-import { creaOspiteComputerUse } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse } from './freno-finto-029.mjs';
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
 import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
@@ -102,7 +102,7 @@ async function durateDelCompito(porta, risposte, traIPassi = () => {}) {
   };
   const r = await creaOspiteComputerUse({ aiutante: aiutanteFinto() })(NOME_COMPUTER_USE, { task: 'type hello in Notepad' },
     { fase: 'esegui', toolCallId: 'call-moto', segnale: new AbortController().signal, livelloAccesso: 'scrittura-progetto', sessione });
-  assert.equal(r.ok, true, r.testo);
+  assert.equal(r.outcome, 'unverified', r.testo);
   return eventi.filter((e) => e.nome === EVENTI.annuncio).map((e) => e.dati.durata);
 }
 

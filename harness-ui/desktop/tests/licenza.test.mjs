@@ -62,7 +62,9 @@ test('R05A-README — licenza coerente e assenza di telemetria dichiarata', () =
   // (inglese, badge markdown «license-AGPL--3.0--only»): stessa licenza, stessa dichiarazione.
   assert.match(testo, /img\.shields\.io\/badge\/license-AGPL--3\.0(--only)?-blue\.svg/);
   assert.match(testo, /AGPL-3\.0-only/);
-  assert.match(testo, /Telemetria: nessuna|no telemetry/i);
+  // Documenti pubblici solo in inglese (registro delle richieste dell owner, righe 273 e 292; commit 80d813621 del 16/12 che ha
+  // tolto «Telemetria: nessuna»): la stessa dichiarazione si legge in inglese, «Telemetry: none» o «no telemetry».
+  assert.match(testo, /Telemetry: none|no telemetry/i);
 });
 
 test('R05A-CHANGELOG — la prima versione desktop è dichiarata non rilasciata', () => {

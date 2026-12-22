@@ -121,6 +121,7 @@
 @import './workflow-proposal.css'; /* F3-33a, 25/09/2026: la card della proposta di workflow nel transcript. */
 @import './grafo-workflow.css'; /* F3-42, 25/09/2026: il diagramma del workflow al centro (dopo grafo-agenti: ne eredita il contenitore). */
 @import './grafo-tela.css'; /* refactor dei grafi, 26/09/2026: tela, Tempo e riproduzione del prototipo approvato (dopo grafo-workflow: ne riusa le classi R4). */
+@import './carta-flussi.css'; /* 18/12/2026: the flow card (G1 flows), after grafo-tela: it reuses the gv-* graph classes. */
 @import './lettore.css'; /* F5 File reader, 26/09/2026: il lettore di file nel rail destro e a schermo intero. */
 @import './rail-workflow.css'; /* F3-50, 25/09/2026: il rail «Agenti» del workflow nella colonna di destra. */
 @import './barra-finestra.css'; /* F7-1 (27/09/2026): la barra del titolo propria della finestra desktop */
@@ -148,3 +149,7 @@
 @import './doctor.css'; /* 10/11/2026: 023 passo 2, il Doctor a «Elenco e pannello» (bozzetto approvato, registro 436) */
 @import './trova-nella-chat.css'; /* 05/12/2026: 0.2.7, la ricerca dentro la chat (decisione dell'owner del 12/11 09:49), spenta di serie */
 @import './allegati-grandi.css'; /* 05/12/2026: 0.2.7 riga 8, il chip del file che sale e lo spazio degli allegati in Impostazioni › Dati */
+@import './consumo-pannello.css'; /* 16/12/2026: 029 fase 1b, la riga del consumo nel piede della chat e il pannello a destra (bozzetti B e A) */
+@import './consumo-pagina.css'; /* 16/12/2026: 029 fase 1b, parte 2, la pagina «Consumo» della Bacheca (bozzetto C) */
+@import './console-kali.css'; /* 16/12/2026: Cyber B5-UI giro 2, la Console Kali montata nel Terminale (bozzetto B) */
+@import './cu-approvato.css';

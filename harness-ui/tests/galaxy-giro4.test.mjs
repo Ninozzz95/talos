@@ -16,7 +16,7 @@ const chiamaCon = (opzioni) => creaChiamataInterna({
 const risposta = (p) => p.then((r) => r, (e) => e);
 
 test('GALAXY-G4-01 rossa: a interruttore spento la storia risponde 404 a OGNI metodo, come una rotta inventata; acceso, POST è 405', async () => {
-  for (const [nome, opzioni] of [['di serie', {}], ['spento', { galaxyV2AccesoFn: () => false }], ['non il vero true', { galaxyV2AccesoFn: () => 'true' }], ['null (M12)', { galaxyV2AccesoFn: null }]]) {
+  for (const [nome, opzioni] of [['spento', { galaxyV2AccesoFn: () => false }], ['non il vero true', { galaxyV2AccesoFn: () => 'true' }], ['null (M12)', { galaxyV2AccesoFn: null }]]) {
     for (const metodo of ['GET', 'POST', 'DELETE', 'PUT', 'PATCH']) {
       const r = await risposta(chiamaCon(opzioni)({ metodo, percorso: '/api/v1/galaxy/storia', corpo: metodo === 'GET' ? undefined : {} }));
       assert.equal(r?.stato, 404, `${nome} ${metodo}: ${r?.stato} ${r?.code}`);
@@ -25,8 +25,10 @@ test('GALAXY-G4-01 rossa: a interruttore spento la storia risponde 404 a OGNI me
   }
   const inventata = await risposta(chiamaCon({})({ metodo: 'POST', percorso: '/api/v1/galaxy/inventata', corpo: {} }));
   assert.equal(inventata?.stato, 404, 'la controprova: una rotta inventata');
-  const acceso = await risposta(chiamaCon({ galaxyV2AccesoFn: () => true })({ metodo: 'POST', percorso: '/api/v1/galaxy/storia', corpo: {} }));
-  assert.equal(acceso?.stato, 405, `acceso la rotta c'è e vuole GET: ${acceso?.stato}`);
+  for (const [nome, opzioni] of [['di serie (0.2.9 accesa)', {}], ['acceso', { galaxyV2AccesoFn: () => true }]]) {
+    const acceso = await risposta(chiamaCon(opzioni)({ metodo: 'POST', percorso: '/api/v1/galaxy/storia', corpo: {} }));
+    assert.equal(acceso?.stato, 405, `${nome}: la rotta c'è e vuole GET: ${acceso?.stato}`);
+  }
 });
 
 test('GALAXY-G4-02 rossa: «Bearer» e il token separati da controllo o formato (NEL, ZWSP, WJ, NUL, ESC, «\\n» scritto) escono oscurati', () => {

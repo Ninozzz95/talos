@@ -10,7 +10,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE, AZIONI_PER_LOTTO_PC, LIMITI_DEL_PC, AVVISO_AZIONE_RIPETUTA, RIGA_SOLO_VISTA } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE, AZIONI_PER_LOTTO_PC, LIMITI_DEL_PC, AVVISO_AZIONE_RIPETUTA, RIGA_SOLO_VISTA } from './freno-finto-029.mjs';
 import { eUnoStop, improntaDellAzione, segniDellEffetto, primoPianoNegato, bersaglioElevato } from '../src/computer-use/esito-oggettivo.mjs';
 import { improntaRidotta } from '../src/computer-use/confronto-schermate.mjs';
 import { creaSensoreInput, RIGA_ESC } from '../src/computer-use/input-persona.mjs';
@@ -353,7 +353,7 @@ test('P2-T7 the stop words: the first word of a short message; a sentence that o
 
 test('P2-10 Esc of the person (the low-level hook of the sensor) stops the task at once with «scorciatoia»; the hook is disarmed at the end', async () => {
   let alEsc = null; let disarmato = 0;
-  const sensoreInput = { ultimoInput: async () => null, armaEsc: (fn) => { alEsc = fn; return () => { disarmato += 1; }; } };
+  const sensoreInput = { ultimoInput: async () => 1, armaEsc: (fn) => { alEsc = fn; return () => { disarmato += 1; }; } };
   const a = scena({ finestre: [DESKTOP, CHAT], lancia: nuovoNotepad({ reagisce: true }), alInput: () => { alEsc?.(); } });
   const g = await compito(a, { testo: 'apri Blocco note e premi OK', risposte: [TRE, FINE], sensoreInput });
   assert.equal(a.azioni.length, 1, JSON.stringify(a.azioni));
@@ -500,7 +500,7 @@ const LETTURE_DELLA_SCENA = new Set(['list_windows', 'get_window_state', 'bring_
 const conSensoreVero = async (v, a) => {
   assert.ok(await sensoreRisponde(v.s), 'the real sensor answers');
   const stato = { fn: null, presente: 0, assente: 0 };
-  const sensoreInput = { ultimoInput: async () => null, armaEsc: (fn) => { stato.fn = fn; return v.s.armaEsc(fn); } };
+  const sensoreInput = { ultimoInput: async () => 1, gancio: v.s.gancio, attendiGancio: v.s.attendiGancio, armaEsc: (fn) => { stato.fn = fn; return v.s.armaEsc(fn); } };
   const vera = a.chiama;
   a.chiama = async (nome, ...r) => {
     if (!LETTURE_DELLA_SCENA.has(nome)) { if (await aspetta(() => v.s.ganci() === 1)) stato.presente += 1; else stato.assente += 1; }
@@ -536,7 +536,7 @@ test('GANCIO-2 the hook is installed at E1 (task start) and removed with UnhookW
     assert.deepEqual([v.quanti('gancio-si'), v.quanti('gancio-via'), v.quanti('gancio-resta')], [2, 2, 0]);
     // «gancio-via» is the answer of UnhookWindowsHookEx itself, never written without calling it
     const sorgente = readFileSync(new URL('../src/computer-use/input-persona.mjs', import.meta.url), 'utf8');
-    assert.match(sorgente, /Scrivi\(UnhookWindowsHookEx\(g\) \? "gancio-via" : "gancio-resta"\)/u);
+    assert.match(sorgente, /UnhookWindowsHookEx\(mouse\)[\s\S]*via &= UnhookWindowsHookEx\(g\)[\s\S]*Scrivi\(via \? "gancio-via" : "gancio-resta"\)/u);
   } finally { await v.fine(); }
 });
 

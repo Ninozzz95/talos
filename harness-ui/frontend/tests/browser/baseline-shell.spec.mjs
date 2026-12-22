@@ -5,6 +5,8 @@ import { PNG } from 'pngjs';
 import { mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { catalogoModelliFisso } from './fixtures/catalogo-modelli-fisso.mjs';
+import { fornitoreCollegato } from './fixtures/fornitore-collegato.mjs';
 
 /*
  * ⛔⛔ 18/09/2026 — LA v2 ATTERRA SULLA HOME: LA CHAT SI APRE CON UN GESTO.
@@ -162,6 +164,9 @@ async function scegliCalm(page, id, valore) {
   await expect(page.locator(`#${id}`)).toHaveValue(valore);
   return conto;
 }
+
+// Catalogo dei modelli fisso, mai la rete (giudice 18/12, cura 029): le rotte proprie dei test lo sostituiscono.
+test.beforeEach(({ page }) => catalogoModelliFisso(page));
 
 test('baseline desktop shell is served by the real harness server', async ({ page }) => {
   const response = await page.goto('/');
@@ -1069,6 +1074,7 @@ test('model chip never exposes the server-default label', async ({ page }) => {
 });
 
 test('Nuova sessione usa la workspace desktop senza configurazione manuale', async ({ page }) => {
+  await fornitoreCollegato(page); // un fornitore collegato: senza, il tasto dice «Scegli un modello» (voluto, unità AM-20)
   const project = 'C:\\Users\\esempio\\Desktop\\projects\\AVM-harness-desktop';
   await page.route('**/api/v1/workspace-browser**', async (route) => route.fulfill({
     status: 200,
@@ -1091,6 +1097,7 @@ test('Nuova sessione usa la workspace desktop senza configurazione manuale', asy
 });
 
 test('OPEN-WITH-TALOS-BROWSER-01 — il fragment apre la scelta esplicita senza inventare Full access', async ({ page }, testInfo) => {
+  await fornitoreCollegato(page); // vedi «Nuova sessione usa la workspace»
   await page.setViewportSize({ width: 1440, height: 900 });
   const launchId = 'A'.repeat(32);
   let corpoAvvio = null;
@@ -1907,6 +1914,7 @@ test('RAGIONAMENTO-COMPRESSO — riga chiusa di serie che si apre col clic; «Mo
    Spento e avviato, la preferenza si salvava ma la radice restava «si» fino al ricaricamento: freccia e corpo disegnati, clic
    bloccato. Sonda della review adottata così com'è: ogni scrittura si ferma e si conta, la cartella è finta. */
 test('RAGIONAMENTO-SCELTA-CARTELLA — spento nel foglio della cartella e avviato, la radice dice «no» subito (A14-R1)', async ({ page }) => {
+  await fornitoreCollegato(page); // vedi «Nuova sessione usa la workspace»
   const scritture = [];
   await page.route('**/api/**', (rotta) => {
     if (rotta.request().method() === 'GET') return rotta.fallback();

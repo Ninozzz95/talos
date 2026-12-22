@@ -76,7 +76,19 @@ export function applicaTempiDelServer(server, tempi = TEMPI_SERVER_HTTP) {
  *   cursore (`iscriviti` del registro col suo `daSequenza`): sotto un numero già visto può arrivare un evento che il client non ha mai
  *   visto (la coda di un altro processo scritta coi numeri vecchi, consegnata dalla ricarica), e qui verrebbe scartato in silenzio.
  */
-export function createSseSession({ response, heartbeatMs = 15_000, signal = null, lastEventId = 0, filtraPerCursore = true, headers = {}, setIntervalFn = setInterval, clearIntervalFn = clearInterval } = {}) {
+/*
+ * Riga 309, VELOCITÀ V1 (18/12/2026): `retry:` dice al client quanto aspettare prima di riprovare dopo una caduta. Senza, il
+ *   browser e il polyfill `eventsource` del telefono aspettano 3 s di serie (misurato: p50 3007 ms, polyfill `eventsource` 3.x,
+ *   `_reconnectInterval = 3e3`; Chromium idem). Con 250 ms la prima ripresa resta sotto il secondo; la ripresa parte comunque da
+ *   `Last-Event-ID` (l'`id:` di ogni evento, sotto), quindi niente buchi né doppioni. Il riposo dopo cadute di fila lo decide il
+ *   client (`frontend/src/components/ripresa-flusso.js`).
+ *   `retry:` sta nello STESSO blocco del commento `:ok`: un blocco senza `data:` non fa evento (standard SSE, «dispatch the
+ *   event»: data vuoto, niente evento), e i lettori a mano che saltano i blocchi che iniziano con `:` restano giusti. Un blocco
+ *   col solo `retry:` faceva cadere quei lettori su JSON.parse (http-routes-sessions si bloccava dopo la prova 96).
+ */
+export const RIPRESA_SSE_MS = 250;
+
+export function createSseSession({ response, heartbeatMs = 15_000, ripresaMs = RIPRESA_SSE_MS, signal = null, lastEventId = 0, filtraPerCursore = true, headers = {}, setIntervalFn = setInterval, clearIntervalFn = clearInterval } = {}) {
   let closed = false;
   let heartbeat = null;
   let onResponseClose;
@@ -104,7 +116,8 @@ export function createSseSession({ response, heartbeatMs = 15_000, signal = null
       Connection: 'keep-alive',
     });
     response.socket?.setNoDelay?.(true);
-    response.write(':ok\n\n');
+    // riga 309: la ripresa dopo una caduta, nello stesso blocco del saluto (vedi RIPRESA_SSE_MS)
+    response.write(Number.isInteger(ripresaMs) && ripresaMs >= 0 ? `:ok\nretry: ${ripresaMs}\n\n` : ':ok\n\n');
     onResponseClose = close;
     response.once?.('close', onResponseClose);
     onAbort = close;

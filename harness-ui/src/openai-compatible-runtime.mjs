@@ -773,6 +773,8 @@ function normalizeOllamaModel(raw, observedAt) {
     id,
     name: id,
     source: 'ollama',
+    // CU-SET-16. Un alias remoto può comparire anche nel catalogo di localhost.
+    ...(raw.remote_host || raw.remote_model ? { remote: true } : {}),
     context: context(details.context_length),
     verifiedContext: Number.isSafeInteger(details.context_length) && details.context_length > 0,
     capabilities: {

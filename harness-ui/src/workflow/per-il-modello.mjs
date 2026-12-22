@@ -27,6 +27,7 @@ import { STATI_FINALI_DEL_PASSO, STATI_FINALI_DEL_RUN } from './stati-finali.mjs
 import { listRunSummariesForSession, readRunState } from './store.mjs';
 import { readResultBytes } from './result-store.mjs';
 import { decodeWorkflowResultText, selectWorkflowResult } from './output-access.mjs';
+import { NODO_DEL_VALORE } from './programma-registro.mjs';
 
 /** Le azioni che `workflow_control` accetta dal modello: la stessa lista per il rifiuto e per `workflow_status`. */
 const AZIONI_DEL_MODELLO = Object.freeze(['pause', 'resume', 'cancel']);
@@ -277,7 +278,18 @@ export function creaOnWorkflowFn({ store, runtimeFn } = {}) {
             const input = workflowStep
                 ? await runDelPasso(store, runId, nodeId, workflowStep)
                 : await runDellaSessione(store, runId, rootSessionId);
-            const selected = selectWorkflowResult(input, { runId, nodeId, resultId: argomenti?.resultId });
+            /* G1 flows L2 (e) part 2: a program run keeps its final value on a node of its own with no call behind it
+               (programma-registro.mjs NODO_DEL_VALORE); a run with none (no return, or recorded before) says so, never fails. */
+            const valoreDelProgramma = !workflowStep && nodeId === NODO_DEL_VALORE && !input.state.nodes.has(nodeId);
+            const refsDelValore = valoreDelProgramma
+                ? [...input.state.resultRefs.values()].filter((ref) => ref.runId === runId && ref.nodeId === nodeId) : [];
+            if (valoreDelProgramma && refsDelValore.length === 0) {
+                return `run ${runId} has no recorded value (its state is "${input.state.run.status}"): the program returned nothing, `
+                    + 'it has not ended, or it ended before values were kept. Ask workflow_status for its calls.';
+            }
+            const selected = valoreDelProgramma
+                ? { kind: 'selected', ref: refsDelValore[0] }
+                : selectWorkflowResult(input, { runId, nodeId, resultId: argomenti?.resultId });
             if (selected.kind === 'absent') {
                 return `node ${nodeId} of run ${runId} has no recorded output (its state is "${selected.node.state}").`
                     + (selected.node.state === 'succeeded' ? ' This step finished without publishing results.' : ' Ask again with workflow_status when it finishes.');

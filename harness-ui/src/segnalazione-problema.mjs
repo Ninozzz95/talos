@@ -13,9 +13,10 @@
  *   Le forme delle chiavi sono quelle della CLI (`forme-di-segreto.mjs`, a sua volta `cli/src/diagnostics/redact.ts`), non una copia.
  */
 import { hostname, userInfo, arch as archDelSistema, release as releaseDelSistema } from 'node:os';
-import { oscuraFormeDiSegreto } from './forme-di-segreto.mjs';
+/* Riga 86, lotto N0: le parti pure (tipi, percorsi, email, nomi) stanno nel NUCLEO COMUNE con PC, CLI e telefono. */
+import { ripulisciTestoComune, TIPI_DI_SEGNALAZIONE } from './segnalazione-comune.mjs';
 
-export const TIPI_DI_SEGNALAZIONE = Object.freeze(['bug', 'wrong_answer', 'idea']);
+export { TIPI_DI_SEGNALAZIONE };
 
 /*
  * Revisione D del 29/10/2026 (F4, dal Mobile): chi ospita il server ACCENDE la seconda porta, positivamente. Solo il guscio desktop
@@ -32,8 +33,6 @@ export const SCHEMA_DIAGNOSTICA = 'talos.segnalazione-diagnostica.v1';
 /* Gli errori: i più recenti, al più cinque — «solo il codice, mai il messaggio intero» (owner 29/10). */
 export const ERRORI_MASSIMI = 5;
 
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-
 /** Il nome utente e il nome del PC di questa macchina; ciò che non si legge resta fuori (mai un errore). */
 export function nomiPrivatiDellaMacchina() {
   let utente = null;
@@ -43,47 +42,14 @@ export function nomiPrivatiDellaMacchina() {
   return { utente, pc };
 }
 
-/*
- * I percorsi. ⛔ Si tolgono quelli ASSOLUTI (Windows con la lettera, UNC, POSIX, `~/`, `file://`) e i pezzi uniti dalla barra
- *   rovesciata (`Users\Antonino\Desktop`): dicono come si chiama la persona e come è fatto il suo disco. I percorsi RELATIVI con la
- *   barra dritta restano (`src/kernel/a.mjs`, e anche `z-ai/glm-5.3-flash`, che è un nome di modello): non portano niente di
- *   personale, e una segnalazione senza il nome del file di cui parla non serve a chi la legge. Limite dichiarato.
- */
-const PERCORSI = [
-  /\bfile:\/\/\/?[^\s"'<>]*/giu,
-  /(?<![\p{L}\p{N}_])[A-Za-z]:[\\/][^\s"'<>|]*/gu,
-  /\\\\[^\s\\"'<>|]+\\[^\s"'<>|]*/gu,
-  /(?<![\p{L}\p{N}_.:/~-])~[\\/][^\s"'<>|]*/gu,
-  /(?<![\p{L}\p{N}_.:/~-])\/(?:[^\s/"'<>|]+\/)+[^\s/"'<>|]*/gu,
-  /* ⛔ niente spazi dentro un pezzo: «Rossi\Documenti e cartella» si mangerebbe la frase. «Users\Mario Rossi\x» diventa due
-     segnaposto, e il nome resta fuori lo stesso (i due pezzi accanto allo spazio sono entrambi tolti). */
-  /(?<![\p{L}\p{N}_])[\p{L}\p{N}_.-]+(?:\\[\p{L}\p{N}_.-]*)+/gu,
-];
-/* ⛔ Revisione D del 29/10/2026 (F1, F2): le chiavi — forme, nome di variabile che finisce col nome di un segreto, Z.AI, segnaposto
-   della documentazione, blocco PEM intero — le toglie TUTTE la pulizia condivisa `oscuraFormeDiSegreto` (concordata con la CLI, che
-   copia le stesse forme in `redact.ts`). Qui restano solo percorsi, email e nomi. */
-const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
-
+/* I percorsi assoluti, le email e i nomi: `ripulisciTestoComune` di `segnalazione-comune.mjs` (riga 86, lotto N0), una forma sola. */
 /**
  * Il testo pronto per una pagina pubblica: chiavi, gettoni, percorsi, indirizzi email, nome utente e nome del PC sostituiti da un
  *   segnaposto che dice che cosa c'era. `nomi` di serie quelli di questa macchina; un nome sotto i tre caratteri non si cerca
  *   (spezzerebbe le parole).
  */
 export function ripulisciTestoSegnalazione(testo, { nomi = nomiPrivatiDellaMacchina() } = {}) {
-  if (typeof testo !== 'string' || testo === '') return '';
-  let fuori = oscuraFormeDiSegreto(testo);
-  for (const forma of PERCORSI) fuori = fuori.replace(forma, '[path]');
-  fuori = fuori.replace(EMAIL, '[email]');
-  const sostituisci = (nome, segnaposto) => {
-    if (typeof nome !== 'string') return;
-    const n = nome.trim();
-    if (n.length < 3) return;
-    fuori = fuori.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escape(n)}(?![\\p{L}\\p{N}_])`, 'giu'), segnaposto);
-  };
-  sostituisci(nomi?.utente, '[user]');
-  sostituisci(nomi?.pc, '[pc]');
-  for (const altro of Array.isArray(nomi?.altri) ? nomi.altri : []) sostituisci(altro, '[pc]');
-  return fuori;
+  return ripulisciTestoComune(testo, { nomi });
 }
 
 /**

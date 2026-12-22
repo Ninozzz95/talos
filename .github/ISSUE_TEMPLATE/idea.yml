@@ -3,7 +3,7 @@ description: Something TALOS should be able to do, or do better
 labels: [idea]
 body:
   - type: textarea
-    id: cosa
+    id: what
     attributes:
       label: What you would like to be able to say to TALOS
       description: The sentence you would actually use, not the feature name.
@@ -12,7 +12,7 @@ body:
       required: true
 
   - type: textarea
-    id: perche
+    id: why
     attributes:
       label: What you do today instead
       description: |
@@ -22,7 +22,7 @@ body:
       required: true
 
   - type: dropdown
-    id: dove
+    id: where
     attributes:
       label: Where would you use it?
       options:

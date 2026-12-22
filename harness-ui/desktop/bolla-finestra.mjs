@@ -27,6 +27,7 @@
  *   NON è qui: sta nell'aiutante del computer use, e oggi non esiste.
  */
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { calcolaGeometria } from './geometria-computer-use.mjs';
 
 export const ARGOMENTO_BOLLA = '--talos-bolla';
 export const SCORCIATOIA_BOLLA = 'Control+Alt+Space';
@@ -57,7 +58,7 @@ export function opzioniFinestraBolla(confini) {
   return {
     ...confini, title: 'TALOS', frame: false, transparent: true, backgroundColor: '#00000000', skipTaskbar: true, alwaysOnTop: true, show: false,
     resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, enablePreferredSizeMode: true },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, enablePreferredSizeMode: true, spellcheck: false }, // cura 029 privacy (b): nessun dizionario dalla rete
   };
 }
 
@@ -105,10 +106,84 @@ function stessaOrigine(indirizzo, base) {
  *   filePosto: string, lingua: string, scorciatoia?: string, ritardoSalva?: number, quandoPronta?: () => void }} o
  *   `quandoPronta`: la pagina è arrivata con 200 e ha finito di caricare (FE-073: il segno le dice, su Windows vecchio, che il cursore non si vede).
  */
-export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, registro, portaDavanti, filePosto, lingua, scorciatoia = SCORCIATOIA_BOLLA, ritardoSalva = 300, quandoPronta = () => {} }) {
+export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, registro, portaDavanti, riduciChat, filePosto, lingua, scorciatoia = SCORCIATOIA_BOLLA, ritardoSalva = 300, quandoPronta = () => {} }) {
   let finestra = null; let base = null; let generazione = null; let caricata = null;
   let stato = { registrata: false, occupata: false, scorciatoia };
   let pronta = false; // N5: la pagina della bolla è arrivata con 200
+  let protetta = null;
+  let hud = false, ultimo = null, altezza = 240, epoch = 0, erroreHud = false;
+  const eventi = ['display-added', 'display-removed', 'display-metrics-changed'];
+  const cambia = () => { epoch++; };
+  let segnalaFuoco, inChat = false;
+  function tornaAllaBarra() {
+    if (!inChat || !verificaHud(finestra)) return;
+    try {
+      finestra.setAlwaysOnTop(true,'screen-saver');
+      riduciChat?.();
+      inChat = false;
+    } catch { erroreHud = true; finestra.hide(); }
+  }
+  function modalitaHud(si, segnala) {
+    segnalaFuoco = segnala;
+    if (hud === si) return;
+    inChat = false;
+    if (finestra && !finestra.isDestroyed()) finestra.destroy();
+    pronta = false; caricata = null; finestra = null;
+    ultimo = null; altezza = 240; hud = si; erroreHud = false; cambia();
+    for (const e of eventi) {
+      if (si) screen.on(e, cambia); else screen.removeListener(e, cambia);
+    }
+    if (!si && accesa && base) aggiorna(base, generazione).catch(() => registro('Bolla non caricata.'));
+  }
+  function verificaHud(w) {
+    try {
+      if (hud && !erroreHud && pronta && w && w === finestra && w === protetta && !w.isDestroyed()
+        && w.webContents.isCrashed() === false && w.isContentProtected() === true) return true;
+    } catch { /* mai mostrare in caso di dubbio */ }
+    if (hud && w === finestra) {
+      erroreHud = true;
+      if (w && !w.isDestroyed()) w.hide();
+      registro('Barra protetta non disponibile.');
+    }
+    return false;
+  }
+  async function preparaHud() {
+    const w = finestra;
+    if (!verificaHud(w)) return false;
+    return await w.webContents.executeJavaScript("document.documentElement.hasAttribute('data-cu-hud')") === true && verificaHud(w);
+  }
+  function posiziona() {
+    const g = calcolaGeometria(screen, ultimo.finestra, { ...ultimo, altezza });
+    const prima = finestra.getBounds();
+    if (Object.keys(g.bounds).some(k => g.bounds[k] !== prima[k])) {
+      cambia();
+      finestra.setBounds(g.bounds);
+    }
+    return g;
+  }
+  async function statoHud(s) {
+    const w = finestra;
+    if (inChat && s.requestId !== ultimo?.requestId) tornaAllaBarra();
+    if (!verificaHud(w)) return null;
+    if (s.phase === 'payment') {
+      try { w.setIgnoreMouseEvents(false); }
+      catch { erroreHud = true; w.hide(); return null; }
+    }
+    ultimo = s;
+    const g = posiziona();
+    const dati = { tipo: 'cu-hud', stato: { ...s, ...g } };
+    if (!verificaHud(w)) return null;
+    const ok = await w.webContents.executeJavaScript(`window.talosHud?.(${JSON.stringify(dati)}) === true`);
+    if (!verificaHud(w) || ok !== true) { w.hide(); return null; }
+    if (!w.isVisible()) w.showInactive();
+    return g;
+  }
+  function misuraHud() {
+    const w = finestra;
+    if (!ultimo || !verificaHud(w) || !w.isVisible() || typeof screen.dipToScreenRect !== 'function') return { ok: false };
+    const { x, y, width, height } = rettangoloFisico();
+    return { ok: true, epoch, fuoco: w.isFocused(), zone: [{ x, y, w: width, h: height }] };
+  }
 
   const areaDi = (confini) => { try { return screen.getDisplayMatching(confini).workArea; } catch { return screen.getPrimaryDisplay().workArea; } };
 
@@ -119,12 +194,24 @@ export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, regis
     const questa = new BrowserWindow(opzioniFinestraBolla(dentro(prima, areaDi(prima))));
     /* sopra anche le app a tutto schermo: su Windows il livello va provato dal vivo, la documentazione dice solo che dipende dal sistema */
     questa.setAlwaysOnTop(true, 'screen-saver');
+    if (hud) {
+      questa.webContents.setZoomMode('isolated');
+      questa.webContents.on('did-finish-load', () => questa.webContents.setZoomFactor(1));
+      questa.webContents.on('did-start-loading', () => { pronta = false; questa.hide(); cambia(); });
+      questa.webContents.on('render-process-gone', () => { pronta = false; questa.hide(); cambia(); });
+      for (const e of ['focus','blur','move','resize']) questa.on(e, cambia);
+      questa.on('focus', () => {
+        if (ultimaValida()) segnalaFuoco?.(ultimo);
+      });
+      function ultimaValida() { return finestra === questa && hud && ultimo && !questa.isDestroyed(); }
+    }
     /*
      * fuori dalle catture (Windows: WDA_EXCLUDEFROMCAPTURE), come vuole il bozzetto («bolla e cursore non compaiono»). ⛔ N4 della seconda revisione: il modello quindi
      *   NON la vede, ma i suoi clic la colpiscono lo stesso, perché sta sopra a tutto e non lascia passare i clic. Per questo il guscio dice dove sta (`rettangoloFisico()`, in pixel fisici):
      *   il computer use esclude quel rettangolo. Hermes fa passare i clic con un canale verso la pagina (`hud-ipc.ts:173`), che qui non c'è.
      */
-    try { questa.setContentProtection(true); } catch { registro('Bolla: protezione dalle catture non disponibile.'); }
+    protetta = null;
+    try { questa.setContentProtection(true); protetta = questa; } catch { registro('Bolla: protezione dalle catture non disponibile.'); }
     /* N5 della seconda revisione: si mostra solo una pagina arrivata con 200. Senza la pagina (404) o con un caricamento fallito resta nascosta, e si dice */
     questa.webContents.on('did-navigate', (_evento, _indirizzo, codice) => {
       pronta = codice === 200;
@@ -137,18 +224,36 @@ export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, regis
     });
     questa.webContents.on('did-finish-load', () => { if (pronta && finestra === questa) quandoPronta(); });
     questa.webContents.setWindowOpenHandler(({ url }) => {
-      if (url === INDIRIZZO_PORTA_DAVANTI) setImmediate(portaDavanti);
+      if (hud && url === 'talos-bolla:rilascia' && finestra === questa) questa.blur();
+      if (url === INDIRIZZO_PORTA_DAVANTI && hud && finestra === questa && ultimo?.phase === 'payment') {
+        if (ultimo.requestId && verificaHud(questa)) {
+          try {
+            questa.setAlwaysOnTop(false);
+            inChat = true;
+            portaDavanti();
+          } catch { tornaAllaBarra(); }
+        }
+      } else if (url === INDIRIZZO_PORTA_DAVANTI && (!hud || (finestra === questa && verificaHud(questa)
+        && ['working','private','review'].includes(ultimo?.phase)))) setImmediate(portaDavanti);
       return { action: 'deny' };
     });
-    questa.webContents.on('will-navigate', (evento, destinazione) => { if (!stessaOrigine(destinazione, base)) evento.preventDefault(); });
-    questa.webContents.on('will-redirect', (evento) => { if (!stessaOrigine(evento.url, base)) evento.preventDefault(); });
+    questa.webContents.on('will-navigate', (evento, destinazione) => { if (hud || !stessaOrigine(destinazione, base)) evento.preventDefault(); });
+    questa.webContents.on('will-redirect', (evento) => { if (hud || !stessaOrigine(evento.url, base)) evento.preventDefault(); });
     questa.webContents.on('preferred-size-changed', (_evento, misura) => {
       if (questa.isDestroyed()) return;
+      if (hud) {
+        if (ultimo && misura?.height > 0 && Number.isFinite(misura.height)) {
+          altezza = misura.height;
+          try { posiziona(); } catch { erroreHud = true; questa.hide(); }
+        }
+        return;
+      }
       const attuali = questa.getBounds();
       questa.setBounds(nuoviConfini(attuali, misura, areaDi(attuali)));
     });
     let timer = null;
     questa.on('move', () => {
+      if (hud) return;
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (questa.isDestroyed()) return;
@@ -157,7 +262,7 @@ export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, regis
       }, ritardoSalva);
     });
     /* a riposo resta una pillola: si mostra senza rubare il fuoco */
-    questa.once('ready-to-show', () => { if (pronta && !questa.isDestroyed()) questa.showInactive(); });
+    questa.once('ready-to-show', () => { if (!hud && pronta && !questa.isDestroyed()) questa.showInactive(); });
     /* una finestra distrutta si riconosce da `isDestroyed()`: `aggiorna` e `mostra` la rifanno, e la creazione azzera `caricata` */
     questa.on('closed', () => { clearTimeout(timer); });
     return questa;
@@ -165,19 +270,19 @@ export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, regis
 
   /** Dopo la principale, alla stessa generazione: crea se serve, ricarica solo se il server è cambiato. Vero se ha caricato. */
   async function aggiorna(nuovaBase, nuovaGenerazione) {
-    if (!accesa) return false;
+    if (!accesa && !hud) return false;
     base = nuovaBase; generazione = nuovaGenerazione;
     if (!finestra || finestra.isDestroyed()) { pronta = false; finestra = crea(); caricata = null; }
     if (caricata === nuovaGenerazione) return false;
     pronta = false; // la ridice `did-navigate` della pagina nuova
     const questa = finestra;
-    await questa.loadURL(indirizzoBolla(nuovaBase));
+    await questa.loadURL(indirizzoBolla(nuovaBase) + (hud ? '#hud' : ''));
     if (finestra === questa) caricata = nuovaGenerazione;
     return true;
   }
 
   function mostra() {
-    if (!accesa) return;
+    if (!accesa || hud) return;
     if ((!finestra || finestra.isDestroyed()) && base) aggiorna(base, generazione).catch(() => registro('Bolla: caricamento non riuscito.'));
     if (!finestra || finestra.isDestroyed()) return;
     if (!pronta) { registro('Bolla: la pagina non è pronta, la bolla non si apre.'); return; }
@@ -229,5 +334,19 @@ export function creaBolla({ accesa, BrowserWindow, globalShortcut, screen, regis
     if (finestra && !finestra.isDestroyed()) finestra.destroy();
   }
 
-  return { aggiorna, mostra, registraScorciatoia, voceDelMenu, chiudi, rettangoloFisico, posta };
+  function protezioneAttiva() {
+    try {
+      return pronta && Boolean(finestra) && protetta === finestra && !finestra.isDestroyed()
+        && finestra.isVisible() === true && finestra.webContents.isCrashed() === false && finestra.isContentProtected() === true;
+    } catch { return false; }
+  }
+  return { aggiorna, mostra, registraScorciatoia, voceDelMenu, chiudi, rettangoloFisico, posta, protezioneAttiva,
+    modalitaHud, preparaHud, statoHud, misuraHud, tornaAllaBarra };
+}
+
+export function rispondiPreparazione(proc, msg, verifica) {
+  if (!proc.connected || msg?.tipo !== 'cu-prova-barra' || typeof msg.id !== 'string' || msg.id.length !== 36) return;
+  let ok = false;
+  try { ok = verifica() === true; } catch { /* nessuna prova */ }
+  try { proc.send({ tipo: 'cu-esito-barra', id: msg.id, ok }, () => {}); } catch { /* figlio uscito */ }
 }

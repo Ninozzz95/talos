@@ -50,7 +50,7 @@ test('SID-1 (point 1, the reviewer\'s case): Normal, irreversible window, an act
   for (const azione of [BUIO, { tipo: 'tasti', combinazione: 's' }]) {
     const p = porte({ risposte: [uno(azione)] });
     const r = await corsa(p);
-    assert.deepEqual([r.esito, carte(p), p.eseguite], ['riuscito', 1, [azione.tipo]], azione.tipo);
+    assert.deepEqual([r.outcome, carte(p), p.eseguite], ['unverified', 1, [azione.tipo]], azione.tipo);
     assert.deepEqual(r.conferme, [{ passo: 1, protezione: 'cancellazione', azioni: [azione.tipo] }], azione.tipo);
     assert.ok(!r.storia.some((riga) => riga.includes('elemento-sparito')), JSON.stringify(r.storia));
     // the card says what the protections found: a deletion, with the text of the window as evidence (the evidence stays in the trace)
@@ -59,7 +59,7 @@ test('SID-1 (point 1, the reviewer\'s case): Normal, irreversible window, an act
   // Full access (decision 159): no card, the click goes and is marked
   const pieno = porte({ risposte: [uno(BUIO)] });
   const rp = await corsa(pieno, PIENO);
-  assert.deepEqual([rp.esito, carte(pieno), pieno.eseguite, rp.protezioni[0]?.decisione], ['riuscito', 0, ['clic'], 'procedi-e-segna']);
+  assert.deepEqual([rp.outcome, carte(pieno), pieno.eseguite, rp.protezioni[0]?.decisione], ['unverified', 0, ['clic'], 'procedi-e-segna']);
   // «Don't allow» ⇒ nothing starts, and the second refusal of the same action closes the task
   const no = porte({ risposte: [uno(BUIO), uno(BUIO), uno(BUIO)], carta: () => 'no' });
   const rn = await corsa(no);
@@ -71,7 +71,7 @@ test('SID-2 (point 2, decision 375): the same blind click repeated in front of t
   // the one of its card, so the fifth click asks again (before round 4: one card for any number of clicks)
   const sei = porte({ risposte: Array.from({ length: 6 }, () => uno(BUIO)) });
   const r = await corsa(sei);
-  assert.deepEqual([r.esito, carte(sei), sei.eseguite.length], ['riuscito', 2, 6]);
+  assert.deepEqual([r.outcome, carte(sei), sei.eseguite.length], ['unverified', 2, 6]);
   assert.deepEqual(r.conferme, [{ passo: 1, protezione: 'cancellazione', azioni: Array(4).fill('clic') }, { passo: 5, protezione: 'cancellazione', azioni: Array(2).fill('clic') }],
     'the outcome lists what was done under each yes');
   assert.equal(r.storia.filter((riga) => riga.includes('vale il sì del passo 1')).length, 3, JSON.stringify(r.storia));
@@ -180,7 +180,7 @@ test('SID-5 (Phone: the same pattern at the other re-reads): after the person so
   const robot = porte({ risposte: [uno(BUIO)], carta: () => { risolto = true; return 'fatto'; },
     guarda: () => piano({ elementi: [...(risolto ? [] : [{ ref: 'cap', ruolo: 'casella', nome: 'Non sono un robot' }]), { ref: 'v1', ruolo: 'voce', nome: 'relazione.docx' }] }) });
   const r = await corsa(robot);
-  assert.deepEqual([r.esito, robot.domande.map((q) => q.motivo), robot.eseguite], ['riuscito', ['anti-robot'], ['clic']]);
+  assert.deepEqual([r.outcome, robot.domande.map((q) => q.motivo), robot.eseguite], ['unverified', ['anti-robot'], ['clic']]);
   // the other way round: an action that NAMES an element which is not there has no «same target» after the wait. It stays «element
   // gone» and goes back to the model as before: no «cannot check» card in Normal, no stop in Full access
   for (const [politica, assente] of [[NORMALE, { tipo: 'premi', ref: 'e9' }], [PIENO, { tipo: 'premi', ref: 'e9' }], [NORMALE, { tipo: 'scrivi', ref: 'e9', testo: 'x' }],
@@ -189,7 +189,7 @@ test('SID-5 (Phone: the same pattern at the other re-reads): after the person so
     const p = porte({ risposte: [uno(assente)], carta: (q) => { if (q.motivo === 'anti-robot') { fatto = true; return 'fatto'; } return 'si'; },
       guarda: () => piano({ elementi: [...(fatto ? [] : [{ ref: 'cap', ruolo: 'casella', nome: 'Non sono un robot' }]), { ref: 'v1', ruolo: 'voce', nome: 'relazione.docx' }] }) });
     const ra = await corsa(p, politica);
-    assert.deepEqual([ra.esito, p.domande.map((q) => q.motivo), p.eseguite], ['riuscito', ['anti-robot'], []], `${politica.nome} ${assente.tipo}`);
+    assert.deepEqual([ra.outcome, p.domande.map((q) => q.motivo), p.eseguite], ['unverified', ['anti-robot'], []], `${politica.nome} ${assente.tipo}`);
     assert.ok(ra.storia.some((riga) => riga.includes('→ non-eseguita (elemento-sparito)')), JSON.stringify(ra.storia));
   }
   // the «I can» row: the protections stop, the person turns the permission on, the blind click goes
@@ -198,7 +198,7 @@ test('SID-5 (Phone: the same pattern at the other re-reads): after the person so
   let acceso = false;
   const posso = porte({ risposte: [uno(BUIO)], permessoMancante: async () => { acceso = true; return 'aggiunto'; } });
   const rp = await corsa(posso, NORMALE, { valuta: valuta(() => acceso) });
-  assert.deepEqual([rp.esito, posso.eseguite], ['riuscito', ['clic']]);
+  assert.deepEqual([rp.outcome, posso.eseguite], ['unverified', ['clic']]);
   // the other way round: the window changed while the person was turning it on ⇒ the click does not start
   let acceso2 = false;
   const cambiata = porte({ risposte: [uno(BUIO)], permessoMancante: async () => { acceso2 = true; return 'aggiunto'; },
@@ -217,10 +217,12 @@ test('SID-6: a blind click in front of a window whose strongest button pays neve
   const letto = porte({ risposte: [uno({ tipo: 'premi', ref: 'paga' })], guarda: cassa });
   const rl = await corsa(letto, NORMALE, TETTO);
   assert.deepEqual([carte(letto), letto.eseguite, rl.spese.length], [0, ['premi'], 1]);
-  // the blind click: a card with the total, and no spending written for a click that may have fallen on «Annulla»
+  // The blind click reserves the amount after dispatch. The second exceeds the remaining budget.
   const buio = porte({ risposte: [uno(BUIO), uno(BUIO)], guarda: cassa });
   const rb = await corsa(buio, NORMALE, TETTO);
-  assert.deepEqual([carte(buio), buio.eseguite, rb.spese], [2, ['clic', 'clic'], []]);
+  assert.deepEqual([carte(buio), buio.eseguite, rb.outcome], [2, ['clic'], 'blocked']);
+  assert.deepEqual(rb.spese.map((x) => [x.dispatch, x.resta]), [['dispatched', 20]]);
+  assert.equal(buio.domande[1].bloccato, true);
   assert.deepEqual([buio.domande[0].protezione, buio.domande[0].totale], ['pagamento', { importo: 30, valuta: 'EUR' }]);
 });
 

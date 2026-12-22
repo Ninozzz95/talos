@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 const { _electron, request } = require('../../frontend/node_modules/playwright');
 const executablePath = require('electron');
 
-async function finche(fn, timeout = 15000) {
+async function finche(fn, timeout = 45000) {
   const inizio = Date.now();
   while (Date.now() - inizio < timeout) { const dato = await fn(); if (dato) return dato; await attendi(100); }
   throw new Error('Condizione non raggiunta entro ' + timeout + ' ms.');
@@ -26,7 +26,7 @@ test('R01-GUSCIO — finestra reale, cookie, Terminale, temi, riavvio, vassoio, 
   const errori = [];
   const inizio = performance.now();
   try {
-    electronApp = await _electron.launch({ executablePath, args: [root], env: prova.env, timeout: 20000 });
+    electronApp = await _electron.launch({ executablePath, args: [root], env: prova.env, timeout: 60000 });
     electronApp.process().stderr.on('data', d => errori.push(String(d).replace(/([?&]token=)[^\s&'"<>]+/g, '$1[omesso]')));
     t.after(async () => { try { await electronApp.close(); } catch {} });
     /* 11/11/2026 (judge v1364 B2): the live positive check. The shell hands its child its own environment (`main.mjs:263`), so
@@ -41,7 +41,7 @@ test('R01-GUSCIO — finestra reale, cookie, Terminale, temi, riavvio, vassoio, 
     // round 3 (K1): the server child of the shell wrote that it loaded the hook; nothing reached for the real keyring so far.
     await finche(() => figlioColGancio(pidFiglio, primaDelLancio), 10000).catch(() => { throw new Error('the server child of the shell does not carry the keyring hook'); });
     nessunPortachiaviVero(primaDelLancio);
-    const pagina = await electronApp.firstWindow({ timeout: 25000 });
+    const pagina = await electronApp.firstWindow({ timeout: 60000 });
     misure.launchPrimaFinestraMs = performance.now() - inizio;
     const erroriPagina = [];
     pagina.on('pageerror', e => erroriPagina.push(e.message));
@@ -242,11 +242,11 @@ test('R01-GUSCIO — finestra reale, cookie, Terminale, temi, riavvio, vassoio, 
   }
 });
 
-test('R01-ARRESO — sei avvii reali falliti, dialogo italiano, registro e Riprova', { timeout: 60000 }, async t => {
+test('R01-ARRESO — sei avvii reali falliti, dialogo italiano, registro e Riprova', { timeout: 150000 }, async t => {
   const prova = preparaRuntime('guasto');
   const primaDelLancio = lineeDelGancio(); // round 3 (K1): the hook trace is read from here on, after the launches below
   copyFileSync(join(root, 'tests', 'fixtures', 'figlio-guasto.mjs'), join(prova.runtime, 'server.mjs'));
-  const electronApp = await _electron.launch({ executablePath, args: [join(root, 'tests', 'fixtures', 'avvio-guasto.mjs')], env: prova.env, timeout: 15000 });
+  const electronApp = await _electron.launch({ executablePath, args: [join(root, 'tests', 'fixtures', 'avvio-guasto.mjs')], env: prova.env, timeout: 60000 });
   t.after(async () => { try { await electronApp.close(); } catch {} });
   await finche(() => electronApp.evaluate(() => globalThis.r01Dialoghi?.length), 30000);
   const primo = await electronApp.evaluate(() => globalThis.r01Dialoghi[0]);

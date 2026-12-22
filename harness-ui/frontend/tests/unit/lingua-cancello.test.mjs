@@ -128,6 +128,15 @@ test('LINGUA-1-CHIAMATE: una frase italiana passata a t() è una chiave vecchia;
   assert.equal(vecchie, 3);
 });
 
+test('LINGUA-1-PREFISSO: un aiuto col prefisso passa la chiave intera; una chiave corta inventata è rossa', () => {
+  const { chiavi, vecchie } = chiamateDelDizionario("const tr = (k, p) => t('computer.send.' + k, p); tr('title'); tr('chiaveInventata'); tr(x);");
+  assert.deepEqual(chiavi, ['computer.send.title', 'computer.send.chiaveInventata']);
+  assert.equal(vecchie, 0);
+  assert.deepEqual(chiavi.filter((k) => TESTI.en[k] === undefined), ['computer.send.chiaveInventata']);
+  // AL CONTRARIO: senza la dichiarazione `tr` resta una chiamata diretta e «title» non è una chiave
+  assert.deepEqual(chiamateDelDizionario("tr('computer.send.title');").chiavi, ['computer.send.title']);
+});
+
 test('LINGUA-T: chiave stabile in inglese e in italiano, riserva inglese, pseudo-lingua marcata, elenco nella lingua', () => {
   impostaLingua('en');
   assert.equal(t('kernel.contenutoSospetto.segno'), 'Suspicious content');

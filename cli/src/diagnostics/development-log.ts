@@ -53,7 +53,7 @@ export function safeValue(value:unknown,depth=0,seen=new WeakSet<object>()):unkn
     const out:Record<string,unknown>={};
     for(const key of Object.keys(value as object).slice(0,MAX_KEYS)){
       const item=readField(value as object,key);
-      if(/^(?:prompt|text|testo|consegna|consegnaCorta|content|delta|messages|input|output|command|comando)$/iu.test(key)&&typeof item==='string')out[key+'Evidence']=developmentTextEvidence(item);
+      if(/^(?:prompt|text|testo|consegna|consegnaCorta|content|delta|messages|input|output|command|comando|cmd|comandoEsatto|exactCommand)$/iu.test(key)&&typeof item==='string')out[key+'Evidence']=developmentTextEvidence(item);
       else out[key]=safeValue(item,depth+1,seen);
     }
     return out;

@@ -225,7 +225,7 @@ test('SRV-05: tutto o niente — se una fonte rifiuta, ciò che era già scritto
 })
 
 test('SRV-06 (Mobile 1, D2): la preferenza della finestra va nella copia, l\'evento porta il destinatario «finestre-pc», e la prima finestra che risponde vince', async () => {
-  const { s, copia } = servizio()
+  const { s, copia } = servizio({ opzioni: { attesaFinestraMs: 3_000 } }) // above the 1 s cap below, so a wait still shows
   const fn = s.perLaSessione({ sessionId: 'sess-1', dispositivoFn: () => null })
   const eventi = []
   const smetti = s.finestra.ascolta((e) => {
@@ -247,7 +247,7 @@ test('SRV-06 (Mobile 1, D2): la preferenza della finestra va nella copia, l\'eve
   const rev2 = revisione((await fn('app_settings', { action: 'list', section: 'motion' }, { fase: 'esegui' })).testo)
   const chiusa = await fn('app_settings', { action: 'set', expected_revision: rev2, changes: [{ key: 'motion.reduced', value: true }] }, { fase: 'esegui' })
   assert.match(chiusa.testo, /No TALOS window is open: it applies when one opens\./u)
-  assert.ok(Date.now() - t0 < 150, 'nessuna attesa senza finestre')
+  assert.ok(Date.now() - t0 < 1_000, 'nessuna attesa senza finestre')
   /* la finestra che non risponde: il tetto, poi lo si dice */
   s.finestra.ascolta(() => {})
   const rev3 = revisione((await fn('app_settings', { action: 'list', section: 'chat' }, { fase: 'esegui' })).testo)

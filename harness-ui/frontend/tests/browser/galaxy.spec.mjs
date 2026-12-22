@@ -6,7 +6,7 @@
  * Contratto: il bozzetto ufficiale (sha256 bb3decc3…) e lo strato Cielo8 (sha256 8e8d1231…).
  */
 import { expect, test } from '@playwright/test';
-import { accendiGalaxy } from './fixtures/galaxy-accesa.mjs';
+import { accendiGalaxy, spegniGalaxy } from './fixtures/galaxy-accesa.mjs';
 
 const ora = Date.now();
 const fa = (ms) => new Date(ora - ms).toISOString();
@@ -29,7 +29,9 @@ async function apri(page, { accesa = true, vista = null, fiducia = null, tema = 
     return r.fulfill({ json: { ok: true, data: { fidata: stato.fidata, cartella: CARTELLA } } });
   });
   /* interruttore unico (giudice v3308): la vista nasce se il server la dà; il server di prova la tiene spenta, qui risponde «accesa» */
-  await accendiGalaxy(page); /* l'interruttore unico: il Doctor dice accesa (L10-A; prima era la sonda della storia) */
+  /* L10-B: accesa sul server = la vista per tutti, chiave o no. Dalla 0.2.9 il server di prova ha la Galaxy ACCESA di serie
+     (`GALAXY_V2_ACCESO = true`, owner 18/12): «spenta» si simula con `spegniGalaxy`, come in galaxy-interruttore.spec.mjs */
+  if (accesa) await accendiGalaxy(page); else await spegniGalaxy(page); /* l'interruttore unico: il Doctor dice accesa o spenta (L10-A) */
   await page.addInitScript(({ accesa: a, vista: v, tema: m }) => {
     try {
       if (a) localStorage.setItem('talos.labs.galaxyV2', '1'); else localStorage.removeItem('talos.labs.galaxyV2');
@@ -46,7 +48,7 @@ const attivo = (page) => page.evaluate(() => { const a = document.activeElement;
 
 test.use({ viewport: { width: 1440, height: 860 } });
 
-test('GALAXY-WEB-01 spenta di serie: nessuna voce, nessuna vista, e «Cielo» apre il Cielo di oggi', async ({ page }) => {
+test('GALAXY-WEB-01 server spento: nessuna voce, nessuna vista, e «Cielo» apre il Cielo di oggi', async ({ page }) => {
   await apri(page, { accesa: false, vista: 'sky' });
   await expect(page.locator('[data-gx-nav]')).toHaveCount(0);
   await expect(page.locator('[data-view="galaxy"]')).toHaveCount(0);
@@ -54,6 +56,23 @@ test('GALAXY-WEB-01 spenta di serie: nessuna voce, nessuna vista, e «Cielo» ap
   await page.locator('#newSessionBtn').click();
   await expect(page.locator('.cielo')).toBeVisible();
   expect(await page.evaluate(() => document.querySelector('#newSessionViewSelect option[value="sky"]')?.textContent)).toBe('Cielo (Beta)');
+});
+
+test('GALAXY-WEB-R7 vista chiusa: le letture dell elenco non misurano ne dispongono la mappa, la bolla resta giusta; all apertura si rifa tutto', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window; w.__gxMisure = 0; const vera = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function misura() { if (this.parentElement?.classList?.contains('gx-pane')) w.__gxMisure += 1; return vera.call(this); };
+  });
+  const letture = []; page.on('request', (r) => { if (new URL(r.url()).pathname === '/api/v1/sessions' && r.method() === 'GET') letture.push(r.url()); });
+  await apri(page);
+  const voce = page.locator('[data-gx-nav]');
+  await expect(voce.locator('.gx-bolla')).toHaveText('1 ti serve');
+  await page.waitForTimeout(2500);
+  expect(letture.length, 'l elenco e stato letto a vista chiusa').toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__gxMisure), 'R7: a vista chiusa la radice della Galaxy non si misura').toBe(0);
+  await vaiGalaxy(page);
+  expect(await page.evaluate(() => window.__gxMisure), 'all apertura la mappa si rifa').toBeGreaterThan(0);
+  await expect(page.locator('.gx-coda')).toContainText('Rifare il login');
 });
 
 test('GALAXY-WEB-02 accesa: la voce sotto Bacheca con la bolla «ti serve» apre la Galaxy, con la coda', async ({ page }) => {

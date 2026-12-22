@@ -193,6 +193,9 @@ export function describeKeyringProbeFailure(outcome:Exclude<KeyringProbeOutcome,
 export function systemKeyringAdapter(Entry:KeyringEntryConstructor):KeyringAdapter{
   return{
     get(service,account){try{return new Entry(service,account).getPassword()||null;}catch{return null;}},
+    /* row 86 round 4 (F2): the report reader's get. `getPassword()` answers null for «not found»; any other failure throws,
+       so a locked or broken keyring refuses the report instead of looking empty. */
+    getRigoroso(service,account){return new Entry(service,account).getPassword()||null;},
     set(service,account,value){new Entry(service,account).setPassword(value);},
     remove(service,account){try{new Entry(service,account).deletePassword();}catch{/* idempotent removal */}},
   };

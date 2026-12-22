@@ -163,7 +163,7 @@ export function createWorkflowScheduler({
   let fermo = false;
   const di = (runId) => {
     if (!runs.has(runId)) runs.set(runId, { inVolo: new Map(), inCorso: false, ancora: false, giro: null, timer: null, guasti: new Set(), saltato: false,
-      riconciliati: new Set() });
+      riconciliati: new Set(), programma: false });
     return runs.get(runId);
   };
 
@@ -196,7 +196,14 @@ export function createWorkflowScheduler({
   }
 
   async function giro(runId, s) {
-    let run = await orchestrator.readRun({ runId });
+    // Flussi L1 passo 2: a run of kind «programma» is driven by its program; the scheduler leaves it alone, silently
+    if (s.programma) return;
+    let run;
+    try { run = await orchestrator.readRun({ runId }); } catch (errore) {
+      if (errore?.code !== 'WORKFLOW_PROGRAM_RUN_NOT_CONTROLLABLE') throw errore;
+      s.programma = true;
+      return;
+    }
     /*
      * ⛔ Solo i run che questo server SA eseguire (la stessa regola del comando di avvio, `run-control.mjs:53-62`: Definition
      *   v2, passi `agent` in sola lettura). Un run vecchio o di un altro tipo non si avvia da solo: prima della composizione nel

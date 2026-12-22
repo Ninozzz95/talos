@@ -1,0 +1,1397 @@
+<!doctype html>
+<html lang="it" data-talos-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>TALOS · Uso del computer · Scene 12–22 · 14 dicembre 2026</title>
+<!-- RAPPORTO-SKYDIVE.md §4. Scene autonome, dati di esempio. Nessun accesso al PC.
+     Cornice, barra mobile A, scontrino A e disegno Sonora dal bozzetto approvato del 14/12. -->
+<style>
+:root{
+ --bg:#1e1f22;--panel:#242529;--soft:#292a2f;--card:#303136;--base:#191a1d;
+ --ink:#f3f1ec;--copy:#e6e3dc;--muted:#b0b1b8;--line:#3e3f45;--edge:#565860;--hair:#ffffff14;--hover:#ffffff0b;
+ --gold:#c08b3c;--bright:#d09a4a;--tint:#3b3022;--rim:#765a31;--amber:#f0c783;--on:#18191c;
+ --green:#83c29d;--red:#f19292;--blue:#95bde9;--ring:#efc57e;--shadow:0 18px 56px #0006;
+ --shop:#151c27;--s2:#202a38;--sline:#ffffff24;--hi:#f4f6fb;--low:#adb8ca;--mint:#b8e4de;
+ --ui:'Instrument Sans','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Mono',ui-monospace,monospace;
+ color-scheme:dark;font:14px/1.43 var(--ui);
+}
+[data-talos-mode=light]{
+ --bg:#ece9e2;--panel:#f7f4ee;--soft:#e8e4db;--card:#fff;--base:#ded9cf;
+ --ink:#232427;--copy:#303136;--muted:#616369;--line:#cdc8bf;--edge:#928d85;--hair:#00000017;--hover:#0000000a;
+ --gold:#986420;--bright:#86561b;--tint:#eee0c8;--rim:#b88a49;--amber:#704814;--on:white;
+ --green:#276b45;--red:#a03d3d;--blue:#376a9e;--ring:#704814;--shadow:0 18px 56px #2f2a2233;
+ --shop:#f9fafb;--s2:#eef1f4;--sline:#13243426;--hi:#162435;--low:#556376;--mint:#1f6b69;color-scheme:light
+}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+body,h1,h2,h3,h4,p,ol,ul,dl,dd,figure{margin:0}
+body{background:var(--base);color:var(--ink);height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+button,input,select{font:inherit;color:inherit;min-width:0}
+button,select,summary{cursor:pointer}
+button{border:0;background:none;padding:0}
+button:disabled,select:disabled{opacity:.52;cursor:not-allowed}
+button:not(:disabled):hover,summary:hover{background-color:var(--hover);color:var(--ink)}
+button:focus-visible,select:focus-visible,summary:focus-visible,input:focus-visible,[tabindex="0"]:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+h1,h2,h3,h4,b,strong{font-weight:620}
+h1{font-size:16px;letter-spacing:-.3px}h2{font-size:24px;line-height:1.2;letter-spacing:-.6px}
+h3{font-size:17px;line-height:1.26;letter-spacing:-.25px}h4{font-size:14px}
+p{color:var(--copy);overflow-wrap:anywhere}
+small,.small{font-size:12px;color:var(--muted);line-height:1.45}
+svg.i{width:17px;height:17px;flex:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;fill:none;vertical-align:middle}
+svg.big{width:23px;height:23px}.num,time{font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.row,.spread,.actions,.btn,.tag,.logo,.tabs,.navLink,.iconbox{display:flex;align-items:center;gap:9px}
+.row>*:not(svg),.spread>*:not(svg),.stack>*,.actions>*{min-width:0}
+.spread{justify-content:space-between}.push{margin-left:auto}.flex{flex:1;min-width:0}
+.stack{display:flex;flex-direction:column;gap:14px}.tight{gap:6px}.wrap,.actions{flex-wrap:wrap}.actions{justify-content:flex-end;gap:8px}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.115em;text-transform:uppercase;color:var(--muted)}
+.amber{color:var(--amber)}.ok{color:var(--green)}.bad{color:var(--red)}.blue{color:var(--blue)}.muted{color:var(--muted)}
+.btn,select{font-size:13px;font-weight:540;min-height:37px;border:1px solid var(--line);border-radius:11px;background:var(--card);padding:7px 13px;justify-content:center;line-height:1.25;gap:7px}
+.btn:not(:disabled):hover{background-color:color-mix(in srgb,var(--card),var(--ink) 7%);border-color:var(--edge)}
+.btn.primary{background:var(--gold);border-color:var(--gold);color:var(--on);font-weight:650}
+.btn.primary:not(:disabled):hover{background:var(--bright);color:var(--on);border-color:var(--bright)}
+.btn.ghost{color:var(--muted);background:transparent;border-color:transparent}.btn.ghost:hover{color:var(--ink);background:var(--hover);border-color:transparent}
+.btn.smol{padding:5px 9px;min-height:30px;font-size:12px;border-radius:9px}
+.btn.ico{padding:0;width:36px;height:36px;min-height:36px;flex:none}
+.btn.warn{background:color-mix(in srgb,var(--red) 10%,var(--panel));color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,transparent);font-weight:650}
+.btn.warn:hover{background:var(--red);color:var(--base)}
+.btn.pick,.btn[aria-pressed=true]{color:var(--amber);background:var(--tint);border-color:var(--rim)}
+.tag{width:max-content;max-width:100%;display:inline-flex;font-size:11.5px;font-weight:550;line-height:1.35;gap:5px;border:1px solid var(--line);border-radius:50px;padding:3px 9px;background:var(--soft)}
+.tag.amber{border-color:var(--rim);background:var(--tint)}.tag.ok,.tag.bad,.tag.blue{background:color-mix(in srgb,currentColor 7%,var(--panel));border-color:color-mix(in srgb,currentColor 36%,transparent)}
+.tag .i,.small .i,.smol .i{height:14px;width:14px}
+.dot{display:inline-block;width:7px;height:7px;flex:none;border-radius:50%;background:currentColor}
+.logo,.iconbox{justify-content:center;flex:none}.logo{background:var(--gold);color:var(--on);font-weight:800;border-radius:9px;width:29px;height:29px;font-size:16px}
+.logo.mini{width:23px;height:23px;border-radius:7px;font-size:13px}
+.iconbox{width:36px;height:36px;border-radius:11px;background:var(--soft);border:1px solid var(--line)}
+.rule{border-top:1px solid var(--hair);padding-top:12px}
+.frame{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;min-width:0}
+.note{padding:11px 13px;font-size:13px;color:var(--copy);background:var(--soft);border-radius:11px;line-height:1.45;overflow-wrap:anywhere}
+.note.tint{background:var(--tint);color:var(--amber)}.note.danger{color:var(--red);background:color-mix(in srgb,var(--red) 8%,var(--panel))}
+.tabs{gap:4px;flex-wrap:wrap}.tabs .btn{min-height:32px;font-size:12.5px;padding:6px 11px;background:transparent;color:var(--muted);border-color:transparent}
+.tabs .btn[aria-pressed=true]{background:var(--tint);color:var(--amber);border-color:var(--rim)}
+/* Cornice del bozzetto */
+#tools{background:var(--panel);border-bottom:1px solid var(--line);flex:none}
+.head{padding:11px 22px 8px;gap:12px}.head .sep{width:1px;height:17px;background:var(--edge)}
+.head .actions{gap:5px}.head .btn{font-size:12.5px;min-height:33px;padding:6px 11px}
+.head .btn.ico{height:34px;width:34px}.head .btn.ico .i{width:18px}
+#rail{display:flex;padding:0 18px;gap:1px;justify-content:space-between;overflow:auto;scrollbar-width:none}
+#rail button{display:flex;align-items:center;justify-content:center;flex:auto;gap:6px;padding:10px 6px;border-bottom:2px solid transparent;color:var(--muted);font-size:12.5px;white-space:nowrap}
+#rail button[aria-current=step]{color:var(--ink);border-color:var(--gold);font-weight:650}
+#rail button span{font-size:11px;font-variant-numeric:tabular-nums;opacity:.8}
+#rail button[aria-current=step] span{color:var(--amber);opacity:1}
+#selector{display:none}
+#stage{min-height:0;flex:1;display:flex;flex-direction:column;position:relative;overflow:auto;isolation:isolate}
+#stage:focus{outline:none}
+#guide{display:flex;align-items:center;justify-content:space-between;background:var(--panel);padding:7px 20px;gap:12px;min-height:46px;flex:none;border-top:1px solid var(--line);font-size:12.5px}
+#guide .help{color:var(--muted);overflow-wrap:anywhere}#guide .help strong{color:var(--ink)}
+#guide .actions{flex-wrap:nowrap;flex:none}#guide .btn{min-height:32px;white-space:nowrap}
+#guide .ico{width:32px;height:32px}
+#alert{position:fixed;top:7px;left:50%;transform:translateX(-50%);padding:11px 16px;max-width:94%;width:max-content;z-index:20;border:1px solid var(--rim);border-radius:12px;background:var(--tint);color:var(--amber);box-shadow:var(--shadow);pointer-events:none}
+#alert:empty{display:none}
+/* Finestre di TALOS */
+.app{display:grid;grid-template-columns:215px minmax(0,1fr);height:100%;background:var(--bg);min-height:0}
+.sidebar{padding:16px 10px 10px;background:var(--panel);border-right:1px solid var(--line);overflow:auto;display:flex;flex-direction:column;gap:6px}
+.sidebar .brand{margin:0 6px 18px;gap:10px}.brand b{letter-spacing:.045em;font-size:14px}.sidebar .eyebrow{margin:16px 9px 5px}
+.navLink{width:100%;min-height:36px;padding:7px 10px;color:var(--copy);border:1px solid transparent;border-radius:10px;font-size:13px;text-align:left}
+.navLink[aria-current=page]{background:linear-gradient(90deg,var(--tint),transparent);border-color:var(--rim);color:var(--ink)}
+.sidebar .user{margin-top:auto;border-top:1px solid var(--line);padding:14px 6px 4px;font-size:12px}
+.pane{display:flex;flex-direction:column;min-width:0;min-height:0}
+.crumb{border-bottom:1px solid var(--hair);padding:12px 22px;font-size:13px;min-height:49px;flex-wrap:wrap}
+.scroll{overflow:auto;flex:1;min-height:0}
+.content{margin:auto;max-width:990px;padding:clamp(20px,3vw,42px);gap:20px}
+.width{max-width:754px}.twocol{display:grid;grid-template-columns:1.18fr 1fr;gap:16px;align-items:start}
+.subline{display:block;color:var(--muted);font-size:12.5px;font-weight:400;margin-top:3px;overflow-wrap:anywhere}
+.item{display:flex;align-items:center;gap:12px;padding:13px 0;font-size:13.5px}.item+.item{border-top:1px solid var(--hair)}
+.item:last-child{padding-bottom:0}.item:first-child{padding-top:0}
+.item .flex{overflow-wrap:anywhere}.status{border:1px solid var(--line);border-radius:14px;padding:16px;background:linear-gradient(108deg,var(--panel),var(--soft))}
+.switch{width:45px;padding:3px;border-radius:22px;border:1px solid var(--edge);background:var(--card);color:var(--muted);flex:none}
+.switch:after{content:'';display:block;width:19px;height:19px;background:currentColor;border-radius:50%}
+.switch[aria-checked=true]{background:var(--gold);border-color:var(--gold);color:var(--on)}
+.switch[aria-checked=true]:after{margin-left:auto}
+details>summary{font-size:13px;font-weight:550;color:var(--amber);padding:5px 1px}details[open] summary{margin-bottom:6px}
+.pairs>div{display:flex;align-items:baseline;gap:12px;padding:5px 0;justify-content:space-between}.pairs dt{font-size:13px;color:var(--muted)}
+.pairs dd{font-weight:560;font-size:13px;text-align:right;overflow-wrap:anywhere;min-width:0}
+.pairs .total{border-top:1px solid var(--line);padding-top:10px;margin-top:5px;align-items:center}
+.pairs .total dd{font-size:21px;letter-spacing:-.5px}
+/* Chrome in primo piano e pagina del negozio dimostrativo */
+.screen{position:relative;display:flex;flex:1;min-height:0;isolation:isolate;overflow:hidden;background:var(--shop)}
+.screen.halo:after{content:'';position:absolute;inset:0;z-index:6;pointer-events:none;box-shadow:inset 0 0 0 2px #d19b46c4,inset 0 0 15px 2px #e6a54338}
+.notice{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:5;display:flex;align-items:center;gap:7px;padding:5px 12px;border-radius:9px;color:#271c0c;background:#e6b66e;border:1px solid #f1c989;box-shadow:0 3px 14px #0002;font-size:12px;font-weight:650;white-space:nowrap;pointer-events:none}
+.notice.idle{color:var(--copy);background:var(--panel);border-color:var(--edge)}
+.browser{position:relative;overflow:hidden;flex:1;min-width:0;background:var(--shop);color:var(--hi);display:flex;flex-direction:column;container-type:inline-size}
+.browserTools{background:color-mix(in srgb,var(--shop),#657895 17%);font-size:12px;color:var(--hi)}
+.winTop{gap:15px;height:36px;padding:5px 18px 0}.winTop .i{width:14px}
+.tabTitle{padding:7px 12px;width:232px;background:var(--s2);border-radius:11px 11px 0 0;white-space:nowrap}
+.urlbar{padding:6px 19px;background:var(--s2);gap:16px;border-bottom:1px solid var(--sline)}
+.address{flex:1;border-radius:30px;background:var(--shop);padding:5px 12px;font-size:12px;min-width:0}
+.address .i{width:14px;height:14px}.address span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.store{flex:1;min-height:0;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.mast{border-bottom:1px solid var(--sline);padding:0 6%;min-height:clamp(46px,7vh,65px);gap:30px;font-size:12px;font-weight:500;color:var(--low)}
+.wordmark{font-size:23px;font-weight:750;letter-spacing:-1.45px;color:var(--hi);gap:6px;line-height:1}.wave{display:inline-flex;align-items:center;gap:2px;height:23px;color:var(--mint)}
+.wave i{background:currentColor;width:3px;border-radius:4px}.wave i:nth-child(odd){height:11px}.wave i:nth-child(even){height:18px}.wave i:nth-child(3){height:23px}
+.product{display:grid;grid-template-columns:1.04fr 1fr;width:min(88%,1060px);margin:clamp(16px,3.8vh,44px) auto 0;gap:6%;align-items:start}
+.art{border-radius:22px;position:relative;overflow:hidden;background:radial-gradient(ellipse at 63% 28%,#e0e9ef 0,#abbecd 53%,#758da1 100%);height:clamp(282px,45vh,485px);color:#182a3a}
+.art svg.phones{display:block;width:100%;height:100%;filter:drop-shadow(0 10px 10px #0e223638)}
+.artLabel{position:absolute;left:18px;top:17px;background:#ffffff75;border:1px solid #ffffff50;border-radius:20px;padding:4px 11px;font-size:11px;font-weight:600;letter-spacing:.02em}
+.art .zoom{position:absolute;right:16px;bottom:15px;border-radius:50%;padding:7px;background:#ffffff82;display:grid;place-items:center}
+.product .descr{padding:4px 0;gap:clamp(7px,1.5vh,16px)}.descr p,.descr small{color:var(--low)}
+.descr .category{color:var(--mint);font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:600}
+.descr h2{color:var(--hi);font-size:clamp(32px,3.9cqw,52px);font-weight:600;letter-spacing:-.05em;line-height:1.08}
+.descr .rating{letter-spacing:2px;color:var(--mint);font-size:14px}
+.price{font-weight:550;font-size:23px;letter-spacing:-.03em}.descr .old{font-weight:400;color:var(--low);font-size:14px;text-decoration:line-through}
+.descr .swatch{width:19px;height:19px;background:#242931;box-shadow:0 0 0 2px var(--shop),0 0 0 3px var(--mint);border-radius:50%;margin:1px 5px}
+.swatch.pale{background:#ece0ca;box-shadow:none}
+.transport{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-top:3px}
+.option{position:relative;padding:11px 13px;border:1px solid var(--sline);background:var(--s2);border-radius:11px;font-size:13px}
+.option small{display:block;margin-top:4px;font-size:12px}.option.target{outline:2px solid #d59a3d;outline-offset:3px}
+.pointer{top:65%;left:70%;position:absolute;z-index:2;pointer-events:none;filter:drop-shadow(0 2px 3px #0006)}
+.pointer b{position:absolute;left:19px;top:20px;padding:2px 7px;background:#daa351;font-size:11px;color:#1b1407;border-radius:6px}
+.pointer:before{content:'';position:absolute;left:-12px;top:-13px;width:30px;height:30px;border:2px solid #dfa343;border-radius:50%;box-shadow:0 0 0 6px #e1aa4438}
+.buy{padding:12px 0;background:var(--mint);color:var(--shop);border-radius:100px;justify-content:center;font-weight:650;margin-top:10px}
+@container(max-width:850px){.product{width:91%;gap:4%}.mast{gap:18px;padding:0 4%}.option{padding:9px}.art{height:310px}}
+@container(max-width:690px){.mast .cat,.winTop>.i,.address .extra,.descr .swatches{display:none}.mast{min-height:43px}.transport{grid-template-columns:1fr}.product{margin-top:15px;grid-template-columns:42% 1fr}.art{height:232px}.artLabel,.art .zoom{display:none}.descr h2{font-size:26px}.rating{display:none}.descr .category{font-size:9px}.urlbar{gap:9px;padding:6px 12px}.tabTitle{max-width:48%;overflow:hidden}.product .descr{gap:7px}}
+/* Barra. Comandi e campo restano disponibili anche quando la scheda si allunga. */
+.hud{background:var(--panel);color:var(--ink);border:1px solid color-mix(in srgb,var(--gold) 51%,var(--line));border-radius:19px;padding:14px 16px;gap:12px;box-shadow:0 18px 52px #0005,0 3px 12px #0002;display:flex;flex-direction:column;min-width:0}
+.float{position:absolute;bottom:clamp(14px,3vh,36px);left:50%;transform:translateX(-50%);width:min(540px,calc(100% - 32px));z-index:4;max-height:calc(100% - 62px)}
+.float.high{top:53px;bottom:auto}.hudtop{gap:8px;font-size:13px;flex-wrap:wrap}
+.hud .i.chrome{width:19px;height:19px}.hudtop .small{font-variant-numeric:tabular-nums}
+.hudtop .btn.ico{min-height:26px;height:26px;width:26px;border-radius:7px}
+.hud .what{font-size:16px;line-height:1.38;font-weight:590;letter-spacing:-.2px;overflow-wrap:anywhere}
+.hud .what strong{font-weight:600;color:var(--amber)}
+.hud .body{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:1px 2px}
+.hud .body>*{flex-shrink:0}.hud .body:empty{display:none}.hud .meter{display:flex;gap:4px}
+.meter i{height:3px;flex:1;border-radius:5px;background:var(--edge)}.meter i.done{background:var(--gold)}
+.compose{display:flex;align-items:center;gap:6px;padding:4px 5px 4px 12px;border-radius:13px;background:var(--bg);border:1px solid var(--edge);flex:none}
+.compose:focus-within{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring)}
+.compose input{width:0;min-width:0;flex:1;background:none;border:0;outline:none;padding:7px 2px;font-size:13.5px}
+.compose input::placeholder{color:var(--muted);opacity:1}.compose>.i{width:15px;color:var(--green)}
+.compose .ico{width:33px;height:33px;min-height:33px;border-radius:10px}
+.hudFoot{display:flex;gap:7px;align-items:stretch;flex:none}.hudFoot .btn{flex:auto;min-height:41px;padding:7px 10px}
+.hudFoot .btn.warn{margin-left:auto}.hudFoot .btn .i{width:16px;height:16px}
+kbd{font:10.5px/1.3 var(--ui);border:1px solid currentColor;border-radius:4px;padding:1px 4px;opacity:.85}
+.shade{position:absolute;inset:0;background:#080e1987;backdrop-filter:blur(4px);z-index:2}
+.float.expanded{width:min(566px,calc(100% - 32px));bottom:50%;transform:translate(-50%,50%);max-height:calc(100% - 86px);gap:10px}
+.expanded .body{padding:1px 4px;gap:11px}.expanded .hudtop{border-bottom:1px solid var(--hair);padding-bottom:10px}
+.pay{gap:11px}.payTitle{font-size:20px;letter-spacing:-.45px}.pay .note{font-size:12.5px}
+.pay .thumb{width:50px;height:50px;background:#c4d2da;border-radius:10px;overflow:hidden;flex:none}
+.pay .thumb svg{width:100%;height:100%}.pay .item{padding:0}.pay .actions .btn{min-height:40px}
+.pay .origin{color:var(--copy);font-size:13px;overflow-wrap:anywhere}.pay .origin .i{width:15px}
+.pay .price{font-size:25px;font-weight:640;color:var(--ink)}
+.sendList{border:1px solid var(--line);border-radius:12px;overflow:hidden}.sendList .row{padding:8px 11px;font-size:13px;overflow-wrap:anywhere}.sendList .row+.row{border-top:1px solid var(--line)}
+.sendList .who{width:32px;flex:none;color:var(--muted);font-size:12px}.sendList .btn{flex:none}
+.handoff{margin:auto;position:relative;text-align:center;width:min(420px,90%);display:flex;flex-direction:column;align-items:center;gap:14px;padding:30px;border:1px solid var(--sline);border-radius:20px;background:var(--s2)}
+.handoff p{color:var(--low)}.privacy{background:repeating-linear-gradient(130deg,var(--shop) 0 9px,var(--s2) 9px 10px);padding-bottom:130px}
+/* Confronti per l’approvazione */
+dialog{background:var(--bg);color:var(--ink);border:1px solid var(--edge);border-radius:20px;width:min(1190px,96%);max-width:100%;padding:0;max-height:94dvh;box-shadow:var(--shadow)}
+dialog::backdrop{background:#06090fc2;backdrop-filter:blur(4px)}
+.dialogHead{position:sticky;top:0;padding:16px 21px;background:var(--panel);border-bottom:1px solid var(--line);z-index:5}
+.dialogBody{padding:20px;gap:16px}.comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+.variant{border:1px solid var(--line);border-radius:16px;padding:15px;background:var(--panel);display:flex;flex-direction:column;gap:12px;min-width:0}
+.variant h3{display:flex;align-items:center;gap:8px}.variant .actions{margin-top:auto}
+@media(min-width:1500px){.head,#guide{padding-inline:3%}#rail{padding-inline:2.5%}.product{width:min(84%,1200px)}.content{padding-top:50px}}
+@media(max-height:790px) and (min-width:761px){
+ .head{padding-top:7px;padding-bottom:4px}#rail button{padding-block:8px}#guide{padding-block:5px;min-height:42px}
+ .hud{gap:9px;padding:12px 14px}.product{margin-top:19px}.product .descr{gap:8px}.art{height:clamp(270px,42vh,345px)}
+ .mast{min-height:48px}.descr h2{font-size:36px}.float.expanded{max-height:calc(100% - 62px);bottom:calc(50% - 13px)}
+ .pay{gap:8px}.pairs>div{padding-block:3px}.content{padding-top:21px;padding-bottom:21px;gap:15px}
+}
+@media(max-width:1040px){
+ .head{padding-inline:13px}.head .sep,.head .date{display:none}#rail{padding-inline:6px}#rail button{font-size:12px;gap:4px}
+ .app{grid-template-columns:178px minmax(0,1fr)}.sidebar{padding-inline:6px}.twocol{grid-template-columns:1fr}
+}
+@media(max-width:820px){
+ #rail,.head .owner,.head .sep,#guide .help,.sidebar{display:none}
+ .app{grid-template-columns:minmax(0,1fr)}
+ #selector{display:block;flex:1;max-width:280px;font-size:13px;min-height:36px}
+ #guide{justify-content:space-between;padding:7px 12px;gap:6px}
+ #guide .btn{min-height:36px}.head{padding:8px 12px;gap:8px}.head .actions{gap:4px}
+ .crumb{padding:12px}.content{padding:18px 14px}.frame{padding:14px}
+ .comparison{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:10px}
+ .variant{width:94%;flex:none;scroll-snap-align:start;padding:10px}.dialogHead,.dialogBody{padding:14px}
+}
+@media(max-width:600px){
+ body{font-size:13.5px}.head h1{font-size:14px}.head .logo{width:25px;height:25px}
+ .head .btn{padding:6px 8px;font-size:12px}.head .btn span,.head .btn:not(.ico) .i{display:none}
+ #guide .btn.next{font-size:0;gap:0;min-width:38px}#guide .actions{gap:4px}#guide .ico{width:36px}
+ #guide{padding-bottom:max(7px,env(safe-area-inset-bottom))}h2{font-size:21px}.crumb .path{display:none}
+ .item{gap:8px}.item .iconbox{display:none}
+ .frame .actions .btn{flex:auto}.tabs{gap:4px}.tabs .btn{padding:6px 9px}
+ .notice{font-size:11px;padding:4px 9px}.winTop{visibility:hidden}.mast{gap:12px}
+ .hud{gap:10px;padding:12px}.float,.float.expanded{width:calc(100% - 18px);max-height:calc(100% - 58px);bottom:10px;left:9px;transform:none;border-radius:16px}
+ .float.high{top:46px;bottom:auto}.hudtop{font-size:12px;gap:6px}.hudtop .small{font-size:11.5px}
+ .hudFoot .btn{font-size:12px;gap:5px;padding:7px 6px}.hudFoot kbd,.hudtop .scope,.hudFoot .btn:not(.warn) .i{display:none}
+ .hud .what{font-size:14px}.hud .body{gap:8px}.payTitle{font-size:18px}.pay .actions{gap:5px}
+ .pay .actions .btn{padding:7px 9px;font-size:12px}.pay .actions .btn.primary{flex:1}
+ .handoff{padding:13px;gap:8px}.privacy{padding-bottom:170px}
+ .dialogBody{gap:11px}.comparison{gap:9px}.dialogHead h3{font-size:15px}
+}
+@media(min-width:970px){
+ .float.avoid:not(.high){left:max(20px,calc(50% - 530px));transform:none}
+ .sendList .subline{display:inline;margin-left:10px}
+ .sendList .row{padding-block:5px}
+ .float.expanded{max-height:calc(100% - 58px);bottom:calc(50% - 15px)}
+ .float.expanded .pay .actions{gap:7px}
+}
+@media(min-width:821px) and (max-height:850px){
+ .content{padding-block:17px;gap:14px}
+ .width .frame{gap:11px;padding:15px}
+ .width .item{padding-block:8px}
+ .width .item:first-child{padding-top:0}.width .item:last-child{padding-bottom:0}
+ .float.expanded{padding:10px 14px;gap:8px}
+ .expanded .hudtop{padding-bottom:7px}
+ .expanded .pay{gap:8px}
+ .expanded .pay .pairs>div{padding-block:3px}
+ .expanded .pay .note{padding:8px 11px}
+ dialog:not(.side) .dialogHead{padding-block:9px}
+ dialog:not(.side) .dialogBody{padding-block:12px;gap:10px}
+ .variant{padding:12px;gap:9px}.variant .pay{gap:8px;padding:11px}
+ .variant .pay .pairs>div{padding-block:3px}
+}
+@media(max-width:600px){
+ .sendList .row{padding:5px 8px}.expanded .pay{gap:8px}.pointer{left:58%}
+ .head h1:after{content:' · Demo';font-size:10px;font-weight:450;color:var(--muted)}
+}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+
+/* Scene 12–22 */
+#sceneTitle{color:var(--copy);font-weight:550;margin-right:6px}
+#rail button{padding-inline:4px}
+#guide .help{max-width:84ch}
+#stage>.screen{min-height:510px}
+#stage>.screen.training{min-height:590px}
+.actions.start{justify-content:flex-start}
+.field{background:var(--bg);color:var(--ink);border:1px solid var(--edge);padding:9px 12px;border-radius:10px;font-size:13px;width:100%}
+.field:focus-visible{outline-offset:0}
+.btn .i.big{width:19px;height:19px}
+.hud>.spread,.hud>.hudtop,.hud>.meter,.hud>.actions{flex-shrink:0}
+.hud .note{padding:10px 12px}
+.hud .item{padding:6px 0}
+.hud .hudFoot .btn.warn{flex:0 1 auto;padding-inline:14px}
+.hud .compose .btn{flex:none}
+.hud .body>.stack{gap:10px}
+.hud .body>.stack.tight{gap:5px}
+.hud .body{overscroll-behavior:contain}
+.hud .transcript{font-size:14px;color:var(--copy);overflow-wrap:anywhere}
+.hud .tiny{font-size:12px;line-height:1.4}
+.speech{display:inline-flex;align-items:center;gap:7px;color:var(--green);font-size:12px}
+.speech .wave{height:16px;color:inherit}
+.speech .wave i{height:7px;width:2px}
+.speech .wave i:nth-child(even){height:12px}
+.speech .wave i:nth-child(3){height:16px}
+.hud .actions.paired>.btn{flex:1}
+.progressNote{display:flex;align-items:flex-start;gap:8px}
+.progressNote>.i{margin-top:2px}
+.note.compact{font-size:12.5px;padding:8px 11px}
+.bordered{border:1px solid var(--line);border-radius:11px;padding:9px 12px}
+.option.chosen{box-shadow:0 0 0 2px var(--mint);background:color-mix(in srgb,var(--mint) 12%,var(--s2))}
+.option.chosen .i{color:var(--mint);width:14px;height:14px}
+.actionable{cursor:pointer;position:relative}
+.actionable:focus-visible{outline:2px solid var(--ring);outline-offset:5px}
+.actionable:hover{box-shadow:0 0 0 2px var(--mint)}
+.transport .option{min-width:0}
+.transport .option .spread{gap:4px}
+.transport .option .spread>b{white-space:nowrap}
+.mark,.tip,.numberMark{pointer-events:none;position:absolute;z-index:3}
+.mark{inset:-9px -10px;width:calc(100% + 20px);height:calc(100% + 18px);overflow:visible;filter:drop-shadow(0 1px 1px #0005)}
+.mark path,.tip path{fill:none;stroke:#e6a439;stroke-linecap:round;stroke-linejoin:round;stroke-width:3.3;vector-effect:non-scaling-stroke}
+[data-talos-mode=light] :is(.mark,.tip) path{stroke:#b46c0d}
+.tip{display:flex;align-items:center;left:8px;top:calc(100% + 16px);width:max-content;max-width:min(400px,80vw);gap:6px}
+.tip>svg{width:43px;flex:none;height:40px;margin-top:-12px}
+.tip span,.numberMark{color:#211605;background:#f1bf70;border:1px solid #ffd798;box-shadow:0 4px 11px #10101b25;font-size:13px;padding:6px 11px;font-weight:600;border-radius:10px;line-height:1.35}
+.numberMark{top:-13px;right:-7px;display:grid;place-items:center;border-radius:50%;width:26px;height:26px;padding:0}
+.training .buy,.teachSample .buy{position:relative}
+.training .transport:has(.tip){margin-bottom:48px}
+.teachSample .transport:has(.tip){margin-bottom:61px}
+@media(prefers-reduced-motion:no-preference){
+ .approaching .target .pointer{animation:approach 3.8s cubic-bezier(.27,.65,.38,1) both}
+ @keyframes approach{0%{transform:translate(-130px,-68px)}100%{transform:none}}
+}
+.training .transport,.teachSample .transport{gap:18px;margin-top:8px}
+.training .product .descr{gap:clamp(8px,1.25vh,14px)}
+.training .art{height:clamp(275px,41vh,460px)}
+.training .buy:has(.tip){margin-top:16px}
+.training .what{line-height:1.32}
+.training .hud .tabs .btn{padding-inline:13px}
+.ordered{display:flex;align-items:center;gap:9px;font-size:13px}
+.ordered b{font-size:11px;display:inline-grid;place-items:center;width:22px;height:22px;flex:none;border-radius:50%;background:var(--tint);border:1px solid var(--rim);color:var(--amber)}
+.ordered.ok b{background:var(--soft);border-color:var(--line);color:var(--green)}
+.screen.private .privacy{display:grid;place-items:center;padding:0 0 250px}
+.screen.private .handoff{padding:22px;gap:10px}
+.screen.private .handoff .i{color:var(--mint)}
+.screen.private .privacy p{max-width:34ch}
+.screen.private .hud{width:min(540px,calc(100% - 22px))}
+.windowData .item{padding:9px 0}
+.windowData .item:first-child{padding-top:0}
+.windowData .item:last-child{padding-bottom:0}
+.windowData .iconbox{width:33px;height:33px}
+.windowData .iconbox svg{width:18px;height:18px}
+.inset{background:var(--shop);color:var(--hi);border-radius:13px;border:1px solid var(--sline);padding:15px}
+.inset .small,.inset small{color:var(--low)}
+.inset .i{color:var(--mint)}
+.demoTrack{position:relative;padding:16px 0 39px;margin:auto;width:min(100%,520px)}
+.demoTrack .search{background:var(--s2);border:1px solid var(--sline);border-radius:32px;min-height:40px;padding:0 15px;gap:10px;font-size:13px}
+.demoTrack .pointer{top:48px;left:9%}
+.demoTrack .pointer:before{display:none}
+.demoTrack .pointer b{top:14px}
+.demoTrack .pointer.moving{animation:moveDemo var(--travel) ease-in-out forwards}
+@keyframes moveDemo{0%{left:78%;top:61px}100%{left:9%;top:48px}}
+.caret{height:17px;width:1px;background:var(--mint);margin-left:-9px}
+.speedSelector{display:flex;gap:8px}
+.speedSelector .btn{flex:1;flex-direction:column;gap:5px;padding-block:12px}
+.speedSelector svg{width:40px;height:21px}
+.shortcut{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap}
+.shortcut kbd,.keycap{background:var(--soft);border:1px solid var(--edge);box-shadow:0 2px 0 var(--base);opacity:1;color:var(--copy);font:12px/1.3 var(--ui);border-radius:6px;padding:4px 7px}
+.inset .shortcut kbd{background:var(--s2);color:var(--hi);border-color:var(--sline)}
+.keyLine{gap:8px;flex-wrap:wrap;display:flex;align-items:center}
+.keyLine .flex{min-width:155px}
+.keyLine+.keyLine{padding-top:14px;border-top:1px solid var(--hair)}
+.keyLine .btn{min-width:82px}
+.tryWindow{padding:13px;display:flex;flex-direction:column;gap:15px}
+.tryWindow .hud{width:min(100%,500px);margin:auto;box-shadow:0 6px 18px #0003;padding:10px;gap:8px}
+.tryWindow .hud .i{color:inherit}
+.fileManager{padding:25px 6%;background:var(--shop);color:var(--hi);flex:1}
+.fileManager .row{padding-block:15px;border-bottom:1px solid var(--sline)}
+.fileManager .i{color:var(--mint)}
+.fileManager .row>span{margin-left:auto;color:var(--low)}
+.filePath{display:block;font:12px/1.45 var(--mono);overflow-wrap:anywhere;color:var(--copy)}
+.fileList{border:1px solid var(--line);border-radius:12px}
+.fileList .row{padding:9px 12px;font-size:13px}
+.fileList .row+.row{border-top:1px solid var(--line)}
+.fileList .i{color:var(--blue)}
+.limitLine{background:var(--soft);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:9px}
+.limitLine b{font-size:17px;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
+.budgetBar{position:relative;border-radius:5px;height:7px;background:var(--edge)}
+.budgetBar i{display:block;height:100%;border-radius:5px;background:var(--green)}
+.budgetBar::after{content:"";position:absolute;top:-3px;bottom:-3px;width:2px;left:80%;background:var(--ink);box-shadow:0 0 0 1px var(--soft)}
+.budgetBar.near i{background:var(--gold)}
+.budgetBar.full i{background:var(--red)}
+.costHeader{font-size:13px}
+.purchase{font-size:13px;color:var(--copy)}
+.purchase b{white-space:nowrap}
+.prefRow{display:flex;align-items:center;gap:10px}
+.prefRow+.prefRow{border-top:1px solid var(--hair);padding-top:14px}
+.prefRow .flex{overflow-wrap:anywhere}
+.prefRow .actions{gap:3px}
+.prefRow .btn{padding-inline:8px}
+.prefEdit{border-top:1px solid var(--line);padding-top:12px}
+.prefEdit:first-child{border:0;padding:0}
+.prefEdit label{gap:5px}
+.prefEdit .grow{min-width:140px;flex:1}
+.prefEdit select{width:100%;font-size:13px}
+.dialogBody .tabs{gap:6px}
+.variant .actions{margin-top:0}
+.variant>.actions:last-child{margin-top:auto}
+.variant .caption{min-height:36px}
+.previewFrame{display:grid;align-content:center;gap:10px;background:var(--shop);border:1px solid var(--line);border-radius:14px;padding:15px;flex:1}
+.previewFrame .hud{padding:12px;gap:10px;box-shadow:0 6px 14px #0003}
+.previewFrame .transport{grid-template-columns:repeat(2,minmax(0,1fr));color:var(--hi)}
+.previewFrame .option{padding:10px}
+.previewFrame small.deliveryWhen{color:var(--low)}
+.previewFrame .buy{margin-bottom:12px}
+.previewFrame .hud .actions{margin:0}
+.previewFrame .hud .btn{font-size:12.5px}
+.previewFrame .what{font-size:15px}
+#jumpCompare{display:none}
+@media(min-width:970px){
+ .float.avoid{width:min(510px,45vw)}
+ .float.avoid.high{left:max(20px,calc(50% - 530px));transform:none}
+ .training .float.avoid{width:min(488px,44vw)}
+ .training .float.avoid:not(.high){bottom:clamp(14px,3.8vh,50px)}
+ .training .float.avoid.high{top:80px}
+}
+@media(max-height:790px) and (min-width:970px){
+ .training .product{margin-top:14px}
+ .training .product .descr{gap:7px}
+ .training .art{height:clamp(255px,39vh,310px)}
+ .training .transport{margin-top:4px}
+ .training .buy{margin-top:6px}
+ .training .transport .option{padding-block:9px}
+ .training .hud{gap:8px;padding:12px 14px}
+ .screen.private .privacy{padding-bottom:230px}
+}
+@media(max-width:969px){
+ .screen.task .product{display:grid;grid-template-columns:125px minmax(0,1fr);align-items:center;width:min(89%,540px);margin-top:14px;gap:12px 18px}
+ .screen.task .product .art{height:118px;grid-row:1/5;border-radius:15px}
+ .screen.task .product .artLabel,.screen.task .zoom,.screen.task .swatches,.screen.task .rating,.screen.task .category{display:none}
+ .screen.task .descr{display:contents}
+ .screen.task .descr h2{font-size:28px;align-self:end}
+ .screen.task .descr p{font-size:12px;align-self:start;grid-row:3/5}
+ .screen.task .price{font-size:19px}
+ .screen.task .transport,.screen.task .buy{grid-column:1/-1;margin-top:2px}
+ .screen.task .transport{grid-template-columns:1fr 1fr;gap:15px}
+ .screen.task .option{padding:8px 10px}
+ .screen.task .mast{min-height:41px}
+ .screen.task .wordmark{font-size:21px}
+ .screen.task .buy{padding:10px}
+ .screen.task .transport:has(.tip){margin-bottom:52px}
+ #stage>.screen.training{min-height:652px}
+ #stage>.screen.task.speaking{min-height:636px}
+ #stage>.screen.task.costs{min-height:636px}
+ .screen.task .pointer{left:54%;top:45%}
+ .screen.task .float.avoid:not(.high){bottom:12px}
+ .screen.task .float.avoid.high{top:45px}
+ .previewFrame{padding:10px}
+ .previewFrame .hud{padding:10px}
+}
+@media(max-width:820px){
+ #jumpCompare{display:flex}
+ .variant{width:97%}
+ .variant .caption{min-height:0}
+ .dialogBody .tabs .btn{padding-inline:8px}
+ .previewFrame .transport{display:grid}
+ .screen.private .privacy{padding-bottom:230px}
+}
+@media(max-width:600px){
+ .head .actions{flex-wrap:nowrap}
+ .head .btn.ico{width:32px;min-height:32px}
+ .head h1{white-space:nowrap}
+ #selector{font-size:12.5px;padding-left:9px}
+ .screen.task .product{width:89%;grid-template-columns:106px minmax(0,1fr);gap:9px 15px;margin-top:12px}
+ .screen.task .product .art{height:100px}
+ .screen.task .descr h2{font-size:24px}
+ .screen.task .descr p{font-size:11.5px}
+ .screen.task .transport .option{font-size:12px}
+ .screen.task .transport .option small{font-size:11px}
+ .screen.task .transport{margin-top:6px}
+ .tip{left:3px;max-width:82vw;top:calc(100% + 13px)}
+ .tip span{font-size:12px;padding:6px 8px}
+ .tip>svg{width:31px}
+ .screen.task .mast{min-height:37px}
+ .screen.task .wordmark{font-size:19px}
+ .screen.task .urlbar{padding-block:4px}
+ .screen.task .option .spread{gap:2px}
+ .hud .hudFoot .btn.warn{padding-inline:10px}
+ .hud .btn{font-size:12.5px;padding-inline:10px}
+ .hud .actions{gap:6px}
+ .hud .hudtop .btn.ico{padding:0}
+ .hud .what{font-size:15px}
+ .hud .speech{font-size:11.5px}
+ .hud .compose input{font-size:13px}
+ .hud .body>.stack{gap:8px}
+ .hud .note{padding:9px 10px}
+ .training .hud .tabs .btn{padding:6px 9px}
+ .hud .btn.smol{padding-inline:8px;font-size:12px}
+ .training .hud .body{gap:8px}
+ .screen.private .handoff{padding:18px}
+ .speedSelector{gap:6px}
+ .speedSelector .btn{font-size:12.5px;padding:10px 5px}
+ .speedSelector svg{width:33px}
+ .keyLine .flex{min-width:100%}
+ .keyLine .btn{margin-left:auto}
+ .prefRow{flex-wrap:wrap;align-items:flex-start}
+ .prefRow .iconbox{display:none}
+ .prefRow>.flex{min-width:100%}
+ .prefRow .actions{margin-left:-6px}
+ .prefRow .actions .btn{min-height:36px}
+ .previewFrame .hud .btn{font-size:12px;padding-inline:7px}
+ .previewFrame .transport .option{font-size:11px;padding:8px 5px}
+ .previewFrame .transport .option .spread{gap:2px}
+ .previewFrame .transport .option small{font-size:10px}
+ .previewFrame .tip{max-width:70vw}
+ .previewFrame .tip span{font-size:11.5px}
+ .dialogBody .tabs{gap:2px}
+ .dialogBody .tabs .btn{font-size:12px;padding:6px}
+ .variant .hudtop .scope{display:none}
+ .dialogBody .comparison{padding-inline:1px}
+ .variant .hud .compose{padding-left:6px}
+ .variant .hud .compose input{font-size:12px}
+ .variant .hud .compose .ico{width:29px;height:29px}
+ .fileList .row{padding:8px}
+ .pay .actions.choices{display:grid;grid-template-columns:1fr 1.75fr;gap:8px}
+ .choices .btn.warn{grid-column:1/-1}
+ .screen.task .windowData .item{padding-block:6px}
+ .screen.task .windowData .item:first-child{padding-top:0}
+ .screen.task .windowData .item:last-child{padding-bottom:0}
+ .screen.task:has(.windowData) .hud{gap:9px}
+ .screen.task:has(.windowData) .hud .note{padding:7px 10px}
+ .content.width{gap:15px}
+ .keyLine+.keyLine{padding-top:10px}
+ .tryWindow{padding:11px}
+ .prefRow{gap:5px}
+ .purchase{font-size:12.5px}
+}
+@media(max-width:600px) and (max-height:829px){
+ .screen.task .product{margin-top:9px;gap:7px 15px;grid-template-columns:94px minmax(0,1fr)}
+ .screen.task .product .art{height:88px}
+ .screen.task .hud{padding:10px 12px;gap:8px}
+ .screen.task:has(.windowData) .hud{gap:7px}
+ .screen.task .windowData .item{padding-block:5px}
+ .screen.task .windowData .subline{margin-top:1px}
+ .screen.task .mast{min-height:34px}
+}
+@media(max-width:600px) and (max-height:790px){
+ .screen.task .browserTools .urlbar{display:none}
+ .screen.task .product .art{height:78px}
+ .screen.task .product{grid-template-columns:83px minmax(0,1fr)}
+ .screen.task .product .descr h2{font-size:21px}
+ .screen.task .transport:has(.tip){margin-bottom:48px}
+}
+@media(prefers-reduced-motion:reduce){.demoTrack .pointer.moving{animation:none}}
+
+</style>
+</head>
+<body>
+<header id="tools">
+ <div class="head row">
+   <div class="logo">T</div><h1>Uso del computer</h1><span class="sep"></span>
+   <span class="small owner"><span id="sceneTitle"></span> <span class="date">· Bozzetto del 14 dicembre 2026</span></span>
+   <div class="actions push" id="controls"></div>
+ </div>
+ <nav id="rail" aria-label="Scene"></nav>
+</header>
+<main id="stage" tabindex="-1"></main>
+<footer id="guide"></footer>
+<dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+<div id="alert" role="status"></div>
+<div class="sr" id="announce" aria-live="polite"></div>
+<noscript>Per esplorare il bozzetto, attiva JavaScript locale nel browser.</noscript>
+<script>
+'use strict';
+
+const $ = s=>document.querySelector(s);
+const e = x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const glyphs={
+ sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
+ moon:'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z',close:'M6 6l12 12M6 18 18 6',back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',right:'M4 12h16m-7-7 7 7-7 7',up:'M12 20V4m-7 7 7-7 7 7',down:'M12 4v16m7-7-7 7-7-7',plus:'M4 12h16M12 4v16',
+ compare:'M3 4h18v16H3ZM12 4v16M7 9v6m10-6v6',book:'M12 6Q8 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1zm0 0v14',
+ lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',mic:'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0m-7 7v4',
+ mouse:'M6 9a6 6 0 0 1 12 0v6a6 6 0 0 1-12 0zM12 7v3',pause:'M8 5v14m8-14v14',play:'M6 4l13 8-13 8z',stop:'M5 5h14v14H5Z',
+ list:'M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+ move:'M12 3v18M9 6l3-3 3 3M9 18l3 3 3-3M3 12h18M6 9l-3 3 3 3m12-6 3 3-3 3',
+ star:'m12 3 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9Z',
+ chat:'M3 4h18v13H9l-6 4z',pc:'M3 4h18v13H3Z M12 17v4M8 21h8',phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 18h2',
+ shield:'M12 2 3 6v5q1 7 9 11 8-4 9-11V6ZM8 12l3 3 5-6',check:'M4 12l5 5L20 6',
+ yes:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6',alert:'M12 3 2 20h20ZM12 9v5m0 3h.01',
+ wait:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6m0 4h.01',block:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M6 6l12 12',
+ rotate:'M20 11a8 8 0 1 0-2 7M20 5v6h-6',eye:'M2 12q10-15 20 0-10 15-20 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+ card:'M2 5h20v14H2ZM2 9h20M6 15h4',bag:'M5 7h14l2 14H3ZM9 9V6a3 3 0 1 1 6 0v3',mail:'M3 5h18v14H3ZM3 6l9 7 9-7',
+ world:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18',sliders:'M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7ZM13 15h4v4h-4Z',
+ magnify:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',file:'M5 3h9l5 5v13H5ZM14 3v6h5M9 13h6m-6 4h4',
+ dash:'M4 12h16',square:'M5 5h14v14H5Z',dots:'M12 5h.01M12 12h.01M12 19h.01',folder:'M2 6h8l2 2h10v12H2Z',
+ person:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21q1-7 8-7t8 7',signal:'M2 8q10-8 20 0M6 12q6-5 12 0M9 16q3-2 6 0m-3 4h.01'
+};
+const I=(n,cls='')=>n==='chrome'?`<svg class="i chrome" viewBox="0 0 24 24" aria-hidden="true" style="stroke:none"><path fill="#eb6757" d="M2.5 6A11 11 0 0 1 22 7H12l-4.4 7.5Z"/><path fill="#efbd4c" d="M22 7a11 11 0 0 1-10 16l5-9-5-7Z"/><path fill="#60b884" d="M12 23A11 11 0 0 1 2.5 6l5.2 9H16Z"/><circle cx="12" cy="12" r="5" fill="#498aea" stroke="white" stroke-width="1.5"/></svg>`:
+ `<svg aria-hidden="true" class="i ${cls}" viewBox="0 0 24 24"><path d="${glyphs[n]}" ${n==='stop'?'fill="currentColor"':n==='pause'?'style="stroke-width:3.6"':''}/></svg>`;
+const btn=(a,t,ic='',cl='',attrs='')=>`<button type="button" class="btn ${cl}" data-a="${a}" ${attrs}>${ic?I(ic):''}${t}</button>`;
+const ico=(a,ic,t,cl='ghost')=>btn(a,'',ic,'ico '+cl,`aria-label="${t}" title="${t}"`);
+const tag=(t,c='',ic='')=>`<span class="tag ${c}">${ic?I(ic):''}${t}</span>`;
+const tabs=(prefix,labels,sel,label)=>`<div class="tabs" role="group" aria-label="${label}">${labels.map((n,j)=>btn(prefix+j,n,'','',`aria-pressed="${j===sel}"`)).join('')}</div>`;
+const logo='<span class="logo mini">T</span>';
+const box=(i,c='')=>`<span class="iconbox ${c}">${I(i,'big')}</span>`;
+const item=(i,t,p,action='',color='')=>`<div class="item">${i?box(i,color):''}<div class="flex"><b>${t}</b><span class="subline">${p}</span></div>${action}</div>`;
+const pair=(n,v,c='')=>`<div class="${c}"><dt>${n}</dt><dd>${v}</dd></div>`;
+const step=(idx,n=7)=>`<div class="meter" aria-hidden="true">${Array.from({length:n},(_,i)=>`<i class="${i<idx?'done':''}"></i>`).join('')}</div>`;
+const word=`<span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>`;
+// Disegno originale incorporato. Ogni istanza ha gradienti indipendenti.
+let artCount=0;
+function phones(){
+ const k='h'+(++artCount);
+ return `<svg class="phones" viewBox="0 0 490 410" role="img" aria-label="Cuffie wireless Aria S1 in grafite, viste di tre quarti">
+ <defs>
+ <linearGradient id="band"><stop stop-color="#0b1017"/><stop offset=".18" stop-color="#323d49"/><stop offset=".35" stop-color="#535f6e"/><stop offset=".58" stop-color="#29333f"/><stop offset=".78" stop-color="#111820"/><stop offset="1" stop-color="#26333e"/></linearGradient>
+ <linearGradient id="steel" x2=".95" y2=".3"><stop stop-color="#151b21"/><stop offset=".25" stop-color="#83909a"/><stop offset=".5" stop-color="#333e48"/><stop offset=".85" stop-color="#11161e"/><stop offset="1" stop-color="#6c7684"/></linearGradient>
+ <linearGradient id="plate" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#677585"/><stop offset=".19" stop-color="#414e5d"/><stop offset=".69" stop-color="#212934"/><stop offset="1" stop-color="#111720"/></linearGradient>
+ <radialGradient id="pad" cx=".43" cy=".45" r=".57"><stop stop-color="#05080b"/><stop offset=".52" stop-color="#10151a"/><stop offset=".65" stop-color="#161b22"/><stop offset=".83" stop-color="#343c46"/><stop offset=".93" stop-color="#20262e"/><stop offset="1" stop-color="#0b1016"/></radialGradient>
+ <radialGradient id="shadow"><stop stop-color="#132231" stop-opacity=".55"/><stop offset="1" stop-color="#203040" stop-opacity="0"/></radialGradient>
+ <pattern id="grain" width="3" height="3" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".65" fill="#e3eefa" opacity=".18"/></pattern>
+ </defs>
+ <ellipse cx="249" cy="372" rx="182" ry="25" fill="url(#shadow)"/>
+ <g transform="rotate(-13 245 200)">
+ <path d="M105 235C81 92 141 24 249 26C364 26 405 129 380 237" fill="none" stroke="#101720" stroke-width="26"/>
+ <path d="M107 203C91 91 153 50 226 48C327 44 367 112 361 197" fill="none" stroke="#293340" stroke-width="32"/>
+ <path d="M110 174C115 68 191 46 243 53C302 58 356 103 358 172" fill="none" stroke="#111720" stroke-width="20"/>
+ <path d="M87 201C69 52 166 4 249 10C356 16 418 97 393 215L363 210C383 94 310 41 231 35C150 29 94 100 113 199Z" fill="url(#band)" stroke="#84909b" stroke-width="1.25"/>
+ <path d="M91 164C82 68 159 0 270 16" fill="none" stroke="#a9b5c3" opacity=".55" stroke-width="2"/>
+ <path d="M89 178l23-1 5 47-24 2zM366 177l31 2-5 60-34-4z" fill="url(#steel)"/>
+ <g transform="rotate(-8 144 262)">
+ <rect x="69" y="188" width="107" height="157" rx="53" fill="url(#band)" stroke="#18212b" stroke-width="2"/>
+ <rect x="89" y="188" width="104" height="162" rx="50" fill="#090d12"/>
+ <rect x="104" y="188" width="104" height="166" rx="51" fill="url(#pad)"/>
+ <ellipse cx="160" cy="271" rx="47" ry="81" fill="url(#pad)" stroke="#3b4149" stroke-width="2"/>
+ <ellipse cx="164" cy="274" rx="27" ry="55" fill="#0b1016"/>
+ <ellipse cx="164" cy="274" rx="24" ry="53" fill="url(#grain)"/>
+ <rect x="73" y="177" width="28" height="87" rx="13" fill="url(#plate)"/>
+ </g>
+ <g transform="rotate(32 330 279)">
+ <rect x="237" y="185" width="125" height="179" rx="61" fill="url(#pad)" stroke="#111820" stroke-width="2"/>
+ <rect x="240" y="188" width="125" height="174" rx="61" fill="url(#grain)" opacity=".55"/>
+ <rect x="264" y="187" width="117" height="176" rx="58" fill="#0b1017"/>
+ <rect x="271" y="190" width="119" height="171" rx="60" fill="url(#steel)" stroke="#101620" stroke-width="2"/>
+ <rect x="280" y="190" width="120" height="170" rx="59" fill="url(#band)" stroke="#121b23" stroke-width="2"/>
+ <rect x="289" y="197" width="112" height="155" rx="56" fill="url(#plate)" stroke="#8394a6" stroke-opacity=".44" stroke-width="1.5"/>
+ <path d="M349 151h28l-6 75q-2 16-15 17-17 1-17-15z" fill="url(#plate)" stroke="#181f2a" stroke-width="1.5"/>
+ <path d="M350 151l-9 74" stroke="#778694" fill="none" opacity=".72"/>
+ <circle cx="355" cy="229" r="8" fill="#26313d" stroke="#485661"/>
+ <path d="M333 284v8m5-12v16m5-20v24m5-20v16m5-12v8" stroke="#9cabb7" stroke-width="2.6" stroke-linecap="round"/>
+ <path d="M298 352l15 5" stroke="#0a1119" stroke-width="5" stroke-linecap="round"/><circle cx="288" cy="344" r="2" fill="#b9f4d0"/>
+ </g></g></svg>`.replace(/(id="|url\(#)/g,'$1'+k);
+}
+
+function toast(msg){
+ clearTimeout(toastTimer);$('#alert').textContent=msg;
+ toastTimer=setTimeout(()=>$('#alert').textContent='',2900);
+}
+function notice(idle=''){
+ return `<div class="notice ${idle?'idle':''}"><span class="dot"></span>${idle||'TALOS sta usando il computer'}</div>`;
+}
+function stopButton(source='stop'){
+ return btn(source,`Ferma${source==='stop'?'<kbd>Esc</kbd>':''}`,'stop','warn');
+}
+
+
+Object.assign(glyphs,{
+ trash:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7',
+ keyboard:'M2 5h20v14H2ZM6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15h8',
+ muted:'M2 2l20 20M9 5a3 3 0 0 1 6 1v6M9 10v2a3 3 0 0 0 4 3M5 11a7 7 0 0 0 11 6m2-3 1-3m-7 7v4',
+ pencil:'M4 16L17 3l4 4L8 20l-5 1ZM14 6l4 4',
+ speed:'M3 18a10 10 0 1 1 18 0M12 14l5-6M5 12h1m6-7v1m6 6h1',
+ coins:'M4 7a8 3 0 1 0 16 0 8 3 0 1 0-16 0M4 7v10c0 4 16 4 16 0V7M4 12c0 4 16 4 16 0',
+ undo:'M3 11l5-5m-5 5 5 5M3 11h11a6 6 0 0 1 6 6v2'
+});
+const domain='sonora.example';
+const euro=cents=>(cents/100).toFixed(2).replace('.',',')+' €';
+const dialog=$('#dialog'),stage=$('#stage');
+const scenes={
+ 12:['Insegnami','Insegnami','Clicca dove indicato oppure scegli «Fallo tu». Puoi cancellare i segni in ogni momento.',teach],
+ 13:['Parliamo mentre lavoro','Parliamo','Interrompi il movimento con la voce simulata o scrivi «Solo standard». Il microfono reale resta spento.',talk],
+ 14:['Comincio mentre parli','Mentre parli','Finisci la frase o interrompila. Prima della fine sono possibili solo lettura e preparazione.',prepare],
+ 15:['Velocità','Velocità','Cambia il ritmo e osserva la prova. La velocità del modello si imposta a parte.',speed],
+ 16:['Hai ripreso il mouse','Mouse','Restituisci il controllo, poi muovi il mouse sulla pagina o scrivi fuori dalla barra.',takeover],
+ 17:['Cosa vede e sente','Vista e voce','Sospendi vista e ascolto insieme. Puoi riattivare la sola finestra autorizzata.',senses],
+ 18:['Eliminazione definitiva','Elimina','Prova il Cestino o simula la scadenza. L’esempio usa Accesso pieno.',deletion],
+ 19:['Protezione degli invii','Invii','Prova un invio con Accesso pieno. Verifica anche cosa succede se cambia un destinatario.',protection],
+ 20:['Scorciatoie','Scorciatoie','Prova i tasti o i pulsanti equivalenti. Le scorciatoie funzionano solo in questa pagina.',shortcuts],
+ 21:['Consumi','Consumi','Avvia la prova e osserva l’avviso all’80%. Al limite, il compito resta in pausa.',usage],
+ 22:['Preferenze personali','Preferenze','Modifica un programma o aggiungi una regola. Le modifiche valgono solo per questa scena.',preferences]
+};
+const ids=Object.keys(scenes).map(Number);
+const variants={12:'A',13:'A',21:'A'};
+let scene=12, state, timer, toastTimer, compareScene=12;
+let dark=true;
+const action=(a,t,ic='',cl='')=>btn(a,t,ic,'smol '+cl);
+const primary=(a,t,ic='')=>btn(a,t,ic,'primary');
+const toggle=(a,label,on)=>`<button role="switch" class="switch" aria-label="${label}" aria-checked="${on}" data-a="${a}"></button>`;
+const line=(ic,t,c='ok')=>`<div class="row small">${I(ic,c)}<span>${t}</span></div>`;
+const note=(ic,t,c='')=>`<div class="note progressNote ${c}">${I(ic)}<div class="flex">${t}</div></div>`;
+const heading=t=>`<div class="what">${t}</div>`;
+const actions=(content,cls='')=>`<div class="actions ${cls}">${content}</div>`;
+function initial(n){
+ return {phase:'',draft:'',mic:[13,14,17].includes(n),high:false,paused:false,stopped:false,
+  mode:0,turn:0,marks:true,reason:'mouse',speed:1,model:0,protect:true,keys:[0,1],
+  spend:68,limit:100,auto:false,frozen:false,
+  prefs:[['Programma','Apri i link con Chrome.','Fino alla rimozione'],['Programma','Per la posta usa Outlook.','Fino alla rimozione'],
+   ['Regola','Salva i preventivi in Documenti › Preventivi.','Solo oggi']],editing:-1};
+}
+function go(n){
+ clearTimeout(timer);
+ clearTimeout(toastTimer);
+ $('#alert').textContent='';
+ scene=n;
+ state=initial(n);
+ stage.scrollTop=0;
+ drawNav();
+ render();
+ stage.focus({preventScroll:true});
+ $('#announce').textContent=`Scena ${n}, ${scenes[n][0]}`;
+}
+function drawNav(){
+ $('#sceneTitle').textContent=scene+' · '+scenes[scene][0]+(variants[scene]?' · Variante '+variants[scene]:'');
+ $('#controls').innerHTML=btn('compare',`<span>Confronta</span>A/B`,'compare','pick','aria-label="Confronta le varianti A e B"')+
+  ico('reset','rotate','Ricomincia la scena')+ico('theme',dark?'sun':'moon',dark?'Tema chiaro':'Tema scuro');
+ $('#rail').innerHTML=ids.map(n=>`<button data-a="go${n}" title="${scenes[n][0]}" ${scene===n?'aria-current="step"':''}><span>${n}</span>${scenes[n][1]}</button>`).join('');
+ $('#guide').innerHTML=`<select id="selector" aria-label="Scena">${ids.map(n=>`<option value="${n}" ${n===scene?'selected':''}>${n} · ${scenes[n][0]}</option>`).join('')}</select>
+ <div class="help"><strong>Simulazione</strong> &nbsp;·&nbsp; ${scenes[scene][2]}</div>
+ <div class="actions">${ico('prev','back','Scena precedente')}${btn('next',`${scene===22?'Ricomincia':scenes[scene+1][1]} ${I('right')}`,'','smol next','aria-label="Scena successiva"')}</div>`;
+ const active=$('#rail [aria-current]');
+ if(active.offsetWidth)active.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function settings(body,sub='Impostazioni'){
+ const link=([index,ic,text])=>`<button class="navLink" data-a="go${index}" ${scene===index?'aria-current="page"':''}>${I(ic)}${text}</button>`;
+ return `<div class="app"><aside class="sidebar"><div class="row brand"><span class="logo">T</span><b>TALOS</b></div>
+ <div class="eyebrow">Uso del computer</div>
+ ${[[15,'speed','Velocità'],[17,'eye','Cosa vede e sente'],[19,'shield','Protezione degli invii'],[20,'keyboard','Scorciatoie'],[21,'coins','Consumi'],[22,'person','Preferenze personali']].map(link).join('')}
+ <div class="eyebrow">Sessioni</div>${link([12,'bag','Cuffie sotto i 50 €'])}${link([18,'folder','Riordina i preventivi'])}
+ <div class="row user">${box('pc')}<div>PC Studio<span class="subline">Windows · Personale</span></div></div></aside>
+ <section class="pane"><div class="row crumb"><span class="path muted">${sub} &nbsp; / &nbsp;</span><b>Uso del computer</b><span class="push"></span>${tag('Anteprima','amber')}</div>
+ <div class="scroll"><div class="content width stack"><h2>${scenes[scene][0]}</h2>${body}</div></div></section></div>`;
+}
+// Una sola barra mobile. I confronti cambiano esclusivamente il contenuto della scena.
+function bar(content,foot,{title='Chrome',site=domain,ic='chrome',cost='Sul PC',time='00:38',progress=0,expanded=false,avoid=true,field=''}={}){
+ const movable=!expanded&&avoid;
+ return `<section aria-label="Barra di supervisione" class="hud float ${expanded?'expanded':avoid?'avoid':''} ${movable&&state.high?'high':''}">
+ <div class="row hudtop">${I(ic)}<b>${title}</b><span class="small scope">${site}</span><span class="push"></span>
+ ${progress?`<span class="small num">${progress}/7 ·</span>`:''}<span class="small num">${time} &nbsp;·&nbsp; ${cost}</span>
+ ${movable?ico('move','move',state.high?'Sposta la barra in basso':'Sposta la barra in alto'):''}</div>
+ ${progress?step(progress):''}<div class="body">${content}</div>${field}${foot}</section>`;
+}
+function task(card,{idle='',cls='',...options}={}){
+ return `<div class="screen task ${cls} ${idle?'':'halo'}">${notice(idle)}${browser(options)}${card}</div>`;
+}
+function overlay(body,meta={},backdrop=browser({changed:true,mail:meta.mail})){
+ return `<div class="screen">${notice(meta.notice||'In attesa della tua scelta')}${backdrop}<div class="shade"></div>
+ ${bar(body,`<div class="spread"><small>${meta.foot||'In pausa · comandi protetti'}</small>${stopButton()}</div>`,{...meta,expanded:true})}</div>`;
+}
+function end(title,description,ic='yes',color='ok',retry='Riprova'){
+ return `<div class="screen private">${notice('Simulazione · '+scenes[scene][1])}
+ <div class="browser"><div class="store privacy" style="padding:0"><div class="handoff">
+ <span class="iconbox ${color}">${I(ic,'big')}</span><h2>${title}</h2><p>${description}</p>
+ ${state.draft?`<p class="small">Bozza conservata · «${e(state.draft)}»</p>`:''}
+ ${primary('reset',retry,'rotate')}</div></div></div></div>`;
+}
+function result(title,description,ic='yes',color='ok'){
+ clearTimeout(timer);
+ state.outcome={title,description,ic,color};
+ state.mic=false;
+ state.auto=false;
+ render();
+}
+function render(focus=''){
+ const previous=document.activeElement, key=previous?.dataset.a;
+ const scroll=$('#stage .scroll')?.scrollTop||0;
+ const r=state.outcome;
+ stage.innerHTML=r?end(r.title,r.description,r.ic,r.color):state.phase==='receipt'?receipt():scenes[scene][3]();
+ if(scroll&&$('#stage .scroll'))$('#stage .scroll').scrollTop=scroll;
+ const el=focus?stage.querySelector(focus):key&&stage.querySelector(`[data-a="${key}"]`);
+ if(el)el.focus({preventScroll:!focus});
+}
+function update(patch,focus){
+ Object.assign(state,patch);
+ render(focus);
+}
+
+
+// 12 · I segni sono trasparenti ai clic.
+function mark(n,kind,turn){
+ if(kind==='B')return `<span class="numberMark" aria-hidden="true">${n}</span>`;
+ if(kind!=='A'||turn!==n-1)return '';
+ return `<svg class="mark" aria-hidden="true" viewBox="0 0 210 75" preserveAspectRatio="none">
+ <path d="M183 9C150 0 32 -1 12 17C-6 34 3 62 30 67C66 75 172 76 196 60C220 44 206 13 178 8C141 2 72 3 49 6"/></svg>
+ <span class="tip" aria-hidden="true"><svg viewBox="0 0 44 40"><path d="M39 32Q8 31 9 5M3 15L9 4L18 13"/></svg><span>${n===1?'Scegli Standard. Risparmi 5,00 €.':'Aggiungi un paio al carrello.'}</span></span>`;
+}
+function targets({guide='',turn=0,target=0,changed=false,interactive=false}={}){
+ const interactiveAttrs=n=>interactive?`role="button" tabindex="0" data-a="hit${n}"`:'';
+  const cursor=`<span class="pointer"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l15 12-7 1-3 7z" fill="#dfa442" stroke="#1b1407" stroke-width="1.4" stroke-linejoin="round"/></svg><b>TALOS</b></span>`;
+
+ const delivery=(i,n,price,when)=>`<div class="option ${target===i?'target':''} ${turn&&i===1?'chosen':''} ${interactive?'actionable':''}" ${interactiveAttrs(i===1?1:3)}>
+ <div class="spread"><b>${turn&&i===1?I('check'):''}${n}</b>${price} €</div><small class="deliveryWhen">${when}</small>
+ ${target===i?cursor:''}${i===1?mark(1,guide,turn):''}</div>`;
+ return `<div class="transport">${delivery(1,'Standard','3,90','Entro il 17 dic')}${delivery(2,'Rapida','8,90','Domani, 15 dic')}</div>
+ <div class="buy row ${interactive?'actionable':''}" ${interactiveAttrs(2)}>${I('bag')}${changed?'Vai al carrello':'Aggiungi al carrello'}${mark(2,guide,turn)}</div>`;
+}
+function browser({mail=false,changed=false,...opts}={}){
+ const site=mail?'posta.example':domain;
+  return `<div class="browser" aria-label="Anteprima di Chrome in primo piano">
+ <div class="browserTools"><div class="row winTop"><div class="tabTitle row">${I(mail?'mail':'bag')} ${mail?'Posta · Bozza':'Aria S1 – Sonora'} <span class="push"></span>${I('close')}</div>${I('plus')}<span class="push"></span>${I('dash')}${I('square')}${I('close')}</div>
+ <div class="row urlbar">${I('back')}${I('next')}${I('rotate')}<div class="address row">${I('sliders')}<span>${site}<span class="extra" style="color:var(--low)">${mail?'/bozze':changed?'/carrello':'/cuffie/aria-s1'}</span></span><span class="push"></span>${I('star')}</div>${I('person')}${I('dots')}</div></div>
+ ${mail?`<div class="store"><div class="row mast">${I('mail')} Posta · Studio</div><div class="product"><h2>Preventivo audio</h2><p>Bozze · 1</p></div></div>`:
+ `<div class="store"><div class="row mast"><span class="wordmark row">${word}sonora</span><span class="cat" style="color:var(--hi)">Cuffie</span><span class="cat">Auricolari</span><span class="cat">Diffusori</span><span class="cat">Assistenza</span>
+ <span class="push"></span>${I('magnify')}${I('person')}${I('bag')}</div>
+ <div class="product"><div class="art">${phones()}<span class="artLabel">Serie 01</span><span class="zoom">${I('magnify')}</span></div>
+ <div class="stack descr"><div class="category">Cuffie wireless &nbsp; / &nbsp; Serie Aria</div>
+ <h2>Aria S1</h2><div class="row wrap"><span class="price">39,00 €</span><span class="old">59,00 €</span><span class="push"></span><span class="rating">★★★★★</span><small>4,8 (216)</small></div>
+ <p>Bluetooth 5.3 &nbsp;·&nbsp; Autonomia 36 ore</p><div class="row swatches"><span class="swatch"></span><span class="swatch pale"></span><small>Grafite</small></div>
+ ${targets({...opts,changed})}</div></div></div>`}
+ </div>`;
+}
+function teachingInfo(kind,turn=0,marks=true){
+ const help=turn?'Il carrello non ti impegna a pagare.':'Con «Standard» il totale è 42,90 €, consegna inclusa.';
+ return `<div class="spread wrap tight">${tabs('teach',['Mostrami','Fallo tu'],0,'Chi usa il mouse')}
+ ${action('marks',marks?'Cancella segni':'Mostra segni',marks?'close':'eye','ghost')}</div>
+ ${kind==='A'?`<div class="stack tight">${heading(`Passo ${turn+1} di 2 · <strong>${turn?'Aggiungi le cuffie':'Scegli la consegna'}</strong>`)}
+ <p>${help}</p></div>`:`<div class="stack tight">
+ <div class="ordered ${turn?'ok':'amber'}"><b>${turn?'✓':1}</b>Seleziona «Standard» per risparmiare 5,00 €.</div>
+ <div class="ordered ${turn?'amber':'muted'}"><b>2</b>Fai clic su «Aggiungi al carrello».</div></div>`}
+ ${line('mouse','Sei tu a cliccare. Io ti indico dove.')}`;
+}
+function teach(){
+ const {turn,marks,mode}=state,done=turn===2;
+ if(done)return task(bar(`<div class="spread">${tag(mode?'Fatto da TALOS':'Fatto da te','ok','yes')}${action('reset','Ricomincia','rotate','ghost')}</div>
+ ${heading('Un paio nel carrello · <strong>42,90 €</strong>')}
+ <p>Consegna standard inclusa. Nessun pagamento effettuato.</p>`,
+ `<div class="hudFoot">${primary('receipt','Rivedi il pagamento','card')}${stopButton()}</div>`,{progress:6}),{turn,changed:true,idle:'Carrello pronto · in pausa'});
+ const content=mode?`<div>${tabs('teach',['Mostrami','Fallo tu'],1,'Chi usa il mouse')}</div>
+ ${heading('Aggiungo un paio con consegna standard')}
+ ${line('shield','Mi fermerò prima del pagamento.')}
+ ${primary('delegate','Procedi fino al carrello','play')}`:teachingInfo(variants[12],turn,marks);
+ return task(bar(content,`<div class="hudFoot">${mode?btn('teach0','Torno io','mouse'):btn('hit'+(turn+1),turn?'Aggiungi al carrello':'Scegli Standard','mouse')}${stopButton()}</div>`,{progress:4+turn}),
+ {cls:'training',turn,guide:marks&&!mode?variants[12]:'',interactive:!mode,target:mode&&!turn?1:0,idle:mode?'In attesa del tuo via':'Mostrami · il mouse è tuo'});
+}
+function receipt(){
+ const over=state.tooHigh,ship=over?'12,90 €':'3,90 €',total=over?'51,90 €':'42,90 €';
+  const origin=`<div class="row origin">${I('lock')}<span>Chrome · https://<b>${domain}</b></span></div>`;
+ const first=`<div class="spread wrap"><h3 class="payTitle">Confermi il pagamento?</h3>${tag('Un solo acquisto','amber')}</div>${origin}
+ <div class="row"><div class="thumb">${phones()}</div><div class="flex"><b>1 × Cuffie Aria S1</b><span class="subline">Sonora · Grafite · 36 ore</span></div><b>39,00 €</b></div>
+ <dl class="pairs">${pair('Spedizione standard',ship)}${pair('Totale con IVA · EUR',total,'total')}${pair('Metodo','Visa •• 42')}${pair('Tetto del compito',`50,00 € · <span class="${over?'bad':'ok'}">${over?'superato di 1,90 €':'restano 7,10 €'}</span>`)}</dl>`;
+
+ return overlay(`<section class="pay stack">${first}
+  <div class="note ${over?'danger':''}">${over?'Il costo di spedizione è cambiato. Acquisto bloccato. Rivedi il carrello.':'«Mostrami tutto prima di pagare.» Il sì vale una volta sola per questi dati. Se cambiano, te lo richiederò.'}</div>
+ <div class="actions">${btn('cancel','Annulla')}${btn('manual','Faccio io')}${btn('approve','Autorizza '+total,'','primary',over?'disabled':'')}</div>
+
+ ${actions(action('over',over?'Ripristina prezzo':'Simula aumento','','ghost'))}
+ </section>`,{time:'01:04',cost:'Sul PC'});
+}
+
+
+// 13–14 · Voce precompilata, nessuna richiesta di autorizzazione al browser.
+const partial='Aspetta, scegli la consegna…',correction='Scegli la consegna standard.';
+function compose(value,placeholder='Scrivi a TALOS · campo protetto',send='submit',mic=true){
+ return `<div class="compose">${I('lock')}<input aria-label="Messaggio protetto per TALOS" autocomplete="off" placeholder="${placeholder}" maxlength="180" value="${e(value)}">
+ ${mic?ico('mic',state.mic?'mic':'muted',state.mic?'Spegni il microfono simulato':'Attiva il microfono simulato',state.mic?'pick':'ghost'):''}
+ ${send?ico(send,'up','Invia a TALOS','primary'):''}</div>`;
+}
+function micStatus(on){
+ return `<div class="spread wrap tight">${on?`<span class="speech">${word} Microfono attivo · simulazione</span>`:`<span class="row small">${I('muted')}Microfono spento</span>`}
+ ${action('mic',on?'Spegni':'Attiva',on?'muted':'mic','ghost')}</div>`;
+}
+function provisional(kind){
+ return `${heading('Mi sono fermato <strong>prima del clic</strong>')}
+ ${kind==='A'?`<div class="note tint stack tight"><b class="tiny">Voce · testo provvisorio</b><div class="transcript">${partial}</div></div>`:
+ `<div class="row small amber">${I('pencil')} Testo provvisorio · puoi correggerlo nel campo</div>`}
+ ${line('block','Clic su «Rapida» annullato.','amber')}`;
+}
+function talk(){
+ const {phase,mic,draft,ack,paused}=state,kind=variants[13];
+ const listening=phase==='heard',ready=phase==='ack',editing=phase==='edit';
+ const idle=paused||phase;
+ let content=heading('Muovo il mouse verso <strong>Rapida · 8,90 €</strong>')+
+ `<p class="small">Puoi interrompermi anche adesso. Parla o scrivi «Solo standard».</p>`;
+ if(listening)content=provisional(kind);
+ if(editing)content=heading('Rileggi e invia la correzione')+line('block','Il clic su «Rapida» è annullato. Aspetto il tuo messaggio.','amber');
+ if(ready)content=`<div class="note stack tight"><b class="ok">${I('check')} Ricevuto · ${state.source}</b><p>«${e(ack)}»</p></div>
+ ${heading(state.standard?'Scelgo <strong>Standard · 3,90 €</strong>':'Aspetto una precisazione')}
+ ${line('block',state.standard?'Clic su «Rapida» annullato. Totale previsto 42,90 €.':'Clic annullato. Per provare l’esempio scrivi «Solo standard».','amber')}`;
+ if(phase==='quiet')content=heading('Mi sono fermato prima del clic')+line('muted','Ho scartato le parole incomplete. Puoi scrivere la correzione.');
+ if(paused)content=heading('In pausa · nessun clic in corso')+line('pause','Scrivi una correzione o riprendi il compito.');
+ let control=paused?primary('pause','Riprendi','play'):listening?primary('finishVoice','Finisci la frase','mic'):editing?primary('submit','Invia correzione','up'):
+ ready&&state.standard?primary('standard','Scegli Standard','check'):mic?primary('interrupt','Interrompi a voce','mic'):btn('example','Scrivi «Solo standard»','pencil');
+ const extra=!idle?btn('pause','Pausa','pause'):'';
+ return task(bar(micStatus(mic)+content,`<div class="hudFoot">${control}${extra}${stopButton()}</div>`,
+ {progress:ready?5:4,field:compose(draft,'Scrivi una correzione')}),
+ {cls:idle?'speaking':'speaking approaching',idle:idle?'TALOS in pausa · nessun clic':'',target:idle?0:2});
+}
+function acknowledge(value,source='testo'){
+ const ack=value.trim();
+ if(!ack)return toast('Scrivi la correzione da inviare.');
+ update({phase:'ack',ack,source,standard:/^(?:solo (?:consegna )?standard|scegli (?:la )?consegna standard|standard)[.!]?$/i.test(ack),paused:false,draft:source==='voce'?state.draft:''});
+}
+const spoken='Trova le cuffie con almeno 30 ore di autonomia';
+function prepare(){
+ const {mic,phase}=state,complete=phase==='complete',hold=phase==='hold';
+ const voice=`<div class="note ${complete?'':'tint'} stack tight"><b class="tiny">${complete?'Richiesta completa':hold?'Frase interrotta · non inviata':'Testo provvisorio'}</b>
+ <p class="transcript">${spoken}${complete?' e aggiungile al carrello con consegna standard.':'…'}</p></div>`;
+ const content=`${micStatus(mic)}${voice}${heading(complete?'Un paio con consegna standard · <strong>42,90 €</strong>':hold?'Mi sono fermato':'Leggo la pagina mentre parli')}
+ <div class="stack tight">
+ ${line('eye','Ho letto la scheda di Aria S1 · 36 ore, 39,00 €.')}
+ ${line('list','Ho confrontato le due consegne.')}
+ ${complete?line('yes','Ora posso aggiungerle al carrello. Il pagamento richiede il tuo sì.'):line('lock','Nessun clic e nessuna scrittura finché non hai finito.','amber')}
+ </div>`;
+ const control=complete?primary('add','Aggiungi al carrello','bag'):hold?btn('restartSpeech','Ricomincia','mic'):primary('finishRequest','Finisci la frase','check');
+ return task(bar(content,`<div class="hudFoot">${control}${!complete&&!hold?btn('break','Interrompi'):''}${stopButton()}</div>`,{progress:complete?4:2,time:complete?'00:12':'00:05'}),
+ {cls:'speaking',idle:complete?'Richiesta completa':hold?'TALOS in pausa':'Solo lettura · ascolto simulato'});
+}
+
+
+// 15 · Prova locale del puntatore e della scrittura.
+const speeds=['Con calma','Normale','Rapido'];
+const speedTimes=[4000,2200,1050];
+const sampleQuery='Cuffie Aria S1';
+function speed(){
+ const s=state;
+ const description=['Segui ogni movimento e leggi le parole una alla volta.','Il puntatore si ferma sul campo prima di scrivere.','Il mouse si sposta in fretta e il testo appare in pochi istanti.'];
+ return settings(`<section class="frame stack">
+ <div class="spread wrap"><h3>Mouse e scrittura</h3>${tag('Sul PC','','mouse')}</div>
+ <div class="speedSelector" role="group" aria-label="Velocità del mouse e della scrittura">${speeds.map((t,i)=>btn('speed'+i,
+ `<svg viewBox="0 0 42 21" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+ ${[0,1,2].map(n=>`<path opacity="${n<=i?1:.22}" d="M${5+n*12} 4l7 6.5-7 6.5"/>`).join('')}</svg>${t}`,'','',`aria-pressed="${s.speed===i}"`)).join('')}</div>
+ <p class="small">${description[s.speed]}</p>
+ <div class="inset">
+ <div class="spread"><b class="row">${word} sonora</b><span class="small">Prova · Cerca nel negozio</span></div>
+ <div class="demoTrack"><div class="search row">${I('magnify')}<span id="query">${s.running?'':sampleQuery}</span><span class="caret"></span></div>
+ <span class="pointer ${s.running?'moving':''}" style="--travel:${speedTimes[s.speed]*.42}ms"><svg width="23" height="23" viewBox="0 0 24 24"><path d="M4 2l15 12-7 1-3 7z" fill="#dfa442" stroke="#1b1407" stroke-width="1.4" stroke-linejoin="round"/></svg><b>TALOS</b></span></div></div>
+ <div class="spread wrap tight"><span class="small" id="speedStatus">${s.running?'Sposto il mouse…':'Esempio · '+(speedTimes[s.speed]/1000).toLocaleString('it-IT')+' secondi'}</span>${primary('trySpeed','Prova il ritmo','play')}</div>
+ </section>
+ <section class="frame stack"><div class="spread wrap"><h3>Velocità del modello</h3>
+ ${tabs('model',['Standard','Più veloce'],s.model,'Velocità del modello')}</div>
+ <p class="small">${s.model?'Il modello può rispondere prima e costare di più.':'Il modello usa il tempo abituale per rispondere.'} Mouse e scrittura restano su «${speeds[s.speed]}».</p></section>
+ ${line('shield','I controlli e le richieste di conferma restano gli stessi a ogni velocità.')}`);
+}
+function runSpeed(speed=state.speed){
+ clearTimeout(timer);
+ const duration=speedTimes[speed];
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches){
+  update({speed,running:false});
+  return toast('Movimento ridotto · prova mostrata al termine.');
+ }
+ update({speed,running:true});
+ let n=0;
+ function type(){
+  $('#query').textContent=sampleQuery.slice(0,++n);
+  if(n<sampleQuery.length){
+   $('#speedStatus').textContent='Scrivo nel campo…';
+   timer=setTimeout(type,duration*.58/sampleQuery.length);
+  }else{
+   state.running=false;
+   $('#speedStatus').textContent='Prova completata · '+(duration/1000).toLocaleString('it-IT')+' secondi';
+  }
+ }
+ timer=setTimeout(type,duration*.42);
+}
+// 16–17 · La finestra nascosta viene rimossa dalla simulazione.
+function hiddenWindow(title,copy,card){
+ return `<div class="screen private">${notice('Controlli tu · TALOS non guarda')}
+ <div class="browser"><div class="store privacy"><div class="handoff">${I('lock','big')}<h2>${title}</h2><p>${copy}</p></div></div></div>${card}</div>`;
+}
+function takeover(){
+ const {phase,reason}=state;
+ if(phase==='work')return task(bar(`${heading('Controllo la consegna standard')}
+ ${line('mouse','Muovi il mouse sulla pagina o premi un tasto fuori dalla barra.')}
+ <div class="actions start">${action('mouse','Simula il mouse','mouse')}${action('key','Simula un tasto','keyboard')}</div>`,
+ `<div class="hudFoot">${btn('mouse','Prendo io','mouse')}${stopButton()}</div>`,{progress:5,field:compose(state.draft,'Scrivi nella barra protetta','submit',false)}),{target:1,cls:'speaking'});
+ if(phase==='review')return overlay(`<h3>Ho riletto la finestra</h3>
+ ${item('chrome','Sonora · Aria S1','La finestra autorizzata è in primo piano. Ora è selezionata la consegna standard.')}
+ ${note('shield','Ho scartato il vecchio clic. Il pagamento richiede ancora la tua conferma.')}
+ ${actions(btn('mouse','Torno io','mouse')+primary('work','Riprendi da qui','play'))}`,{notice:'Controllo restituito · in pausa'},browser({turn:1}));
+ return hiddenWindow(reason==='key'?'Hai usato la tastiera':'Hai ripreso il mouse',
+ 'Il PC è tuo. Ho smesso di guardare e ascoltare. Ho annullato il clic sulla consegna rapida.',
+ bar(`${heading('Pausa automatica · <strong>aspetto te</strong>')}
+ <p>Resto fermo anche se smetti di ${reason==='key'?'scrivere':'muovere il mouse'}. Quando mi restituisci il controllo rileggo la finestra autorizzata.</p>
+ ${actions((reason==='key'?action('mouse','Simula il mouse','mouse','ghost'):action('key','Simula un tasto','keyboard','ghost'))+action('idle','Simula 1 minuto','clock','ghost'),'start')}`,
+ `<div class="hudFoot">${primary('return','Restituisci a TALOS','right')}${stopButton()}</div>`,{avoid:false,cost:'In pausa',time:state.waited?'01:38':'00:38'}));
+}
+function senses(){
+ const {mic,phase}=state,off=phase==='private';
+ if(off)return hiddenWindow('Vista e ascolto sospesi','Nessuna finestra visibile a TALOS. Il microfono è spento. Mouse e tastiera sono tuoi.',
+ bar(`${heading('In pausa · <strong>nessuna acquisizione</strong>')}
+ ${line('shield','Quando riattivi la vista, il microfono resta spento.')}`,
+ `<div class="hudFoot">${primary('see','Riattiva solo la vista','eye')}${stopButton()}</div>`,{avoid:false,cost:'In pausa'}));
+ const info=`<div class="spread wrap"><h3>Cosa vede e sente</h3>${tag('Solo sul PC','ok','pc')}</div>
+ <div class="windowData">
+ ${item('eye','Aria S1 – Sonora · Chrome','Solo questa finestra · sonora.example',tag('Visibile','ok'),'ok')}
+ ${item(mic?'mic':'muted',mic?'Microfono attivo':'Microfono spento',mic?'Ascolto simulato · trascrizione sul PC':'Puoi continuare a scrivere.',toggle('mic','Microfono simulato',mic),mic?'ok':'muted')}
+ ${item('pc','Modello sul PC · Ollama','Immagini e audio restano sul PC. Nessuna copia salvata, nessun passaggio al cloud.')}
+ </div>
+ ${note('lock','La barra è esclusa dalle catture. Il sito riceve i dati che inserisci.','compact')}`;
+ return task(bar(info,`<div class="hudFoot">${primary('suspend','Sospendi vista e ascolto','pause')}${stopButton()}</div>`,{time:'00:24'}),{cls:'speaking'});
+}
+
+
+// 18 · Il tempo può solo far scadere la richiesta.
+const folder='C:\\Users\\esempio\\Documents\\Preventivi\\Bozze';
+const files=[['Preventivo audio – v1.pdf','148 kB'],['Listino studio.xlsx','72 kB'],['Note sopralluogo.txt','4 kB']];
+function deletion(){
+ const expired=state.phase==='expired';
+ const rows=files.map(([name,size])=>`<div class="row">${I('file')}<span class="flex">${name}</span><small>${size}</small></div>`).join('');
+ const backdrop=`<div class="fileManager"><div class="row">${I('folder')}Documenti ${I('next')} Preventivi ${I('next')} Bozze</div>
+ <div class="row">Nome<span>Dimensioni</span></div>${rows}</div>`;
+ const content=`<section class="stack pay">
+ <div class="spread wrap"><h3 class="payTitle">${expired?'Richiesta scaduta':'Elimino per sempre 3 file?'}</h3>${tag('Accesso pieno','amber','shield')}</div>
+ <div class="stack tight"><div class="row small">${I('folder')} Cartella di origine</div><code class="filePath">${folder}</code></div>
+ <div class="fileList">${rows}</div>
+ <div class="spread"><b>3 file</b><b class="num">224 kB</b></div>
+ ${expired?note('clock','<b>Non ho eliminato nulla.</b><br>Prima di chiedertelo di nuovo ricontrollerò i file e la cartella.','tint'):
+ note('alert','<b>L’eliminazione definitiva non si può annullare.</b><br>Puoi invece spostare i file nel Cestino e recuperarli in seguito.','danger')}
+ <p class="small">Serve il tuo sì anche con Accesso pieno. Se non rispondi, i file rimangono dove sono.</p>
+ ${actions(btn('cancel','Annulla')+(expired?primary('recheck','Ricontrolla i file','rotate'):
+ primary('bin','Sposta nel Cestino','trash')+btn('delete','Elimina per sempre','','warn')),'choices')}
+ </section>`;
+ return overlay(content,{title:'Esplora file',ic:'folder',site:'Bozze',time:expired?'05:00':'00:26',notice:expired?'In pausa · nessun file eliminato':'In pausa · scelta necessaria',
+ foot:expired?'Richiesta chiusa':action('expire','Simula scadenza','clock','ghost')},backdrop);
+}
+// 19 · Il consenso vale per il gruppo che si vede ora.
+const contacts=[['A','Marta Riva','marta@onda.example'],['Cc','Luca Conti','luca@onda.example'],['Ccn','Ada Villa','ada@studio.example']];
+function confirmMail(){
+ const changed=state.changed,group=contacts.slice();
+ if(changed)group[1]=['Cc','Giulia Neri','giulia@onda.example'];
+ return overlay(`<section class="pay stack"><div class="spread wrap"><h3 class="payTitle">Invio questo messaggio?</h3>${tag('3 destinatari','amber','mail')}</div>
+ <div class="origin">Chrome · <b>posta.example</b> &nbsp;·&nbsp; Da acquisti@studio.example</div>
+ ${changed?note('alert','È cambiato il destinatario in copia. Controlla il nuovo gruppo prima di dare il tuo sì.','tint compact'):''}
+ <div class="sendList">${group.map(([r,n,a],i)=>`<div class="row"><span class="who">${r}</span><div class="flex"><b class="${i===1&&changed?'amber':''}">${n}</b><span class="subline">${a}</span></div>
+ ${btn('deny','No','','smol ghost',`aria-label="Rifiuta ${n} e annulla tutto il gruppo"`)}</div>`).join('')}</div>
+ <div class="note"><b>Preventivo audio</b><br>Buongiorno, in allegato trovate la proposta per lo studio. Attendo un vostro riscontro.
+ <div class="row small" style="margin-top:7px">${I('file')} Preventivo.pdf · 148 kB</div></div>
+ <small>Il sì vale per questo messaggio e solo per queste persone. Un «No» annulla tutto il gruppo. Se cambia il testo, l’allegato o un indirizzo, te lo richiederò.</small>
+ ${actions(btn('deny','Annulla tutto')+primary('send','Invia a 3 persone','mail'))}</section>`,
+ {mail:true,site:'posta.example',notice:'Accesso pieno · attendo il tuo sì',foot:action('changeRecipient',changed?'Ripristina destinatario':'Simula cambio in Cc','person','ghost')});
+}
+function protection(){
+ const {protect,phase}=state;
+ if(phase==='mail')return confirmMail();
+ return settings(`<div class="row status">${box('shield',protect?'ok':'amber')}
+ <div class="flex"><h3>Chiedimi sempre prima di inviare</h3>
+ <span class="subline">${protect?'Attiva di serie · anche con Accesso pieno':'Protezione aggiuntiva disattivata'}</span></div>
+ ${toggle('protect','Chiedimi sempre prima di inviare',protect)}</div>
+ ${phase==='disable'?`<div class="frame stack"><h3>Disattivo la protezione degli invii?</h3>
+ ${note('alert','Con Accesso pieno potrò inviare un messaggio senza aspettare il tuo sì. Con «Su richiesta» continuerò a chiedertelo.','danger')}
+ ${actions(btn('disable','Disattiva','','warn')+primary('keep','Mantieni attiva','shield'))}</div>`:''}
+ <section class="stack frame"><div class="spread wrap"><h3>Prima che il messaggio parta</h3>${tag(protect?'Serve il tuo sì':'Accesso pieno',protect?'ok':'amber',protect?'lock':'alert')}</div>
+ <p>${protect?'Posso scrivere una bozza. Per inviarla aspetto il tuo sì, ogni volta.':'Con Accesso pieno, la bozza può partire senza un’altra conferma.'}</p>
+ <div>${item('person','Tutti i destinatari','Anche chi è in copia e in copia nascosta.')}
+ ${item('file','Testo e allegati','Se cambia qualcosa, la conferma precedente perde valore.')}</div></section>
+ <div class="frame stack"><div class="spread wrap"><h3>Prova con Accesso pieno</h3>${tag('Posta · Studio','','mail')}</div>
+ <div class="note"><b>Preventivo audio</b><br>Marta Riva e altre 2 persone · Preventivo.pdf</div>
+ ${phase==='unsafe'?note('alert','In questo caso il messaggio potrebbe partire subito. La simulazione non invia nulla.','tint'):''}
+ ${protect?'':actions(btn('keep','Riattiva','shield'))}
+ ${phase==='disable'?'':actions(primary('tryMail','Prova un invio','mail'))}</div>`);
+}
+
+
+// 20 · Si provano solo combinazioni interne al documento.
+const keys=[['Space','Spazio'],['KeyS','S'],['KeyB','B'],['KeyF','F']];
+const chord=n=>`<span class="shortcut"><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>${keys[n][1]}</kbd></span>`;
+function shortcuts(){
+ const {keys:selection,phase,conflict}=state;
+ const command=(name,i)=>`<div class="keyLine"><div class="flex"><b>${name}</b></div>${chord(selection[i])}
+ ${action('keyEdit'+i,'Cambia','pencil','ghost')}</div>`;
+ const edit=state.keyEditing;
+ const editor=edit===undefined?'':`<div class="stack tight rule"><label for="keyPick">${edit?'Arresto globale':'Apri la barra'}</label>
+ <div class="row wrap"><select id="keyPick" class="flex">${keys.map(([,label],i)=>`<option value="${i}" ${i===state.proposed?'selected':''}>Ctrl + Alt + ${label}</option>`).join('')}</select>
+ ${action('keyCancel','Annulla','','ghost')}${btn('keySave','Salva','','primary smol',conflict?'disabled':'')}</div></div>`;
+ let preview=phase==='open'?`<div class="hud">
+ <div class="row hudtop">${logo}<b>Barra aperta</b><span class="push"></span><small>Chrome · Sonora</small></div>
+ ${compose(state.draft,'Prova a scrivere una bozza','',false)}
+ <div class="spread"><small>Premi Esc una sola volta.</small>${stopButton()}</div></div>`:
+ phase==='halted'?`<div class="note"><b class="ok">${I('yes')} Arresto riuscito · ${state.stopSource}</b>
+ <p>Nessun altro clic. ${state.draft?'Bozza conservata · «'+e(state.draft)+'»':'La prova è terminata.'}</p></div>`:
+ `<div class="row"><span class="wordmark row">${word}sonora</span><span class="push small">TALOS al lavoro · barra chiusa</span></div>`;
+ return settings(`<div class="frame stack">
+ ${command('Apri la barra',0)}${command('Arresto globale',1)}
+ <div class="keyLine"><div class="flex"><b>Ferma con un solo tasto</b><span class="subline">Anche mentre scrivi nella barra. La bozza resta.</span></div><kbd class="keycap">Esc</kbd></div>
+ ${editor}${conflict?note('alert','Questa combinazione è già assegnata all’altro comando. Scegline una diversa. Le scorciatoie attive restano invariate.','tint'):''}
+ ${edit===undefined?actions(action('conflict','Simula un conflitto','alert','ghost')):''}</div>
+ <div class="frame stack"><h3>Prova da un altro programma</h3>
+ <p class="small">L’arresto globale funziona anche a barra chiusa. Qui puoi provarlo solo dentro il bozzetto, con i tasti o con i pulsanti.</p>
+ <div class="inset tryWindow"><div class="row small">${I('chrome')} Google Chrome · sonora.example</div>${preview}</div>
+ ${actions(phase==='halted'?primary('keyAgain','Riprova','rotate'):
+ btn('openBar',phase==='open'?'Chiudi barra':'Prova la barra','keyboard')+btn('global','Arresto globale','stop','warn')+btn('esc','Esc','stop'))}</div>`);
+}
+function keyStop(source){
+ if(scene===20&&!state.outcome)update({phase:'halted',stopSource:source});
+ else result('Attività fermata','Ho interrotto il compito. Nessun altro clic.','stop','bad');
+}
+// 21 · Importi del modello in centesimi. L’acquisto non modifica il contatore.
+function budget(kind,spend,limit){
+ const near=spend*5>=limit*4,full=spend>=limit;
+ const color=full?'bad':near?'amber':'ok';
+ const ratio=Math.floor(spend*100/limit);
+ if(kind==='A')return `<div class="limitLine"><div class="spread costHeader"><span>Costo del modello</span><span><b>${euro(spend)}</b> / ${euro(limit)}</span></div>
+ <div class="budgetBar ${full?'full':near?'near':''}" role="meter" aria-label="Costo del modello" aria-valuenow="${ratio}" aria-valuetext="${euro(spend)} su ${euro(limit)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${ratio}%"></i></div>
+ <div class="spread"><small>${ratio}% del limite</small><span class="small ${color}">Restano ${euro(limit-spend)}</span></div></div>`;
+ return `<div class="limitLine"><div class="spread costHeader"><span>Ancora disponibili</span><b class="${color}">${euro(limit-spend)}</b></div>
+ <dl class="pairs">${pair('Costo del modello',euro(spend))}${pair('Limite del modello',euro(limit))}</dl></div>`;
+}
+function budgetNotice(spend,limit,hold){
+ if(spend>=limit)return note('pause','<b>Limite raggiunto · in pausa</b><br>Per riprendere, aumenta il limite del modello.','danger compact');
+ if(hold)return note('pause','Il nuovo limite è pronto. Riprendi quando vuoi.','tint compact');
+ if(spend*5>=limit*4)return note('alert','<b>Hai usato almeno l’80%.</b> Al limite mi metto in pausa.','tint compact');
+ return line('clock','Ti avviso all’80% e mi fermo al limite.','amber');
+}
+const purchase=`<div class="spread rule purchase">${I('bag')}<span class="flex">Acquisto · tetto separato</span><b>42,90 € / 50,00 €</b></div>`;
+function usage(){
+ const {spend,limit,auto,frozen,editLimit,seconds=0}=state;
+ const full=spend>=limit;
+ const limitEdit=`<div class="note stack tight"><label for="cap"><b>Limite del modello per questo compito</b></label>
+ <div class="row"><input class="field flex" id="cap" inputmode="decimal" maxlength="7" value="${(state.limitText??((limit+50)/100).toFixed(2).replace('.',','))}">
+ <span>€</span>${action('cancelLimit','Annulla')}${action('saveLimit','Salva','','primary')}</div>
+ <small>Il tetto dell’acquisto resta 50,00 €.</small></div>`;
+ const body=`<div class="spread wrap tight">${heading(frozen?'In pausa':'Controllo il carrello')}${action('editLimit','Modifica limite','sliders','ghost')}</div>
+ ${budget(variants[21],spend,limit)}
+ ${editLimit?limitEdit:budgetNotice(spend,limit,frozen)}
+ ${purchase}<small>Pagamento da autorizzare. Il costo del modello è a parte.</small>`;
+ const control=full?primary('editLimit','Aumenta limite','plus'):auto?btn('pauseCost','Pausa','pause'):primary('startCost',frozen?'Riprendi':'Avvia prova','play');
+ return task(bar(body,`<div class="hudFoot">${editLimit?'':control}${!auto&&!frozen&&!editLimit?btn('tick','Simula un passo','next'):''}${stopButton()}</div>`,{time:new Date((38+seconds)*1000).toISOString().slice(14,19),cost:`OpenRouter · ${euro(spend)}`}),
+ {idle:frozen?'TALOS in pausa':editLimit?'Modifica del limite':'',cls:'costs',changed:true,turn:1});
+}
+function costStep(){
+ const s=state;
+ if(s.frozen||s.editLimit||s.outcome||scene!==21)return;
+ s.spend=Math.min(s.limit,s.spend+4);
+ s.seconds=(s.seconds||0)+1;
+ if(s.spend>=s.limit){
+  s.frozen=true;
+  s.auto=false;
+  $('#announce').textContent='Limite raggiunto. Attività in pausa.';
+ }else if(s.spend*5>=s.limit*4&&(s.spend-4)*5<s.limit*4){
+  $('#announce').textContent='Hai usato almeno l’80% del limite del modello.';
+ }
+ render();
+ if(s.auto)timer=setTimeout(costStep,1100);
+}
+// 22 · Le preferenze esistono solo nella memoria della scena.
+const durations=['Fino alla rimozione','Solo oggi','Solo per questo compito'];
+function preferenceEdit(){
+ const [kind,copy,until]=state.entry;
+ const select=(id,label,items,chosen)=>`<label class="stack small grow">${label}<select id="${id}">${items.map(t=>`<option ${t===chosen?'selected':''}>${t}</option>`).join('')}</select></label>`;
+ return `<div class="stack prefEdit"><div class="row wrap">
+ ${select('prefType','Tipo',['Programma','Regola'],kind)}${select('prefDuration','Durata',durations,until)}</div>
+ <label class="stack small">La tua preferenza<input class="field" id="prefText" maxlength="140" autocomplete="off" placeholder="Es. Apri i PDF con Edge." value="${e(copy)}"></label>
+ ${actions(btn('cancelEdit','Annulla')+primary('savePref','Salva','check'))}</div>`;
+}
+function preferences(){
+ const {prefs,editing,removed}=state;
+ const list=prefs.map(([kind,copy,duration],i)=>i===editing?preferenceEdit():`<div class="prefRow">${box(kind==='Programma'?'pc':'list')}
+ <div class="flex"><b>${e(copy)}</b><span class="subline">${kind} · ${duration}</span></div>
+ ${actions(btn('edit'+i,'Modifica','pencil','smol ghost',`aria-label="Modifica preferenza ${i+1}"`)+btn('forget'+i,'Dimentica','','smol',`aria-label="Dimentica preferenza ${i+1}"`))}</div>`).join('');
+ return settings(`<p>Dimmi quali programmi usare e quali regole seguire quando lavoro sul tuo PC.</p>
+ <section class="frame stack"><div class="spread"><h3>Le tue preferenze</h3>${tag(prefs.length+' sul PC','ok','pc')}</div>
+ ${list||(!prefs.length&&editing<0?'<p class="small">Nessuna preferenza salvata.</p>':'')}
+ ${editing===prefs.length?preferenceEdit():editing<0?actions(primary('newPref','Aggiungi preferenza','plus')):''}</section>
+ ${removed?`<div class="row note"><span class="flex">Preferenza dimenticata.</span>${action('undoForget','Annulla','undo')}</div>`:''}
+ ${note('shield','Una preferenza non concede nuovi permessi. Prima di inviare, pagare o eliminare per sempre valgono le protezioni che hai scelto.')}
+ <small>Le preferenze restano su questo PC fino alla scadenza o finché non scegli «Dimentica».</small>`);
+}
+
+
+// Apparato di revisione. Ogni anteprima usa una sola variante.
+const choices={
+ 12:['Dove vuoi leggere le istruzioni?',['Vicino al comando','Un cerchio e una freccia indicano un solo passo alla volta.'],['Nella barra','I numeri sulla pagina rimandano all’elenco dei passi.']],
+ 13:['Dove vuoi vedere le parole mentre parli?',['Sopra il campo','Il campo resta libero per scrivere. A frase finita ricevi la conferma.'],['Nel campo','Rileggi e modifica la frase prima di inviarla a TALOS.']],
+ 21:['Come preferisci controllare i consumi?',['Barra di avanzamento','Vedi subito il costo e quanto manca alla soglia di avviso.'],['Saldo in primo piano','Leggi subito quanto puoi ancora spendere per il modello.']]
+};
+function example(n,v){
+ if(n===12)return `<div class="previewFrame teachSample" inert><div>${targets({guide:v})}</div><div class="hud">${teachingInfo(v)}</div></div>`;
+ if(n===13)return `<div class="previewFrame" inert><div class="hud">${micStatus(true)}${provisional(v)}
+ ${compose(v==='A'?'':partial,'Scrivi una correzione','submit',false)}
+ <div class="hudFoot">${primary('finishVoice','Finisci la frase','mic')}${stopButton()}</div></div></div>`;
+ return `<div class="previewFrame" inert><div class="hud">${heading('Controllo il carrello')}${budget(v,84,100)}${budgetNotice(84,100,false)}${purchase}</div></div>`;
+}
+function compare(n){
+ compareScene=n;
+ const [q,...designs]=choices[n];
+ dialog.innerHTML=`<div class="spread dialogHead"><h3 id="dialogTitle">Quale versione preferisci?</h3>${ico('close','close','Chiudi')}</div>
+ <div class="dialogBody stack"><div class="spread wrap">${tabs('compare', ['12 · Insegnami','13 · Voce','21 · Consumi'],[12,13,21].indexOf(n),'Scena da confrontare')}
+ <span class="small">Barra mobile A · Scontrino A</span></div>
+ <h3>${q}</h3>
+ <div id="jumpCompare" class="row">${action('jumpA','Vedi A','back')}${action('jumpB','Vedi B','next')}<small>o scorri di lato</small></div>
+ <div class="comparison">${designs.map(([name,copy],i)=>{
+  const v=i?'B':'A';
+  return `<article class="variant"><h3>${v} · ${name} ${i?'':tag('Consigliata','amber')}</h3>
+  <p class="small caption">${copy}</p>${example(n,v)}
+  ${actions(btn('pick'+v,'Prova '+v+' nella scena','right',variants[n]===v?'primary':''))}</article>`;
+ }).join('')}</div>
+ <small>La scelta vale solo per questa anteprima. I due disegni restano separati.</small></div>`;
+ if(!dialog.open)dialog.showModal();
+ dialog.scrollTop=0;
+}
+
+
+function simulateInput(reason){
+ update({reason,phase:'',waited:false,high:false});
+ $('#announce').textContent='Pausa automatica. Il computer è tuo.';
+}
+function toggleMic(){
+ const s=state;
+ if(scene===14){
+  if(s.phase==='complete')return update({mic:!s.mic});
+  return update(s.mic?{mic:false,phase:'hold'}:{mic:true,phase:''});
+ }
+ if(scene===13&&s.mic&&s.phase==='heard')return update({mic:false,phase:'quiet',draft:s.beforeVoice||''});
+ update({mic:!s.mic});
+}
+function submit(){
+ const draft=state.draft.trim();
+ if(!draft)return toast('Scrivi prima un messaggio.');
+ if(scene===13)return acknowledge(draft);
+ if(scene===16){
+  toast('Messaggio ricevuto nella barra. Nessun clic eseguito.');
+  update({phase:'review',draft:''});
+ }
+}
+function handle(a){
+ const s=state;
+ if(/^go\d+$/.test(a))return go(Number(a.slice(2)));
+ if(/^compare\d$/.test(a))return compare([12,13,21][Number(a.at(-1))]);
+ if(/^pick[AB]$/.test(a)){
+  variants[compareScene]=a.at(-1);
+  dialog.close();
+  return go(compareScene);
+ }
+ if(/^jump[AB]$/.test(a))return dialog.querySelectorAll('.variant')[a==='jumpA'?0:1].scrollIntoView({block:'nearest',inline:'start'});
+ if(/^speed\d$/.test(a))return runSpeed(+a.at(-1));
+ if(/^edit\d+$/.test(a)||a==='newPref'){
+  const i=a==='newPref'?s.prefs.length:+a.slice(4);
+  return update({editing:i,entry:s.prefs[i]?.slice()||['Regola','',durations[0]],removed:null},'#prefText');
+ }
+ if(/^forget\d+$/.test(a)){
+  const i=+a.slice(6),removed={i,row:s.prefs.splice(i,1)[0]};
+  return update({removed,editing:s.editing===i?-1:s.editing>i?s.editing-1:s.editing});
+ }
+ switch(a){
+  case 'reset':return go(scene);
+  case 'next':return go(scene===22?12:scene+1);
+  case 'prev':return go(scene===12?22:scene-1);
+  case 'theme':
+   dark=!dark;
+   document.documentElement.dataset.talosMode=dark?'dark':'light';
+   drawNav();
+   return $('[data-a="theme"]').focus({preventScroll:true});
+  case 'compare':
+   if(s.auto){clearTimeout(timer);update({auto:false,frozen:true})}
+   return compare(variants[scene]?scene:compareScene);
+  case 'close':return dialog.close();
+  case 'stop':case 'esc':return keyStop(a==='stop'?'Ferma':'Esc');
+  case 'move':return update({high:!s.high});
+  case 'marks':return update({marks:!s.marks});
+  case 'teach0':case 'teach1':return update({mode:+a.at(-1)});
+  case 'delegate':return update({turn:2});
+  case 'hit3':return toast('«Rapida» costa 5,00 € in più. Prova «Standard».');
+  case 'hit1':return update({turn:1});
+  case 'hit2':
+   if(!s.turn)return toast('Scegli prima la consegna standard.');
+   return update({turn:2});
+  case 'receipt':return update({phase:'receipt'});
+  case 'over':return update({tooHigh:!s.tooHigh});
+  case 'approve':
+   if(!s.tooHigh)return result('Pagamento simulato','Ho controllato il totale e la ricevuta di Sonora. Un paio, 42,90 € con consegna standard.');
+   break;
+  case 'cancel':return result(scene===18?'File conservati':'Pagamento annullato',scene===18?'Ho lasciato i 3 file nella cartella Bozze.':'Le cuffie restano nel carrello. Nessun addebito.');
+  case 'manual':return result('Controlli tu','Ho sospeso vista e azioni. Nessun pagamento effettuato.','lock');
+  case 'pause':return update({paused:!s.paused});
+  case 'mic':return toggleMic();
+  case 'submit':return submit();
+  case 'example':return update({draft:'Solo standard'},'.compose input');
+  case 'interrupt':
+   return update({phase:'heard',beforeVoice:s.draft,draft:variants[13]==='B'?partial:s.draft});
+  case 'finishVoice':
+   if(variants[13]==='B')return update({phase:'edit',draft:s.draft===partial?correction:s.draft},'.compose input');
+   return acknowledge(correction,'voce');
+  case 'standard':return result('Consegna standard selezionata','Ho verificato il nuovo totale di 42,90 €. Nessun clic su «Rapida» e nessun pagamento.');
+  case 'break':return update({phase:'hold',mic:false});
+  case 'restartSpeech':return update({phase:'',mic:true});
+  case 'finishRequest':return update({phase:'complete',mic:false});
+  case 'add':return result('Un paio nel carrello','Aria S1 con consegna standard, 42,90 €. Mi sono fermato prima di pagare.');
+  case 'model0':case 'model1':
+   clearTimeout(timer);
+   return update({model:+a.at(-1),running:false});
+  case 'trySpeed':return runSpeed();
+  case 'mouse':case 'key':return simulateInput(a);
+  case 'idle':
+   update({waited:true});
+   return toast('È passato un minuto. Il controllo è ancora tuo.');
+  case 'return':return update({phase:'review'});
+  case 'work':
+   update({phase:'work',high:false});
+   return stage.focus({preventScroll:true});
+  case 'suspend':return update({phase:'private',mic:false,high:false});
+  case 'see':return update({phase:'',mic:false});
+  case 'expire':return update({phase:'expired'});
+  case 'recheck':
+   update({phase:''});
+   return toast('Cartella e 3 file ricontrollati. Serve una nuova scelta.');
+  case 'bin':case 'delete':
+   if(s.phase==='expired')return;
+   return a==='bin'?result('3 file nel Cestino','Puoi recuperarli dal Cestino. Nessun file eliminato definitivamente.','trash'):
+    result('Eliminazione simulata','Ho ricontrollato percorso e nomi. Solo i 3 file indicati sono stati eliminati definitivamente.','trash','amber');
+  case 'protect':return update(s.protect?{phase:s.phase==='disable'?'':'disable'}:{protect:true,phase:''});
+  case 'keep':return update({protect:true,phase:''});
+  case 'disable':return update({protect:false,phase:''});
+  case 'tryMail':return update({phase:s.protect?'mail':'unsafe'});
+  case 'changeRecipient':return update({changed:!s.changed});
+  case 'deny':return result('Nessun invio','La bozza è rimasta in Posta. Nessuno dei tre destinatari ha ricevuto il messaggio.','mail');
+  case 'send':return result('Invio simulato','Ho verificato il messaggio in Posta inviata. Preventivo.pdf per Marta, '+(s.changed?'Giulia':'Luca')+' e Ada. Il sì valeva solo per questo gruppo.','mail');
+  case 'openBar':return update({phase:s.phase==='open'?'':'open'},s.phase==='open'?'':'.compose input');
+  case 'global':return keyStop('arresto globale');
+  case 'keyAgain':return update({phase:''});
+  case 'conflict':return update({keyEditing:1,proposed:s.keys[0],conflict:true},'#keyPick');
+  case 'keyEdit0':case 'keyEdit1':{
+   const i=+a.at(-1);
+   return update({keyEditing:i,proposed:s.keys[i],conflict:false},'#keyPick');
+  }
+  case 'keySave':
+   if(s.conflict)return;
+   s.keys[s.keyEditing]=s.proposed;
+   toast('Scorciatoia aggiornata nella prova.');
+   return update({keyEditing:undefined,conflict:false});
+  case 'keyCancel':return update({keyEditing:undefined,conflict:false});
+  case 'tick':return costStep();
+  case 'startCost':
+   if(s.spend>=s.limit)return;
+   update({auto:true,frozen:false});
+   timer=setTimeout(costStep,900);
+   break;
+  case 'pauseCost':clearTimeout(timer);return update({auto:false,frozen:true});
+  case 'editLimit':
+   clearTimeout(timer);
+   update({editLimit:true,auto:false,frozen:s.frozen||s.auto,limitText:null},'#cap');
+   return $('#cap').select();
+  case 'cancelLimit':return update({editLimit:false});
+  case 'saveLimit':{
+   const raw=$('#cap').value.trim(),limit=Math.round(Number(raw.replace(',','.'))*100);
+   if(!/^\d{1,4}([.,]\d{1,2})?$/.test(raw)||limit<s.spend)return toast('Inserisci un importo di almeno '+euro(s.spend)+'.');
+   return update({limit,editLimit:false,frozen:s.frozen||limit===s.spend});
+  }
+  case 'cancelEdit':return update({editing:-1});
+  case 'savePref':
+   if(!s.entry[1].trim())return toast('Scrivi una preferenza prima di salvarla.');
+   s.entry[1]=s.entry[1].trim();
+   s.prefs[s.editing]=s.entry;
+   update({editing:-1,removed:null});
+   return toast('Preferenza salvata nella prova.');
+  case 'undoForget':
+   s.prefs.splice(s.removed.i,0,s.removed.row);
+   return update({removed:null,editing:s.editing>=s.removed.i?s.editing+1:s.editing});
+ }
+}
+dialog.addEventListener('close',()=>{if(!dialog.open)dialog.replaceChildren()});
+document.addEventListener('click',ev=>{
+ const el=ev.target.closest('[data-a]');
+ if(el&&!el.disabled&&!el.closest('[inert]'))handle(el.dataset.a);
+});
+document.addEventListener('input',ev=>{
+ const el=ev.target;
+ if(el.matches('.compose input'))state.draft=el.value;
+ if(el.id==='cap')state.limitText=el.value;
+ if(el.id==='prefText')state.entry[1]=el.value;
+});
+document.addEventListener('change',ev=>{
+ const {id,value}=ev.target;
+ if(id==='selector')go(+value);
+ if(id==='keyPick')update({proposed:+value,conflict:state.keys[1-state.keyEditing]===+value},'#keyPick');
+ if(id==='prefType')state.entry[0]=value;
+ if(id==='prefDuration')state.entry[2]=value;
+});
+function watching(){
+ return scene===16&&state.phase==='work'&&!dialog.open&&!state.outcome;
+}
+document.addEventListener('pointermove',ev=>{
+ if(watching()&&ev.target.closest('.browser')&&(ev.movementX||ev.movementY))simulateInput('mouse');
+});
+document.addEventListener('pointerdown',ev=>{
+ if(watching()&&ev.target.closest('.browser'))simulateInput('mouse');
+});
+document.addEventListener('keydown',ev=>{
+ if(ev.isComposing)return;
+ const el=ev.target;
+ if(!dialog.open&&!state.outcome){
+  const chordKey=ev.ctrlKey&&ev.altKey&&!ev.shiftKey&&!ev.metaKey;
+  const [barKey,globalKey]=state.keys.map(i=>keys[i][0]);
+  const stop=ev.key==='Escape'||(chordKey&&ev.code===globalKey);
+  if(stop&&(scene===20||stage.querySelector('[data-a="stop"]'))){
+   ev.preventDefault();
+   if(!ev.repeat)keyStop(ev.key==='Escape'?'Esc':'arresto globale');
+   return;
+  }
+  if(scene===20&&chordKey&&ev.code===barKey&&state.phase!=='halted'){
+   ev.preventDefault();
+   if(!ev.repeat)handle('openBar');
+   return;
+  }
+  if(watching()&&!el.closest('.hud,button,select,input')&&ev.key.length===1&&!ev.altKey&&!ev.ctrlKey&&!ev.metaKey){
+   ev.preventDefault();
+   return simulateInput('key');
+  }
+ }
+ if(el.matches('[role="button"]')&&[' ','Enter'].includes(ev.key)){ev.preventDefault();return handle(el.dataset.a)}
+ if(ev.key==='Enter'&&el.matches('input')){
+  ev.preventDefault();
+  if(el.id==='cap')handle('saveLimit');
+  else if(el.id==='prefText')handle('savePref');
+  else if(el.closest('.compose')&&scene!==20)submit();
+ }
+});
+go(12);
+
+</script>
+</body>
+</html>

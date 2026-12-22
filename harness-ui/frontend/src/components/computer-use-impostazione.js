@@ -79,7 +79,7 @@ function creaScheda(documento) {
   return { scheda, riga, titolo, segno, descrizione, etichetta, aiuto, interruttore };
 }
 
-export function montaComputerUseImpostazione({ documento = globalThis.document, fetchFn = globalThis.fetch?.bind(globalThis) } = {}) {
+export function montaComputerUseImpostazione({ documento = globalThis.document, fetchFn = globalThis.fetch?.bind(globalThis), esperienza = null } = {}) {
   if (!documento || typeof fetchFn !== 'function') return null;
   /* `stato`: null = non ancora letto; { acceso } = la risposta del server; 'non-disponibile' = la rotta risponde con un errore. */
   let stato = null; let errore = null; let parti = null; let salvando = false;
@@ -119,6 +119,7 @@ export function montaComputerUseImpostazione({ documento = globalThis.document, 
       : errore ? t('computer.settings.notSaved') : t('computer.settings.help');
     parti.interruttore.disabled = !disponibile || salvando;
     if (disponibile) parti.interruttore.checked = stato.acceso === true;
+    void esperienza?.aggiorna(parti);
   }
 
   async function leggi() {

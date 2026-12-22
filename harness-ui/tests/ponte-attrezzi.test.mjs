@@ -199,6 +199,21 @@ test('PONTE-12: il deposito a pezzi misura i byte degli argomenti VERI anche dal
   assert.equal(misure.ponte.misurati, misure.ponte.veri, 'dal ponte non si misura l\'involucro {name, arguments}');
 });
 
+test('PONTE-12L: in locale solo la parte conforme arriva al deposito, con gli stessi byte anche dal ponte', async () => {
+  const valido = { testo: 'Città', affermazioni: [], fonti: [], parte: { indice: 1, ultima: false } };
+  const errato = { ...valido, parte: { indice: 1, totale: 2 } };
+  for (const nome of ['research_deposit', 'tool_call']) {
+    const prepara = (id, args) => [id, nome, nome === 'tool_call' ? { name: 'research_deposit', arguments: args } : args];
+    const visti = [];
+    const { richieste } = await giro({ modello: 'local:fixture', livelloAccesso: 'ricerca',
+      task: { consegna: 'ricerca', ricercaId: 'ric-1', ricercaDomanda: 'domanda' },
+      componiRapportoRicercaFn: async a => { visti.push([a.parte, a.byteArgomenti]); return { ok: true, completo: false }; },
+      copione: [{ chiamate: [prepara('r1', errato), prepara('r2', valido)] }, { content: 'ok' }] });
+    assert.match(esitoDi(richieste, 'r1'), /REFUSED/);
+    assert.deepEqual(visti, [[valido.parte, Buffer.byteLength(JSON.stringify(valido))]]);
+  }
+});
+
 test('PONTE-13: a ponte SPENTO chi guarda vede `tool_call` com\'è (il kernel risponde «unknown tool»), a ponte acceso l\'attrezzo vero (H-06)', () => {
   const risposta = { role: 'assistant', content: null, tool_calls: [
     { id: 'x1', type: 'function', function: { name: 'tool_call', arguments: JSON.stringify({ name: 'notes_create', arguments: { title: 'a' } }) } },

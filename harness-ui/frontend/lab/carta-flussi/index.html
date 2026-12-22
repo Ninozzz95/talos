@@ -1,0 +1,95 @@
+<!doctype html>
+<!-- Carta dei flussi: the lab page of the headless shots (inquadrature.spec.mjs). Query: ?stato=corso|tetto|chiusura|forzato|finito
+     &vista=pc|telefono &tema=light|dark &lingua=en|it &grafo=1 (phone: the graph sheet). Real product modules and CSS, no copy:
+     the command above the card (conversazione.js), the card (carta-flussi/vista.js) and the EXISTING graph (montaGrafoWorkflow fed
+     by creaClientDeleghe, as app.js grafoDelFlusso does). No inline style on the card: it runs under the product CSP. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flow card lab</title>
+<link rel="stylesheet" href="../../src/styles/main.css">
+<style>
+  body { margin: 0; background: var(--talos-background); color: var(--talos-text); font-family: var(--talos-font-ui); }
+  .lab { display: grid; grid-template-columns: minmax(0, 760px) 420px; gap: 24px; padding: 32px; align-items: start; }
+  .lab[data-vista="telefono"] { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .lab aside { border-left: 1px solid var(--talos-border); background: var(--talos-panel); min-height: 90vh; }
+  .lab-menu { margin-top: 16px; max-width: 240px; }
+  .lab .talos-message { margin-bottom: 12px; }
+  .cf-grafo-vivo { min-height: 560px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "elkjs/lib/elk-api.js": "./elk-shim.js",
+  "@xyflow/system": "../../node_modules/@xyflow/system/dist/esm/index.js",
+  "d3-color": "../../node_modules/d3-color/src/index.js",
+  "d3-dispatch": "../../node_modules/d3-dispatch/src/index.js",
+  "d3-drag": "../../node_modules/d3-drag/src/index.js",
+  "d3-ease": "../../node_modules/d3-ease/src/index.js",
+  "d3-interpolate": "../../node_modules/d3-interpolate/src/index.js",
+  "d3-selection": "../../node_modules/d3-selection/src/index.js",
+  "d3-timer": "../../node_modules/d3-timer/src/index.js",
+  "d3-transition": "../../node_modules/d3-transition/src/index.js",
+  "d3-zoom": "../../node_modules/d3-zoom/src/index.js"
+} }
+</script>
+</head>
+<body>
+<main class="lab" id="lab"></main>
+<script type="module">
+  import { impostaLingua } from '../../src/components/lingua.js';
+  import { cartaPC, cartaTelefono, pannello, menu, segnapostoGrafo } from '../../src/components/carta-flussi/vista.js';
+  import { creaMessaggioUtente, creaMessaggioTalos } from '../../src/components/conversazione.js';
+  import { creaClientDeleghe } from '../../src/components/grafo/run-dalle-deleghe.js';
+  import { montaGrafoWorkflow } from '../../src/components/grafo-workflow.js';
+  import { creaClientGrafo } from '../../src/components/workflow-graph-client.js';
+  import ELK from 'elkjs/lib/elk-api.js';
+  import { SCENE, fattiDelGrafo, MESSAGGI } from './scene.js';
+
+  const q = new URLSearchParams(location.search);
+  const stato = SCENE[q.get('stato')] ? q.get('stato') : 'corso';
+  const lingua = q.get('lingua') === 'it' ? 'it' : 'en';
+  document.documentElement.dataset.theme = q.get('tema') === 'light' ? 'light' : 'dark';
+  impostaLingua(lingua);
+  // the product's icon sprite (the graph draws <use href="#…">), taken from the page template the app ships
+  const pagina = await (await fetch('../../index.template.html')).text();
+  const sprite = pagina.match(/<svg width="0" height="0" class="talos-sprite"[\s\S]*?<\/svg>/u)?.[0];
+  if (sprite) document.body.insertAdjacentHTML('afterbegin', sprite);
+
+  const m = SCENE[stato]();
+  const lab = document.getElementById('lab');
+  const vista = q.get('vista') === 'telefono' ? 'telefono' : 'pc';
+  lab.dataset.vista = vista;
+  const testi = MESSAGGI[lingua];
+  const dopo = stato === 'finito' ? testi.finito : stato === 'forzato' ? testi.forzato : null;
+  // the phone's full sheet, the same markup monta.js html() draws
+  const foglio = `<div class="cf-foglio-grafo" role="dialog" aria-modal="true"><button type="button" class="cf-icon-btn" data-azione="chiudiFoglio" aria-label="Close">×</button>${segnapostoGrafo('foglio', 'verticale')}</div>`;
+  if (vista === 'pc') {
+    lab.innerHTML = `<section id="chat"><div class="cf-host">${cartaPC(m, { titolo: 'Research' })}</div><div class="lab-menu">${menu(m)}</div></section><aside>${pannello(m, { scheda: q.get('scheda') === 'aiutanti' ? 'aiutanti' : 'grafo', titolo: 'Research' })}</aside>`;
+  } else {
+    lab.innerHTML = `<section id="chat"><div class="cf-host">${cartaTelefono(m, { titolo: 'Research' })}${q.get('grafo') === '1' ? foglio : menu(m, { telefono: true })}</div></section>`;
+  }
+  // the command above the card, then (when the run ended) TALOS's line after it
+  const chat = document.getElementById('chat');
+  const host = chat.querySelector('.cf-host');
+  chat.insertBefore(creaMessaggioUtente({ testo: testi.utente, ora: '10:00' }), host);
+  chat.insertBefore(creaMessaggioTalos({ modello: 'openai/gpt-5-mini', ora: '10:00', paragrafi: [testi.prima] }), host);
+  if (dopo) host.after(creaMessaggioTalos({ modello: 'openai/gpt-5-mini', ora: '10:05', paragrafi: [dopo] }));
+
+  // the EXISTING graph, mounted the way app.js grafoDelFlusso does (deleghe client, sorgente ancheVuota, the host's orientation)
+  for (const segnaposto of document.querySelectorAll('.cf-grafo-host')) {
+    const nodo = document.createElement('div');
+    nodo.className = 'cf-grafo-vivo';
+    segnaposto.append(nodo);
+    const deleghe = creaClientDeleghe({ leggi: async () => fattiDelGrafo(stato), titolo: 'Delegations' });
+    const sorgente = await deleghe.sorgente({ ancheVuota: true });
+    montaGrafoWorkflow(nodo, {
+      client: { ...creaClientGrafo({ fetchFn: async () => new Response('{}', { status: 404 }), sessionId: 'radice', EventSourceCtor: null }), ...deleghe }, sorgente, orientamento: segnaposto.dataset.orientamento, storage: null,
+      sessione: { id: 'radice:flusso:run-1', nome: 'Research', modello: 'openai/gpt-5-mini' },
+      creaElk: () => new ELK({ workerUrl: new URL('../../node_modules/elkjs/lib/elk-worker.min.js', location.href).href }),
+    });
+  }
+  document.body.dataset.pronto = '1';
+</script>
+</body>
+</html>

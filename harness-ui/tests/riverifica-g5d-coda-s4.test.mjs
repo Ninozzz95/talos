@@ -30,6 +30,11 @@ async function aspetta(condizione, cosa) {
   assert.fail(`mai successo: ${cosa}`);
 }
 const riposa = async () => { for (let i = 0; i < 30; i += 1) { await passo(); await new Promise((r) => setTimeout(r, 10)); } };
+/** The turn is over for the registry (an event, so a condition), then the usual pause. */
+const riposaAGiroFinito = async (b, sessionId) => {
+  await aspetta(() => b.registro.elenca().find((s) => s.sessionId === sessionId)?.conclusa === true, 'il giro finisce');
+  await riposa();
+};
 
 function banco(cartellaStore, cartella, domande) {
   return registroAGiri(cartellaStore, {
@@ -67,7 +72,7 @@ test('G5D-REV-02 (S4) — a goal turn that fails after writing the README: after
   b.registro.resume(sessionId, 'what is the weather like?'); // la persona parla, a obiettivo in pausa: il suo giro non scrive niente
   await aspetta(() => b.giri.length === giriPrima + 2, 'premessa: il giro della persona parte');
   b.giri.at(-1).concludi(fine);
-  await riposa();
+  await riposaAGiroFinito(b, sessionId);
   const ripresa = await b.registro.riprendiObiettivo(sessionId);
   assert.equal(ripresa.ok, true, 'premessa: la persona riprende l\'obiettivo');
   await aspetta(() => domande.length === 1, 'premessa: il ciclo della ripresa chiede al giudice');
@@ -161,7 +166,7 @@ test('G5D-RIV-04 (controllo M6) — il PAVIMENTO (senza contratto): un giro dell
   b.registro.resume(sessionId, 'also check the badge');
   await aspetta(() => b.giri.length === giriPrima + 2, 'premessa: il giro della persona parte');
   b.giri.at(-1).concludi(fine);
-  await riposa();
+  await riposaAGiroFinito(b, sessionId);
   sospese[0](no('obiettivo'));
   await aspetta(() => domande.length === 2, 'premessa: il ciclo rifatto chiede al giudice');
   const secondo = domande[1];
@@ -239,9 +244,9 @@ test('G5D-RIV-06 (S3) — a person turn that ends while the judge thinks: the re
   b.registro.resume(sessionId, 'also check the badge');
   await aspetta(() => b.giri.length === giriPrima + 2, 'premessa: il giro della persona parte');
   b.giri.at(-1).concludi(fine); // finisce mentre il giudice pensa
-  await riposa();
+  await riposaAGiroFinito(b, sessionId);
   sospese[0](no('c2'));
-  const fino = Date.now() + 3000;
+  const fino = Date.now() + 15_000; // the loop ends as soon as the goal is no longer active
   for (let risposte = 1; Date.now() < fino; await new Promise((r) => setTimeout(r, 5))) {
     while (risposte < sospese.length) { sospese[risposte](si); risposte += 1; }
     if (b.registro.statoObiettivo(sessionId).obiettivo.stato !== 'attivo') break;
@@ -273,10 +278,10 @@ test('G5D-RIV-07 (controllo, il PAVIMENTO) — lo stesso caso di G5D-RIV-06 senz
   b.registro.resume(sessionId, 'also check the badge');
   await aspetta(() => b.giri.length === giriPrima + 2, 'premessa: il giro della persona parte');
   b.giri.at(-1).concludi(fine); // finisce mentre il giudice pensa
-  await riposa();
+  await riposaAGiroFinito(b, sessionId);
   sospese[0](no('obiettivo'));
   const siDelTesto = JSON.stringify({ verdicts: [{ id: 'obiettivo', verdict: 'yes', reason: 'install documented', evidence: [{ path: 'README.md', sha256: impronta(README) }] }] });
-  const fino = Date.now() + 3000;
+  const fino = Date.now() + 15_000; // the loop ends as soon as the goal is no longer active
   for (let risposte = 1; Date.now() < fino; await new Promise((r) => setTimeout(r, 5))) {
     while (risposte < sospese.length) { sospese[risposte](siDelTesto); risposte += 1; }
     if (b.registro.statoObiettivo(sessionId).obiettivo.stato !== 'attivo') break;

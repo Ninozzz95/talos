@@ -139,7 +139,7 @@ test('BOL-09 la riga «Posso» toccata sulla carta arriva a chi monta il ciclo',
 test('BOL-10 cassa, conferma singola, conferme insieme e mano: ogni porta la sua carta e la sua risposta', () => {
   const { b, canale } = scena();
   canale.arriva({ tipo: 'domanda', id: 'c', porta: 'conferma', dati: { protezione: 'pagamento', totale: { importo: 10, valuta: 'EUR' }, dominio: 'a.example', metodo: null, tetto: null } });
-  clic(bottone(b.nodo, 'Paga 10,00 €'));
+  clic(bottone(b.nodo, 'Autorizza 10,00 €'));
   assert.deepEqual(canale.mandati.at(-1), { tipo: 'risposta', id: 'c', valore: 'si' });
   canale.arriva({ tipo: 'domanda', id: 'u', porta: 'conferma', dati: { protezione: 'credenziale', prova: 'Accedi' } });
   assert.match(b.nodo.textContent, /Password/u);
@@ -155,10 +155,17 @@ test('BOL-10 cassa, conferma singola, conferme insieme e mano: ogni porta la sua
 
 test('BOL-11 alla fine: la frase del codice e chi ha deciso, poi il campo torna', () => {
   const { b, canale } = scena();
-  canale.arriva({ tipo: 'evento', evento: { name: 'talos.computer-use-esito', value: { esito: 'completato', motivo: 'completato', decisioni: [{ passo: 1, protezione: 'credenziale', fonte: 'si-carta' }], spese: [] } } });
-  assert.match(b.nodo.textContent, /Fatto\./u);
+  canale.arriva({ tipo: 'evento', evento: { name: 'talos.computer-use-esito', value: { esito: 'riuscito', motivo: 'completato', verificato: true, decisioni: [{ passo: 1, protezione: 'credenziale', fonte: 'si-carta' }], spese: [] } } });
+  assert.match(b.nodo.textContent, /Compito completato e verificato\./u);
   assert.match(b.nodo.textContent, /Col tuo sì alla carta/u);
   assert.ok(b.nodo.querySelector('textarea'));
+});
+
+test('BOL-11b the opposite: an end that was not verified never says it was completed', () => {
+  const { b, canale } = scena();
+  canale.arriva({ tipo: 'evento', evento: { name: 'talos.computer-use-esito', value: { esito: 'riuscito', motivo: 'completato', decisioni: [], spese: [] } } });
+  assert.doesNotMatch(b.nodo.textContent, /Fatto\.|completato e verificato/u);
+  assert.match(b.nodo.textContent, /Risultato non verificato/u);
 });
 
 /* Decisione 274 (owner 05/11 23:12): mentre TALOS lavora, senza domanda e senza fine, la bolla è SOLO la pillola, come nel bozzetto

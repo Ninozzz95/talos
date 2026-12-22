@@ -40,6 +40,12 @@ async function conversazioneFermataDallaPersona({ registro, giri }) {
   return sessionId;
 }
 const riposa = async () => { for (let i = 0; i < 20; i += 1) { await passo(); await new Promise((r) => setTimeout(r, 10)); } };
+/** On a slow public machine 200 ms may end before the turn does: wait until the registry says it is over (15 s at most), then settle. */
+const riposaAGiroFinito = async (b, sessionId) => {
+  const fino = Date.now() + 15_000;
+  while (Date.now() < fino && b.registro.elenca().find((s) => s.sessionId === sessionId)?.conclusa !== true) await new Promise((r) => setTimeout(r, 10));
+  await riposa();
+};
 function scrive(giro, cartella, nome, testo) {
   writeFileSync(join(cartella, nome), testo);
   const { onEvento } = giro.input;
@@ -122,7 +128,7 @@ test('G6-REV-03 (S4) — ripreso dopo «bloccato», il modello lo blocca di nuov
   assert.equal(bloccato.ok, true, `premessa: al terzo giro «bloccato» si accetta (${bloccato.messaggio})`);
   assert.equal(stato().motivo?.tipo, 'bloccato', 'premessa: pausa col motivo');
   b.giri.at(-1).concludi(fine);
-  await riposa();
+  await riposaAGiroFinito(b, sessionId);
   assert.equal((await b.registro.riprendiObiettivo(sessionId)).ok, true, 'premessa: la persona riprende');
   await aspetta(() => b.giri.length === prima + 4, 'premessa: il primo giro dopo la ripresa');
   const di_nuovo = await b.giri.at(-1).input.onObiettivoFn('goal_update', { status: 'blocked', reason: 'the API key is missing' }, { fase: 'anteprima' });
@@ -282,7 +288,7 @@ test('G6-RIV-05 CONTROLLO — il motivo di «bloccato»: tagliato a 500, spazi e
   const esito = await b.giri.at(-1).input.onObiettivoFn('goal_update', { status: 'blocked', reason: strano }, { fase: 'esegui' });
   assert.equal(esito.ok, true, JSON.stringify(esito));
   b.giri.at(-1).concludi(fine);
-  await riposa();
+  await riposaAGiroFinito(b, sessionId);
   const dettaglio = b.registro.statoObiettivo(sessionId).obiettivo.motivo.dettaglio;
   assert.equal([...dettaglio].length, 500, 'tagliato a 500 caratteri');
   assert.ok(!/\n/u.test(dettaglio), 'niente a capo');
@@ -313,7 +319,7 @@ test('G6-REV-05 (S5) — «complete» detto, poi l\'obiettivo va in pausa: alla 
   assert.equal((await b.giri.at(-1).input.onObiettivoFn('goal_update', { status: 'complete' }, { fase: 'esegui' })).ok, true, 'premessa: «complete»');
   await b.registro.pausaObiettivo(sessionId); // la persona mette in pausa prima che il ciclo decida
   b.giri.at(-1).concludi(fine);
-  await riposa();
+  await riposaAGiroFinito(b, sessionId);
   assert.equal(b.registro.statoObiettivo(sessionId).obiettivo.stato, 'in-pausa', 'premessa: in pausa');
   assert.equal((await b.registro.riprendiObiettivo(sessionId)).ok, true, 'premessa: la persona riprende');
   await aspetta(() => b.giri.length === prima + 2, 'il ciclo della ripresa riparte coi rossi');

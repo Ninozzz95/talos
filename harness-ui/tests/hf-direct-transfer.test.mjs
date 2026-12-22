@@ -182,3 +182,84 @@ test('R58-3 Cancel on a FAILED download answers true and removes the partial, it
   assert.equal(await store.inspect('org-model'), null);
   assert.equal(await transfer.cancel('org-model'), false, 'a cancelled download is not cancelled twice');
 });
+
+test('R88-1 weights deleted after a finished download: «Download again» (resume) fetches them and the model is ready again', async (t) => {
+  let chiamate = 0;
+  const { root, store, transfer } = await setup(t, async () => {
+    chiamate += 1;
+    return { ok: true, status: 200, body: ReadableStream.from([bytes]), headers: new Headers({ 'content-length': String(bytes.length) }) };
+  });
+  await transfer.start(manifest());
+  await t.waitFor(() => assert.equal(transfer.status('org-model').state, 'ready'), { timeout: 5000, interval: 10 });
+  const { unlink } = await import('node:fs/promises');
+  await unlink(join(root, 'org-model', 'model.gguf'));
+  assert.equal((await store.inspect('org-model')).state, 'missing');
+  assert.equal((await transfer.listStatuses()).some((s) => s.id === 'org-model' && s.state === 'ready'), false, 'the queue no longer says ready');
+  assert.notEqual(await transfer.resume('org-model'), false, 'resume starts the download again');
+  await t.waitFor(() => assert.equal(transfer.status('org-model').state, 'ready'), { timeout: 5000, interval: 10 });
+  assert.equal(chiamate, 2);
+  assert.deepEqual(await readFile(join(root, 'org-model', 'model.gguf')), bytes);
+  assert.equal((await store.inspect('org-model')).state, 'ready');
+});
+
+test('R88-2 AL CONTRARIO: a ready model with its weights is not restarted, and an imported one with its weights gone is never sent to the Hub', async (t) => {
+  let chiamate = 0;
+  const { root, store, transfer } = await setup(t, async () => { chiamate += 1; throw new Error('the Hub must not be called'); });
+  await mkdir(join(root, 'org-model'), { recursive: true });
+  await writeFile(join(root, 'org-model', 'model.gguf'), bytes);
+  await store.register({ ...manifest(), state: 'ready' });
+  await transfer.listStatuses();
+  assert.equal(await transfer.resume('org-model'), false);
+  await store.register({ ...manifest(), id: 'importato', repo: 'local-upload', path: 'importato', state: 'ready' });
+  assert.equal((await store.inspect('importato')).state, 'missing');
+  assert.equal(await transfer.resume('importato'), false);
+  assert.equal(chiamate, 0);
+});
+
+test('R88-3: a stale «ready» record is replaced by a new download even without listing first; an imported model with a ready record is never sent to the Hub', async (t) => {
+  let chiamate = 0;
+  const { root, store, transfer } = await setup(t, async () => {
+    chiamate += 1;
+    return { ok: true, status: 200, body: ReadableStream.from([bytes]), headers: new Headers({ 'content-length': String(bytes.length) }) };
+  });
+  await transfer.start(manifest());
+  await t.waitFor(() => assert.equal(transfer.status('org-model').state, 'ready'), { timeout: 5000, interval: 10 });
+  const { unlink } = await import('node:fs/promises');
+  await unlink(join(root, 'org-model', 'model.gguf'));
+  assert.notEqual(await transfer.resume('org-model'), false, 'the ready record in memory must not hide the missing file');
+  await t.waitFor(() => assert.equal(transfer.status('org-model').state, 'ready'), { timeout: 5000, interval: 10 });
+  assert.equal(chiamate, 2);
+  const importato = await transfer.importStream(Readable.from([bytes]), { id: 'local-gguf', filename: 'qwen.gguf', name: 'Qwen locale', expectedBytes: bytes.length });
+  assert.equal(importato.state, 'ready');
+  await transfer.listStatuses(); // the list writes a «ready» record for the imported model too
+  await unlink(join(root, 'local-gguf', 'qwen.gguf'));
+  assert.equal((await store.inspect('local-gguf')).state, 'missing');
+  assert.equal(await transfer.resume('local-gguf'), false);
+  assert.equal(transfer.status('local-gguf')?.state === 'ready', false, 'no stale «ready» left for a file that is gone');
+  assert.equal(chiamate, 2);
+});
+
+test('R88-4 «Download again» on a RENAMED model whose weights are gone ends ready, with its name (setState no longer trips on .name.json)', async (t) => {
+  const { root, store, transfer } = await setup(t, async () => ({ ok: true, status: 200, body: ReadableStream.from([bytes]), headers: new Headers({ 'content-length': String(bytes.length) }) }));
+  await transfer.start(manifest());
+  await t.waitFor(() => assert.equal(transfer.status('org-model').state, 'ready'), { timeout: 5000, interval: 10 });
+  await store.rename('org-model', 'Il mio modello');
+  const { unlink } = await import('node:fs/promises');
+  await unlink(join(root, 'org-model', 'model.gguf'));
+  assert.notEqual(await transfer.resume('org-model'), false);
+  await t.waitFor(() => assert.notEqual(transfer.status('org-model').state, 'running'), { timeout: 5000, interval: 10 });
+  await t.waitFor(() => assert.ok(['ready', 'failed'].includes(transfer.status('org-model').state)), { timeout: 5000, interval: 10 });
+  assert.equal(transfer.status('org-model').reason, null, `reason ${transfer.status('org-model').reason}`);
+  assert.equal(transfer.status('org-model').state, 'ready');
+  const suDisco = await store.inspect('org-model');
+  assert.equal(suDisco.state, 'ready');
+  assert.equal(suDisco.name, 'Il mio modello');
+});
+
+test('R88-5 AL CONTRARIO: a model whose weights are gone is not listed as a download at all (not ready, not paused)', async (t) => {
+  const { store, transfer } = await setup(t, async () => { throw new Error('the Hub must not be called'); });
+  await store.register({ ...manifest(), state: 'ready' });
+  assert.equal((await store.inspect('org-model')).state, 'missing');
+  assert.equal((await transfer.listStatuses()).find((s) => s.id === 'org-model'), undefined);
+  assert.equal(transfer.status('org-model'), null);
+});

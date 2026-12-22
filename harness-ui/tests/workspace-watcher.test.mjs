@@ -4,7 +4,34 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-import { creaGestoreWorkspaceWatcher } from '../src/workspace-watcher.mjs';
+import { creaGestoreWorkspaceWatcher, DEBOUNCE_MS } from '../src/workspace-watcher.mjs';
+
+/*
+ * 17/12 (prove veloci, pezzo 4a): niente piu attese fisse "per sicurezza".
+ * - Un evento ATTESO si aspetta con `attendi`, col TETTO di prima (700 ms dalla scrittura):
+ *   un watcher piu lento di prima fallisce ancora.
+ * - Dopo l evento si guarda ancora per `QUIETE_MS`: la finestra di prima (scrittura + 700 ms)
+ *   e sempre coperta, perche l evento non arriva mai prima del debounce.
+ * - Un evento che NON deve arrivare si aspetta per DEBOUNCE_MS del codice + margine: mai meno.
+ */
+const TETTO_EVENTO_MS = 700;
+const QUIETE_MS = 300;
+const FINESTRA_ASSENZA_MS = DEBOUNCE_MS + 300;
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+async function attendi(condizione, { entro = TETTO_EVENTO_MS, ogni = 20, messaggio = 'evento non arrivato in tempo' } = {}) {
+  const fine = Date.now() + entro;
+  while (!condizione()) {
+    if (Date.now() >= fine) assert.fail(`${messaggio} (tetto ${entro} ms)`);
+    await pausa(ogni);
+  }
+}
+/** Prova che il watcher e VIVO prima di una prova al contrario: un file visibile, il suo evento, poi si azzera. */
+async function watcherVivo(radice, ricevuti) {
+  writeFileSync(join(radice, 'vivo.txt'), 'x');
+  await attendi(() => ricevuti.length >= 1, { entro: 800 + TETTO_EVENTO_MS, messaggio: 'il watcher non e partito' });
+  assert.deepEqual(ricevuti.flat(), ['vivo.txt']);
+  ricevuti.length = 0;
+}
 
 test('WATCHER-NATIVE-SINGLE-25 — un workspace profondo usa una sola registrazione nativa ricorsiva', () => {
   const chiamate = [];
@@ -32,7 +59,7 @@ test('WATCHER-NATIVE-SINGLE-25 — un workspace profondo usa una sola registrazi
   }
 });
 
-test('WATCHER-NATIVE-NULL-FILENAME-26 — un evento senza nome forza un refresh generico senza crash', async () => {
+test('WATCHER-NATIVE-NULL-FILENAME-26 — un evento senza nome forza un refresh generico senza crash', async (t) => {
   let listener;
   const watcher = {
     on() { return watcher; },
@@ -45,11 +72,16 @@ test('WATCHER-NATIVE-NULL-FILENAME-26 — un evento senza nome forza un refresh 
     },
   });
   const ricevuti = [];
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const stop = gestore.guardaWorkspace(`C:\\workspace\\talos-null-${process.pid}`, (percorsi) => ricevuti.push(percorsi));
   try {
     listener('rename', null);
-    await new Promise((r) => setTimeout(r, 500));
+    t.mock.timers.tick(DEBOUNCE_MS - 1);
+    assert.deepEqual(ricevuti, [], 'il debounce non va saltato');
+    t.mock.timers.tick(500 - (DEBOUNCE_MS - 1)); // il vecchio tetto: 500 ms
     assert.deepEqual(ricevuti, [['.']]);
+    t.mock.timers.tick(5_000);
+    assert.deepEqual(ricevuti, [['.']], 'un solo refresh');
   } finally {
     stop();
   }
@@ -57,9 +89,9 @@ test('WATCHER-NATIVE-NULL-FILENAME-26 — un evento senza nome forza un refresh 
 
 // ⭐ Disco VERO, chokidar VERO — stesso principio di workspace-tree.test.mjs:
 // un watcher non si prova bene con un mock, il suo intero scopo è
-// reagire a eventi del filesystem reale. I tempi (attese fisse) sono
-// intenzionalmente generosi: un timer di test troppo stretto sarebbe
-// più fragile del codice che prova.
+// reagire a eventi del filesystem reale. Dal 17/12 si aspetta l evento
+// stesso (tetto invariato), non un tempo fisso; le prove al contrario
+// aspettano DEBOUNCE_MS del codice + margine.
 function radiceVera() {
   // 13/09: la radice di prova NON nasce nella cartella temporanea del sistema.
   // Sui runner GitHub TEMP ha un nome CORTO 8.3 (RUNNER~1): libuv riceve da
@@ -90,10 +122,11 @@ test('⭐⭐⭐ un file nuovo genera un evento col suo percorso relativo, mai la
   const ricevuti = [];
   const stop = guardaWorkspace(radice, (percorsi) => ricevuti.push(percorsi));
   try {
-    await new Promise((r) => setTimeout(r, 800));
+    await pausa(FINESTRA_ASSENZA_MS);
     assert.equal(ricevuti.length, 0, 'la scansione iniziale non deve generare eventi');
     writeFileSync(join(radice, 'nuovo.txt'), 'ciao');
-    await new Promise((r) => setTimeout(r, 700));
+    await attendi(() => ricevuti.length >= 1);
+    await pausa(QUIETE_MS);
     assert.equal(ricevuti.length, 1);
     assert.deepEqual(ricevuti[0], ['nuovo.txt']);
   } finally {
@@ -108,9 +141,9 @@ test('⭐⭐⭐ una raffica di scritture diventa UN solo evento (debounce), non 
   const ricevuti = [];
   const stop = guardaWorkspace(radice, (percorsi) => ricevuti.push(percorsi));
   try {
-    await new Promise((r) => setTimeout(r, 800));
     for (let i = 0; i < 5; i++) writeFileSync(join(radice, `raffica-${i}.txt`), 'x');
-    await new Promise((r) => setTimeout(r, 700));
+    await attendi(() => ricevuti.length >= 1);
+    await pausa(QUIETE_MS);
     assert.equal(ricevuti.length, 1, 'una raffica deve coalescere in UN evento');
     assert.equal(ricevuti[0].length, 5);
   } finally {
@@ -125,10 +158,10 @@ test('⛔⛔⛔ AL CONTRARIO — .git e node_modules non generano MAI un evento,
   const ricevuti = [];
   const stop = guardaWorkspace(radice, (percorsi) => ricevuti.push(percorsi));
   try {
-    await new Promise((r) => setTimeout(r, 800));
+    await watcherVivo(radice, ricevuti);
     writeFileSync(join(radice, '.git', 'HEAD'), 'ref: refs/heads/master');
     writeFileSync(join(radice, 'node_modules', 'pacchetto.js'), 'x');
-    await new Promise((r) => setTimeout(r, 700));
+    await pausa(FINESTRA_ASSENZA_MS);
     assert.equal(ricevuti.length, 0);
   } finally {
     stop();
@@ -145,11 +178,11 @@ test('⛔⛔⛔ AL CONTRARIO — lo stato interno di Harness non riattiva il wat
   const ricevuti = [];
   const stop = guardaWorkspace(radice, (percorsi) => ricevuti.push(percorsi));
   try {
-    await new Promise((r) => setTimeout(r, 800));
+    await watcherVivo(radice, ricevuti);
     writeFileSync(join(radice, '.sessions-store', 'session.jsonl'), '{}');
     writeFileSync(join(radice, '.automations', 'job.json'), '{}');
     writeFileSync(join(radice, '.generated-images', 'image.png'), 'x');
-    await new Promise((r) => setTimeout(r, 700));
+    await pausa(FINESTRA_ASSENZA_MS);
     assert.equal(ricevuti.length, 0, 'i file interni non devono diventare eventi workspace');
   } finally {
     stop();
@@ -166,9 +199,9 @@ test('⭐⭐⭐ due sottoscrittori sulla stessa cartella condividono UN watcher,
   const stop2 = guardaWorkspace(radice, (p) => ricevuti2.push(p));
   try {
     assert.equal(quantiWatcherAttiviPerTest(), 1, 'deduplicato — un solo watcher per cartella');
-    await new Promise((r) => setTimeout(r, 800));
     writeFileSync(join(radice, 'condiviso.txt'), 'x');
-    await new Promise((r) => setTimeout(r, 700));
+    await attendi(() => ricevuti1.length >= 1 && ricevuti2.length >= 1);
+    await pausa(QUIETE_MS);
     assert.equal(ricevuti1.length, 1);
     assert.equal(ricevuti2.length, 1);
   } finally {
@@ -213,9 +246,9 @@ test('⛔⛔⛔ AL CONTRARIO — un sottoscrittore che lancia non blocca gli ALT
   const stopRotto = guardaWorkspace(radice, () => { throw new Error('sottoscrittore rotto, apposta'); });
   const stopDopo = guardaWorkspace(radice, (p) => ricevutiDopo.push(p));
   try {
-    await new Promise((r) => setTimeout(r, 800));
     writeFileSync(join(radice, 'nuovo.txt'), 'x');
-    await new Promise((r) => setTimeout(r, 700));
+    await attendi(() => ricevutiPrima.length >= 1 && ricevutiDopo.length >= 1, { messaggio: 'un sottoscrittore non ha ricevuto' });
+    await pausa(QUIETE_MS);
     assert.equal(ricevutiPrima.length, 1, 'il sottoscrittore PRIMA di quello rotto riceve comunque l\'evento');
     assert.equal(ricevutiDopo.length, 1, 'il sottoscrittore DOPO quello rotto riceve comunque l\'evento — questo è il bug reale trovato');
   } finally {

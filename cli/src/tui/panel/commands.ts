@@ -23,6 +23,7 @@ import {PROCESS_FILTERS,processDetail,processItems,processMatch,processOf,proces
 import {boardCardAt,boardFilterRow,boardLaneRows,boardMatches,boardMove,boardTableRows,type BoardPick,type BoardRow} from './board.ts';
 import {contextCompactionItems,contextFactItems,contextHeadRows,contextKeptRows,contextOverviewRows,contextOwnSettingsRows,contextVersionItems,type ContextPageData} from './context-page.ts';
 import {t,tn,type MessageId} from '../../i18n/index.ts';
+import {BUG_KINDS,bugKindLabel,type BugKind,type BugReport} from '../../report/bug-report.ts';
 import type {UiBusyInput} from '../../config/types.ts';
 import {askDelete,diffFileRows,fit,listItems,one,S,startEdit,trunc,wrap,type DiffFile,type PanelBody,type ListBody,type Panel,type PanelItem,type PanelKey,type PanelStep,type ProgressStep,type SegRow} from './sheet.ts';
 import {loadingRow} from './loading.ts';
@@ -40,11 +41,12 @@ import {settingsStep,type SettingsState} from './settings-sheet.ts';
 import {patchOf} from '../diff-files.ts';
 import {markdownRows} from './markdown-rows.ts';
 
-export type SheetName='git'|'capability'|'automations'|'forge'|'research'|'projects'|'doctor'|'devices'|'processes'|'board'|'shelf'|'context'|'usage'|'home'|'leave'|'loading'|'library'|'memory'|'permissions'|'ruleScope'|'clear'|'queue'|'copy'|'diff'|'help'|'tasks'|'notes'|'busy'|'plan'|'retry'|'rename'|'effort'|'history'|'resume'|'fork'|'export'|'undo'|'compact'|'model'|'provider'|'setup'|'settings';
+export type SheetName='git'|'capability'|'automations'|'forge'|'research'|'projects'|'doctor'|'devices'|'processes'|'board'|'shelf'|'context'|'usage'|'home'|'leave'|'loading'|'library'|'memory'|'permissions'|'ruleScope'|'clear'|'queue'|'copy'|'diff'|'help'|'tasks'|'notes'|'busy'|'plan'|'retry'|'rename'|'effort'|'history'|'resume'|'fork'|'export'|'undo'|'compact'|'model'|'provider'|'setup'|'settings'|'bug'|'bugConfirm';
 export type SheetState={name:SheetName;panel:Panel;/* what the sheet acts on, kept from when it opened */context?:{text?:string;drafts?:readonly EditorDraft[];renaming?:string;project?:string;turns?:readonly SessionTurn[];points?:readonly UndoPoint[];models?:readonly ModelRow[];providers?:readonly ProviderView[];model?:ModelView&{current:string|null;providerLabel:string;effort:string;scale:readonly string[];notice?:string};setup?:SetupState;settings?:SettingsState;/* stage 7.14: the queued message being edited, '' for a new one */queueEdit?:string;/* stage 7.15: what each /copy row copies */bodies?:readonly string[];/* stage 7.16: the files of /diff's Now tab */diffFiles?:readonly DiffFile[];/* stage 7.19: the item whose title is being edited, '' for a new one */editing?:string;
   /* stage 7.21: the rule waiting for where to save it, and the /permissions sheet Esc goes back to */pendingRule?:{rule:string;effect:'allow'|'ask'|'deny'};back?:SheetState;
+  /* row 86, lot L5: the report /bug prepared, read again by the answer (Yes opens its link, Save writes its file) */bugReport?:{report:BugReport;preview:string};
   /* stage 7.21: the rules and decisions /permissions lists, by row */rules?:readonly RuleView[];recent?:readonly RecentView[];
-  /* stage 7.22: the rows of /memory's Project and You tabs */memories?:readonly (readonly MemoryRow[])[];/* C8 */capability?:{data:CapabilityData};/* C9 */automations?:{data:AutomationsData;now:number};automationEdit?:{id:string|null;stage:'what'|'when';instructions?:string};forge?:{data:ForgeData};research?:{data:ResearchData};/* C11b */projects?:{rows:readonly ProjectRow[];current:string};doctor?:{report:DoctorReport|null};devices?:{data:DevicesData};devicesRevoke?:string;processes?:{data:ProcessesData};processesStopAll?:boolean;researchCancel?:string|undefined;/* C6 */resume?:{rows:readonly ResumeRow[];options:ResumeOptions};board?:{rows:readonly BoardRow[];filter:number;pick:BoardPick;table:number;glyph:string;unicode:boolean};/* C5 */usage?:{history:UsageHistory|null;day:number;mode:ChartMode;now:Date};/* C4 */contextPage?:{data:ContextPageData;mode:ChartMode;asking:boolean};/* FE-052 */shelf?:{paint:ShelfPaint;pick:ShelfPick;current?:string;here?:string;folders?:readonly string[];how?:NewSessionHow;picks?:NewSessionPicks|null};/* the page shown while a command reads */loading?:boolean;/* a row of the page still working: the screen redraws it each tick (not a loading page) */ticking?:boolean}};
+  /* stage 7.22: the rows of /memory's Project and You tabs */memories?:readonly (readonly MemoryRow[])[];/* C8 */capability?:{data:CapabilityData};/* C9 */automations?:{data:AutomationsData;now:number};automationEdit?:{id:string|null;stage:'what'|'when';instructions?:string};forge?:{data:ForgeData};research?:{data:ResearchData};/* C11b */projects?:{rows:readonly ProjectRow[];current:string};doctor?:{report:DoctorReport|null};devices?:{data:DevicesData};devicesRevoke?:string;processes?:{data:ProcessesData};processesStopAll?:boolean;researchCancel?:string|undefined;/* C6 */resume?:{rows:readonly ResumeRow[];options:ResumeOptions};board?:{rows:readonly BoardRow[];filter:number;pick:BoardPick;table:number;glyph:string;unicode:boolean};/* C5 */usage?:{history:UsageHistory|null;day:number;mode:ChartMode;now:Date;report?:readonly string[]|null};/* C4 */contextPage?:{data:ContextPageData;mode:ChartMode;asking:boolean};/* FE-052 */shelf?:{paint:ShelfPaint;pick:ShelfPick;current?:string;here?:string;folders?:readonly string[];how?:NewSessionHow;picks?:NewSessionPicks|null};/* the page shown while a command reads */loading?:boolean;/* a row of the page still working: the screen redraws it each tick (not a loading page) */ticking?:boolean}};
 export type SheetAction=
   |{kind:'busy';mode:UiBusyInput;notice:string}
   |{kind:'plan';on:boolean;notice:string}
@@ -84,6 +86,8 @@ export type SheetAction=
   |{kind:'ruleEffect';index:number;effect:'allow'|'ask'|'deny'}|{kind:'ruleEdit';index:number;rule:string}|{kind:'ruleDelete';index:number}
   |{kind:'noteAttach';id:string}|{kind:'noteAdd';title:string}|{kind:'noteEdit';id:string;title:string}|{kind:'noteOpen';id:string}|{kind:'noteDelete';id:string}
   |{kind:'taskDone';id:string;done:boolean}|{kind:'taskAdd';title:string}|{kind:'taskEdit';id:string;title:string}|{kind:'taskDelete';id:string}
+  /* row 86, lot L5: /bug */
+  |{kind:'bugPreview';report:BugKind;title:string;description:string}|{kind:'bugOpen';report:BugReport}|{kind:'bugSave';report:BugReport}
   |{kind:'queueSend';id:string}|{kind:'queueMove';id:string}|{kind:'queueAdd';text:string}|{kind:'queueEdit';id:string;text:string}|{kind:'queueDelete';id:string};
 
 const BUSY_MODES:readonly UiBusyInput[]=['queue','steer','interrupt'];
@@ -645,6 +649,39 @@ export function sizeText(bytes:number):string{
 export type ExportChoice={format:'md'|'json'|'jsonl';toolOutput:boolean;thinking:boolean;file:string};
 const EXPORT_FORMATS=['md','json','jsonl'] as const;
 const formatLabel=(format:typeof EXPORT_FORMATS[number])=>t(format==='md'?'panel.export.markdown':format==='json'?'panel.export.json':'panel.export.jsonl');
+/** Row 86, lot L5 (FORMA-SEGNALAZIONI-86, CLI): /bug's sheet — kind, title (the words after /bug), description — under the
+ *  warning that the page will be public. No chat excerpt: the owner removed it on 17/12, as on the PC. */
+export function bugSheet({title='',kind='bug'}:{title?:string;kind?:BugKind}={}):SheetState{
+  return{name:'bug',panel:one(t('panel.bug.title'),t('panel.bug.sub'),{kind:'form',sel:0,submit:t('panel.bug.submit'),
+    fields:[{label:t('panel.bug.kind'),type:'choice',options:BUG_KINDS.map(bugKindLabel),value:bugKindLabel(kind)},
+      {label:t('panel.bug.field.title'),type:'text',value:title,help:t('panel.bug.titleHelp')},
+      {label:t('panel.bug.field.description'),type:'text',value:''}],
+    after:()=>[[S('')],[S(t('panel.bug.public'),'warn')]]})};
+}
+function bugChoice(panel:Panel):SheetAction|null{
+  const body=panel.tabs[0]!.body;if(body.kind!=='form')return null;
+  const report=BUG_KINDS.find(kind=>bugKindLabel(kind)===body.fields[0]!.value)??'bug';
+  return{kind:'bugPreview',report,title:String(body.fields[1]!.value).trim(),description:String(body.fields[2]!.value).trim()};
+}
+/** The question «Open this report on GitHub?» with «No» first and selected (Claude Code /feedback: repeated Enter never sends),
+ *  and the full preview on its own tab: the very text the link carries (anteprima === anteprimaDaIndirizzo(url)). */
+export function bugConfirmSheet(report:BugReport):SheetState{
+  const preview=report.anteprima??'';
+  const answer:ListBody={kind:'list',sel:0,twoLine:true,enter:t('panel.bug.enter'),
+    top:w=>[...wrap(t('panel.bug.public'),Math.max(10,w-4)).map(line=>[S(line,'warn')]),...wrap(t('panel.bug.confirm.hint'),Math.max(10,w-4)).map(line=>[S(line,'faint')]),[S('')]],
+    items:[{id:'no',label:t('panel.bug.no'),desc:t('panel.bug.no.desc')},{id:'yes',label:t('panel.bug.yes'),desc:t('panel.bug.yes.desc')},{id:'save',label:t('panel.bug.save'),desc:t('panel.bug.save.desc')}]};
+  const full:PanelBody={kind:'info',lines:width=>preview.split('\n').flatMap(line=>line?wrap(line,Math.max(10,width)).map(part=>[S(part)]):[[S('')]])};
+  return{name:'bugConfirm',context:{bugReport:{report,preview}},panel:{title:t('panel.bug.confirm.title'),sub:t('panel.bug.sub'),tab:0,page:true,
+    tabs:[{name:t('panel.bug.confirm.tab'),body:answer},{name:t('panel.bug.confirm.preview'),body:full}]}};
+}
+function bugStep(sheet:SheetState,step:PanelStep,next:SheetState):{sheet:SheetState|null;action:SheetAction|null}{
+  const effect=step.effect;
+  if(sheet.name==='bug')return effect.kind==='submit'?{sheet:null,action:bugChoice(step.panel)}:{sheet:next,action:null};
+  if(effect.kind!=='enter')return{sheet:next,action:null};
+  const id=effect.item.id;const report=sheet.context?.bugReport?.report;
+  if(!report||id==='no')return{sheet:null,action:{kind:'notice',text:t('screen.bug.notOpened')}};
+  return{sheet:null,action:id==='yes'?{kind:'bugOpen',report}:id==='save'?{kind:'bugSave',report}:{kind:'notice',text:t('screen.bug.notOpened')}};
+}
 export function exportSheet({messages,file}:{messages:number;file:string}):SheetState{
   return{name:'export',panel:one(t('panel.export.title'),tn('panel.export.sub',messages),{kind:'form',sel:0,submit:t('panel.export.save'),alt:t('panel.export.copy'),
     fields:[{label:t('panel.export.format'),type:'choice',options:EXPORT_FORMATS.map(formatLabel),value:formatLabel('md')},
@@ -1046,14 +1083,16 @@ function boardStep(sheet:SheetState,step:PanelStep,next:SheetState):{sheet:Sheet
   return key==='Enter'?open(boardCardAt(matches,board.pick)):draw({pick:boardMove(matches,board.pick,key)});
 }
 /* C5: /usage. By day holds ←/→ for its days; the figures of this session stay in Settings, one key away */
-export function usageSheet(history:UsageHistory|null,{day=(history?.days.length??1)-1,mode=CHART_FULL,now=new Date(),tab=0}:{day?:number;mode?:ChartMode;now?:Date;tab?:number}={}):SheetState{
+/* 029 (16/12/2026): `report` = this session's consumption report as text lines (the kernel's rapporto-consumo.mjs); a fourth tab when present */
+export function usageSheet(history:UsageHistory|null,{day=(history?.days.length??1)-1,mode=CHART_FULL,now=new Date(),tab=0,report=null}:{day?:number;mode?:ChartMode;now?:Date;tab?:number;report?:readonly string[]|null}={}):SheetState{
   const session:PanelKey={key:'s',label:t('panel.usage.thisSession'),adds:true};
   const body=(lines:(width:number,height?:number)=>SegRow[],keys:readonly PanelKey[]=[session],fixed=false):PanelBody=>({kind:'info',keys,fixed,lines:history?lines:usageEmptyRows});
   const hidden=(key:string):PanelKey=>({key,label:'',hidden:true});
-  return{name:'usage',context:{usage:{history,day,mode,now}},panel:{title:t('panel.usage.title'),sub:t('panel.usage.sub'),tab,page:true,tabs:[
+  return{name:'usage',context:{usage:{history,day,mode,now,report}},panel:{title:t('panel.usage.title'),sub:t('panel.usage.sub'),tab,page:true,tabs:[
     {name:t('panel.usage.tab.byDay'),body:body((width,height=24)=>usageByDayRows(history!,day,width,height,mode),[{key:'←/→',label:t('panel.usage.day')},session,hidden('ArrowLeft'),hidden('ArrowRight')],true)},
     {name:t('panel.usage.tab.byModel'),body:body(width=>usageByModelRows(history!,width,mode))},
     {name:t('panel.usage.tab.calendar'),body:body(width=>usageCalendarRows(history!,width,now,mode))},
+    ...(report?[{name:t('panel.usage.tab.report'),body:{kind:'info',keys:[session],fixed:false,lines:(width:number)=>[[S('')] as SegRow,...report.flatMap(line=>wrap(`  ${line}`,width).map(part=>[S(part)] as SegRow))]} as PanelBody}]:[]),
   ]}};
 }
 function usageStep(sheet:SheetState,step:PanelStep,next:SheetState):{sheet:SheetState|null;action:SheetAction|null}{
@@ -1061,7 +1100,7 @@ function usageStep(sheet:SheetState,step:PanelStep,next:SheetState):{sheet:Sheet
   if(!usage||effect.kind!=='key')return{sheet:next,action:null};
   if(effect.key==='s')return{sheet:null,action:{kind:'usageSession'}};
   if(step.panel.tab!==0||!usage.history)return{sheet:next,action:null};
-  return{sheet:usageSheet(usage.history,{day:usageDayStep(usage.day,effect.key,usage.history.days.length),mode:usage.mode,now:usage.now}),action:null};
+  return{sheet:usageSheet(usage.history,{day:usageDayStep(usage.day,effect.key,usage.history.days.length),mode:usage.mode,now:usage.now,report:usage.report??null}),action:null};
 }
 /* leaving a folder stops what runs here: it says what, in Stop's words, and staying is the first answer */
 export function leaveSheet(path:string,reasons:readonly string[]):SheetState{
@@ -1111,6 +1150,7 @@ export function sheetStep(sheet:SheetState,step:PanelStep):{sheet:SheetState|nul
   if(sheet.name==='ruleScope')return ruleScopeStep(sheet,step,next);
   if(sheet.name==='resume')return resumeStep(sheet,step,next);
   if(sheet.name==='export')return exportStep(step,next);
+  if(sheet.name==='bug'||sheet.name==='bugConfirm')return bugStep(sheet,step,next);
   if(sheet.name==='undo')return undoStep(sheet,step,next);
   if(sheet.name==='model')return modelStep(sheet,step);
   if(sheet.name==='provider')return providerStep(sheet,step,next);

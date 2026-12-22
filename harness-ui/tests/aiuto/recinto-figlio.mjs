@@ -20,7 +20,9 @@ const SCENARIOS = {
   inFlightAtEnd: () => ({ source: META + "for (let i = 0; i < 50; i++) agent('x' + i); return 'left 50 in flight'", agent: () => new Promise(() => {}) }),
   syntaxError: () => ({ source: META + 'const a = ;' }),
   failingAgent: () => ({ source: META + "try { await agent('x') } catch (e) { return e.message }", agent: async (p, o, ctx) => { await ctx.reserve(); throw new Error('host failed'); } }),
-  regex: () => ({ source: META + "return /(a+)+b/.test('a'.repeat(30))", caps: { maxCpuMs: 60 } }),
+  // 22/12/2026: 500 ms, not 60. The cap also pays for the start of the program (11-20 ms on a desktop PC): on a slow CI runner the
+  // start alone passed 60 ms once in 20 runs, so the program stopped BEFORE the regex (cpu_limit, disposed) and tested nothing.
+  regex: () => ({ source: META + "return /(a+)+b/.test('a'.repeat(30))", caps: { maxCpuMs: 500 } }),
   memorySmall: () => ({ source: META + 'const k = []; for (let i = 0; ; i++) k.push(new Array(5000).fill(i))', caps: { memBytes: 8 * 1024 * 1024, maxCpuMs: 60_000 } }),
   poisoned: () => ({ source: META + 'function f(n) { return f(n + 1) + 1 } return f(0)', caps: { hostStackMb: 0.25 } }),
   stopped: () => {

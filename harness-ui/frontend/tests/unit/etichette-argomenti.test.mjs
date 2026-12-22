@@ -5,7 +5,9 @@ import * as etichette from '../../src/components/etichette-argomenti.js';
 
 const { etichettaArgomento } = etichette;
 import { impostaLingua } from '../../src/components/lingua.js';
-import testiApp from '../../src/i18n/testi/app.js';
+import { AREE } from '../../src/i18n/testi/index.js';
+
+const testiApp = AREE.app; // the whole area: the fields of the flow tools live in `attrezzi-flussi.js`
 
 /*
  * 27/10/2026 (parità col Mobile, T8): il nome di un argomento d'attrezzo nel corpo dell'attività si dice nella lingua dell'interfaccia.

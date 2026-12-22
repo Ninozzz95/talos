@@ -27,7 +27,9 @@ const MESSAGGIO_VERO = 'This request would exceed your available credits given y
 const inVolo = () => ({ error: { code: 402, message: MESSAGGIO_VERO,
   metadata: { reason: 'in_flight_budget_exhausted', limit_source: 'openrouter_in_flight_budget', remedy_hint: 'retry_after_in_flight_settles' } } });
 const creditoFinito = () => ({ error: { code: 402, message: 'Insufficient credits. Add more using https://openrouter.ai/settings/credits' } });
-const FRASE_BUDGET = /budget is temporarily taken by requests in progress/u;
+// CURA-029 (LISTA 0.2.8 row 84): with no other TALOS request open the 402 in flight is the credit too low for this request,
+// and the sentence says so (same code and class: the 028 resume is unchanged). With one open: cura-029-402-credito-basso.test.mjs.
+const FRASE_BUDGET = /^Your OpenRouter credit is too low for this request: add credit on the OpenRouter site, under Settings, Credits, or choose a cheaper model\.$/u;
 
 function rifiuta(res, corpo) {
   res.writeHead(402, { 'Content-Type': 'application/json', 'Retry-After': '2' });

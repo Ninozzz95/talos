@@ -227,6 +227,20 @@ export default {
     'trust.fixedLineAsk': 'L’Accesso pieno aspetta la tua risposta: ti fidi di questa cartella?', // falla del 10/11: trattenuto su una cartella mai chiesta
     'trust.menuItem': 'Fidati di questa cartella',
     'trust.saveFailed': 'La fiducia non è stata salvata: {errore}',
+    // riga 117, B3 (16/12/2026): la carta in chat per le skill del progetto da approvare, al massimo una per conversazione
+    'skillTrust.titleOne': 'Ti fidi della skill nuova di questo progetto?',
+    'skillTrust.titleMany': 'Ti fidi delle {n} skill nuove di questo progetto?',
+    'skillTrust.plain': 'Una skill porta istruzioni e script che il modello segue: finché non ti fidi, il modello non la usa.',
+    'skillTrust.yesOne': 'Sì, mi fido di questa skill',
+    'skillTrust.yesMany': 'Sì, mi fido di queste skill',
+    'skillTrust.no': 'Non ora',
+    'skillTrust.noHintOne': 'Con Non ora resta da approvare in Estensioni',
+    'skillTrust.noHintMany': 'Con Non ora restano da approvare in Estensioni',
+    'skillTrust.saveFailed': 'Le skill non sono state fidate: {errore}',
+    'skillTrust.cut': 'Caratteri mostrati: i primi {mostrati} su {totali}. Il modello riceve il testo intero.',
+    'skillTrust.tools': 'Chiede questi strumenti: {strumenti}. TALOS non applica questo elenco: ogni strumento resta con i suoi permessi di sempre.',
+    'skillTrust.shadowsBuiltIn': 'Ha lo stesso nome di una skill di TALOS ({nome}) e la sostituisce in questo progetto.',
+    'skillTrust.changed': 'Una skill è cambiata sul disco dopo che questa carta è comparsa, quindi non mi sono fidato di niente. Una carta nuova mostra cosa c’è adesso.',
     'approval.cancelled': 'Annullata',
     'approval.stopped': 'Fermata prima della risposta', // COD-205 (30/10/2026): la richiesta l'ha chiusa lo Stop, nessuno l'ha negata
     'approval.outcomeWithOrigin': '{esito}{altrove}',
@@ -1578,6 +1592,20 @@ export default {
     'trust.fixedLineAsk': 'Full access is waiting for your answer: do you trust this folder?', // review 10/11, finding 1: held on a never-asked folder
     'trust.menuItem': 'Trust this folder',
     'trust.saveFailed': 'Trust was not saved: {errore}',
+    // row 117, B3 (16/12/2026): the chat card for the project skills to approve, at most one per conversation
+    'skillTrust.titleOne': 'Trust the new skill in this project?',
+    'skillTrust.titleMany': 'Trust {n} new skills in this project?',
+    'skillTrust.plain': 'A skill brings instructions and scripts the model follows: until you trust it, the model does not use it.',
+    'skillTrust.yesOne': 'Yes, trust this skill',
+    'skillTrust.yesMany': 'Yes, trust these skills',
+    'skillTrust.no': 'Not now',
+    'skillTrust.noHintOne': 'With Not now it stays to approve in Extensions',
+    'skillTrust.noHintMany': 'With Not now they stay to approve in Extensions',
+    'skillTrust.saveFailed': 'The skills were not trusted: {errore}',
+    'skillTrust.cut': 'Characters shown: the first {mostrati} of {totali}. The model gets the whole text.',
+    'skillTrust.tools': 'It asks for these tools: {strumenti}. TALOS does not apply this list: each tool keeps its usual permissions.',
+    'skillTrust.shadowsBuiltIn': 'It has the same name as a built-in skill ({nome}) and replaces it in this project.',
+    'skillTrust.changed': 'A skill changed on disk after this card was shown, so nothing was trusted. A new card shows what is there now.',
     'approval.cancelled': 'Cancelled',
     'approval.stopped': 'Stopped before an answer', // COD-205 (30/10/2026): the Stop closed the request, nobody denied it
     'approval.outcomeWithOrigin': '{esito}{altrove}',

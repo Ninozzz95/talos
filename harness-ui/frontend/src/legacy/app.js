@@ -4,6 +4,7 @@ import { creaPulsantiSeguiti, pulisciSeguitiDellEvento, rileggiSeguitiAccesi, se
 import { commandById, commandDisabledReason } from '../services/commands/registry.ts';
 import { createOverlayManager } from '../design-system/overlays/manager.ts';
 import { createApiClient } from '../services/api-client.ts';
+import { creaPreriscaldoAlTasto } from '../components/preriscaldo-al-tasto.js'; // VELOCITA V1.2 (riga 309): il preriscaldo della cache al tasto
 import { createWorkspaceChrome } from '../features/navigation/workspace-chrome.ts';
 import { createWorkspacePreferences, rememberOpenSession, sessionToRestore } from '../services/workspace-preferences.ts';
 import { destinoInvioFallito, dividiBozza, motivoDelCaricamento, rifiutoDefinitivo } from '../components/invio-fallito.js';
@@ -26,10 +27,12 @@ import { creaConsensiUi, creaRemotoUi, dettaglioTelefono, disegnaTelefoni } from
 import { creaAnnullaFile, creaBloccoCartaAnnulla, testiCartaAnnulla } from '../components/annulla-file.js';
 import { creaCartaBozza, creaSegnalaProblema } from '../components/segnala-problema.js'; // 29/10/2026: «Segnala un problema» (due porte)
 import { creaBloccoAccendiRemoto, sceltaDelPonte, mostraErroreNelBlocco, testiCartaAccendi, creaBloccoSpegniRemoto, testiCartaSpegni, creaBloccoConfermaInChat, creaCartaAccendiDellaPersona, ponteCambiatoDallaCarta } from '../components/telefoni-chat.js';
+import { creaDomandaSkill } from '../components/fiducia-skill.js'; // riga 117, B3 (16/12/2026): le skill nuove del progetto si chiedono in chat
 import { creaCartaFiducia, testiRigaFiducia, creaVoceFiducia, creaDomandaFiducia, fiduciaDa, nomeDellaCartella } from '../components/fiducia-cartella.js'; // decisioni 173, 189 e 196 (04/11/2026): la fiducia della cartella // R5.14 (owner 23/10/2026): collegare un dispositivo dalla chat, bozzetti approvati
 import { creaBloccoElencoTelefoni, creaBloccoQrInChat, creaBloccoRemotoSpento, creaBloccoCartaRevoca, testiCartaRevoca, creaBloccoCartaQr, testiCartaQr, segnaRevocaSenzaCarta, nomeDallEsitoRevoca, chiudiQr, creaBloccoCartaCartella, testiCartaCartella, nomiDallEsitoRevocaCartella } from '../components/telefoni-chat.js'; // R5.12: i telefoni collegati dalla chat (mockup approvato 18/10) // 18/10/2026: «Annulla le modifiche ai file» (R5.11, mockup approvato)
 import { montaClicSuiLink } from '../components/conferma-link.js'; // 11/10/2026: i link della chat, col clic che chiede conferma
 import { sitiFidatiDellApp, destinazioneDeiLinkDellApp } from '../components/link-esterni.js';
+import { nomeStrumentoEsterno, rigaAbbonamento, motivoDelPermessoEsterno, notaAbbonamento, vistaDelPermessoEsterno, blocchiDelPermessoEsterno, nomeLeggibileEsterno, avvisoImmaginiEsterno } from '../components/abbonamento-claude.js';
 import { PROVIDER_DIRETTI, eFonteDiretta, fontiDelSelettore, modelliDellaFonte, fraseVuotoDiretto, senzaChiave, fornitoriConCatalogo, leggiCataloghiDiretti, descrizioneModelloSelettore, nomeFornitore } from '../components/fonti-modelli.js';
 import { FILTRI_CAPACITA, ORDINI, MASSIMO_PREFERITI, MASSIMO_RECENTI, capacitaDelModello, formattaContesto, formattaPrezzo, prezzoInUscita, nomeAutore, nomeBreve as nomeBreveModello, passaFiltri, ordinaModelli, gruppiPerAutore, aggiornaRecenti, normalizzaListaModelli, etichettaFiltro } from '../components/selettore-modelli.js'; // 29/10/2026: il selettore dei modelli rifatto dal bozzetto approvato // BC-12 (11/09): «Diretti» si spezza in una scheda per fornitore // P-C (12/09): un motore locale non ha chiave da collegare
 import { statoAvvioSessione, nomeCartellaScelta } from '../components/avvio-sessione.js'; // BC-14 (11/09): «Avvia» non mente più sul perché è fermo
@@ -70,6 +73,7 @@ import {
 } from '../components/sezioni-adattatori.js';
 import { creaDettaglioAgente } from '../components/dettaglio-agente.js'; // PO-30 fetta 2: il dettaglio di un agente col disegno del laboratorio
 import { modelloGrafoAgenti } from '../components/grafo-agenti.js';
+import { montaCarteFlussi } from '../components/carta-flussi/monta.js'; // funzione 029 (18/12/2026): la carta dei flussi in chat
 import { montaGrafoWorkflow } from '../components/grafo-workflow.js'; // F3-42, 25/09/2026: il diagramma del workflow (D30)
 import { creaClientGrafo } from '../components/workflow-graph-client.js';
 import { creaClientDeleghe, nomeBreve, nomeDellAgente, runDalleDeleghe } from '../components/grafo/run-dalle-deleghe.js';
@@ -89,7 +93,7 @@ import { segnaTurniDisegnati } from '../components/turni-disegnati.js'; // 22/10
 import { confermaModale } from '../components/modale-td.js'; // 11/09 lotto G: al posto di window.confirm()
 import { montaScorciatoiaTemi } from '../components/theme-studio.js'; // 11/09 lotto F
 import { aggiornaBoard, creaRigaBoard, cartellaDaExport, sottoAgentiDellaBacheca, statoBoard } from '../components/board.js'; // 05/9 Fase 2: Board
-import { decidiGalaxy, galaxyConTetto, galaxyV2Accesa } from '../features/galaxy/interruttore.ts'; // 0.2.7, Galaxy V2: spenta di serie; il server decide e il Doctor lo dice (giudice v3308; L10-A)
+import { avviaGalaxySeVoluta, mettiRigaGalaxy, preferenzaGalaxy } from '../features/galaxy/interruttore.ts'; // Galaxy V2: accesa di serie dalla 0.2.9 (owner 18/12 13:23); la persona la spegne in Impostazioni o nelle Labs (giudice 18/12 13:31)
 import { agganciaGalaxy } from '../features/galaxy/aggancio.ts';
 import { leggiImpostazioniGalaxy } from '../features/galaxy/impostazioni.ts';
 import { aspettaLaNascita, portaRiprendi } from '../features/galaxy/cancello.ts'; // Galaxy V2 cura 6 (G5-1): nata, rifiutata o non confermata entro 20 s
@@ -112,15 +116,17 @@ import { aggiornaInspector, strisciaScorrevole, contaAgentiAttivi, contaProcessi
 import { contaDiff } from '../components/review.js'; // 06/9 B2: +N −M dei file toccati
 import { nomeUmanoAttrezzo as nomeUmanoAttrezzoCondiviso, nomeDiRipiegoAttrezzo, nomeLeggibileAttrezzo, fraseSpecie, origineAvvisoPlugin } from '../components/nomi-attrezzi.js'; // BC-59 (17/09): la mappa dei nomi umani vive in UN posto solo — qui c'era una copia, e si era fermata al 12/09
 import { collegaRidimensionamentoDialoghi, preparaMisuraDialogo } from '../components/dialoghi.js'; // 06/9 B7: dialoghi ridimensionabili e ricordati
+import { montaKaliNelTerminale } from '../components/kali-nel-terminale.js'; // 16/12/2026: Cyber B5-UI giro 2, la Console Kali nella striscia del Terminale (bozzetto B)
 import { creaSchedeTerminale, ETICHETTA_STATO as ETICHETTA_STATO_TERMINALE, TESTI as TESTI_TERMINALE, prossimaAttivaDopoChiusura, SCHEDE_MASSIME as SCHEDE_MASSIME_TERMINALE } from '../components/terminale.js'; // 06/9 B1: il Terminale a schede (K-G)
 import { collegaDomandaAppiccicata } from '../components/domanda-appiccicata.js'; // 27/10/2026: la domanda ferma in cima, una sola alla volta
+import { creaRipresaFlusso } from '../components/ripresa-flusso.js'; // riga 309 (18/12/2026): la ripresa del flusso degli eventi
 import { creaChatPronte, chatParcheggiabile, campiDellaChat, ultimaSequenzaVista, CAMPI_DEL_BROWSER_DELLA_CHAT } from '../components/chat-pronte.js'; // B1 (owner 10/10/2026): le ultime 3 chat pronte
 import { LINGUE as LINGUE_MENU, risolviLingua, linguaDaIndirizzo, applicaLingua, etichettaLinguaRisolta, t as tr, tn as trn, elenco as elencoNellaLingua, linguaCorrenteDiT, EVENTO_LINGUA } from '../components/lingua.js'; // 06/9 B8 + P-i18n: la lingua dei menu e delle superfici
 import { ritraduciImpostazioni } from '../components/impostazioni.js'; // P-i18n
 import { creaCopiaSulServer } from '../features/settings/copia-sul-server.js'; // Fase 8 (01/11/2026): le preferenze della finestra, copia sul server
 import { testoDelCampo, testoDelServer } from '../components/testo-server.js'; // K4b: i testi del server nella lingua dell'interfaccia
 import { argomentiDellaRiga, leggiArgomentiDellaRiga, argomentiGrezziDellaRiga, bersaglioDalTesto, comandoDalTesto, bloccoDegliArgomenti, notaDegliArgomentiTagliati, segnaDalTesto, bloccoDelTestoProposto } from '../components/carta-dal-testo.js';
-import { oscuraPerStruttura } from '../../../src/forme-di-segreto.mjs'; // giro 7 della gemella 0.2.2: la riga dell'attrezzo mostra gli argomenti con le maschere della carta // R-34 parte 2: la carta «chiamata scritta come testo» (G0, owner 30/10); giro 3 della gemella 0.2.2: anche la carta di un connettore
+import { oscuraPerStruttura } from '../condivisi/forme-di-segreto.mjs'; // giro 7 della gemella 0.2.2: la riga dell'attrezzo mostra gli argomenti con le maschere della carta // R-34 parte 2: la carta «chiamata scritta come testo» (G0, owner 30/10); giro 3 della gemella 0.2.2: anche la carta di un connettore
 import { creaRigaWorktreeDaUnire } from '../components/worktree-da-unire.js'; // G1 A2b: la riga «lavoro da unire» di una figlia nel suo worktree
 import { gruppoDellaCarta, bloccoDelGruppo, testoDelleRisposte } from '../components/carta-gruppo.js'; // compiti lunghi, A e B (owner 13/11/2026 04:35): la carta di più chiamate e il no allo strumento
 import { TESTI } from '../i18n/testi/index.js'; // le frasi che il codice RICONOSCE (non solo scrive) si confrontano con tutte e due le lingue
@@ -153,6 +159,8 @@ import { gestoPerIlServer } from '../components/browser-gesti.js'; // 07/9: la v
 import { montaScorciatoie, normalizzaTastiScritti, riconosci, suApple, etichettaTasto } from '../components/scorciatoie.js'; // 06/9 audit: le scorciatoie scritte a schermo devono funzionare, col modificatore della piattaforma
 import { TIPO_FRAME_CONTROLLO, TIPO_FRAME_DATI, codificaFrameClient, collegaAppunti, creaCodaTasti, creaTerminaleXterm, decodificaFrameServer } from '../components/terminale-xterm.js';
 import { aCapoXterm, creaMemoSchedeAgente, idComandoVivoUnico, idSchedaAgente, schedeAgenteConMemo as schedeAgenteConMemoComponente, testoSchedaAgente } from '../components/terminale-agente.js'; // PO-10 passo 2 (02/10/2026) → BUG-23 (06/10): la scheda agente UNICA del Terminale // P0/A 16/09: il corpo del terminale — xterm, appunti e menu — fuori dal monolite
+import { creaConsumo } from '../components/consumo-pannello.js';
+import { creaPaginaConsumo, leggiRottaConsumo, ROTTA_CONSUMO } from '../components/consumo-pagina.js'; // 16/12/2026, 029 fase 1b parte 2: la pagina «Consumo» della Bacheca
 import { aggiornaPiedeChat, dettaglioUtile, etichettaPermesso, fondoInVista, nomeModelloUmano, registraModelliLocali, registraNomiDelCatalogo } from '../components/chat-foot.js';
 import { progettiConSessioni } from '../components/progetti.js'; // 06/9: la voce «Progetti» aveva un contatore e nessuna pagina (il montaggio è in sezioni-adattatori.js)
 import { collegaTooltip } from '../components/tooltip.js'; // 06/9 O-40: i suggerimenti sono nostri, col tema e con la tastiera
@@ -668,6 +676,8 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
   /* Galaxy V2, cura 5: solo la porta avvia della Galaxy lo accende, per il tempo di un submitPrompt, e riceve la nascita (startCustomSession); spenta resta null */
   let nascitaPerLaGalaxy = null;
   const chatConversation = scorrevoleConversazione(colonnaConversazione(ROOT()));
+  let consumoSessione = null; // 16/12/2026, 029 fase 1b: la riga del consumo nel piede e il pannello a destra (montati con la barra)
+  let paginaConsumo = null; // 16/12/2026, 029 fase 1b parte 2: la pagina `#/board/consumo` (bozzetto C)
   let pastigliaPiano = null; // 11/10/2026: la pastiglia «ChatGPT plan» del composer, montata con la barra (vedi `collegaScalaComposer`)
   const providerRetryUi = montaProviderRetry({ contenitore: () => $('#conversation'), onShow: () => nascondiAttesaRisposta(),
     continuaAdesso: { proposte: proposteDiContinua, onScelto: continuaConAltroModello, montaAltro: montaSelettoreDiContinua } });
@@ -700,6 +710,7 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
   const bivioInvio = $('.talos-bivio'); // 06/9 B14 — il bivio esplicito dell'Invio durante un giro
   const sessionTitle = $('#sessionTitle');
   const toastRegion = $('#regioneToast') || $('#toastRegion');
+  let ripresaFlusso = null; // riga 309 (18/12/2026): assegnata accanto a `sorveglianza`, sotto; i chiamanti usano `ripresaFlusso?.`
   let sorveglianza = null; // 05/9 T-15 — assegnata più sotto, dopo toast(); i chiamanti usano `sorveglianza?.` // 05/9 Fase 2: la regione del mockup (in basso a destra), non quella grezza del monolite
   const runStrip = $('.run-strip');
   const runStateToggle = $('#runStateToggle');
@@ -1203,8 +1214,11 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
        *   chiesto lo scroll. Il chiamante non decide più il numero: resta come guardia (`isConnected`) e firma nei log.
        */
       const containerRect = scroller.getBoundingClientRect();
-      const targetRect = bersaglioDelFondo(conversation, target).getBoundingClientRect();
-      const fondoContenuto = scroller.scrollTop + (targetRect.bottom - containerRect.top);
+      const ultimo = bersaglioDelFondo(conversation, target);
+      const targetRect = ultimo.getBoundingClientRect();
+      // La richiesta esterna mostra gli argomenti fra titolo e decisione. Tieni visibili entrambi sotto la domanda fissa.
+      const centroCarta = ultimo._azione?.tipo === 'abbonamento' ? Math.min(targetRect.height / 2, scroller.clientHeight / 4) : 0;
+      const fondoContenuto = scroller.scrollTop + (targetRect.bottom - containerRect.top) - centroCarta;
       const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       let nuovoTop = Math.max(0, Math.min(maxScroll, fondoContenuto - scroller.clientHeight / 2));
       /*
@@ -2426,6 +2440,7 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
     const target = $(`[data-view="${view}"]`);
     if (!target) return;
     if (!options.paginaModello && $('#paginaModello:not([hidden])')) chiudiPaginaModello({ ripristina: false });
+    if (!options.paginaConsumo && paginaConsumo?.aperta) chiudiPaginaConsumo();
     if (!options.startup) startupNavigation.next();
     const previous = views.find((pane) => pane.classList.contains('active'));
     // Una vista può diventare nuovamente il target mentre la sua precedente
@@ -2493,6 +2508,7 @@ const TIPI_STRUMENTO_DI_FUORI = new Set(['mcp_tool', 'plugin_tool', 'forge_tool'
     window.__talosHarnessHostViewChange?.(view);
     caricaContenutoVista(view);
     galaxyApp?.vista(view);
+    if (view === 'settings') mettiRigaGalaxyQui();
   }
 
   /** Ciò che una vista carica e disegna quando la si apre. Fuori da `setView` dal 03/10/2026: il cambio di lingua lo richiama
@@ -3219,6 +3235,26 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
   montaRemoto();
   pastigliaPiano = montaPastigliaPiano({ pastiglia: composerForm?.querySelector('[data-piano-chatgpt]'), leggiStato: () => apiGet('/api/v1/auth/chatgpt/stato') });
   rileggiStatoDelPiano();
+  /* 16/12/2026, 029 fase 1b: il consumo della sessione si legge solo dalla rotta, quando cambia la sessione, allo StateDelta
+     `/usage` e a fine turno (niente chiamate continue). */
+  consumoSessione = creaConsumo({ documento: document, riga: document.getElementById('consumoRiga'), pannello: document.getElementById('consumoPannello'),
+    leggi: (id) => apiGet(`/api/v1/sessions/${encodeURIComponent(id)}/consumo`), opzioniVista: { nomeModello: nomeModelloUmano } });
+  /* 029 fase 1b parte 2: la pagina «Consumo» della Bacheca (`#/board/consumo[/<sessione>]`), stessa rotta, stessa lettura. */
+  paginaConsumo = creaPaginaConsumo({ documento: document, schermo: document.getElementById('schermoBoard'), radice: document.getElementById('consumoPagina'),
+    leggi: (id) => apiGet(`/api/v1/sessions/${encodeURIComponent(id)}/consumo`), opzioniVista: { nomeModello: nomeModelloUmano },
+    sessioni: () => state.board.sessioni || [],
+    sessioneCorrente: () => (state.realSession?.id ? { id: state.realSession.id, nome: state.session } : null),
+    chatNuova: () => !state.realSession?.id, // la conversazione nuova in attesa: la pagina ne mostra lo stato vuoto
+    apriChat: (s) => { if (!s.sessionId || s.sessionId === state.realSession?.id) setView('chat'); else passaASessione(s.sessionId, s.taskId || s.sessionId, s.nome, s.modello, s); },
+    vai: (id) => { window.location.hash = `${ROTTA_CONSUMO}/${encodeURIComponent(id)}`; } });
+  const seguiRottaConsumo = () => {
+    const rotta = leggiRottaConsumo(window.location.hash || '');
+    if (rotta) { setView('dashboard', { paginaConsumo: true }); void paginaConsumo.apri(rotta.sessione); }
+    else if (paginaConsumo.aperta) paginaConsumo.chiudi();
+  };
+  window.addEventListener('hashchange', seguiRottaConsumo);
+  window.setTimeout(seguiRottaConsumo, 0); // la app aperta con la rotta già nell'indirizzo
+  document.documentElement.addEventListener(EVENTO_LINGUA, () => paginaConsumo?.ridisegna());
   if (typeof ResizeObserver === 'function') {
     const osservaPiede = new ResizeObserver(programmaMisuraPila);
     for (const piede of $$('.talos-chat-foot')) osservaPiede.observe(piede);
@@ -3282,6 +3318,19 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
   });
   window.addEventListener('offline', () => sorveglianza.segnalaBrowser(false));
   window.addEventListener('online', () => sorveglianza.segnalaBrowser(true));
+  /* Riga 309, VELOCITÀ V1 (18/12/2026): `online` e il ritorno alla scheda riaprono SUBITO il flusso della chat aperta, da `?after=`
+     (l'ultima sequenza vista); cadute di fila riposano 1-10 s invece di riprovare ogni 250 ms (`components/ripresa-flusso.js`). */
+  ripresaFlusso = creaRipresaFlusso({
+    daRiaprire: () => {
+      const s = state.realSession.eventSource;
+      if (!state.realSession.id) return false;
+      return s ? s.readyState !== EventSource.OPEN : !state.realSession.eventoTerminaleVisto;
+    },
+    riapri: () => {
+      try { state.realSession.eventSource?.close(); } catch { /* già chiuso */ }
+      collegaEventiSessione(state.realSession.id, state.realSession.generation, { dopo: ultimaSequenzaVista(state.realSession.sequenzeViste) });
+    },
+  });
   barraStatoChat?.querySelector('[data-runtime-riprova]')?.addEventListener('click', () => sorveglianza.riprova());
   /*
    * ⭐ 27/09/2026, decisione owner (`decisioni-owner-capacita-sezioni-27-09`, punto 3) — il link a un'altra conversazione che
@@ -3973,7 +4022,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      *   in silenzio proprio nel caso in cui serviva rispettarla.
      */
     /* 17/09: né l'id grezzo né un'etichetta inventata — il nome stesso, reso leggibile (vedi `nomeDiRipiegoAttrezzo`). */
-    return nomeUmanoAttrezzoCondiviso(nome) || nomeDiRipiegoAttrezzo(nome);
+    return nomeUmanoAttrezzoCondiviso(nome) || nomeStrumentoEsterno(nome) || nomeDiRipiegoAttrezzo(nome);
   }
 
   /** Serializzazione stabile (chiavi ordinate, ricorsiva): due argomenti equivalenti scritti diversi devono dare la STESSA chiave. */
@@ -5762,6 +5811,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       nodoFit: (id) => nodoVerdettoFit(id),
       azioni: {
         verifica: (id) => { void verificaCompatibilitaModello(id); },
+        // riga 88: file dei pesi sparito o cambiato ⇒ si riparte dal Hub con lo stesso id (il server rifà lo scaricamento)
+        riscarica: async (id) => { try { await apiPost(`/api/v1/huggingface/downloads/${encodeURIComponent(id)}/resume`, {}); toast(tr('modelli.installed.downloadAgainStarted'), id); } catch (error) { toast(tr('app.composer.commandFailed'), error.message); } caricaDownloadModelLab(); caricaModelliLocaliModelLab(); },
         libera: (id) => { void liberaMemoriaModello(id); },
         copia: async (id) => { const m = state.modelLab.installed.find((x) => x.id === id); try { await navigator.clipboard?.writeText(m?.path || ''); toast(tr('app.common.pathCopied'), m?.path || ''); } catch { toast(tr('app.common.pathNotCopied'), tr('app.common.clipboardDenied')); } },
         rinomina: (id) => apriRinominaModelloLocale(id),
@@ -5926,10 +5977,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       const controls = document.createElement('div'); controls.dataset.modelLabEnhanced = 'installed'; controls.className = 'model-lab-enhanced-controls';
       controls.innerHTML = `<label class="search-field"><svg><use href="#i-search"></use></svg><input id="modelLabInstalledSearchControl" type="search" placeholder="${tr('app.modelLab.installedSearchPlaceholder')}" aria-label="${tr('app.modelLab.installedSearchAria')}" /></label><input id="modelLabImportInput" type="file" accept=".gguf,application/octet-stream" hidden /><button class="secondary-btn compact" id="modelLabImportButton" type="button">${tr('app.modelLab.import.button')}</button><button class="secondary-btn compact danger" id="modelLabImportCancelButton" type="button" hidden>${tr('app.common.cancel')}</button><progress id="modelLabImportProgress" max="100" value="0" hidden aria-label="${tr('app.modelLab.import.progressAria')}"></progress><span class="settings-status" id="modelLabImportStatus" aria-live="polite"></span>`;
       installedPanel.insertBefore(controls, $('#modelLabInstalledList'));
-      $('#modelLabImportButton')?.addEventListener('click', () => $('#modelLabImportInput')?.click());
-      $('#modelLabImportCancelButton')?.addEventListener('click', () => state.modelLab.importXhr?.abort());
-      $('#modelLabImportInput')?.addEventListener('change', (event) => { const file = event.target.files?.[0]; if (file) importaModelloLocaleModelLab(file); event.target.value = ''; });
-    }
+    } // 19/12: gestori fuori dal ramo (col timbro installatiMontato era saltato), una volta sola grazie al segno sul bottone.
+    const importa = $('#modelLabImportButton'); if (!importa || importa.dataset.ggufCollegato) return; importa.dataset.ggufCollegato = '1'; importa.addEventListener('click', () => $('#modelLabImportInput')?.click());
+    $('#modelLabImportCancelButton')?.addEventListener('click', () => state.modelLab.importXhr?.abort());
+    $('#modelLabImportInput')?.addEventListener('change', (event) => { const file = event.target.files?.[0]; if (file) importaModelloLocaleModelLab(file); event.target.value = ''; });
   }
 
   function importaModelloLocaleModelLab(file) {
@@ -6648,6 +6699,11 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
        ridisegna — così ricorda e tiene proprio quello della lista. */
     if (riportaA !== null) scorritoreImpostazioni()?.scrollTo({ top: riportaA, behavior: 'instant' });
     if (tornaHf) void ripristinaListaHf();
+  }
+  /* Uscendo dalla pagina «Consumo» (un'altra vista, la Bacheca) la rotta non resta appesa: l'«indietro» la riaprirebbe. */
+  function chiudiPaginaConsumo() {
+    paginaConsumo?.chiudi();
+    if (leggiRottaConsumo(window.location.hash || '')) window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);
   }
   function scriviRottaPaginaModello(id, scheda) {
     const nuova = `#/impostazioni/modelli/scheda/${encodeURIComponent(id)}/${scheda}`;
@@ -8117,7 +8173,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       if (!Array.isArray(voci) || !voci.every(valida) || new Set(voci.map(v => v.id)).size !== voci.length) throw new Error(tr('app.board.extensions.invalidInventory'));
       p.voci = voci;
       /* ⛔ 5-ter: solo `frase` (già scritta per una persona), MAI `motivo`/`codice` — è un nome tecnico. */
-      p.falliti = Array.isArray(dati.falliti) ? dati.falliti.filter(f => f && typeof f === 'object').map(f => ({ id: typeof f.pluginId === 'string' ? f.pluginId : null, nome: typeof f.pluginId === 'string' ? f.pluginId : null, frase: typeof f.frase === 'string' ? f.frase : null, fraseChiave: typeof f.fraseChiave === 'string' ? f.fraseChiave : null })) : [];
+      /* Riga 117 L1: anche le skill rotte o in conflitto (`skillId`), con `fraseParams` per la frase tradotta. */
+      const idFallito = f => typeof f.pluginId === 'string' ? f.pluginId : typeof f.skillId === 'string' ? f.skillId : null;
+      p.falliti = Array.isArray(dati.falliti) ? dati.falliti.filter(f => f && typeof f === 'object').map(f => ({ id: idFallito(f), nome: idFallito(f), frase: typeof f.frase === 'string' ? f.frase : null, fraseChiave: typeof f.fraseChiave === 'string' ? f.fraseChiave : null, fraseParams: f.fraseParams && typeof f.fraseParams === 'object' ? f.fraseParams : undefined })) : [];
     } catch (e) { if (!attuale()) return; p.voci = []; p.errore = tr('app.board.extensions.unavailableWith', { motivo: e.message }); }
     finally { if (attuale()) { p.caricamento = false; mostraInventarioEstensioni(tipo); } }
   }
@@ -8145,13 +8203,13 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
   }
 
   async function fidaEstensioneCapability(tipo, voce, sessionId) {
-    if (scritturaEstensione || !sessionId || state.realSession.id !== sessionId || !['mcp', 'plugins', 'hooks'].includes(tipo) || voce.fidato !== false) return;
+    if (scritturaEstensione || !sessionId || state.realSession.id !== sessionId || !['mcp', 'plugins', 'hooks', 'skills'].includes(tipo) || voce.fidato !== false) return;
     const p = inventariEstensioni.get(tipo);
     if (!p || p.caricamento || p.sessionId !== sessionId || !p.voci.includes(voce)) return;
     scritturaEstensione = {tipo, id:voce.id, sessionId}; p.erroreAzione = null;
     for (const t of inventariEstensioni.keys()) mostraInventarioEstensioni(t);
     try {
-      await apiPost('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/' + tipo + '/' + encodeURIComponent(voce.id) + '/trust', {});
+      await apiPost('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/' + tipo + '/' + encodeURIComponent(voce.id) + '/trust', tipo === 'skills' ? {impronta: voce.impronta} : {}); // riga 117 giro 3 (R2): la skill porta l'impronta mostrata
       if (state.realSession.id === sessionId) await caricaEstensioniCapability(tipo);
     } catch (e) {
       const attuale = inventariEstensioni.get(tipo);
@@ -9099,6 +9157,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     let erroreLocali = null;
     /* ⛔ Una mappa per fornitore, dove `null` significa «chiave non collegata» e `[]` significa «letto, zero modelli». */
     let modelliDiretti = null;
+    let guidaAbbonamento = null;
     let erroriDiretti = {};
     let fonteScelta = 'openrouter';
     let valoreScelto = valoreIniziale;
@@ -9193,6 +9252,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         /* P-E/P-F (12/09): i diretti arrivano da models.dev con contesto, prezzi, cache e capacità: tutto resta, nel suggerimento */
         titolo: ['models.dev', 'riserva'].includes(modello.catalogo?.fonte) ? `${modello.nome || modello.id}\n${descrizioneModelloSelettore(modello)}` : `${modello.nome || modello.id}\n${modello.id}`,
       };
+      if (modello.id === 'esterno:abbonamento-claude') {
+        voce.sotto = modello.descrizione;
+        voce.titolo = notaAbbonamento(modello.accesso);
+      }
       vociPerValore.set(voce.valore, voce);
       if (modello.nome && registraNomiDelCatalogo([[voce.valore, voce.nome]]) && voce.valore === state.model) { aggiornaPillolaModello(); aggiornaPiedeChatDaStato(); } // reperto 11: anche i diretti, dal selettore; si ridisegna solo per il modello scelto
       return voce;
@@ -9237,7 +9300,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      *   valgono ↑ ↓ (aria-orientation), e restano ← → per chi le aveva imparate. La freccia SPOSTA e SCEGLIE insieme.
      */
     function renderFonti() {
-      const voci = fontiDelSelettore({ openrouter: modelliCache, locali: modelliLocali, diretti: modelliDiretti });
+      const voci = fontiDelSelettore({ openrouter: modelliCache, locali: modelliLocali, diretti: modelliDiretti, guidaAbbonamento });
       if (!voci.some((voce) => voce.id === fonteScelta)) fonteScelta = 'openrouter';
       const schede = voci.map((voce) => {
         const bottone = document.createElement('button');
@@ -9443,6 +9506,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     /** La riga del piede: quanti modelli e da dove. Niente numeri quando il catalogo non c'è. */
     function etichettaPiede(catalogo) {
       if (!catalogo) return eFonteDiretta(fonteScelta) ? tr('app.modelPicker.directLink') : '';
+      if (catalogo.length === 1 && catalogo[0].id === 'esterno:abbonamento-claude') return tr('modelli.abbonamento.nome');
       const dove = eFonteDiretta(fonteScelta)
         ? tr('app.modelPicker.directLinkOf', { nome: PROVIDER_DIRETTI.find((p) => p.id === fonteScelta)?.etichetta || fonteScelta })
         : 'OpenRouter';
@@ -9537,6 +9601,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         ? (modelliLocali ? tr('app.modelPicker.localCount', { n: modelliLocali.length }) : tr('app.modelPicker.installed'))
         : etichettaPiede(catalogo);
       const etichettaFonte = PROVIDER_DIRETTI.find((p) => p.id === fonteScelta)?.etichetta || fonteScelta;
+      const installazione = fonteScelta === 'esterno' && guidaAbbonamento
+        ? statoVuoto(tr('modelli.abbonamento.nome'), guidaAbbonamento, tr('app.common.refresh'), () => caricaDiretti()) : null;
+      if (installazione && !catalogo?.length) { listEl.replaceChildren(installazione); return; }
       if (locali) {
         // ⛔ «non ho potuto leggere» non è «non ce n'è»: la prima si riprova, la seconda no.
         if (erroreLocali) { listEl.replaceChildren(textElement('p', 'board-empty', tr('app.modelPicker.installedUnreadable', { motivo: erroreLocali }))); return; }
@@ -9583,10 +9650,17 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       }
       const pezzi = [];
       if (locali) pezzi.push(textElement('p', 'model-picker-source-note', tr('app.modelPicker.localNote')));
+      if (installazione) pezzi.push(installazione);
+      const abbonamento = filtrate.find(v => v.valore === 'esterno:abbonamento-claude')?.modello;
+      if (abbonamento) pezzi.push(textElement('p', 'model-picker-source-note',
+        notaAbbonamento(abbonamento.accesso)));
       // Un errore che riguarda ANCHE una scheda con dei modelli dentro (catalogo parziale) si dice sopra l'elenco.
       if (diretta && erroriDiretti[fonteScelta]) pezzi.push(textElement('p', 'model-picker-source-note', erroriDiretti[fonteScelta]));
       const ordinate = ordinaModelli(filtrate.map((v) => ({ ...v.modello, nome: v.nome, id: v.valore, __voce: v })), cercando ? ordine : 'nome').map((m) => m.__voce);
-      if (cercando) {
+      if (abbonamento || installazione) {
+        // Al massimo due agenti. Una sola riga per ciascuno, anche se usato di recente.
+        pezzi.push(...ordinate.map(rigaModello));
+      } else if (cercando) {
         pezzi.push(sezione({ chiave: 'risultati', apertaDiSerie: true, voci: ordinate,
           titolo: query.trim() ? tr('modello.modelPicker.resultsFor', { q: query.trim() }) : tr('modello.modelPicker.results') }));
       } else {
@@ -9630,10 +9704,12 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     async function caricaDiretti() {
       erroriDiretti = {};
       try {
-        const letti = await leggiCataloghiDiretti(apiGet);
+        const letti = await leggiCataloghiDiretti(apiGet, { selettoreChat: aggiornaModelloPrincipale });
+        guidaAbbonamento = letti.guidaAbbonamento ?? null;
         modelliDiretti = letti.perFornitore;
         erroriDiretti = letti.errori;
       } catch (e) {
+        guidaAbbonamento = null;
         modelliDiretti = Object.fromEntries(PROVIDER_DIRETTI.map(({ id }) => [id, []]));
         for (const { id } of PROVIDER_DIRETTI) erroriDiretti[id] = e.message;
       }
@@ -10042,6 +10118,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       if (generation !== state.board.generation) return;
       if (!Array.isArray(items)) throw new Error(tr('app.board.sessionListInvalid'));
       state.board.sessioni = senzaPassiWorkflow(items);
+      if (paginaConsumo?.aperta && !paginaConsumo.sessione) void paginaConsumo.apri(null); // aperta prima che la Bacheca avesse le sessioni
       state.board.initialized = true;
       state.board.metricheInCaricamento = true;
       /* riga 26 (04/11/2026): il primo disegno contava anche i passi dei workflow (`items`), i successivi no: un numero solo */
@@ -13029,6 +13106,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const usageSessione = state.realSession.id ? state.realSession.usageSessione : null;
     const testiTema = aggiornaPiedeChatDaStato.tema?.() || '';
     pastigliaPiano?.aggiorna({ modelloId: state.model || state.realSession.currentRunModel || null });
+    consumoSessione?.impostaSessione(state.realSession.id);
     aggiornaPiedeChat(piede, {
       attivo,
       cosa,
@@ -13457,6 +13535,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       if (indice < 0) state.realSession.figli.push(agente); else state.realSession.figli[indice] = agente;
     }
     if (!figliErrore) figliAggiornati = new Date().toISOString();
+    if (agente.padreId === id) carteFlussiDellaSessione().riceviAgenti(value); // funzione 029: un figlio di un programma ⇒ la sua carta in chat
     cartaDellaFiglia(value); // C2 R4: una domanda di permesso della figlia si risponde anche da qui
     if (frameAgentiInDiretta === null) {
       const generazione = state.realSession.generation;
@@ -13509,6 +13588,74 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      dopo disegnerebbe una carta che nessuno snapshot chiuderà più (orfana per sempre). Si azzera col flusso nuovo. */
   let risolteDelleFiglie = new Set();
   let generazioneRisolte = null;
+  /*
+   * Funzione 029 (18/12/2026, bozzetto-carta-flussi-2026-12-18-grafo.html): la carta dei flussi. Una per run del programma, in chat
+   * dove arrivano i `talos.agenti` della radice; «Apri il grafo» apre il pannello di destra sulla scheda Agenti (schede Aiutanti e
+   * Grafo, grafo dall alto in basso); sul telefono il foglio intero della carta. Si azzera al cambio di sessione.
+   */
+  let carteFlussi = null;
+  let generazioneCarteFlussi = null;
+  function carteFlussiDellaSessione() {
+    if (carteFlussi && generazioneCarteFlussi === state.realSession.generation) return carteFlussi;
+    carteFlussi?.azzera();
+    generazioneCarteFlussi = state.realSession.generation;
+    const sessionId = state.realSession.id;
+    carteFlussi = montaCarteFlussi({
+      client: creaClientGrafo({ fetchFn: (...a) => fetch(...a), API, sessionId }),
+      telefono: globalThis.matchMedia?.('(max-width: 640px)')?.matches === true,
+      creaHost: (runId) => { const h = document.createElement('div'); h.className = 'cf-host'; h.dataset.runId = runId; return h; },
+      nellaChat: (h) => { nellaChat(h); markMotionEnter(h); },
+      hostPannello: () => {
+        const sezione = $('#inspector-agents');
+        if (!sezione) return null;
+        let host = sezione.querySelector(':scope > .cf-panel-host');
+        if (!host) { host = document.createElement('div'); host.className = 'cf-panel-host'; sezione.prepend(host); }
+        return host;
+      },
+      apriPannello: () => {
+        if (pannelloFlottante('inspector')) openPanel('inspector');
+        else if (appShell.classList.contains('inspector-collapsed')) toggleDesktopInspector();
+        const scheda = $('.inspector-tabs button[data-inspector-tab="agents"]');
+        if (scheda) setInspectorTab(scheda);
+      },
+      pianifica: (f) => requestAnimationFrame(f),
+      montaGrafo: (nodo, { runId, orientamento }) => grafoDelFlusso(nodo, { sessionId, runId, orientamento }),
+    });
+    return carteFlussi;
+  }
+  /* Funzione 029, giudice 18/12 10:52: la scheda «Grafo» del pannello e il foglio del telefono montano il diagramma ESISTENTE
+     (montaGrafoWorkflow sull'adattatore delle deleghe), ristretto agli agenti di QUEL run del programma: una sola grammatica.
+     Alto→basso nel pannello e sul telefono (`orientamento: 'verticale'`), sinistra→destra a pagina intera. */
+  async function grafoDelFlusso(nodo, { sessionId, runId, orientamento }) {
+    const delRun = (a) => (a?.programma?.runId ?? agentiInDiretta.get(a?.sessionId)?.programma?.runId) === runId;
+    const deleghe = creaClientDeleghe({
+      leggi: async () => { const d = datiGrafoAgenti(); return { ...d, figli: (d.figli || []).filter(delRun) }; },
+      leggiCronologia: (query) => apiGet(`/api/v1/sessions/${encodeURIComponent(sessionId)}/agent-timeline?${new URLSearchParams(query)}`),
+      titolo: tr('app.delegations.diagramTitle'),
+      opzioni: { etichettaPrincipale: tr('app.delegations.thisConversation'), nomeSenzaTitolo: tr('agenti.delegations.untitledSession') },
+    });
+    let sorgente = null;
+    try { sorgente = await deleghe.sorgente({ ancheVuota: true }); } catch { sorgente = null; }
+    if (!sorgente || !nodo.isConnected || state.realSession.id !== sessionId) return null;
+    const nota = state.sessionSelection.available.get(sessionId) || {};
+    return montaGrafoWorkflow(nodo, {
+      /* giro 4 (prova dal vivo 18/12): senza un suo `segui` il client vero apriva /workflows/deleghe%3A<sid>/events (404): le deleghe
+         non hanno un flusso del run. Come apriDelegheSulDiagramma: i fatti vivi degli agenti spingono la rilettura. */
+      client: { ...creaClientGrafo({ fetchFn: (...a) => fetch(...a), API, sessionId }), ...deleghe,
+        segui: (_sorgente, { onUpdate } = {}) => {
+          const spinta = () => onUpdate?.({ resync: true });
+          spinteGrafiFlussi.add(spinta);
+          return () => { spinteGrafiFlussi.delete(spinta); };
+        } },
+      sorgente, orientamento,
+      gestoreOverlay: () => modalManager,
+      sessione: { id: `${sessionId}:flusso:${runId}`, nome: state.session || nota.nome || null, modello: state.model || nota.modello || null },
+      onMenuAgente: (sessioneDelPasso, dove) => {
+        const dati = state.realSession.figli.find((a) => a.sessionId === sessioneDelPasso) || agentiInDiretta.get(sessioneDelPasso);
+        if (dati) menuDellaDelega(dati, dove);
+      },
+    });
+  }
   function cartaDellaFiglia(value) {
     const op = value?.operation;
     if ((op?.kind !== 'approval' && op?.kind !== 'question') || typeof value.childId !== 'string') return;
@@ -13618,7 +13765,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
   }
   /* il diagramma delle deleghe si iscrive qui (`client.segui` in `apriDelegheSulDiagramma`): ogni fatto nuovo degli agenti lo spinge a rileggere */
   var spintaDiagrammaDeleghe = null;
-  function aggiornaGrafoAgenti() { spintaDiagrammaDeleghe?.(); }
+  function aggiornaGrafoAgenti() { spintaDiagrammaDeleghe?.(); for (const spinta of spinteGrafiFlussi ?? []) spinta(); }
+  /* funzione 029: i grafi delle carte dei flussi (pannello, foglio, pagina) si rileggono agli stessi fatti degli agenti */
+  var spinteGrafiFlussi = new Set(); // var come la vicina: chiamata prima di questa riga non lancia
   function chiudiGrafoAgenti({ ricorda = false } = {}) {
     if (agenteEvidenziato) evidenziaAgenteNelPannello(null);
     aperturaDiagramma++; diagrammaInApertura = false;
@@ -14490,6 +14639,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       syncRunComposerState(); aggiornaInspectorDaStato(); // owner 29/10/2026: lo Stop a chat ferma segue gli agenti vivi
       figliErrore = null; figliAggiornati = new Date().toISOString();
       riprendiCarteDelleFiglie(); // C2-08: una figlia che aspetta ancora ritrova la sua carta qui
+      // funzione 029, giro 4: dopo un ricarica la carta del programma si rifà dai figli che il server elenca (stessa forma di talos.agenti)
+      for (const a of dati.figli) if (a?.sessionId && a.programma?.runId) carteFlussiDellaSessione().riceviAgenti({ version: 1, childId: a.sessionId, parentId: id, agent: { ...a, padreId: id } });
     } catch (error) {
       if (state.realSession.id !== id || lettura !== figliLettura) return;
       // T7 (terza passata): il motivo arriva dal server e va a schermo (pannello Agenti, diagramma): breve e senza caratteri che ingannano
@@ -14577,7 +14728,19 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      *    raggiungibile da tastiera e il suo titolo si legge): cambia quello che promette.
      */
     const senzaContatto = attivo && contattoPerso();
-    sendButton.disabled = !attivo && uploadAllegatiInCorso();
+    /* Cura 029, riga 308, D8: con l'Agente sul PC un'immagine nel compositore si dice qui, subito, e Invia resta spento finché c'è */
+    const avvisoImmagini = avvisoImmaginiEsterno(state.model, state.immaginiNelComposer === true);
+    sendButton.disabled = !attivo && (uploadAllegatiInCorso() || Boolean(avvisoImmagini));
+    const rigaAllegati = elencoAllegati();
+    let notaImmagini = rigaAllegati?.querySelector('[data-avviso-immagini]') ?? null;
+    if (rigaAllegati && !notaImmagini && avvisoImmagini) {
+      notaImmagini = document.createElement('p');
+      notaImmagini.className = 'talos-allegati__avviso';
+      notaImmagini.dataset.avvisoImmagini = '';
+      notaImmagini.setAttribute('role', 'status');
+      rigaAllegati.append(notaImmagini);
+    }
+    if (notaImmagini) { notaImmagini.textContent = avvisoImmagini; notaImmagini.hidden = !avvisoImmagini; }
     sendButton.setAttribute('aria-label', senzaContatto ? tr(navigator.onLine === false ? 'app.connection.offline' : 'app.composer.serverDown') : attivo ? tr('app.composer.stopResponse') : tr('app.composer.send'));
     sendButton.title = senzaContatto ? tr('app.composer.serverDownStop') : attivo ? tr('app.composer.stopNow') : tr('app.composer.send');
     if (use) use.setAttribute('href', attivo ? '#i-stop' : '#i-arrow-up');
@@ -15575,6 +15738,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
 
   function accodaDalComposer(testo) {
     if (attendiUploadAllegati()) return;
+    if (immaginiFermate(allegatiComposer)) return;
     ricordaTestoInviato(testo);
     const immagini = allegatiComposer.filter(a => a.tipo === 'immagine');
     const completo = testoConAllegati(testo);
@@ -15801,6 +15965,11 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       leggiDiagnostica: (sid) => apiGet(`/api/v1/diagnostica-segnalazione${sid ? `?sessionId=${encodeURIComponent(sid)}` : ''}`),
       apriIndirizzo: (url) => { window.open(url, '_blank', 'noopener,noreferrer'); },
       copia: (testo) => navigator.clipboard.writeText(testo),
+      salvaFile: (nome, testo) => scaricaTesto(testo, nome, 'text/markdown'),
+      /* riga 86, cura 3 (owner 17/12): la chat non va MAI nella pagina; al clic il server la scrive in un file nello store e rende il percorso */
+      salvaConversazione: (sid) => apiPost('/api/v1/segnalazione/conversazione', { sessionId: sid, lingua: linguaCorrenteDiT() === 'en' ? 'en' : 'it' }),
+      /* riga 86, cura 1, pezzo 2: la segnalazione la prepara il server (chiavi della persona, TALOS_OFFLINE); niente risposta, niente invio */
+      preparaSulServer: (ingresso) => apiPost('/api/v1/segnalazione/prepara', ingresso),
     }).apri({ bozza, sessionId });
   }
   /* «Scarta» resta scartata anche ricaricando la conversazione: una comodità di chi guarda (localStorage), mai uno stato del server */
@@ -18365,6 +18534,12 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
    * campo giusto è già lì.
    */
   function descriviAzioneApprovazione(azione) {
+    /* Riga 308, giro 4: l'Agente sul PC chiede con le parole delle carte della chat (scrivi, file_edit, leggi, shell); per ricerche, rete e
+       strumenti che non conosciamo resta la frase sua, col nome leggibile. */
+    if (azione?.tipo === 'abbonamento') {
+      const vista = vistaDelPermessoEsterno(azione);
+      return vista.tipo === 'abbonamento' ? tr('modelli.abbonamento.permesso', { nome: nomeLeggibileEsterno(azione.nome) }) : descriviAzioneApprovazione(vista);
+    }
     /*
      * ⭐⭐⭐ 04/9 — W1-13: il cancello sui file di controllo (session-registry.mjs,
      * costruisciCancelloFileDiControllo) manda `fileDiControllo:true` sulla
@@ -18441,6 +18616,10 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
 
   /** Il testo esatto da mettere nel blocco codice della carta: comando o percorso, mai una frase. */
   function codiceAzioneApprovazione(azione) {
+    if (azione?.tipo === 'abbonamento') { // mai il JSON: il percorso, il comando o il bersaglio, come le carte della chat
+      const vista = vistaDelPermessoEsterno(azione);
+      return vista.tipo === 'abbonamento' ? vista.codice : codiceAzioneApprovazione(vista);
+    }
     if (azione?.tipo === 'chiamata-dal-testo') return comandoDalTesto(azione); // G0: un comando resta nel blocco del codice (revisione del Mobile)
     if (azione?.tipo === 'shell' || azione?.tipo === 'prova') return azione.comando || '';
     /* ⛔ 17/09, F15 — `leggi` MANCAVA, e da oggi arriva: la shell chiede anche davanti a un
@@ -18519,6 +18698,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     return riquadro;
   }
   function motivoRichiestaApprovazione(azione, politicaDi = null, { senzaPolitica = false } = {}) {
+    if (azione?.tipo === 'abbonamento') return motivoDelPermessoEsterno(azione); // D1: «Fuori dal progetto» per primo
     const perAttrezzo = (politicaDi ? politicaDi.perAttrezzo : state.permessiPerAttrezzo) || {};
     const regola = azione?.tipo ? perAttrezzo[azione.tipo] : null;
     const permessi = politicaDi ? politicaDi.permessi : state.permissions;
@@ -18851,7 +19031,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
        Il nucleo la segna `emulata: true`; un sì vale per QUELLO strumento in questa sessione (`ambito: 'strumento'`, il nome lo prende il server). */
     const emulata = dalTesto && azione?.emulata === true;
     const cartaRicerca = azione?.tipo === 'research_start' && typeof azione.fraseChiave === 'string'; // D4: la carta della chat; una carta vecchia senza costo resta com'era
-    const bersaglio = cartaRicerca ? '' : dalTesto ? bersaglioDalTesto(azione, nomeUmanoAttrezzo(azione.nome || ''))
+    const esterna = azione?.tipo === 'abbonamento' ? vistaDelPermessoEsterno(azione) : null; // riga 308, giro 4: la richiesta dell'Agente sul PC nella forma delle carte della chat
+    const perBadge = esterna && esterna.tipo !== 'abbonamento' ? esterna : azione;
+    const bersaglio = cartaRicerca ? '' : esterna ? esterna.bersaglio : dalTesto ? bersaglioDalTesto(azione, nomeUmanoAttrezzo(azione.nome || ''))
       : azione?.percorso || azione?.comando || azione?.question || azione?.title
       || (azione?.tipo === CHIAVE_COORDINAZIONE ? azione?.modello : '') // C2b: sulla carta d'avvio, il modello chiesto dalla persona
       || (azione?.tipo === 'mcp_tool' ? nomeDiRipiegoAttrezzo(azione.nome || '') : '') // P018: «create issue (github)», mai `mcp__github__create_issue`
@@ -18859,7 +19041,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       || (azione?.tipo === 'forge_tool' && azione.attrezzo ? nomeDiRipiegoAttrezzo(azione.attrezzo) : '') || ''; // «daily note», mai `forge_daily_note`
     /* ⛔ 17/09, F15 — `leggi` ha il suo badge: «Chiede il permesso» davanti a un `.env` non dice
        niente, e la persona deve capire a colpo d'occhio se sta per LEGGERE o per CAMBIARE. */
-    const badge = emulata ? tr('chat.approval.emulated.badge') : azione?.tipo === 'scrivi' ? tr('app.approval.badgeWrite') : azione?.tipo === 'file_edit' ? tr('app.approval.badgeEdit') : azione?.tipo === 'leggi' ? tr('app.approval.badgeRead') : azione?.tipo === 'elenca' ? tr('app.approval.badgeOpenFolder') : (azione?.tipo === 'shell' || azione?.tipo === 'prova') ? tr('app.approval.badgeRun') : azione?.tipo === 'research_start' ? tr('app.approval.badgeSearch') : azione?.tipo === CHIAVE_COORDINAZIONE ? tr('app.approval.badgeStartAgent') : azione?.tipo === 'giri-in-tondo' ? tr('app.approval.badgeRepeating') : azione?.tipo === 'mcp_tool' ? tr('app.approval.badgeConnector') : azione?.tipo === 'plugin_tool' ? tr('app.approval.badgePlugin') : azione?.tipo === 'forge_tool' ? tr('app.approval.badgeForge') : tr('app.approval.badgePermission');
+    const badge = emulata ? tr('chat.approval.emulated.badge') : esterna?.badge === 'cerca' ? tr('app.approval.badgeSearch') : perBadge?.tipo === 'scrivi' ? tr('app.approval.badgeWrite') : perBadge?.tipo === 'file_edit' ? tr('app.approval.badgeEdit') : perBadge?.tipo === 'leggi' ? tr('app.approval.badgeRead') : azione?.tipo === 'elenca' ? tr('app.approval.badgeOpenFolder') : (perBadge?.tipo === 'shell' || azione?.tipo === 'prova') ? tr('app.approval.badgeRun') : azione?.tipo === 'research_start' ? tr('app.approval.badgeSearch') : azione?.tipo === CHIAVE_COORDINAZIONE ? tr('app.approval.badgeStartAgent') : azione?.tipo === 'giri-in-tondo' ? tr('app.approval.badgeRepeating') : azione?.tipo === 'mcp_tool' ? tr('app.approval.badgeConnector') : azione?.tipo === 'plugin_tool' ? tr('app.approval.badgePlugin') : azione?.tipo === 'forge_tool' ? tr('app.approval.badgeForge') : tr('app.approval.badgePermission');
     /* C2-R4-bis (08/10/2026): la carta di una figlia spiega il perché con la politica che ha DECISO (`politica`, l'incontro della
        catena fotografato dal server alla richiesta). Senza una politica nota (un server più vecchio, o permessi illeggibili:
        `permessi: null`) restano le sole frasi vere del kernel — mai la politica della sessione aperta, mai una inventata. */
@@ -18916,6 +19098,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
        nucleo ha tagliato, la riga che lo dice. Specifica MCP 2025-06-18: «Clients SHOULD show tool inputs to the user before calling the server». */
     /* Giudice v3009 punto 1 (0.2.6): la carta del segreto di `scrivi`/`file_edit` mostra il testo che il modello propone (`testoDelModello`) */
     if (azione?.tipo === 'scrivi' || azione?.tipo === 'file_edit') { const proposto = bloccoDelTestoProposto(document, azione); if (proposto) (scheda.motivo || scheda.piede).before(proposto); }
+    if (esterna) (scheda.motivo || scheda.piede).before(...blocchiDelPermessoEsterno(document, esterna)); // testo proposto, righe degli argomenti, o «Dettagli tecnici»
     if (azione?.tipo === 'mcp_tool' || azione?.tipo === 'plugin_tool' || azione?.tipo === 'forge_tool') { // i tre tipi di `TIPI_ATTREZZO_DI_FUORI` del nucleo
       const righe = bloccoDegliArgomenti(document, azione, { tutti: true, etichetta: 'chat.approval.toolArguments' });
       if (righe) {
@@ -18936,6 +19119,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     // 06/9 K-I — il Browser risponde alla domanda di QUESTA sessione; quella di una figlia resta nella sua carta
     if (azione?.tipo === 'naviga' && !figlia) { state.realSession.browserRichiesta = { requestId, url: azione?.url || bersaglio || '' }; renderizzaBrowser(); }
     const negaBtn = scheda.pulsanti.nega;
+    if (azione?.tipo === 'abbonamento') negaBtn.textContent = tr('modelli.abbonamento.rifiuta');
     const approvaBtn = scheda.pulsanti.unaVolta;
     negaBtn.dataset.nega = ''; approvaBtn.dataset.approvaUnaVolta = ''; // 06/9 K-I: il Browser risponde alla stessa richiesta con gli stessi pulsanti
     const sessioneBtn = scheda.pulsanti.sessione;
@@ -19184,7 +19368,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     /* FE-011: ciò che serve alla barra. Solo la carta normale di una volta: una carta che dice altro («per la sessione») o chiede dal testo non si consente in blocco */
     article._azione = azione;
     article._chiChiede = figlia?.chi ?? null;
-    if (!dalTesto && approvaBtn.textContent === tr('chat.approval.allowOnce')) article._consentiUnaVolta = () => rispondi(true);
+    if (azione?.tipo !== 'abbonamento' && !dalTesto && approvaBtn.textContent === tr('chat.approval.allowOnce')) article._consentiUnaVolta = () => rispondi(true);
     sessioneBtn.addEventListener('click', () => {
       if (azione?.comandoEsatto) return rispondi(true, false, 'comando'); // la riga e la cartella le prende il server dalla domanda
       if (emulata || strumentoMcpConsentibile) return rispondi(true, false, 'strumento'); // E1 e P018: il server prende lo strumento dalla domanda
@@ -19571,11 +19755,19 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const pane = $('#schermoTerminale .talos-terminal');
     if (!pane) return null;
     const radice = ROOT();
+    // Cyber B5-UI giro 2: la scheda «Kali» (bozzetto B). Nessuna domanda al server finché la persona non la apre: niente WSL all'avvio.
+    const kali = montaKaliNelTerminale(pane, {
+      api: (metodo, percorso, corpo) => (metodo === 'GET' ? apiGet(percorso) : apiPost(percorso, corpo ?? {})),
+      cambiato: (aperta, info) => t.ui?.aggiorna({ kaliAttiva: aperta, kaliModello: info?.modello }),
+    });
+    t.kali = kali;
     t.ui = creaSchedeTerminale(pane, {
       root: radice.body || radice,
       azioni: {
-        seleziona: (id) => attivaSchedaTerminale(id),
-        nuova: () => { void nuovaSchedaTerminale(); },
+        apriKali: () => { void kali.apri(); },
+        fermaKali: () => { void kali.fermaTutto(); },
+        seleziona: (id) => { kali.chiudi(); attivaSchedaTerminale(id); },
+        nuova: () => { kali.chiudi(); void nuovaSchedaTerminale(); },
         chiudi: (id) => { void chiudiSchedaTerminale(id); },
         chiudiAltre: (id) => { for (const altra of [...t.ordine]) if (altra !== id) void chiudiSchedaTerminale(altra); },
         chiudiTutte: () => { for (const id of [...t.ordine]) void chiudiSchedaTerminale(id); },
@@ -24093,7 +24285,9 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         prepara: (percorsi) => apiPost(percorsoGitSessione(id(), 'stage'), { percorsi }),
         togli: (percorsi) => apiPost(percorsoGitSessione(id(), 'unstage'), { percorsi }),
         annulla: (percorsi) => apiPost(percorsoGitSessione(id(), 'discard'), { percorsi }),
-        committa: (messaggio, impronta) => apiPost(percorsoGitSessione(id(), 'commit-staged'), { messaggio, impronta }),
+        committa: (messaggio, impronta, salvaComunque = null) => apiPost(percorsoGitSessione(id(), 'commit-staged'), salvaComunque ? { messaggio, impronta, salvaComunque } : { messaggio, impronta }),
+        // Giro 4 di A2: il gettone «salva comunque», solo dal clic sulla carta del segreto
+        gettone: (impronta) => apiPost(percorsoGitSessione(id(), 'security-override'), { impronta }),
         ricarica: () => { void caricaSchedaGithub(); },
         apriFile: (percorso) => { void apriFileAlbero(percorso, percorso.split('/').pop()); },
         // ⭐ F6-1 passo 3 (26/09): storia, rami, ultimo commit, messi da parte — le rotte di `http-app.mjs`, nessuna parla col remoto
@@ -24120,7 +24314,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         recupera: (remoto) => apiPost(percorsoGitSessione(id(), 'fetch'), remoto ? { remoto } : {}),
         fermaRecupero: () => apiPost(percorsoGitSessione(id(), 'fetch-stop'), {}),
         scarica: () => apiPost(percorsoGitSessione(id(), 'pull'), {}),
-        invia: (remoto) => apiPost(percorsoGitSessione(id(), 'push'), remoto ? { remoto } : {}),
+        invia: (remoto, visto) => apiPost(percorsoGitSessione(id(), 'push'), { ...(remoto ? { remoto } : {}), ...(visto ? { visto } : {}) }), // A2 giro 14 (C3): il visto della carta
         // ⭐ 28/09 «Inizializza repository» (come VS Code): `git init` locale; `conferma` solo dopo il sì chiesto dalla scheda
         inizializza: (conferma) => apiPost(percorsoGitSessione(id(), 'init'), conferma === true ? { conferma: true } : {}).then((r) => { githubCtx().nonRepositori.delete(chiaveGitDellaSessione(id())); return r; }),
         /* ⭐ F6-3 (27/09): le pull request con `gh` — stato, scarica, collega, PR del ramo e aperte, bozza, controlli, crea. «Apri»
@@ -24177,7 +24371,12 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     lettureGitPerIlConto.add(chiave);
     /* la stessa lettura la riusa la scheda se la persona la apre subito dopo (`caricaSchedaGithub`): due GET identici a un soffio
        l'uno dall'altro sono uno solo, come il `dedupingInterval` di SWR (2 s di serie). GITHUB-10 e C34-04: «una lettura sola». */
-    const promessa = apiGet(percorsoGitSessione(id, 'status'));
+    /* CURA-029 B: `leggera=1` fa rispondere 200 «niente repository» invece del 409 che sporcava la console; qui torna lo stesso
+       rifiuto GIT_NOT_A_REPOSITORY di prima, così questa lettura e la scheda che la riusa (`caricaSchedaGithub`) non cambiano. */
+    const promessa = apiGet(`${percorsoGitSessione(id, 'status')}?leggera=1`).then((dati) => {
+      if (dati?.repository === false) throw Object.assign(new Error('This folder is not a git repository'), { code: 'GIT_NOT_A_REPOSITORY' });
+      return dati;
+    });
     ctx.letturaLeggera = { id, alle: Date.now(), promessa };
     promessa.then((dati) => {
       /* la persona è passata a un'altra chat mentre leggevamo: il dato non si usa, e tornando ci si riprova (la chiave si libera) */
@@ -25328,6 +25527,25 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       return;
     }
     if (evento.type === 'CUSTOM' && evento.name === EVENTI_DELL_ASSISTENTE.scambio && state.realSession.inRigiocata !== true) chatALato?.evento(evento);
+    if (evento.type === 'CUSTOM' && evento.name === 'talos.abbonamento') {
+      const valore = evento.value;
+      const testo = rigaAbbonamento(valore);
+      const colonna = colonnaConversazione(ROOT());
+      if (testo && colonna) {
+        const chiaveNota = valore.fase === 'fuori' && valore.toolCallId ? valore.toolCallId : valore.runId; // D1: un rifiuto ha la sua riga
+        let nota = [...colonna.querySelectorAll('[data-abbonamento]')].find(n => n.dataset.abbonamento === chiaveNota);
+        if (!nota) {
+          nota = document.createElement('div');
+          nota.className = 'talos-context-separator talos-context-separator--window';
+          nota.dataset.abbonamento = chiaveNota;
+          nota.setAttribute('role', 'status');
+          inserisciRigaCompattazione(nota);
+        }
+        nota.replaceChildren(textElement('span', '', testo));
+        if (valore.fase === 'fine' || valore.fase === 'limite') nota.parentElement?.append(nota);
+      }
+      return;
+    }
     if (evento.type === 'CUSTOM' && evento.name === 'talos.process-output') {
       const info = state.realSession.toolCallNomi.get(evento.value?.toolCallId);
       const receipt = info && normalizzaRicevutaOutput(evento.value, {sessionId: state.realSession.id, toolCallId: evento.value.toolCallId});
@@ -25689,6 +25907,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     if (evento.type === 'CUSTOM' && evento.name === 'consumo-fornitore') registraUltimaRichiesta(evento.value);
     if (evento.type === 'CUSTOM' && evento.name === 'consumo-di-servizio') registraSpesaDiServizio(evento); // mai «ultima richiesta» (contratto §1)
     if ((evento.type === 'CUSTOM' && evento.name === 'consumo-fornitore') || ['RunStarted', 'RunFinished', 'RunError'].includes(evento.type)) caricaCacheSessioneDalRegistro();
+    consumoSessione?.evento(evento); // 029 fase 1b: rilegge il consumo allo StateDelta `/usage` e a fine turno
+    paginaConsumo?.evento(evento); // e la pagina della Bacheca, solo se è aperta
     /*
      * ⭐⭐⭐ O-02 (04/9) — il registro degli attrezzi si riempie QUI, in un
      * punto solo e DOPO il dedup `_sequenza`: sotto, i tre `case` hanno già
@@ -26461,6 +26681,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         if (info?.uscitaViva) { info.uscitaViva.parentElement?.remove(); info.uscitaViva = null; info.uscitaVivaTesto = ''; }
         // 06/9: la delega e' finita — l'esito del figlio cambia, la scheda «Agenti» lo deve dire subito
         if (info?.nome === 'delega_sottotask') void caricaFigliSessione();
+        if (info?.nome === 'workflow_run' && typeof evento.content === 'string') carteFlussiDellaSessione().riceviEsito(evento.content); // funzione 029: l'esito del programma chiude la sua carta
         /* R5.11: un annullamento fatto dalla chat (con la carta, o in Accesso pieno senza) — il toast col «Rifai», come dalla finestra.
            Solo dal vivo (sequenza oltre la fine della storia): rigiocando la storia un «Rifai» di ieri non si offre. */
         if (info?.nome === 'file_changes_undo' && Number(evento._sequenza) > state.realSession.sequenzaFineStoria && /^Put back as they were before that message: (?!no file)/u.test(String(evento.content))) {
@@ -27288,9 +27509,15 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
            niente casella riempita con la sua domanda VECCHIA (che partiva pagata, col segno, al clic). */
         const delGiroDellaPersona = state.realSession.giroDellaPersona !== false;
         const spiegazione = spiegaErrore(testoDelCampo(evento, 'message'), evento.code, {
-          ...provenienzaDelGiroFinito({ reindirizzamentoInVolo: Boolean(state.realSession.redirectPendingId) }),
+          ...provenienzaDelGiroFinito({ reindirizzamentoInVolo: Boolean(state.realSession.redirectPendingId) }), dettaglioDelFornitore: evento.dettaglioDelFornitore,
           allegabile: evento.allegabile === true && delGiroDellaPersona, // §4.2, regola N: dato del server, mai dedotto qui
         });
+        if (evento.code?.startsWith('ESTERNO_')) {
+          spiegazione.cosa = tr('modelli.abbonamento.interrotto');
+          spiegazione.perche = rigaAbbonamento({ fase: 'errore', codice: evento.code });
+          spiegazione.rimedi = [];
+          spiegazione.tecnico = '';
+        }
         /*
          * ⭐ §4.2, regola N (owner 22/10/2026; bozzetto «Invia come allegato» approvato il 29/10): il messaggio da solo non entrava e il
          *   server si è fermato prima di pagare. La bolla della persona lo dice («Non inviato», anche rigiocata: è la storia vera); dal vivo
@@ -27430,6 +27657,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     segnaTappaLatenza('sseCollegato');
     source.onopen = () => { if (generation === state.realSession.generation) { providerRetryUi.sospendi(); state.realSession.inRigiocata = true; void aggiornaElencoSessioniReali().then(() => { if (generation === state.realSession.generation) void caricaFigliSessione(); }); } };
     state.realSession.eventSource = source;
+    source.addEventListener('open', () => { if (generation === state.realSession.generation) ripresaFlusso?.aperto(); }); // riga 309
     const elabora = (message) => {
       let evento;
       try { evento = JSON.parse(message.data); } catch { return; }
@@ -27513,6 +27741,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
         return;
       }
       sorveglianza?.segnalaSse(source.readyState); // T-15: 0 = riprova da solo, 2 = ha rinunciato
+      // riga 309: la prima caduta la riprende EventSource (retry 250 ms, Last-Event-ID); dalla seconda di fila si chiude e si riposa
+      if (source.readyState !== EventSource.CLOSED) { ripresaFlusso?.caduto(() => source.close()); return; }
       if (source.readyState === EventSource.CLOSED) {
         appendStatusNote(tr('app.common.eventsInterrupted'), true);
       }
@@ -27547,7 +27777,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     fermaRiarmoRuotaConversazione?.(); // cancella prima del trasferimento, anche senza un paint successivo
     fermaFondoRipristino?.(); // libera il custode prima di trasferire DOM e ownership, anche su resume
     if (!continua) {outputSessionController.abort(); outputSessionController = new AbortController();}
-    providerRetryUi.reset();
+    if (continua) providerRetryUi.sospendi(); else providerRetryUi.reset(); // 0.2.9 plan limit: a follow-up keeps the run the card follows
     if (!continua) schedeAccesso.dimentica(); // D4 di R116: un'altra conversazione (o nessuna): la ripresa armata non parte per lei
     if (!continua) ripresaDopoLoStop.dimentica(); // decisione owner 166: nemmeno «Riprendi da dove ti eri fermato»
     if (!continua) { risultatiDelegaMostrati.clear(); dialoghiAgenteMostrati.clear(); ultimoEventoGrafoMadre = null; if (frameGrafoMadre !== null) cancelAnimationFrame(frameGrafoMadre); frameGrafoMadre = null; agentiInDiretta.clear(); if (frameAgentiInDiretta !== null) cancelAnimationFrame(frameAgentiInDiretta); frameAgentiInDiretta = null; chiudiGrafoAgenti({ ricorda: true }); chiudiLettoreFile({ fuoco: false }); figliLettura++; figliErrore = null; figliAggiornati = null; state.realSession.figli = []; state.realSession.richieste = []; chiudiConversazioneFiglia(); }
@@ -27877,6 +28107,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
 
   async function reindirizzaSessioneReale(testo) {
     if (attendiUploadAllegati()) return false;
+    if (immaginiFermate(allegatiComposer)) return false;
     const immagini = allegatiComposer.filter(a => a.tipo === 'immagine');
     const sessionId = state.realSession.id;
     const pulito = String(testo || (immagini.length ? perIlModello('promptDescribeImage') : '')).trim();
@@ -29131,6 +29362,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
    */
   function disegnaFasciaFiducia() {
     void chiediFiduciaDellaConversazione(); // falla del 10/11: la carta, se il server aspetta la risposta
+    void chiediSkillDellaConversazione(); // riga 117, B3: le skill nuove del progetto, una carta per conversazione
     const fiducia = state.fiduciaDellaSessione;
     domandaFiducia().aggiorna(fiducia); // controllore 11/11 (a): risposto altrove (un'altra finestra, il menu), la carta si chiude senza pulsanti
     const cartaAperta = domandaFiducia().apertaPer(state.realSession.id); // (c): con la carta aperta la riga non fa la stessa domanda
@@ -32379,14 +32611,28 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
      questa versione» quando è spenta. «Ignota» dopo tre domande (interruttore.ts, `galaxyConTetto`) libera galaxyChiesta: la prossima apertura
      della finestra richiede. */
   let galaxyChiesta = null;
+  /* Owner 18/12 13:23 e giudice 18/12 13:31 (scelta a): la scelta della persona si legge PRIMA (interruttore.ts, `avviaGalaxySeVoluta`).
+     Spenta: nessuna domanda al Doctor, nessuna vista, nessun ciclo; galaxyChiesta torna libera, così riaccesa dalla riga di Impostazioni
+     si monta subito, senza ricaricare. */
   function montaGalaxyApp() {
     if (galaxyApp || galaxyChiesta) return;
-    galaxyChiesta = galaxyConTetto(() => apiGet('/api/v1/doctor?solo=labs')).then((risposta) => {
-      const azione = decidiGalaxy(risposta, galaxyV2Accesa({ storage: window.localStorage, search: window.location.search }));
-      if (azione === 'monta') montaGalaxyAccesa();
-      else if (azione === 'avvisa') toast(tr('galaxy.notInThisVersion'));
-      if (risposta === 'ignota') galaxyChiesta = null;
+    galaxyChiesta = avviaGalaxySeVoluta({ storage: window.localStorage, search: window.location.search, chiedi: () => apiGet('/api/v1/doctor?solo=labs'),
+      monta: () => { if (preferenzaGalaxy({ storage: window.localStorage, search: '' }) !== 'spenta') montaGalaxyAccesa(); }, avvisa: () => toast(tr('galaxy.notInThisVersion')) }).then(({ risposta }) => {
+      if (risposta !== 'accesa' && risposta !== 'spenta') galaxyChiesta = null;
     });
+  }
+  /* La porta della schermata: la riga «Galaxy» in Impostazioni c'è anche a Galaxy spenta. La pagina si disegna dopo setView: si riprova
+     a 250 ms e a 1 s, come la riga delle opzioni (aggancio.ts), senza chiedere fotogrammi. */
+  function mettiRigaGalaxyQui() {
+    const metti = () => mettiRigaGalaxy({ doc: document, storage: window.localStorage, T: (k) => tr('galaxy.' + k),
+      cambia: (accesa) => { if (accesa) montaGalaxyApp(); else smontaGalaxyApp(); } });
+    metti(); for (const ms of [250, 1000]) setTimeout(metti, ms);
+  }
+  /* Giudice 18/12 13:44: spenta a vista aperta va via SUBITO, senza ripartire (aggancio.ts, `smonta`): ciclo, sonda e ascoltatori fermi, si torna
+     alla vista di prima, nessun avviso. galaxyChiesta torna libera: riaccesa, si rimonta. */
+  function smontaGalaxyApp() {
+    const app = galaxyApp; galaxyApp = null; galaxyChiesta = null;
+    app?.smonta();
   }
   function montaGalaxyAccesa() {
     if (galaxyApp) return;
@@ -32418,7 +32664,7 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
       porte: {
         t: tr, locale: () => document.documentElement.lang || 'en', lettura: () => ({ sessioni: ultimoElencoSessioniReali, automazioni: null, cartelle: state.board.cartelle }),
         ingressi: { chiaveDi: (s) => statoBoard(s).chiave, tokenDi: (s) => { const u = usageDellaSessione(s); return Number.isFinite(u?.prompt_tokens) && Number.isFinite(u?.completion_tokens) ? u.prompt_tokens + u.completion_tokens : null; } } /* come il lotto 1 (galaxy-stati.test.mjs) */,
-        scuro: () => document.documentElement.getAttribute('data-theme') !== 'light', calma: () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true,
+        scuro: () => document.documentElement.getAttribute('data-theme') !== 'light', calma: () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true || document.body.classList.contains('reduce-motion'),
         impostazioni: () => leggiImpostazioniGalaxy(window.localStorage),
         apriSessione: (s) => passaASessione(s.sessionId, s.taskId, s.nome, s.modello, s), portami: portaAllaCarta,
         /* G5 (giudice v3287): «Riprendi» dalla mappa passa dallo STESSO cancello del ▶ di oggi (#resumeSessionBtn, decisione 198): la sessione si apre,
@@ -32833,6 +33079,29 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     return domandaFiducia().chiedi({ sessionId: state.realSession.id, fiducia: state.fiduciaDellaSessione, telefono: Boolean(window.__talosHarnessApiBase),
       inRigiocata: () => state.realSession.inRigiocata === true, ancoraLei: (sessionId) => sessionId === state.realSession.id });
   }
+  /*
+   * Riga 117, B3 (16/12/2026): a cartella fidata, le skill nuove o cambiate del progetto si chiedono con UNA carta per conversazione
+   *   (Hermes skill_utils.py:509-511 le scarta in silenzio; qui il modello non le vede finché la persona non dice sì). La domanda vive in
+   *   `creaDomandaSkill` (provata da sola: SKILL-CARTA-01..04); qui solo i fili. Estensioni resta l'altra porta.
+   */
+  function domandaSkill() {
+    state.domandaSkill ??= creaDomandaSkill({ document,
+      leggi: (sessionId) => apiGet(`/api/v1/sessions/${encodeURIComponent(sessionId)}/skills`),
+      salva: async (sessionId, lista) => {
+        // riga 117 giro 3 (R2): il sì vale solo per l'impronta mostrata nella carta; se il disco è cambiato il server risponde SKILL_CHANGED
+        for (const skill of lista) await apiPost(`/api/v1/sessions/${encodeURIComponent(sessionId)}/skills/${encodeURIComponent(skill.id)}/trust`, { impronta: skill.impronta });
+      },
+      metti: (scheda) => { nellaChat(scheda); scheda.scrollIntoView?.({ block: 'nearest' }); },
+      dopoLaRisposta: (sessionId, si) => {
+        if (si && state.realSession.id === sessionId && inventariEstensioni.has('skills')) void caricaEstensioniCapability('skills');
+    } });
+    return state.domandaSkill;
+  }
+  function chiediSkillDellaConversazione() {
+    return domandaSkill().chiedi({ sessionId: state.realSession.id, fiducia: state.fiduciaDellaSessione, telefono: Boolean(window.__talosHarnessApiBase),
+      inRigiocata: () => state.realSession.inRigiocata === true, cartaCartellaAperta: domandaFiducia().apertaPer(state.realSession.id),
+      ancoraLei: (sessionId) => sessionId === state.realSession.id });
+  }
   async function startCustomSession({ cartellaId, cartellaLibera, workspaceLaunchId, nomeCartella, consegna, comandoProva, modello, effort, modelloPlanner, permessi, permessiPerAttrezzo, modalitaOperativa = state.modalitaOperativa, immagini = [], bolla = null, ferma = false, ripristino = null, ricerca = null }) {
     iniziaMisuraLatenza('primo-messaggio-della-sessione');
     const generation = nuovaGenerazioneSessione({ primoInvio: true }); // righe 223-224: il primo invio di una chat in attesa non cambia chat
@@ -33010,6 +33279,8 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     const chiaveAperta = chiaveBozzaAllegati();
     const inSalita = (state.fileUploads || []).filter(u => u.stato && u.chiave === chiaveAperta && u.epoch === (state.imageDraftEpoch || 0));
     riga.hidden = allegatiComposer.length === 0 && inSalita.length === 0;
+    state.immaginiNelComposer = allegatiComposer.some(a => a?.tipo === 'immagine'); // D8: lo legge `syncRunComposerState`
+    syncRunComposerState();
     const conteggio = $('[data-allegati-conteggio]', riga);
     if (conteggio) conteggio.textContent = trn('app.attachments.countOne', 'app.attachments.countMany', allegatiComposer.length);
     const lista = $('[data-allegati-lista]', riga);
@@ -33627,9 +33898,17 @@ ${nota?.contenuto || ''}`.trim(), tr('app.notes.copied')),
     });
   }
 
+  /** Cura 029, riga 308, D8: un'immagine verso un modello che non la riceve non parte; lo dice la nota sotto gli allegati e il toast. */
+  function immaginiFermate(allegati) {
+    const avviso = avvisoImmaginiEsterno(state.model, allegati);
+    if (!avviso) return false;
+    toast(tr('modelli.abbonamento.nome'), avviso);
+    return true;
+  }
   function submitPrompt(text, { mostra = null, allegati = [], alModello = false, blocco = null, daSeguito = false, invioModifica = null, contestoModifica = null } = {}) {
     if (contestoModifica && (!state.realSession.id || runRealeAttivo())) return false;
     if (attendiUploadAllegati()) return false;
+    if (immaginiFermate(allegati)) return false;
     const immagini = allegati.filter(a => a.tipo === 'immagine');
     const value = String(text || '').trim();
     if (!value) return false;
@@ -35414,9 +35693,12 @@ ${testo}`;
     }
   }, true);
   composerInput.addEventListener('blur', () => { chiudiSuggerimentoComandi(); chiudiSuggerimentoImpostazioni(); });
+  /* VELOCITA V1.2 (riga 309): mentre la persona scrive, il server prepara la cache del modello; regole e silenzio in preriscaldo-al-tasto.js */
+  const preriscaldoAlTasto = creaPreriscaldoAlTasto({ invia: (sessionId) => apiCentrale().post('/api/v1/cache-prewarm', { sessionId }) });
   composerInput.addEventListener('input', () => {
     autoGrowTextarea();
     const value = composerInput.value;
+    preriscaldoAlTasto.alTasto({ sessionId: state.realSession.id, testo: value });
     if (bordoDelComposer(value) !== bordoComposerSincronizzato) syncRunComposerState(); // P1 (11/11): solo quando cambia il bordo del testo
     /*
      * ⭐⭐⭐ 10/09, owner: «se digito ! prima di tutto metti un alertino o un contorno rosso al
@@ -35563,6 +35845,7 @@ ${testo}`;
 
   composerForm.addEventListener('submit', (event) => {
     event.preventDefault();
+    preriscaldoAlTasto.segnaGiro(state.realSession.id); // il giro scalda la cache da se: niente preriscaldo per 4 minuti
     // 06/9 B9: gli allegati viaggiano col messaggio, come percorsi, e la riga si svuota solo se parte
     const scritto = composerInput.value.trim();
     const text = testoConAllegati(scritto);

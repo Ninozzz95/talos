@@ -61,6 +61,8 @@ export const NOMI_UMANI_ATTREZZI = Object.freeze({
   process_output: 'varie.tools.name.processOutput',
   workflow_output: 'varie.tools.name.workflowOutput',
   workflow_control: 'varie.tools.name.workflowControl',
+  workflow_run: 'varie.tools.name.workflowRun', // G1 flussi (f29a503fc): il programma di un flusso e la sua guida
+  workflow_guide: 'varie.tools.name.workflowGuide',
   // Automazioni a due porte (owner 08/10/2026 notte)
   automation_list: 'varie.tools.name.automationList',
   automation_runs: 'varie.tools.name.automationRuns',
@@ -402,6 +404,8 @@ export const DESCRIZIONI_ATTREZZI = Object.freeze({
   process_output: 'varie.tools.description.processOutput',
   workflow_output: 'varie.tools.description.workflowOutput',
   workflow_control: 'varie.tools.description.workflowControl',
+  workflow_run: 'varie.tools.description.workflowRun',
+  workflow_guide: 'varie.tools.description.workflowGuide',
   // Automazioni a due porte (owner 08/10/2026 notte)
   automation_list: 'varie.tools.description.automationList',
   automation_runs: 'varie.tools.description.automationRuns',

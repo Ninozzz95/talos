@@ -19,7 +19,9 @@ import { cartellaDiProva } from './aiuto/cartelle-di-prova.mjs';
 const inVolo = JSON.stringify({ error: { code: 402,
   message: 'This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits.',
   metadata: { reason: 'in_flight_budget_exhausted', limit_source: 'openrouter_in_flight_budget', remedy_hint: 'retry_after_in_flight_settles' } } });
-const FRASE_BUDGET = /budget is temporarily taken by requests in progress/u;
+// CURA-029 (LISTA 0.2.8 row 84): with no other TALOS request open the 402 in flight is the credit too low for this request,
+// and the sentence says so (same code and class: the 028 resume is unchanged). With one open: cura-029-402-credito-basso.test.mjs.
+const FRASE_BUDGET = /^Your OpenRouter credit is too low for this request: add credit on the OpenRouter site, under Settings, Credits, or choose a cheaper model\.$/u;
 
 /** A fake provider that refuses every POST with the in-flight 402, counting the `max_tokens` of each request that reached it. */
 function filoFinto(retryAfter, copione = () => null) {

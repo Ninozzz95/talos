@@ -5,6 +5,7 @@ import {delegationResultsOf,parseDelegationResult} from './delegation.ts';
 import {kernelQueueOf,queueOriginOf} from '../../runtime/kernel-queue.ts';
 import type {CliKernelQueueOrigin} from '../../runtime/types.ts';
 import {createRedactor} from '../../diagnostics/redact.ts';
+import {kernelMasks,maskApprovalCommand} from '../../runtime/secret-masks.ts';
 import {inertTerminalText,safeTalosFailure,type TalosFailure} from '../../errors.ts';
 import {describeError} from '../../i18n/error-view.ts';
 import {RECEIPT_ALLOWED_BY_KIND,RECEIPT_POSTCONDITION,RECEIPT_VIA} from '../../i18n/kernel-map.ts';
@@ -16,6 +17,8 @@ import {t,tn,type MessageId} from '../../i18n/index.ts';
 import {requestTooLargeOf} from '../../runtime/request-too-large.ts';
 import {contextFullOf} from '../../runtime/context-full.ts';
 import {KERNEL_CLASSES} from '../../i18n/kernel-map.ts';
+import {WORKTREE_TO_MERGE_EVENT,worktreeToMergeOf} from '../../runtime/worktree-to-merge.ts';
+import {CLOUD_AGENT_EVENT,cloudAgentOf} from '../../runtime/cloud-agent.ts';
 /* Owner 11/10/2026: "the person sees why" a hook refused a tool. */
 function hookRefusalText(hookId:string,tool:string|null,reason:string|null):string{
   const base=t(tool?'screen.hooks.refusedTool':'screen.hooks.refused',{hook:hookId||'?',tool:tool??''});
@@ -465,7 +468,7 @@ const APPROVAL_REQUIRED_SHAPE:Shape={azione:{as:'action',shape:{
   sempreNonBasta:'alwaysNotEnough',
   /* desktop 0.2.6, the safety net (9bb0183b0): the exact line and folder «Always for this exact command» would keep, on the card of a shell
      command that does not just read; and (8251c4cd2) the card of a git read the folder's git settings would make run a program. Read by from-approval.ts */
-  comandoEsatto:'exactCommand',gitEsegue:'gitRuns',
+  comandoEsatto:'exactCommand',gitEsegue:'gitRuns',letturaLocale:'localRead',
   /* 0.6.15 T6: the devices' tool cards (session-registry.mjs `ospiteTelefoni`): the device, the folder, the file, remote control's state */
   telefono:{as:'device',shape:{idCorto:'shortId',nome:'name',piattaforma:'platform',inLinea:'online',ultimaVoltaAlle:'lastSeenAt'}},
   cartella:{as:'folder',shape:{cartellaId:'folderId',nome:'name',percorso:'path'}},
@@ -562,12 +565,55 @@ const RECEIPT_DETAILS_SHAPE:Shape={azione:'tool',percorso:'path',comando:'comman
   consentitoDa:{as:'allowedBy',shape:{tipo:{as:'kind',values:RECEIPT_ALLOWED_BY_KIND}}}};
 function receiptVia(value:unknown){const via=stringValue(value);return via!==null&&Object.hasOwn(RECEIPT_VIA,via)?RECEIPT_VIA[via]!:via;}
 function englishRecord(value:Record<string,unknown>,shape:Shape){return english(value,shape) as Record<string,unknown>;}
-/** Gate §8: the approval names its tool twice — the kernel id (`tool`, a stable contract) and the English label. */
-function approvalRequired(data:Record<string,unknown>){
+/* Start with the normal, broadly cleaned copy. Only command strings on the card have a different
+   boundary. In particular do not recurse into user objects, interpret an argument as the host's
+   shell, or feed a masked command through redactAssignments again. */
+function approvalRequired(original:Record<string,unknown>,cleaned:Record<string,unknown>,redactor:ReturnType<typeof createRedactor>,forDisplay=false){
+  const {type,_sequenza,...data}=cleaned;
+  const source=objectValue(original.action??original.azione);
   const out=englishRecord(data,APPROVAL_REQUIRED_SHAPE);
   const action=objectValue(out.action);const tool=stringValue(action?.tool);
-  if(action&&tool&&action.displayName===undefined)out.action={...action,displayName:toolDisplay(tool).label};
+  if(!action||!source)return out;
+  if(tool&&action.displayName===undefined)action.displayName=toolDisplay(tool).label;
+  /* round 4 (owner lines 174, 177, 179): the consent card reads the command with the real shell the kernel names (`shellDellaCarta`);
+     without it, the host's own shell (cmd on Windows, sh elsewhere), never the union cover, which could hide a real separator */
+  const shell=stringValue(source.shellDellaCarta)??(process.platform==='win32'?'cmd':'sh');
+  delete action.shellDellaCarta;
+  const command=typeof source.comando==='string'?source.comando:source.command;
+  if(typeof command==='string'){
+    const shown=maskApprovalCommand(command,redactor.exact,shell,forDisplay);
+    action.command=shown;
+    // The kernel stores "folder LF command" without trailing blanks. Only the request id goes back.
+    const exact=source.comandoEsatto??source.exactCommand;
+    /* round 4 (MEDIO): a card the kernel marks «only once» (a command its card cannot read whole) carries no exact line to keep */
+    if(source.soloUnaVolta===true||source.onlyOnce===true)delete action.exactCommand;
+    else if(typeof exact==='string'&&exact){
+      const line=command.replace(/[ \t]+$/u,'');
+      const folder=line&&exact.endsWith('\n'+line)?redactor.text(exact.slice(0,-line.length)):'';
+      action.exactCommand=folder+shown.replace(/[ \t]+$/u,'');
+    }
+  }
+  function argumentsForCard(raw:unknown,copy:unknown){
+    const args=objectValue(raw),target=objectValue(copy);
+    if(!args||!target)return;
+    for(const [key,text] of Object.entries(args)){
+      if(typeof text!=='string'||!Object.hasOwn(target,key))continue;
+      if(kernelMasks?.eIlComando?.(key)??/^(?:cmd|command|comando)$/iu.test(key)){
+        put(target,key,maskApprovalCommand(text,redactor.exact,shell,forDisplay));
+      }
+    }
+  }
+  argumentsForCard(source.arguments??source.argomenti,action.arguments);
+  const calls=objectValue(source.gruppo)?.chiamate,rows=objectValue(action.gruppo)?.chiamate;
+  if(Array.isArray(calls)&&Array.isArray(rows)){
+    calls.forEach((call,i)=>argumentsForCard(objectValue(call)?.argomenti,objectValue(rows[i])?.argomenti));
+  }
   return out;
+}
+
+// Only the pending dialog may show a literal that is used as code. Never publish that copy in a durable event.
+export function approvalActionForDialog(raw:Record<string,unknown>,redactor:ReturnType<typeof createRedactor>){
+  return objectValue(approvalRequired(raw,clean(raw,redactor.text) as Record<string,unknown>,redactor,true).action);
 }
 
 /*
@@ -794,6 +840,10 @@ export function createV2EventBridge(
           if(name==='talos.riassunto-modello-inutilizzabile'){const model=typeof value?.modello==='string'&&value.modello?value.modello:t('screen.summaryModel.unnamed');
             return next('warning',{code:'SUMMARY_MODEL_UNUSABLE',message:t(SUMMARY_MODEL_WORDS[String(value?.motivo)]??'screen.summaryModel.other',{model})},'durable');}
           if(name==='talos.risultati-accorciati'){const count=countOrNull(value?.numero);return count?next('warning',{code:'RESULTS_SHORTENED',count,message:tn('screen.resultsShortened',count)},'durable'):null;}
+          /* Lot 2, point 3: a sub-agent left work in its own worktree; the PC's one line, durable, nothing without branch or folder */
+          /* Lot 2, point 2: a task handed to an agent in the cloud, the PC's row (runtime/cloud-agent.ts), durable */
+          if(name===CLOUD_AGENT_EVENT){const data=cloudAgentOf(value,objectValue(original.value));return data?next('warning',{...data},'durable'):null;}
+          if(name===WORKTREE_TO_MERGE_EVENT){const data=worktreeToMergeOf(value);return data?next('warning',{...data},'durable'):null;}
           if(name==='talos.richiesta-non-inviata'){const index=countOrNull(value?.indice);return next('request.not_sent',{index,...(typeof value?.at==='string'&&value.at?{at:value.at}:{})},'durable');}
           if(name==='talos.context'&&value?.kind==='context.version.committed')return next('context.compacted',compactionData({versionId:value.versionId},'context-engine'),'durable');
           if(name==='talos.context'&&value?.kind==='context.compaction.cooling')return pausedData(value);
@@ -852,7 +902,7 @@ export function createV2EventBridge(
         case 'FileChanged':
           return next('file.changed',withoutMeta(r,redactor.text),'durable');
         case 'ApprovalRequested':
-          return next('approval.required',approvalRequired(withoutMeta(r,redactor.text)),'durable');
+          return next('approval.required',approvalRequired(original,r,redactor),'durable');
         case 'ApprovalResolved':
           return next('approval.resolved',englishRecord(withoutMeta(r,redactor.text),APPROVAL_RESOLVED_SHAPE),'durable');
         /* Stage 3: MCP elicitation, already English except the bookkeeping (dominio ⇒ domain, da/motivo as the questions) */

@@ -52,6 +52,11 @@
       "sha256": "879df9319f1cbf633bee1dd489e376a9e1e8c458f4abddcfe381cb83b5e6b027"
     },
     {
+      "path": "fonts/source-serif-4-600-normal.woff2",
+      "bytes": 80732,
+      "sha256": "457a13ac92e977d82e376038a2daac7fdb5433610910bf5787bdf6c1c3781865"
+    },
+    {
       "path": "talos/brand/logo-short.svg",
       "bytes": 1219,
       "sha256": "febff5240f817b09cfa28bb4341d38bb975fee2b8520fc4b540c6fda3e2cd290"

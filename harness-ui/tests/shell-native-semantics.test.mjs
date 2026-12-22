@@ -84,7 +84,8 @@ test('SHELL09-TIMEOUT-WINDOWS: the System32 utility retains exit1 and diagnostic
 });
 const pipeline = "$values = 'first', 'second'; $values | Select-Object -First 1";
 test('SHELL09-ENCODED: supported UTF-16LE encoding preserves PowerShell variables and pipelines', windows, async t => {
-  const r = await compare(t, encoded(pipeline), 0);
+  // One card, asked and approved: since 3032f7f4b code hidden in an encoded command always asks, whatever it contains.
+  const r = await compare(t, encoded(pipeline), 0, undefined, 1);
   assert.match(r.output.content, /first/);
   assert.doesNotMatch(r.output.content, /second/);
 });
@@ -109,7 +110,7 @@ test('SHELL09-NESTED: malformed representative nested quoting fails equally in n
   await compare(t, command, direct.code, root);
 });
 test('SHELL09-DESCRIPTION: model receives noninteractive Windows constraints before a real command', windows, async t => {
-  const r = await compare(t, encoded(pipeline), 0);
+  const r = await compare(t, encoded(pipeline), 0, undefined, 1); // one card, as in SHELL09-ENCODED (3032f7f4b)
   for (const name of ['shell', 'prova']) {
     const description = r.requests[0].tools.find(t => t.function.name === name).function.description;
     assert.match(description, /non.interactive/i);

@@ -21,7 +21,7 @@ import test from 'node:test';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
 import * as nucleo from '../src/kernel/talosHarness.mjs';
 import * as puro from '../src/kernel/chiavi-negli-indirizzi.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 
 const { indirizzoConUnaChiave, testoSenzaChiavi, valoreDaChiave, SEGNO_CHIAVE_NASCOSTA } = puro;
 const { talosLavora, valoriDiChiaveDellAmbiente, valoriDelleChiaviConosciute } = nucleo;

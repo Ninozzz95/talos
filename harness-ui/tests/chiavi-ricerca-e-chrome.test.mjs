@@ -19,7 +19,7 @@ import test from 'node:test';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
 import * as nucleo from '../src/kernel/talosHarness.mjs';
 import * as pagina from '../src/kernel/pagina-del-browser.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import * as ricerca from '../src/research-orchestrator.mjs';
 import { eseguiAttrezzoALato } from '../src/kernel/assistente-lato.mjs';
 import * as porte from '../src/assistente-porte.mjs';

@@ -32,17 +32,20 @@ test('IP-01: la riga del figlio diventa l\'ora dell\'ultimo input; righe storte 
 });
 
 test('IP-02: un solo figlio nascosto, ambiente ripulito, una riga per domanda', async () => {
-  const f = figlioFinto({ inattivo: () => '250' });
+  const f = figlioFinto({ inattivo: () => 'fisico:250' });
   const s = creaSensoreInput({ spawn: f.spawn, piattaforma: 'win32', adesso: () => 1_000_000, ambiente: { PATH: 'x', OPENROUTER_API_KEY: 'segreta' } });
-  assert.equal(await s.ultimoInput(), 999_750);
-  assert.equal(await s.ultimoInput(), 999_750);
+  assert.equal(await s.ultimoInput(), 250);
+  assert.equal(await s.ultimoInput(), 250);
   assert.equal(f.lanci.length, 1, 'un figlio solo per molte domande');
   const { cmd, args, opzioni } = f.lanci[0];
   // revisore A della 0.2.3 (ROSSO, sicurezza nuova): mai il nome cercato nel PATH, sempre il percorso intero di System32 (senza
   // SystemRoot nell'ambiente vale quello del server; Windows non distingue le maiuscole: «C:\WINDOWS» è la stessa cartella)
   assert.equal(cmd.toLowerCase(), 'c:\\windows\\system32\\windowspowershell\\v1.0\\powershell.exe');
   assert.ok(args.includes('-NoProfile') && args.includes('-NonInteractive'));
-  assert.match(args.at(-1), /GetLastInputInfo/u);
+  assert.doesNotMatch(args.at(-1), /GetLastInputInfo/u);
+  assert.match(args.at(-1), /SetWindowsHookEx\(13,/u);
+  assert.match(args.at(-1), /SetWindowsHookEx\(14,/u);
+  assert.match(args.at(-1), /g != IntPtr.Zero && mouse != IntPtr.Zero/u);
   assert.equal(opzioni.windowsHide, true);
   assert.equal(opzioni.env.OPENROUTER_API_KEY, undefined, 'mai le chiavi dei fornitori al figlio');
   assert.equal(opzioni.env.PATH, 'x');

@@ -143,10 +143,20 @@ test('NOTE-TETTO-09 ROSSO CLI: 130.000 caratteri in «## talos-cli-vX» ⇒ esce
   assert.equal(cancello('cli', '9.9.9', '--radice', inUscita).status, 1, '«Unreleased» non è la sezione della versione');
 });
 
-test('NOTE-TETTO-10 il CHANGELOG vero: la sezione della 0.2.3 lo avrebbe fermato, la 0.2.2 passa', () => {
-  const r23 = cancello('pc', '0.2.3');
+/* Documenti pubblici solo in inglese (registro delle richieste dell owner, righe 273 del 29/11 e 292 del 02/12; commit 80d813621 del
+   16/12): la metà italiana della 0.2.3 non c è più nel CHANGELOG, che oggi passa (89119 byte). La 0.2.3 uscita era la sezione inglese
+   PIÙ la sua traduzione (179949 byte, misurati su 80d813621^): qui il testo vero della sezione, due volte, la rifà della stessa taglia. */
+const sezioneVera = (versione) => readFileSync(join(RADICE, 'harness-ui', 'desktop', 'CHANGELOG.md'), 'utf8')
+  .split(/^## /mu).find((s) => s.startsWith(`desktop-v${versione} `))?.replace(/^[^\n]*\n/u, '') ?? '';
+test('NOTE-TETTO-10 il CHANGELOG vero: la sezione della 0.2.3 come uscì (inglese e la sua traduzione) lo avrebbe fermato; oggi, solo in inglese, passa con la 0.2.2', (t) => {
+  const inglese = sezioneVera('0.2.3');
+  assert.ok(inglese.length > 60_000, `la sezione vera della 0.2.3: ${inglese.length} caratteri`);
+  assert.doesNotMatch(inglese, /^### In italiano/mu, 'documenti pubblici solo in inglese');
+  const comeUsci = deposito(t, 'harness-ui/desktop/CHANGELOG.md', `## desktop-v0.2.3 — 2026-11-17\n\n${inglese}\n${inglese}\n## desktop-v0.2.2\n\n- vecchia\n`);
+  const r23 = cancello('pc', '0.2.3', '--radice', comeUsci);
   assert.equal(r23.status, 1, r23.stdout + r23.stderr);
   assert.match(r23.stderr, /HTTP 422/u);
+  assert.equal(cancello('pc', '0.2.3').status, 0);
   assert.equal(cancello('pc', '0.2.2').status, 0);
 });
 

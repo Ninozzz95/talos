@@ -176,7 +176,7 @@ test('SC-16 the HWND of a mark window: 8 or 4 bytes from Electron, the same numb
   assert.equal(idNativo({}), null);
   const segno = readFileSync(new URL('../segno-finestra.mjs', import.meta.url), 'utf8');
   assert.match(segno, /function finestre\(\) \{ return voci\.filter\(\(v\) => !v\.finestra\.isDestroyed\(\)\)\.map\(\(v\) => idNativo\(v\.finestra\)\)/u);
-  assert.match(segno, /return \{ aggiorna, ripiego, bollaPronta, chiudi, acceso, aiutante, finestre \};/u);
+  assert.match(segno, /return \{ aggiorna, ripiego, bollaPronta, chiudi, acceso, aiutante, finestre, modalitaHud, postaHud \};/u);
 });
 
 test('SC-17 the server starts with the mark windows only from the shell and only with the mark on; an inherited value never passes', async () => {

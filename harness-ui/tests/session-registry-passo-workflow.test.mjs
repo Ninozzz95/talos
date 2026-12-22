@@ -74,7 +74,9 @@ test('WF-AGENT-POLICY-ISOLATION: a step is read-only in the chosen folder, canno
   const { giri, registro, progetto } = banco(t, { conProgetto: true });
   const radice = registro.avviaLibero({ cartellaId: '0', consegna: 'radice', permessi: 'Full access' });
   assert.ok(radice.sessionId, JSON.stringify(radice));
-  assert.equal(giri.giro(0).input.cartella, parse(progetto).root, 'premise: the Full access root is widened to the disk root');
+  // 6e197c699: Full access no longer moves the session to the disk root, it works in the chosen folder. The step below is still held to its own limits.
+  assert.equal(giri.giro(0).input.cartella, progetto, 'premise: the Full access root works in the chosen folder');
+  assert.notEqual(giri.giro(0).input.cartella, parse(progetto).root, 'never the disk root');
   const passo = registro.avviaSessioneDiPasso({ legame: LEGAME, rootSessionId: radice.sessionId, consegna: 'Leggi note.md e riassumi.', titolo: 'Leggi le note' });
   assert.ok(passo.sessionId, JSON.stringify(passo));
   const ingresso = giri.giro(1).input;

@@ -10,7 +10,7 @@ import { eseguiCompito } from '../src/computer-use/ciclo.mjs';
 import { valutaAzione, POLITICHE, intenzioniDallaFrase, dominioValido, aCapoInMezzo, aCapoAmmesso } from '../src/computer-use/protezioni.mjs';
 import { rilevaSospetto } from '../src/computer-use/rilevatore.mjs';
 import { cambiaQualcosa } from '../src/computer-use/guardia.mjs';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
 
@@ -438,7 +438,7 @@ test('REV-R-33 (C4, T6, M-C4b): nella domanda unica del gruppo il sì al pagamen
   const con = await run(true);
   assert.deepEqual(con.domande.map((q) => q.motivo), ['conferme'], JSON.stringify(con.domande));
 });
-test('REV-R-34 (decisione 159, ponte, M-ponte): in Accesso pieno la carta salvata fra «Paga ora» e «Conferma pagamento» non apre una seconda carta', async () => {
+test('REV-R-34 (decisione 159, ponte, M-ponte): in Accesso pieno un metodo comparso dopo il sì richiede conferma', async () => {
   let fase = 0;
   const guarda = () => (fase === 0
     ? { frenoArmato: true, titolo: 'Bolletta - Luce', dominio: 'luce.example', origine: 'https://luce.example', elementi: [{ ref: 't', ruolo: 'testo', nome: 'Importo da pagare: 84,20 €' }, { ref: 'paga', ruolo: 'pulsante', nome: 'Paga ora' }] }
@@ -446,6 +446,6 @@ test('REV-R-34 (decisione 159, ponte, M-ponte): in Accesso pieno la carta salvat
       { ref: 'carta', ruolo: 'voce', nome: 'Visa •••• 4242', stato: { selezionato: true } }, { ref: 't2', ruolo: 'testo', nome: 'Totale: 84,20 €' }, { ref: 'conf', ruolo: 'pulsante', nome: 'Conferma pagamento' }] });
   const p = porte({ guarda, risposte: [premi('paga'), { azioni: [{ tipo: 'premi', ref: 'carta' }, { tipo: 'premi', ref: 'conf' }] }], agisci: () => { fase = 1; return { esito: 'confermata', modo: 'sottofondo' }; } });
   await eseguiCompito({ testoDellaPersona: 'paga la bolletta della luce', piano: { domini: ['luce.example'], app: [] }, politica: PIENO, porte: p.porte });
-  assert.equal(p.domande.length, 1, JSON.stringify(p.domande));
+  assert.deepEqual(p.domande.map((d) => d.metodo), [null, 'Visa •••• 4242']);
   assert.deepEqual(p.eseguite.map((e) => e.bersaglio), ['Paga ora', 'Visa •••• 4242', 'Conferma pagamento']);
 });

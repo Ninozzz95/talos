@@ -17,9 +17,10 @@ import {plan} from './en/plan.ts';
 import {providers} from './en/providers.ts';
 import {question} from './en/question.ts';
 import {remote} from './en/remote.ts';
+import {report} from './en/report.ts';
 import {screen} from './en/screen.ts';
 import {selection} from './en/selection.ts';
 import {tools} from './en/tools.ts';
 
-export const AREAS={activity,agents,approval,automations,common,credentials,dialogue,elicit,errors,firstrun,panels,plan,providers,question,remote,screen,selection,tools} as const;
-export const en={...activity,...agents,...approval,...automations,...common,...credentials,...dialogue,...elicit,...errors,...firstrun,...panels,...plan,...providers,...question,...remote,...screen,...selection,...tools} as const;
+export const AREAS={activity,agents,approval,automations,common,credentials,dialogue,elicit,errors,firstrun,panels,plan,providers,question,remote,report,screen,selection,tools} as const;
+export const en={...activity,...agents,...approval,...automations,...common,...credentials,...dialogue,...elicit,...errors,...firstrun,...panels,...plan,...providers,...question,...remote,...report,...screen,...selection,...tools} as const;

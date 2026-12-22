@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { creaOspiteComputerUse, NOME_COMPUTER_USE } from '../src/computer-use/attrezzo.mjs';
+import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { validaDomandeUtente } from '../src/user-question-contract.mjs';
 
 function png(w, h) {
@@ -43,6 +43,10 @@ test('Q3-K4 (Q3-M4): un\'azione fuori vocabolario non arriva MAI al ciclo: in No
         emetti: () => {} } });
     const carteAzione = domande.map((q) => q[0].question).filter((c) => /about to do|cannot check|sensitive/u.test(c)); // la carta del compito non conta
     assert.deepEqual(carteAzione, [], `${livello}: carta per un segnaposto: ${JSON.stringify(carteAzione)}`);
-    assert.match(String(r.testo), /succeeded/u, `${livello}: ${r.testo}`);
+    assert.equal(n, 2, 'il modello prosegue dopo la prima risposta');
+    assert.equal(aiutante.azioni.some((a) => a.nome === 'drag'), false);
+    assert.equal(r.outcome, 'unverified', `${livello}: ${r.testo}`);
+    assert.equal(r.ok, false);
+    assert.doesNotMatch(r.testo, /succeeded|Computer use stopped/u);
   }
 });

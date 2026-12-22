@@ -76,6 +76,7 @@ function pageSend(settings, post, interrupted = false) {
   const state = { realSession: { id: 'A', generation: 1, chiusaDalServer: interrupted, eventoTerminaleVisto: !interrupted } };
   const noop = () => {};
   const deps = { state, apiPost: post, allineaLinguaDellaSessione: () => settings,
+    immaginiFermate: () => false, // row 308, D8 (2cc687a05): an edit of a block carries no image
     attendiUploadAllegati: () => false, bollaDaInviare: noop, accodaMessaggioReale: noop,
     runRealeAttivo: () => !state.realSession.chiusaDalServer && !state.realSession.eventoTerminaleVisto,
     iniziaMisuraLatenza: noop, appendUserFollowUp: () => ({ remove: noop }), mostraAttesaRisposta: noop, segnaTappaLatenza: noop,
