@@ -80,14 +80,18 @@ test('IST-REV-02 — superata dal contratto C1 (owner 27/10/2026, «Sì, mai asp
   const controller = new AbortController();
   let abortiti = 0;
   const r0 = rete({ letture: 4, riassunto: (o) => new Promise((_r, rifiuta) => { o.signal?.addEventListener('abort', () => { abortiti += 1; rifiuta(Object.assign(new Error('abort'), { name: 'AbortError' })); }); }) });
-  setTimeout(() => controller.abort(), 1_000);
+  // The summary never answers: a turn that waits for it ends only at this Stop. 10 s give a slow public machine time to finish by itself.
+  const stop = setTimeout(() => controller.abort(), 10_000);
   const inizio = Date.now();
   const r = await talosLavora({ cartella, modello: 'z-ai/glm-5.3-flash', chiave: 'finta', task: { consegna: 'Leggi.' }, messaggiIniziali: [...storia(coppiePer(3250)), { role: 'user', content: 'Leggi i file.' }],
     compattazioneIstantanea: true, contestoDelProgetto: 'Project files:\n', fetchDiRete: r0.fn, segnaleStop: controller.signal, permessi: 'Full access' });
   assert.equal(r.comeFinita, 'concluso', 'il giro non aspetta: finisce da sé, prima dello Stop');
-  assert.ok(Date.now() - inizio < 1_000, `${Date.now() - inizio} ms`);
+  assert.ok(Date.now() - inizio < 10_000, `${Date.now() - inizio} ms`);
   assert.equal(r0.conti.riassunti, 1, 'un riassunto solo, quello in volo: nessun secondo pagato');
-  await attesa(1_500);
+  assert.equal(abortiti, 0, 'prima dello Stop il riassunto è ancora in volo');
+  clearTimeout(stop);
+  controller.abort(); // the Stop that comes after the turn
+  for (const fino = Date.now() + 15_000; abortiti === 0 && Date.now() < fino;) await attesa(10);
   assert.equal(abortiti, 1, 'lo Stop interrompe anche il riassunto in sottofondo');
 });
 

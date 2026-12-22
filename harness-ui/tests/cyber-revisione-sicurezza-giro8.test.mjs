@@ -28,32 +28,35 @@ const main = (r) => r.g('rev-parse', 'refs/heads/main').trim();
 const s2InMain = (r) => r.g('log', '-p', '--text', 'refs/heads/main').includes(K2);
 const chiave = (e) => e?.revisioneSicurezza?.avviso?.chiave;
 const attendi = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// Circa 2000 file in un commit: su un computer pubblico lento git passa i 60 s di serie. Le prove R1 misurano il tetto e tengono il loro.
+const TEMPO_LARGO_MS = 300_000;
 
 test('giro 8 (R1): un post-commit lento oltre il tempo di scrittura, col segreto del pre-commit: il controllo finale parte e annulla', async () => {
   const r = repo();
   try {
-    const s = creaServizioGit({ cartellaDiSessione: () => r.base, timeoutScritturaMs: 2000 });
-    tocca(r); gancio(r.base, 'pre-commit', SEGRETO); gancio(r.base, 'post-commit', 'sleep 5');
+    // The write cap leaves a slow public machine time to commit; the hook still outlasts it, and the last wait lets the hook end.
+    const s = creaServizioGit({ cartellaDiSessione: () => r.base, timeoutScritturaMs: 8000 });
+    tocca(r); gancio(r.base, 'pre-commit', SEGRETO); gancio(r.base, 'post-commit', 'sleep 15');
     const e = await preparato(s);
     assert.notEqual(e.code, 'GIT_TIMEOUT', JSON.stringify(e).slice(0, 300));
     assert.equal(e.bloccato, 'segreto');
     assert.equal(e.commitAnnullato, true);
     assert.equal(main(r), r.testa);
     assert.equal(s2InMain(r), false);
-    await attendi(4000);
+    await attendi(9000);
   } finally { r.via(); }
 });
 
 test('giro 8 (R1): post-commit lento senza segreti: il commit c e, l esito non dice «timeout»', async () => {
   const r = repo();
   try {
-    const s = creaServizioGit({ cartellaDiSessione: () => r.base, timeoutScritturaMs: 2000 });
-    tocca(r); gancio(r.base, 'post-commit', 'sleep 5');
+    const s = creaServizioGit({ cartellaDiSessione: () => r.base, timeoutScritturaMs: 8000 });
+    tocca(r); gancio(r.base, 'post-commit', 'sleep 15');
     const e = await preparato(s);
     assert.equal(e.ok, true, JSON.stringify(e).slice(0, 300));
     assert.equal(e.gancioScaduto, true);
     assert.notEqual(main(r), r.testa);
-    await attendi(4000);
+    await attendi(9000);
   } finally { r.via(); }
 });
 
@@ -135,7 +138,7 @@ test('giro 8 (R5): plurali One/Many per {segreti}, il limite di {tetto} senza pl
   assert.doesNotMatch(TESTI.en['server.securityReview.blockedTooManyFilesOwn'], /hook/u);
   const r = repo();
   try {
-    const s = creaServizioGit({ cartellaDiSessione: () => r.base });
+    const s = creaServizioGit({ cartellaDiSessione: () => r.base, timeoutScritturaMs: TEMPO_LARGO_MS });
     tocca(r); gancio(r.base, 'pre-commit', SEGRETO);
     const e = await preparato(s);
     assert.equal(e.revisioneSicurezza.avviso.params.n, 1);
@@ -154,7 +157,7 @@ test('giro 8 (R5): plurali One/Many per {segreti}, il limite di {tetto} senza pl
 test('giro 8 (V4): un gancio che cancella un file dopo 2000 file da leggere non fa scattare il tetto (le cancellazioni non contano)', async () => {
   const r = repo((b) => writeFileSync(join(b, 'zzz.js'), 'const z = 1;\n'));
   try {
-    const s = creaServizioGit({ cartellaDiSessione: () => r.base });
+    const s = creaServizioGit({ cartellaDiSessione: () => r.base, timeoutScritturaMs: TEMPO_LARGO_MS });
     tocca(r);
     gancio(r.base, 'pre-commit', 'mkdir -p m\ni=1\nwhile [ $i -le 1999 ]; do echo "x$i" > m/f$i.txt; i=$((i+1)); done\ngit add m && git rm -q zzz.js');
     const e = await preparato(s);
@@ -169,7 +172,7 @@ test('giro 8 (V2): soglia esatta: 2000 file cambiati (1 della persona, 1999 del 
   for (const [quanti, passa] of [[1999, true], [2000, false]]) {
     const r = repo();
     try {
-      const s = creaServizioGit({ cartellaDiSessione: () => r.base });
+      const s = creaServizioGit({ cartellaDiSessione: () => r.base, timeoutScritturaMs: TEMPO_LARGO_MS });
       tocca(r); gancio(r.base, 'pre-commit', FILE_DEL_GANCIO(quanti));
       const e = await preparato(s);
       if (passa) { assert.equal(e.ok, true, JSON.stringify(e).slice(0, 300)); assert.notEqual(main(r), r.testa); }

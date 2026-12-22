@@ -52,11 +52,15 @@ async function scena(t, { opzioniRegistro = {}, senzaInterfaccia = false, senzaI
   assert.ok(figliaId, 'premessa: la figlia esiste')
   return { cartellaStore, registry, runtime, sessionId, figliaId, inputFiglia: runtime.runs[1].input }
 }
-/** Una promessa che non si risolve in `ms` è «appesa»: chi aspetta una persona che non c'è non torna mai. */
-const entro = (promessa, ms = 800) => Promise.race([
-  promessa.then((r) => ({ r }), (e) => ({ errore: e?.code ?? String(e) })),
-  new Promise((ok) => setTimeout(() => ok({ appesa: true }), ms)),
-])
+/** Una promessa che non si risolve in `ms` è «appesa»: chi aspetta una persona che non c'è non torna mai. 10 s: 800 ms fell on the slow
+ *  public machine; the cap costs time only to a test that fails, and the timer goes away with the answer. */
+const entro = (promessa, ms = 10_000) => {
+  let timer
+  return Promise.race([
+    promessa.then((r) => ({ r }), (e) => ({ errore: e?.code ?? String(e) })),
+    new Promise((ok) => { timer = setTimeout(() => ok({ appesa: true }), ms) }),
+  ]).finally(() => clearTimeout(timer))
+}
 
 const DOMANDE = [{
   id: 'fornitore', question: 'Sandbox o finto?', why: 'Decide se il test va in rete.',

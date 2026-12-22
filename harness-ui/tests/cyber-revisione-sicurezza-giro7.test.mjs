@@ -25,11 +25,13 @@ const revisore = (durante = () => {}) => creaRevisoreAlCommit({ chiediAlModello:
 const preparato = async (s, extra = {}, rev = revisore()) => s.commitPreparato({ sessionId: 's', messaggio: 'm', impronta: (await s.stato({ sessionId: 's' })).impronta, revisore: rev, ...extra });
 const tuttaLaStoria = (r) => r.g('log', '-p', '--text', '--all', '--format=%B');
 const MOLTI = 'mkdir -p m\ni=0\nwhile [ $i -le 2000 ]; do echo "x$i" > m/f$i.txt; i=$((i+1)); done';
+// Circa 2000 file in un commit: su un computer pubblico lento git passa i 60 s di serie, e qui non si misura quel tetto.
+const TEMPO_LARGO_MS = 300_000;
 
 test('giro 7 (N14): un gancio pre-commit con piu di 2000 file e un segreto: il commit si annulla e l avviso dice «troppi file»', async () => {
   const r = repo();
   try {
-    const s = creaServizioGit({ cartellaDiSessione: () => r.base });
+    const s = creaServizioGit({ cartellaDiSessione: () => r.base, timeoutScritturaMs: TEMPO_LARGO_MS });
     const testa = r.g('rev-parse', 'HEAD').trim();
     writeFileSync(join(r.base, 'a.js'), 'const a = 7;\n'); r.g('add', 'a.js');
     gancio(r.base, 'pre-commit', `${MOLTI}\necho 'const J = "${K2}";' > m/zz.js\ngit add m`);
@@ -49,7 +51,7 @@ test('giro 7 (N14): un gancio pre-commit con piu di 2000 file e un segreto: il c
 test('giro 7 (N6): un commit del gancio post-commit con piu di 2000 file e un segreto, poi tutto tolto: blocca e torna alla base', async () => {
   const r = repo();
   try {
-    const s = creaServizioGit({ cartellaDiSessione: () => r.base });
+    const s = creaServizioGit({ cartellaDiSessione: () => r.base, timeoutScritturaMs: TEMPO_LARGO_MS });
     const testa = r.g('rev-parse', 'HEAD').trim();
     writeFileSync(join(r.base, 'a.js'), 'const a = 8;\n'); r.g('add', 'a.js');
     gancio(r.base, 'post-commit', `[ -n "$GU" ] && exit 0\nexport GU=1\n${MOLTI}\necho 'const J = "${K2}";' > m/zz.js\ngit add m\ngit commit -q -m molti --no-verify\ngit rm -rq m\ngit commit -q -m via --no-verify`);
@@ -63,7 +65,7 @@ test('giro 7 (N6): un commit del gancio post-commit con piu di 2000 file e un se
 test('giro 7 (N14): i 2001 file preparati dalla persona, senza ganci, restano un commit fatto con la revisione parziale', async () => {
   const r = repo();
   try {
-    const s = creaServizioGit({ cartellaDiSessione: () => r.base });
+    const s = creaServizioGit({ cartellaDiSessione: () => r.base, timeoutScritturaMs: TEMPO_LARGO_MS });
     mkdirSync(join(r.base, 'm'));
     for (let i = 0; i <= 2000; i += 1) writeFileSync(join(r.base, 'm', `f${i}.txt`), `x${i}\n`);
     r.g('add', 'm');

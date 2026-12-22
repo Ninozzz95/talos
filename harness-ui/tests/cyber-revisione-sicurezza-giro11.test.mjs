@@ -142,14 +142,15 @@ test('giro 11 (W4): processi lasciati vivi dal post-commit rimettono main sul co
 test('giro 11 (T5): gancio scaduto e nessun segreto: il commit e fatto ma l esito non dice «pulita», dice che il gancio era in corso', async () => {
   const r = repo();
   try {
-    tocca(r); gancio(r.base, 'post-commit', 'sleep 5');
-    const e = await preparato(servizio(r, { timeoutScritturaMs: 2000 }));
+    // The write cap leaves a slow public machine time to commit; the hook still outlasts it, and the last wait lets the hook end.
+    tocca(r); gancio(r.base, 'post-commit', 'sleep 15');
+    const e = await preparato(servizio(r, { timeoutScritturaMs: 8000 }));
     assert.equal(e.ok, true, breve(e));
     assert.equal(e.gancioScaduto, true);
     assert.notEqual(chiave(e), 'server.securityReview.cleanByModel', breve(e));
     assert.equal(chiave(e), 'server.securityReview.cleanHookTimedOut', breve(e));
     assert.equal(e.revisioneSicurezza.pulita, false);
-    await attendi(4000);
+    await attendi(9000);
   } finally { r.via(); }
 });
 

@@ -165,7 +165,8 @@ test('giro 12 (M15, Y4, C15): un commit dei ganci con 2001 file (segreto nell ul
     execFileSync('git', ['--work-tree', x, 'add', '-A'], { cwd: r.base, env });
     const albero = execFileSync('git', ['write-tree'], { cwd: r.base, env, encoding: 'utf8' }).trim();
     tocca(r); gancio(r.base, 'post-commit', `k=$(git commit-tree ${albero} -p HEAD -m x) && git branch c1 $k && git branch c2 $k`);
-    const e = await preparato(servizio(r));
+    // 2001 file: su un computer pubblico lento la prova sfiora i 60 s di serie, e qui non si misura quel tetto.
+    const e = await preparato(servizio(r, { timeoutScritturaMs: 300_000 }));
     assert.notEqual(e.ok, true, breve(e));
     const detti = String(e?.revisioneSicurezza?.avviso?.params?.refs ?? '');
     for (const ramo of ['refs/heads/c1', 'refs/heads/c2']) assert.ok(!esiste(r, ramo) || detti.includes(ramo), `${ramo} ${breve(e)}`);
@@ -175,14 +176,15 @@ test('giro 12 (M15, Y4, C15): un commit dei ganci con 2001 file (segreto nell ul
 test('giro 12 (Y18): commit dei percorsi con gancio scaduto: l esito non dice «pulita», dice che il gancio era in corso', async () => {
   const r = repo();
   try {
-    writeFileSync(join(r.base, 'a.js'), 'const a = 3;\n'); gancio(r.base, 'post-commit', 'sleep 5');
-    const s = servizio(r, { timeoutScritturaMs: 2000 });
+    writeFileSync(join(r.base, 'a.js'), 'const a = 3;\n'); gancio(r.base, 'post-commit', 'sleep 15');
+    // The write cap leaves a slow public machine time to commit; the hook still outlasts it, and the last wait lets the hook end.
+    const s = servizio(r, { timeoutScritturaMs: 8000 });
     const e = await s.commit({ sessionId: 's', percorsi: ['a.js'], messaggio: 'm', revisore: revisore() });
     assert.equal(e.ok, true, breve(e));
     assert.equal(e.gancioScaduto, true, breve(e));
     assert.equal(chiave(e), 'server.securityReview.cleanHookTimedOut', breve(e));
     assert.equal(e.revisioneSicurezza.pulita, false, breve(e));
-    await attendi(4000);
+    await attendi(9000);
   } finally { r.via(); }
 });
 

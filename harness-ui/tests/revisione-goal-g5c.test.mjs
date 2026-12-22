@@ -75,9 +75,10 @@ test('PAV-REV-01 (S3) — a floor goal already judged once cannot get a contract
   const b = banco(cartellaStore, cartella, { giudice: () => verdetto({ verdict: 'no', reason: 'the README has no uninstall section' }) });
   const sessionId = await conversazioneFerma(b);
   await b.registro.impostaObiettivo(sessionId, 'document install and uninstall');
+  const giriPrima = b.giri.length;
   await giroCheScriveIlReadme(b, sessionId, cartella);
   await aspetta(() => stato(b, sessionId).giudizioDelTesto?.esito === 'rosso', 'premessa: il giudizio del testo è salvato');
-  await riposa();
+  await riposaFinche(() => b.giri.length > giriPrima + 1);
   if (b.giri.at(-1).input) b.giri.at(-1).concludi(fine); // il giro ripartito col motivo del giudice
   await riposa();
   const esito = await b.registro.aggiungiCriteriObiettivo(sessionId, CRITERI);

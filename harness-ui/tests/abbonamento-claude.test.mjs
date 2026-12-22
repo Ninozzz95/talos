@@ -1100,13 +1100,16 @@ test('A101 registro vero: la ripresa senza messaggio arriva a claude come richie
     cartelleProgetto: [{ id: '0', percorso: f.cartella, nome: 'progetto' }],
     preparaEsecuzioneLiberaFn: (_c, { consegna }) => ({ cartella: f.cartella, comandoProva: null, task: { id: 'libero:0', consegna } }) });
   const { sessionId } = r.avviaLibero({ cartellaId: '0', consegna: frase, modello, permessi: 'On request' });
+  // Ogni giro legge solo i suoi eventi: da 0 il replay ridà la carta del primo giro, e la Ferma arriva prima che il secondo claude parta.
+  let ultima = 0;
   const rispondi = async (ferma) => {
     const visti = [];
     const cancella = r.iscriviti(sessionId, e => {
       visti.push(e);
+      if (typeof e._sequenza === 'number') ultima = Math.max(ultima, e._sequenza);
       if (e.type === 'ApprovalRequested') queueMicrotask(() => ferma ? r.ferma(sessionId)
         : r.rispondiApprovazione(sessionId, e.requestId, true, { confermatoDa: { tipo: 'finestra-pc' } }));
-    }, 0, { capacita: ['talos.seguiti'] });
+    }, ultima, { capacita: ['talos.seguiti'] });
     await r.attendiAssestamento(sessionId);
     cancella();
     return visti.filter(e => ['RunFinished', 'RunError'].includes(e.type)).at(-1);

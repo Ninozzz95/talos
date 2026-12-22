@@ -143,7 +143,9 @@ test('giro 9 (P1): commit coi percorsi e un gancio che aggiunge piu file del tet
     for (let i = 0; i < 2001; i += 1) writeFileSync(join(r.base, 'gen', `f${i}.txt`), `x${i}\n`);
     writeFileSync(join(r.base, 'a.js'), 'const a = 2;\n');
     gancio(r.base, 'pre-commit', 'git add gen');
-    const e = await servizio(r).commit({ sessionId: 's', percorsi: ['a.js'], messaggio: 'm', revisore: revisore() });
+    // Circa 2000 file in un commit: su un computer pubblico lento git passa i 60 s di serie, e qui non si misura quel tetto.
+    const s = creaServizioGit({ cartellaDiSessione: () => r.base, timeoutScritturaMs: 300_000 });
+    const e = await s.commit({ sessionId: 's', percorsi: ['a.js'], messaggio: 'm', revisore: revisore() });
     assert.equal(e.ok, false, breve(e));
     assert.equal(chiave(e), 'server.securityReview.blockedTooManyFiles');
     assert.equal(r.g('rev-parse', 'refs/heads/main').trim(), r.testa);

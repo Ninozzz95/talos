@@ -297,11 +297,11 @@ test('RT-09b owner 01/11: a cancelled load leaves the memory: the child is unloa
 });
 
 test('RT-10 A-6/A-7: stop() does not wait for the model to leave; the next load waits for it; A-R4: a stop during that wait does not wait', async (t) => {
-  const p = prepara(t, { scaricoMs: 80, memoria: 100e9, leggiIntestazione: async () => ({ kvCacheBytesPerToken: 10 }) });
+  const p = prepara(t, { scaricoMs: 2_000, attesaChiusuraMs: 15_000, memoria: 100e9, leggiIntestazione: async () => ({ kvCacheBytesPerToken: 10 }) });
   await p.router.start({ modelId: 'mod-a', modelPath: p.a, contextLength: 8_192 });
   const t0 = Date.now();
   await p.router.stop();
-  assert.ok(Date.now() - t0 < 60, 'stop returns before the child has left');
+  assert.ok(Date.now() - t0 < 1_000, 'stop returns before the child has left');
   await p.router.start({ modelId: 'mod-b', modelPath: p.b, contextLength: 16_384 });
   const carico = caricatiDi(p.banco.routers[0], 'mod-b')[0];
   assert.equal(carico.altri['mod-a'], 'unloaded', 'mod-b was loaded only after mod-a had left');

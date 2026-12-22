@@ -545,13 +545,14 @@ test('P0-D-15 · l’aggancio è VIVO sul percorso vero, e a fermare il silenzio
    *   Se l'aggancio torna inerte, qui si vede `UND_ERR_BODY_TIMEOUT` a ~1,2×: rosso, subito.
    */
   const b = await fornitoreCheAmmutolisce(t);
-  const f = fetchInstradataDelBanco(b.base, { inattivitaGenerazioneMs: 1_200 });
+  const inattivita = 5_000; // 1.2x leaves 1 s of room for a slow public machine; at 1,200 ms it was 240 ms
+  const f = fetchInstradataDelBanco(b.base, { inattivitaGenerazioneMs: inattivita });
   const t0 = Date.now();
   const risposta = await f(`${b.base}/deepseek/chat/completions`, { method: 'POST', body: CORPO_IN_FLUSSO });
   const esito = await leggiFinoAlGuasto(risposta, t0);
   assert.equal(esito.finita, undefined, `il silenzio doveva fermare la lettura: ${JSON.stringify(esito)}`);
   assert.equal(esito.code, 'PROVIDER_SILENCE', `deve fermarlo il guardiano, non il trasporto: ${JSON.stringify(esito)}`);
-  assert.ok(esito.ms < 1_200 * 1.2, `a 1,2× o oltre è il bodyTimeout del dispatcher, non il failsafe: ${esito.ms} ms`);
+  assert.ok(esito.ms < inattivita * 1.2, `a 1,2× o oltre è il bodyTimeout del dispatcher, non il failsafe: ${esito.ms} ms`);
 });
 
 test('P0-D-16 · senza dispatcher il guardiano regge DA SOLO — e spento non ferma nulla (al contrario)', { timeout: 30_000 }, async t => {
