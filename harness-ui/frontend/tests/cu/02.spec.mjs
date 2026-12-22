@@ -31,7 +31,7 @@ export async function montaP02(c, root, doc, alAzione) {
   const adesso = Date.parse('2026-12-14T12:00:00+01:00');
   const grants = [
     { kind: 'app', scope: 'chrome', rights: ['read','click','write'], revokedAt: state === 'revoked-off' ? '2026-12-14' : null,
-      expiresAt: state === 'remembered' ? null : '2026-12-14T21:00:00+01:00' },
+      expiresAt: state === 'remembered' ? null : '2026-12-14T21:00:00' }, // local time: the mockup says 21:00 and the public runner is on UTC
     { kind: 'app', scope: 'Impostazioni Windows', rights: ['read'] },
     { kind: 'domain', scope: 'archivio.example', rights: ['read','click'], expiresAt: '2026-12-15T12:00:00+01:00' },
     { kind: 'folder', scope: 'Documenti / Preventivi', rights: ['read'] },
