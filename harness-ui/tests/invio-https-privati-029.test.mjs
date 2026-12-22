@@ -9,12 +9,12 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync, spawn } from 'node:child_process';
 import { createServer } from 'node:https';
 import { createServer as createServerHttp } from 'node:http';
-import { appendFileSync, existsSync, linkSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const barre = (p) => p.replace(/\\/gu, '/');
-const CASA = barre(mkdtempSync(join(process.env.TALOS_PROVA_TMP || tmpdir(), 'invio-priv-')));
+const CASA = barre(realpathSync.native(mkdtempSync(join(process.env.TALOS_PROVA_TMP || tmpdir(), 'invio-priv-')))); // git matches `includeIf gitdir` on the real path
 const GLOBALE = `${CASA}/.gitconfig`;
 const VUOTO = `${CASA}/vuoto.gitconfig`;
 writeFileSync(GLOBALE, ''); writeFileSync(VUOTO, '');

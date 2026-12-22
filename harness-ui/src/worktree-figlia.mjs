@@ -82,7 +82,7 @@ function veroPercorso(p) {
 
 /** Is `cartella` inside the repository whose root is `radice` (the real paths, so a short name or a link compare right)? */
 export function cartellaNelRepo(radice, cartella) {
-  return typeof radice === 'string' && typeof cartella === 'string' && cartella !== '' && dentro(radice, veroPercorso(cartella));
+  return typeof radice === 'string' && typeof cartella === 'string' && cartella !== '' && dentro(veroPercorso(radice), veroPercorso(cartella));
 }
 
 /**

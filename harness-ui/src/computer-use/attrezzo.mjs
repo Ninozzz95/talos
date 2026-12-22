@@ -18,7 +18,7 @@
  */
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { existsSync, statSync, lstatSync, realpathSync, readFileSync } from 'node:fs';
+import { existsSync, statSync, lstatSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { eseguiCompito, esitoDelCompito, EVENTI, LIMITI_PREDEFINITI, portaPersone } from './ciclo.mjs';
@@ -33,6 +33,7 @@ import { POLITICHE, BROWSER_CONOSCIUTI, eTastiDiConferma, aCapoInMezzo, aCapoAmm
 import { schermateUguali, improntaRidotta } from './confronto-schermate.mjs';
 import { eUnoStop, improntaDellAzione, segniDellEffetto, SEGNI_DELLA_PROPRIETA, improntaDegliElementi, primoPianoNegato, bersaglioElevato } from './esito-oggettivo.mjs';
 import { oscuraFormeDiSegreto } from '../forme-di-segreto.mjs';
+import { eIlSuoPercorsoVero } from '../vero-percorso.mjs'; // cura 130: 8.3 short names
 import { NON_DISPONIBILE, CURSORE_NON_RIMESSO } from './aiutante-mcp.mjs';
 import { programmiDelPiano, programmiSullaCarta, righeDeiProgrammi, percorsoCombacia, sottosistemaGrafico, browserRegistrati } from './programmi-del-piano.mjs';
 import { leggiIntestazioneImmagine } from '../kernel/immagine-da-guardare.mjs';
@@ -842,8 +843,7 @@ export function leggiAllegatoDalDisco(p) {
   try {
     const assoluto = resolve(String(p));
     const st = lstatSync(assoluto);
-    if (st.isSymbolicLink() || !st.isFile() || st.size > TETTO_ALLEGATO) return null;
-    if (realpathSync.native(assoluto).toLowerCase() !== assoluto.toLowerCase()) return null;
+    if (st.isSymbolicLink() || !st.isFile() || st.size > TETTO_ALLEGATO || !eIlSuoPercorsoVero(assoluto)) return null;
     const dati = readFileSync(assoluto);
     const dopo = lstatSync(assoluto);
     if (dati.length !== st.size || dopo.size !== st.size || dopo.mtimeMs !== st.mtimeMs) return null;

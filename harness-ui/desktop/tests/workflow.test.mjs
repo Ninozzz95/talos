@@ -90,7 +90,8 @@ test('R04-WINDOWS — Node 24, PowerShell, cache e cancelli prima dello staging'
   assert.equal(desktop.defaults.run.shell, 'pwsh');
   // 09/11/2026 (0.2.0, giudice v1264): tetto del job alzato 45→60 in release.yml:541 (prove tagliate a 25 min con 0 rosse).
   // 06/12/2026 (0.2.6, giudice v3285): 60→75, la 0.2.5 qui 43 min e la 0.2.6 stimata 52-67 min col passo cancelli a 55.
-  assert.equal(desktop['timeout-minutes'], 75);
+  // 22/12/2026 (0.2.9): 75→110, il passo cancelli sale da 55 a 80 (server 3212 s nel CI, 2094 s nella 0.2.8).
+  assert.equal(desktop['timeout-minutes'], 110);
   assert.equal(desktop.if, "startsWith(github.ref_name, 'desktop-v')");
   /* owner 27/10/2026: dalla 0.1.47 il mobile si tagga `mobile-vX.Y.Z` (release.yml, 808c25c53); `v*` resta per i tag già usciti.
      Il desktop resta solo su `desktop-v*` (la riga sopra). */
@@ -378,10 +379,10 @@ const ORDINE_DEI_PASSI_CI = Object.freeze([
   'Go 1.27.1 verificato per il server', 'server', 'server, il sensore vero da solo', 'kernel', 'il kernel del repo e quello della fonte', 'il browser',
   'build del frontend', 'unit del frontend', 'test puri desktop', 'guscio Electron reale', 'actions/upload-artifact',
 ]);
-const PASSO_CANCELLI_ATTESO = Object.freeze({ id: 'cancelli', name: 'server, kernel, frontend e guscio Electron reale', 'timeout-minutes': 55, run: CANCELLI_ATTESO });
+const PASSO_CANCELLI_ATTESO = Object.freeze({ id: 'cancelli', name: 'server, kernel, frontend e guscio Electron reale', 'timeout-minutes': 80, run: CANCELLI_ATTESO });
 const PASSO_SENSORE_RELEASE_ATTESO = Object.freeze({ name: 'server, il sensore vero da solo', 'timeout-minutes': 10, run: 'node --test --import=./harness-ui/desktop/tests/gancio-portachiavi.mjs --test-concurrency=1 harness-ui/tests/computer-use-cu-urgente-giro4-parte2.test.mjs' });
 
-test('R04-CANCELLI-UGUALI-021 — cancelli gira sempre, i sei passi di prova di ci.yml per uguaglianza intera, mai continue-on-error, limite 60', () => {
+test('R04-CANCELLI-UGUALI-021 — cancelli gira sempre, i sei passi di prova di ci.yml per uguaglianza intera, mai continue-on-error, limite 80', () => {
   const cancelli = passo('cancelli');
   assert.equal(cancelli.if, undefined, 'la release rifà SEMPRE la suite: nessuna condizione su cancelli (owner 09/11 ~23:06)');
   assert.equal(cancelli['continue-on-error'], undefined);
@@ -395,7 +396,7 @@ test('R04-CANCELLI-UGUALI-021 — cancelli gira sempre, i sei passi di prova di 
   const job = ciYml().jobs.desktop;
   assert.equal(job['continue-on-error'], undefined, 'il lavoro desktop di ci.yml non può finire success con un passo rosso');
   assert.equal(job.if, undefined);
-  assert.equal(job['timeout-minutes'], 60, '0.2.6: server 1741-2119 s sul runner, più ~4 min di passi dopo: a 40 il lavoro verde veniva tagliato');
+  assert.equal(job['timeout-minutes'], 90, '0.2.9: server 3212 s sul runner (2094 s nella 0.2.8), più ~10 min di altri passi: a 60 il lavoro verde veniva tagliato');
   for (const nome of PASSI_DI_PROVA_CI) {
     const trovati = job.steps.filter(p => p.name === nome);
     assert.equal(trovati.length, 1, nome);

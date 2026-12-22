@@ -713,14 +713,56 @@ test('196 R6 eval con pezzi citati adiacenti resta divieto a 40K, 140K e 1M', ()
     }
 })
 
+// 22/12/2026. SOLO valutati: nessuna shell parte. La 0.2.8 lasciava passare dal pavimento `/etc` e `~` dal secondo posto in poi su ogni
+// disco, e `/` col progetto su un disco diverso da quello di Node. Il divieto vale anche in Accesso completo: il livello non entra nel
+// giudizio, e il nucleo rifiuta prima di ogni carta.
+const DISCHI_029 = [undefined, { cartella: 'C:\\a\\talos' }, { cartella: 'Q:\\a\\talos' }]
+for (const [come, vietati] of Object.entries({
+    'al secondo posto': ['rm -rf x /', 'rm -rf x /etc', 'rm -rf x ~', 'cd src && rm -rf dist /'],
+    'al terzo posto o in mezzo': ['rm -rf x y /', 'rm -rf x y /etc', 'rm -rf x y /usr z'],
+    'dopo `--` o con le opzioni in mezzo': ['rm -rf -- x /', 'rm -rf -- x /etc', 'rm x -rf /'],
+    'fra virgolette': ['rm -rf x "/"', "rm -rf 'x' '/etc'", 'rm -rf "x y" "/usr"'],
+    'dato a parallel': ['parallel rm -rf ::: /', 'parallel rm -rf ::: /etc', 'parallel rm -rf ::: build /'],
+})) test('029 `rm` con più percorsi: quello di sistema ' + come + ' è vietato, su qualunque disco stia il progetto', () => {
+    for (const opzioni of DISCHI_029) for (const c of vietati) assert.ok(vieta4(p.bloccoDelPavimento(c, opzioni)), (opzioni?.cartella ?? 'qui') + ' ' + c)
+})
+
+test('029 `rm` con più percorsi del progetto resta libero, e in Accesso completo non fa carte', async () => {
+    const cartella = mkdtempSync(join(tmpdir(), 'rm029-'))
+    try {
+        for (const c of ['rm -rf build dist', 'rm -rf ./a ./b', 'rm a.txt b.txt', 'rm -rf -- build dist', 'rm -rf "a b" c', 'rm -rf build dist node_modules']) {
+            for (const opzioni of [...DISCHI_029, { cartella }]) assert.equal(p.bloccoDelPavimento(c, opzioni), null, (opzioni?.cartella ?? 'qui') + ' ' + c)
+            let carte = 0
+            const r = await verificaPermessoScrittura({ tipo: 'shell', comando: c }, { cartella, livelloAccesso: 'accesso-pieno', chiediApprovazioneFn: async () => { carte++; return false } })
+            assert.deepEqual([r.consentito, carte], [true, 0], c)
+        }
+        for (const c of ['parallel rm -rf ::: build dist', "echo 'rm -rf x /'"]) for (const opzioni of DISCHI_029) assert.equal(p.bloccoDelPavimento(c, opzioni), null, c)
+    } finally { rimuoviCartellaDiProva(cartella) }
+})
+
+// Il pezzo spostato con la cura: il programma di `find -exec` si giudica ancora da solo, e ora vede ogni percorso di `rm`.
+test('029 il programma di `find -exec` si giudica da solo, con ogni percorso di `rm`', () => {
+    for (const opzioni of DISCHI_029) {
+        assert.ok(p.bloccoDelPavimento('find . -exec rm -rf / \\;', opzioni))
+        assert.ok(p.bloccoDelPavimento('find . -name x -ok $P {} +', opzioni))
+        assert.ok(p.bloccoDelPavimento('find . -exec ls {} \\; -exec rm -rf x /etc \\;', opzioni))
+        assert.equal(p.bloccoDelPavimento('find . -name "*.log" -exec ls -l {} \\;', opzioni), null)
+    }
+})
+
 test('196 R6 un heredoc passato a una shell dopo un heredoc imbottito si legge come comandi', () => {
     const nuclei = ['sh <<-X\n\trm -rf ~\n\tX', "bash <<'Q'\nshutdown -h now\nQ", 'bash <<EOF\nrm -rf /\nEOF', 'cat <<E | sh\nrm -rf /\nE',
         'sudo bash -s <<"E"\nreboot\nE', 'zsh <<E\n# x\nreboot\nE', 'dash <<-"E"\n\treboot\n\tE\necho ok', 'cat <<E\nrm -rf /\nE',
         'bash <<E\neval "r""m -rf /"\nE', 'bash <<E\nr""m -rf /\nE']
-    for (const c of nuclei) {
-        assert.ok(vieta4(p.bloccoDelPavimento(c)), 'corto ' + c)
+    // 22/12/2026: `/` è la radice del disco del progetto. Col progetto su un altro disco (il runner: D:) `cat <<E`, che scrive soltanto,
+    // passa dal divieto alla domanda sopra i 32 KiB: si pretende che non passi MAI in silenzio. Per gli altri il divieto resta.
+    const soloDati = 'cat <<E\nrm -rf /\nE'
+    for (const opzioni of [undefined, { cartella: 'C:\\a\\talos' }, { cartella: 'Q:\\a\\talos' }]) for (const c of nuclei) {
+        const dove = (opzioni?.cartella ?? 'qui') + ' '
+        assert.ok(vieta4(p.bloccoDelPavimento(c, opzioni)), dove + 'corto ' + c)
         for (const n of [40_000, 127_000, 140_000, 1_000_000]) {
-            assert.ok(vieta4(p.bloccoDelPavimento(corpoDispari6(n) + c)), n + ' ' + c)
+            const r = p.bloccoDelPavimento(corpoDispari6(n) + c, opzioni)
+            assert.ok(vieta4(r) || (c === soloDati && r?.tipo === daChiedere), dove + n + ' ' + c + ' ' + JSON.stringify(r))
         }
     }
     // Sotto il tetto un corpo che per la base resta dentro un apice aperto non diventa un rifiuto.
@@ -963,7 +1005,11 @@ test('196 R12 fallire chiusi: ogni rinuncia della lettura letterale è una doman
         'echo / | xargs rm -rf', "printf '/\\0' | xargs -0 rm -rf", 'xargs rm -rf < list.txt', 'echo rm | xargs -I{} {} -rf /', 'ls | xargs sudo rm',
         'cd / && rm -rf *', 'cd /; rm -rf usr', 'pushd /; rm -rf ./etc', 'cd ~ && rm -rf *', 'cd && rm -rf *', 'cd /usr && rm -rf lib', 'cd $x && rm -rf *', '(cd / && rm -rf usr)',
     ]
-    for (const c of chiede) assert.notEqual(p.bloccoDelPavimento(c), null, c)
+    for (const c of chiede) {
+        assert.notEqual(p.bloccoDelPavimento(c), null, c)
+        // il disco del progetto non cambia la risposta (22/12/2026: sul runner, progetto su D:, `parallel rm -rf ::: /` passava)
+        for (const cartella of ['C:\\a\\talos', 'Q:\\a\\talos']) assert.notEqual(p.bloccoDelPavimento(c, { cartella }), null, cartella + ' ' + c)
+    }
     const innocui = [
         'rm -rf $HOME/tmp', 'rm -rf "${HOME}/build-cache"', 'cd frontend && rm -rf dist', 'cd packages/core && rm -rf dist && npm run build', 'cd ~ && git status',
         'cd / && ls', 'cat <<EOF > .env\nPORT=3000\nEOF', 'python3 <<EOF\nprint(1+1)\nEOF', "cat <<'EOF' | python3\nprint('hi')\nEOF", 'sh <<EOF\nnpm test\nEOF',

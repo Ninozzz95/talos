@@ -464,7 +464,10 @@ for (const [nome, grezzo, gitLoRifiuta = false] of [
   assert.equal(inviati.length, arrivati, 'il remoto cambiato non riceve niente');
 });
 
-describe('LISTA mondo git vero: stampo costruito una volta, una copia per prova, prove in parallelo', { concurrency: true }, () => {
+/* 22/12/2026: in fila, non più tutte insieme. Copia dello stampo e git di preparazione sono SINCRONI: con tutte le prove partite insieme
+   il ciclo degli eventi resta fermo e i 15 s che il prodotto dà a una lettura di git scadono mentre git ha già finito. Sul runner
+   (4 core) le prove duravano 58-100 s l'una e 11 erano rosse; in fila, nella 0.2.8, 2-8 s l'una e tutte verdi. */
+describe('LISTA mondo git vero: stampo costruito una volta, una copia per prova, prove in fila', { concurrency: false }, () => {
   before(() => { stampo = costruisciStampoPonteGit(); });
   after(() => rimuoviCartellaDiProva(stampo));
   for (const argomenti of mondi) test(...argomenti);

@@ -3604,7 +3604,7 @@ describe('talosLavora — verificaPermessoScrittura (livelloAccesso/chiediApprov
             chiediApprovazioneFn: async (azione) => { azioniViste.push(azione); return true },
         })
         assert.equal(esito.comeFinita, 'concluso')
-        assert.deepEqual(azioniViste, [{ tipo: 'prova', toolCallId: 'call_1', comando: 'echo segno>marker-prova.txt' }])
+        assert.deepEqual(azioniViste, [{ tipo: 'prova', toolCallId: 'call_1', comando: 'echo segno>marker-prova.txt', shellDellaCarta: process.platform === 'win32' ? 'cmd' : 'sh' }])
         assert.equal(existsSync(join(cartella, 'marker-prova.txt')), true, 'con il consenso, prova gira davvero')
     })
 

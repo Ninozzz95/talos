@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -8,7 +8,9 @@ import { permissionActionFromApproval } from '../../src/security/from-approval.t
 import { createPermissionEngine } from '../../src/security/permission-engine.ts'
 
 const kernel = await import(new URL('../../../harness-ui/src/kernel/talosHarness.mjs', import.meta.url).href)
-const folder = mkdtempSync(join(tmpdir(), 'talos-cli-78-'))
+/* The kernel answers a read on its own only when the project folder is spelled as the disk spells it (its realpath): any other
+   spelling is asked about. A Windows CI runner's temporary folder is a short 8.3 name (RUNNER~1), so the test takes the real one. */
+const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'talos-cli-78-')))
 test.after(() => rmSync(folder, { recursive: true, force: true }))
 
 async function run(command:string, effect?:'ask'|'deny', untrusted=false) {

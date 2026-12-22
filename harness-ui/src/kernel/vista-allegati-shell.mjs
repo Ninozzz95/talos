@@ -500,7 +500,11 @@ const DISPOSITIVI = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|c
 const dentroDi = (percorso, radice) => { const p = win32.resolve(percorso).toLowerCase(), r = win32.resolve(radice).toLowerCase().replace(/\\+$/u, ''); return p === r || p.startsWith(`${r}\\`) }
 function destinazioneNelProgetto(destinazione, cartellaVista, cartella) {
   if (typeof cartella !== 'string' || typeof cartellaVista !== 'string' || !/^[A-Za-z]:[\\/]/u.test(destinazione)) return false
-  if (/[%$~*?<>|^`]/u.test(destinazione) || destinazione.slice(2).includes(':') || destinazione.split(/[\\/]/u).some((p) => p === '..' || p === '.')) return false
+  /* cura 130: the `~1` of an 8.3 short name is no expansion when it is in the project folder itself (`C:\Users\RUNNER~1\...`); any other
+     `~`, and any `~` after the project folder, keeps the card. The real paths are compared below as before. */
+  const colProgetto = barre(destinazione.slice(0, cartella.length)).toLowerCase() === barre(cartella).toLowerCase()
+  if (/~(?!\d)/u.test(destinazione) || (colProgetto ? destinazione.slice(cartella.length) : destinazione).includes('~')) return false
+  if (/[%$*?<>|^`]/u.test(destinazione) || destinazione.slice(2).includes(':') || destinazione.split(/[\\/]/u).some((p) => p === '..' || p === '.')) return false
   if (destinazione.split(/[\\/]/u).some((p) => DISPOSITIVI.test(p))) return false // giro 22: `LPT1`, `PRN`, `sub\CON.log` sono dispositivi
   const pieno = win32.resolve(destinazione)
   if (!dentroDi(pieno, cartella) || win32.resolve(cartella).toLowerCase() === pieno.toLowerCase() || dentroDi(pieno, cartellaVista)) return false

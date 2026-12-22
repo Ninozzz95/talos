@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import test from 'node:test';
@@ -10,7 +10,7 @@ import { cartellaDiProva, cartellaDiProvaAttesa } from './aiuto/cartelle-di-prov
 const CREDENTIAL = 'a'.repeat(64);
 
 function fixture({ now = 1_787_000_000_000, ttlMs = 120_000 } = {}) {
-  const root = cartellaDiProva('talos-workspace-launch-');
+  const root = realpathSync.native(cartellaDiProva('talos-workspace-launch-')); // the store keeps the real path; TEMP can be an 8.3 short name
   const workspace = join(root, 'Progetto con spazi Ω');
   mkdirSync(workspace);
   const credentialFile = join(root, 'launcher-token');

@@ -23,12 +23,12 @@ const ON_THE_WIRE='openai:gpt-6-luna';
 /* WML-01: through the REAL composition and the real kernel, a session started on the saved id. */
 for(const protocolVersion of ['v1','v2'] as const){
   test(`WML-01 ${protocolVersion}: run.started names the model that goes on the wire, not the retired id the session was started with`,{timeout:60_000},async()=>hermetic(async h=>{
-    const wire:Array<{origin:string;model:unknown}>=[];
+    const wire:Array<{method:string;path:string;model:unknown}>=[];
     const blocked=globalThis.fetch;
     globalThis.fetch=(async(input:any,init?:any)=>{
       const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:String(input?.url));
       /* answered here, never sent: a fake 401, as the user test's interceptor (prova-utente-072/strumenti/intercetta.mjs) */
-      if(url.hostname==='api.openai.com'){let model:unknown=null;try{model=JSON.parse(String(init?.body??'{}')).model??null;}catch{model=null;}wire.push({origin:url.origin,model});
+      if(url.hostname==='api.openai.com'){let model:unknown=null;try{model=JSON.parse(String(init?.body??'{}')).model??null;}catch{model=null;}wire.push({method:String(init?.method??'GET').toUpperCase(),path:url.pathname,model});
         return new Response(JSON.stringify({error:{message:'fake (test)',type:'invalid_request_error',code:'invalid_api_key'}}),{status:401,headers:{'content-type':'application/json'}});}
       return blocked(input,init);
     }) as typeof fetch;
@@ -44,8 +44,12 @@ for(const protocolVersion of ['v1','v2'] as const){
       assert.ok(started,`a run.started event: ${JSON.stringify(events.map(e=>e?.type))}`);
       const label=protocolVersion==='v1'?started.data?.contesto?.modello:started.data?.context?.model;
       assert.equal(label,ON_THE_WIRE,'the label of run.started');
-      assert.ok(wire.length>0,'a request was attempted (and answered by the fake)');
-      assert.ok(wire.every(r=>r.model==='gpt-6-luna'),`the wire carried gpt-6-luna: ${JSON.stringify(wire)}`);
+      /* 0.2.9 (shared-provider-lists.ts): the run also reads the provider's model list once, a GET that names no model. The label
+         is about generations: every request with a body names the model, and nothing but the list may go without one. */
+      const generations=wire.filter(r=>r.method==='POST'),others=wire.filter(r=>r.method!=='POST');
+      assert.ok(generations.length>0,'a generation was attempted (and answered by the fake)');
+      assert.ok(generations.every(r=>r.model==='gpt-6-luna'),`the wire carried gpt-6-luna: ${JSON.stringify(wire)}`);
+      assert.ok(others.every(r=>r.method==='GET'&&r.path==='/v1/models'),`besides generations only the model list: ${JSON.stringify(others)}`);
       assert.doesNotMatch(JSON.stringify(events),/gpt-5-nano/u,'no event names the retired id');
     }finally{await runtime.close();}
   }));

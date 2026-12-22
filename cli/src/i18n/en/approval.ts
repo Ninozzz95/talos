@@ -15,6 +15,8 @@ export const approval={
   'approval.question.TalosService':'Allow this?',
   /* Q-R3-13 (R0 decision 4): the title of a command approval on a host with no verified sandbox. */
   'approval.unsandboxed':'(unsandboxed)',
+  /* 0.2.9: before a command the kernel's masks cannot read to the end (its own sentence is in the desktop's language) */
+  'approval.unreadCommand':'[TALOS cannot read this whole command: check it]',
   /* P13 (owner decision 8): who asks, when a sub-agent does. */
   'approval.origin.agent':'· from agent · {task}',
   'approval.origin.agentUnnamed':'· from an agent',

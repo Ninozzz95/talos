@@ -36,6 +36,7 @@
 import { lstatSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, normalize, resolve, sep } from 'node:path'
+import { pavimentoDeiPercorsiDiRm, pavimentoDeiProgrammiDiFind } from './scritture-della-shell.mjs'
 
 // Riga 196. Un conto per la chiamata SINCRONA, inclusa la seconda lettura ANSI-C.
 // Come Hermes c13d42cb, approval/detection/parser_budget.py:30-93, si pagano anche
@@ -3303,21 +3304,12 @@ function controlloDelComando(comando, opzioni) {
         // G18-2 (V3): il programma di xargs, giudicato da solo con i suoi argomenti fissi, deve passare.
         if (t) { const r = bloccoDelPavimento(resto.slice(j).map(a => citaValore(a.v)).join(' '), opzioni); if (r) return r }
     }
-    // G18-2 (V3): find -exec/-execdir/-ok/-okdir PROG ... ; o + passa solo se PROG con i suoi argomenti fissi passa da solo.
-    if (nome === 'find') {
-        for (let i = 0; i < resto.length; i++) {
-            if (resto[i].nl || !/^-(?:exec(?:dir)?|ok(?:dir)?)$/u.test(resto[i].v)) continue
-            let fine = resto.findIndex((a, x) => x > i && !a.nl && (a.v === ';' || a.v === '+'))
-            if (fine < 0) fine = resto.length
-            const prog = resto.slice(i + 1, fine)
-            if (!prog.length || prog.some(a => a.nl || a.cv)) return DOMANDA
-            const r = bloccoDelPavimento(prog.map(a => citaValore(a.v)).join(' '), opzioni)
-            if (r) return r
-            i = fine
-        }
-    }
+    // G18-2 (V3) e 22/12/2026: il programma di `find -exec` e ogni percorso di `rm` si giudicano da soli (scritture-della-shell.mjs).
+    const regole = { diSistema: RE_CARTELLA_DI_SISTEMA, cita: citaValore, giudica: c => bloccoDelPavimento(c, opzioni), domanda: DOMANDA }
+    if (nome === 'find') { const r = pavimentoDeiProgrammiDiFind(resto, regole); if (r) return r }
     // Un glob nel primo livello sotto la radice o la home (`/[a-z]*`, `~/?*`) può prendere tutto.
     if ((COMANDI_DISTRUTTIVI.has(nome) || nome === 'find') && resto.some(a => !a.nl && /^(?:[A-Za-z]:|~)?[/\\]+[^/\\]*[*?[]/u.test(a.v))) return DOMANDA
+    if (nome === 'rm') { const r = pavimentoDeiPercorsiDiRm(resto, regole); if (r) return r }
     // `$HOME/tmp`, `"${PWD}/build"`: una cartella con nome fisso sotto la casa o la cartella di lavoro (Hermes _HARDLINE_ALLOW).
     // Solo la casa, e solo se la riga non la cambia (G11-6): TMPDIR, USERPROFILE e PWD possono valere la radice.
     const ignoto = a => a.cv || (a.nl && (casaToccata || !RE_SOTTO_CARTELLA_NOTA.test(a.raw.replace(/"/gu, ''))))

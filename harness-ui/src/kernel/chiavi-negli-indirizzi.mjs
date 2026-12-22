@@ -170,6 +170,9 @@ function entropia(testo) {
 /** Sotto questa entropia (bit per carattere, sulla forma ridotta) un valore è troppo ripetitivo per essere una chiave a caso: misurata
  *  su 100.000 chiavi finte, nessuna di 16 o 18 caratteri alfanumerici resta sotto 2,5 (con 3 ne restavano 320 su 100.000). */
 export const ENTROPIA_MINIMA_CHIAVE = 2.5
+/** 22/12/2026: per un valore che sta in un POSTO da segreto. Di 2.000.000 di password a caso di 16 minuscole (Apple, Google) 61 stanno
+ *  sotto 2,5, la più bassa a 2,22: senza segno uscivano in maiuscole e in base64. Sotto 2 restano le maschere e i riempimenti. */
+const ENTROPIA_MINIMA_SEGNATO = 2
 
 /** Cura 3 (F-A3): le chiavi nella forma di un fornitore, prefisso pubblico e corpo opaco. Come i prefissi di Hermes
  *  (`agent/redact.py:135-190`). Il corpo può essere di una sola classe (il 4% degli ID AWS `AKIA…` è di sole maiuscole). */
@@ -202,14 +205,14 @@ export function valoreDaChiave(valore) {
  * nome d'ambiente che FINISCE come un segreto: `DB_PASSWORD`, `BORG_PASSPHRASE`, `APP_SECRET`, `GH_TOKEN`) tengono le finestre anche se
  * `valoreDaChiave` non li riconosce: parole (`xxxx-xxxx-xxxx-xxxx` di Apple, una passphrase con `!` o `+`), una sola classe (20
  * minuscole, 24 maiuscole, un TOTP senza cifre, 20 cifre), com'è e senza separatori. Mai un JWT (si confronta la sua firma) o un valore
- * troppo ripetitivo (`ENTROPIA_MINIMA_CHIAVE`); i percorsi e gli indirizzi non hanno finestre comunque (`finestreDelleChiavi`). Il segno
+ * troppo ripetitivo (`ENTROPIA_MINIMA_SEGNATO`); i percorsi e gli indirizzi non hanno finestre comunque (`finestreDelleChiavi`). Il segno
  * vale per l'INSIEME di valori che lo porta (F-T1: niente stato del modulo, un insieme nuovo non eredita i segni di un altro) e non esce
  * mai; `copiaDeiValori` lo tiene nella copia. Vero se segnato.
  */
 const SEGNATI = new WeakMap()
 export function segnaValoreDaSegreto(valori, valore) {
     const v = String(valore ?? '').trim()
-    if (!(valori instanceof Set) || v.split(/\s+/u).some((pezzo) => JWT.test(pezzo)) || entropia(ridotto(v)) < ENTROPIA_MINIMA_CHIAVE) return false
+    if (!(valori instanceof Set) || v.split(/\s+/u).some((pezzo) => JWT.test(pezzo)) || entropia(ridotto(v)) < ENTROPIA_MINIMA_SEGNATO) return false
     if (!SEGNATI.has(valori)) SEGNATI.set(valori, new Set())
     SEGNATI.get(valori).add(v)
     return true

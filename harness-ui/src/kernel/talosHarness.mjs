@@ -72,7 +72,7 @@ import { PREFISSO_SINTESI_RECINTATA, costruisciBloccoFatti } from './ricarica-po
 import { createHash, generateKeyPairSync, randomUUID, sign as firmaCrypto, verify as verificaCrypto } from 'node:crypto'
 import { lookup as risolviDns } from 'node:dns'
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
-import { percorsoVero as percorsoVeroSync } from '../vero-percorso.mjs' // cura 029: the 8.3 short names expanded, never invented
+import { percorsoVero as percorsoVeroSync, radiceBloccataVera } from '../vero-percorso.mjs' // cura 029: the 8.3 short names expanded, never invented
 import { createWriteStream } from 'node:fs'
 import { lstat, open, readdir, readFile, readlink, realpath, stat as statAsync } from 'node:fs/promises'
 import { request as richiestaHttp } from 'node:http'
@@ -18103,7 +18103,7 @@ export async function talosLavora({
         let vera = radice
         try { vera = percorsoVeroSync(radice) } catch { /* resta quella detta */ }
         const fuori = (r) => r === '' || r.startsWith('..') || isAbsolute(r)
-        return [...new Set(bloccati.map((b) => relative(vera, b)).filter((r) => !fuori(r)).map((r) => r.replaceAll('\\', '/')))]
+        return [...new Set(bloccati.flatMap((b) => [b, radiceBloccataVera(b) ?? b]).map((b) => relative(vera, b)).filter((r) => !fuori(r)).map((r) => r.replaceAll('\\', '/')))]
     }
     const saltaBloccata = async () => {
         const bloccati = await bloccatiDelGiro()

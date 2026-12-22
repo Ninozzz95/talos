@@ -6,6 +6,7 @@ import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {displayCode,hasEnglishFor} from '../../src/i18n/error-view.ts';
 import {looksItalian} from '../../src/i18n/kernel-map.ts';
+import {errors} from '../../src/i18n/en/errors.ts';
 
 /*
  * R2 lane E, gate E5: every code that can reach a failure line has English words of its own, or is in the ratchet list
@@ -275,6 +276,20 @@ test('the two codes of the computer use files: what happened, what to do, and NO
 test('the eleven codes of the rebuilt kernel: what and what to do, in English, never the kernel text',()=>{
   for(const code of ['CTX_TOOL_ARGUMENTS','CTX_TOOL_CATALOG_INVALID','CTX_TOOL_DENIED','CTX_TOOL_NOT_FOUND','CTX_TOOL_SCHEMA_UNSUPPORTED',
     'KALI_FERMATA','KALI_NON_DI_TALOS','KALI_WSL_NON_RISPONDE','RUNTIME_ALREADY_RUNNING','SKILL_CHANGED','SKILL_OUTSIDE']){
+    const view=describeError({code,message:'kernel text that must not reach the screen'});
+    assert.equal(hasEnglishFor(code),true,code);
+    assert.ok(view.what.length>20&&!view.what.includes('kernel text'),`${code}: ${view.what}`);
+    assert.ok((view.todo??'').length>10,`${code} has no "what to do"`);
+    assert.equal(looksItalian(view.what)||looksItalian(view.todo??''),false,`${code} reads as Italian`);
+  }
+});
+
+/* E5 after the kernel of desktop 0.2.9 (22/12/2026): the bug report and the workflow programs. Every code the coverage test above
+   finds in the closure under these three families is checked for its words, so a code added later cannot pass with half of them. */
+test('the bug report and workflow codes: what and what to do, in English, never the kernel text',()=>{
+  const codes=Object.keys(errors).map(key=>/^error\.code\.((?:BUG|WORKFLOW)_[A-Z_]+)\.what$/u.exec(key)?.[1]).filter((code):code is string=>Boolean(code));
+  assert.ok(codes.length>=87,`the families are read from the table: ${codes.length}`);
+  for(const code of codes){
     const view=describeError({code,message:'kernel text that must not reach the screen'});
     assert.equal(hasEnglishFor(code),true,code);
     assert.ok(view.what.length>20&&!view.what.includes('kernel text'),`${code}: ${view.what}`);

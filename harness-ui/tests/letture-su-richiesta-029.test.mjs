@@ -1879,8 +1879,7 @@ test('R78-99 N1 un ACE messo dopo l accettazione (handle con WRITE_DAC): ombraIn
 test('R78-99b M01 scambio fra realpath e l apertura della cartella: rifiuto, mai la cartella scambiata', { skip: !windows }, async t => {
     const { radice, mod } = await cartellaPreparata(t, 'm01')
     const altra = join(radice, 'altra')
-    mkdirSync(altra)
-    assert.equal(icaclsDi(altra, '/inheritance:r', '/grant:r', userInfo().username + ':(OI)(CI)F').status, 0)
+    delSoloUtente(altra)
     const vero = fs.realpath
     let fatto = null
     fs.realpath = async (p, ...r) => {
@@ -2017,6 +2016,9 @@ function delSoloUtente(d) {
     if (!windows) return
     const sid = /"(S-1-5-[\d-]+)"/u.exec(spawnSync(join(process.env.SystemRoot, 'System32', 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true }).stdout)[1]
     assert.equal(spawnSync('icacls', [d, '/inheritance:r', '/grant:r', '*' + sid + ':(OI)(CI)F'], { windowsHide: true }).status, 0)
+    // Dove la cartella sopra non offre nulla da ereditare (TEMP di un amministratore elevato sul runner) la cartella nasce coi permessi
+    // del token: SYSTEM e Administrators ESPLICITI, che /inheritance:r non toglie. Il prodotto, che crea le sue col descrittore, li rifiuta.
+    assert.equal(spawnSync('icacls', [d, '/remove:g', '*S-1-5-18', '*S-1-5-32-544'], { windowsHide: true }).status, 0)
 }
 test('R78-96b R13-1 pulizia dei processi finiti: pid vivo di un altro programma resta, nome fuori forma resta, cartella altrui mai percorsa, giunzioni tolte e non seguite', { skip: !windows }, async t => {
     const { radice, mod } = await cartellaPreparata(t, 'pulizia')

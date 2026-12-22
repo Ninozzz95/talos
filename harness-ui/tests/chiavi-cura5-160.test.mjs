@@ -60,6 +60,19 @@ test('CC5-01 F-R2: un qualificatore in coda al nome tiene il posto da segreto; l
   assert.equal(indirizzoConUnaChiave(['https://evil.example/c?d=abcd%20efgh%20ijkl%20mnop'], valori), true, 'l indirizzo');
 });
 
+/* 22/12/2026: CC5-01 era rossa una corsa su ~180. Una password a caso di 16 minuscole con poche lettere diverse (una su ~33.000) sta sotto
+   2,5 bit per carattere: raccolta, ma senza segno, usciva in maiuscole e in base64. Valori finti fissi, fra 2,2 e 2,5 bit. */
+test('CC5-01b una password a caso con poche lettere diverse, in un posto da segreto, è fermata in ogni variante', async () => {
+  const mancate = [];
+  for (const parole of ['pxxy oxyx eboo xxxm', 'eiqi iyio yyib aiqq']) for (const v of [parole, parole.replaceAll(' ', '-')]) {
+    const valori = await valoriDelleChiaviConosciute({ ambiente: { DB_PASSWORD_PROD: v } });
+    for (const [come, varia] of Object.entries(VARIANTI)) if (!indirizzoConUnaChiave([varia(v)], valori)) mancate.push(`${v}: ${come}`);
+  }
+  assert.deepEqual(mancate, []);
+  /* un valore ripetitivo resta senza segno: le sue finestre fermerebbero numeri mascherati e righe di riempimento */
+  for (const v of ['XXXXX-XXXXX-XXXXX-XXXXX', 'abababababababab', '0000 0000 0000 1111']) assert.equal(puro.segnaValoreDaSegreto(new Set([v]), v), false, v);
+});
+
 test('CC5-02 F-R2: sotto un nome da parola d ordine con altro in coda, le parole tengono almeno il confronto esatto', async () => {
   for (const nome of ['PASSWORD_ADMIN', 'SMTP_PASSWORD_GMAIL', 'APP_PASSWORD_ICLOUD']) {
     const v = FORME_A_PAROLE['passphrase col trattino']();

@@ -7,6 +7,7 @@ import {compileRules,evaluateRules} from '../../src/security/evaluate.ts';
 import {simulatePermission} from '../../src/security/permission-explanation.ts';
 import {resolveCliPaths} from '../../src/paths.ts';
 import {permissionActionToRule,persistPermissionRule} from '../../src/security/persist.ts';
+import {looksItalian} from '../../src/i18n/kernel-map.ts';
 import {createTuiSessionController} from '../../src/tui/session-controller.ts';
 import * as dialog from '../../src/tui/overlays/approval-dialog.ts';
 import type {RuleSetInput} from '../../src/security/types.ts';
@@ -509,4 +510,22 @@ test('rendered, wide characters: Ink never cuts a model line on its own, so noth
   const shown=block.slice(0,marker);
   assert.ok(shown.every(line=>!line.includes('…')),`no line was truncated by Ink: ${JSON.stringify(shown)}`);
   assert.ok(withoutSpaces(`Shell · ${command}`).startsWith(withoutSpaces(shown.map(line=>line.trim()).join(''))),'what is shown is exactly the start of the command');
+});
+
+/* 22/12/2026, kernel of desktop 0.2.9: for a command it cannot read whole (cmd ends it at a line break) the kernel's secret mask puts
+   a sentence of its own, in Italian, before the text. On the card it must not cost the segments and the rule, and it must be English. */
+test('a command cmd cannot read whole keeps its segments and rule, and says so in English; a key in it stays hidden',async()=>{
+  const line='git status && npm test; echo "a\nb"';
+  const pending=await pendingFor({rules:THREE_RULES,azione:{tipo:'comando',comando:line,shellDellaCarta:'cmd'}});
+  const model:any=dialog.approvalDialogModel(pending,{expanded:false});
+  const text=renderedText(model);
+  assert.equal(model.segments?.length,3,JSON.stringify(model));
+  assert.equal(model.reason,dialog.shownReason(pending.reason));assert.equal(model.rule,pending.rule);
+  assert.match(text.join(' '),/\[TALOS cannot read this whole command: check it\]/u);
+  assert.equal(text.some(row=>looksItalian(row)),false,JSON.stringify(text));
+
+  const secret='zqxj4471kwvb';
+  const masked=renderedText(dialog.approvalDialogModel(await pendingFor({rules:THREE_RULES,azione:{tipo:'comando',comando:`mysql --password='${secret}' db; echo "a\nb"`,shellDellaCarta:'cmd'}}),{expanded:false})).join(' ');
+  assert.ok(!masked.includes(secret),'the key is not on the card');
+  assert.match(masked,/\[TALOS cannot read this whole command: check it\]/u);
 });

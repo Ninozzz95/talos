@@ -18,7 +18,10 @@ import { existsSync as esisteSync, readdirSync as elencaSync, statSync as statSy
 import { formaDiSegretoNelTesto } from './forme-di-segreto.mjs';
 import { decodificaAnsiC as decodificaAnsiCDelNucleo } from './kernel/apici-ansi-c.mjs'; // 0.2.4, apice ANSI: un solo lettore di `$'…'`
 import { reteEstranea, senzaFornitore } from './kernel/file-namespace-contract.mjs'; // riga 199 (0.2.5): la rete si riconosce dal testo
-import { espandiNomiCorti, haUnSegmentoCorto, percorsoVero } from './vero-percorso.mjs'; // cura 029: i nomi corti 8.3
+import {
+  DISCO_VERO, OLTRE_IL_TETTO, SEGMENTO_CORTO, cartellaLunga, discoConMemoria, eDiRete, espandiNomiCorti, haUnSegmentoCorto, nomeLungoDelPosto,
+  percorsoRealeAncheSeManca, percorsoVero, percorsoVeroAParole, puoStareSotto, radiceBloccataVera, segretoDalNomeCorto,
+} from './vero-percorso.mjs'; // cura 029: i nomi corti 8.3
 /* ⛔ Cura 029 (16/12/2026): il percorso vero per il confronto è quello NATIVO, coi nomi corti 8.3 espansi: il realpath JavaScript
    teneva `C:\PROGRA~2\…` e una cartella bloccata (le radici bloccate arrivano dal nativo) non si riconosceva per nome corto.
    Dove nessuna via sa dire il percorso vero si lancia l'errore, e chi chiama rifiuta (`irrisolvibile`), come prima. */
@@ -26,7 +29,7 @@ const realpathVero = (p) => percorsoVero(p, { seNonSiProva: 'errore' });
 import { createHash } from 'node:crypto';
 import { scrittureDelComando, soloLetture } from './kernel/scritture-della-shell.mjs'; // riga 252: dove scrive un comando, per la chiave del sì
 import { homedir, hostname } from 'node:os';
-import { basename as nomeBase, dirname as cartellaDi, parse as parsePercorso, relative as relativoA, resolve as risolvi, sep as separatore } from 'node:path';
+import { basename as nomeBase, dirname as cartellaDi, relative as relativoA, resolve as risolvi, sep as separatore } from 'node:path';
 
 /**
  * La home della persona, letta una volta per chiamata e SEMPRE sovrascrivibile dal chiamante
@@ -73,23 +76,6 @@ export const FILE_DI_CONTROLLO = Object.freeze({
   //   Claude Code (`.husky` e `.vscode` protette in acceptEdits). Solo alla radice: un `.vscode` di un sotto-pacchetto resta libero.
   cartelleAllaRadice: Object.freeze(['skills', '.husky', '.vscode', '.idea', '.github']),
 });
-
-/** Il percorso REALE anche di un file che non esiste ancora: si risale al primo antenato esistente, lo si risolve (symlink/junction), si riattacca il resto. */
-function percorsoRealeAncheSeManca(assoluto, realpathFn, radici = []) {
-  /* ⛔ Riga 199 (0.2.5): un posto su un altro computer fuori dalle `radici` (cartella, casa) non si apre per saperne il percorso vero:
-     `existsSync`/`realpath` sono già il contatto SMB, prima della carta. Resta com'è scritto, come oggi con l'ospite spento, e nomi di
-     controllo, credenziali e cartelle bloccate si confrontano a parole. I dischi di questa macchina scritti per esteso si misurano. */
-  if (reteEstranea(assoluto, radici)) return assoluto;
-  const resto = [];
-  let corrente = assoluto;
-  while (!esisteSync(corrente)) {
-    const padre = cartellaDi(corrente);
-    if (padre === corrente) return assoluto; // radice del volume inesistente: niente da risolvere
-    resto.unshift(nomeBase(corrente));
-    corrente = padre;
-  }
-  return risolvi(realpathFn(corrente), ...resto);
-}
 
 /**
  * ⭐ 04/11/2026 — DECISIONE 151 DELL'OWNER: LE COPIE DI LAVORO DI CLAUDE CODE SONO PROGETTO, NON REGOLE.
@@ -600,9 +586,15 @@ function classeDelPezzo(pezzo, home) {
  * @param {string} percorso relativo alla radice del progetto (o assoluto)
  * @returns {boolean}
  */
-export function eUnFileSegreto(percorso, { home = homeDiSistema(), cartella, leggiTesta, memoria } = {}) {
+export function eUnFileSegreto(percorso, { home = homeDiSistema(), cartella, leggiTesta, memoria, discoCorti = DISCO_VERO } = {}) {
   if (typeof percorso !== 'string') return false;
   if (classeDelPezzo(percorso, home) !== null) return true;
+  /* 0.2.9: a search started in `SSH~1` gives back `SSH~1\config`: the long name decides, as for a read */
+  if (process.platform === 'win32' && SEGMENTO_CORTO.test(percorso)) {
+    const disco = memoria ? (memoria.nomiCorti ??= discoConMemoria(discoCorti)) : discoConMemoria(discoCorti);
+    const giudica = (nome) => { const classe = classeDelPezzo(nome.percorso, nome.home); return classe === null ? null : { classe, percorso: nome.percorso }; };
+    if (segretoDalNomeCorto(percorso, { cartella, home, luoghi: null, disco, giudica, regole: REGOLE_DEI_NOMI_CORTI }) !== null) return true;
+  }
   /* R1 (revisione del bugfixer, 16/10 notte): un hard link verso un segreto esce dalla ricerca come il segreto (owner «Cartella + radice + casa») */
   if (segretoDiUnCollegamentoFisico(percorso, { cartella, home, ...(memoria ? { memoria } : {}) }) !== null) return true;
   // 14/10/2026: un file d'esempio con una chiave vera dentro esce dalla ricerca come gli altri (serve la radice per leggerlo)
@@ -1477,45 +1469,6 @@ export function letturaFuoriDalWorkspace(percorso, { cartella, home = homeDiSist
  *   risoluzione lo distingue, e nessuno dei concorrenti li tratta — domanda aperta all'owner).
  * @returns {null | {classe: string, percorso: string}}
  */
-/** Un percorso che porta fuori dalla macchina (o nel namespace NT): mai da toccare qui. Solo la stringa. */
-function eDiRete(percorso) {
-  const s = String(percorso).replace(/\//gu, '\\');
-  if (/^\\\\\?\\[A-Za-z]:\\/u.test(s)) return false; // `\\?\C:\…` è il disco locale scritto per esteso
-  return s.startsWith('\\\\') || s.startsWith('\\??\\');
-}
-
-/**
- * Dove porta DAVVERO un percorso locale, a parole: `lstat` + `readlink`, un pezzo alla volta, mai la destinazione aperta.
- * Un pezzo che non esiste chiude il cammino (il resto si tiene com'è scritto). `null` = un salto porta in rete.
- * ⛔ S3 (revisione di Performance su 1f5c8695a): oltre i 40 salti il cammino non sa dove arriva, e Windows segue le giunzioni fino a 63.
- *   Prima si dava `null`, che chi legge prende per «niente da dire»: ora `OLTRE_IL_TETTO`, e chi legge chiede «troppo complesso».
- */
-const OLTRE_IL_TETTO = Symbol('oltre-il-tetto-dei-salti');
-function percorsoVeroAParole(assoluto, { lstatSync: lstatFn, readlinkSync: readlinkFn }) {
-  let davanti = assoluto;
-  for (let salti = 0; salti <= 40; salti += 1) {
-    if (eDiRete(davanti)) return null;
-    const { root } = parsePercorso(davanti);
-    const pezzi = davanti.slice(root.length).split(/[\\/]+/u).filter(Boolean);
-    let corrente = root;
-    let deviato = false;
-    for (let i = 0; i < pezzi.length; i += 1) {
-      corrente = join(corrente, pezzi[i]);
-      let info;
-      try { info = lstatFn(corrente); } catch { return davanti; }
-      if (!info.isSymbolicLink()) continue;
-      let bersaglio;
-      try { bersaglio = String(readlinkFn(corrente)); } catch { return davanti; }
-      if (eDiRete(bersaglio)) return null;
-      const locale = bersaglio.replace(/^\\\\\?\\(?=[A-Za-z]:\\)/u, '');
-      davanti = join(risolvi(cartellaDi(corrente), locale), ...pezzi.slice(i + 1));
-      deviato = true;
-      break;
-    }
-    if (!deviato) return davanti;
-  }
-  return OLTRE_IL_TETTO;
-}
 /** La segnalazione di un cammino oltre il tetto: si chiede col perché dei tetti, sul percorso com'è scritto. */
 const oltreIlTetto = (scritto) => ({ classe: 'segreto', percorso: scritto, perche: 'troppo-complesso' });
 
@@ -2277,6 +2230,9 @@ function postiPossibili(scritto, { cartella, luoghi = null, casa = null, seguiIl
   return posti;
 }
 
+/** The rules of this file that `vero-percorso.mjs` needs for the 8.3 short name of a secret: passed, so the two files never import each other. */
+const REGOLE_DEI_NOMI_CORTI = Object.freeze({ isPathInside, lettureDelDisco, comeDiscoLocale, conLaHomeEspansa, postiPossibili });
+
 /*
  * ⛔ Owner 16/10/2026 notte («Il progetto vince, ma non se È la cartella», dopo la revisione CRED-RI-04 del bugfixer): un progetto
  *   aperto DENTRO una cartella di credenziali (`~/.docker/mio-progetto`, `~/.config/gh/estensione`) faceva chiedere in Full access ogni
@@ -2303,15 +2259,17 @@ function progettoSottoUnaCredenziale(cartella, casa) {
  *   collegamento verso una credenziale lo trova già `motivoDaChiedere` (`→ reale` / `= candidato`): il kernel confronta anche quello.
  * @returns la segnalazione nella forma di `motivoDaChiedere`, o `null`.
  */
-export function credenzialeDellaCasaLetta({ tipo, percorso, comando, cartella, home = homeDiSistema(), segreto, fsSync, statFn = statSyncNativa, elencaFn = elencaSync } = {}) {
+export function credenzialeDellaCasaLetta({ tipo, percorso, comando, cartella, home = homeDiSistema(), segreto, fsSync, statFn = statSyncNativa, elencaFn = elencaSync, discoCorti = DISCO_VERO } = {}) {
   if (typeof home !== 'string' || home === '') return null;
   const casa = risolvi(home);
-  const progetto = progettoSottoUnaCredenziale(cartella, casa);
-  const nelProgetto = (assoluto) => {
-    if (progetto === null) return false;
+  /* 0.2.9: the long spelling of the home and of the project, for a credential written by its 8.3 short name (`nomeLungoDelPosto`) */
+  const disco = discoConMemoria(discoCorti);
+  const casaLunga = cartellaLunga(casa, disco, isPathInside);
+  const progetti = [progettoSottoUnaCredenziale(cartella, casa), progettoSottoUnaCredenziale(cartellaLunga(cartella, disco, isPathInside), casaLunga)].filter((p) => p !== null);
+  const nelProgetto = (assoluto) => progetti.some((progetto) => {
     const relativo = relativoA(progetto, assoluto);
     return relativo === '' || (!relativo.startsWith('..') && !isAbsolute(relativo));
-  };
+  });
   /*
    * ⛔ R7 (riverifica 3 del bugfixer, 16/10/2026 notte): un collegamento col NOME segreto (`id_ed25519`, `.npmrc` hard link verso la
    *   casa; una giunzione `ponte` → `~/.ssh` letta come `ponte/id_ed25519`) non chiedeva, perché `motivoDaChiedere` riconosce il nome e
@@ -2346,7 +2304,8 @@ export function credenzialeDellaCasaLetta({ tipo, percorso, comando, cartella, h
   };
   const casaCamminata = veroDi(casa);
   const casaVera = typeof casaCamminata === 'string' ? casaCamminata : casa;
-  const credenziale = (p) => !nelProgetto(p) && (credenzialeSottoLaCasa(p, casa) || (casaVera !== casa && credenzialeSottoLaCasa(p, casaVera)));
+  const grafieDellaCasa = [...new Set([casa, casaVera, casaLunga])];
+  const credenziale = (p) => !nelProgetto(p) && grafieDellaCasa.some((c) => credenzialeSottoLaCasa(p, c));
   const stessoFileDiUnaCredenziale = (vero) => {
     try {
       const info = statFn(vero, { bigint: true });
@@ -2386,6 +2345,14 @@ export function credenzialeDellaCasaLetta({ tipo, percorso, comando, cartella, h
       posti = assoluto === null ? [] : [assoluto];
     }
     for (const assoluto of posti) if (credenziale(assoluto)) return scritto;
+    /* 0.2.9: `SSH~1\id_rsa` is `.ssh\id_rsa`: the long name of each place gets the whole check; there but not proved, it
+       asks only where the home may be: a credential of the home is nowhere else (links and hard links to it are judged below) */
+    if (SEGMENTO_CORTO.test(espanso)) {
+      const lunghi = posti.map((posto) => [posto, nomeLungoDelPosto(posto, { cartella, disco, isPathInside })])
+        .filter(([posto, lungo]) => lungo !== undefined && (lungo !== null || puoStareSotto(posto, casaVera, disco))).map(([, lungo]) => lungo);
+      for (const lungo of lunghi) if (lungo === null || credenziale(lungo)) return lungo === null ? scritto : `${scritto} = ${lungo}`;
+      posti = [...posti, ...lunghi];
+    }
     for (const assoluto of posti) {
       const vero = veroDelPezzo(assoluto);
       if (vero === null) continue;
@@ -2435,7 +2402,7 @@ export function credenzialeDellaCasaLetta({ tipo, percorso, comando, cartella, h
   return null;
 }
 
-export function motivoDaChiedere({ tipo, comando, percorso, cartella, home = homeDiSistema(), accessoPieno = false, elenca, puntiNascosti, orologio, fsSync, leggiTesta } = {}) {
+export function motivoDaChiedere({ tipo, comando, percorso, cartella, home = homeDiSistema(), accessoPieno = false, elenca, puntiNascosti, orologio, fsSync, leggiTesta, discoCorti = DISCO_VERO } = {}) {
   const lettura = LETTURE.has(tipo);
   /* Una scrittura nomina UN percorso, come una lettura: niente espansione da shell. Restano fuori, per le scritture, l'esempio con una
      chiave dentro (scrivere non rivela il contenuto) e i due inneschi «fuori dalla cartella» (le scritture fuori hanno già il loro
@@ -2465,6 +2432,17 @@ export function motivoDaChiedere({ tipo, comando, percorso, cartella, home = hom
   const memoriaDelComando = {};
   /* giro 2: i dischi che il comando nomina (`X: && …`, `cd /d X:\`), per i due inneschi che camminano il disco */
   const luoghi = perPercorso ? null : luoghiDelComando(testo, { cartella, home });
+  /* 0.2.9: the 8.3 short name of a secret (`segretoDalNomeCorto`). For a command, every piece and every word as the shell reads it
+     (`"My Folder\ENV~1"`, `EN^V~1`); reading outside the project by a short name is judged below, as before. */
+  if (process.platform === 'win32' && /~\^?\d/u.test(testo)) {
+    const disco = discoConMemoria(discoCorti);
+    const scritti = perPercorso ? [testo] : [...new Set([...pezziUnici, ...paroleDellaShell(testo, { barraDiWindows: true }).map((p) => p.testo)])];
+    const giudica = (nome) => motivoDaChiedere({ ...nome, tipo: perPercorso ? tipo : 'leggi', accessoPieno: true, elenca, puntiNascosti, orologio, fsSync, leggiTesta, discoCorti: disco });
+    for (const scritto of scritti) {
+      const corto = SEGMENTO_CORTO.test(scritto) ? segretoDalNomeCorto(scritto, { cartella, home, luoghi, disco, giudica, regole: REGOLE_DEI_NOMI_CORTI }) : null;
+      if (corto) return { ...corto, ...frasePerLaPersona(corto, tipo) };
+    }
+  }
   if (tipo !== 'elenca') {
     for (const pezzo of pezziUnici) {
       const fisico = segretoDiUnCollegamentoFisico(pezzo, { cartella, home, luoghi, memoria: memoriaDelComando,...(fsSync?.statSync ? { statFn: fsSync.statSync } : {}), ...(fsSync?.lstatSync ? { fsSync } : {}) });
@@ -2741,18 +2719,23 @@ function bloccataInUnaForma(forma, { cartella, radici, realpathFn, luoghi = null
   const perNome = radici.find((r) => posti.some((p) => dentroOUguale(p, r)));
   if (perNome) return { radice: perNome };
   if (linux) return null; // a parole soltanto, come la casa Linux fa per la rete
+  /* Cura 130: anche la radice bloccata si confronta col suo percorso vero (scritta `C:\Users\RUNNER~1\…` una giunzione passava); una
+     radice che non si prova chiude, per gli attrezzi dei file e per i comandi */
+  const vere = radici.map((r) => radiceBloccataVera(r, realpathFn));
+  if (vere.includes(null)) return { radice: radici[vere.indexOf(null)] };
+  const radiceDi = (vero) => radici.find((r, i) => dentroOUguale(vero, r) || dentroOUguale(vero, vere[i]));
   for (const [indice, assoluto] of posti.entries()) {
     let vero;
     /* il primo posto è quello di sempre: se il suo percorso vero non si sa dire si rifiuta; un posto in più che non si risolve si salta */
     try { vero = percorsoRealeAncheSeManca(assoluto, realpathFn, [cartella]); } catch { if (indice === 0) return { radice: radici[0], irrisolvibile: true }; continue; }
-    const perVero = radici.find((r) => dentroOUguale(vero, r));
+    const perVero = radiceDi(vero);
     if (perVero) return { radice: perVero };
   }
   if (prefissoDiDispositivo) {
     /* la domanda della 0.2.1, tale e quale, sulla grafia com'è scritta */
     let vero;
     try { vero = percorsoRealeAncheSeManca(risolvi(grezzo), realpathFn, [cartella]); } catch { return { radice: radici[0], irrisolvibile: true }; }
-    const perVero = radici.find((r) => dentroOUguale(vero, r));
+    const perVero = radiceDi(vero);
     if (perVero) return { radice: perVero };
   }
   return null;

@@ -10,6 +10,7 @@ import {spawnSync} from 'node:child_process';
 import {existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {vendorWarning} from './vendor-freshness.mjs';
 import {GANCIO_ATTACCATO, REGISTRO_DEL_TERMINALE, ambienteConGancio} from './gancio/percorsi.mjs';
 
@@ -59,7 +60,9 @@ const traceBefore = traceLines().length;
 const hooked = ambienteConGancio(env, {finti: true, cartellaFinti: privateTemp});
 let status = 1;
 try {
-  const result = spawnSync(process.execPath, ['--experimental-strip-types', '--test', ...flags, ...(files.length ? files : ['test/**/*.test.ts'])], {stdio: 'inherit', env: hooked});
+  /* a test file left open by a red never blocks the files after it: it ends red and names what is open (stuck-file-guard.mjs) */
+  const guard = `--import=${pathToFileURL(path.join(import.meta.dirname, 'stuck-file-guard.mjs')).href}`;
+  const result = spawnSync(process.execPath, ['--experimental-strip-types', guard, '--test', ...flags, ...(files.length ? files : ['test/**/*.test.ts'])], {stdio: 'inherit', env: hooked});
   status = result.status ?? 1;
 } finally {
   const leftovers = existsSync(privateTemp) ? readdirSync(privateTemp).length : 0;

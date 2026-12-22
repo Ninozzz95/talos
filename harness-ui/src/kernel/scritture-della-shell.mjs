@@ -1427,3 +1427,36 @@ function cambiaCartella(comando) {
   const nome = staccaRedirezioni(comando).parole[0]?.testo ?? ''
   return /^(?:cd|chdir|pushd|popd|set-location|sl|push-location|pop-location)$/iu.test(nome) || /^(?:cd|chdir)[.\\/]/iu.test(nome)
 }
+/* 22/12/2026: due pezzi del pavimento (`pavimento-comandi.mjs`, già al suo tetto di righe) che dicono DOVE cancella un `rm` e che cosa
+   avvia un `find -exec`. Le regole restano là e arrivano come argomento, così i due moduli non si importano a vicenda:
+   `giudica(comando)` è il pavimento con le opzioni della chiamata, `cita` rimette le virgolette, `domanda` è il suo «non so».
+   `argomenti` sono le parole già lette: `v` il valore, `raw` il testo, `nl`/`cv` se il valore non si sa. Esito: il verdetto o null. */
+/* `rm -rf x /`, `parallel rm -rf ::: /`: la regola di sempre guarda solo il primo percorso; gli altri li prendeva il controllo del runtime,
+   e solo col progetto sullo stesso disco di Node. Ogni percorso di sistema si giudica da solo. */
+export function pavimentoDeiPercorsiDiRm(argomenti, { diSistema, cita, giudica, domanda }) {
+  const fissi = argomenti.filter((a) => !a.nl && !a.cv)
+  const percorsi = fissi.filter((a) => !a.v.startsWith('-'))
+  if (percorsi.length < 2) return null
+  const daGiudicare = new Set(percorsi.filter((a) => diSistema.test(a.v)).map((a) => (a.v.startsWith('~') ? a.raw : cita(a.v))))
+  if (daGiudicare.size > 32) return domanda
+  const opzioni = fissi.filter((a) => /^-./u.test(a.v)).map((a) => cita(a.v)).join(' ')
+  for (const percorso of daGiudicare) {
+    const r = giudica(`rm ${opzioni} ${percorso}`)
+    if (r) return r
+  }
+  return null
+}
+/* G18-2 (V3): find -exec/-execdir/-ok/-okdir PROG ... ; o + passa solo se PROG con i suoi argomenti fissi passa da solo. */
+export function pavimentoDeiProgrammiDiFind(argomenti, { cita, giudica, domanda }) {
+  for (let i = 0; i < argomenti.length; i++) {
+    if (argomenti[i].nl || !/^-(?:exec(?:dir)?|ok(?:dir)?)$/u.test(argomenti[i].v)) continue
+    let fine = argomenti.findIndex((a, x) => x > i && !a.nl && (a.v === ';' || a.v === '+'))
+    if (fine < 0) fine = argomenti.length
+    const prog = argomenti.slice(i + 1, fine)
+    if (!prog.length || prog.some((a) => a.nl || a.cv)) return domanda
+    const r = giudica(prog.map((a) => cita(a.v)).join(' '))
+    if (r) return r
+    i = fine
+  }
+  return null
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,7 +46,7 @@ function removeTestRegistryRoot(registryRoot) {
 }
 
 test('OPEN-WITH-TALOS-WINDOWS-01 — il launcher PowerShell attraversa il vero endpoint locale', { skip: !WINDOWS }, async (t) => {
-  const root = cartellaDiProva('talos-open-with-e2e-');
+  const root = realpathSync.native(cartellaDiProva('talos-open-with-e2e-')); // the store keeps the real path; TEMP can be an 8.3 short name
   const workspace = join(root, 'Cartella con spazi Ω');
   mkdirSync(workspace);
   const credentialFile = join(root, 'launcher-token');

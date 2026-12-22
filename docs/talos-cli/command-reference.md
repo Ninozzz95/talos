@@ -28,6 +28,7 @@
 | `/shelf` | Your conversations as floppy disks on a shelf |
 | `/panel [context \| agents]` | Open or close the right panel, or open one of its cards |
 | `/diff` | Current Git diff, file by file |
+| `/security` | Security review of the changes: staged first, otherwise since the last commit |
 | `/status` | Version, model, project, connections |
 | `/agents [stop\|show] [n\|id\|all]` | Agents of this session, live |
 | `/context` | What fills the context window |

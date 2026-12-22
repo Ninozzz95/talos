@@ -21,5 +21,5 @@ test('shared provider lists: a reader that throws is a failed reading, kept like
   let asked=0;
   const lists=createSharedProviderLists({now:()=>0,read:()=>{asked++;throw new Error('the model picker is not built yet');}});
   await assert.rejects(lists.read('chatgpt'),/not built yet/u);await assert.rejects(lists.read('chatgpt'),/not built yet/u);assert.equal(asked,1);
-  lists.forget('chatgpt');await assert.rejects(lists.read('chatgpt'));assert.equal(asked,2);
+  lists.forget('chatgpt');await assert.rejects(lists.read('chatgpt'),/not built yet/u);assert.equal(asked,2);
 });

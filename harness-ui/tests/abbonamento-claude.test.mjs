@@ -24,8 +24,9 @@ import { percorsoTaskkill, radiceDiSistema } from '../src/taskkill-di-sistema.mj
 const script = fileURLToPath(new URL('./fixtures/claude-finto.mjs', import.meta.url));
 const modello = 'esterno:abbonamento-claude';
 const frase = 'Leggi le ntoe di https://example.org/a?b=c e scrivi un riassunto';
+const TEMP_VERA = fs.realpathSync.native(tmpdir()); // the card names the real path; TEMP can be an 8.3 short name
 function prepara(t, modo = 'normale', opzioni = {}) {
-  const base = fs.mkdtempSync(join(tmpdir(), 'astra-'));
+  const base = fs.realpathSync.native(fs.mkdtempSync(join(tmpdir(), 'astra-'))); // the product gives real paths; TEMP can be an 8.3 short name
   const cartella = join(base, 'progetto uno');
   fs.mkdirSync(cartella);
   const diario = join(base, 'diario');
@@ -933,7 +934,7 @@ async function giroDove(t, livelloAccesso, nome, ingresso) {
   return { f, esito, carte, risposta };
 }
 test('A91 «Scrive nel progetto»: scrittura fuori rifiutata d\'ufficio, senza carta, con un testo chiaro', async t => {
-  const fuori = join(tmpdir(), 'fuori-308.txt');
+  const fuori = join(TEMP_VERA, 'fuori-308.txt');
   const { f, esito, carte, risposta } = await giroDove(t, 'scrittura-progetto', 'Write', { file_path: fuori, content: 'x' });
   assert.equal(esito.ok, true);
   assert.equal(carte.length, 0);
@@ -956,7 +957,7 @@ test('A93 «Solo lettura»: scrittura fuori rifiutata col testo del confine', as
   assert.match(risposta.message, /outside the project folder/iu);
 });
 test('A94 «Accesso pieno»: la carta compare con «Fuori dal progetto» e il percorso intero', async t => {
-  const fuori = join(tmpdir(), 'pieno-308.txt');
+  const fuori = join(TEMP_VERA, 'pieno-308.txt');
   const { carte, risposta } = await giroDove(t, 'accesso-pieno', 'MultiEdit', { file_path: fuori, edits: [] });
   assert.equal(carte.length, 1);
   assert.equal(carte[0].fuoriDalProgetto.percorso, fuori);
@@ -999,7 +1000,7 @@ test('A110 R2 «Solo lettura» e «Scrive nel progetto»: 15 strumenti sconosciu
   }
 });
 test('A111 R2 «Accesso pieno»: 15 strumenti sconosciuti fuori portano «Fuori dal progetto», dentro la carta di sempre', async t => {
-  const fuori = join(tmpdir(), 'r2-308.txt');
+  const fuori = join(TEMP_VERA, 'r2-308.txt');
   const passati = [];
   for (const [i, nome] of SCONOSCIUTI.entries()) {
     const { carte } = await giroSconosciuto(t, 'accesso-pieno', nome, i, false);
@@ -1012,7 +1013,7 @@ test('A111 R2 «Accesso pieno»: 15 strumenti sconosciuti fuori portano «Fuori 
   }
 });
 test('A112 R2 strumenti noti com\'erano: letture senza domande nuove, scritture col confine di sempre', async t => {
-  const fuori = join(tmpdir(), 'noti-308.txt');
+  const fuori = join(TEMP_VERA, 'noti-308.txt');
   const casi = { Read: 'file_path', Grep: 'path', Glob: 'path', Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path' };
   for (const livello of ['lettura', 'scrittura-progetto', 'accesso-pieno']) {
     for (const [nome, campo] of Object.entries(casi)) {
@@ -1125,10 +1126,10 @@ test('A101 registro vero: la ripresa senza messaggio arriva a claude come richie
 // Cura 029, riga 308, D4: la shell di Claude chiede sempre; la carta avvisa «Fuori dal progetto» per un percorso assoluto letterale
 // (o la cartella di lavoro dichiarata) fuori dalla cartella della sessione. Solo un avviso: mai un rifiuto, mai un'analisi del comando.
 test('A102 shell: percorso assoluto fuori nel comando o cartella di lavoro fuori, la carta avvisa e non rifiuta', async t => {
-  const fuori = join(tmpdir(), 'shell-308.txt');
+  const fuori = join(TEMP_VERA, 'shell-308.txt');
   for (const nome of ['Bash', 'PowerShell']) {
     for (const input of [{ command: `type "${fuori}"`, description: 'legge' }, { command: `Get-Content "${fuori}"` },
-      { command: 'dir', cwd: tmpdir() }]) {
+      { command: 'dir', cwd: TEMP_VERA }]) {
       const { carte, risposta } = await giroDove(t, 'scrittura-progetto', nome, input);
       assert.equal(carte.length, 1, nome);
       assert.equal(carte[0].fuoriDalProgetto?.percorso, input.cwd ?? fuori, `${nome} ${input.command}`);

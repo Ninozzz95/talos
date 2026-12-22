@@ -12,7 +12,6 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -139,11 +138,24 @@ test('R3-04 — permessi: l\'ACL si stringe sul temporaneo VUOTO prima della chi
   const reale = await hrk.ensureHarnessReceiptKeypairEnvFile(join(dati2, 'lanciatore.env'));
   assert.equal(reale.created, true);
   for (const f of [vero, join(dati2, 'lanciatore.env')]) {
-    const acl = execFileSync('icacls', [f], { encoding: 'utf8', windowsHide: true });
-    const voci = acl.split(/\r?\n/u).map((r) => r.replace(f, '').trim()).filter((r) => /:\(/u.test(r));
-    assert.equal(voci.length, 1, `una voce sola: ${acl}`);
-    assert.ok(voci[0].toLowerCase().includes(userInfo().username.toLowerCase()) && voci[0].includes('(F)'), acl);
-    assert.equal(/\(I\)/u.test(acl), false, `niente eredità: ${acl}`);
+    /* 22/12/2026: stesso metro di CK-04 (chiave-motore-fuori-dalla-riga). In una cartella che non offre niente da ereditare (la TEMP di un
+       amministratore su un runner) il file nasce con le voci del token: SYSTEM e Administrators restano, ESPLICITE; leggono comunque ogni
+       file. Qualunque altro nome è una perdita. Si legge la forma SDDL: l'elenco di icacls cambia con la lingua di Windows. */
+    const uscita = join(cartellaDiProva('talos-kali-r3-sddl-'), 'acl.txt');
+    const sistema = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'); // per esteso: nel PATH può esserci il whoami di Git
+    execFileSync(join(sistema, 'icacls.exe'), [f, '/save', uscita], { windowsHide: true });
+    const sddl = readFileSync(uscita).toString('utf16le').replace(/^\uFEFF/u, '').split(/\r?\n/u).filter(Boolean)[1] ?? '';
+    const dacl = /^D:([A-Z]*)((?:\([^()]*\))+)$/u.exec(sddl);
+    assert.ok(dacl, `una DACL in SDDL: ${sddl}`);
+    const voci = [...dacl[2].matchAll(/\(([^()]*)\)/gu)].map((m) => { const [tipo, eredita, diritti, , , chi] = m[1].split(';'); return { tipo, eredita, diritti, chi }; });
+    const sid = /"(S-1-5-[\d-]+)"\s*$/u.exec(execFileSync(join(sistema, 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true }))?.[1];
+    assert.ok(sid, 'il SID di questo utente');
+    const mio = (s) => s === sid || (/-500$/u.test(sid) && s === 'LA');
+    assert.match(dacl[1], /P/u, `eredità tagliata: ${sddl}`);
+    assert.equal(voci.some((v) => /ID/u.test(v.eredita)), false, `niente eredità: ${sddl}`);
+    assert.ok(voci.some((v) => v.tipo === 'A' && v.eredita === '' && v.diritti === 'FA' && mio(v.chi)), `questo utente, pieno controllo: ${sddl}`);
+    const ammessi = new Set(['SY', 'S-1-5-18', 'BA', 'S-1-5-32-544']);
+    assert.deepEqual(voci.filter((v) => !mio(v.chi) && !ammessi.has(v.chi)), [], `solo questo utente, SYSTEM e Administrators: ${sddl}`);
   }
 });
 

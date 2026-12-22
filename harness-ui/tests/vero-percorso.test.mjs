@@ -149,6 +149,54 @@ test('security: a blocked folder named by its short name is blocked', async (t) 
   } finally { rimuoviCartellaDiProva(cartella); }
 });
 
+test('security: a blocked ROOT written by its short name blocks its long name and a junction to it; a root that cannot be proved blocks', async (t) => {
+  const c = serveCorti(t); if (!c) return;
+  const { bloccataDa, comandoNominaUnaBloccata } = await import(src('path-policy.mjs'));
+  const { radiceBloccataVera } = await import(src('vero-percorso.mjs'));
+  const cartella = realpathSync.native(mkdtempSync(join(tmpdir(), 'corti-radice-')));
+  try {
+    symlinkSync(c.fuori, join(cartella, 'ponte'), 'junction');
+    const opzioni = { cartella, bloccati: [c.fuoriCorto] };
+    assert.equal(radiceBloccataVera(c.fuoriCorto), c.fuori);
+    assert.ok(bloccataDa(`${c.fuori}\\x.txt`, opzioni), 'long name of a blocked root');
+    assert.ok(bloccataDa('ponte\\x.txt', opzioni), 'junction to a blocked root');
+    assert.ok(comandoNominaUnaBloccata('type ponte\\x.txt', opzioni), 'a command through the junction');
+    assert.equal(bloccataDa('mio.txt', opzioni), null, 'a file of the project is not blocked');
+    /* the real path of the root cannot be read: refused, never opened; a long root is not touched */
+    const negato = (p) => { if (p.includes('~')) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return p; };
+    assert.equal(radiceBloccataVera(c.fuoriCorto, negato), null);
+    assert.ok(bloccataDa('mio.txt', { ...opzioni, realpathFn: negato }));
+    assert.equal(radiceBloccataVera(c.fuori, negato), c.fuori);
+    assert.equal(radiceBloccataVera('\\\\server\\share\\SECRET~1', () => assert.fail('a network root was opened')), '\\\\server\\share\\SECRET~1');
+  } finally {
+    rmSync(join(cartella, 'ponte'), { force: true, recursive: false });
+    rimuoviCartellaDiProva(cartella);
+  }
+});
+
+test('attachment view: `>` into a project whose folder has a short name asks no card; any other `~` still asks', async (t) => {
+  const c = serveCorti(t); if (!c) return;
+  const { esameDellaVista, laVistaChiedeLaDomanda } = await import(src('kernel/vista-allegati-shell.mjs'));
+  const { bloccoDelPavimento } = await import(src('kernel/pavimento-comandi.mjs'));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'corti-vista-')));
+  try {
+    const vista = join(base, 'vista');
+    mkdirSync(vista);
+    writeFileSync(join(vista, 'a.txt'), 'ciao\n');
+    /* the commands are only examined, nothing runs */
+    const chiede = (destinazione) => {
+      const comando = `type "%TALOS_ALLEGATI%\\a.txt" > "${destinazione}"`;
+      const esame = esameDellaVista(comando, { cartella: vista, radiciProtette: [vista] }, { cartella: c.progettoCorto, ambiente: { ...process.env, TALOS_ALLEGATI: vista } });
+      assert.equal(esame.rifiuto, undefined);
+      return laVistaChiedeLaDomanda(bloccoDelPavimento(comando, { cartella: c.progettoCorto }), esame, vista, c.progettoCorto);
+    };
+    assert.equal(chiede(`${c.progettoCorto}\\uscita.txt`), false);
+    assert.equal(chiede(`${c.progettoCorto}\\uscit~1.txt`), true, 'a short name after the project folder');
+    assert.equal(chiede(`${c.fuoriCorto}\\uscita.txt`), true, 'another folder by its short name');
+    assert.equal(chiede('~\\uscita.txt'), true, 'the home');
+  } finally { rimuoviCartellaDiProva(base); }
+});
+
 test('security: a junction inside the project that leads outside (written by its short name) stays outside', async (t) => {
   const c = serveCorti(t); if (!c) return;
   const cartella = mkdtempSync(join(tmpdir(), 'corti-giunzione-'));

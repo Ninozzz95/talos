@@ -6,6 +6,7 @@ import {compileRules,PATH_BOUNDARY_RULE,patternNamesOnlyAVerb} from '../../secur
 import {explainPermission,simulatePermission,type PermissionExplanation,type PermissionSegmentExplanation,type PermissionSimulation} from '../../security/permission-explanation.ts';
 import {mcpWithoutItsTool,opaqueSecretCommand,permissionActionToRule} from '../../security/persist.ts';
 import {segmentShellCommand} from '../../security/shell-segmentation.ts';
+import {unreadCommandPrefix} from '../../runtime/secret-masks.ts';
 import {displayWidth,splitGraphemes} from '../text-width.ts';
 import {sliceByHeights} from './scroll-window.ts';
 import type {PermissionAction,PermissionEffect,RuleSetInput} from '../../security/types.ts';
@@ -264,9 +265,14 @@ export function approvalForDisplay(pending:PendingTuiApproval,diagnostic:(text:s
   if(raw===shown)return pending;
   const action={...pending.action,command:shown};
   commandChoices.set(action,approvalChoicesFor(pending.action));
-  const rule=(text:string)=>text===`Bash(${raw})`?`Bash(${shown})`:diagnostic(text);
+  /* 0.2.9: the notice that the card cannot read the whole command hides nothing. When it is all that was added, the account, the
+     rules and what [3] would do stay as the engine gave them; with a hidden value under it, only the command is split. */
+  const notice=unreadCommandPrefix();
+  const body=shown.startsWith(notice)&&!raw.startsWith(notice)?shown.slice(notice.length):shown;
+  if(body===raw)return{...pending,action};
+  const rule=(text:string)=>text===`Bash(${raw})`?`Bash(${body})`:diagnostic(text);
   let parts:ReturnType<typeof segmentShellCommand>=[];
-  try{parts=segmentShellCommand(shown);}catch{/* The full line is still on the card. */}
+  try{parts=segmentShellCommand(body);}catch{/* The full line is still on the card. */}
   function explain(value:PermissionExplanation):PermissionExplanation{
     const aligned=parts.length===value.segments.length&&parts.every((part,i)=>part.operatorBefore===value.segments[i]?.operatorBefore);
     return{...value,reason:diagnostic(value.reason),...(value.rule?{rule:rule(value.rule)}:{}),

@@ -24,7 +24,7 @@ async function servi(t, opzioni) {
 const posta = (url, corpo) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
 
 test('ROTTA — GET dice null, POST «No» abbassa la conversazione viva in Accesso pieno, POST «Sì» la rimette; i corpi sbagliati non cambiano niente', async (t) => {
-  const progetto = realpathSync(mkdtempSync(join(tmpdir(), 'talos-fiducia-rotta-')))
+  const progetto = realpathSync.native(mkdtempSync(join(tmpdir(), 'talos-fiducia-rotta-'))) // plain realpathSync keeps an 8.3 short name
   const fiduciaCartelle = creaFiduciaCartelle({ file: join(mkdtempSync(join(tmpdir(), 'talos-fiducia-dati-')), 'f.json'), avvisa: () => {} })
   const registro = createSessionRegistry({ cartellaStore: mkdtempSync(join(tmpdir(), 'talos-fiducia-store-')), modello: 'fixture', chiave: 'fixture',
     guardaWorkspaceFn: () => () => {}, cartellaEsisteFn: () => true, ...opzioniFiduciaPerIlRegistro(fiduciaCartelle),
@@ -75,7 +75,7 @@ test('189 FILO INTERO — col «No» CLAUDE.md e AGENTS.md della cartella non ar
   const SEGRETO = 'ISTRUZIONE-189-4471'
   const fiduciaCartelle = creaFiduciaCartelle({ file: join(mkdtempSync(join(tmpdir(), 'talos-189-dati-')), 'f.json'), avvisa: () => {} })
   const visto = async (fidata) => {
-    const progetto = realpathSync(mkdtempSync(join(tmpdir(), 'talos-189-progetto-')))
+    const progetto = realpathSync.native(mkdtempSync(join(tmpdir(), 'talos-189-progetto-')))
     mkdirSync(join(progetto, '.git'))
     writeFileSync(join(progetto, 'AGENTS.md'), `# Regole\n${SEGRETO}-AGENTS\n`)
     writeFileSync(join(progetto, 'CLAUDE.md'), `# Regole\n${SEGRETO}-CLAUDE\n`)

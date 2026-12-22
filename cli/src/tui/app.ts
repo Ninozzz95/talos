@@ -3978,7 +3978,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       if(action.kind==='bugOpen'){for(const line of openBugReport(action.report,{open:openInBrowser}))addLocal(line);return;}
       if(action.kind==='bugSave'){
         try{addLocal(t('screen.bug.saved',{path:await saveBugReport(action.report,{dataRoot:paths.dataRoot})}));}
-        catch(error:any){addLocal(t('screen.bug.saveFailed',{reason:String(error?.code??error?.message??error)}));}
+        catch(error){addLocal(t('screen.bug.saveFailed',{reason:screenErrorText(error)}));}
         return;
       }
       if(action.kind==='export'){
