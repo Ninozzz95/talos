@@ -106,6 +106,7 @@
     "xai",
     "ollama-cloud",
     "huggingface",
+    "tencent",
     "zai-anthropic",
     "minimax-anthropic",
     "azure",

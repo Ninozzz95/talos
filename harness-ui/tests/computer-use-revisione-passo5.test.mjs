@@ -623,19 +623,25 @@ test('REV5-25c (decisione 269): lettore che lancia o non dà una stringa a metà
 });
 
 test('REV5-25d (decisione 269): un ribasso letto UNA volta resta: il livello che torna su dopo non fa ripartire il compito', async () => {
-  // prova: in quale lettura cade quella fatta subito prima della seconda azione (dentro agisci, che non chiude il ciclo da sola)
-  const traccia = [];
-  const aiutante = aiutanteFinto();
-  const vera = aiutante.chiama;
-  aiutante.chiama = async (nome, argomenti, segnale) => { if (nome === 'type_text') traccia.push('T'); return vera(nome, argomenti, segnale); };
-  const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: TRE() });
-  s.valore.livelloAccessoOra = () => { traccia.push('L'); return 'accesso-pieno'; };
-  assert.equal((await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' })).outcome, 'unverified');
-  const seconda = traccia.indexOf('T', traccia.indexOf('T') + 1);
-  const bersaglio = traccia.slice(0, seconda).filter((x) => x === 'L').length - 1;
-  assert.ok(bersaglio > 0, traccia.join(''));
-  let k = -1;
-  const r = await giroDel269('accesso-pieno', () => () => { k += 1; return k === bersaglio ? 'scrittura-progetto' : 'accesso-pieno'; });
+  // A timer reads the level too, so two rounds on a busy machine can count a different number of readings: when the low one did not fall
+  // between the two actions the round proves nothing and is done again.
+  let r; let azioniAlRibasso = null;
+  for (let giro = 0; giro < 8 && azioniAlRibasso !== 1; giro += 1) {
+    // prova: in quale lettura cade quella fatta subito prima della seconda azione (dentro agisci, che non chiude il ciclo da sola)
+    const traccia = [];
+    const aiutante = aiutanteFinto();
+    const vera = aiutante.chiama;
+    aiutante.chiama = async (nome, argomenti, segnale) => { if (nome === 'type_text') traccia.push('T'); return vera(nome, argomenti, segnale); };
+    const s = sessione({ testoDellaPersona: 'Apri il Blocco note e scrivi ciao', risposte: TRE() });
+    s.valore.livelloAccessoOra = () => { traccia.push('L'); return 'accesso-pieno'; };
+    assert.equal((await esegui(creaOspiteComputerUse({ aiutante: conPrimoPiano(aiutante) }), s, { livello: 'accesso-pieno' })).outcome, 'unverified');
+    const seconda = traccia.indexOf('T', traccia.indexOf('T') + 1);
+    const bersaglio = traccia.slice(0, seconda).filter((x) => x === 'L').length - 1;
+    assert.ok(bersaglio > 0, traccia.join(''));
+    let k = -1; azioniAlRibasso = null;
+    r = await giroDel269('accesso-pieno', (a) => () => { k += 1; if (k !== bersaglio) return 'accesso-pieno'; azioniAlRibasso = a.azioni.length; return 'scrittura-progetto'; });
+  }
+  assert.equal(azioniAlRibasso, 1, 'no round had the low reading between the two actions');
   assert.equal(r.ok, false, r.testo);
   assert.match(r.testo, /the person lowered the permission level during the task/u, r.testo);
   assert.equal(r.azioni.length, 1, `azioni dopo il ribasso: ${r.azioni.length}`);

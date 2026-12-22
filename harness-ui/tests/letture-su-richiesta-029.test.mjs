@@ -2094,11 +2094,15 @@ test('R78-96d R14-1 cento cartelle morte: la cartella delle ombre non aspetta la
     const zero = await misura('costo-0', 0)
     const cento = await misura('costo-100', 100)
     assert.ok(cento.ms - zero.ms < 1000, `N=0 ${zero.ms} ms, N=100 ${cento.ms} ms`)
-    // Il giro partito con la cartella e uno chiesto qui: 32 tolte dal genitore (altrui: tornano scartate), 68 al prossimo avvio.
+    // Il giro partito con la cartella e uno chiesto qui: al massimo 32 tolte dal genitore (altrui: tornano scartate), le altre al prossimo
+    // avvio. Windows can refuse a rename for a moment (a scanner on the folder, seen on the public runner): that one stays for the next
+    // start, so the cap is exact, a few refusals are allowed and no folder is ever lost.
     await cento.mod.pulisciOmbreOrfane()
     const nomi = fsSync.readdirSync(cento.radice)
-    assert.equal(nomi.filter(n => n.startsWith('ombre-git-9')).length, 68)
-    assert.equal(nomi.filter(n => n.startsWith('ombre-scartata-')).length, 32)
+    const rimaste = nomi.filter(n => n.startsWith('ombre-git-9')).length, scartate = nomi.filter(n => n.startsWith('ombre-scartata-')).length
+    const ferme = fsSync.readdirSync(await cento.mod.cartellaDelleOmbre()).filter(n => n.startsWith('morta-')).length
+    assert.ok(rimaste >= 68 && rimaste <= 72, `left for the next start: ${rimaste}`)
+    assert.equal(rimaste + scartate + ferme, 100)
 })
 // Giro 15 (R14-2, mutante K07): una morta-* rimasta da un crash dentro una cartella morta non si percorre mai.
 test('R78-96e R14-2 una morta-* dentro una cartella morta del solo utente resta intera in una scartata, la vittima intatta', { skip: !windows }, async t => {
