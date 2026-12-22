@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch, type Component } from 'vue'
 import { useTalosI18n } from '@/i18n'
 import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.vue'
-import { Bot, BrainCircuit, ChevronRight, Download, Globe2, Languages, Palette, Scale, Search, Settings, Shield, ShieldCheck, Smartphone, DatabaseBackup, User, Volume2 } from '@lucide/vue'
+import { Bot, BrainCircuit, ChevronRight, Download, Globe2, Languages, MessageSquareWarning, Palette, Scale, Search, Settings, Shield, ShieldCheck, Smartphone, DatabaseBackup, User, Volume2 } from '@lucide/vue'
 import { useTalosSheetNav } from '@/composables/useTalosSheetNav'
 import { useTalosMediaQuery } from '@/composables/useTalosMediaQuery'
 import { useTalosAccountStore } from '@/stores/account'
@@ -219,6 +219,9 @@ const LOCAL_PANELS: Partial<Record<TalosMobileSettingsTabId, Component>> = {
     updates: defineAsyncComponent(() => import('./TalosMobileSettingsUpdatesPanel.vue')),
 }
 
+// «Segnala un problema» (riga 86, L7): un'azione, non una categoria. Il foglio e il suo nucleo si caricano solo al tocco.
+const TalosMobileReportProblemSheet = defineAsyncComponent(() => import('./TalosMobileReportProblemSheet.vue'))
+const segnalaAperta = ref(false)
 </script>
 
 <template>
@@ -319,6 +322,19 @@ const LOCAL_PANELS: Partial<Record<TalosMobileSettingsTabId, Component>> = {
                                 <ChevronRight aria-hidden="true" />
                             </button>
                         </template>
+                        <button
+                            v-if="group.chiave === 'Privacy'"
+                            type="button"
+                            data-testid="settings-system-report"
+                            class="settings-row talos-pressable"
+                            @click="segnalaAperta = true"
+                        >
+                            <MessageSquareWarning aria-hidden="true" />
+                            <span class="settings-row-copy">
+                                <strong>{{ t('settingsCenter.report.row') }}</strong>
+                            </span>
+                            <ChevronRight aria-hidden="true" />
+                        </button>
                     </div>
                 </section>
             </div>
@@ -360,6 +376,7 @@ const LOCAL_PANELS: Partial<Record<TalosMobileSettingsTabId, Component>> = {
                 />
             </div>
         </section>
+        <TalosMobileReportProblemSheet v-if="segnalaAperta" @close="segnalaAperta = false" />
     </div>
 </template>
 

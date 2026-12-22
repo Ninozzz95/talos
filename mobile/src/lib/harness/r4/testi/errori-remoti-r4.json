@@ -1,8 +1,8 @@
 {
   "origine": {
-    "commit": "b000e725325cf4d9d1fa1266a43805e86029e7bc",
+    "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
     "percorso": "harness-ui/frontend/src/i18n/testi/errori.js",
-    "sha256": "33c13319b8ed7522ef4345804ce6429d38e2af89df7b89b398b7e3fb5ab82200",
+    "sha256": "47c2933b441eaac384b9f5262d4079bc9915b66122d71d90430ed79c5223afee",
     "prefisso": [
       "APPROVAL_ANSWER_FORBIDDEN.",
       "APPROVAL_NOT_PENDING.",
@@ -106,7 +106,7 @@
     "SESSION_STORE_AMBIGUOUS.registry_unverifiable": "Il registro della sessione non è verificabile. Conserva la diagnosi prima di riprovare.",
     "SESSION_STORE_AMBIGUOUS.registry_header_missing": "Il registro della sessione non contiene un’intestazione ripristinabile. Non compattare questa sessione; conserva la diagnosi.",
     "SESSION_STORE_AMBIGUOUS.save_outcome_uncertain_stop": "L’esito del salvataggio è incerto. Interrompi i tentativi e verifica il registro prima di riprovare.",
-    "SESSION_STORE_WRITE_FAILED.summary_not_saved": "Il riassunto non è stato salvato. La cronologia originale resta disponibile; riprova.",
+    "SESSION_STORE_WRITE_FAILED.summary_not_saved": "La compattazione non è stata salvata. La cronologia originale resta disponibile; riprova.",
     "SESSION_STORE_WRITE_FAILED.redirect_correction_not_saved": "Non è stato possibile salvare la correzione. Riprova senza chiudere la sessione.",
     "APPROVAL_NOT_PENDING.permission_request_expired": "Questa richiesta di permesso non è più in attesa",
     "APPROVAL_ANSWER_FORBIDDEN.permission_answer_outside_chain": "Solo la sessione che ha chiesto, o una che l’ha avviata, può rispondere a questa richiesta di permesso",
@@ -188,7 +188,7 @@
     "SESSION_STORE_AMBIGUOUS.registry_unverifiable": "The session registry cannot be verified. Keep the diagnosis before trying again.",
     "SESSION_STORE_AMBIGUOUS.registry_header_missing": "The session registry does not contain a restorable header. Do not compact this session; keep the diagnosis.",
     "SESSION_STORE_AMBIGUOUS.save_outcome_uncertain_stop": "The outcome of the save is uncertain. Stop trying and check the registry before trying again.",
-    "SESSION_STORE_WRITE_FAILED.summary_not_saved": "The summary was not saved. The original history remains available; try again.",
+    "SESSION_STORE_WRITE_FAILED.summary_not_saved": "The compaction was not saved. The original history remains available; try again.",
     "SESSION_STORE_WRITE_FAILED.redirect_correction_not_saved": "The correction could not be saved. Try again without closing the session.",
     "APPROVAL_NOT_PENDING.permission_request_expired": "This permission request is no longer pending",
     "APPROVAL_ANSWER_FORBIDDEN.permission_answer_outside_chain": "Only the session that asked, or one that started it, can answer this permission request",

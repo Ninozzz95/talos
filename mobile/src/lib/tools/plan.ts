@@ -148,6 +148,12 @@ export interface TalosPlan {
      * contenuto non fidato, e far **decadere** l'approvazione permanente.
      */
     approvedChain: TalosToolChainState
+    /**
+     * ⛔ Terza revisione privacy 0.1.54 (A2): il messaggio (`sendId`) che ha fatto nascere un piano `turn`. Vale solo per
+     * le chiamate di QUEL messaggio e delle sue continuazioni: la continuazione di un altro messaggio non lo eredita
+     * (`talosPlanForTurn`).
+     */
+    turnSendId?: string
 }
 
 /** Quello che serve sapere di una chiamata per metterla in un piano. */
@@ -436,6 +442,8 @@ export function talosPlanReplacesConsent(
 ): boolean {
     if (!piano || piano.state !== 'approved') return false
     if (richiesta.reason === 'trifecta') return false
+    // ⛔ Quarta revisione privacy 0.1.54: un file di un'altra chat si chiede sempre, file per file; nessun piano lo copre
+    if (richiesta.reason === 'altra_chat') return false
     if (richiesta.risk === 'R4') return false
     return talosPlanAdmits(piano, richiesta.tool, richiesta.digest, chain).admitted
 }

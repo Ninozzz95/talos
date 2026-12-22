@@ -11,13 +11,15 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import TalosCodiceR4Processi from './TalosCodiceR4Processi.vue'
 import TalosCodiceR4Agenti from './TalosCodiceR4Agenti.vue'
 import TalosCodiceR4File from './TalosCodiceR4File.vue'
+import TalosCodiceR4Consumo from './TalosCodiceR4Consumo.vue'
+import type { StatoConsumoR4 } from '@/lib/harness/r4/consumoR4'
 import { campoDellaMemoriaR4, creaMemoriaPannelloR4, type MemoriaPannelloR4 } from '@/lib/harness/r4/memoriaPannelloR4'
 import { agentiDelPannelloR4, contaAgentiAttiviR4, testoAgentiR4, type AgenteR4 } from '@/lib/harness/r4/agentiR4'
 import { contaProcessiAttiviR4, processiDagliEventiR4, STATI_PROCESSO_R4, type AzioneProcessoR4, type RisorsaR4 } from '@/lib/harness/r4/processiR4'
 import { useTalosI18n } from '@/i18n'
 import {
     anteprimaIndiceGiriR4, giriDelPannelloR4, limiteCheAgisceR4, riassuntoFileR4, righeAmbienteR4, righeFileR4, righeFinestraR4,
-    righeFinestraSulLimiteR4, righeGiriR4, testoPannelloR4, type PannelloR4,
+    righeFinestraSulLimiteR4, righeGiriR4, testoPannelloR4, nomeSchedaPannelloR4, SCHEDE_PANNELLO_R4, type PannelloR4,
 } from '@/lib/harness/r4/pannelloR4'
 import './codiceR4.css'
 
@@ -51,8 +53,10 @@ const props = defineProps<{
      * come l'azione dei Processi. Dopo la risposta il pannello rilegge figli ed elenco (come il PC, `caricaFigliSessione`).
      */
     fermaFiglia?: (sessionId: string) => Promise<{ ok: true } | { ok: false; messaggio: string | null }>
+    /** 029: il consumo della sessione (rotta /consumo); assente = la scheda dice «Caricamento». */
+    consumo?: StatoConsumoR4
 }>()
-const emit = defineEmits<{ apriDelega: [sessionId: string]; allega: [percorsi: string[]] }>()
+const emit = defineEmits<{ apriDelega: [sessionId: string]; allega: [percorsi: string[]]; riprovaConsumo: [] }>()
 const { locale } = useTalosI18n()
 // Pad 16/10: la scheda scelta resta passando dalla colonna al foglio (la memoria la tiene la schermata)
 const memoriaLocale = creaMemoriaPannelloR4()
@@ -106,8 +110,7 @@ watch(() => processi.value.some((p) => STATI_PROCESSO_R4[p.stato].vivo), (vivo) 
     adesso.value = Date.now()
 }, { immediate: true })
 onBeforeUnmount(() => { if (orologio) clearInterval(orologio) })
-const nomeScheda = (s: 'contesto' | 'file' | 'processi' | 'agenti') => t(s === 'contesto' ? 'modello.inspector.context' : s === 'file'
-    ? 'modello.inspector.files' : s === 'processi' ? 'modello.inspector.processes' : 'modello.inspector.agents')
+const nomeScheda = (s: (typeof SCHEDE_PANNELLO_R4)[number]) => nomeSchedaPannelloR4(s, locale.value)
 
 /*
  * K3-C3b-2b: gli agenti. L'elenco delle sessioni e i figli si rileggono all'apertura, a ogni giro finito e quando una figlia nasce o
@@ -149,7 +152,7 @@ async function fermaAgente(sessionId: string): Promise<{ ok: true } | { ok: fals
     <div data-testid="talos-codice-r4-pannello-contenuto" class="flex min-h-0 flex-col">
         <div class="talos-codice-r4-schede" role="tablist" :aria-label="t('modello.inspector.columnSections')">
             <button
-                v-for="s in (['contesto', 'file', 'agenti', 'processi'] as const)"
+                v-for="s in SCHEDE_PANNELLO_R4"
                 :key="s"
                 type="button"
                 role="tab"
@@ -198,6 +201,13 @@ async function fermaAgente(sessionId: string): Promise<{ ok: true } | { ok: fals
             :azione="azioneProcesso"
             :carica-risorse="caricaRisorse"
             :solo-dal-pc="soloDalPc"
+        />
+        <TalosCodiceR4Consumo
+            v-else-if="scheda === 'consumo'"
+            role="tabpanel"
+            forma="scheda"
+            :stato="consumo ?? { stato: 'caricamento' }"
+            @tocca="(cosa) => { if (cosa === 'riprova') emit('riprovaConsumo') }"
         />
         <div v-else role="tabpanel" data-testid="talos-codice-r4-pannello-file" class="flex flex-col gap-2 py-3">
             <p class="talos-codice-r4-nota">{{ riassuntoFileR4(pannello.file, locale) }}</p>

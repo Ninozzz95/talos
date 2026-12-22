@@ -99,6 +99,16 @@ export interface TalosToolResult {
 export interface TalosToolContext {
     sessionId: string | null
     signal?: AbortSignal
+    /**
+     * ⛔ Quarta revisione privacy 0.1.54 (owner 11/12 00:05): l'id del file di un'altra chat a cui la persona ha detto «Sì, solo per
+     * questa richiesta» per QUESTA chiamata. Lo mette solo l'esecutore, dopo il sì; vale per quel file e quella chiamata.
+     */
+    altraChatConsentita?: string
+    /**
+     * L'id della chiamata del fornitore, messo dall'esecutore (riga 18, cura del revisore, punto 3): `device_screen_drive` ci
+     * lega il volante e il sì della persona, perché le chiamate dello stesso giro partono in parallelo.
+     */
+    callId?: string
 }
 
 export interface TalosToolDefinition<Input = unknown> {
@@ -118,6 +128,12 @@ export interface TalosToolDefinition<Input = unknown> {
      * allow and saved grants; deny and disabled state still win.
      */
     confirmation?: 'policy' | 'always'
+    /**
+     * ⛔ Riga 18: QUESTA chiamata chiede ogni volta, senza «Consenti sempre» e senza leggere il «sempre» già dato, anche se il tool
+     * ha l'eccezione `sempreConsentibile`. Oggi solo `device_screen_drive` con `consenti_passo`: il sì della persona a un pagamento,
+     * a una cancellazione o a un invio vale per quel passo, e un «sempre» dato alla corsa non lo copre.
+     */
+    confermaOgniVoltaSe?(input: Input): boolean
     /**
      * ⛔ Solo per i tool REGISTRATI A RUNTIME (oggi: Tool Forge,
      * `lib/tools/dynamic/`), il cui `name` non può essere una chiave nota
@@ -152,6 +168,17 @@ export interface TalosToolDefinition<Input = unknown> {
         description: string
     }
     run(input: Input, context: TalosToolContext): Promise<TalosToolResult>
+    /**
+     * ⛔ Quarta revisione privacy 0.1.54 (owner 11/12 00:05, «Chiede con un tocco»): il file di un'ALTRA chat che questa chiamata
+     * aprirebbe. Se c'è, l'esecutore chiede SEMPRE alla persona («Usare «<nome>» dall'altra chat?»), anche con la lettura su
+     * «consenti» o su «sempre», senza «sempre» e senza piano; il sì vale per questa chiamata e questo file. Lancia = chiuso.
+     */
+    altraChat?(input: Input, context: TalosToolContext): Promise<{ fileId: string; fileName: string } | null>
+    /**
+     * ⛔ Sesta revisione privacy 0.1.54 (P1, B4): ciò che la SCHEDA deve nominare oltre al titolo — i file che la chiamata
+     * tocca, il nome nuovo, il fornitore che riceve il file. Resta sul telefono: il modello non lo vede. Lancia = scheda senza.
+     */
+    perLaScheda?(input: Input, context: TalosToolContext): Promise<TalosToolCardDetail | null>
     /**
      * ⛔ La postcondizione: «l'effetto c'è davvero?», chiesta DOPO.
      *
@@ -342,6 +369,13 @@ export type TalosToolVerdict =
  * timeout, elenco parziale: tutti `ignoto`. Chi dichiara `assente` per un
  * fallimento di lettura ha già perso la proprietà per cui questo tipo esiste.
  */
+/** Sesta revisione privacy 0.1.54: i dettagli della scheda di consenso (vedi `perLaScheda`). */
+export interface TalosToolCardDetail {
+    readonly file_names?: readonly string[]
+    readonly new_name?: string
+    readonly provider?: string
+}
+
 export type TalosPremessaEsito =
     | { stato: 'presente', fatto?: TalosFattoPresunto }
     /**

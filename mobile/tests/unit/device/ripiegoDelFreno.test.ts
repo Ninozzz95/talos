@@ -26,7 +26,7 @@ vi.mock('@capacitor/core', () => ({
     registerPlugin: () => ({ guarda, armaIlFreno }),
 }))
 vi.mock('@/lib/device/privilegedShell', () => ({
-    talosRunAsShell: (...a: unknown[]) => runAsShell(...a),
+    talosExecutePrivileged: (...a: unknown[]) => runAsShell(...a),
 }))
 
 const COMANDO = ['sh', '-c', 'getevent …']
@@ -88,12 +88,15 @@ describe('⛔ il freno quando la shell NON c\'è', () => {
         expect(runAsShell).not.toHaveBeenCalled()
     })
 
-    it('il comando viene DAL NATIVO, non è scritto nel TypeScript', async () => {
-        runAsShell.mockResolvedValue({ ok: true })
-        guarda.mockResolvedValue({ frenoArmato: true, frenoTipo: 'grezzo' })
+    it('⛔ il freno NON chiede più una shell al ponte privilegiato (audit 11/12, riga 42)', async () => {
+        /*
+         * Qui si mandava `sh -c 'getevent …'` come argv grezzo: il ponte lo rifiutava sempre (`sh` non è fra i suoi
+         * programmi), e col ponte a operazioni tipate una shell libera non esiste. Il freno in servizio lo dice `guarda()`.
+         */
+        guarda.mockResolvedValue({ frenoArmato: true, frenoTipo: 'eventi' })
 
         const { talosArmaIlFreno } = await import('@/lib/device/ponteSchermo')
-        await talosArmaIlFreno()
-        expect(runAsShell).toHaveBeenCalledWith(COMANDO)
+        expect((await talosArmaIlFreno()).armato).toBe(true)
+        expect(runAsShell).not.toHaveBeenCalled()
     })
 })

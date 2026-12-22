@@ -77,7 +77,7 @@ import {
     searchCodiceMemories, createCodiceMemory, updateCodiceMemoryByTitle, deleteCodiceMemoryByTitle,
     listCodiceLibraryEntries, readCodiceLibraryDoc, renameCodiceLibraryFile, deleteCodiceLibraryFile,
     searchCodiceLibrary, readCodiceLibraryFileOrigin,
-    listCodiceResearch, readCodiceResearchReport,
+    listCodiceResearch, readCodiceResearchReport, talosImpostaAccessoLibreriaDelCodice,
 } from '@/lib/harness/codiceDati'
 import type { TalosLocalChatSession } from '@/repositories/chatRepository'
 import type { TalosPassoDelRiepilogo, TalosVoceDelCodice } from '@/lib/chat/riepilogoDeiPassi'
@@ -134,7 +134,7 @@ import { useTalosMobileToasts } from '@/stores/toasts'
  * Solo la dettatura: la risposta a voce (`useTalosRispostaAVoce`) resta
  * della chat.
  */
-import { useTalosMobileDictation } from '@/composables/useTalosMobileDictation'
+import { talosDictationFallbackKey, useTalosMobileDictation } from '@/composables/useTalosMobileDictation'
 import { useTalosSpeech } from '@/composables/useTalosSpeech'
 import { resolveTalosDictationLanguageTag, talosRilevamentoAcceso } from '@/lib/dictationPolicy'
 /**
@@ -169,6 +169,8 @@ function apriDallaSchedaErrore(bersaglio: string): void {
 }
 const { t, tTesto, locale } = useTalosI18n()
 const settings = useSettingsStore()
+// ⛔ Quinta revisione privacy 0.1.54: la Library negata nelle impostazioni vale anche per il Codice classico
+talosImpostaAccessoLibreriaDelCodice(() => settings.state.shell?.library_access ?? 'ask')
 const toasts = useTalosMobileToasts()
 
 const available = talosHarnessUiAvailable()
@@ -304,7 +306,7 @@ const codeDictation = useTalosMobileDictation({
     zittisci: () => parlaSubito().stop('il Codice apre il microfono'),
     errorMessage: (code) => t(`chat.dictationErrors.${code}`),
     // N12: il riconoscimento sul dispositivo non ha finito; il testo che resta è quello del riconoscitore di sistema.
-    onFallback: () => toasts.push({ message: t('chat.dictationLocalFallback'), durationMs: 6000 }),
+    onFallback: (code) => toasts.push({ message: t(talosDictationFallbackKey(code)), durationMs: 6000 }),
 })
 
 /** Solo il pezzo NUOVO, come in chat: la bozza è nascosta dalla barra mentre si parla. */

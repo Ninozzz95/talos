@@ -6,7 +6,6 @@ import android.os.SystemClock;
 
 import java.io.File;
 import java.io.IOException;
-import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
@@ -15,6 +14,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+
+import okhttp3.OkHttpClient;
+import okhttp3.Response;
 
 /**
  * Process-local workers keyed by the durable transfer id.
@@ -607,12 +609,20 @@ public final class TalosTransferSession {
             final String path = request.paths[index];
             final String[] failure = { null };
             final boolean[] ended = { false };
+            // ⛔ 0.1.56: a redirect the policy refuses ends the download with its code, once; the runner
+            // would otherwise retry it as a network fault (`TalosTransferRedirectPolicy.Refused`).
+            final String[] refused = { null };
 
             new TalosTransferRunner(slot, size, request.hashes[index], network,
                     new TalosTransferRunner.Host() {
                         @Override
                         public TalosTransferRunner.Resolved resolve() throws IOException {
-                            return resolveOn(context, network, request, path);
+                            try {
+                                return resolveOn(context, network, request, path);
+                            } catch (TalosTransferRedirectPolicy.Refused refusal) {
+                                refused[0] = refusal.getMessage();
+                                throw refusal;
+                            }
                         }
 
                         @Override
@@ -641,10 +651,14 @@ public final class TalosTransferSession {
 
                         @Override
                         public boolean stopRequested() {
-                            return TalosTransferSession.stopRequested(id);
+                            return refused[0] != null || TalosTransferSession.stopRequested(id);
                         }
                     }).run();
 
+            if (refused[0] != null) {
+                report.finished(refused[0]);
+                return;
+            }
             if (!ended[0] || failure[0] != null) {
                 report.finished(failure[0] != null ? failure[0] : "interrupted");
                 return;
@@ -664,8 +678,16 @@ public final class TalosTransferSession {
      * than treating as the final URL. `new URL(base, location)` resolves a
      * relative Location the same way; only a Location that leaves the Hub's
      * host ends the chain, since that is the actual CDN address.
+     *
+     * ⛔ 0.1.56: every Location passes {@link TalosTransferRedirectPolicy}
+     * first (https only, no credentials, no local names, public addresses
+     * only, at most five), the page reader's rules and codes. A refusal is
+     * final for this download.
+     *
+     * ⛔ 0.1.56, DNS rebinding: the HEADs connect through
+     * {@link TalosTransferDns}, so the Hub's own name is checked on the lookup
+     * the connection dials, not resolved again unchecked by the platform.
      */
-    private static final int MAX_RESOLVE_HOPS = 5;
 
     private static TalosTransferRunner.Resolved resolveOn(
             Context context, Network network, Request request, String path) throws IOException {
@@ -674,39 +696,45 @@ public final class TalosTransferSession {
         URL origin = new URL(address);
         String token = TalosSecretReader.providerKey(context, "huggingface");
 
-        URL current = origin;
-        for (int hop = 0; hop < MAX_RESOLVE_HOPS; hop++) {
-            HttpURLConnection connection = (HttpURLConnection) (network == null
-                    ? current.openConnection()
-                    : network.openConnection(current));
-            try {
-                connection.setInstanceFollowRedirects(false);
-                connection.setConnectTimeout(15_000);
-                connection.setReadTimeout(15_000);
-                connection.setRequestMethod("HEAD");
-                // The token is for the Hub itself; a CDN host must never see it.
-                if (token != null && sameHost(current, origin)) {
-                    connection.setRequestProperty("Authorization", "Bearer " + token);
-                }
+        TalosTransferRedirectPolicy.Resolver resolver = network == null
+                ? TalosTransferRedirectPolicy.SYSTEM
+                : network::getAllByName;
+        TalosTransferDns dns = new TalosTransferDns(resolver);
+        OkHttpClient client = TalosTransferDns.client(
+                network == null ? null : network.getSocketFactory(), dns, 15_000, 15_000);
 
-                int status = connection.getResponseCode();
-                String location = connection.getHeaderField("Location");
+        URL current = origin;
+        for (int redirects = 0; ; redirects++) {
+            // Fully qualified: `Request` in this class is the download request.
+            okhttp3.Request.Builder head = new okhttp3.Request.Builder().url(current).head();
+            // The token is for the Hub itself; a CDN host must never see it.
+            if (token != null && sameHost(current, origin)) {
+                head.header("Authorization", "Bearer " + token);
+            }
+            Response connection;
+            try {
+                connection = client.newCall(head.build()).execute();
+            } catch (IOException failed) {
+                String refused = dns.refusal();
+                if (refused != null) throw new TalosTransferRedirectPolicy.Refused(refused);
+                throw failed;
+            }
+            try (Response answered = connection) {
+                int status = answered.code();
+                String location = answered.header("Location");
                 if (status < 300 || status >= 400 || location == null) {
                     String signed = current.toString();
-                    return new TalosTransferRunner.Resolved(signed, deadlineOf(connection, signed));
+                    return new TalosTransferRunner.Resolved(signed, deadlineOf(answered, signed));
                 }
 
-                URL target = new URL(current, location);
+                URL target = TalosTransferRedirectPolicy.next(current, location, redirects, resolver);
                 if (!sameHost(target, origin)) {
                     String signed = target.toString();
-                    return new TalosTransferRunner.Resolved(signed, deadlineOf(connection, signed));
+                    return new TalosTransferRunner.Resolved(signed, deadlineOf(answered, signed));
                 }
                 current = target;
-            } finally {
-                connection.disconnect();
             }
         }
-        throw new IOException("too many redirects resolving " + address);
     }
 
     private static boolean sameHost(URL a, URL b) {
@@ -715,10 +743,11 @@ public final class TalosTransferSession {
                 && a.getPort() == b.getPort();
     }
 
-    private static long deadlineOf(HttpURLConnection connection, String signed) {
+    private static long deadlineOf(Response connection, String signed) {
         long expires = numberInQuery(signed, "Expires");
         if (expires <= 0) return Long.MIN_VALUE;
-        long serverNow = connection.getHeaderFieldDate("Date", 0L) / 1000L;
+        java.util.Date date = connection.headers().getDate("Date");
+        long serverNow = date == null ? 0L : date.getTime() / 1000L;
         if (serverNow <= 0) return Long.MIN_VALUE;
         return deadlineFrom(expires, serverNow, SystemClock.elapsedRealtime());
     }

@@ -1,0 +1,99 @@
+{
+  "schema": "talos.mobile.percorsi-segreti-r4.v1",
+  "origine": {
+    "commit": "ba5c9387974cb5e6a70121588179ba5cdf740f6d",
+    "percorso": "harness-ui/src/path-policy.mjs",
+    "sha256": "a756ab1907aaa874bbf29d612e2c12405de68de70956360cc0e8959d17edfc0b"
+  },
+  "elenco": {
+    "cartelle": [
+      ".ssh",
+      ".aws",
+      ".gnupg",
+      ".password-store",
+      "keyrings"
+    ],
+    "fileInCartella": {
+      ".docker": [
+        "config.json"
+      ],
+      ".kube": [
+        "config"
+      ]
+    },
+    "nomiFile": [
+      ".netrc",
+      "_netrc",
+      ".npmrc",
+      ".pypirc",
+      ".pgpass",
+      ".git-credentials",
+      ".provider-runtime.json",
+      ".envrc",
+      "secrets.json",
+      "secrets.yaml",
+      "secrets.yml",
+      "secrets.toml",
+      ".secrets",
+      "credentials.json"
+    ],
+    "prefissiNome": [
+      "id_rsa",
+      "id_ed25519",
+      "id_ecdsa",
+      "id_dsa"
+    ],
+    "estensioni": [
+      ".pem",
+      ".key",
+      ".p12",
+      ".pfx",
+      ".jks",
+      ".keystore",
+      ".ppk"
+    ],
+    "esenzioni": [
+      ".pub",
+      ".example",
+      ".sample",
+      ".template",
+      ".dist"
+    ],
+    "esenzioniOvunque": [
+      ".pub"
+    ],
+    "coppiePortachiavi": [
+      [
+        "library",
+        "keychains"
+      ],
+      [
+        "microsoft",
+        "credentials"
+      ],
+      [
+        "microsoft",
+        "vault"
+      ]
+    ],
+    "comandiPortachiavi": [
+      "cmdkey",
+      "vaultcmd",
+      "secret-tool"
+    ]
+  },
+  "esenzioniDiEsempio": [
+    ".example",
+    ".sample",
+    ".template",
+    ".dist"
+  ],
+  "formatiDiDati": {
+    "sorgente": "^(?:json|jsonc|json5|ya?ml|toml|ini|cfg|conf|config|properties|xml|txt|env)$",
+    "segni": "u"
+  },
+  "accountDiServizio": {
+    "sorgente": "service[-_]?account[^/]*\\.json$",
+    "segni": "u"
+  }
+}

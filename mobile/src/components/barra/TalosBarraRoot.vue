@@ -72,6 +72,7 @@ import { talosOffsetDelTrascinamento, talosTrascinamentoApre } from '@/lib/barra
 import { talosCorniceDelloSchermo } from '@/lib/barra/corniceDelloSchermo'
 import { TALOS_METADATA_DETTATO, TALOS_METADATA_SCHERMO } from '@/lib/tools/tracciaAzione'
 import type { TalosModoBarra } from '@/lib/barra/modoBarra'
+import { talosInputDellaScheda } from '@/lib/tools/inputDellaScheda'
 
 /*
  * ⛔ `chiamata` non sta in `TalosModoBarra` perché non si legge dall'indirizzo:
@@ -2286,11 +2287,12 @@ onMounted(async () => {
         v-if="consensoVisibile && consenso"
         :title="consenso.title"
         :description="consenso.description"
-        :input="consenso.input"
+        :input="talosInputDellaScheda(consenso)"
         :actions="consenso.actions"
         :session-title="consenso.session_title"
         :pending-count="controller.pendingToolAuthorizations.value.length"
         :allow-persistent="consenso.allow_persistent"
+        :altra-chat="Boolean(consenso.altra_chat)"
         @allow-turn="void controller.decideToolAuthorization(consenso.request_id, 'allow_turn')"
         @always-allow="void controller.decideToolAuthorization(consenso.request_id, 'always_allow')"
         @deny="void controller.decideToolAuthorization(consenso.request_id, 'deny')"

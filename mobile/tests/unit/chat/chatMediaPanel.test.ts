@@ -11,6 +11,11 @@ const browserMock = vi.hoisted(() => ({
     openTalosLinkOnce: vi.fn(),
 }))
 vi.mock('@/services/inAppBrowserService', () => browserMock)
+const openExternally = vi.hoisted(() => ({
+    openTalosVaultFileExternally: vi.fn(),
+    isTalosPackageRefused: (e: unknown) => (e as { code?: unknown } | null)?.code === 'FILE_PACKAGE_REFUSED',
+}))
+vi.mock('@/services/openVaultFile', () => openExternally)
 
 import TalosMobileChatMediaPanel from '@/components/chat/TalosMobileChatMediaPanel.vue'
 import TalosRowActions from '@/components/talos/ui/TalosRowActions.vue'
@@ -385,6 +390,108 @@ describe('per-chat media panel', () => {
         const plain = wrapper.get('[data-testid="talos-chat-media-viewer"]')
         expect(plain.get('pre').text()).toBe('testo grezzo qualunque')
         expect(plain.find('[data-testid="talos-mobile-message-content"]').exists()).toBe(false)
+    })
+
+    /**
+     * Phone 0.1.56 (v3571): «open» is ACTION_VIEW, never the share sheet. Only
+     * when no app opens the file does the message carry a «Share…» button, and
+     * the sheet appears only on that tap.
+     */
+    it('no app opens an xlsx: the share sheet waits behind an explicit «Share…»', async () => {
+        const share = vi.fn(async () => {})
+        openExternally.openTalosVaultFileExternally.mockReset()
+        openExternally.openTalosVaultFileExternally.mockResolvedValueOnce({ opened: false, share })
+        const sheet = file('x-1', { origin: 'uploaded', origin_session_id: 's1' }, 'Bilancio.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        const { wrapper } = mountPanel({ files: [here, sheet] })
+
+        await wrapper.get('[data-testid="talos-chat-media-open-x-1"]').trigger('click')
+        await flushPromises()
+        expect(openExternally.openTalosVaultFileExternally).toHaveBeenCalledTimes(1)
+        expect(wrapper.get('[data-testid="talos-chat-media-error"]').text()).toContain('Bilancio.xlsx')
+        expect(share).not.toHaveBeenCalled()
+
+        const button = wrapper.get('[data-testid="talos-chat-media-share-instead"]')
+        expect(button.text()).toBe('Share…')
+        await button.trigger('click')
+        await flushPromises()
+        expect(share).toHaveBeenCalledTimes(1)
+        expect(wrapper.find('[data-testid="talos-chat-media-share-instead"]').exists()).toBe(false)
+    })
+
+    it('an xlsx that opens shows no error and no «Share…»', async () => {
+        openExternally.openTalosVaultFileExternally.mockReset()
+        openExternally.openTalosVaultFileExternally.mockResolvedValueOnce({ opened: true })
+        const sheet = file('x-2', { origin: 'uploaded', origin_session_id: 's1' }, 'Bilancio.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        const { wrapper } = mountPanel({ files: [here, sheet] })
+
+        await wrapper.get('[data-testid="talos-chat-media-open-x-2"]').trigger('click')
+        await flushPromises()
+        expect(openExternally.openTalosVaultFileExternally).toHaveBeenCalledTimes(1)
+        expect(wrapper.find('[data-testid="talos-chat-media-error"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-chat-media-share-instead"]').exists()).toBe(false)
+    })
+
+    it('a refused opening says so, with no «Share…» to fall back on', async () => {
+        openExternally.openTalosVaultFileExternally.mockReset()
+        openExternally.openTalosVaultFileExternally.mockRejectedValueOnce(Object.assign(new Error('no'), { code: 'BAD_MESSAGE' }))
+        const sheet = file('x-3', { origin: 'uploaded', origin_session_id: 's1' }, 'Bilancio.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        const { wrapper } = mountPanel({ files: [here, sheet] })
+
+        await wrapper.get('[data-testid="talos-chat-media-open-x-3"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.get('[data-testid="talos-chat-media-error"]').text()).toContain('Bilancio.xlsx')
+        expect(wrapper.find('[data-testid="talos-chat-media-share-instead"]').exists()).toBe(false)
+    })
+
+    it('an opening that fails says it failed, not «no app», and never offers «Share…»', async () => {
+        openExternally.openTalosVaultFileExternally.mockReset()
+        openExternally.openTalosVaultFileExternally.mockRejectedValueOnce(Object.assign(new Error('no'), { code: 'FILE_OPEN_FAILED' }))
+        const sheet = file('x-6', { origin: 'uploaded', origin_session_id: 's1' }, 'Bilancio.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        const { wrapper } = mountPanel({ files: [here, sheet] })
+
+        await wrapper.get('[data-testid="talos-chat-media-open-x-6"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.get('[data-testid="talos-chat-media-error"]').text()).toBe('“Bilancio.xlsx” could not be opened. Try again.')
+        expect(wrapper.find('[data-testid="talos-chat-media-share-instead"]').exists()).toBe(false)
+    })
+
+    it('a refused package gets its own message and never «Share…»', async () => {
+        openExternally.openTalosVaultFileExternally.mockReset()
+        openExternally.openTalosVaultFileExternally.mockRejectedValueOnce(Object.assign(new Error('no'), { code: 'FILE_PACKAGE_REFUSED' }))
+        const sheet = file('x-5', { origin: 'uploaded', origin_session_id: 's1' }, 'Bilancio.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        const { wrapper } = mountPanel({ files: [here, sheet] })
+
+        await wrapper.get('[data-testid="talos-chat-media-open-x-5"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.get('[data-testid="talos-chat-media-error"]').text()).toBe('“Bilancio.xlsx” is an app package: TALOS never opens or shares packages.')
+        expect(wrapper.find('[data-testid="talos-chat-media-share-instead"]').exists()).toBe(false)
+    })
+
+    it('«Share…» goes with its own message: a later, different error never carries it', async () => {
+        const share = vi.fn(async () => {})
+        openExternally.openTalosVaultFileExternally.mockReset()
+        openExternally.openTalosVaultFileExternally.mockResolvedValueOnce({ opened: false, share })
+        const sheet = file('x-4', { origin: 'uploaded', origin_session_id: 's1' }, 'Bilancio.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        const { wrapper } = mountPanel({
+            files: [here, sheet],
+            setShared: vi.fn(async () => { throw new Error('storage unavailable') }),
+        })
+
+        await wrapper.get('[data-testid="talos-chat-media-open-x-4"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.find('[data-testid="talos-chat-media-share-instead"]').exists()).toBe(true)
+
+        mediaActionMenu(wrapper, 'a').vm.$emit('select', 'share', false)
+        await flushPromises()
+        expect(wrapper.get('[data-testid="talos-chat-media-error"]').text()).toMatch(/still where it was/i)
+        expect(wrapper.find('[data-testid="talos-chat-media-share-instead"]').exists()).toBe(false)
+        expect(share).not.toHaveBeenCalled()
     })
 
     it('opens the same document from its More menu', async () => {

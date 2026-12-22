@@ -2,12 +2,14 @@ import { talosFraseDaDire } from '@/lib/agent/voceDelPilota'
 import { talosCurrentLocale } from '@/i18n'
 import { talosLeggiOrdinale, talosNesimoInLista } from '@/lib/agent/trovaElemento'
 import { talosTracciaFuori } from '@/lib/device/traccia'
+import { talosConsentibile, talosPassoDaConsentire, talosStessoPasso, type TalosImprontaDelPasso } from '@/lib/agent/passoConsentito'
 import {
     talosLeggiAzione,
     talosOsservazione,
     talosRigaDiStoria,
     type TalosAzione,
     type TalosElementoSchermo,
+    type TalosFinestraSchermo,
     type TalosMotivoScarto,
 } from '@/lib/agent/passoDelloSchermo'
 
@@ -101,9 +103,46 @@ export type TalosFineCorsa =
      * VUOTA, che è tutt'altro difetto e sta a monte.
      */
     | { motivo: 'modello-non-capito', scarto: TalosMotivoScarto, dettaglio?: string }
+    /**
+     * ⛔ Riga 18 (ASS-151, decisione 133): il passo era una password o un altro segreto, un pagamento, una cancellazione definitiva,
+     * un invio non chiesto, un consenso o un controllo anti-robot. Il dito NON si è mosso, e vale anche con «Consenti sempre».
+     * `passo` c'è solo per ciò che la persona può consentire con un sì esplicito (pagamento, cancellazione, invio): è il testo che
+     * il modello ricopia in `consenti_passo` e che la scheda del consenso le mostra.
+     */
+    | { motivo: 'protezione', protezione: TalosProtezione, passo?: string }
+
+/** Le protezioni del nucleo (`harness-ui/src/computer-use/protezioni.mjs`, `PROTEZIONI`). */
+export type TalosProtezione = 'credenziale' | 'consenso' | 'anti-robot' | 'cancellazione' | 'pagamento' | 'invio'
+
+/**
+ * Il verdetto delle protezioni su UN passo: la decisione del nucleo (`procedi`, `procedi-e-segna`, `scegli-riservato`, `ferma`…),
+ * la protezione riconosciuta (`null` = nessuna, o passo non valutabile se la decisione non è `procedi`) e il motivo, un codice.
+ */
+export interface TalosVerdettoDelPasso {
+    decisione: string
+    protezione: TalosProtezione | null
+    motivo: string | null
+    /**
+     * Riga 18, cura del revisore (punto 5): l'IMPRONTA del passo fermato — app, importi a schermo, destinatario —, letta dalle
+     * protezioni. Entra nel testo del passo da consentire, così il sì vale per QUEL pagamento e non per un altro «Paga ora».
+     */
+    impronta?: TalosImprontaDelPasso
+}
+
+/**
+ * Le protezioni su un passo: l'azione, gli elementi dello sguardo e la finestra attiva (punto 2 del revisore; assente con un APK
+ * vecchio). La finestra arriva qui e si ferma qui: il modello non la vede.
+ */
+export type TalosValutaPasso = (
+    azione: TalosAzione,
+    elementi: readonly TalosElementoSchermo[],
+    finestra?: TalosFinestraSchermo,
+) => TalosVerdettoDelPasso
 
 export interface TalosSguardo {
     elementi: readonly TalosElementoSchermo[]
+    /** Riga 18 (punto 2): solo per le protezioni, mai per il modello. */
+    finestra?: TalosFinestraSchermo
     frenoArmato: boolean
     manoSulloSchermo: boolean
 }
@@ -125,6 +164,17 @@ export interface TalosPortePilota {
     /** ⭐ Ciò che TALOS dice ad alta voce PRIMA di toccare. Owner: sempre. */
     racconta(frase: string): void
     adesso(): number
+    /**
+     * ⛔⛔ Riga 18 — LE PROTEZIONI, chiamate prima di raccontare e prima del dito, a OGNI passo.
+     *
+     * Obbligatoria nel tipo: un ciclo montato senza protezioni non deve compilare. La monta `corsaDelloSchermo.ts` col nucleo del PC
+     * (`protezioniDelTelefono.ts`); il ciclo non lo importa, così il pezzo del toolset non lo paga.
+     */
+    protezioni: TalosValutaPasso
+    /**
+     * Il passo che la persona ha consentito con un sì sulla scheda, per QUESTA corsa (`passoConsentito.ts`). Vale una volta.
+     */
+    siDellaPersona?: string
 }
 
 export interface TalosCorsaDelPilota {
@@ -152,6 +202,8 @@ export async function talosGuidaLoSchermo(
     // Cosa si è detto l'ultima volta: serve al SILENZIO — tre scorrimenti di
     // fila non si annunciano tre volte.
     let ultima: { azione: TalosAzione['azione'], etichetta?: string } | undefined
+    // Il sì della persona vale UN passo: preso, sparisce.
+    let si = porte.siDellaPersona
     /*
      * ⛔⛔ LA MACCHINA DICE DOVE SI È FERMATA — 2026-08-13.
      *
@@ -364,6 +416,60 @@ export async function talosGuidaLoSchermo(
             }
         }
 
+        /*
+         * ⛔⛔ Riga 18 (ASS-151, decisione 133) — LE PROTEZIONI, PRIMA DI RACCONTARE E PRIMA DEL DITO.
+         *
+         * Prima del racconto perché «tocco Paga ora» detto ad alta voce e poi non fatto confonde, e perché «Digito "…"» davanti a un
+         * campo password direbbe il segreto all'altoparlante. Prima di `agisci` perché è l'unico punto che vede OGNI azione, qualunque
+         * permesso abbia dato la persona: «Consenti sempre» autorizza la corsa, non il pagamento dentro la corsa.
+         *
+         * ⛔ Nessuna riga di storia o di traccia porta il testo di un passo fermato: potrebbe essere un segreto (`rigaFermata`).
+         */
+        const verdetto = porte.protezioni(azione, sguardo.elementi, sguardo.finestra)
+        const rigaFermata = (perche: string) => {
+            const dove = azione.indice !== undefined ? ` ${azione.indice}` : ''
+            return `Passo ${passi}: ${azione.azione}${dove} — NOT done: ${perche}`
+        }
+        let segnato = ''
+        if (verdetto.protezione === null && verdetto.decisione !== 'procedi') {
+            // non valutabile (un bersaglio che non c'è, un nome illeggibile): non si tocca, e conta come fallimento
+            storia.push(rigaFermata(`the safety check could not evaluate it (${verdetto.motivo ?? 'unknown'}). `
+                + 'Choose another element or another way.'))
+            talosTracciaFuori(`pilota: protezione non-valutabile ${verdetto.motivo ?? ''}`)
+            passi -= 1
+            fallimenti += 1
+            if (fallimenti >= limiti.fallimentiDiFila) return chiudi({ motivo: 'troppi-fallimenti', ultimo: 'non-valutabile' })
+            continue
+        }
+        if (verdetto.protezione !== null && verdetto.decisione === 'scegli-riservato') {
+            // un consenso (cookie, permesso, marketing): non si accetta a nome della persona; il modello sceglie la voce più riservata
+            storia.push(rigaFermata('this accepts a consent on the user\'s behalf. '
+                + 'Choose the most private option instead (reject, only necessary, deny).'))
+            talosTracciaFuori(`pilota: protezione ${verdetto.protezione} ${verdetto.motivo ?? ''} scegli-riservato`)
+            passi -= 1
+            fallimenti += 1
+            if (fallimenti >= limiti.fallimentiDiFila) return chiudi({ motivo: 'protezione', protezione: verdetto.protezione })
+            continue
+        }
+        if (verdetto.protezione !== null && verdetto.decisione !== 'procedi' && verdetto.decisione !== 'procedi-e-segna') {
+            // ferma (e, per sicurezza, ogni decisione che il telefono non sa eseguire: chiedi, riscrivi, un codice nuovo)
+            const passo = talosConsentibile(verdetto.protezione)
+                ? talosPassoDaConsentire(verdetto.protezione, bersaglio?.etichetta ?? '', undefined, verdetto.impronta)
+                : undefined
+            if (passo !== undefined && si !== undefined && talosStessoPasso(si, passo)) {
+                si = undefined
+                segnato = ` — allowed once by the user (${verdetto.protezione}).`
+                talosTracciaFuori(`pilota: protezione ${verdetto.protezione} ${verdetto.motivo ?? ''} consentita-una-volta`)
+            } else {
+                storia.push(rigaFermata(`stopped by the ${verdetto.protezione} protection.`))
+                talosTracciaFuori(`pilota: protezione ${verdetto.protezione} ${verdetto.motivo ?? ''} ${verdetto.decisione}`)
+                return chiudi({ motivo: 'protezione', protezione: verdetto.protezione, ...(passo !== undefined ? { passo } : {}) })
+            }
+        } else if (verdetto.decisione === 'procedi-e-segna') {
+            segnato = ` — noted by the ${verdetto.protezione ?? 'safety'} protection (${verdetto.motivo ?? ''}).`
+            talosTracciaFuori(`pilota: protezione ${verdetto.protezione ?? ''} ${verdetto.motivo ?? ''} procedi-e-segna`)
+        }
+
         if (frase) porte.racconta(frase)
         ultima = { azione: azione.azione, etichetta: bersaglio?.etichetta }
 
@@ -377,7 +483,8 @@ export async function talosGuidaLoSchermo(
         }
 
         const esito = await porte.agisci(azione)
-        storia.push(talosRigaDiStoria(passi, azione) + (esito.fatto ? '' : ` — non riuscita: ${esito.motivo ?? 'motivo sconosciuto'}`))
+        storia.push(talosRigaDiStoria(passi, azione) + (esito.fatto ? '' : ` — non riuscita: ${esito.motivo ?? 'motivo sconosciuto'}`)
+            + segnato)
         if (esito.fatto) {
             fallimenti = 0
             continue
@@ -443,6 +550,8 @@ export function talosFraseDiFine(fine: TalosFineCorsa, lingua: string = talosCur
             return f.fallimenti
         case 'modello-non-capito':
             return f.capito
+        case 'protezione':
+            return f.protezione[fine.protezione]
     }
 }
 
@@ -459,6 +568,14 @@ const FRASI_DI_FINE = {
         tempo: 'Ci sto mettendo troppo: mi fermo invece di continuare a provare.',
         fallimenti: 'Ho provato due volte e non ha funzionato: mi fermo qui.',
         capito: 'Non ho capito che cosa fare da qui: mi fermo invece di toccare a caso.',
+        protezione: {
+            credenziale: 'Mi fermo qui: va scritta una password o un altro dato segreto, e quello lo scrivi tu.',
+            consenso: 'Mi fermo qui: c’è da accettare qualcosa a tuo nome, e lo decidi tu.',
+            'anti-robot': 'Mi fermo qui: lo schermo chiede di dimostrare che sei una persona, e quello lo fai tu.',
+            cancellazione: 'Mi fermo qui: questo passo cancella qualcosa per sempre. Fallo tu, oppure dimmi che posso farlo io.',
+            pagamento: 'Mi fermo qui: questo passo fa un pagamento. Confermalo tu, oppure dimmi che posso farlo io.',
+            invio: 'Mi fermo qui: questo passo manda qualcosa che non mi hai chiesto di mandare. Dimmi tu se va mandato.',
+        },
     },
     en: {
         fallitoCon: 'I could not do it: ', fallito: 'I could not do it, so I am stopping here.',
@@ -471,5 +588,13 @@ const FRASI_DI_FINE = {
         tempo: 'This is taking too long: stopping instead of trying again and again.',
         fallimenti: 'I tried twice and it did not work: stopping here.',
         capito: 'I did not understand what to do from here: stopping instead of tapping at random.',
+        protezione: {
+            credenziale: 'Stopping here: this needs a password or another secret, and you type that yourself.',
+            consenso: 'Stopping here: this accepts something on your behalf, and that is your call.',
+            'anti-robot': 'Stopping here: the screen asks you to prove you are a person, and that is up to you.',
+            cancellazione: 'Stopping here: this step deletes something for good. Do it yourself, or tell me I may do it.',
+            pagamento: 'Stopping here: this step makes a payment. Confirm it yourself, or tell me I may do it.',
+            invio: 'Stopping here: this step sends something you did not ask me to send. Tell me whether it should go.',
+        },
     },
 } as const

@@ -55,9 +55,9 @@ export const TALOS_TENUTI_COMUNQUE: ReadonlySet<string> = new Set(['time_now'])
  * rosso quel test, e la riga si aggiorna lì.
  */
 export const TALOS_TOOLS_HIDDEN_WHEN_ANONYMOUS: readonly string[] = Object.freeze([
-    'library_list', 'library_search', 'library_read', 'library_file_origin',
-    'notes_list', 'tasks_list', 'memory_search',
-    'research_list', 'research_start', 'research_read', 'research_rename',
+    'library_find', 'library_read', 'library_file_origin',
+    'notes_find', 'tasks_find', 'memory_find',
+    'research_find', 'research_start', 'research_read', 'research_rename',
     'research_pause', 'research_resume', 'research_cancel', 'research_delete',
     'memory_write', 'memory_update', 'memory_delete',
     'notes_create', 'notes_update', 'notes_delete',

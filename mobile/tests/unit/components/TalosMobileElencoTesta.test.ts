@@ -3,8 +3,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { h, nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import TalosMobileElencoTesta from '@/components/talos/ui/TalosMobileElencoTesta.vue'
 import { __resetTalosTabletLayoutForTests } from '@/composables/useTalosTabletLayout'
 
@@ -16,7 +14,6 @@ import { __resetTalosTabletLayoutForTests } from '@/composables/useTalosTabletLa
  */
 
 const P = 'talos-prova'
-const CHATS = readFileSync(resolve(__dirname, '../../../src/screens/ChatsScreen.vue'), 'utf8')
 const SCHEDE = [
     { id: 'tutte', label: 'Tutte', count: 5 },
     { id: 'in-corso', label: 'In corso', count: 2 },
@@ -78,7 +75,9 @@ describe('TalosMobileElencoTesta (UI-111)', () => {
             strumenti: () => h('button', { 'data-testid': 'strumento' }, 'Lista'),
             'conteggio-fine': () => h('button', { 'data-testid': 'fine' }, 'Seleziona'),
         })
-        // L'istantanea delle classi: ogni stringa c'è anche, uguale, in `ChatsScreen.vue`.
+        // The class snapshot, taken from `ChatsScreen.vue` before UI-161. Since UI-161 the Chats render this very header, so the
+        // old twin check (every string also present in the Chats source) is gone: `chatsTestaCaratterizzazione.test.ts` now proves
+        // the Chats header did not move by a pixel.
         const piu = 'talos-pressable talos-wave-host size-12 shrink-0 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] p-0 text-[var(--talos-accent-text)] hover:bg-[var(--talos-accent-hover)]'
         const cerca = 'min-h-touch w-full rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] pl-9 pr-3 text-sm text-[var(--talos-text)] outline-none placeholder:text-[var(--talos-muted)] focus:border-[var(--talos-accent)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]'
         const opzioni = 'relative min-h-touch min-w-touch shrink-0 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)]'
@@ -89,9 +88,6 @@ describe('TalosMobileElencoTesta (UI-111)', () => {
         const scheda = 'talos-pressable talos-wave-host relative inline-flex min-h-touch shrink-0 items-center gap-[var(--talos-space-inline)] whitespace-nowrap rounded-[var(--talos-radius-control)] px-[var(--talos-space-control)] text-xs'
         const filo = 'talos-calm-indicator absolute bottom-0 left-[var(--talos-space-control)] right-[var(--talos-space-control)] h-[2px] rounded-full bg-[var(--talos-accent)]'
         const conto = 'flex min-h-touch items-center text-xs text-[var(--talos-muted)]'
-        for (const pezzo of [piu, cerca, opzioni, numero, riga, rigaFuori, schede, scheda, filo, conto, 'mx-[var(--talos-space-page)]', 'px-[var(--talos-space-page)] pt-[var(--talos-space-section)]']) {
-            expect(CHATS, pezzo).toContain(pezzo)
-        }
 
         const testata = w.get('header')
         classiUguali(testata.classes(), 'px-[var(--talos-space-page)] pt-[var(--talos-space-section)]')

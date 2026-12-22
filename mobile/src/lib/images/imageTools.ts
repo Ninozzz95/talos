@@ -38,7 +38,10 @@ export interface TalosImageToolSources {
      * `null` quando quel file non c'e' o non e' un'immagine: due modi diversi
      * di non funzionare che il chiamante distingue col messaggio.
      */
-    findImage(reference: string): Promise<{ base64: string, mediaType: string, name: string } | null>
+    findImage(
+        reference: string,
+        contesto?: { altraChatConsentita?: string },
+    ): Promise<{ base64: string, mediaType: string, name: string } | null>
     /**
      * I nomi delle immagini disponibili, per l'ERRORE.
      *
@@ -46,7 +49,7 @@ export interface TalosImageToolSources {
      * indovinare. Misurato 2026-08-04: cinque tentativi di fila, tutti falliti
      * in 20ms, e poi il modello si e' arreso.
      */
-    availableImages(): readonly string[]
+    availableImages(contesto?: { altraChatConsentita?: string }): Promise<readonly string[]>
     generate(
         prompt: string,
         shape: TalosImageShape,
@@ -76,9 +79,15 @@ export function createTalosImageTools(sources: TalosImageToolSources): TalosTool
     const generate = defineTalosTool({
         name: 'generate_image',
         title: 'Draw an image',
-        description: 'Generate an image from a description, or change an image the user already has, and put the result in this conversation. '
-            + 'The image is saved in the Library and comes back for you to look at, so you can judge it and try again if it is wrong. '
-            + 'Describe the subject, the composition and the style in the prompt; there is no separate style setting. '
+        /*
+         * ⭐ 0.1.54 (owner 10/12/2026): le prime due frasi sono quelle del PC (`talosHarness.mjs`, `generate_image`), con la
+         * Libreria al posto del «workspace» che il telefono non ha. Il resto sono capacità che il PC NON ha, e il modello deve
+         * saperle: l'immagine torna da guardare, e una foto si può CAMBIARE (`from_image`, `mask`). La frase del PC «it cannot
+         * edit an existing image» qui sarebbe falsa, quindi non c'è.
+         */
+        description: 'Generate an image from a text prompt and save it into the Library as a real file. '
+            + 'Describe the subject, composition and style in the prompt — there is no separate style setting. '
+            + 'On this device the image also comes back for you to look at, so you can judge it and try again if it is wrong. '
             + 'To CHANGE a picture instead of drawing a new one, pass from_image with the name of a file the user attached or has in the Library — '
             + 'then the prompt describes the change, not the whole scene. Without from_image the result is a brand new picture, '
             + 'which is not what someone asking to edit their own photo wants.',
@@ -99,6 +108,11 @@ export function createTalosImageTools(sources: TalosImageToolSources): TalosTool
                     + 'and without it the whole scene is redrawn, so background and untouched objects will shift.',
                 ),
         }),
+        // Sesta revisione (B4): la scheda dice a quale fornitore vanno il prompt e l'immagine di partenza
+        async perLaScheda() {
+            const provider = sources.provider()
+            return provider ? { provider } : null
+        },
         async run(input, context) {
             const provider = sources.provider()
             if (!provider) {
@@ -128,7 +142,8 @@ export function createTalosImageTools(sources: TalosImageToolSources): TalosTool
              */
             let source: { base64: string, mediaType: string } | null = null
             if (input.from_image) {
-                const found = await sources.findImage(input.from_image).catch(() => null)
+                // ⛔ Quinta revisione privacy 0.1.54 (A1): dal cancello della Library, col sì della persona se è di un'altra chat
+                const found = await sources.findImage(input.from_image, context).catch(() => null)
                 if (!found) {
                     /*
                      * L'errore NOMINA cio' che c'e'.
@@ -146,7 +161,8 @@ export function createTalosImageTools(sources: TalosImageToolSources): TalosTool
                      * errore che offre l'alternativa si corregge al primo
                      * tentativo; uno che nega e basta si paga cinque volte.
                      */
-                    const disponibili = sources.availableImages()
+                    // M1: solo i nomi che questa chat può usare; quelli delle altre chat restano sul telefono
+                    const disponibili = await Promise.resolve().then(() => sources.availableImages(context)).catch(() => [] as readonly string[])
                     const elenco = disponibili.length > 0
                         ? `The images you can use are: ${disponibili.map((n) => `«${n}»`).join(', ')}. `
                             + 'Call this tool again with one of those exact names.'
@@ -178,9 +194,9 @@ export function createTalosImageTools(sources: TalosImageToolSources): TalosTool
                             + 'Pass the picture in from_image, or leave the mask out.',
                     }
                 }
-                const found = await sources.findImage(input.mask).catch(() => null)
+                const found = await sources.findImage(input.mask, context).catch(() => null)
                 if (!found) {
-                    const disponibili = sources.availableImages()
+                    const disponibili = await Promise.resolve().then(() => sources.availableImages(context)).catch(() => [] as readonly string[])
                     return {
                         ok: false,
                         code: 'TALOS_IMAGE_MASK_NOT_FOUND',

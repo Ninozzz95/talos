@@ -5,6 +5,17 @@
     "sha256": "1c54a18f9f27f84ede0f86ae64f563433dd8e64f5222f9d336c30b40790fba44",
     "prefisso": "turno.punto."
   },
+  "origineVoci": [
+    {
+      "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
+      "percorso": "harness-ui/frontend/src/i18n/testi/errori.js",
+      "sha256": "47c2933b441eaac384b9f5262d4079bc9915b66122d71d90430ed79c5223afee",
+      "voci": [
+        "turno.punto.attrezzi",
+        "turno.punto.attrezziNonEseguiti"
+      ]
+    }
+  ],
   "it": {
     "turno.punto.approvazione": "mentre aspettavo la tua approvazione per «{nome}»",
     "turno.punto.inCorso": "mentre «{nome}» era in corso",
@@ -13,8 +24,8 @@
     "turno.punto.primaDellInvio": "prima che la richiesta partisse, al giro {n}",
     "turno.punto.attesaDopoRispostaVuota": "mentre aspettavo di richiedere una risposta arrivata vuota, al giro {n}",
     "turno.punto.compattazione": "durante la compattazione, al giro {n}",
-    "turno.punto.attrezzi": "mentre lavoravo con gli attrezzi del giro {n}",
-    "turno.punto.attrezziNonEseguiti": "mentre lavoravo con gli attrezzi del giro {n}; {quanti} non eseguiti ({elenco})"
+    "turno.punto.attrezzi": "mentre lavoravo con gli strumenti del giro {n}",
+    "turno.punto.attrezziNonEseguiti": "mentre lavoravo con gli strumenti del giro {n}; {quanti} non eseguiti ({elenco})"
   },
   "en": {
     "turno.punto.approvazione": "while waiting for your approval for “{nome}”",

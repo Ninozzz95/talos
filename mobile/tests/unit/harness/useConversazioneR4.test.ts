@@ -829,7 +829,8 @@ describe('la conversazione del Codice su r4 (K3-B2)', () => {
             c.pezzo([fineStoria, 'data: {"type":"RunStarted","runId":"r1","input":{"consegna":"Ciao"}}', erroreDelPiano, ''].join(SEP))
             await vi.waitFor(() => expect(c.richieste.filter((r) => r.percorso === '/api/v1/sessions/s1/resume')).toHaveLength(2))
             expect(rinnovi).toHaveLength(1)
-            expect(c.richieste.filter((r) => r.percorso === '/api/v1/sessions/s1/resume').every((r) => r.corpo === '{}')).toBe(true)
+            // riga 19 (116 C): la ripresa dice perché, e il server scrive la riga quieta
+            expect(c.richieste.filter((r) => r.percorso === '/api/v1/sessions/s1/resume').every((r) => r.corpo === '{"ripresaDopo":"rinnovo"}')).toBe(true)
             await vi.waitFor(() => expect(conv.errore.value).toBeNull())
             // un secondo errore uguale nello stesso giro: niente altri tentativi
             c.pezzo(['data: {"type":"RunStarted","runId":"r2","input":{}}', erroreDelPiano.replace('"r1"', '"r2"'), ''].join(SEP))

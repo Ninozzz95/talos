@@ -89,7 +89,7 @@ want to know *why*, and the diff cannot tell them.
 
 ## Code of conduct
 
-By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
+By participating you agree to the [Code of Conduct](../CODE_OF_CONDUCT.md).
 
 ## Licence
 

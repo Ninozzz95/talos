@@ -4,12 +4,14 @@ import {
     parseTalosSearchResponse,
     talosSearchSourceById,
     type TalosSearchCredential,
+    type TalosSearchRequest,
     type TalosSearchResult,
     type TalosSearchSourceId,
 } from '@/lib/search/searchSources'
 import { looksLikeDuckDuckGoBlock } from '@/lib/search/duckduckgoSearch'
 import type { TalosExtractedPage } from '@/lib/search/pageExtract'
-import { readTalosSafeWebPage } from '@/services/safeWebRead'
+import { readTalosSafeWebImage, readTalosSafeWebPage, type TalosSafeWebImageResponse } from '@/services/safeWebRead'
+import { TALOS_RINVII_MASSIMI, talosEUnRinvio, talosIndirizzoDiReteBloccato } from '@/lib/network/indirizzoPubblico'
 
 /**
  * The network half of F1.
@@ -35,6 +37,79 @@ function asNetworkFailure(error: unknown): Error {
     return error instanceof Error ? error : new Error(message)
 }
 
+/** Le intestazioni che portano una chiave: non escono mai verso un'altra origine (come `fetch` toglie `Authorization`). */
+const SECRET_HEADERS = new Set(['authorization', 'x-subscription-token', 'x-api-key', 'cookie'])
+
+function headerOf(headers: unknown, name: string): string | null {
+    if (!headers || typeof headers !== 'object') return null
+    for (const [key, value] of Object.entries(headers as Record<string, unknown>)) {
+        if (key.toLowerCase() === name && typeof value === 'string') return value
+    }
+    return null
+}
+
+/**
+ * ⛔ 0.1.56 (audit riga 45, cura di `d88da5720` rifatta): il trasporto nativo seguiva i rinvii da solo, senza guardarli, e la ricerca
+ * era l'unica richiesta del web scelta da un contenuto esterno (la risposta del server) che non passava da un controllo. Ora i rinvii
+ * li segue questa funzione, uno per uno, come il lettore nativo delle pagine (`TalosSafeWebClient.walk`): ogni destinazione dal
+ * controllo unico (`talosIndirizzoDiReteBloccato`, con l'origine scritta dalla persona come sola eccezione per la rete di casa), al
+ * massimo 5, mai da https a http, e le chiavi restano sull'origine a cui erano dirette. Un 303, o un 301/302 dopo un POST, diventa
+ * GET senza corpo, come nei browser.
+ */
+async function requestWithCheckedRedirects(
+    first: TalosSearchRequest,
+    allowedByUser: string | null,
+): Promise<{ status: number; data: unknown }> {
+    const check = (url: string) => talosIndirizzoDiReteBloccato(url, { permessoDallaPersona: allowedByUser })
+    const blocked = check(first.url)
+    if (blocked) throw new Error(blocked)
+    const origin = new URL(first.url).origin
+    let current = { ...first, headers: { ...first.headers } }
+    for (let redirects = 0; ; redirects += 1) {
+        let response: { status: number; data: unknown; headers?: unknown }
+        try {
+            response = await CapacitorHttp.request({
+                method: current.method,
+                url: current.url,
+                headers: current.headers,
+                ...(current.data === undefined ? {} : { data: current.data }),
+                connectTimeout: 20_000,
+                readTimeout: 20_000,
+                disableRedirects: true,
+            })
+        } catch (error) {
+            throw asNetworkFailure(error)
+        }
+        if (!talosEUnRinvio(response.status)) return response
+
+        const location = headerOf(response.headers, 'location')?.trim()
+        if (!location) throw new Error('TALOS_WEB_REDIRECT_INVALID')
+        if (redirects >= TALOS_RINVII_MASSIMI) throw new Error('TALOS_WEB_TOO_MANY_REDIRECTS')
+        let next: URL
+        try {
+            next = new URL(location, current.url)
+        } catch {
+            throw new Error('TALOS_WEB_REDIRECT_INVALID')
+        }
+        next.hash = ''
+        const stop = check(next.toString())
+        if (stop) throw new Error(stop)
+        if (new URL(current.url).protocol === 'https:' && next.protocol === 'http:') {
+            throw new Error('TALOS_WEB_REDIRECT_DOWNGRADE')
+        }
+        const toGet = response.status === 303 || ((response.status === 301 || response.status === 302) && current.method === 'POST')
+        const headers = next.origin === origin
+            ? current.headers
+            : Object.fromEntries(Object.entries(current.headers).filter(([key]) => !SECRET_HEADERS.has(key.toLowerCase())))
+        current = {
+            ...current,
+            url: next.toString(),
+            headers,
+            ...(toGet ? { method: 'GET' as const, data: undefined } : {}),
+        }
+    }
+}
+
 export async function runTalosSearch(
     sourceId: TalosSearchSourceId,
     credential: TalosSearchCredential,
@@ -44,19 +119,8 @@ export async function runTalosSearch(
     const source = talosSearchSourceById(sourceId)
     const request = buildTalosSearchRequest(source, { query, maxResults }, credential)
 
-    let response: { status: number; data: unknown }
-    try {
-        response = await CapacitorHttp.request({
-            method: request.method,
-            url: request.url,
-            headers: request.headers,
-            ...(request.data === undefined ? {} : { data: request.data }),
-            connectTimeout: 20_000,
-            readTimeout: 20_000,
-        })
-    } catch (error) {
-        throw asNetworkFailure(error)
-    }
+    // La sola origine permessa dalla persona è l'istanza che ha scritto, e solo per le fonti che ne hanno una.
+    const response = await requestWithCheckedRedirects(request, source.needsEndpoint ? credential.endpoint ?? null : null)
 
     /*
      * R-03: DuckDuckGo is keyless, so "refused the key" (below) is the wrong
@@ -112,6 +176,23 @@ export async function readTalosPage(url: string): Promise<TalosExtractedPage | n
     const html = response.body
     if (html.trim() === '') return null
 
-    const { extractTalosPage } = await import('@/lib/search/pageExtract')
-    return extractTalosPage(html, response.url)
+    const [{ extractTalosPage }, { immaginiDellaPagina }] = await Promise.all([
+        import('@/lib/search/pageExtract'),
+        // Riga 160: quali foto, con le regole del PC (puro, senza import); la base è l'indirizzo finale, quello letto davvero.
+        import('../../../harness-ui/src/kernel/immagini-della-pagina.mjs'),
+    ])
+    const page = extractTalosPage(html, response.url)
+    return page ? { ...page, images: immaginiDellaPagina(html, response.url) } : null
+}
+
+/**
+ * Riga 160: i byte di UNA foto di una pagina, SOLO dal lettore nativo protetto (DNS controllato dentro la connessione, ogni rinvio
+ * rivalidato, al massimo 5, mai da https a http, niente cookie, 512 KB). Fuori da Android si chiude (`safeWebRead.ts`).
+ */
+export async function readTalosWebImage(url: string): Promise<TalosSafeWebImageResponse> {
+    try {
+        return await readTalosSafeWebImage(url)
+    } catch (error) {
+        throw asNetworkFailure(error)
+    }
 }

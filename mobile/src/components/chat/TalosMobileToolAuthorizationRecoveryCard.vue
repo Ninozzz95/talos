@@ -39,10 +39,10 @@ const emit = defineEmits<{
             role="dialog"
             aria-labelledby="talos-tool-recovery-title"
             tabindex="-1"
-            class="pointer-events-auto fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[96] mx-auto w-auto max-w-[560px] rounded-2xl border border-[var(--talos-warning,var(--talos-border))] bg-[var(--talos-panel)] p-4 shadow-2xl"
+            class="talos-carta-in-basso pointer-events-auto fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[96] mx-auto flex max-h-[85dvh] w-auto max-w-[560px] flex-col rounded-2xl border border-[var(--talos-warning,var(--talos-border))] bg-[var(--talos-panel)] p-4 shadow-2xl"
             @keydown.esc.stop="emit('later')"
         >
-            <div class="flex items-start gap-3">
+            <div class="flex shrink-0 items-start gap-3">
                 <AlertTriangle
                     class="mt-0.5 size-5 shrink-0 text-[var(--talos-warning,var(--talos-accent))]"
                     aria-hidden="true"
@@ -76,6 +76,8 @@ const emit = defineEmits<{
                 </Button>
             </div>
 
+            <!-- Riga 23: di lato (360-411 punti) la carta ha un tetto, come quella del consenso; scorre solo il mezzo. -->
+            <div data-testid="talos-tool-recovery-corpo" class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div class="mt-3 space-y-2">
                 <div
                     v-for="tool in tools"
@@ -121,8 +123,9 @@ const emit = defineEmits<{
             <p class="mt-2 text-2xs text-[var(--talos-muted)]">
                 {{ $t('chat.authorizationRecoveryCount', { count: recoveryCount }) }}
             </p>
+            </div>
 
-            <div class="mt-4 gap-2" :class="caduta ? 'grid grid-cols-1' : 'grid grid-cols-2'">
+            <div class="mt-4 shrink-0 gap-2" :class="caduta ? 'grid grid-cols-1' : 'grid grid-cols-2'">
                 <Button
                     type="button"
                     data-testid="talos-tool-recovery-cancel"

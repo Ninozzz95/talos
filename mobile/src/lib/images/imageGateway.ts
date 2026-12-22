@@ -1,3 +1,5 @@
+import { normalizeHttpEndpoint, type TalosMobileProviderOperation } from '@/lib/chat/providerErrors'
+
 /**
  * One way to ask for a picture, whoever draws it.
  *
@@ -134,6 +136,21 @@ const GEMINI_ASPECT: Record<TalosImageShape, string> = {
     landscape: '16:9',
 }
 
+/**
+ * ⛔ 0.1.56 (11/12/2026): the endpoint the PERSON typed, through the same check as every chat provider
+ * (`openAiCompatibleAdapter.compatibleBaseUrl`, `ollamaAdapter`): http/https only, no credentials, plain http only to a machine
+ * on their own network. Before, it went into the request as typed, so an http endpoint to a public host (saved before the
+ * cleartext rule, or by another road) sent the key in clear when drawing. No endpoint: the provider's own address.
+ */
+function imageBase(
+    provider: TalosImageProvider,
+    operation: TalosMobileProviderOperation,
+    endpoint: string | null | undefined,
+    fallback: string,
+): string {
+    return endpoint ? normalizeHttpEndpoint(provider, operation, endpoint).replace(/\/+$/, '') : fallback
+}
+
 export function planTalosImageRequest(
     provider: TalosImageProvider,
     request: TalosImageRequest,
@@ -150,7 +167,7 @@ export function planTalosImageRequest(
         throw new Error(`TALOS_IMAGE_EDIT_UNSUPPORTED_PROVIDER:${provider}`)
     }
     if (provider === 'openai') {
-        const base = (config.endpoint ?? 'https://api.openai.com/v1').replace(/\/+$/, '')
+        const base = imageBase('openai', 'complete', config.endpoint, 'https://api.openai.com/v1')
         /**
          * Modificare e disegnare sono due INDIRIZZI diversi, non due modi di
          * chiamare lo stesso.
@@ -240,7 +257,7 @@ export function planTalosImageRequest(
         }
     }
     if (provider === 'openrouter') {
-        const base = (config.endpoint ?? 'https://openrouter.ai/api/v1').replace(/\/+$/, '')
+        const base = imageBase('openrouter', 'complete', config.endpoint, 'https://openrouter.ai/api/v1')
         return {
             url: `${base}/images`,
             headers: {
@@ -256,7 +273,7 @@ export function planTalosImageRequest(
             },
         }
     }
-    const base = (config.endpoint ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '')
+    const base = imageBase('gemini', 'complete', config.endpoint, 'https://generativelanguage.googleapis.com/v1beta')
     return {
         url: `${base}/interactions`,
         headers: {
@@ -327,7 +344,7 @@ export function planTalosImageCatalogRequest(
     config: { apiKey: string; endpoint?: string | null },
 ): Pick<TalosImagePlan, 'url' | 'headers'> {
     if (provider !== 'openrouter') throw new Error('TALOS_IMAGE_CATALOG_PROVIDER_UNSUPPORTED')
-    const base = (config.endpoint ?? 'https://openrouter.ai/api/v1').replace(/\/+$/, '')
+    const base = imageBase('openrouter', 'list_models', config.endpoint, 'https://openrouter.ai/api/v1')
     return {
         url: `${base}/images/models`,
         headers: { Authorization: `Bearer ${config.apiKey}` },

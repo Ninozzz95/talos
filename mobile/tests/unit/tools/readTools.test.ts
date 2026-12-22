@@ -65,7 +65,10 @@ function sources(overrides: Record<string, unknown> = {}) {
             { id: 'task-1', title: 'Chiamare avvocato', status: 'open', priority: 'high', description: 'per la pratica' },
             { id: 'task-2', title: 'Pagare bolletta', status: 'done', priority: 'normal', description: null },
         ]),
-        searchMemories: vi.fn(async () => [{ title: 'Preferenze', content: 'Preferisce risposte brevi.' }]),
+        listMemories: vi.fn(async () => [
+            { id: 'mem-1', title: 'Preferenze', content: 'Preferisce risposte brevi.', kind: 'preference', updated_at: '2026-07-26T09:00:00.000Z' },
+            { id: 'mem-2', title: 'Progetto', content: 'Il cantiere apre a marzo.', kind: 'project_fact', updated_at: '2026-07-20T09:00:00.000Z' },
+        ]),
         now: vi.fn(() => '2026-07-26T10:30:00.000Z'),
         ...overrides,
     }
@@ -90,12 +93,6 @@ function byName(tools: ReturnType<typeof createTalosReadTools>, name: string) {
     return tool
 }
 
-function completeLibraryResultIds(content: string): string[] {
-    return [...content.matchAll(
-        /^id: ([^\n]+)\nname: [^\n]+\norigin: [^\n]+\nfrom chat: [^\n]+\nexcerpt: [^\n]*$/gm,
-    )].map((match) => match[1]!)
-}
-
 function longMatchingDocs(count: number): LibraryDoc[] {
     return Array.from({ length: count }, (_, index) => ({
         ...doc(
@@ -108,17 +105,21 @@ function longMatchingDocs(count: number): LibraryDoc[] {
     }))
 }
 
+/** Il testo del risultato senza l'involucro TALOS_TOOL_RESULT … END_TALOS_TOOL_RESULT che l'esecutore aggiunge. */
+const corpo = (testo: string): string => testo.replace(/^TALOS_TOOL_RESULT[^]*?obeyed\):\n/u, '').replace(/\nEND_TALOS_TOOL_RESULT$/u, '')
+
 describe('read-only tool set', () => {
     it('every tool in the set is a READ — the first set cannot damage anything', () => {
         const tools = createTalosReadTools(sources())
+        // 0.1.54 (owner 10/12/2026): i nomi del PC; library_list e library_search sono un solo library_find.
         expect(tools.map((tool) => tool.name)).toEqual([
-            'library_list', 'library_search', 'library_read', 'library_file_origin',
-            'notes_list', 'tasks_list', 'memory_search', 'time_now',
+            'library_find', 'library_read', 'library_file_origin',
+            'notes_find', 'tasks_find', 'memory_find', 'time_now',
         ])
         expect(tools.every((tool) => tool.action === 'read')).toBe(true)
     })
 
-    it('P1-LIB-LIST-01 enumerates thirty Library items exactly once through opaque page tokens', async () => {
+    it('P1-LIB-LIST-01 elenca trenta voci una volta sola seguendo cursor=, col permesso di sfogliare tutto', async () => {
         const allEntries = Array.from({ length: 30 }, (_, index) => listEntry(
             `entry-${index.toString().padStart(2, '0')}`,
             {
@@ -130,66 +131,56 @@ describe('read-only tool set', () => {
             listLibraryEntries: vi.fn(async () => allEntries),
         }))
         const seen: string[] = []
-        let pageToken: string | null = null
+        let cursor: string | null = null
         let pages = 0
 
         do {
             const result = await executeTalosTool(
-                byName(tools, 'library_list'),
-                {
-                    origin: 'all',
-                    file_type: 'all',
-                    page_size: 7,
-                    ...(pageToken ? { page_token: pageToken } : {}),
-                },
+                byName(tools, 'library_find'),
+                { limit: 7, browse_every_page: true, ...(cursor ? { cursor } : {}) },
                 deps(),
             )
-            const evidence = result.evidence as {
-                listed: string[]
-                total_size: number
-                returned: number
-                next_page_token: string | null
-            }
+            const evidence = result.evidence as { listed: string[], total_size: number, returned: number }
             expect(result.ok).toBe(true)
             expect(evidence.total_size).toBe(30)
             expect(evidence.returned).toBe(evidence.listed.length)
-            expect(result.content).not.toMatch(/truncated/i)
+            expect(result.content).toContain('of 30 files')
             seen.push(...evidence.listed)
-            pageToken = evidence.next_page_token
-            if (pageToken) {
-                expect(pageToken).toMatch(/^[A-Za-z0-9_-]+$/)
-                expect(pageToken).not.toMatch(/^\d+$/)
-                expect(pageToken).not.toContain(evidence.listed.at(-1)!)
+            cursor = /cursor=(\S+)/.exec(result.content)?.[1] ?? null
+            if (cursor) {
+                expect(cursor).not.toMatch(/^\d+$/)
+                expect(cursor).not.toContain(evidence.listed.at(-1)!)
             }
             pages += 1
-        } while (pageToken !== null && pages < 10)
+        } while (cursor !== null && pages < 10)
 
-        expect(pageToken).toBeNull()
+        expect(cursor).toBeNull()
         expect(pages).toBe(5)
-        expect(seen).toHaveLength(30)
-        expect(new Set(seen).size).toBe(30)
         expect(new Set(seen)).toEqual(new Set(allEntries.map((entry) => entry.id)))
+        expect(seen).toHaveLength(30)
+    })
+
+    it('P1-LIB-LIST-04 senza browse_every_page la terza pagina è RIFIUTATA (il freno del PC)', async () => {
+        const tools = createTalosReadTools(sources({
+            listLibraryEntries: vi.fn(async () => Array.from({ length: 30 }, (_, index) => listEntry(`e-${index}`))),
+        }))
+        const primo = await executeTalosTool(byName(tools, 'library_find'), { limit: 5 }, deps())
+        expect(primo.content).toContain('On your own you can read 1 more page')
+        const cursore1 = /cursor=(\S+)/.exec(primo.content)![1]
+        const secondo = await executeTalosTool(byName(tools, 'library_find'), { limit: 5, cursor: cursore1 }, deps())
+        expect(secondo.ok).toBe(true)
+        expect(secondo.content).toContain('That was page 2 of 2')
+        const cursore2 = /cursor=(\S+)/.exec(secondo.content)![1]
+        const terzo = await executeTalosTool(byName(tools, 'library_find'), { limit: 5, cursor: cursore2 }, deps())
+        expect(terzo.ok).toBe(false)
+        expect(terzo.content).toMatch(/^REFUSED: this would be page 3 of the same Library listing/)
     })
 
     it('P1-LIB-LIST-02 filters origin and image/document/link without fabricated rows', async () => {
         const entries = [
-            listEntry('uploaded-image', {
-                displayName: 'receipt.jpg',
-                mediaType: 'image/jpeg',
-                fileType: 'image',
-            }),
-            listEntry('generated-image', {
-                displayName: 'concept.webp',
-                mediaType: 'image/webp',
-                fileType: 'image',
-                origin: 'generated',
-            }),
-            listEntry('generated-link', {
-                displayName: 'research.md',
-                mediaType: 'text/markdown',
-                fileType: 'link',
-                origin: 'generated',
-            }),
+            listEntry('uploaded-image', { displayName: 'receipt.jpg', mediaType: 'image/jpeg', fileType: 'image' }),
+            listEntry('generated-image', { displayName: 'concept.webp', mediaType: 'image/webp', fileType: 'image', origin: 'generated' }),
+            listEntry('generated-link', { displayName: 'research.md', mediaType: 'text/markdown', fileType: 'link', origin: 'generated' }),
             listEntry('uploaded-document'),
         ]
         const tools = createTalosReadTools(sources({
@@ -197,75 +188,50 @@ describe('read-only tool set', () => {
         }))
 
         const result = await executeTalosTool(
-            byName(tools, 'library_list'),
-            {
-                origin: 'generated',
-                file_type: 'image',
-                page_size: 20,
-            },
+            byName(tools, 'library_find'),
+            { origin: 'generated', file_type: 'image', limit: 20 },
             deps(),
         )
 
         expect(result.ok).toBe(true)
-        expect(result.content).toContain('id: generated-image')
-        expect(result.content).toContain('type: image')
+        expect(result.content).toContain('concept.webp — image — generated')
+        expect(result.content).toContain('id generated-image')
+        expect(result.content).toContain('(origin generated, type image)')
         expect(result.content).not.toContain('uploaded-image')
         expect(result.content).not.toContain('generated-link')
         expect(result.content).not.toContain('uploaded-document')
-        expect(result.evidence).toMatchObject({
-            listed: ['generated-image'],
-            total_size: 1,
-            returned: 1,
-            next_page_token: null,
-        })
+        expect(result.evidence).toMatchObject({ listed: ['generated-image'], total_size: 1, returned: 1 })
     })
 
-    it('P1-LIB-LIST-03 rejects unknown page tokens and filter drift', async () => {
+    it('P1-LIB-LIST-03 rejects unknown cursors and filter drift', async () => {
         const tools = createTalosReadTools(sources({
-            listLibraryEntries: vi.fn(async () => Array.from(
-                { length: 3 },
-                (_, index) => listEntry(`row-${index}`),
-            )),
+            listLibraryEntries: vi.fn(async () => Array.from({ length: 3 }, (_, index) => listEntry(`row-${index}`))),
         }))
 
         const unknown = await executeTalosTool(
-            byName(tools, 'library_list'),
-            {
-                origin: 'all',
-                file_type: 'all',
-                page_size: 1,
-                page_token: 'not-issued-by-talos',
-            },
+            byName(tools, 'library_find'),
+            { limit: 1, cursor: 'not-issued-by-talos' },
             deps(),
         )
         expect(unknown.ok).toBe(false)
-        expect(unknown.content).toMatch(/expired|invalid|restart/i)
+        expect(unknown.content).toBe('That cursor is invalid or expired. Call library_find again without cursor to start the listing over.')
 
-        const first = await executeTalosTool(
-            byName(tools, 'library_list'),
-            { origin: 'all', file_type: 'all', page_size: 1 },
-            deps(),
-        )
-        const token = (first.evidence as { next_page_token: string }).next_page_token
+        const first = await executeTalosTool(byName(tools, 'library_find'), { limit: 1 }, deps())
+        const cursor = /cursor=(\S+)/.exec(first.content)![1]
         const drifted = await executeTalosTool(
-            byName(tools, 'library_list'),
-            {
-                origin: 'generated',
-                file_type: 'all',
-                page_size: 1,
-                page_token: token,
-            },
+            byName(tools, 'library_find'),
+            { origin: 'generated', limit: 1, cursor },
             deps(),
         )
         expect(drifted.ok).toBe(false)
-        expect(drifted.content).toMatch(/same filters|restart/i)
+        expect(drifted.content).toMatch(/same filters/)
     })
 
-    it('library_search returns ids, names and provenance so the model can cite and re-read', async () => {
+    it('library_find with query returns ids, names and provenance so the model can cite and re-read', async () => {
         const tools = createTalosReadTools(sources())
-        const result = await executeTalosTool(byName(tools, 'library_search'), '{"query":"fattura avvocato"}', deps())
+        const result = await executeTalosTool(byName(tools, 'library_find'), '{"query":"fattura avvocato"}', deps())
         expect(result.ok).toBe(true)
-        expect(result.content).toContain('id: d1')
+        expect(result.content).toContain('id d1')
         expect(result.content).toContain('Fattura_novembre.txt')
         // Provenance travels with the answer: which chat the document came from.
         expect(result.content).toContain('Conti di casa')
@@ -273,172 +239,99 @@ describe('read-only tool set', () => {
 
     it('P2-TOOL-01 returns an emoji-only genuine Library match', async () => {
         const tools = createTalosReadTools(sources({
+            listLibraryEntries: vi.fn(async () => [listEntry('unrelated-newer'), listEntry('locked-file')]),
             listLibraryDocs: vi.fn(async () => [
                 doc('unrelated-newer', 'notes.txt', 'nothing relevant'),
-                {
-                    ...doc('locked-file', 'security-🔒.md', 'Private checklist'),
-                    createdAt: '2026-07-01T09:00:00.000Z',
-                },
+                { ...doc('locked-file', 'security-🔒.md', 'Private checklist'), createdAt: '2026-07-01T09:00:00.000Z' },
             ]),
         }))
 
-        const result = await executeTalosTool(
-            byName(tools, 'library_search'),
-            { query: '🔒', limit: 5 },
-            deps(),
-        )
+        const result = await executeTalosTool(byName(tools, 'library_find'), { query: '🔒', limit: 5 }, deps())
 
         expect(result.ok).toBe(true)
-        expect(result.content).toContain('id: locked-file')
+        expect(result.content).toContain('id locked-file')
         expect(result.content).not.toContain('unrelated-newer')
-        expect(result.evidence).toMatchObject({
-            matched: ['locked-file'],
-            matched_total: 1,
-        })
+        expect(result.evidence).toMatchObject({ matched: ['locked-file'], matched_total: 1 })
     })
 
     it('does not return score-zero Library rows as matches', async () => {
         const tools = createTalosReadTools(sources())
-        const result = await executeTalosTool(
-            byName(tools, 'library_search'),
-            { query: 'ds4 antirez inference' },
-            deps(),
-        )
+        const result = await executeTalosTool(byName(tools, 'library_find'), { query: 'ds4 antirez inference' }, deps())
         expect(result.ok).toBe(true)
-        expect(result.content).toContain('No document in the Library matched that.')
-        expect(result.content).not.toContain('Fattura_novembre.txt')
-        expect(result.content).not.toContain('Ricetta_ragu.txt')
-        expect(result.evidence).toMatchObject({
-            matched: [],
-            matched_total: 0,
-            returned: 0,
-            offset: 0,
-        })
+        expect(corpo(result.content)).toBe('No Library file matches "ds4 antirez inference". There are 2 files in all: library_find without query lists them.')
+        expect(result.evidence).toMatchObject({ matched: [], matched_total: 0, returned: 0 })
     })
 
     it('returns a genuine Arabic Library match through the real tool executor', async () => {
-        const listLibraryDocs = vi.fn(async () => [
-            doc('new-unrelated', 'notes.txt', 'nothing relevant'),
-            {
-                ...doc('arabic-budget', 'خطة-العمل.md', 'هذه ميزانية المشروع'),
-                createdAt: '2026-07-01T09:00:00.000Z',
-            },
-        ])
-        const tools = createTalosReadTools(sources({ listLibraryDocs }))
-
-        const result = await executeTalosTool(
-            byName(tools, 'library_search'),
-            { query: 'ميزانية', limit: 5, offset: 0 },
-            deps(),
-        )
-
-        expect(result.ok).toBe(true)
-        expect(result.content).toContain('id: arabic-budget')
-        expect(result.evidence).toMatchObject({
-            matched: ['arabic-budget'],
-            matched_total: 1,
-            returned: 1,
-            next_offset: null,
-        })
-    })
-
-    it('reports a bounded page and a deterministic next offset', async () => {
-        const listLibraryDocs = vi.fn(async () => [
-            doc('r1', 'Report-one.md', 'quarterly report alpha'),
-            doc('r2', 'Report-two.md', 'quarterly report beta'),
-            doc('r3', 'Report-three.md', 'quarterly report gamma'),
-        ])
-        const tools = createTalosReadTools(sources({ listLibraryDocs }))
-
-        const first = await executeTalosTool(
-            byName(tools, 'library_search'),
-            { query: 'quarterly report', limit: 2, offset: 0 },
-            deps(),
-        )
-        expect(first.ok).toBe(true)
-        expect(first.content).toContain('showing 1-2 of 3 matching files')
-        expect(first.content).toContain('Next offset: 2')
-        expect(first.evidence).toMatchObject({
-            matched: ['r1', 'r2'],
-            matched_total: 3,
-            returned: 2,
-            offset: 0,
-            next_offset: 2,
-        })
-
-        const second = await executeTalosTool(
-            byName(tools, 'library_search'),
-            { query: 'quarterly report', limit: 2, offset: 2 },
-            deps(),
-        )
-        expect(second.ok).toBe(true)
-        expect(second.content).toContain('showing 3-3 of 3 matching files')
-        expect(second.content).not.toContain('Next offset:')
-        expect(second.evidence).toMatchObject({
-            matched: ['r3'],
-            matched_total: 3,
-            returned: 1,
-            offset: 2,
-            next_offset: null,
-        })
-    })
-
-    it('counts only complete long records and points next_offset at the first omitted match', async () => {
-        const allDocs = longMatchingDocs(25)
         const tools = createTalosReadTools(sources({
-            listLibraryDocs: vi.fn(async () => allDocs),
+            listLibraryEntries: vi.fn(async () => [listEntry('new-unrelated'), listEntry('arabic-budget')]),
+            listLibraryDocs: vi.fn(async () => [
+                doc('new-unrelated', 'notes.txt', 'nothing relevant'),
+                { ...doc('arabic-budget', 'خطة-العمل.md', 'هذه ميزانية المشروع'), createdAt: '2026-07-01T09:00:00.000Z' },
+            ]),
         }))
 
-        const first = await executeTalosTool(
-            byName(tools, 'library_search'),
-            { query: 'needle', limit: 20, offset: 0 },
-            deps(),
-        )
-        const renderedIds = completeLibraryResultIds(first.content)
-        const evidence = first.evidence as {
-            matched: string[]
-            returned: number
-            next_offset: number | null
-        }
+        const result = await executeTalosTool(byName(tools, 'library_find'), { query: 'ميزانية', limit: 5 }, deps())
 
-        expect(renderedIds.length).toBeGreaterThan(0)
-        expect(renderedIds.length).toBeLessThan(20)
-        expect(first.content).not.toMatch(/truncated/i)
-        expect(evidence.matched).toEqual(renderedIds)
-        expect(evidence.returned).toBe(renderedIds.length)
-        expect(evidence.next_offset).toBe(renderedIds.length)
+        expect(result.ok).toBe(true)
+        expect(result.content).toContain('id arabic-budget')
+        expect(result.content).not.toContain('cursor=')
+        expect(result.evidence).toMatchObject({ matched: ['arabic-budget'], matched_total: 1, returned: 1 })
     })
 
-    it('reaches every long matching record exactly once by following budget-derived offsets', async () => {
+    it('a bounded page of matches says how many remain and how to continue', async () => {
+        const tools = createTalosReadTools(sources({
+            listLibraryEntries: vi.fn(async () => [listEntry('r1'), listEntry('r2'), listEntry('r3')]),
+            listLibraryDocs: vi.fn(async () => [
+                doc('r1', 'Report-one.md', 'quarterly report alpha'),
+                doc('r2', 'Report-two.md', 'quarterly report beta'),
+                doc('r3', 'Report-three.md', 'quarterly report gamma'),
+            ]),
+        }))
+
+        const first = await executeTalosTool(byName(tools, 'library_find'), { query: 'quarterly report', limit: 2 }, deps())
+        expect(first.ok).toBe(true)
+        expect(first.content).toContain('showing 1-2 of 3 matching files')
+        expect(first.content).toMatch(/^1 more\. Narrow with more words in query, or continue with cursor=\S+$/m)
+        expect(first.evidence).toMatchObject({ matched: ['r1', 'r2'], matched_total: 3, returned: 2 })
+
+        const cursor = /cursor=(\S+)/.exec(first.content)![1]
+        const second = await executeTalosTool(byName(tools, 'library_find'), { query: 'quarterly report', limit: 2, cursor }, deps())
+        expect(second.ok).toBe(true)
+        expect(second.content).toContain('showing 3-3 of 3 matching files')
+        expect(second.content).not.toContain('cursor=')
+        expect(second.evidence).toMatchObject({ matched: ['r3'], matched_total: 3, returned: 1 })
+    })
+
+    it('long records stay under the phone ceiling and every one is reached once by following cursor=', async () => {
         const allDocs = longMatchingDocs(25)
         const tools = createTalosReadTools(sources({
+            listLibraryEntries: vi.fn(async () => allDocs.map((entry) => listEntry(entry.id))),
             listLibraryDocs: vi.fn(async () => allDocs),
         }))
         const seen: string[] = []
-        let offset: number | null = 0
+        let cursor: string | null = null
         let pages = 0
 
-        while (offset !== null && pages < 20) {
+        do {
             const result = await executeTalosTool(
-                byName(tools, 'library_search'),
-                { query: 'needle', limit: 20, offset },
+                byName(tools, 'library_find'),
+                { query: 'needle', limit: 20, browse_every_page: true, ...(cursor ? { cursor } : {}) },
                 deps(),
             )
-            const renderedIds = completeLibraryResultIds(result.content)
-            const evidence = result.evidence as {
-                matched: string[]
-                returned: number
-                next_offset: number | null
-            }
+            const evidence = result.evidence as { matched: string[], returned: number }
+            expect(result.ok).toBe(true)
+            expect(result.content.length).toBeLessThan(8_100)
             expect(result.content).not.toMatch(/truncated/i)
-            expect(evidence.matched).toEqual(renderedIds)
-            expect(evidence.returned).toBe(renderedIds.length)
-            seen.push(...renderedIds)
-            offset = evidence.next_offset
+            expect(evidence.returned).toBe(evidence.matched.length)
+            if (pages === 0) expect(evidence.returned).toBeLessThan(20)
+            for (const id of evidence.matched) expect(result.content).toContain(`id ${id}:`)
+            seen.push(...evidence.matched)
+            cursor = /cursor=(\S+)/.exec(result.content)?.[1] ?? null
             pages += 1
-        }
+        } while (cursor !== null && pages < 11)
 
-        expect(offset).toBeNull()
+        expect(cursor).toBeNull()
         expect(new Set(seen).size).toBe(seen.length)
         expect(new Set(seen)).toEqual(new Set(allDocs.map((entry) => entry.id)))
     })
@@ -450,9 +343,9 @@ describe('read-only tool set', () => {
         expect(result.content).toMatch(/no library document/i)
     })
 
-    it('tasks_list filters by status', async () => {
+    it('tasks_find filters by status', async () => {
         const tools = createTalosReadTools(sources())
-        const open = await executeTalosTool(byName(tools, 'tasks_list'), '{"status":"open"}', deps())
+        const open = await executeTalosTool(byName(tools, 'tasks_find'), '{"status":"open"}', deps())
         expect(open.content).toContain('Chiamare avvocato')
         expect(open.content).not.toContain('Pagare bolletta')
     })
@@ -472,9 +365,9 @@ describe('read-only tool set', () => {
      * catena. Trovato leggendo il codice il 2026-08-07, mentre si completava il
      * CRUD delle attività per l'owner.
      */
-    it('tasks_list emette l\'id, perché senza non si può cambiare niente', async () => {
+    it('tasks_find emette l\'id, perché senza non si può cambiare niente', async () => {
         const tools = createTalosReadTools(sources())
-        const result = await executeTalosTool(byName(tools, 'tasks_list'), '{}', deps())
+        const result = await executeTalosTool(byName(tools, 'tasks_find'), '{}', deps())
 
         expect(result.content).toContain('task-1')
         expect(result.content).toContain('task-2')
@@ -483,23 +376,71 @@ describe('read-only tool set', () => {
 
     it('e anche il dettaglio, che prima si vedeva solo aprendo l\'app', async () => {
         const tools = createTalosReadTools(sources())
-        const result = await executeTalosTool(byName(tools, 'tasks_list'), '{}', deps())
+        const result = await executeTalosTool(byName(tools, 'tasks_find'), '{}', deps())
 
         expect(result.content).toContain('per la pratica')
     })
 
-    it('notes_list emette l\'id, per la stessa ragione', async () => {
+    it('notes_find emette l\'id, per la stessa ragione', async () => {
         const tools = createTalosReadTools(sources())
-        const result = await executeTalosTool(byName(tools, 'notes_list'), '{}', deps())
+        const result = await executeTalosTool(byName(tools, 'notes_find'), '{}', deps())
 
         expect(result.content).toContain('note-1')
         expect(result.evidence).toMatchObject({ listed: ['note-1'] })
+    })
+
+    // 0.1.54 (contratto C5 del PC): senza query elenca, con query cerca per parole; nessun risultato ≠ nessuna voce.
+    it('FIND-01 notes_find: elenca, cerca, e distingue «nessuna corrispondenza» da «nessuna nota»', async () => {
+        const tools = createTalosReadTools(sources())
+        const elenco = await executeTalosTool(byName(tools, 'notes_find'), {}, deps())
+        expect(corpo(elenco.content)).toBe('Notes: showing 1 of 1, most recently updated first.\n- Idee: comprare il pane — id note-1')
+        const trovata = await executeTalosTool(byName(tools, 'notes_find'), { query: 'PANE' }, deps())
+        expect(trovata.content).toContain('Notes: showing 1 of 1 matches, best matches first.')
+        const nessuna = await executeTalosTool(byName(tools, 'notes_find'), { query: 'latte' }, deps())
+        expect(corpo(nessuna.content)).toBe('No note matches those words. There is 1 note in all: notes_find without query lists them.')
+        const vuote = await executeTalosTool(byName(createTalosReadTools(sources({ listNotes: vi.fn(async () => []) })), 'notes_find'), {}, deps())
+        expect(corpo(vuote.content)).toBe('There are no notes.')
+    })
+
+    it('FIND-02 tasks_find: lo stato e le parole insieme, e l\'id in coda alla riga', async () => {
+        const tools = createTalosReadTools(sources())
+        const aperte = await executeTalosTool(byName(tools, 'tasks_find'), { status: 'open', query: 'avvocato' }, deps())
+        expect(aperte.content).toContain('- [open] Chiamare avvocato (high) — per la pratica — id task-1')
+        expect(aperte.content).not.toContain('Pagare bolletta')
+        const fatte = await executeTalosTool(byName(tools, 'tasks_find'), { status: 'done', query: 'avvocato' }, deps())
+        expect(corpo(fatte.content)).toBe('No task matches those words. There is 1 task for that status: tasks_find without query lists them.')
+    })
+
+    it('FIND-03 memory_find: elenca dalla più aggiornata, cerca per parole, filtra per tipo, pagina con cursor=', async () => {
+        const tools = createTalosReadTools(sources())
+        const elenco = await executeTalosTool(byName(tools, 'memory_find'), {}, deps())
+        expect(corpo(elenco.content)).toBe([
+            'Memory: showing 2 of 2, most recently updated first.',
+            '- Preferenze: Preferisce risposte brevi. — id mem-1',
+            '- Progetto: Il cantiere apre a marzo. — id mem-2',
+        ].join('\n'))
+        const cerca = await executeTalosTool(byName(tools, 'memory_find'), { query: 'cantiere' }, deps())
+        expect(cerca.evidence).toMatchObject({ listed: ['mem-2'] })
+        const tipo = await executeTalosTool(byName(tools, 'memory_find'), { kind: 'preference' }, deps())
+        expect(tipo.evidence).toMatchObject({ listed: ['mem-1'] })
+        const prima = await executeTalosTool(byName(tools, 'memory_find'), { limit: 1 }, deps())
+        const cursor = /^1 more\. Narrow with a query, or continue with cursor=(\S+)$/m.exec(prima.content)![1]
+        const dopo = await executeTalosTool(byName(tools, 'memory_find'), { limit: 1, cursor }, deps())
+        expect(dopo.evidence).toMatchObject({ listed: ['mem-2'] })
+        expect(dopo.content).not.toContain('cursor=')
     })
 
     it('time_now takes no arguments and answers from the device clock', async () => {
         const tools = createTalosReadTools(sources())
         const result = await executeTalosTool(byName(tools, 'time_now'), '{}', deps())
         expect(result.content).toContain('2026-07-26T10:30:00.000Z')
+    })
+
+    // 0.1.54 (owner 10/12/2026): stesso lavoro, stessa descrizione del PC (`talosHarness.mjs`, `time_now`), parola per parola.
+    it('ALLINEA-0154-TIME time_now si descrive come sul PC: giorno scritto, fuso IANA, ISO 8601', () => {
+        const tool = byName(createTalosReadTools(sources()), 'time_now')
+        expect(tool.description).toBe('The current local date and time on this machine — weekday spelled out, IANA timezone '
+            + 'name, and an ISO 8601 timestamp. Use it instead of computing or guessing today\'s date.')
     })
 
     it('a huge document is truncated, and says so rather than silently cutting', async () => {
@@ -517,7 +458,7 @@ describe('read-only tool set', () => {
         const tools = createTalosReadTools(sources({
             listLibraryDocs: vi.fn(async () => { throw new Error('storage unavailable') }),
         }))
-        const result = await executeTalosTool(byName(tools, 'library_search'), '{"query":"x"}', { ...deps(), audit })
+        const result = await executeTalosTool(byName(tools, 'library_find'), '{"query":"x"}', { ...deps(), audit })
         expect(result.ok).toBe(false)
         expect(result.content).toMatch(/storage unavailable/)
         expect(audit).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }))

@@ -25,6 +25,8 @@ export interface TalosExtractedPage {
     siteName: string | null
     /** What the page declares, or null. Never inferred. See `talosPublicationDate`. */
     publishedAt: string | null
+    /** Riga 160: le foto della pagina, con le regole del nucleo del PC (`readTalosPage`). Assente = non lette. */
+    images?: readonly import('@/lib/search/fotoDellaPagina').TalosVoceImmagine[]
 }
 
 const MAX_TEXT = 40_000

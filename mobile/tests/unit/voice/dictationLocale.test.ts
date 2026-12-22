@@ -439,10 +439,20 @@ describe('Riga 285 p3 — la dettatura e il sigillo perso', () => {
         const b = ponteConVerifica()
         const locale = creaMotoreLocale({ ponte: b.p })
         const scelto = await motorePerQuestaDettatura(s, locale)
-        const { e } = eventi()
+        const { e, visti } = eventi()
         await scelto.start(e, { language: 'it-IT' })
-        expect(s.start).toHaveBeenCalledWith(e, { language: 'it-IT' })
+        expect(s.start).toHaveBeenCalledWith(expect.objectContaining({ onEnd: e.onEnd, onError: e.onError }), { language: 'it-IT' })
+        // ⛔ 0.1.54: all'avvio non si dice niente; l'avviso arriva col primo testo del sistema, una volta sola.
+        expect(e.onFallback).not.toHaveBeenCalled()
+        const delSistema = s.start.mock.calls[0]![0] as TalosDictationEvents
+        delSistema.onPartial('')
+        delSistema.onPartial('   ')
+        expect(e.onFallback).not.toHaveBeenCalled()
+        delSistema.onPartial('ciao')
+        delSistema.onPartial('ciao a tutti')
+        expect(e.onFallback).toHaveBeenCalledTimes(1)
         expect(e.onFallback).toHaveBeenCalledWith('TALOS_ASR_DA_VERIFICARE')
+        expect(visti).toEqual(['', '   ', 'ciao', 'ciao a tutti'])
         expect(b.p.verifica).toHaveBeenCalledWith({ deposito: TALOS_MODELLO_PARAKEET.deposito, revisione: TALOS_MODELLO_PARAKEET.revisione })
         expect(b.p.ascolta).not.toHaveBeenCalled()
         // la verifica finisce e sigilla: la pressione dopo è Parakeet
@@ -467,7 +477,8 @@ describe('Riga 285 p3 — la dettatura e il sigillo perso', () => {
         const seconda = eventi().e
         await (await motorePerQuestaDettatura(s, locale)).start(seconda, {})
         expect(b.p.verifica).toHaveBeenCalledTimes(1)
-        // anche la seconda pressione, a verifica in corso, dice perché detta il sistema
+        // anche la seconda pressione, a verifica in corso, dice perché detta il sistema (0.1.54: al suo primo testo)
+        ;(s.start.mock.calls[1]![0] as TalosDictationEvents).onPartial('ciao')
         expect(seconda.onFallback).toHaveBeenCalledWith('TALOS_ASR_DA_VERIFICARE')
         b.finisci()
         await vi.waitFor(() => expect(b.p.stato).toHaveBeenCalled())

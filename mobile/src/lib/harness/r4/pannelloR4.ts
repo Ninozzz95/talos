@@ -19,6 +19,8 @@ import { calcolaDiffRigheR4, contaRigheDiffR4, formattaRigheConNumeroR4, simboli
 import processi from './testi/processi-inspector-r4.json'
 import varie from './testi/varie-pannello-r4.json'
 import modello from './testi/modello-inspector-r4.json'
+import { testoConsumoR4 } from './consumoR4'
+import type { SchedaPannelloR4 } from './memoriaPannelloR4'
 
 type Tabella = { it: Record<string, string>; en: Record<string, string> }
 const AREE: Record<string, Tabella> = { processi, varie, modello }
@@ -39,6 +41,15 @@ export function testoPannelloR4(chiave: string, lingua: string, valori?: Record<
     const nome = chiave.slice(punto + 1)
     if (!area) return chiave
     return interpola(propria(italiano(lingua) ? area.it : area.en, nome) ?? propria(area.en, nome) ?? chiave, valori)
+}
+
+/** 029 Consumo (owner 16/12/2026): le schede del pannello ▤ in ordine; «Consumo» ha il nome dei testi del PC (`consumo.board.tab`). */
+export const SCHEDE_PANNELLO_R4 = ['contesto', 'file', 'agenti', 'processi', 'consumo'] as const satisfies readonly SchedaPannelloR4[]
+const CHIAVI_SCHEDA: Record<Exclude<SchedaPannelloR4, 'consumo'>, string> = {
+    contesto: 'modello.inspector.context', file: 'modello.inspector.files', processi: 'modello.inspector.processes', agenti: 'modello.inspector.agents',
+}
+export function nomeSchedaPannelloR4(scheda: SchedaPannelloR4, lingua: string): string {
+    return scheda === 'consumo' ? testoConsumoR4('board.tab', lingua) : testoPannelloR4(CHIAVI_SCHEDA[scheda], lingua)
 }
 
 function plurale(uno: string, molti: string, n: number, lingua: string, valori?: Record<string, unknown>): string {
@@ -80,23 +91,36 @@ export function righeAmbienteR4(contesto: Record<string, unknown> | null, lingua
     ]
 }
 
-export interface LimiteR4 { soglia: number; finestra: number | null; fonte: string }
+export interface LimiteR4 { soglia: number; finestra: number | null; fonte: string; finestraIgnota?: true; scritta?: true; sopraIlCatalogo?: number; lavoro?: number }
 
 /** Il limite su cui la conversazione si compatta davvero: il motore del contesto, o la politica di r4 (`/:id/compaction-policy`). */
 export function limiteCheAgisceR4({ budget = null, politica = null }: { budget?: any; politica?: any } = {}): LimiteR4 | null {
+    /* Riga 85, seguito: da dove viene la finestra, come `limiteCheAgisce` in `contesto-scheda.js` del PC 0.2.9 (la memoria scritta dalla
+       persona, `windowWritten`; sopra quella letta, `windowWrittenAboveCatalog` col numero del catalogo; la finestra di lavoro,
+       `working-window` coi suoi `workingWindowTokens`). Il tetto del motore non c'è più: nessun server lo manda. */
+    const fonte: Pick<LimiteR4, 'finestraIgnota' | 'scritta' | 'sopraIlCatalogo' | 'lavoro'> = {}
+    if (politica?.windowUnknown === true) fonte.finestraIgnota = true // la memoria del modello non è nota: misura prudente (:22)
+    if (Number.isSafeInteger(politica?.windowWrittenAboveCatalog) && politica.windowWrittenAboveCatalog > 0) fonte.sopraIlCatalogo = politica.windowWrittenAboveCatalog
+    if (politica?.windowWritten === true) fonte.scritta = true
+    if (politica?.windowSource === 'working-window' && Number.isSafeInteger(politica.workingWindowTokens) && politica.workingWindowTokens > 0) fonte.lavoro = politica.workingWindowTokens
     if (budget && Number.isSafeInteger(budget.triggerTokens) && budget.triggerTokens > 0) {
-        return { soglia: budget.triggerTokens, finestra: Number.isSafeInteger(budget.windowTokens) ? budget.windowTokens : null, fonte: 'motore' }
+        return { soglia: budget.triggerTokens, finestra: Number.isSafeInteger(budget.windowTokens) ? budget.windowTokens : null, fonte: 'motore', ...fonte }
     }
     if (politica && Number.isSafeInteger(politica.triggerTokens) && politica.triggerTokens > 0
         && ['route-minimum', 'explicit-cap', 'fallback'].includes(politica.source)) {
-        return { soglia: politica.triggerTokens, finestra: Number.isSafeInteger(politica.windowTokens) ? politica.windowTokens : null, fonte: politica.source }
+        return { soglia: politica.triggerTokens, finestra: Number.isSafeInteger(politica.windowTokens) ? politica.windowTokens : null, fonte: politica.source, ...fonte }
     }
     return null
 }
 
-export function percheDelLimiteR4(limite: LimiteR4 | null): { chiave: string; soglia: number; finestra: number | null } | null {
+export function percheDelLimiteR4(limite: LimiteR4 | null): { chiave: string; soglia: number; finestra: number | null; catalogo?: number; lavoro?: number } | null {
     if (!limite) return null
+    /* `percheDelLimite` del PC 0.2.9, nello stesso ordine: la finestra di lavoro dice il suo perché prima del catalogo, del motore e del tetto */
+    if (limite.finestraIgnota === true && limite.fonte !== 'explicit-cap') return { chiave: 'processi.inspector.limitWhyPrudent', soglia: limite.soglia, finestra: limite.finestra }
+    if (Number.isSafeInteger(limite.lavoro)) return { chiave: 'processi.inspector.limitWhyWorking', soglia: limite.soglia, finestra: limite.finestra, lavoro: limite.lavoro }
+    if (Number.isSafeInteger(limite.sopraIlCatalogo) && limite.fonte !== 'explicit-cap') return { chiave: 'processi.inspector.limitWhyWrittenAbove', soglia: limite.soglia, finestra: limite.finestra, catalogo: limite.sopraIlCatalogo }
     if (limite.fonte === 'motore') return { chiave: 'processi.inspector.limitWhyEngine', soglia: limite.soglia, finestra: limite.finestra }
+    if (limite.scritta === true && limite.fonte === 'route-minimum') return { chiave: 'processi.inspector.limitWhyWritten', soglia: limite.soglia, finestra: limite.finestra }
     if (limite.fonte === 'route-minimum') return { chiave: 'processi.inspector.limitWhyWindow', soglia: limite.soglia, finestra: limite.finestra }
     if (limite.fonte === 'explicit-cap') return { chiave: 'processi.inspector.limitWhyCap', soglia: limite.soglia, finestra: limite.finestra }
     return { chiave: 'processi.inspector.limitWhyUnverified', soglia: limite.soglia, finestra: null }
@@ -146,12 +170,12 @@ export function righeFinestraSulLimiteR4(
     righe.push([tr('processi.inspector.windowBeforeCompaction'), r.restanti === null ? '—' : r.oltre ? tr('processi.inspector.windowOver', { n: kiloR4(-r.restanti, lingua) }) : kiloR4(r.restanti, lingua)])
     righe.push([tr('processi.inspector.windowCache'), storiaInCaricamento && !cacheSessione ? '—' : testoRiusoCacheR4(cacheSessione, lingua), 'a-capo'])
     const p = percheDelLimiteR4(limite)
-    const segno = limite.fonte === 'fallback' ? '~' : ''
+    const segno = limite.fonte === 'fallback' || limite.finestraIgnota === true ? '~' : '' // anche la misura prudente è una stima (`inspector.js`)
     return {
         titoloDestra: `${segno}${kiloR4(limite.soglia, lingua)}`,
         righe,
         fette: r.voci.filter((v) => v.percentuale !== null).map((v) => ({ id: v.id, percentuale: v.percentuale as number })),
-        perche: p ? tr(p.chiave, { soglia: kiloR4(p.soglia, lingua), finestra: p.finestra === null ? '—' : kiloR4(p.finestra, lingua) }) : '',
+        perche: p ? tr(p.chiave, { soglia: kiloR4(p.soglia, lingua), finestra: p.finestra === null ? '—' : kiloR4(p.finestra, lingua), catalogo: Number.isSafeInteger(p.catalogo) ? kiloR4(p.catalogo, lingua) : '—', lavoro: Number.isSafeInteger(p.lavoro) ? kiloR4(p.lavoro, lingua) : '—' }) : '',
         anteprima: `${r.usati === null ? '—' : `${stimato ? '~' : ''}${kiloR4(r.usati, lingua)}`} / ${segno}${kiloR4(limite.soglia, lingua)}`,
     }
 }

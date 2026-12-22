@@ -1235,3 +1235,35 @@ describe('il Codice sulla sessione di un PC: il collegamento perso (GFR-12)', ()
         }
     })
 })
+
+/* Owner 20/12/2026: quattro richieste si consentono solo dal computer. Dal telefono, sulla sessione di un PC, resta «Nega»; la risposta
+   data sul PC chiude la carta da sola. */
+describe('il Codice sulla sessione di un PC: il sì solo dal computer', () => {
+    it('SSP-R1 la carta segnata tiene solo «Deny» e la frase; il no parte; l\'esito del PC la chiude', async () => {
+        azzera()
+        stato.params.id = SESSIONE
+        const w = await schermata()
+        const manda = (e: Record<string, unknown>) => {
+            for (const a of stato.ascoltatoriRemoti.r4Pezzo ?? []) a({ id: stato.flussiRemoti.at(-1)!.id, testo: `data: ${JSON.stringify(e)}\n\n` })
+        }
+        manda({ type: 'CUSTOM', name: 'talos.fine-rigiocata', value: {} })
+        manda({ type: 'RunStarted', threadId: 't1', runId: 'r1', input: { consegna: 'Apri', seguito: false }, _sequenza: 1 })
+        manda({ type: 'ApprovalRequested', requestId: 'q1', _sequenza: 2, azione: { tipo: 'shell', comando: 'ls',
+            siSoloSulPC: { fraseChiave: 'server.approval.onlyOnComputer', frase: 'To allow this, answer on the computer. From here you can only deny it.' } } })
+        await asciuga()
+        const carta = () => w.get('[data-testid="talos-approvazione"]')
+        expect(carta().findAll('[data-scelta]').map((b) => b.attributes('data-scelta'))).toEqual(['nega'])
+        expect(carta().get('[data-parte="solo-sul-pc"]').text()).toBe('To allow this, answer on the computer. From here you can only deny it.')
+        manda({ type: 'ApprovalResolved', requestId: 'q1', approvato: true, _sequenza: 3 })
+        await asciuga()
+        expect(carta().find('[data-scelta]').exists()).toBe(false)
+        expect(carta().find('[data-parte="solo-sul-pc"]').exists()).toBe(false)
+        expect(carta().get('[data-parte="esito"]').text()).toBe('Approved from another window')
+        manda({ type: 'ApprovalRequested', requestId: 'q2', _sequenza: 4, azione: { tipo: 'shell', comando: 'ls', siSoloSulPC: { frase: 'x' } } })
+        await asciuga()
+        await w.findAll('[data-testid="talos-approvazione"]').at(-1)!.get('[data-scelta="nega"]').trigger('click')
+        await asciuga()
+        expect(stato.remote.filter((r) => r.percorso.endsWith('/approve')).map((r) => JSON.parse(r.corpo!))).toEqual([{ requestId: 'q2', approvato: false }])
+        w.unmount()
+    })
+})

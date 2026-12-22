@@ -1,8 +1,8 @@
 {
   "origine": {
-    "commit": "b000e725325cf4d9d1fa1266a43805e86029e7bc",
+    "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
     "percorso": "harness-ui/frontend/src/i18n/testi/errori.js",
-    "sha256": "33c13319b8ed7522ef4345804ce6429d38e2af89df7b89b398b7e3fb5ab82200",
+    "sha256": "47c2933b441eaac384b9f5262d4079bc9915b66122d71d90430ed79c5223afee",
     "prefisso": [
       "QUERY_INVALID.",
       "CONFIG_INVALID.provider_key_missing",
@@ -18,7 +18,11 @@
     "QUERY_INVALID.operation_id_invalid": "Identità operazione non valida",
     "QUERY_INVALID.start_parameters_unsignable": "I parametri dell’avvio non si possono firmare",
     "QUERY_INVALID.one_folder_required": "Serve una sola cartella per questa sessione",
+    "QUERY_INVALID.child_session_not_trust_target": "Questa conversazione è un agente che lavora in una sua cartella: rispondi per quella cartella dal computer",
+    "QUERY_INVALID.folder_trust_yes_or_no": "La fiducia solo per questa conversazione è sì o no",
+    "QUERY_INVALID.folder_trust_can_be_saved": "Di questa cartella ci si può fidare per sempre: rispondi sì o no per la cartella",
     "QUERY_INVALID.step_link_invalid": "Il legame del passo non è valido",
+    "QUERY_INVALID.session_pin_invalid": "Corpo non valido: «fissata» deve essere vero o falso",
     "QUERY_INVALID.step_assignment_invalid": "La consegna del passo non è valida",
     "QUERY_INVALID.step_model_invalid": "Il modello del passo non è valido",
     "QUERY_INVALID.step_session_other_step": "Quella sessione è di un altro passo",
@@ -27,6 +31,7 @@
     "QUERY_INVALID.permission_request_not_goal": "Questa richiesta non è un obiettivo che puoi modificare",
     "QUERY_INVALID.no_valid_setting": "Nessuna impostazione valida da aggiornare",
     "QUERY_INVALID.permission_request_no_folder": "Questa richiesta non ha una cartella da consentire per la sessione",
+    "QUERY_INVALID.permission_request_not_research": "Questa richiesta non è una domanda di ricerca da modificare",
     "QUERY_INVALID.redirect_empty": "Il reindirizzamento non può essere vuoto",
     "QUERY_INVALID.session_name_invalid": "Nome non valido: serve 1-80 caratteri",
     "QUERY_INVALID.message_reference_invalid": "Riferimento del messaggio non valido",
@@ -53,7 +58,8 @@
     "QUERY_INVALID.base_folder_invalid": "Cartella di partenza non valida",
     "QUERY_INVALID.base_folder_outside_session": "Cartella di partenza fuori dallo spazio di lavoro della sessione",
     "QUERY_INVALID.base_not_a_folder": "La cartella di partenza non è una cartella",
-    "TERMINAL_LIMIT_REACHED.standalone_terminals_in_use": "Tutti i terminali senza sessione sono in uso in altre finestre: apri una sessione per avere un terminale suo"
+    "TERMINAL_LIMIT_REACHED.standalone_terminals_in_use": "Tutti i terminali senza sessione sono in uso in altre finestre: apri una sessione per avere un terminale suo",
+    "QUERY_INVALID.assistant_file_invalid": "Il percorso del file non è valido."
   },
   "en": {
     "QUERY_INVALID.message": "Invalid query",
@@ -64,7 +70,11 @@
     "QUERY_INVALID.operation_id_invalid": "Invalid operation identity",
     "QUERY_INVALID.start_parameters_unsignable": "The start parameters cannot be signed",
     "QUERY_INVALID.one_folder_required": "Exactly one folder is needed for this session",
+    "QUERY_INVALID.child_session_not_trust_target": "This conversation is an agent working in its own folder: answer for that folder from the computer",
+    "QUERY_INVALID.folder_trust_yes_or_no": "Trust for this conversation only is yes or no",
+    "QUERY_INVALID.folder_trust_can_be_saved": "This folder can be trusted for good: answer yes or no for the folder",
     "QUERY_INVALID.step_link_invalid": "The step link is not valid",
+    "QUERY_INVALID.session_pin_invalid": "Invalid body: \"fissata\" must be true or false",
     "QUERY_INVALID.step_assignment_invalid": "The step assignment is not valid",
     "QUERY_INVALID.step_model_invalid": "The step model is not valid",
     "QUERY_INVALID.step_session_other_step": "That session belongs to another step",
@@ -73,6 +83,7 @@
     "QUERY_INVALID.permission_request_not_goal": "This request is not a goal the person can edit",
     "QUERY_INVALID.no_valid_setting": "No valid setting to update",
     "QUERY_INVALID.permission_request_no_folder": "This request has no folder to allow for the session",
+    "QUERY_INVALID.permission_request_not_research": "This request is not a research question that can be edited",
     "QUERY_INVALID.redirect_empty": "The redirect cannot be empty",
     "QUERY_INVALID.session_name_invalid": "Invalid name: 1-80 characters are needed",
     "QUERY_INVALID.message_reference_invalid": "Invalid message reference",
@@ -99,6 +110,7 @@
     "QUERY_INVALID.base_folder_invalid": "Invalid base folder",
     "QUERY_INVALID.base_folder_outside_session": "Base folder outside the session workspace",
     "QUERY_INVALID.base_not_a_folder": "The base folder is not a folder",
-    "TERMINAL_LIMIT_REACHED.standalone_terminals_in_use": "All the terminals without a session are in use in other windows: open a session to get a terminal of its own"
+    "TERMINAL_LIMIT_REACHED.standalone_terminals_in_use": "All the terminals without a session are in use in other windows: open a session to get a terminal of its own",
+    "QUERY_INVALID.assistant_file_invalid": "The file path is not valid."
   }
 }

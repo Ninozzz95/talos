@@ -45,7 +45,7 @@ function setup(repository = createMemoryChatRepository()) {
         shell: { library_context_enabled: false, library_autosave_generated: false },
         search: { source: null, endpoint: null },
         tools: { read: 'allow', write: 'ask', outbound: 'deny' },
-        agent_tools: { time_now: true, notes_list: true, document_create: true },
+        agent_tools: { time_now: true, notes_find: true, document_create: true },
         tool_authorizations: TALOS_EMPTY_TOOL_AUTHORIZATIONS,
         local_engine_probe: { consent: 'declined' },
     })
@@ -106,7 +106,7 @@ async function turnoConUnFallimento() {
     await controller.init()
     provider.complete
         .mockResolvedValueOnce({ text: '', model: 'calm-test', finishReason: 'tool_calls', toolCalls: [
-            { id: 'note-1', name: 'notes_list', arguments: { limit: 5 } },
+            { id: 'note-1', name: 'notes_find', arguments: { limit: 5 } },
             { id: 'ora-1', name: 'time_now', arguments: {} },
         ] })
         .mockResolvedValueOnce({ text: 'I could not read the notes. It is ten o’clock.', model: 'calm-test', finishReason: 'stop' })
@@ -129,7 +129,7 @@ describe('riga 300 sul percorso vero — chat', { timeout: 20_000 }, () => {
         const risposta = await turnoConUnFallimento()
         const attrezzi = (risposta.metadata?.talos_sequenza as Array<{ tipo: string, attrezzi?: Array<Record<string, unknown>> }>)
             .find((segmento) => segmento.tipo === 'attrezzi')!.attrezzi!
-        expect(attrezzi.map((attrezzo) => attrezzo.name)).toEqual(['notes_list', 'time_now'])
+        expect(attrezzi.map((attrezzo) => attrezzo.name)).toEqual(['notes_find', 'time_now'])
         expect(attrezzi[0]!.esito).toBe('errore')
         expect(attrezzi[1]!.esito).toBeUndefined()
 
@@ -194,7 +194,7 @@ describe('riga 300 sul percorso vero — chat', { timeout: 20_000 }, () => {
                 ) },
             },
             {
-                name: 'web_read', detail: 'github.com', finita: true,
+                name: 'naviga', detail: 'github.com', finita: true,
                 argomenti: JSON.stringify({ url: 'https://github.com/ggml-org/llama.cpp/releases' }),
                 risultato: { contenuto: avvolto(
                     'title: Releases', 'url: https://github.com/ggml-org/llama.cpp/releases', `token ${chiave}`, 'x'.repeat(TALOS_TETTO_RISULTATO_SALVATO * 2),

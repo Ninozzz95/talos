@@ -52,6 +52,7 @@ export const TALOS_BACKUP_SECTIONS = [
     'sessions',
     'messages',
     'attachments',
+    // cancello-libreria: fuori (nome di una sezione del backup)
     'vaultFiles',
     'notes',
     'tasks',

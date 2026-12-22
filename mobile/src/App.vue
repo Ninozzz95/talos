@@ -4,7 +4,7 @@ import { recentChatSessions } from '@/lib/chatListGestures'
 import { talosChatDiscardedByModeSwitch } from '@/lib/chat/modeSwitch'
 // ⛔ D-RM4-7 (Pad, 20/10/2026): il Codice del telefono e quello di un PC non sono la stessa istanza
 import { chiaveDellaVista } from '@/lib/chiaveDellaVista'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, watch, type Component } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch, type Component } from 'vue'
 import { BookMarked, BookOpen, CheckSquare, Code2, FlaskConical, MessageSquareText, Settings, StickyNote, Stethoscope } from '@lucide/vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { useTalosI18n } from '@/i18n'
@@ -14,11 +14,10 @@ import TalosBootLogo from '@/components/brand/TalosBootLogo.vue'
 import TalosMobileHeader from '@/components/shell/TalosMobileHeader.vue'
 import TalosMobileToastRegion from '@/components/shell/TalosMobileToastRegion.vue'
 import ChatScreen from '@/screens/ChatScreen.vue'
-import { TALOS_MOBILE_ROUTES, talosMobileParentRoute, talosMobileStationOf, type TalosMobileRouteName } from '@/lib/mobileRoutes'
+import { TALOS_MOBILE_ROUTES, talosMobileParentRoute, talosMobileRouteToRemember, talosMobileStationOf, type TalosMobileRouteName } from '@/lib/mobileRoutes'
 import { usePreferencesStore } from '@/stores/preferences'
 import { useThemeStore } from '@/stores/theme'
 import { useSettingsStore } from '@/stores/settings'
-import { useTalosAccountStore } from '@/stores/account'
 import {
     registerNativeAppLifecycle,
     type NativeLifecycleController,
@@ -58,19 +57,22 @@ import { talosAnswerNpuTerms, talosNpuTermsPromptOpen } from '@/stores/npuTermsP
 import { useTalosTabletLayout } from '@/composables/useTalosTabletLayout'
 import { useTalosSheetNav } from '@/composables/useTalosSheetNav'
 import { TALOS_TABLET_CHAT_SIDEBAR_DEFAULT, TALOS_TABLET_CHAT_SIDEBAR_MIN, TALOS_TABLET_SIDEBAR_MAX, clampTalosTabletChatSidebarWidth, clampTalosTabletSidebarWidth, talosTabletLeavesChatsRoute, talosTabletLeavesHarnessListRoute, talosTabletRailVariant, talosTabletSidebarEffectiveWidth, talosTabletStationParent, segnaApertura } from '@/lib/tabletLayout'
-import { useLauncherIconController } from '@/services/launcherIcon'
+import type { LauncherIconController } from '@/services/launcherIcon'
 import { talosChiudiCassettoAggiornamento, talosSegnaleAggiornamento } from '@/lib/updates/segnaleAggiornamento'
 import { parseTalosSessionLibraryContextPolicy } from '@/lib/chat/libraryPolicy'
+import { talosInputDellaScheda } from '@/lib/tools/inputDellaScheda'
 const router = useRouter()
 const route = useRoute()
 const { t } = useTalosI18n()
 const preferences = usePreferencesStore()
 const themeStore = useThemeStore()
 const settingsStore = useSettingsStore()
-const accountStore = useTalosAccountStore()
 const chatController = useChatController()
 const toastsStore = useTalosMobileToasts()
-const launcherIcon = useLauncherIconController()
+// Peso d'avvio (giudice 0.1.54): l'icona che segue il tema si carica DOPO le
+// impostazioni, in `onMounted`. Prima di `hydrate()` il controllore ignora ogni
+// `evaluate()` (il cancello `hydrated`), quindi nessun cambio di tema si perde.
+const launcherIcon = shallowRef<LauncherIconController | null>(null)
 const disabled = talosDisabledSubsystems()
 const uiFallback = disabled.has('ui')
 // The animated workspace backdrop is useful on the empty hero, but it is pure
@@ -267,7 +269,7 @@ watch(
         () => themeStore.state.theme,
         () => settingsStore.state.shell.launcher_icon_follows_theme,
     ],
-    ([theme, enabled]) => { launcherIcon.evaluate(theme, enabled) },
+    ([theme, enabled]) => { launcherIcon.value?.evaluate(theme, enabled) },
 )
 const chatScreen = ref<InstanceType<typeof ChatScreen> | null>(null)
 const headerTitle = computed(() => chatController.chat.activeSession.value?.title ?? '')
@@ -717,6 +719,7 @@ const activeCleanupPlan = computed<TalosSessionCleanupPlan>(() => {
 let lifecycle: NativeLifecycleController | null = null
 let resumeRelock: TalosResumeRelockController | null = null
 let stopNotificationRoutes: (() => void) | null = null
+let stopRememberRoute: (() => void) | null = null
 
 const activeRoute = computed<TalosMobileRouteName>(() => {
     const match = TALOS_MOBILE_ROUTES.find((entry) => entry.name === route.name)
@@ -818,7 +821,9 @@ function leaveStation(): void {
     // un cassetto. Sul tablet, dopo U-5 (12/09/2026), il menu e' la sidebar
     // FISSA della stazione chat: riaprire il cassetto sopra di lei — visto sul
     // Pad il 12/09 — era un secondo menu identico che copriva il primo.
-    sidebarOpen.value = exit.sidebar && !tabletChatRailVisible.value
+    // La barra si guarda dove si ARRIVA: qui la rotta e' ancora quella da cui si
+    // esce, e nelle Impostazioni la barra non c'e' (0.1.54, visto sul Pad).
+    sidebarOpen.value = exit.sidebar && !tabletChatRailVisibleOn(exit.route)
 }
 /**
  * A page INSIDE a station, which System Back must leave one level at a time.
@@ -859,9 +864,10 @@ const stationParentTitle = computed(() => {
 // ⛔ Owner 13/10/2026, dal Pad: «un po' bruttina la doppia sidebar quando sei in impostazioni» → scelta «Sparisce».
 // Le Impostazioni hanno già il loro elenco di categorie dentro lo spazio di lavoro: lì la barra dell'app si toglie, e si
 // torna all'app dal pulsante «indietro» del foglio (`root-back`, che esiste proprio per quando la barra non c'è).
-const tabletChatRailVisible = computed(() => (
-    tabletLayout.isTablet.value && talosMobileStationOf(activeRoute.value) !== 'settings'
-))
+function tabletChatRailVisibleOn(name: string): boolean {
+    return tabletLayout.isTablet.value && talosMobileStationOf(name) !== 'settings'
+}
+const tabletChatRailVisible = computed(() => tabletChatRailVisibleOn(activeRoute.value))
 
 // F6 sidebar refactor (24/8): quale contenuto mostra il rail persistente.
 // Ferma alla stessa domanda già risposta sopra (talosMobileStationOf), non
@@ -1133,7 +1139,12 @@ onMounted(async () => {
     await preferences.hydrate()
     // Identity must hydrate before the unified setup opens, otherwise a
     // returning user can briefly see an empty name and duplicate work.
-    await accountStore.hydrate().catch(() => undefined)
+    // Peso d'avvio (giudice 0.1.54): il profilo locale (nome e iniziale) si
+    // carica qui, prima del setup unificato come prima; un file che non si apre
+    // vale come una lettura fallita.
+    await import('@/stores/account')
+        .then(({ useTalosAccountStore }) => useTalosAccountStore().hydrate())
+        .catch(() => undefined)
     // Intro gating waits for the REAL persisted onboarding state — a failed
     // read keeps the modal closed (fail-closed, no flash).
     try {
@@ -1143,7 +1154,13 @@ onMounted(async () => {
         settingsHydrated.value = false
     }
     // Reconcile which launcher-icon alias is currently applied (native + mirror).
-    void launcherIcon.hydrate().catch(() => undefined)
+    void import('@/services/launcherIcon')
+        .then(async ({ useLauncherIconController }) => {
+            const controller = useLauncherIconController()
+            await controller.hydrate()
+            launcherIcon.value = controller
+        })
+        .catch(() => undefined)
     // Debt S1 / SF-CRITICAL: the KEY decides, not the preference flag. If the
     // key is wrapped and the flag never made it to disk, deriving the lock from
     // the flag alone left the user with intact data, a valid PIN, and no
@@ -1185,6 +1202,12 @@ onMounted(async () => {
         // ⛔ Riga 22 (241): riaperta sul Codice, il telefono apre l'ultima sessione aperta (il tablet lo fa già dal watch qui sopra)
         if (lastRoute === 'harness' && !tabletLayout.isTablet.value) void openDefaultHarnessSession(true).catch(() => undefined)
     }
+    // ⛔ Riga 22 (241): Chat e Codice si ricordano anche senza il menu (il + della chat, Computer, Indietro), mai una navigazione
+    // fermata; solo dopo la lettura e il ripristino, perché l'avvio su «/» non cancelli la stazione ricordata
+    stopRememberRoute = router.afterEach((to, _da, fermata) => {
+        const rotta = fermata ? null : talosMobileRouteToRemember(to.name)
+        if (rotta && rotta !== preferences.state.last_route) void preferences.setLastRoute(rotta).catch(() => undefined)
+    })
     /**
      * A notification tapped while the app was closed, taken AFTER the remembered
      * route is restored — restoring it afterwards would overwrite the very page
@@ -1326,6 +1349,7 @@ onBeforeUnmount(async () => {
     staccaAggiornamenti?.()
     staccaGuardiano = null
     stopNotificationRoutes?.()
+    stopRememberRoute?.()
     await resumeRelock?.dispose()
     await lifecycle?.dispose()
 })
@@ -1469,11 +1493,12 @@ onBeforeUnmount(async () => {
                 v-else-if="consentSheetShown && activeToolAuthorization"
                 :title="activeToolAuthorization.title"
                 :description="activeToolAuthorization.description"
-                :input="activeToolAuthorization.input"
+                :input="talosInputDellaScheda(activeToolAuthorization)"
                 :actions="activeToolAuthorization.actions"
                 :session-title="activeToolAuthorization.session_title"
                 :pending-count="chatController.pendingToolAuthorizations.value.length"
                 :allow-persistent="activeToolAuthorization.allow_persistent"
+                :altra-chat="Boolean(activeToolAuthorization.altra_chat)"
                 @allow-turn="void chatController.decideToolAuthorization(activeToolAuthorization.request_id, 'allow_turn')"
                 @always-allow="void chatController.decideToolAuthorization(activeToolAuthorization.request_id, 'always_allow')"
                 @deny="void chatController.decideToolAuthorization(activeToolAuthorization.request_id, 'deny')"
@@ -1677,7 +1702,7 @@ onBeforeUnmount(async () => {
             <TalosMobileToastRegion />
 
             <TalosNpuTermsSheet v-if="talosNpuTermsPromptOpen" @decide="talosAnswerNpuTerms" />
-            <TalosLauncherIconDialog v-if="launcherIcon.state.pending" />
+            <TalosLauncherIconDialog v-if="launcherIcon?.state.pending" />
             <TalosMobileUpdateSheet
                 v-if="talosSegnaleAggiornamento.aperto"
                 :chat-al-lavoro="chatController.chat.state.sending"

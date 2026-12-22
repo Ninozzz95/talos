@@ -29,15 +29,15 @@
 | | **TALOS Desktop** (PC) | **TALOS CLI** (terminal) | **TALOS Mobile** (phone) |
 |---|---|---|---|
 | What it is | A Windows app for coding and everyday work: chat, terminal, review, browser, notes, library | A coding agent in your terminal: it reads, edits and runs code in your project | A personal agent for Android that reasons, remembers, researches and acts on the device; it also has a coding agent, Code |
-| Latest release | **0.2.9** (22 December 2026) | **0.7.3** (12 December 2026) | **0.1.53** (9 December 2026) |
-| Where to get it | [Release `desktop-v0.2.9`](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.9) | npm package [`talos-code`](https://www.npmjs.com/package/talos-code), command `talos` ([release `talos-cli-v0.7.3`](https://github.com/Ninozzz95/talos/releases/tag/talos-cli-v0.7.3)) | [Release `mobile-v0.1.53`](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.53) |
+| Latest release | **0.2.9** (22 December 2026) | **0.7.3** (12 December 2026) | **0.1.54** (22 December 2026) |
+| Where to get it | [Release `desktop-v0.2.9`](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.9) | npm package [`talos-code`](https://www.npmjs.com/package/talos-code), command `talos` ([release `talos-cli-v0.7.3`](https://github.com/Ninozzz95/talos/releases/tag/talos-cli-v0.7.3)) | [Release `mobile-v0.1.54`](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.54) |
 | Runs on | Windows 11 x64 (Windows 10 1809 or later declared, not yet tested); Node.js is included | Node.js 24 (24.18 or later in the 24 line); tested on Windows 11 x64 only | Android 8.0 or later, `arm64-v8a` |
 | Models | The provider you choose, or a local GGUF model | OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter and 19 more cloud providers; Ollama, LM Studio and llama.cpp locally, with no key | A GGUF model on the device, or the cloud model you choose |
 | What changed | [Desktop changelog](harness-ui/desktop/CHANGELOG.md) | [CLI changelog](cli/CHANGELOG.md) | [Mobile changelog](CHANGELOG.md) |
 
 **Shared core.** The PC app, the CLI and Code on the phone share the code that checks actions and reports results.
-They ship different revisions. CLI 0.7.3 uses the core of the PC app 0.2.7. Code on phone 0.1.53 uses the core of the PC app 0.2.6
-with an updated provider list. Chat on the phone has its own engine and checks.
+They ship different revisions. CLI 0.7.3 uses the core of the PC app 0.2.7. Code on phone 0.1.54 uses the core of the PC app 0.2.9
+(0.1.53 used the core of the PC app 0.2.6). Chat on the phone has its own engine and checks.
 
 **What changes.** The screen and the place it lives: a window on the PC, a terminal, a phone. The phone also acts on the
 device itself (torch, alarms, settings, other apps); the CLI works on the code of your project.
@@ -90,10 +90,12 @@ the files a turn changed, from checkpoints kept outside your repository and outs
   <br><em>The CLI asks the same way: the command, then your choice.</em>
 </p>
 
-**On the phone**, Code has the levels of the PC with the same names, on the core of the PC app 0.2.6: with “Writes to the
-project”, a command that writes or deletes outside the project asks you. In the rest of the app every tool declares
-whether it reads, writes or sends something out, with allow, ask or deny for each, and where the result can be observed,
-success depends on what actually happened.
+**On the phone**, Code has the levels of the PC with the same names, on the core of the PC app 0.2.9: with “Writes to the
+project”, writing a file outside the session folder asks you, while a command asks only for sensitive places (home, the
+project, the phone's folders), not for every folder outside. For a tool of a connector, a plugin or Tool Forge, the card on
+the device offers “Allow once” and “Deny”.
+In the rest of the app every tool declares whether it reads, writes or sends something out, with allow, ask or deny for
+each, and where the result can be observed, success depends on what actually happened.
 
 ## Known limits
 
@@ -111,10 +113,14 @@ Each release lists what it still does not do in its notes. The main ones today:
   as it is written; it is not a sandbox, and `bypassPermissions` should run only inside an isolation boundary you control:
   a program that writes a secret file or git hooks by itself is not seen. Context compaction with a local Ollama model is
   not yet verified end to end.
-- **Phone 0.1.53.** The Chat still runs on its own engine, with its own checks, and its own list of cloud providers: the
-  new ones are in Code only. If the keyboard is open when a permission card appears, the card can scroll out of view and
-  show only its buttons: close the keyboard and read the whole card before you choose. A tool result that contains a
-  secret in its text is shown as it is (also on the PC).
+- **Phone 0.1.54.** The fixes of this version are in Code; the Chat still runs on its own engine, with its own checks.
+  The Assistant and the folder trust of the PC app are not on the device. If the keyboard is open when a permission card
+  appears, the card can scroll out of view and show only its buttons: close the keyboard and read the whole card before
+  you choose. The new card for tools of connectors, plugins and Tool Forge is tested in the code, not yet live on a device.
+  In Code, keys and passwords in the results of tools are covered on the screen only. The cover knows the common forms,
+  not every secret: the result of reading an ordinary file can still show a short password, a password made only of
+  letters, the password of a `curl -u` command and an `Authorization: Basic` header. The exported session file keeps the
+  results as they were. The PC app does not cover the results of tools yet.
 - **Privacy policy.** [PRIVACY.md](PRIVACY.md) covers the PC app only; the phone app and the CLI are not covered yet.
 
 ## Install
@@ -143,7 +149,7 @@ The first time, a short guided setup asks only what is missing: whether to trust
 a model. [CLI guide →](cli/README.md)
 
 **Phone** — download the signed APK from the
-[latest mobile release](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.53) (all releases: tags `mobile-v*`),
+[latest mobile release](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.54) (all releases: tags `mobile-v*`),
 check it, and confirm the install from an unknown source. An app already on 0.1.46 or later updates itself.
 
 ```bash

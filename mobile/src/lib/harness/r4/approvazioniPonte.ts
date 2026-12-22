@@ -10,8 +10,10 @@ import type { DecisionePianoR4 } from './pianoChiave'
 export interface PonteApprovazioniR4 {
     politica: () => PoliticaSessioneR4
     leggiPolitica: () => Promise<void>
-    /** K3-AP3: con `figlia` la risposta va alla sotto-sessione che chiede, con `rispostoDa`. */
-    rispondi: (requestId: string, scelta: SceltaApprovazioneR4, tipo: string | null, figlia?: { sessionId: string }) => Promise<{ ok: boolean; sempreNonSalvato: boolean }>
+    /** Vero se la sessione sta su un altro PC: solo lì `siSoloSulPC` toglie il sì. Se il server è il telefono, il sì si dà qui. */
+    pcRemoto?: () => boolean
+    /** K3-AP3: con `figlia` la risposta va alla sotto-sessione che chiede, con `rispostoDa`. `soloSulPC`: il PC ha rifiutato il sì, la carta resta aperta. */
+    rispondi: (requestId: string, scelta: SceltaApprovazioneR4, tipo: string | null, figlia?: { sessionId: string }) => Promise<{ ok: boolean; sempreNonSalvato: boolean; soloSulPC?: true }>
     /** K3-AP2: la risposta alla carta delle domande (`POST /question`, con la rilettura del registro), la sessione e il giro in corso. */
     rispondiDomanda: (corpo: { requestId: string; status: string; answers?: Record<string, string | string[]> }, figlia?: { sessionId: string }) => Promise<
         { ok: true; riconciliata?: EsitoDomandaR4 } | { ok: false; stato: number | null; codice: string | null; messaggio: string }>

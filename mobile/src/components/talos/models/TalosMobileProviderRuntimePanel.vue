@@ -11,6 +11,8 @@ import { useChatController } from '@/stores/chatController'
 
 // N15: «Continue with ChatGPT» sta nel pannello di OpenAI. A richiesta: chi non apre OpenAI non scarica niente dell'accesso.
 const TalosMobileChatgptAccesso = defineAsyncComponent(() => import('@/components/talos/models/TalosMobileChatgptAccesso.vue'))
+// Riga 85 (owner 11/11 17:27, punto 2): la memoria della finestra di un modello del Codice, scritta su r4. A richiesta, come sopra.
+const TalosMobileMemoriaModelloR4 = defineAsyncComponent(() => import('@/components/talos/models/TalosMobileMemoriaModelloR4.vue'))
 
 /*
  * ⛔ PANEL-N15-01 (Pad, 13/10/2026): l'intestazione di OpenAI diceva solo «Non configurato», che parla della chiave API, anche
@@ -338,5 +340,7 @@ async function resetEndpoint(provider: TalosMobileProviderId): Promise<void> {
         </section>
         <!-- riga 281: i fornitori del registro di r4 che la chat non ha, per il Codice -->
         <TalosMobileProviderKeysR4 />
+        <!-- riga 85: la memoria della finestra di un modello, come la carta «Memoria del modello» del PC -->
+        <TalosMobileMemoriaModelloR4 />
     </div>
 </template>

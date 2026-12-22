@@ -1,3 +1,8 @@
+<script lang="ts">
+/** Un id per frase, unico anche con più carte aperte (come `TalosCodiceR4Approvazione.vue`). */
+let prossima = 0
+</script>
+
 <script setup lang="ts">
 /**
  * ⛔ K3 automazioni e fornitori (ledger `LEDGER-K3-AUTOMAZIONI-FORNITORI-COORDINAZIONE-2026-10-17.md`; owner 17/10 «Approva · Annulla ora,
@@ -13,7 +18,7 @@ import { Button } from '@/components/ui/button'
 import { useTalosI18n } from '@/i18n'
 import type { VoceApprovazioneR4 } from '@/lib/harness/r4/approvazioneChiave'
 import { TALOS_APPROVAZIONI_R4 } from '@/lib/harness/r4/approvazioniPonte'
-import { esitoApprovazioneR4, testoApprovazioneR4, type SceltaApprovazioneR4 } from '@/lib/harness/r4/approvazioniR4'
+import { esitoApprovazioneR4, fraseSoloSulPcR4, testoApprovazioneR4, type SceltaApprovazioneR4 } from '@/lib/harness/r4/approvazioniR4'
 import {
     bloccoCartaAutomazioneR4, bloccoCartaFornitoriR4, eCartaAutomazioneR4, notaDelTelefonoR4, testiCartaAutomazioneR4, testiCartaFornitoriR4, testoAutomazioniR4,
 } from '@/lib/harness/r4/automazioniR4'
@@ -33,18 +38,24 @@ const rispostaQui = ref(false)
 const inviando = ref(false)
 const partita = ref(false)
 const nonInviata = ref(false)
+/** Owner 20/12: sulla sessione di un PC alcune richieste si consentono solo lì (il segno della carta, o il 403 del PC); qui resta il no. */
+const rifiutatoDalPc = ref(false)
+const soloSulPc = computed(() => (ponte?.pcRemoto?.() ? fraseSoloSulPcR4(props.voce.azione, locale.value) : null)
+    ?? (rifiutatoDalPc.value ? fraseSoloSulPcR4({ siSoloSulPC: true }, locale.value) : null))
+const idSolo = `talos-codice-r4-automazione-solo-pc-${++prossima}`
 const esito = computed(() => (props.voce.esito ? esitoApprovazioneR4(props.voce.esito, { altrove: nataInAttesa && !rispostaQui.value }, locale.value) : null))
 const tono = computed(() => (props.voce.esito ? (props.voce.esito.approvato ? 'si' : 'no') : 'attesa'))
 
 async function rispondi(scelta: SceltaApprovazioneR4): Promise<void> {
-    if (!ponte || inviando.value || partita.value) return
+    if (!ponte || inviando.value || partita.value || (soloSulPc.value && scelta !== 'nega')) return
     inviando.value = true
     nonInviata.value = false
     rispostaQui.value = true
     const r = await ponte.rispondi(props.voce.requestId, scelta, null)
     if (!r.ok) {
         rispostaQui.value = false
-        nonInviata.value = true
+        if (r.soloSulPC) rifiutatoDalPc.value = true
+        else nonInviata.value = true
     } else partita.value = true
     inviando.value = false
 }
@@ -98,10 +109,11 @@ async function rispondi(scelta: SceltaApprovazioneR4): Promise<void> {
 
         <template v-if="!voce.esito">
             <div class="talos-codice-r4-approvazione__pulsanti mt-2">
-                <Button type="button" variant="ghost" data-scelta="nega" class="min-h-touch" :disabled="inviando || partita || !ponte" @click="rispondi('nega')">
+                <p v-if="soloSulPc" :id="idSolo" :role="rifiutatoDalPc ? 'alert' : undefined" data-parte="solo-sul-pc" class="w-full text-xs leading-5 text-[var(--talos-text)]">{{ soloSulPc }}</p>
+                <Button type="button" variant="ghost" data-scelta="nega" class="min-h-touch" :aria-describedby="soloSulPc ? idSolo : undefined" :disabled="inviando || partita || !ponte" @click="rispondi('nega')">
                     {{ testoAutomazioniR4('sezioni.automations.v2.card.cancel', locale) }}
                 </Button>
-                <Button type="button" data-scelta="unaVolta" class="min-h-touch" :disabled="inviando || partita || !ponte" @click="rispondi('unaVolta')">
+                <Button v-if="!soloSulPc" type="button" data-scelta="unaVolta" class="min-h-touch" :disabled="inviando || partita || !ponte" @click="rispondi('unaVolta')">
                     {{ testoAutomazioniR4('sezioni.automations.v2.card.approve', locale) }}
                 </Button>
             </div>

@@ -487,6 +487,32 @@ function forcedBroadSelection(
     return result
 }
 
+/*
+ * ⭐⭐ Owner 10/12 21:40, then 11/12 00:05 «Chiede con un tocco» (fourth adversarial privacy review, Q1-Q6): a Library
+ * document from ANOTHER chat enters only when the person attached or picked it for this message (`includedFileIds`), or when
+ * the model asked for it and the person tapped «Sì, solo per questa richiesta» on the card (`consentiti`, ids of THIS call).
+ * Text never opens anything: the closed list of phrases and the name rule are gone, because every list of words leaked on
+ * everyday sentences («si trova nella mia libreria», «because my library uses», «non cercare nella mia libreria», a file
+ * called `index.html`, two `documento.pdf` in two chats). Ids, never names. Same-chat documents stay as before. Unknown
+ * origin or unknown chat = another chat. When a document from another chat is admitted, `cercata` is true and the chat shows
+ * the step «Ho cercato nella Library». The PC never injects at all (harness-ui/src/library-policy-store.mjs:9-19).
+ */
+// cancello-libreria: fuori (la definizione della regola che il cancello usa)
+export function talosLibraryDocsInScope<T extends Pick<LibraryDoc, 'id' | 'originSessionId'>>(
+    docs: readonly T[],
+    options: { sessionId: string | null; includedFileIds?: readonly string[]; consentiti?: readonly string[] },
+): { docs: T[]; cercata: boolean } {
+    const ammessi = new Set([...(options.includedFileIds ?? []), ...(options.consentiti ?? [])])
+    let cercata = false
+    const scelti = docs.filter((doc) => {
+        if (options.sessionId && doc.originSessionId === options.sessionId) return true
+        if (!ammessi.has(doc.id)) return false
+        cercata = true
+        return true
+    })
+    return { docs: scelti, cercata }
+}
+
 export function selectTalosLibraryContext(
     docs: readonly LibraryDoc[],
     options: {

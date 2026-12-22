@@ -653,7 +653,7 @@ describe('⛔ il microfono non si riapre mentre TALOS parla', () => {
         expect(voce).toContain("async function stop(motivo = 'non dichiarato')")
         expect(voce).toMatch(/voce: STOP \(\$\{motivo\}\) mentre leggeva=/)
         expect(barra).toContain("lettura.stop('la barra apre il microfono')")
-        expect(chat).toContain("parlaSubito().stop('la chat apre il microfono')")
+        expect(chat).toContain("useTalosSpeech().stop('la chat apre il microfono')")
         // E ogni frase accodata/detta lascia la sua riga.
         expect(voce).toContain('voce: accodo ${numero}/${pronte.length}')
         expect(voce).toContain('voce: detta ${numero}/${pronte.length}')

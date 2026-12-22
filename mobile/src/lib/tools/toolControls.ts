@@ -8,15 +8,16 @@
 // `dynamic/ids.ts` è a ZERO dipendenze — non trascina Zod/i factory veri, e
 // non rompe il vincolo "leggero" di questo file. Vedi `isTalosAuthorizableToolName`.
 import { dynamicToolIdFromName } from '@/lib/tools/dynamic/ids'
+// 0.1.54: gli interruttori salvati coi nomi di prima (`web_read`, `library_search` …) valgono per i nomi del PC.
+import { talosInterruttoriDiPrima } from '@/lib/tools/nomiDelPc'
 
 export const TALOS_DEFAULT_AGENT_TOOL_ENABLED = Object.freeze({
-    library_list: true,
-    library_search: true,
+    library_find: true,
     library_read: true,
     library_file_origin: true,
     library_rename: true,
     library_delete: true,
-    notes_list: true,
+    notes_find: true,
     notes_create: true,
     notes_update: true,
     notes_delete: true,
@@ -24,8 +25,8 @@ export const TALOS_DEFAULT_AGENT_TOOL_ENABLED = Object.freeze({
     tasks_complete: true,
     tasks_update: true,
     tasks_delete: true,
-    tasks_list: true,
-    memory_search: true,
+    tasks_find: true,
+    memory_find: true,
     time_now: true,
     /*
      * ⭐ Acceso di serie come `time_now`: è una LETTURA di cose che la persona
@@ -41,7 +42,7 @@ export const TALOS_DEFAULT_AGENT_TOOL_ENABLED = Object.freeze({
      */
     calendar_write: true,
     web_search: true,
-    web_read: true,
+    naviga: true,
     document_create: true,
     generate_image: true,
     // Owner 2026-08-27: artefatti HTML interattivi in chat — isolati in
@@ -58,10 +59,10 @@ export const TALOS_DEFAULT_AGENT_TOOL_ENABLED = Object.freeze({
     local_models_status: true,
     /**
      * «Che ricerche ho fatto?» — owner 2026-08-03, per chiudere il blocco
-     * Ricerca. Acceso di serie come `library_list`: e' una lettura di cose che
+     * Ricerca. Acceso di serie come `library_find`: e' una lettura di cose che
      * l'utente ha creato lui, e senza di essa la domanda non ha risposta.
      */
-    research_list: true,
+    research_find: true,
     research_start: true,
     research_read: true,
     research_rename: true,
@@ -186,7 +187,7 @@ export function isTalosAuthorizableToolName(value: unknown): value is string {
 
 export function parseTalosAgentToolEnabled(value: unknown): TalosAgentToolEnabled {
     const record = value && typeof value === 'object' && !Array.isArray(value)
-        ? value as Record<string, unknown>
+        ? talosInterruttoriDiPrima(value as Record<string, unknown>)
         : {}
     return Object.fromEntries(TALOS_AGENT_TOOL_IDS.map((tool) => [
         tool,

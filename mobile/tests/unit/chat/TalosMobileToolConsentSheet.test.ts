@@ -316,3 +316,48 @@ describe('CONSENSO-DA-01 da quale chat, in breve', () => {
         wrapper.unmount()
     })
 })
+
+/**
+ * ⛔ Quarta revisione privacy 0.1.54 (owner 11/12 00:05, «Chiede con un tocco»): la scheda di un file di un'altra chat. Il titolo
+ * nomina il file, due scelte sole («No», «Sì, solo per questa richiesta»), niente «sempre», niente argomenti; in IT e in EN.
+ */
+describe('LIB-CARD-UI la scheda «dall altra chat»', () => {
+    it('due scelte, nessun «sempre», nessun argomento; il sì emette la risposta per questa richiesta', async () => {
+        const wrapper = mount(TalosMobileToolConsentSheet, {
+            props: {
+                title: 'Use “referto.pdf” from the other chat?',
+                description: 'The model wants to read this file from another chat. A yes covers only this request.',
+                input: { id: 'file-123' },
+                actions: ['read'] as const,
+                sessionTitle: 'Nuova chat',
+                pendingCount: 1,
+                allowPersistent: false,
+                altraChat: true,
+            },
+            global: { stubs: { Teleport: true } },
+        })
+        expect(wrapper.text()).toContain('Use “referto.pdf” from the other chat?')
+        expect(wrapper.find('[data-testid="talos-tool-consent-always"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-tool-consent-no-always"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="talos-tool-consent-arguments"]').exists()).toBe(false)
+        expect(wrapper.text()).not.toContain('file-123')
+        expect(wrapper.get('[data-testid="talos-tool-consent-allow-once"]').text()).toBe('Yes, only for this request')
+        expect(wrapper.get('[data-testid="talos-tool-consent-deny"]').text()).toBe('No')
+        await wrapper.get('[data-testid="talos-tool-consent-allow-once"]').trigger('click')
+        await wrapper.get('[data-testid="talos-tool-consent-deny"]').trigger('click')
+        expect(wrapper.emitted('allowTurn')).toHaveLength(1)
+        expect(wrapper.emitted('deny')).toHaveLength(1)
+        wrapper.unmount()
+    })
+
+    it('le parole ci sono in italiano e in inglese', async () => {
+        const { TALOS_IT_MESSAGES: it_ } = await import('@/i18n/locales/it')
+        const { TALOS_EN_MESSAGES: en } = await import('@/i18n/locales/en')
+        const chat = (lingua: unknown) => (lingua as { chat: Record<string, string> }).chat
+        expect(chat(it_).altraChatTitle).toBe('Usare «{name}» dall’altra chat?')
+        expect(chat(it_).altraChatYes).toBe('Sì, solo per questa richiesta')
+        expect(chat(it_).altraChatNo).toBe('No')
+        expect(chat(en).altraChatTitle).toBe('Use “{name}” from the other chat?')
+        expect(chat(en).altraChatYes).toBe('Yes, only for this request')
+    })
+})

@@ -8,7 +8,7 @@ import { talosProjectLocalToolConversation } from '@/lib/chat/localToolPromptPro
  * del telefono». La risposta arrivata in chat, per intero:
  *
  * ```
- *   tool_details library_list device_location
+ *   tool_details library_find device_location
  * ```
  *
  * Il nome della funzione è quello vero e i due argomenti sono i due strumenti
@@ -37,13 +37,13 @@ function intestazione(): string {
 describe('CHIAMATA-SCRITTA-COME-PROSA-01 il protocollo mostra la chiamata vera', () => {
     it('⛔ porta un esempio CONCRETO, non solo i segnaposto', () => {
         const testo = intestazione()
-        expect(testo).toContain('{"name":"tool_details","arguments":{"names":["device_location","library_list"]}}')
+        expect(testo).toContain('{"name":"tool_details","arguments":{"names":["device_location","library_find"]}}')
     })
 
     it('⛔ mostra anche la forma SBAGLIATA, cioè quella che ha prodotto davvero', () => {
         const testo = intestazione()
         expect(testo).toMatch(/wrong/i)
-        expect(testo).toContain('tool_details device_location library_list')
+        expect(testo).toContain('tool_details device_location library_find')
     })
 
     it('l\'esempio giusto viene PRIMA di quello sbagliato', () => {

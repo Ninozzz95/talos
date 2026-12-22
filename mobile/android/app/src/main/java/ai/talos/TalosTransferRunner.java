@@ -7,8 +7,10 @@ import android.util.Log;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
-import java.net.HttpURLConnection;
-import java.net.URL;
+
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
 
 /**
  * The loop. Every decision it takes belongs to a class that is proved on the
@@ -25,6 +27,12 @@ import java.net.URL;
  * unmoved by an NTP correction arriving in the middle of the night — the phone
  * with the wrong clock is disproportionately the cheap phone this feature is
  * for.
+ *
+ * ⛔ 0.1.56: the connection resolves the CDN's name through
+ * {@link TalosTransferDns}, which checks every answer and hands OkHttp exactly
+ * those, on the granted `Network` (its resolver and its socket factory). The
+ * platform `HttpURLConnection` resolved the name again on its own after the
+ * redirect check, so a name rebound to a private address was dialed unchecked.
  */
 public final class TalosTransferRunner {
 
@@ -76,8 +84,10 @@ public final class TalosTransferRunner {
     private final TalosModelStore.Slot slot;
     private final long totalBytes;
     private final String expectedSha256;
-    private final Network network;
     private final Host host;
+    /** Checks every address the connection dials; a refusal is final ({@link TalosTransferDns#refusal()}). */
+    private final TalosTransferDns dns;
+    private final OkHttpClient client;
 
     public TalosTransferRunner(
             TalosModelStore.Slot slot,
@@ -88,8 +98,13 @@ public final class TalosTransferRunner {
         this.slot = slot;
         this.totalBytes = totalBytes;
         this.expectedSha256 = expectedSha256;
-        this.network = network;
         this.host = host;
+        this.dns = new TalosTransferDns(network == null
+                ? TalosTransferRedirectPolicy.SYSTEM
+                : network::getAllByName);
+        this.client = TalosTransferDns.client(
+                network == null ? null : network.getSocketFactory(),
+                dns, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
     }
 
     /**
@@ -189,14 +204,12 @@ public final class TalosTransferRunner {
             TalosResumableSha256 digest,
             RandomAccessFile file,
             TalosModelDownloadPolicy.Step step) throws IOException {
-        HttpURLConnection connection = open(state.url);
-        if (connection == null) {
+        Request request = request(state.url, step);
+        if (request == null) {
             return pause(TalosModelDownloadPolicy.applyError(state));
         }
-        try {
-            connection.setRequestProperty(
-                    "Range", "bytes=" + step.rangeFrom + "-" + step.rangeTo);
-            int status = connection.getResponseCode();
+        try (Response connection = client.newCall(request).execute()) {
+            int status = connection.code();
 
             if (status != 200 && status != 206) {
                 TalosModelDownloadPolicy.Step next = TalosModelDownloadPolicy.applyStatus(
@@ -222,7 +235,7 @@ public final class TalosTransferRunner {
             file.seek(step.rangeFrom);
             byte[] buffer = new byte[BUFFER];
             long arrived = 0;
-            try (InputStream body = connection.getInputStream()) {
+            try (InputStream body = connection.body().byteStream()) {
                 int read;
                 while ((read = body.read(buffer)) >= 0) {
                     arrived += read;
@@ -249,11 +262,17 @@ public final class TalosTransferRunner {
             if (arrived == 0) return pause(TalosModelDownloadPolicy.applyError(state));
             return true;
         } catch (IOException dropped) {
+            String refused = dns.refusal();
+            if (refused != null) {
+                // Not a network fault: the name now points inside. Retrying would
+                // only ask the same resolver again, so the download ends here.
+                commit(state, digest, file, SystemClock.elapsedRealtime());
+                host.onFinished(refused);
+                return false;
+            }
             Log.w(TAG, "transfer failed: "
                     + dropped.getClass().getSimpleName() + ": " + dropped.getMessage());
             return pause(TalosModelDownloadPolicy.applyError(state));
-        } finally {
-            connection.disconnect();
         }
     }
 
@@ -299,20 +318,21 @@ public final class TalosTransferRunner {
         host.onFinished(null);
     }
 
-    private HttpURLConnection open(String address) {
+    /**
+     * The ranged GET, or null when the address cannot even be parsed. Redirects
+     * are not followed by the client ({@link TalosTransferDns#client}): a
+     * redirect off the signed address has to be seen to know the signature
+     * expired, not swallowed as a success.
+     */
+    private static Request request(String address, TalosModelDownloadPolicy.Step step) {
         try {
-            URL url = new URL(address);
-            HttpURLConnection connection = (HttpURLConnection) (network == null
-                    ? url.openConnection()
-                    : network.openConnection(url));
-            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            connection.setReadTimeout(READ_TIMEOUT_MS);
-            // Followed by hand: a redirect off the signed address has to be seen
-            // to know the signature expired, not swallowed as a success.
-            connection.setInstanceFollowRedirects(false);
-            connection.setRequestProperty("Accept-Encoding", "identity");
-            return connection;
-        } catch (IOException | RuntimeException refused) {
+            return new Request.Builder()
+                    .url(address)
+                    .get()
+                    .header("Range", "bytes=" + step.rangeFrom + "-" + step.rangeTo)
+                    .header("Accept-Encoding", "identity")
+                    .build();
+        } catch (RuntimeException refused) {
             Log.w(TAG, "open failed: "
                     + refused.getClass().getSimpleName() + ": " + refused.getMessage());
             return null;
@@ -320,8 +340,8 @@ public final class TalosTransferRunner {
     }
 
     /** The Hub sends no Retry-After; other hosts might, so it is read if present. */
-    private static Long retryAfter(HttpURLConnection connection) {
-        String header = connection.getHeaderField("Retry-After");
+    private static Long retryAfter(Response connection) {
+        String header = connection.header("Retry-After");
         if (header == null) return null;
         try {
             return Long.parseLong(header.trim());

@@ -1,6 +1,7 @@
 import { newTalosMobileId } from '@/lib/mobileIds'
 import type { TalosLocalChatSession } from '@/repositories/chatRepository'
 import { productionChatRepository } from '@/repositories/productionChatRepositorySingleton'
+import { useSettingsStore } from '@/stores/settings'
 
 /**
  * Codice (Harness) sessions — real, on-device rows in the SAME
@@ -77,6 +78,18 @@ export async function renameCodiceSession(sessionId: string, title: string): Pro
     return productionChatRepository.renameSession(sessionId, title)
 }
 
+/**
+ * ⛔⛔ Telefono 0.1.55, R3 dal Codice (owner 11/12 11:41): una sessione Codice è una riga della stessa tabella delle chat e le sue
+ * ricevute se ne vanno con lei, quindi PRIMA passa dalla stessa ripulitura della Chat (`talosTogliInclusioniDellaChatCancellata`):
+ * l'inclusione globale messa dal modello da qui esce dalle altre chat, il file resta, le scelte della persona restano. Un errore ferma
+ * la cancellazione, così la prova resta.
+ */
 export async function deleteCodiceSession(sessionId: string): Promise<void> {
+    const settings = useSettingsStore()
+    const { talosTogliInclusioniDellaChatCancellata } = await import('@/lib/library/togliInclusioniDellaChatCancellata')
+    await talosTogliInclusioniDellaChatCancellata(
+        { settings, repository: productionChatRepository, impostazioniLette: settings.impostazioniLette() },
+        sessionId,
+    )
     await productionChatRepository.deleteSession(sessionId)
 }

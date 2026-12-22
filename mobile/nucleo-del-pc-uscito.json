@@ -1,7 +1,7 @@
 {
   "schema": "talos.nucleo-del-pc-uscito.v1",
-  "perche": "Riga 28: il telefono esce solo col nucleo del PC uscito, confrontato per impronte (giudice 18/11 11:48, decisione 402). Il commit del PC uscito (privato, e «pubblico» come sta nel deposito pubblico dove gira la release, stesso nucleo) sta scritto qui e in nessun altro posto: lo legge scripts/guardia-nucleo-pc.mjs.",
-  "pc": "0.2.6",
-  "commit": "dcf38bf9b0502fb5918f69c4e167367d18be4ae6",
-  "pubblico": "9347c1f6ad51bb2c8d91d86d88ea437d654f15fe"
+  "perche": "Riga 28: il telefono esce solo col nucleo del PC uscito, confrontato per impronte (giudice 18/11 11:48, decisione 402). Il commit del PC uscito (privato, e «pubblico» come sta nel deposito pubblico dove gira la release, stesso nucleo) sta scritto qui e in nessun altro posto: lo legge scripts/guardia-nucleo-pc.mjs. Dall 11/12 punta al PC 0.2.7 (decisione owner: stesso nucleo del telefono, 486 file, 0 diversi).",
+  "pc": "0.2.9",
+  "commit": "5c79abcbd95b34760f07088202dfe882c583109c",
+  "pubblico": "b8dd7c1f80b48257346bf6bf917170e838044c5c"
 }

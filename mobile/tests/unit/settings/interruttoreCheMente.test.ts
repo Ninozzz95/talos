@@ -10,7 +10,7 @@
  * `allow`, e la sonda sul Pad diceva `offerti=59` **senza `web_search`** —
  * perché nessun motore di ricerca era mai stato scelto e la dipendenza `web` del
  * toolset fa `if (!source) return null`. Messa la chiave Tavily dalla schermata
- * vera: `offerti=61 [web_search, web_read, …]`. La differenza di **due** è la
+ * vera: `offerti=61 [web_search, naviga, …]`. La differenza di **due** è la
  * prova che la causa era quella.
  *
  * ⇒ Da fuori, «acceso ma manca il pezzo a monte» e «acceso e bloccato dai
@@ -31,7 +31,7 @@ const settings = vi.hoisted(() => ({
         tools: { read: 'allow', write: 'allow', outbound: 'allow' },
         tools_chosen: ['read', 'write', 'outbound'],
         search: { source: null as string | null },
-        agent_tools: { web_search: true, web_read: true } as Record<string, boolean>,
+        agent_tools: { web_search: true, naviga: true } as Record<string, boolean>,
         tool_authorizations: { schema_version: 1, revision: 0, grants: {} as Record<string, unknown> },
     },
     setAgentToolEnabled: vi.fn(async () => {}),
@@ -53,14 +53,14 @@ beforeEach(() => {
     vi.clearAllMocks()
     settings.state.search.source = null
     settings.state.agent_tools.web_search = true
-    settings.state.agent_tools.web_read = true
+    settings.state.agent_tools.naviga = true
 })
 
 describe('l’interruttore che mente', () => {
     it('il catalogo dichiara CHI dipende dal motore, e sono i due tool web', () => {
         // Non un numero scritto a mano: se nasce un terzo tool che esce sul web
         // passando dal motore, deve dichiararlo — o questa riga lo scopre.
-        expect([...DIPENDENTI].sort()).toEqual(['web_read', 'web_search'])
+        expect([...DIPENDENTI].sort()).toEqual(['naviga', 'web_search'])
         // E nessun altro lo dichiara per sbaglio: il requisito non è decorativo.
         expect(TALOS_AGENT_TOOL_CONTROLS.filter((tool) => tool.richiede).length).toBe(2)
     })

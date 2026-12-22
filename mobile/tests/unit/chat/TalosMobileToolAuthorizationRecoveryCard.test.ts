@@ -93,3 +93,40 @@ describe('TalosMobileToolAuthorizationRecoveryCard', () => {
         wrapper.unmount()
     })
 })
+
+/*
+ * Row 23 (telefono di lato): a phone lying sideways is 360-411 points tall. The card grew upwards from the bottom with no
+ * ceiling, so with a few tools and the reason its title and its close button left the screen. Like the consent sheet
+ * (`TalosMobileToolConsentSheet.vue`, `max-h-[85dvh]` and a scrolling middle): the title row and the buttons stay, the
+ * middle scrolls.
+ */
+describe('TalosMobileToolAuthorizationRecoveryCard fits a phone lying sideways (row 23)', () => {
+    it('RECOVERY-LATO-01 a ceiling of 85dvh, title row and buttons fixed, the middle scrolls', () => {
+        const w = mount(TalosMobileToolAuthorizationRecoveryCard, {
+            props: {
+                sessionTitle: 'Quarterly planning',
+                tools: [
+                    { tool: 'document_create', actions: ['write'] },
+                    { tool: 'document_create', actions: ['read'] },
+                    { tool: 'document_create', actions: ['delete'] },
+                ],
+                recoveryCount: 2,
+                busy: false,
+                error: 'timeout',
+            },
+            global: { stubs: { Teleport: true } },
+        })
+        const carta = w.get('[data-testid="talos-tool-recovery"]')
+        expect(carta.classes()).toEqual(expect.arrayContaining(['flex', 'flex-col', 'max-h-[85dvh]']))
+        const corpo = carta.get('[data-testid="talos-tool-recovery-corpo"]')
+        expect(corpo.classes()).toEqual(expect.arrayContaining(['min-h-0', 'flex-1', 'overflow-y-auto']))
+        expect(corpo.find('[data-testid="talos-tool-recovery-reason"]').exists()).toBe(true)
+        expect(corpo.findAll('.rounded-xl.border')).toHaveLength(3)
+        expect(corpo.find('#talos-tool-recovery-title').exists(), 'the title stays out of the scroll').toBe(false)
+        expect(corpo.find('[data-testid="talos-tool-recovery-later"]').exists()).toBe(false)
+        expect(corpo.find('[data-testid="talos-tool-recovery-cancel"]').exists(), 'the buttons stay out of the scroll').toBe(false)
+        for (const figlio of Array.from(carta.element.children)) {
+            if (figlio !== corpo.element) expect(figlio.classList.contains('shrink-0'), figlio.outerHTML.slice(0, 80)).toBe(true)
+        }
+    })
+})

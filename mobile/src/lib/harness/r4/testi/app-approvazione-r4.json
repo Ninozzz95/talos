@@ -5,6 +5,26 @@
     "sha256": "3520e3b597a275ab341a6976bf50c5f7492fbc8e78c53c64a192462a80ecd124",
     "prefisso": "approval."
   },
+  "origineVoci": [
+    {
+      "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
+      "percorso": "harness-ui/frontend/src/i18n/testi/app.js",
+      "sha256": "1c3a778cf24b0d3047f9dafcf9f09fa98655723a80da52e9b51256cb1a37ff40",
+      "voci": [
+        "approval.wantsRunCommandGitHooks",
+        "approval.wantsPauseAgent",
+        "approval.wantsPauseAllAgents",
+        "approval.trifecta",
+        "approval.wantsRetryAgent",
+        "approval.wantsRetryAllAgents"
+      ]
+    }
+  ],
+  "vociDelTelefono": {
+    "approval.trifectaTitle": "Il PC dice «da questo PC»: qui i dati escono dal telefono.",
+    "approval.wantsRunCommandControlFile": "Il PC dice «su questo computer»: qui TALOS gira sul telefono.",
+    "approval.wantsRunCommandGitRuns": "Il PC non ha una frase per `gitEsegue`: la carta diceva solo «Vuole eseguire un comando:» senza il perché."
+  },
   "it": {
     "approval.appliesOnce": "Vale solo per questa richiesta",
     "approval.allowSession": "Consenti per questa sessione",
@@ -23,7 +43,7 @@
     "approval.wantsReadFile": "Vuole leggere questo file:",
     "approval.wantsListFolder": "Vuole vedere i file di questa cartella:",
     "approval.wantsRunCommand": "Vuole eseguire questo comando nel terminale:",
-    "approval.wantsRunCommandGitHooks": "Vuole eseguire un comando che cambia le impostazioni di git di questo progetto: possono far partire programmi più tardi, quando usi git. Solo tu puoi consentirlo, una volta:",
+    "approval.wantsRunCommandGitHooks": "Vuole eseguire un comando che cambia le impostazioni di git di questo progetto: possono far partire programmi ora o più tardi, quando usi git. Solo tu puoi consentirlo, una volta:",
     "approval.wantsCreateDocument": "Vuole creare un documento (formato {formato})",
     "approval.wantsRunTests": "Vuole eseguire la suite di test:",
     "approval.wantsDeepResearchOf": "Vuole avviare una ricerca approfondita: {domanda}",
@@ -39,11 +59,11 @@
     "approval.wantsChangeSomething": "Vuole eseguire un'azione che modifica qualcosa.",
     "approval.wantsStopAgent": "Vuole fermare un sotto-agente, e quelli che ha avviato.",
     "approval.wantsStopAllAgents": "Vuole fermare tutti i sotto-agenti al lavoro, e quelli che hanno avviato.",
-    "approval.wantsPauseAgent": "Vuole mettere in pausa un sotto-agente: finisce l'attrezzo che sta usando, poi aspetta.",
-    "approval.wantsPauseAllAgents": "Vuole mettere in pausa tutti i sotto-agenti al lavoro: ognuno finisce l'attrezzo che sta usando, poi aspetta.",
+    "approval.wantsPauseAgent": "Vuole mettere in pausa un sotto-agente: finisce lo strumento che sta usando, poi aspetta.",
+    "approval.wantsPauseAllAgents": "Vuole mettere in pausa tutti i sotto-agenti al lavoro: ognuno finisce lo strumento che sta usando, poi aspetta.",
     "approval.wantsResumeAgent": "Vuole riprendere un sotto-agente in pausa.",
     "approval.wantsResumeAllAgents": "Vuole riprendere tutti i sotto-agenti in pausa.",
-    "approval.trifecta": "Questa chiamata chiude la trifecta: dati privati, contenuto non attendibile e un modo per farli uscire.",
+    "approval.trifecta": "Questa chiamata mette insieme tre cose: i tuoi dati privati, un contenuto non attendibile e un modo per mandarli fuori.",
     "approval.whyToolGate": "Chiede perché la regola di «{attrezzo}» è «Chiedi conferma», anche con la sessione su «{politica}».",
     "approval.whyOnRequest": "Chiede perché la sessione è su «{politica}»: ogni azione che cambia qualcosa passa da te.",
     "approval.whyKernel": "Chiede perché il kernel considera questa azione da confermare, anche con la sessione su «{politica}».",
@@ -58,7 +78,12 @@
     "approval.badgeStartAgent": "Chiede di avviare un agente",
     "approval.badgeRepeating": "Chiede se continuare",
     "approval.badgePermission": "Chiede il permesso",
-    "approval.answerNotSent": "La risposta non è partita: riprova."
+    "approval.answerNotSent": "La risposta non è partita: riprova.",
+    "approval.wantsRetryAgent": "Vuole riprovare un sotto-agente che non è riuscito.",
+    "approval.wantsRetryAllAgents": "Vuole riprovare tutti i sotto-agenti che non sono riusciti.",
+    "approval.trifectaTitle": "I tuoi dati privati potrebbero uscire da questo telefono.",
+    "approval.wantsRunCommandControlFile": "Vuole eseguire un comando che tocca le impostazioni di Uso del computer (cosa TALOS può fare su questo telefono). Solo tu puoi consentirlo, una volta:",
+    "approval.wantsRunCommandGitRuns": "Vuole eseguire un comando git, ma le impostazioni di git di questa cartella possono far partire un altro programma. Consentilo solo se ti fidi di questa cartella:"
   },
   "en": {
     "approval.appliesOnce": "Applies only to this request",
@@ -78,7 +103,7 @@
     "approval.wantsReadFile": "It wants to read this file:",
     "approval.wantsListFolder": "It wants to see the files in this folder:",
     "approval.wantsRunCommand": "It wants to run this command in the terminal:",
-    "approval.wantsRunCommandGitHooks": "It wants to run a command that changes the git settings of this project: they can start programs later, when you use git. Only you can allow it, one time:",
+    "approval.wantsRunCommandGitHooks": "It wants to run a command that changes the git settings of this project: they can start programs now or later, when you use git. Only you can allow it, one time:",
     "approval.wantsCreateDocument": "It wants to create a document (format {formato})",
     "approval.wantsRunTests": "It wants to run the test suite:",
     "approval.wantsDeepResearchOf": "It wants to start a deep research: {domanda}",
@@ -98,7 +123,7 @@
     "approval.wantsPauseAllAgents": "It wants to pause all the sub-agents at work: each finishes the tool it is using, then waits.",
     "approval.wantsResumeAgent": "It wants to resume a paused sub-agent.",
     "approval.wantsResumeAllAgents": "It wants to resume all the paused sub-agents.",
-    "approval.trifecta": "This call completes the trifecta: private data, untrusted content and a way to get it out.",
+    "approval.trifecta": "This call brings three things together: your private data, content that cannot be trusted and a way to send it out.",
     "approval.whyToolGate": "It asks because the rule for “{attrezzo}” is “Ask for confirmation”, even with the session on “{politica}”.",
     "approval.whyOnRequest": "It asks because the session is on “{politica}”: every action that changes something goes through you.",
     "approval.whyKernel": "It asks because the kernel treats this action as one to confirm, even with the session on “{politica}”.",
@@ -113,6 +138,11 @@
     "approval.badgeStartAgent": "Asks to start an agent",
     "approval.badgeRepeating": "Asks whether to go on",
     "approval.badgePermission": "Asks for permission",
-    "approval.answerNotSent": "The answer was not sent: try again."
+    "approval.answerNotSent": "The answer was not sent: try again.",
+    "approval.wantsRetryAgent": "It wants to retry a sub-agent that failed.",
+    "approval.wantsRetryAllAgents": "It wants to retry all the sub-agents that failed.",
+    "approval.trifectaTitle": "Your private data could leave this phone.",
+    "approval.wantsRunCommandControlFile": "It wants to run a command that touches the Computer use settings (what TALOS may do on this phone). Only you can allow it, one time:",
+    "approval.wantsRunCommandGitRuns": "It wants to run a git command, but the git settings of this folder can start another program. Allow it only if you trust this folder:"
   }
 }

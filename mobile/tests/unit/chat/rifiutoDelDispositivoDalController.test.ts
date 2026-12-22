@@ -65,7 +65,7 @@ function setup(lingua: 'en' | 'it' = 'en', senzaAttrezzi = false) {
         model_lab: { schema_version: 1, manual_models: [], model_overrides: {}, provider_runtime: {}, probe_results: {} },
         tone: { preset: 'balanced' }, shell: { library_context_enabled: false, library_autosave_generated: false },
         search: { source: null, endpoint: null }, tools: { read: 'allow', write: 'ask', outbound: 'deny' },
-        agent_tools: senzaAttrezzi ? { time_now: false, notes_list: false, document_create: false } : { time_now: true, notes_list: true, document_create: true }, tool_authorizations: TALOS_EMPTY_TOOL_AUTHORIZATIONS,
+        agent_tools: senzaAttrezzi ? { time_now: false, notes_find: false, document_create: false } : { time_now: true, notes_find: true, document_create: true }, tool_authorizations: TALOS_EMPTY_TOOL_AUTHORIZATIONS,
         local_engine_probe: { consent: 'declined' },
     })
     const deps = {
@@ -110,13 +110,26 @@ async function caso(nome: string, { scambi = 7, tetti, domanda = 'ancora una dom
 const FORNITORE = /can safely (give|allocate)|può darne .* in sicurezza|allocare in sicurezza/i
 
 describe('Revisore A — rifiuto del dispositivo lungo controller → store (v1623, v1626)', () => {
-    it('RA6-01 caso (2) del Tester: tetto 4.096 al momento dell\'invio; mai il testo del fornitore', async () => {
+    /*
+     * Giudice 20/12/2026: RA6-01 divisa in due. Col nucleo del PC 0.2.9 il testo del modello è più lungo e resta uguale al PC: a 4.096 il
+     * riassunto non entra più e non si tenta nemmeno. Quello che conta: la frase chiara coi numeri, mai perdita muta né errore grezzo; e
+     * il riassunto che parte dove entra davvero.
+     */
+    it('RA6-01 tetto 4.096 al momento dell\'invio: la frase chiara coi numeri, mai il testo del fornitore', async () => {
         const e = await caso('RA6-01', { tetti: [4_096] })
         expect(e.schermo ?? '').not.toMatch(FORNITORE)
         expect(e.codice).not.toBe('PROVIDER_CHAT_FAILED')
-        // Il riassunto stesso è rifiutato: niente «col riassunto più breve», e il numero è quello della richiesta che il dispositivo ha contato.
-        expect(e.riassunti).toBe(1)
-        expect(e.schermo).toBe(talosTestT('en')('chat.compaction.deviceTooLongMeasured', { required: String(e.pesoPrima), available: '4096' }))
+        expect(e.rispostaSalvata).toBe(false)
+        const servono = Number(/about (\d+) tokens/.exec(e.schermo ?? '')?.[1])
+        expect(servono).toBeGreaterThan(4_096)
+        expect(e.schermo).toBe(talosTestT('en')('chat.compaction.noRoomForSummary', { required: String(servono), available: '4096' }))
+    })
+    // Misurata il 20/12/2026 a passi di 8 token: a 8.704 il riassunto è rifiutato, a 8.712 entra. Se il testo del PC cambia, si rimisura.
+    it('RA6-01b dalla finestra in cui il riassunto entra, il riassunto parte e la risposta arriva', async () => {
+        const e = await caso('RA6-01b', { tetti: [8_712] })
+        expect(e.schermo).toBeNull()
+        expect([e.riassunti, e.salvati]).toEqual([1, 1])
+        expect(e.rispostaSalvata).toBe(true)
     })
     it('RA6-02 caso (1) del Tester: messaggio di ~2.137 token, tetto 3.328: il testo nuovo coi numeri', async () => {
         const e = await caso('RA6-02', { tetti: [3_328], domanda: `${'parola '.repeat(2_137 * 4 / 7 | 0)}` })

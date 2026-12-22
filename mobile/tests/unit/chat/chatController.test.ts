@@ -283,15 +283,14 @@ function makeDeps() {
          */
         tools_chosen: ['read', 'write', 'outbound'] as const,
         agent_tools: {
-            library_list: true,
-            library_search: true,
+            library_find: true,
             library_read: true,
-            notes_list: true,
-            tasks_list: true,
-            memory_search: true,
+            notes_find: true,
+            tasks_find: true,
+            memory_find: true,
             time_now: true,
             web_search: true,
-            web_read: true,
+            naviga: true,
             document_create: true,
             generate_image: true,
             library_export: true,
@@ -401,6 +400,20 @@ function makeDeps() {
         settings,
     }
     return { store, endpoints, request, chatRepository, settings, deps }
+}
+
+/** Owner 10/12 21:40: la Library di ALTRE chat entra solo su richiesta; queste prove parlano della stessa chat. */
+async function libreriaDiQuestaChat(
+    chatRepository: TalosChatRepository,
+    controller: { chat: { activeSession: { value: { id: string } | null | undefined } }; newSession(): Promise<void> },
+): Promise<void> {
+    if (!controller.chat.activeSession.value) await controller.newSession()
+    const sessionId = controller.chat.activeSession.value?.id
+    if (!sessionId) throw new Error('nessuna chat attiva')
+    for (const file of await chatRepository.listVaultFileSummaries()) {
+        if (file.metadata.origin_session_id !== undefined) continue
+        await chatRepository.updateVaultFile(file.id, { metadata: { ...file.metadata, origin_session_id: sessionId } })
+    }
 }
 
 async function createBroadAnswerGuardDocuments(
@@ -1182,7 +1195,9 @@ describe('chatController', () => {
 
         const controller = createChatController(deps)
         await controller.init()
-        await controller.send('For this response use relevant Library sources about OmniRoute')
+        // Owner 11/12 00:05: le fonti della Library di questa prova sono di QUESTA chat; quelle di un'altra chat entrano solo col tocco.
+        await libreriaDiQuestaChat(chatRepository, controller)
+        await controller.send('For this response use my Library sources about OmniRoute')
         expect(controller.pendingToolAuthorizations.value).toHaveLength(1)
         await controller.decideToolAuthorization(
             controller.pendingToolAuthorizations.value[0]!.request_id,
@@ -1224,10 +1239,31 @@ describe('chatController', () => {
         expect(providerPayloads[2]).not.toContain('TURN_GARDEN_SENTINEL')
     }, 20_000)
 
+    // 0.1.54 (owner 10/12/2026): un modello non locale riceve i testi del PC dalla stessa fonte (`istruzioniDelPc.ts`).
+    it('IPC-05 il prompt di un modello in cloud porta le istruzioni del PC, senza tool_search né righe del codice', async () => {
+        const { deps, store, request } = makeDeps()
+        store.set('anthropic', 'sk-ant')
+        const controller = createChatController(deps)
+        await controller.init()
+        await controller.selectModel('anthropic:claude-live')
+        await controller.send('ciao')
+
+        const completion = request.mock.calls
+            .map(([call]) => call)
+            .find((call) => call.url.includes('anthropic.com/v1/messages'))
+        const system = JSON.stringify(completion?.data.system)
+        expect(system).toContain('Finish the job')
+        expect(system).toContain('Put in one reply every call you can already decide; reads run together.')
+        expect(system).toContain('Choosing tools')
+        expect(system).not.toContain('Around three at once is a good target.')
+        expect(system).not.toContain('tool_search')
+        expect(system).not.toContain('A file edit without an error has changed the file')
+    })
+
     it('AGENT-TOOLS-06 sends only enabled tool schemas for a natural-language request', async () => {
         const { deps, store, settings, request } = makeDeps()
         store.set('anthropic', 'sk-ant')
-        settings.state.agent_tools.library_search = false
+        settings.state.agent_tools.library_find = false
         Object.assign(settings.state, {
             shell: {
                 library_context_enabled: true,
@@ -1245,8 +1281,9 @@ describe('chatController', () => {
             .map(([call]) => call)
             .find((call) => call.url.includes('anthropic.com/v1/messages'))
         const names = (completion?.data.tools as Array<{ name: string }>).map((tool) => tool.name)
-        expect(names).toContain('library_list')
-        expect(names).not.toContain('library_search')
+        // 0.1.54: un solo attrezzo per elencare e cercare; spento quello, la lettura resta.
+        expect(names).toContain('library_read')
+        expect(names).not.toContain('library_find')
     })
 
     it('P1-CTX-COMPAT-07 LIB-REVOKE-05 denies an offered Library call when access is withdrawn before execution', async () => {
@@ -1290,7 +1327,7 @@ describe('chatController', () => {
                             content: [{
                                 type: 'tool_use',
                                 id: 'toolu-library-revoked',
-                                name: 'library_list',
+                                name: 'library_find',
                                 input: { origin: 'all', file_type: 'all', page_size: 20 },
                             }],
                         },
@@ -1323,7 +1360,7 @@ describe('chatController', () => {
         )
         expect(activity).toEqual(expect.arrayContaining([
             expect.objectContaining({
-                operation: 'tool.library_list',
+                operation: 'tool.library_find',
                 status: 'failed',
                 payload: expect.objectContaining({ outcome: 'denied' }),
             }),
@@ -1383,7 +1420,7 @@ describe('chatController', () => {
         }
     })
 
-    it('P1-LIB-NL-01 answers an Italian browse request through library_list and audits every file', async () => {
+    it('P1-LIB-NL-01 answers an Italian browse request through library_find and audits every file', async () => {
         const { deps, store, settings, chatRepository, request } = makeDeps()
         store.set('anthropic', 'sk-ant')
         Object.assign(settings.state, {
@@ -1435,7 +1472,7 @@ describe('chatController', () => {
                             content: [{
                                 type: 'tool_use',
                                 id: 'toolu-library-list',
-                                name: 'library_list',
+                                name: 'library_find',
                                 input: {
                                     origin: 'all',
                                     file_type: 'all',
@@ -1470,24 +1507,26 @@ describe('chatController', () => {
             .map(([call]) => call)
             .filter((call) => call.url.includes('anthropic.com/v1/messages'))
         expect(messageCalls[0].data.tools).toEqual(expect.arrayContaining([
-            expect.objectContaining({ name: 'library_list' }),
+            expect.objectContaining({ name: 'library_find' }),
         ]))
         const secondRound = JSON.stringify(messageCalls[1].data.messages)
-        for (let index = 1; index <= 12; index += 1) {
-            expect(secondRound).toContain(`generated-library-${index.toString().padStart(2, '0')}`)
-        }
+        // ⛔ Owner 11/12 00:05: i dodici file sono di ALTRE chat. Al modello vanno il numero e al più 10 id; nomi e testo restano qui.
+        expect(secondRound).toContain('12 files from other chats are not listed')
+        expect(secondRound).toContain('(and 2 more)')
+        expect(new Set(secondRound.match(/generated-library-\d\d/g) ?? []).size).toBe(10)
+        expect(secondRound).not.toMatch(/Documento \d/)
         expect(secondRound).not.toContain('Private body')
 
         const sessionId = controller.chat.activeSession.value!.id
         const activity = await chatRepository.listSessionToolActivities(sessionId)
         expect(activity).toEqual(expect.arrayContaining([
             expect.objectContaining({
-                operation: 'tool.library_list',
+                operation: 'tool.library_find',
                 status: 'succeeded',
                 evidence: expect.objectContaining({
-                    total_size: 12,
-                    returned: 12,
-                    next_page_token: null,
+                    total_size: 0,
+                    returned: 0,
+                    other_chats: 12,
                 }),
             }),
         ]))
@@ -2225,6 +2264,12 @@ describe('chatController', () => {
         })
         await controller.init()
         await controller.send('salva Quarterly Report.pdf nella memoria del telefono')
+        // ⛔ Quinta revisione privacy 0.1.54 (A2): un file che non è di questa chat si esporta solo col sì sulla scheda
+        await vi.waitFor(() => expect(controller.pendingToolAuthorizations.value[0]).toMatchObject({
+            tool: 'library_export', altra_chat: { file_id: 'vault-export', file_name: 'Quarterly Report.pdf' },
+        }), { timeout: 10_000, interval: 20 })
+        expect(readFilePreview).not.toHaveBeenCalled()
+        await controller.decideToolAuthorization(controller.pendingToolAuthorizations.value[0]!.request_id, 'allow_turn')
 
         expect(readFilePreview).toHaveBeenCalledWith('vault-export')
         expect(deviceFileSave.saveTalosVaultFileToDevice).toHaveBeenCalledWith({
@@ -2339,7 +2384,7 @@ describe('chatController', () => {
                             content: [{
                                 type: 'tool_use',
                                 id: 'toolu-library-search',
-                                name: 'library_search',
+                                name: 'library_find',
                                 input: {
                                     query: 'ds4 inference engine Salvatore Sanfilippo antirez',
                                     limit: 5,
@@ -2384,7 +2429,12 @@ describe('chatController', () => {
             vaultService,
         })
         await controller.init()
-        await controller.send('puoi cercare ancora il pfd ds4 nella libreria?')
+        await controller.send('puoi cercare ancora il pfd ds4 nella mia libreria?')
+        // ⛔ Owner 11/12 00:05: il PDF è di un'altra chat. La ricerca dà solo l'id; la lettura apre la scheda, e qui la persona dice sì.
+        expect(controller.pendingToolAuthorizations.value).toHaveLength(1)
+        expect(controller.pendingToolAuthorizations.value[0]!.altra_chat)
+            .toEqual({ file_id: 'vault-ds4', file_name: 'ds4-inference-engine-antirez.pdf' })
+        await controller.decideToolAuthorization(controller.pendingToolAuthorizations.value[0]!.request_id, 'allow_once')
 
         const messageCalls = request.mock.calls
             .map(([call]) => call)
@@ -2396,8 +2446,12 @@ describe('chatController', () => {
             'DwarfStar 4 is an inference engine by Salvatore Sanfilippo.',
         )
         expect(JSON.stringify(messageCalls[1].data.messages)).toContain('vault-ds4')
-        expect(JSON.stringify(messageCalls[1].data.messages)).toContain('origin: generated')
-        expect(JSON.stringify(messageCalls[1].data.messages)).not.toContain('uploaded-photo-')
+        // ⛔ Sesta revisione (B3): le altre chat non si confrontano con la ricerca. Arrivano tutti gli id, nessun nome e nessun
+        // «combacia»: dire quale file combacia era un oracolo sul contenuto di file non concessi.
+        expect(JSON.stringify(messageCalls[1].data.messages)).toContain('5 files from other chats were not searched')
+        expect(JSON.stringify(messageCalls[1].data.messages)).not.toContain('also match')
+        expect(JSON.stringify(messageCalls[1].data.messages)).not.toContain('ds4-inference-engine-antirez')
+        expect(JSON.stringify(messageCalls[1].data.messages)).not.toContain('IMG_2026072')
         expect(JSON.stringify(messageCalls[2].data.messages)).toContain(
             'DwarfStar 4 is an inference engine by Salvatore Sanfilippo.',
         )
@@ -2410,11 +2464,11 @@ describe('chatController', () => {
         const activity = await chatRepository.listSessionToolActivities(sessionId)
         expect(activity).toEqual(expect.arrayContaining([
             expect.objectContaining({
-                operation: 'tool.library_search',
+                operation: 'tool.library_find',
                 status: 'succeeded',
                 evidence: expect.objectContaining({
-                    matched: ['vault-ds4'],
-                    matched_total: 1,
+                    matched: [],
+                    matched_total: 0,
                 }),
             }),
             expect.objectContaining({
@@ -2881,6 +2935,10 @@ describe('chatController', () => {
         expect(g.filo()).toEqual([['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', null], ['gpt-6.2-sol', 'pro'], ['gpt-6.2-sol', null]])
     }))
 
+    /* Il 500 passa dai ritentativi veri di `sendWithProviderRetry` (4 colpi). Senza `retry-after` le tre attese del ripiego
+     *   (500·2^n più il caso, da 3,5 a 5,25 s di orologio vero) da sole sforavano i 5 s del test: rosso anche a macchina
+     *   ferma (misurato 10/12: 6,7 s da solo). `retry-after: 0` (RFC 9110 §10.2.3) tiene lo stesso percorso senza dormire,
+     *   e la prova conta i colpi: 1 di «Uno.», 4 di «Due.» caduti, 1 di Riprendi. */
     it('REV2 E Riprendi nella chat pro resta in pro', () => conStreamGiu(async () => {
         const g = chatPro()
         const c1 = createChatController(g.deps)
@@ -2889,10 +2947,12 @@ describe('chatController', () => {
         const prima = g.request.getMockImplementation()!
         let rotto = true
         g.request.mockImplementation(async (arg: { url: string }) => (arg.url.endsWith('/v1/responses') && rotto)
-            ? { status: 500, data: { error: { message: 'giu' } } } : await prima(arg))
+            ? { status: 500, headers: { 'retry-after': '0' }, data: { error: { message: 'giu' } } } : await prima(arg))
         await c1.send('Due.')
+        expect(g.filo()).toHaveLength(5)
         rotto = false
         expect(await c1.resumeSession()).toBe(true)
+        expect(g.filo()).toHaveLength(6)
         expect(g.filo().at(-1)).toEqual(['gpt-6.2-sol', 'pro'])
     }))
 
@@ -3883,7 +3943,7 @@ describe('chatController', () => {
                             content: [{
                                 type: 'tool_use',
                                 id: 'toolu-owner-list',
-                                name: 'library_list',
+                                name: 'library_find',
                                 input: { origin: 'all', file_type: 'all', page_size: 20 },
                             }],
                         },
@@ -3924,7 +3984,7 @@ describe('chatController', () => {
 
         expect(await chatRepository.listSessionToolActivities(owner.id)).toEqual([
             expect.objectContaining({
-                operation: 'tool.library_list',
+                operation: 'tool.library_find',
                 status: 'succeeded',
             }),
         ])
@@ -3966,6 +4026,8 @@ describe('chatController', () => {
         await controller.init()
         await controller.selectModel('anthropic:claude-live')
         await controller.newSession()
+        // Q3: mai per nome. La fonte è di QUESTA chat; nominarla nel messaggio non apre più un file di un'altra chat.
+        await libreriaDiQuestaChat(chatRepository, controller)
 
         const listStarted = deferred()
         const releaseList = deferred()
@@ -3976,7 +4038,7 @@ describe('chatController', () => {
             return listSummaries()
         })
 
-        const pending = controller.send('frozen model turn')
+        const pending = controller.send('frozen model turn on frozen.md')
         await listStarted.promise
         await controller.selectModel('gemini:gemini-live')
         releaseList.resolve()
@@ -3994,7 +4056,7 @@ describe('chatController', () => {
 
         const persistedUser = controller.chat.messages.find((message) => message.role === 'user')
         expect(persistedUser).toMatchObject({
-            content: 'frozen model turn',
+            content: 'frozen model turn on frozen.md',
             model_profile_id: 'anthropic:claude-live',
             metadata: {
                 used_library: [
@@ -4107,6 +4169,7 @@ describe('chatController', () => {
 
         const controller = createChatController(deps)
         await controller.init()
+        await libreriaDiQuestaChat(chatRepository, controller) // owner 10/12: altre chat solo su richiesta
         await controller.send('Use only relevant context.')
 
         const providerCall = request.mock.calls.find(([call]) => call.url.includes('/v1/messages'))
@@ -4123,6 +4186,847 @@ describe('chatController', () => {
                 trust_level: 'untrusted',
             }),
         ])
+    })
+
+    // ⭐⭐ prova dell owner 10/12: la risposta del modello al controllo «azione dichiarata» non arriva mai alla persona.
+    it('AZD-CTRL-01 la risposta al sollecito resta fuori dal messaggio salvato', async () => {
+        const { deps, store, request } = makeDeps()
+        store.set('anthropic', 'sk-ant')
+        let giro = 0
+        request.mockImplementation(async ({ url }: { url: string }) => {
+            if (url.includes('anthropic.com/v1/models')) {
+                return { status: 200, data: { data: [{ id: 'claude-live', display_name: 'Claude Live' }], has_more: false } }
+            }
+            if (url.includes('anthropic.com/v1/messages')) {
+                giro += 1
+                const text = giro === 1 ? 'Ho salvato la nota ✅' : 'No action was requested or performed, and no tool was called.'
+                return { status: 200, data: { model: 'claude-live', stop_reason: 'end_turn', content: [{ type: 'text', text }] } }
+            }
+            return { status: 500, data: { error: { message: 'unexpected test request' } } }
+        })
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('stream unavailable')))
+        try {
+            const controller = createChatController(deps)
+            await controller.init()
+            await controller.send('Salvami una nota: comprare il pane')
+            expect(giro).toBe(2)
+            const risposta = controller.chat.messages.filter((message) => message.role === 'assistant').at(-1)
+            expect(risposta?.content).toContain('Ho salvato la nota')
+            expect(risposta?.content).not.toContain('No action was requested')
+            expect(risposta?.metadata.talos_azione_dichiarata_non_eseguita).toBe(true)
+        } finally {
+            vi.unstubAllGlobals()
+        }
+    })
+
+    // ⛔ terza revisione privacy 0.1.54 (B4): con lo streaming acceso la risposta al sollecito arriva a pezzi; nessun pezzo
+    // deve toccare la bolla in diretta (il giro in silenzio passa da un buffer che non si svuota mai a schermo).
+    it('AZD-CTRL-01 con lo streaming acceso nessun pezzo della risposta al sollecito arriva alla bolla', async () => {
+        const { deps, store, request } = makeDeps()
+        store.set('anthropic', 'sk-ant')
+        request.mockImplementation(async ({ url }: { url: string }) => {
+            if (url.includes('anthropic.com/v1/models')) {
+                return { status: 200, data: { data: [{ id: 'claude-live', display_name: 'Claude Live' }], has_more: false } }
+            }
+            return { status: 500, data: { error: { message: 'unexpected test request' } } }
+        })
+        const encoder = new TextEncoder()
+        let giro = 0
+        const sse = (pezzi: string[]) => [
+            { type: 'message_start', message: { model: 'claude-live', usage: { input_tokens: 5, output_tokens: 0 } } },
+            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+            ...pezzi.map((text) => ({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } })),
+            { type: 'content_block_stop', index: 0 },
+            { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 9 } },
+            { type: 'message_stop' },
+        ].map((evento) => `event: ${evento.type}\ndata: ${JSON.stringify(evento)}\n\n`)
+        vi.stubGlobal('fetch', vi.fn(async () => {
+            giro += 1
+            const righe = giro === 1
+                ? sse(['Ho salvato ', 'la nota ✅'])
+                : sse(['No action ', 'was requested ', 'or performed, ', 'and no tool was called.'])
+            return new Response(new ReadableStream<Uint8Array>({
+                pull(controller) {
+                    const riga = righe.shift()
+                    if (riga === undefined) controller.close()
+                    else controller.enqueue(encoder.encode(riga))
+                },
+            }), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+        }))
+        try {
+            const controller = createChatController(deps)
+            await controller.init()
+            const visti: string[] = []
+            const smetti = watch(() => controller.chat.state.streamingText, (testo) => { visti.push(String(testo ?? '')) }, { flush: 'sync' })
+            await controller.send('Salvami una nota: comprare il pane')
+            smetti()
+            expect(giro).toBe(2)
+            expect(visti.join('|')).toContain('Ho salvato')
+            expect(visti.join('|')).not.toContain('No action')
+            const risposta = controller.chat.messages.filter((message) => message.role === 'assistant').at(-1)
+            expect(risposta?.content).not.toContain('No action')
+            expect(risposta?.metadata.talos_azione_dichiarata_non_eseguita).toBe(true)
+        } finally {
+            vi.unstubAllGlobals()
+        }
+    })
+
+    // ⭐⭐ owner 10/12 21:40 (prova dal vivo), poi 11/12 00:05 «Chiede con un tocco»: nessuna frase apre le altre chat.
+    it('LIB-XCHAT-10 una chat non riceve la Library di un altra chat, nemmeno chiedendola a parole; la stessa chat sì', async () => {
+        const { deps, store, settings, request, chatRepository } = makeDeps()
+        store.set('anthropic', 'sk-ant')
+        Object.assign(settings.state, {
+            shell: { library_context_enabled: true, library_autosave_generated: false, debug_diagnostics: false },
+        })
+        await chatRepository.initialize()
+        const controller = createChatController(deps)
+        await controller.init()
+        await controller.send('Ciao')
+        const sessionId = controller.chat.activeSession.value!.id
+        const file = (id: string, text: string, origin: string | null, at: string) => chatRepository.createVaultFile({
+            id, display_name: `${id}.md`, media_type: 'text/markdown', size_bytes: text.length,
+            private_uri: `talos-vault/files/${id}.md`, status: 'available', trust: 'untrusted', sha256: 'c'.repeat(64),
+            extracted_text: text, failure_code: null,
+            metadata: { origin: 'uploaded', library_shared: true, origin_session_id: origin }, created_at: at,
+        })
+        await file('esami-altra', 'Nome: Mario Esempio. ALTRA_CHAT_SENTINEL', 'chat-di-ieri', '2026-12-01T10:00:00.000Z')
+        await file('orfano', 'Nome: Mario Esempio. SENZA_ORIGINE_SENTINEL', null, '2026-12-01T10:00:01.000Z')
+        await file('appunti-qui', 'STESSA_CHAT_SENTINEL', sessionId, '2026-12-01T10:00:02.000Z')
+        const ultimoCorpo = () => JSON.stringify(request.mock.calls
+            .filter(([call]) => call.url.includes('/v1/messages')).at(-1)?.[0].data)
+        const ultimoUtente = () => controller.chat.messages.filter((message) => message.role === 'user').at(-1)
+
+        await controller.send('Come sai il mio nome?')
+        expect(ultimoCorpo()).not.toContain('ALTRA_CHAT_SENTINEL')
+        expect(ultimoCorpo()).not.toContain('SENZA_ORIGINE_SENTINEL')
+        expect(ultimoCorpo()).toContain('STESSA_CHAT_SENTINEL')
+        expect(ultimoUtente()?.metadata?.library_searched).toBeUndefined()
+
+        // REV3-LIB-E2E (rev. privacy 3, A1): una domanda da programmatore con la parola «library» resta chiusa
+        await controller.send('Qual è la migliore library Python per leggere i PDF?')
+        expect(ultimoCorpo()).not.toContain('ALTRA_CHAT_SENTINEL')
+        expect(ultimoCorpo()).not.toContain('SENZA_ORIGINE_SENTINEL')
+        expect(ultimoUtente()?.metadata?.library_searched).toBeUndefined()
+
+        // ⛔ Quarta revisione: la frase che prima apriva («Cerca nella mia Library») non apre più, e non chiede nemmeno
+        await controller.send('Cerca nella mia Library il mio nome')
+        expect(ultimoCorpo()).not.toContain('ALTRA_CHAT_SENTINEL')
+        expect(ultimoCorpo()).not.toContain('SENZA_ORIGINE_SENTINEL')
+        expect(ultimoUtente()?.metadata?.library_searched).toBeUndefined()
+        // Q4 della revisione (ancora dei messaggi di prima): il messaggio dopo non eredita niente
+        await controller.send('e adesso riassumilo')
+        expect(ultimoCorpo()).not.toContain('ALTRA_CHAT_SENTINEL')
+        expect(ultimoUtente()?.metadata?.library_searched).toBeUndefined()
+        expect(controller.pendingToolAuthorizations.value).toHaveLength(0)
+    })
+
+    // ⛔ terza revisione privacy 0.1.54 (B2): «chiedi prima» + documento di un altra chat SCELTO dalla persona ⇒ dopo il sì il passo
+    // si vede sulla risposta. Quarta revisione: senza la scelta della persona la frase non apre niente.
+    it('LIB-XCHAT-11 il consenso «chiedi prima» porta il passo «Ho cercato nella Library» quando entra un altra chat scelta', async () => {
+        const { deps, store, settings, request, chatRepository } = makeDeps()
+        store.set('anthropic', 'sk-ant')
+        Object.assign(settings.state, {
+            shell: {
+                library_context_enabled: true,
+                library_context_policy: {
+                    schema_version: 1 as const, revision: 1, enabled: true, mode: 'ask_before_use_v1' as const,
+                    included_file_ids: ['esami-altra'], excluded_file_ids: [], updated_at: '2026-12-10T10:00:00.000Z',
+                },
+                library_autosave_generated: false,
+                debug_diagnostics: false,
+            },
+        })
+        await chatRepository.initialize()
+        await chatRepository.createVaultFile({
+            id: 'non-scelto', display_name: 'non-scelto.md', media_type: 'text/markdown', size_bytes: 40,
+            private_uri: 'talos-vault/files/non-scelto.md', status: 'available', trust: 'untrusted', sha256: 'c'.repeat(64),
+            extracted_text: 'NON_SCELTO_SENTINEL esami del sangue', failure_code: null,
+            metadata: { origin: 'uploaded', library_shared: true, origin_session_id: 'chat-di-ieri' },
+            created_at: '2026-12-01T10:00:00.000Z',
+        })
+        await chatRepository.createVaultFile({
+            id: 'esami-altra', display_name: 'esami-altra.md', media_type: 'text/markdown', size_bytes: 40,
+            private_uri: 'talos-vault/files/esami-altra.md', status: 'available', trust: 'untrusted', sha256: 'c'.repeat(64),
+            extracted_text: 'ALTRA_CHAT_SENTINEL esami del sangue', failure_code: null,
+            metadata: { origin: 'uploaded', library_shared: true, origin_session_id: 'chat-di-ieri' },
+            created_at: '2026-12-01T10:00:00.000Z',
+        })
+        const controller = createChatController(deps)
+        await controller.init()
+        const sending = controller.send('Cerca nella mia Library gli esami del sangue')
+        await vi.waitFor(() => expect(controller.pendingToolAuthorizations.value).toHaveLength(1), { timeout: 10_000, interval: 20 })
+        await sending
+        expect(controller.chat.messages.filter((m) => m.role === 'user').at(-1)?.metadata?.library_searched).toBeUndefined()
+        await controller.decideToolAuthorization(controller.pendingToolAuthorizations.value[0]!.request_id, 'allow_once')
+        await vi.waitFor(() => {
+            const corpo = JSON.stringify(request.mock.calls.filter(([call]) => call.url.includes('/v1/messages')).at(-1)?.[0].data)
+            expect(corpo).toContain('ALTRA_CHAT_SENTINEL')
+            expect(corpo).not.toContain('NON_SCELTO_SENTINEL')
+            expect(controller.chat.messages.filter((m) => m.role === 'assistant').at(-1)?.metadata?.library_searched).toBe(true)
+        }, { timeout: 10_000, interval: 20 })
+    }, 20_000)
+
+    /*
+     * ⛔⛔ Quarta revisione privacy 0.1.54 — decisione dell'owner 11/12 00:05, «Chiede con un tocco». Il modello chiede un file di
+     * un'altra chat con library_read; la persona vede «Usare «<nome>» dall'altra chat?» e sceglie. Il sì vale per quella
+     * richiesta e quel file; chiudere la scheda, dire no o cambiare chat chiudono.
+     */
+    describe('Quarta revisione: la scheda «dall altra chat»', () => {
+        type Passo = { tool: { name: string, input: Record<string, unknown> } } | { text: string }
+        type Opzioni = { leggere?: 'ask', accesso?: 'allow' | 'deny', immagine?: { condivisa: boolean } }
+        const preparaLaScena = async (copione: Passo[], opzioni: Opzioni = {}) => {
+            const fatti = makeDeps()
+            const { deps, store, settings, request, chatRepository } = fatti
+            deps.translate = talosTestT('it')
+            const base = attachmentRuntime(chatRepository).vault
+            deps.vaultService = {
+                ...base,
+                readFileText: vi.fn(async (id: string) => (await chatRepository.getVaultFile(id))?.extracted_text ?? null),
+            }
+            store.set('anthropic', 'sk-ant')
+            Object.assign(settings.state, {
+                shell: { library_context_enabled: false, library_access: opzioni.accesso ?? 'allow', library_autosave_generated: false, debug_diagnostics: false },
+            })
+            if (opzioni.leggere) (settings.state.tools as { read: string }).read = opzioni.leggere
+            if (opzioni.immagine) {
+                // ⛔ Chiave finta, rete chiusa: nessuna chiamata vera a un fornitore
+                store.set('openai', 'sk-openai-finta')
+                Object.assign(settings.state.tools, { write: 'allow', outbound: 'allow' })
+                deps.vaultService = {
+                    ...deps.vaultService!,
+                    readFilePreview: vi.fn(async (id: string) => ({ bytes: new TextEncoder().encode(`IMG_SENTINEL_${id}`), mediaType: 'image/png' })),
+                } as never
+            }
+            let giro = 0
+            request.mockImplementation(async ({ url }: { url: string }) => {
+                if (url === 'https://api.openai.com/v1/models') {
+                    return { status: 200, data: { object: 'list', data: [{ id: 'gpt-image-1', object: 'model', owned_by: 'openai' }] } }
+                }
+                if (url.includes('anthropic.com/v1/models')) {
+                    return { status: 200, data: { data: [{ id: 'claude-live', display_name: 'Claude Live' }], has_more: false } }
+                }
+                if (url.includes('anthropic.com/v1/messages')) {
+                    const passo = copione[giro] ?? { text: 'Fine.' }
+                    giro += 1
+                    if ('tool' in passo) {
+                        return { status: 200, data: { model: 'claude-live', stop_reason: 'tool_use', content: [{
+                            type: 'tool_use', id: `toolu-altra-${giro}`, name: passo.tool.name, input: passo.tool.input,
+                        }] } }
+                    }
+                    return { status: 200, data: { model: 'claude-live', stop_reason: 'end_turn', content: [{ type: 'text', text: passo.text }] } }
+                }
+                return { status: 500, data: { error: { message: 'unexpected test request' } } }
+            })
+            await chatRepository.initialize()
+            const file = (id: string, nome: string, text: string, origin: string | null) => chatRepository.createVaultFile({
+                id, display_name: nome, media_type: 'text/markdown', size_bytes: text.length,
+                private_uri: `talos-vault/files/${id}.md`, status: 'available', trust: 'untrusted', sha256: 'c'.repeat(64),
+                extracted_text: text, failure_code: null,
+                metadata: { origin: 'uploaded', library_shared: true, origin_session_id: origin }, created_at: '2026-12-01T10:00:00.000Z',
+            })
+            await file('esami-altra', 'referto-Rossi.md', 'esami del sangue ALTRA_CHAT_SENTINEL', 'chat-di-ieri')
+            await file('seconda', 'diario-Bianchi.md', 'esami del sangue SECONDA_SENTINEL', 'chat-di-ieri')
+            if (opzioni.immagine) {
+                await chatRepository.createVaultFile({
+                    id: 'img-altra', display_name: 'foto-Rossi.png', media_type: 'image/png', size_bytes: 20,
+                    private_uri: 'talos-vault/files/img-altra.png', status: 'available', trust: 'untrusted', sha256: 'd'.repeat(64),
+                    extracted_text: null, failure_code: null,
+                    metadata: { origin: 'uploaded', library_shared: opzioni.immagine.condivisa, origin_session_id: 'chat-di-ieri' },
+                    created_at: '2026-12-01T10:00:00.000Z',
+                })
+            }
+            const controller = createChatController(deps)
+            await controller.init()
+            const corpi = () => request.mock.calls.filter(([call]) => call.url.includes('/v1/messages'))
+                .map(([call]) => JSON.stringify(call.data)).join('\n')
+            return { ...fatti, controller, corpi, giri: () => giro }
+        }
+        const leggi = (id: string): Passo => ({ tool: { name: 'library_read', input: { id } } })
+
+        it('LIB-CARD-E2E-01 library_find dà al modello solo numero e id; library_read chiede con la scheda, e il sì apre quel file', async () => {
+            const scena = await preparaLaScena([
+                { tool: { name: 'library_find', input: { query: 'esami del sangue' } } },
+                leggi('esami-altra'),
+                { text: 'Ecco il riassunto.' },
+            ])
+            const { controller, corpi } = scena
+            const invio = controller.send('Riassumi i miei esami del sangue')
+            await vi.waitFor(() => expect(controller.pendingToolAuthorizations.value).toHaveLength(1), { timeout: 10_000, interval: 20 })
+            await invio
+            // Il modello ha visto il numero e gli id, mai i nomi né il testo
+            expect(corpi()).toMatch(/2 files from other chats were not searched/)
+            expect(corpi()).toContain('esami-altra')
+            expect(corpi()).not.toContain('referto-Rossi')
+            expect(corpi()).not.toContain('diario-Bianchi')
+            expect(corpi()).not.toContain('ALTRA_CHAT_SENTINEL')
+            const scheda = controller.pendingToolAuthorizations.value[0]!
+            expect(scheda).toMatchObject({
+                tool: 'library_read',
+                allow_persistent: false,
+                altra_chat: { file_id: 'esami-altra', file_name: 'referto-Rossi.md' },
+                title: 'Usare «referto-Rossi.md» dall’altra chat?',
+            })
+            // Il tocco «Sì, solo per questa richiesta» (la scheda emette allowTurn): vale una volta, senza piano
+            await controller.decideToolAuthorization(scheda.request_id, 'allow_turn')
+            await vi.waitFor(() => {
+                expect(corpi()).toContain('ALTRA_CHAT_SENTINEL')
+                expect(controller.chat.messages.filter((m) => m.role === 'assistant').at(-1)?.metadata?.library_searched).toBe(true)
+            }, { timeout: 10_000, interval: 20 })
+            // Dopo il sì il file entra (col suo nome); l'altro file della stessa chat no
+            expect(corpi()).not.toContain('SECONDA_SENTINEL')
+            expect(corpi()).not.toContain('diario-Bianchi')
+        }, 20_000)
+
+        it('LIB-CARD-E2E-02 il sì non passa a un altro file né al messaggio dopo', async () => {
+            const scena = await preparaLaScena([
+                leggi('esami-altra'),
+                leggi('seconda'),
+                { text: 'Fatto.' },
+                leggi('esami-altra'),
+                { text: 'Ancora.' },
+            ])
+            const { controller, corpi } = scena
+            const invio = controller.send('Leggi i miei esami')
+            await vi.waitFor(() => expect(controller.pendingToolAuthorizations.value).toHaveLength(1), { timeout: 10_000, interval: 20 })
+            await invio
+            await controller.decideToolAuthorization(controller.pendingToolAuthorizations.value[0]!.request_id, 'allow_turn')
+            // Lo stesso messaggio, un ALTRO file: la scheda torna
+            await vi.waitFor(() => expect(controller.pendingToolAuthorizations.value[0]?.altra_chat?.file_id).toBe('seconda'),
+                { timeout: 10_000, interval: 20 })
+            expect(corpi()).toContain('ALTRA_CHAT_SENTINEL')
+            expect(corpi()).not.toContain('SECONDA_SENTINEL')
+            await controller.decideToolAuthorization(controller.pendingToolAuthorizations.value[0]!.request_id, 'deny')
+            await vi.waitFor(() => expect(scena.giri()).toBeGreaterThanOrEqual(3), { timeout: 10_000, interval: 20 })
+            expect(corpi()).not.toContain('SECONDA_SENTINEL')
+            // Un messaggio nuovo, lo stesso file di prima: la scheda torna
+            const invio2 = controller.send('E di nuovo?')
+            await vi.waitFor(() => expect(controller.pendingToolAuthorizations.value[0]?.altra_chat?.file_id).toBe('esami-altra'),
+                { timeout: 10_000, interval: 20 })
+            await invio2
+        }, 20_000)
+
+        it('LIB-CARD-E2E-03 «No», chiudere la scheda e cambiare chat valgono come no', async () => {
+            for (const modo of ['no', 'chiudi', 'cambia', 'scegli'] as const) {
+                const scena = await preparaLaScena([leggi('esami-altra'), { text: 'Va bene.' }])
+                const { controller, corpi } = scena
+                const invio = controller.send('Leggi i miei esami')
+                await vi.waitFor(() => expect(controller.pendingToolAuthorizations.value).toHaveLength(1), { timeout: 10_000, interval: 20 })
+                await invio
+                const scheda = controller.pendingToolAuthorizations.value[0]!
+                if (modo === 'no') await controller.decideToolAuthorization(scheda.request_id, 'deny')
+                if (modo === 'chiudi') controller.dismissToolAuthorization()
+                if (modo === 'cambia') await controller.newSession()
+                if (modo === 'scegli') {
+                    await scena.chatRepository.createSession({
+                        id: 'un-altra-chat', title: 'Un’altra chat', active_model_profile_id: 'anthropic:claude-live', created_at: '2026-12-01T09:00:00.000Z',
+                    })
+                    await controller.selectSession('un-altra-chat')
+                }
+                await vi.waitFor(() => {
+                    expect(controller.pendingToolAuthorizations.value).toHaveLength(0)
+                    expect(scena.giri()).toBe(2)
+                }, { timeout: 10_000, interval: 20 })
+                expect(corpi(), modo).not.toContain('ALTRA_CHAT_SENTINEL')
+                expect(corpi(), modo).not.toContain('referto-Rossi')
+            }
+        }, 40_000)
+
+        it('LIB-CARD-M05 il sì «per questa richiesta» su un file di un altra chat non apre un piano: il passo dopo chiede di nuovo', async () => {
+            const scena = await preparaLaScena([leggi('esami-fidato'), leggi('qui-stessa'), { text: 'Fatto.' }], { leggere: 'ask' })
+            const { controller, corpi } = scena
+            // Un file CARICATO dall utente (provenienza fidata): la catena resta pulita, quindi solo il «una volta» può
+            // impedire che un piano del turno apra il passo dopo (col contenuto non fidato il piano si chiuderebbe da solo)
+            await scena.chatRepository.createVaultFile({
+                id: 'esami-fidato', display_name: 'esami-fidato.md', media_type: 'text/markdown', size_bytes: 30,
+                private_uri: 'talos-vault/files/esami-fidato.md', status: 'available', trust: 'untrusted', sha256: 'f'.repeat(64),
+                extracted_text: 'esami FIDATO_SENTINEL', failure_code: null,
+                metadata: {
+                    origin: 'uploaded', library_shared: true, origin_session_id: 'chat-di-ieri',
+                    provenance: { schema: 1, origin: 'uploaded', createdAt: '2026-12-01T10:00:00.000Z' },
+                },
+                created_at: '2026-12-01T10:00:00.000Z',
+            })
+            const invio = controller.send('Leggi i miei esami')
+            await vi.waitFor(() => expect(controller.pendingToolAuthorizations.value).toHaveLength(1), { timeout: 10_000, interval: 20 })
+            await invio
+            const scheda = controller.pendingToolAuthorizations.value[0]!
+            expect(scheda.altra_chat?.file_id).toBe('esami-fidato')
+            await scena.chatRepository.createVaultFile({
+                id: 'qui-stessa', display_name: 'appunti.md', media_type: 'text/markdown', size_bytes: 20,
+                private_uri: 'talos-vault/files/qui-stessa.md', status: 'available', trust: 'untrusted', sha256: 'e'.repeat(64),
+                extracted_text: 'QUI_STESSA_SENTINEL', failure_code: null,
+                metadata: { origin: 'uploaded', library_shared: true, origin_session_id: scheda.session_id },
+                created_at: '2026-12-01T10:00:00.000Z',
+            })
+            // La scheda emette allow_turn; per un file di un'altra chat vale UNA volta: nessun piano che apra il passo dopo
+            await controller.decideToolAuthorization(scheda.request_id, 'allow_turn')
+            await vi.waitFor(() => {
+                const dopo = controller.pendingToolAuthorizations.value[0]
+                expect(dopo?.tool).toBe('library_read')
+                expect(dopo?.altra_chat).toBeUndefined()
+            }, { timeout: 10_000, interval: 20 })
+            expect(corpi()).toContain('FIDATO_SENTINEL')
+            expect(corpi()).not.toContain('QUI_STESSA_SENTINEL')
+        }, 20_000)
+
+        it('LIB-CARD-A1 un immagine di un altra chat non va al fornitore: scheda col titolo dell immagine; «No», «non usare» e Library negata chiudono', async () => {
+            const disegna: Passo = { tool: { name: 'generate_image', input: { prompt: 'uguale', from_image: 'foto-Rossi.png' } } }
+            const rete: string[] = []
+            vi.stubGlobal('fetch', vi.fn(async (url: unknown) => { rete.push(String(url)); throw new TypeError('rete chiusa nei test') }))
+            try {
+                for (const modo of ['no', 'non-usare', 'negata'] as const) {
+                    const scena = await preparaLaScena([disegna, { text: 'Va bene.' }], {
+                        immagine: { condivisa: modo !== 'non-usare' },
+                        ...(modo === 'negata' ? { accesso: 'deny' as const } : {}),
+                    })
+                    const { controller, corpi } = scena
+                    await controller.selectModel('anthropic:claude-live')
+                    const invio = controller.send('Rendi uguale la foto')
+                    if (modo === 'no') {
+                        await vi.waitFor(() => expect(controller.pendingToolAuthorizations.value).toHaveLength(1), { timeout: 10_000, interval: 20 })
+                        await invio
+                        const scheda = controller.pendingToolAuthorizations.value[0]!
+                        expect(scheda).toMatchObject({
+                            tool: 'generate_image',
+                            allow_persistent: false,
+                            altra_chat: { file_id: 'img-altra', file_name: 'foto-Rossi.png' },
+                            title: 'Modificare l’immagine «foto-Rossi.png» dall’altra chat?',
+                        })
+                        await controller.decideToolAuthorization(scheda.request_id, 'deny')
+                    } else {
+                        await invio
+                        expect(controller.pendingToolAuthorizations.value, modo).toHaveLength(0)
+                    }
+                    await vi.waitFor(() => expect(scena.giri(), modo).toBe(2), { timeout: 10_000, interval: 20 })
+                    const versoOpenAI = scena.request.mock.calls.map(([call]) => call.url).filter((url) => url.includes('/images'))
+                    expect(versoOpenAI, modo).toEqual([])
+                    expect(rete.filter((url) => url.includes('openai')), modo).toEqual([])
+                    expect(corpi(), modo).not.toContain(btoa('IMG_SENTINEL_img-altra'))
+                }
+            } finally {
+                vi.unstubAllGlobals()
+            }
+        }, 40_000)
+
+        /*
+         * ⛔⛔ Sesta revisione privacy 0.1.54, P1: `library_context_policy_update include_files` chiamato dal MODELLO con l'id di
+         * un'altra chat (preso da library_find) apriva quel file con una conferma generica, per la chat o per tutte le chat. Ora è
+         * rifiutato prima di chiedere; la lettura dopo passa dalla scheda «dall'altra chat», anche in una chat nuova.
+         */
+        it('REV6-POL-01/02 la policy dal modello non apre un file di un altra chat: niente conferma, la lettura dopo chiede con la scheda', async () => {
+            for (const scope of ['chat', 'global'] as const) {
+                const scena = await preparaLaScena([
+                    { tool: { name: 'library_find', input: { query: 'esami del sangue' } } },
+                    { tool: { name: 'library_context_policy_update', input: { action: 'include_files', scope, expected_revision: 0, file_ids: ['esami-altra'] } } },
+                    { text: 'Fatto.' },
+                    leggi('esami-altra'),
+                    { text: 'Ecco.' },
+                ])
+                scena.settings.state.agent_tools.library_context_policy_update = true
+                const { controller, corpi } = scena
+                await controller.send('Includi i miei esami nella policy')
+                await vi.waitFor(() => expect(scena.giri(), scope).toBe(3), { timeout: 10_000, interval: 20 })
+                expect(controller.pendingToolAuthorizations.value, scope).toHaveLength(0)
+                // settima revisione (S1): globale = vietato per ogni file, prima ancora di guardare di quale chat è
+                expect(corpi(), scope).toMatch(scope === 'global' ? /device-wide Library policy/ : /not from this chat/)
+                if (scope === 'global') await controller.newSession()
+                const invio = controller.send('Leggi i miei esami')
+                await vi.waitFor(() => expect(controller.pendingToolAuthorizations.value[0]?.altra_chat?.file_id, scope).toBe('esami-altra'),
+                    { timeout: 10_000, interval: 20 })
+                await invio
+                expect(corpi(), scope).not.toContain('ALTRA_CHAT_SENTINEL')
+                expect(corpi(), scope).not.toContain('referto-Rossi')
+            }
+        }, 40_000)
+
+        /*
+         * ⛔⛔ Settima revisione privacy 0.1.54, S1: il modello metteva un file della chat A nella policy GLOBALE con un sì
+         * generico, e da lì il file entrava in OGNI chat senza la scheda «altra chat» (REV7-GLOB-01/02 passavano: il difetto
+         * c'era). Rovesciate: dal modello include_files globale è vietato per ogni file; dalla chat B niente testo e niente nome.
+         */
+        const fileDiQuestaChat = async (scena: Awaited<ReturnType<typeof preparaLaScena>>) => {
+            if (!scena.controller.chat.activeSession.value) await scena.controller.newSession()
+            const chatA = scena.controller.chat.activeSession.value!.id
+            await scena.chatRepository.createVaultFile({
+                id: 'qui-a', display_name: 'diagnosi-chatA.md', media_type: 'text/markdown', size_bytes: 30,
+                private_uri: 'talos-vault/files/qui-a.md', status: 'available', trust: 'untrusted', sha256: 'e'.repeat(64),
+                extracted_text: 'diagnosi CHAT_A_SENTINEL', failure_code: null,
+                metadata: { origin: 'uploaded', library_shared: true, origin_session_id: chatA }, created_at: '2026-12-01T10:00:00.000Z',
+            })
+            return chatA
+        }
+        const includiGlobale = { tool: { name: 'library_context_policy_update', input: { action: 'include_files', scope: 'global', expected_revision: 0, file_ids: ['qui-a'] } } }
+        const chatConUnMessaggio = async (scena: Awaited<ReturnType<typeof preparaLaScena>>, id: string, quando: string) => {
+            await scena.chatRepository.createSession({ id, title: `Chat ${id}`, active_model_profile_id: null, created_at: quando })
+            await scena.chatRepository.appendMessage({ id: `msg-${id}`, session_id: id, role: 'user', content: 'ciao', state: 'complete', created_at: quando })
+            return id
+        }
+
+        it('REV7-GLOB-01/02 un file di questa chat non va nella policy globale dal modello: dalla chat B niente testo, niente nome', async () => {
+            for (const caso of ['leggi', 'contesto'] as const) {
+                const scena = await preparaLaScena(caso === 'leggi'
+                    ? [includiGlobale, { text: 'Fatto.' }, leggi('qui-a'), { text: 'Ecco.' }]
+                    : [includiGlobale, { text: 'Fatto.' }, { text: 'Ecco una ricetta.' }])
+                scena.settings.state.agent_tools.library_context_policy_update = true
+                const chatA = await fileDiQuestaChat(scena)
+                const { controller, request } = scena
+                await controller.send('Metti la diagnosi nella policy di tutte le chat')
+                await vi.waitFor(() => expect(scena.giri(), caso).toBe(2), { timeout: 10_000, interval: 20 })
+                // nessuna scheda generica da toccare: il rifiuto arriva prima, e il modello sa perché
+                expect(controller.pendingToolAuthorizations.value, caso).toHaveLength(0)
+                expect(scena.corpi(), caso).toMatch(/device-wide Library policy set by the assistant cannot include files/)
+                await controller.newSession()
+                expect(controller.chat.activeSession.value?.id, caso).not.toBe(chatA)
+                const primaDiB = request.mock.calls.length
+                const corpiDiB = () => request.mock.calls.slice(primaDiB).filter(([call]) => call.url.includes('/v1/messages'))
+                    .map(([call]) => JSON.stringify(call.data)).join('\n')
+                if (caso === 'leggi') {
+                    // REV7-GLOB-01: library_read dalla chat B chiede con la scheda «altra chat»
+                    const invio = controller.send('Leggi la diagnosi')
+                    await vi.waitFor(() => expect(controller.pendingToolAuthorizations.value[0]?.altra_chat?.file_id).toBe('qui-a'),
+                        { timeout: 10_000, interval: 20 })
+                    await invio
+                } else {
+                    // REV7-GLOB-02: contesto automatico acceso, nessun attrezzo: la chat B non porta il file della chat A
+                    scena.settings.state.shell.library_context_enabled = true
+                    await controller.send('Parliamo di ricette')
+                    await vi.waitFor(() => expect(scena.giri()).toBe(3), { timeout: 10_000, interval: 20 })
+                    expect(controller.pendingToolAuthorizations.value).toHaveLength(0)
+                }
+                expect(corpiDiB(), caso).not.toBe('')
+                expect(corpiDiB(), caso).not.toContain('CHAT_A_SENTINEL')
+                expect(corpiDiB(), caso).not.toContain('diagnosi-chatA')
+            }
+        }, 40_000)
+
+        it('REV7-CARD-01 la scheda della policy dice a parole cosa cambia e per quali chat, e nomina il file', async () => {
+            for (const [lingua, attese] of [
+                ['it', { cosa: 'Cosa cambia', quali: 'Per quali chat', valore: 'per questa chat', azione: 'usare sempre questi file', file: 'File: diagnosi-chatA.md.' }],
+                ['en', { cosa: 'What changes', quali: 'For which chats', valore: 'for this chat', azione: 'always use these files', file: 'Files: diagnosi-chatA.md.' }],
+            ] as const) {
+                const scena = await preparaLaScena([
+                    { tool: { name: 'library_context_policy_update', input: { action: 'include_files', scope: 'chat', expected_revision: 0, file_ids: ['qui-a'] } } },
+                    { text: 'Fatto.' },
+                ])
+                scena.deps.translate = talosTestT(lingua)
+                scena.settings.state.agent_tools.library_context_policy_update = true
+                await fileDiQuestaChat(scena)
+                const invio = scena.controller.send('Usa la diagnosi in questa chat')
+                await vi.waitFor(() => expect(scena.controller.pendingToolAuthorizations.value, lingua).toHaveLength(1), { timeout: 10_000, interval: 20 })
+                const scheda = scena.controller.pendingToolAuthorizations.value[0]!
+                expect(scheda.description, lingua).toContain(attese.file)
+                expect(scheda.input_view, lingua).toEqual({ [attese.cosa]: attese.azione, [attese.quali]: attese.valore, [lingua === 'it' ? 'File' : 'Files']: 'qui-a' })
+                expect(JSON.stringify(scheda.input_view), lingua).not.toMatch(/scope|include_files|expected|global/i)
+                // l'input vero resta quello del modello: il piano e l'impronta non cambiano
+                expect(scheda.input).toMatchObject({ scope: 'chat', action: 'include_files' })
+                await scena.controller.decideToolAuthorization(scheda.request_id, 'deny')
+                await invio
+            }
+        }, 40_000)
+
+        /*
+         * ⛔⛔ Ottava revisione privacy 0.1.54, B3 (owner 11/12 10:31, «Toglierle all'aggiornamento»): un'inclusione GLOBALE scritta
+         * dal modello nella 0.1.52 resta nella policy salvata. All'apertura della 0.1.54 si toglie; quella scelta dalla persona resta.
+         * Senza la ripulitura (controllo) il testo della chat A arriva alla chat B: la prova morde.
+         */
+        it('REV8-B3-01 dopo l aggiornamento la chat B non riceve il file che il modello aveva messo in tutte le chat', async () => {
+            for (const ripulitura of [false, true] as const) {
+                for (const caso of ['contesto', 'leggi'] as const) {
+                    if (!ripulitura && caso === 'leggi') continue
+                    const scena = await preparaLaScena(caso === 'leggi'
+                        ? [leggi('qui-a'), { text: 'Ecco.' }]
+                        : [{ text: 'Ecco una ricetta.' }])
+                    // R6 (0.1.55): la ricevuta sta in una chat che non è né la prima né l'ultima dell'elenco: si leggono TUTTE
+                    await chatConUnMessaggio(scena, 'chat-prima', '2020-01-01T10:00:00.000Z')
+                    const chatA = await fileDiQuestaChat(scena)
+                    await chatConUnMessaggio(scena, 'chat-dopo', '2099-01-01T10:00:00.000Z')
+                    const elenco = (await scena.chatRepository.listSessions()).map((sessione) => sessione.id)
+                    expect(elenco.indexOf(chatA), elenco.join()).toBeGreaterThan(0)
+                    expect(elenco.indexOf(chatA), elenco.join()).toBeLessThan(elenco.length - 1)
+                    await scena.chatRepository.createVaultFile({
+                        id: 'scelto', display_name: 'scelto-da-me.md', media_type: 'text/markdown', size_bytes: 30,
+                        private_uri: 'talos-vault/files/scelto.md', status: 'available', trust: 'untrusted', sha256: 'f'.repeat(64),
+                        extracted_text: 'ricette SCELTO_SENTINEL', failure_code: null,
+                        metadata: { origin: 'uploaded', library_shared: true, origin_session_id: chatA }, created_at: '2026-12-01T10:00:00.000Z',
+                    })
+                    // un file GENERATO non si include dalla Library: se è nella policy globale ce l'ha messo il modello, anche senza ricevuta
+                    await scena.chatRepository.createVaultFile({
+                        id: 'gen-a', display_name: 'generato-chatA.md', media_type: 'text/markdown', size_bytes: 30,
+                        private_uri: 'talos-vault/files/gen-a.md', status: 'available', trust: 'untrusted', sha256: '1'.repeat(64),
+                        extracted_text: 'ricette GENERATO_SENTINEL', failure_code: null,
+                        metadata: { origin: 'generated', library_shared: true, origin_session_id: chatA }, created_at: '2026-12-01T10:00:00.000Z',
+                    })
+                    // La 0.1.52: la persona aveva scelto «scelto» dalla Library, poi il modello ha aggiunto «qui-a» per tutte le chat
+                    await scena.chatRepository.appendToolActivity({
+                        id: 'att-0152', session_id: chatA, message_id: null, operation: 'tool.library_context_policy_update', status: 'succeeded',
+                        payload: { action: 'write', input: { action: 'include_files', scope: 'global', expected_revision: 1, file_ids: ['qui-a', 'scelto'] } },
+                        evidence: { contract: 'talos.library-context-policy-receipt/1', receipt_id: 'ric-0152', scope: 'global', session_id: null,
+                            previous_revision: 1, applied_revision: 2, action: 'include_files', created_at: '2026-12-01T11:00:00.000Z',
+                            before: { enabled: true, mode: 'broad_compat_v1', included_file_ids: ['scelto'], excluded_file_ids: [] } },
+                        created_at: '2026-12-01T11:00:00.000Z',
+                    })
+                    Object.assign(scena.settings.state.shell, {
+                        library_context_enabled: caso === 'contesto',
+                        library_context_policy: { schema_version: 1, revision: 2, enabled: caso === 'contesto', mode: 'broad_compat_v1',
+                            included_file_ids: ['scelto', 'qui-a', 'gen-a'], excluded_file_ids: [], updated_at: '2026-12-01T11:00:00.000Z' },
+                    })
+                    if (ripulitura) {
+                        let fatta = false
+                        Object.assign(scena.settings, {
+                            inclusioniGlobaliDelModelloTolte: () => fatta,
+                            togliInclusioniGlobaliDelModelloUnaVolta: vi.fn(async (daTogliere: (inclusi: readonly string[]) => readonly string[]) => {
+                                if (fatta) return null
+                                const prima = scena.settings.state.shell.library_context_policy!
+                                const via = new Set(daTogliere(prima.included_file_ids))
+                                const dopo = applyTalosLibraryContextPolicyPatch(prima,
+                                    { included_file_ids: prima.included_file_ids.filter((id) => !via.has(id)) }, prima.revision, '2026-12-11T09:00:00.000Z')
+                                scena.settings.state.shell.library_context_policy = dopo
+                                fatta = true
+                                return { tolti: via.size, revisione: dopo.revision }
+                            }),
+                        })
+                    }
+                    // La riapertura dopo l'aggiornamento: stesso deposito, controller nuovo
+                    const riaperto = createChatController(scena.deps)
+                    await riaperto.init()
+                    const policy = scena.settings.state.shell.library_context_policy!
+                    expect(policy.included_file_ids, caso).toEqual(ripulitura ? ['scelto'] : ['scelto', 'qui-a', 'gen-a'])
+                    expect(policy.revision, caso).toBe(ripulitura ? 3 : 2)
+                    await riaperto.newSession()
+                    expect(riaperto.chat.activeSession.value?.id).not.toBe(chatA)
+                    const primaDiB = scena.request.mock.calls.length
+                    const corpiDiB = () => scena.request.mock.calls.slice(primaDiB).filter(([call]) => call.url.includes('/v1/messages'))
+                        .map(([call]) => JSON.stringify(call.data)).join('\n')
+                    if (caso === 'leggi') {
+                        const invio = riaperto.send('Leggi la diagnosi')
+                        await vi.waitFor(() => expect(riaperto.pendingToolAuthorizations.value[0]?.altra_chat?.file_id).toBe('qui-a'),
+                            { timeout: 10_000, interval: 20 })
+                        await invio
+                    } else {
+                        await riaperto.send('Parliamo di ricette')
+                        await vi.waitFor(() => expect(scena.giri()).toBe(1), { timeout: 10_000, interval: 20 })
+                        // la scelta della persona arriva ancora: il percorso del contesto è vivo
+                        expect(corpiDiB(), String(ripulitura)).toContain('SCELTO_SENTINEL')
+                    }
+                    expect(corpiDiB(), caso).not.toBe('')
+                    if (ripulitura) {
+                        expect(corpiDiB(), caso).not.toContain('CHAT_A_SENTINEL')
+                        expect(corpiDiB(), caso).not.toContain('diagnosi-chatA')
+                        expect(corpiDiB(), caso).not.toContain('GENERATO_SENTINEL')
+                    } else {
+                        expect(corpiDiB(), 'controllo senza ripulitura').toContain('CHAT_A_SENTINEL')
+                    }
+                }
+            }
+        }, 60_000)
+
+        /*
+         * ⛔⛔ Telefono 0.1.55, R1, R2 e R4 della revisione avversaria della cura 8. Un telefono che ha già fatto la ripulitura della
+         * 0.1.54: il secondo passo alza la revisione globale e quella di ogni chat (nessuna ricevuta di prima vale più per «undo»),
+         * rimette l'«Escludi sempre» tolto dal modello, e toglie dalla policy di una chat i file di ALTRE chat messi dal modello
+         * nella 0.1.52. Senza il secondo passo (controllo) il testo della chat A arriva nella chat B: la prova morde.
+         */
+        it('REV9-R4-01 la policy della chat B perde il file della chat A messo dal modello; revisioni su, esclusioni tornate', async () => {
+            for (const secondoPasso of [false, true] as const) {
+                const scena = await preparaLaScena([{ text: 'Ecco una ricetta.' }])
+                const chatA = await fileDiQuestaChat(scena)
+                await scena.chatRepository.createVaultFile({
+                    id: 'scelto-b', display_name: 'scelto-per-B.md', media_type: 'text/markdown', size_bytes: 30,
+                    private_uri: 'talos-vault/files/scelto-b.md', status: 'available', trust: 'untrusted', sha256: 'f'.repeat(64),
+                    extracted_text: 'ricette SCELTO_B_SENTINEL', failure_code: null,
+                    metadata: { origin: 'uploaded', library_shared: true, origin_session_id: chatA }, created_at: '2026-12-01T10:00:00.000Z',
+                })
+                const politica = (revision: number, included_file_ids: string[], excluded_file_ids: string[]) => ({
+                    schema_version: 1, revision, enabled: null, mode: null, included_file_ids, excluded_file_ids, updated_at: '2026-12-01T11:00:00.000Z',
+                })
+                await chatConUnMessaggio(scena, 'chat-c', '2020-01-01T10:00:00.000Z')
+                await scena.chatRepository.updateSessionMetadata('chat-c', { library_context_policy: politica(7, [], ['qualcosa']) })
+                const chatB = await chatConUnMessaggio(scena, 'chat-b', '2099-01-01T10:00:00.000Z')
+                // La 0.1.52 nella chat B: la persona aveva scelto «scelto-b» ed escluso «qui-a»; il modello include «qui-a» per la chat
+                await scena.chatRepository.updateSessionMetadata(chatB, { library_context_policy: politica(2, ['scelto-b', 'qui-a'], []) })
+                await scena.chatRepository.appendToolActivity({
+                    id: 'att-0152-chat', session_id: chatB, message_id: null, operation: 'tool.library_context_policy_update', status: 'succeeded',
+                    payload: { action: 'write', input: { action: 'include_files', scope: 'chat', expected_revision: 1, file_ids: ['qui-a', 'scelto-b'] } },
+                    evidence: { contract: 'talos.library-context-policy-receipt/1', receipt_id: 'ric-chat', scope: 'chat', session_id: chatB,
+                        previous_revision: 1, applied_revision: 2, action: 'include_files', created_at: '2026-12-01T11:00:00.000Z',
+                        before: { enabled: null, mode: null, included_file_ids: ['scelto-b'], excluded_file_ids: ['qui-a'] } },
+                    created_at: '2026-12-01T11:00:00.000Z',
+                })
+                // La 0.1.52 nella chat A, globale: il modello aveva incluso «escluso-g», che la persona aveva escluso; la 0.1.54 l'ha tolto
+                await scena.chatRepository.appendToolActivity({
+                    id: 'att-0152-glob', session_id: chatA, message_id: null, operation: 'tool.library_context_policy_update', status: 'succeeded',
+                    payload: { action: 'write', input: { action: 'include_files', scope: 'global', expected_revision: 1, file_ids: ['escluso-g'] } },
+                    evidence: { contract: 'talos.library-context-policy-receipt/1', receipt_id: 'ric-glob', scope: 'global', session_id: null,
+                        previous_revision: 1, applied_revision: 2, action: 'include_files', created_at: '2026-12-01T11:00:00.000Z',
+                        before: { enabled: true, mode: 'broad_compat_v1', included_file_ids: [], excluded_file_ids: ['escluso-g'] } },
+                    created_at: '2026-12-01T11:00:00.000Z',
+                })
+                Object.assign(scena.settings.state.shell, {
+                    library_context_enabled: true,
+                    library_context_policy: { schema_version: 1, revision: 3, enabled: true, mode: 'broad_compat_v1',
+                        included_file_ids: [], excluded_file_ids: [], updated_at: '2026-12-11T09:00:00.000Z' },
+                })
+                let fatto = false
+                const daTogliere = vi.fn(async () => ({ tolti: 0, revisione: 3 }))
+                Object.assign(scena.settings, { inclusioniGlobaliDelModelloTolte: () => true, togliInclusioniGlobaliDelModelloUnaVolta: daTogliere })
+                if (secondoPasso) {
+                    Object.assign(scena.settings, {
+                        ripulituraPolicyV2Fatta: () => fatto,
+                        alzaRevisioneERiescludiUnaVolta: vi.fn(async (tornano: readonly string[]) => {
+                            const prima = scena.settings.state.shell.library_context_policy!
+                            const dopo = applyTalosLibraryContextPolicyPatch(prima,
+                                { excluded_file_ids: [...prima.excluded_file_ids, ...tornano] }, prima.revision, '2026-12-11T09:00:00.000Z')
+                            scena.settings.state.shell.library_context_policy = dopo
+                            fatto = true
+                            return { riesclusi: tornano.length, revisione: dopo.revision }
+                        }),
+                    })
+                }
+                const riaperto = createChatController(scena.deps)
+                await riaperto.init()
+                // la ripulitura della 0.1.54 non rigira
+                expect(daTogliere).not.toHaveBeenCalled()
+                const policyDi = async (id: string) => (await scena.chatRepository.listSessions()).find((s) => s.id === id)!.metadata.library_context_policy as Record<string, unknown>
+                if (secondoPasso) {
+                    expect(await policyDi(chatB)).toMatchObject({ revision: 3, included_file_ids: ['scelto-b'], excluded_file_ids: ['qui-a'] })
+                    expect(await policyDi('chat-c')).toMatchObject({ revision: 8, included_file_ids: [], excluded_file_ids: ['qualcosa'] })
+                    expect(scena.settings.state.shell.library_context_policy).toMatchObject({ revision: 4, excluded_file_ids: ['escluso-g'] })
+                    // una volta sola
+                    await createChatController(scena.deps).init()
+                    expect((await policyDi(chatB)).revision).toBe(3)
+                } else {
+                    expect(await policyDi(chatB)).toMatchObject({ revision: 2, included_file_ids: ['scelto-b', 'qui-a'] })
+                }
+                await riaperto.selectSession(chatB)
+                const primaDiB = scena.request.mock.calls.length
+                await riaperto.send('Parliamo di ricette e diagnosi')
+                await vi.waitFor(() => expect(scena.giri()).toBe(1), { timeout: 10_000, interval: 20 })
+                const corpiDiB = scena.request.mock.calls.slice(primaDiB).filter(([call]) => call.url.includes('/v1/messages'))
+                    .map(([call]) => JSON.stringify(call.data)).join('\n')
+                // la scelta della persona arriva ancora: il percorso del contesto è vivo
+                expect(corpiDiB, String(secondoPasso)).toContain('SCELTO_B_SENTINEL')
+                if (secondoPasso) expect(corpiDiB).not.toContain('CHAT_A_SENTINEL')
+                else expect(corpiDiB, 'controllo senza il secondo passo').toContain('CHAT_A_SENTINEL')
+            }
+        }, 60_000)
+
+        /*
+         * ⛔⛔ Telefono 0.1.55, N1 della revisione avversaria dei bassi: il secondo passo riscrive le chat PRIMA del segno globale. Se la
+         * scrittura globale fallisce, alla riapertura il passo rigira: una chat già ripulita, che la persona ha toccato in mezzo, non si
+         * tocca più (segno della chat, scritto con la sua policy). La scelta della persona resta.
+         */
+        it('N1-01 un rigiro del secondo passo dopo un errore non annulla la scelta fatta nel frattempo in una chat già ripulita', async () => {
+            const scena = await preparaLaScena([{ text: 'Ecco.' }])
+            const chatA = await fileDiQuestaChat(scena)
+            const chatB = await chatConUnMessaggio(scena, 'chat-b', '2099-01-01T10:00:00.000Z')
+            await scena.chatRepository.updateSessionMetadata(chatB, { library_context_policy: {
+                schema_version: 1, revision: 2, enabled: null, mode: null, included_file_ids: ['scelto-b', 'qui-a'], excluded_file_ids: [],
+                updated_at: '2026-12-01T11:00:00.000Z' } })
+            await scena.chatRepository.appendToolActivity({
+                id: 'att-n1', session_id: chatB, message_id: null, operation: 'tool.library_context_policy_update', status: 'succeeded',
+                payload: { action: 'write', input: { action: 'include_files', scope: 'chat', expected_revision: 1, file_ids: ['qui-a'] } },
+                evidence: { contract: 'talos.library-context-policy-receipt/1', receipt_id: 'ric-n1', scope: 'chat', session_id: chatB,
+                    previous_revision: 1, applied_revision: 2, action: 'include_files', created_at: '2026-12-01T11:00:00.000Z',
+                    before: { enabled: null, mode: null, included_file_ids: ['scelto-b'], excluded_file_ids: ['qui-a'] } },
+                created_at: '2026-12-01T11:00:00.000Z',
+            })
+            let fatto = false
+            let rotta = true
+            Object.assign(scena.settings, {
+                inclusioniGlobaliDelModelloTolte: () => true,
+                togliInclusioniGlobaliDelModelloUnaVolta: vi.fn(async () => null),
+                ripulituraPolicyV2Fatta: () => fatto,
+                alzaRevisioneERiescludiUnaVolta: vi.fn(async () => {
+                    if (rotta) throw new Error('scrittura globale fallita')
+                    fatto = true
+                    return { riesclusi: 0, revisione: 1 }
+                }),
+            })
+            const policyDi = async (id: string) => (await scena.chatRepository.listSessions()).find((s) => s.id === id)!.metadata.library_context_policy as Record<string, unknown>
+            const primo = createChatController(scena.deps)
+            await primo.init()
+            expect(chatA).not.toBe(chatB)
+            expect(await policyDi(chatB)).toMatchObject({ revision: 3, included_file_ids: ['scelto-b'], excluded_file_ids: ['qui-a'] })
+            expect(fatto).toBe(false)
+            // la persona, nella stessa sessione, rimette «qui-a» nella chat B dal pannello: nessuna ricevuta
+            await primo.chat.setSessionLibraryContextPolicy(chatB, { included_file_ids: ['scelto-b', 'qui-a'], excluded_file_ids: [] }, 3)
+            rotta = false
+            await createChatController(scena.deps).init()
+            expect(fatto).toBe(true)
+            expect(await policyDi(chatB)).toMatchObject({ revision: 4, included_file_ids: ['scelto-b', 'qui-a'], excluded_file_ids: [] })
+        }, 60_000)
+
+        /*
+         * ⛔⛔ Telefono 0.1.55, R3 (decisione dell'owner 11/12 11:41, «Toglierlo alla cancellazione»): cancellando la chat d'origine,
+         * l'inclusione GLOBALE messa dal modello da quella chat (con la ricevuta) esce. Il file resta; la scelta della persona resta.
+         * Dopo il passo una tantum ogni inclusione del modello è già fuori e il modello non ne aggiunge più: ciò che c'è è della persona,
+         * quindi la cancellazione non tocca niente. Serve quando il passo non è ancora riuscito (scrittura fallita all'avvio).
+         */
+        it('R3-CHAT-01 la chat d origine cancellata porta via l inclusione globale del modello, non il file né le scelte della persona', async () => {
+            for (const caso of ['passo-fallito', 'altra-ricevuta', 'passo-fatto', 'non-lette', 'senza-ricevute'] as const) {
+                const scena = await preparaLaScena([{ text: 'Ecco.' }])
+                const chatA = await fileDiQuestaChat(scena)
+                const chatB = await chatConUnMessaggio(scena, 'chat-b', '2099-01-01T10:00:00.000Z')
+                const ricevuta = (id: string, sessione: string, rev: number) => scena.chatRepository.appendToolActivity({
+                    id, session_id: sessione, message_id: null, operation: 'tool.library_context_policy_update', status: 'succeeded',
+                    payload: { action: 'write', input: { action: 'include_files', scope: 'global', expected_revision: rev, file_ids: ['qui-a', 'scelto'] } },
+                    evidence: { contract: 'talos.library-context-policy-receipt/1', receipt_id: `ric-${id}`, scope: 'global', session_id: null,
+                        previous_revision: rev, applied_revision: rev + 1, action: 'include_files', created_at: '2026-12-01T11:00:00.000Z',
+                        before: { enabled: true, mode: 'broad_compat_v1', included_file_ids: ['scelto'], excluded_file_ids: [] } },
+                    created_at: '2026-12-01T11:00:00.000Z',
+                })
+                if (caso !== 'senza-ricevute') await ricevuta('att-a', chatA, 1)
+                if (caso === 'altra-ricevuta') await ricevuta('att-b', chatB, 3)
+                Object.assign(scena.settings.state.shell, {
+                    library_context_enabled: true,
+                    library_context_policy: { schema_version: 1, revision: 5, enabled: true, mode: 'broad_compat_v1',
+                        included_file_ids: ['scelto', 'qui-a'], excluded_file_ids: [], updated_at: '2026-12-01T11:00:00.000Z' },
+                })
+                Object.assign(scena.settings, {
+                    inclusioniGlobaliDelModelloTolte: () => caso === 'passo-fatto',
+                    togliInclusioniGlobaliDelModelloUnaVolta: vi.fn(async () => { throw new Error('scrittura fallita') }),
+                })
+                if (caso === 'non-lette') scena.settings.hydrate.mockRejectedValueOnce(new Error('preferenze illeggibili'))
+                const riaperto = createChatController(scena.deps)
+                await riaperto.init()
+                expect(scena.settings.state.shell.library_context_policy!.included_file_ids, caso).toEqual(['scelto', 'qui-a'])
+                await riaperto.deleteSession(chatA)
+                expect((await scena.chatRepository.listSessions()).map((s) => s.id), caso).not.toContain(chatA)
+                const policy = scena.settings.state.shell.library_context_policy!
+                if (caso === 'passo-fallito') {
+                    expect(policy).toMatchObject({ revision: 6, included_file_ids: ['scelto'], excluded_file_ids: [] })
+                } else {
+                    expect(policy, caso).toMatchObject({ revision: 5, included_file_ids: ['scelto', 'qui-a'] })
+                }
+                // il file non si cancella mai
+                expect(await scena.chatRepository.getVaultFile('qui-a'), caso).not.toBeNull()
+            }
+        }, 60_000)
+
+        it('REV8-B3-11 con le impostazioni non lette la ripulitura non parte: scriverebbe i predefiniti sopra quelle vere', async () => {
+            const { deps, settings } = makeDeps()
+            settings.hydrate.mockRejectedValueOnce(new Error('preferenze illeggibili'))
+            const togli = vi.fn(async () => ({ tolti: 0, revisione: 0 }))
+            Object.assign(settings, { inclusioniGlobaliDelModelloTolte: () => false, togliInclusioniGlobaliDelModelloUnaVolta: togli })
+            await createChatController(deps).init()
+            expect(togli).not.toHaveBeenCalled()
+            // con le impostazioni lette, invece, parte
+            await createChatController(deps).init()
+            expect(togli).toHaveBeenCalledTimes(1)
+        })
+
+        it('LIB-CARD-E2E-04 l app chiusa con la scheda aperta: alla riapertura vale «No»', async () => {
+            const scena = await preparaLaScena([leggi('esami-altra'), { text: 'Va bene.' }])
+            const invio = scena.controller.send('Leggi i miei esami')
+            await vi.waitFor(() => expect(scena.controller.pendingToolAuthorizations.value).toHaveLength(1), { timeout: 10_000, interval: 20 })
+            await invio
+            // Stesso deposito, controller nuovo: è la riapertura dell'app
+            const riaperto = createChatController(scena.deps)
+            await riaperto.init()
+            await vi.waitFor(() => expect(riaperto.pendingToolAuthorizations.value).toHaveLength(0), { timeout: 10_000, interval: 20 })
+            expect(scena.corpi()).not.toContain('ALTRA_CHAT_SENTINEL')
+            expect(scena.corpi()).not.toContain('referto-Rossi')
+        }, 20_000)
     })
 
     it('P1-CTX-ISO-02 corrects one iTerm pivot from the immutable OmniRoute snapshot, then abstains', async () => {
@@ -4176,6 +5080,7 @@ describe('chatController', () => {
             await controller.send('Parlami di omnirouter')
             await controller.send('Il secondo')
             await createBroadAnswerGuardDocuments(chatRepository)
+            await libreriaDiQuestaChat(chatRepository, controller) // owner 10/12: altre chat solo su richiesta
 
             await controller.send('Si spiegami')
 
@@ -4390,6 +5295,7 @@ describe('chatController', () => {
             await controller.send('Parlami di omnirouter')
             await controller.send('Il secondo')
             await createBroadAnswerGuardDocuments(chatRepository)
+            await libreriaDiQuestaChat(chatRepository, controller) // owner 10/12: altre chat solo su richiesta
 
             await controller.send('Si spiegami')
 
@@ -4637,6 +5543,7 @@ describe('chatController', () => {
         })
         const controller = createChatController(deps)
         await controller.init()
+        await libreriaDiQuestaChat(chatRepository, controller) // owner 10/12: altre chat solo su richiesta
         request.mockClear()
 
         await controller.send('Quando scade OmniRoute?', {
@@ -4701,6 +5608,7 @@ describe('chatController', () => {
         })
         const controller = createChatController(deps)
         await controller.init()
+        await libreriaDiQuestaChat(chatRepository, controller) // owner 10/12: altre chat solo su richiesta
         request.mockClear()
 
         const sending = controller.send('When is OmniRoute renewed?')
@@ -4760,7 +5668,7 @@ describe('chatController', () => {
             .filter((call) => call.url.includes('anthropic.com/v1/messages'))
         expect(JSON.stringify(providerCalls[1]?.data)).not.toContain('CONSENT_SENTINEL')
         expect((providerCalls[1]?.data.tools as Array<{ name: string }>).map((tool) => tool.name))
-            .toContain('library_search')
+            .toContain('library_find')
 
         const users = controller.chat.messages.filter((message) => message.role === 'user')
         expect(users[0]?.metadata.library_context_receipt).toMatchObject({
@@ -4849,6 +5757,7 @@ describe('chatController', () => {
 
         const controller = createChatController(deps)
         await controller.init()
+        await libreriaDiQuestaChat(chatRepository, controller) // owner 10/12: altre chat solo su richiesta
         const sessionId = controller.chat.activeSession.value?.id as string
 
         // First checkpoint: the Library wants consent before any body egresses.
@@ -4940,6 +5849,7 @@ describe('chatController', () => {
         })
         const controller = createChatController(deps)
         await controller.init()
+        await libreriaDiQuestaChat(chatRepository, controller) // owner 10/12: altre chat solo su richiesta
 
         // Earn the standing permission the honest way.
         await controller.send('When is OmniRoute renewed?')
@@ -5036,6 +5946,7 @@ describe('chatController', () => {
         })
         const controller = createChatController(deps)
         await controller.init()
+        await libreriaDiQuestaChat(chatRepository, controller) // owner 10/12: altre chat solo su richiesta
         request.mockClear()
 
         await controller.send('When is OMNIROUTE renewed?')
@@ -5124,6 +6035,7 @@ describe('chatController', () => {
         })
         const controller = createChatController(deps)
         await controller.init()
+        await libreriaDiQuestaChat(chatRepository, controller) // owner 10/12: altre chat solo su richiesta
         request.mockClear()
 
         await controller.send('When is OmniRoute renewed?')
@@ -5241,6 +6153,7 @@ describe('chatController', () => {
         })
         const controller = createChatController(deps)
         await controller.init()
+        await libreriaDiQuestaChat(chatRepository, controller) // owner 10/12: altre chat solo su richiesta
         request.mockClear()
 
         await controller.send('Use the late document')
@@ -5863,7 +6776,7 @@ describe('riprova e rinvia, con quello che c’era attaccato', () => {
      *   «non ho uno strumento di ricerca web semplice — l'unico modo che ho
      *    per cercare su internet e la deep research»
      *
-     * E FALSO: `web_search` e `web_read` esistono, sono due dei 69 attrezzi.
+     * E FALSO: `web_search` e `naviga` esistono, sono due dei 69 attrezzi.
      *
      * ⛔ Ma dal posto in cui sta il modello quella frase e ONESTA: senza motore
      * i due tool non vengono costruiti affatto, quindi non li vede. Non ha

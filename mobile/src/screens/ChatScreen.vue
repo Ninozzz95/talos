@@ -19,8 +19,7 @@ import TalosAttesaCarta from '@/components/chat/TalosAttesaCarta.vue'
 import TalosMobileComposer from '@/components/chat/TalosMobileComposer.vue'
 import TalosMobileMessageList from '@/components/chat/TalosMobileMessageList.vue'
 import { createTalosMobileComposerDraftController } from '@/composables/useTalosMobileComposerDraft'
-import { useTalosMobileDictation } from '@/composables/useTalosMobileDictation'
-import { useTalosSpeech } from '@/composables/useTalosSpeech'
+import { talosDictationFallbackKey, useTalosMobileDictation } from '@/composables/useTalosMobileDictation'
 import {
     resolveTalosDictationLanguageTag,
     talosRilevamentoAcceso,
@@ -38,7 +37,6 @@ import { TALOS_MOBILE_ROUTES } from '@/lib/mobileRoutes'
 import { useSettingsStore } from '@/stores/settings'
 import { useTalosMobileToasts } from '@/stores/toasts'
 import { defineAsyncComponent as talosAsyncSheet } from 'vue'
-import { shareTalosMessageMarkdown } from '@/lib/chat/messageShare'
 import { TALOS_CLASSE_COLONNA_CHAT } from '@/lib/chat/colonnaChat'
 import { TALOS_TURN_UNDO_MS } from '@/stores/chat'
 const TalosMobileRunDetailsSheet = talosAsyncSheet(() => import('@/components/chat/TalosMobileRunDetailsSheet.vue'))
@@ -198,11 +196,17 @@ const dictationDraftBefore = ref('')
  */
 const voce = ref<import('@/composables/useTalosRispostaAVoce').TalosRispostaAVoce | null>(null)
 /**
- * ⛔ La lettura si ferma SUBITO, senza aspettare un import dinamico: fra il
- * tocco sul microfono e l'inizio dell'ascolto passano poche centinaia di
- * millisecondi, e in quella finestra la voce ruberebbe l'audio.
+ * ⛔ La lettura si ferma PRIMA dell'ascolto: la dettatura aspetta `zittisci`
+ * prima di chiedere il permesso e di aprire il microfono, quindi la voce non
+ * ruba l'audio. La lettura si carica pigra (peso d'avvio, giudice 0.1.54): se
+ * il modulo non è ancora caricato, nessuno sta leggendo, e se c'è una lettura
+ * in corso il modulo è già in memoria e l'import si risolve subito. Un file
+ * dell'APK che non si apre non deve fermare la dettatura: niente da zittire.
  */
-const parlaSubito = () => useTalosSpeech()
+const parlaSubito = async (): Promise<void> => {
+    const voceDellaChat = await import('@/composables/useTalosSpeech').catch(() => null)
+    await voceDellaChat?.useTalosSpeech().stop('la chat apre il microfono')
+}
 
 // F2-T5: live dictation — partials compose onto the draft captured at start.
 const dictation = useTalosMobileDictation({
@@ -219,7 +223,7 @@ const dictation = useTalosMobileDictation({
     autoLanguage: () => talosRilevamentoAcceso(settings.state.voice.dictation_language),
     allowedLanguages: () => voce.value?.lingue ?? [],
     // ⛔ Chi parla tace: la lettura in corso si ferma prima di ascoltare.
-    zittisci: () => parlaSubito().stop('la chat apre il microfono'),
+    zittisci: parlaSubito,
     /*
      * ⛔ LA STESSA CURA DELLA BARRA, e mancava. L'11 agosto la barra ha avuto il
      * tempo di ascolto giusto e questa schermata no: stesso microfono, due
@@ -228,7 +232,7 @@ const dictation = useTalosMobileDictation({
      */
     errorMessage: (code) => t(`chat.dictationErrors.${code}`),
     // N12: il riconoscimento sul dispositivo non ha finito; il testo che resta è quello del riconoscitore di sistema.
-    onFallback: () => toasts.push({ message: t('chat.dictationLocalFallback'), durationMs: 6000 }),
+    onFallback: (code) => toasts.push({ message: t(talosDictationFallbackKey(code)), durationMs: 6000 }),
 })
 
 /**
@@ -1163,6 +1167,8 @@ function shareMessage(messageId: string): void {
     const message = messageById(messageId)
     if (!message || message.content.trim() === '') return
     void runMessageAction(async () => {
+        // Pigro: il foglio di condivisione serve al tocco, non alla prima schermata (pezzo d'avvio, 0.1.54).
+        const { shareTalosMessageMarkdown } = await import('@/lib/chat/messageShare')
         const outcome = await shareTalosMessageMarkdown(message.content, t('chat.shareMessageTitle'))
         if (outcome === 'copied') toasts.push({ message: t('chat.shareCopied'), durationMs: 4000 })
     })

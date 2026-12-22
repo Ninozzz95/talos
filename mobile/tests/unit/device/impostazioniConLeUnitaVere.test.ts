@@ -29,19 +29,23 @@ vi.mock('@capacitor/core', () => ({
     Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' },
 }))
 vi.mock('@/lib/device/devicePlugin', () => ({ TalosDeviceBridge: { openSettingsScreen: async () => ({ done: false }) } }))
-vi.mock('@/lib/device/privilegedShell', () => ({
-    talosPrivilegedReason: (reason: string | undefined) => `motivo:${reason}`,
-    talosPrivilegedReady: async () => true,
-    talosRunAsShell: async (comando: readonly string[]) => {
-        finto.comandi.push([...comando])
-        const chiave = comando.join(' ')
-        const volte = (finto.usati.get(chiave) ?? 0) + 1
-        finto.usati.set(chiave, volte)
-        if (volte > 1 && finto.dopo.has(chiave)) return { ok: true, output: finto.dopo.get(chiave)! }
-        const r = finto.risposte.get(chiave)
-        return r ? { ok: r.ok, output: r.output, reason: r.ok ? undefined : 'no' } : { ok: true, output: '' }
-    },
-}))
+vi.mock('@/lib/device/privilegedShell', async () => {
+    const { argvDellOperazione } = await import('./argvDellOperazione')
+    return {
+        talosPrivilegedReason: (reason: string | undefined) => `motivo:${reason}`,
+        talosPrivilegedReady: async () => true,
+        talosExecutePrivileged: async (operazione: Record<string, unknown>) => {
+            const comando = argvDellOperazione(operazione)
+            finto.comandi.push([...comando])
+            const chiave = comando.join(' ')
+            const volte = (finto.usati.get(chiave) ?? 0) + 1
+            finto.usati.set(chiave, volte)
+            if (volte > 1 && finto.dopo.has(chiave)) return { ok: true, output: finto.dopo.get(chiave)! }
+            const r = finto.risposte.get(chiave)
+            return r ? { ok: r.ok, output: r.output, reason: r.ok ? undefined : 'no' } : { ok: true, output: '' }
+        },
+    }
+})
 
 import { createTalosPrivilegedSources, SCREEN_TIMEOUT } from '@/lib/device/privilegedSources'
 import { createTalosPrivilegedTools } from '@/lib/tools/privilegedTools'

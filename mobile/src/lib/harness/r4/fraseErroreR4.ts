@@ -22,11 +22,12 @@ import erroriProcessi from './testi/errori-processi-r4.json'
 import erroriDomande from './testi/errori-domande-r4.json'
 import erroriFile from './testi/errori-file-r4.json'
 import erroriPiano from './testi/errori-piano-r4.json'
+import erroriTurno from './testi/errori-turno-no-r4.json'
 
 type Tabella = { it: Record<string, string>; en: Record<string, string> }
 /** L'ordine conta solo per una chiave ripetuta in due tabelle: vince la prima, le generiche (il piano) per ultime. */
 const TABELLE: readonly Tabella[] = [erroriModello, erroriChatgpt, erroriLocale, erroriDelPc, erroriSessioni, erroriRemoti, erroriMotivi,
-    erroriProcessi, erroriDomande, erroriFile, erroriPiano] as Tabella[]
+    erroriProcessi, erroriDomande, erroriFile, erroriPiano, erroriTurno] as Tabella[]
 /** Le parti di un problema che non sono motivi (`SUFFISSI_DELLE_PARTI` del desktop). */
 const PARTI = new Set(['message', 'title', 'explanation', 'action'])
 
@@ -90,6 +91,8 @@ export function fraseErroreR4(errore: unknown, lingua: string): string {
     const server = String(problema.message ?? e.message ?? '').trim()
     const lang = italiano(lingua) ? 'it' : 'en'
     const delCodice = codice ? `${codice}.message` : null
+    // nucleo 0.2.9: il modello si è fermato a metà risposta; la frase arriva in inglese e senza chiave (`talosHarness.mjs`, `rifiutataDopoIlTesto`)
+    if (codice === 'rifiuto-del-modello' && server.includes('stopped and refused to continue')) return `${voce('turno.rifiuto.cosaParziale', lang)} ${voce('turno.rifiuto.percheParziale', lang)}`
     if (server) {
         const candidate = codice ? [...chiaviDeiMotivi(codice, motivo), `${codice}.message`] : []
         const chiave = candidate.find((k) => voce(k, 'en') !== undefined && interpola(voce(k, 'en') as string, params) === server)

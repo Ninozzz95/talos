@@ -42,7 +42,8 @@ export interface TalosAttachmentFileStoreOptions {
 }
 
 const ALLOWED_EXTENSIONS = new Set([
-    'png', 'jpg', 'jpeg', 'webp', 'pdf', 'docx', 'txt', 'md', 'markdown', 'json',
+    // ⭐⭐ owner 10/12: xlsx e pptx li produce document_create; il controllo del contenuto resta all analizzatore (file-type).
+    'png', 'jpg', 'jpeg', 'webp', 'pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'markdown', 'json',
     'csv', 'html', 'htm', 'xml', 'js', 'jsx', 'ts', 'tsx', 'vue', 'css', 'scss',
     'php', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'kts', 'swift', 'c', 'h', 'cpp',
     'hpp', 'cs', 'sh', 'bash', 'zsh', 'ps1', 'sql', 'yaml', 'yml', 'toml', 'ini',

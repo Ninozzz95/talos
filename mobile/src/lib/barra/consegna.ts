@@ -64,6 +64,11 @@ export interface TalosDestinazioneConsegna {
     /** Prepara il negozio e sceglie la conversazione. */
     init(): Promise<unknown>
     selectSession(id: string): Promise<unknown>
+    /**
+     * ⛔ Seconda revisione 0.1.54 (R2, riga 224): il cambio di chat passa dalla schermata quando c'è (`ChatScreen.vue` mette da parte
+     * bozza e vassoio della chat lasciata). Col `selectSession` grezzo la foto della bozza di A finiva nel compositore di B.
+     */
+    sessionLifecycle?: { selectSession(id: string): Promise<unknown> }
 }
 
 export interface TalosNavigazioneConsegna {
@@ -78,7 +83,7 @@ export async function talosConsegnaLaSessione(
     sessione: string,
 ): Promise<void> {
     await chat.init()
-    await chat.selectSession(sessione)
+    await (chat.sessionLifecycle ?? chat).selectSession(sessione)
     const { talosDettaturaAnnota } = await import('@/services/dictation')
     talosDettaturaAnnota(`consegna: scelta=${sessione} rotta=${String(navigazione.currentRoute.value.name)}`)
     if (navigazione.currentRoute.value.name === 'chat') return

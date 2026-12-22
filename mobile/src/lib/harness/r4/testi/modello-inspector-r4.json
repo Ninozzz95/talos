@@ -5,6 +5,17 @@
     "sha256": "d56fd5241d7260892d982a30a9703f9f100e85b4ca4c39e800ae1129a62aced3",
     "prefisso": "inspector."
   },
+  "origineVoci": [
+    {
+      "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
+      "percorso": "harness-ui/frontend/src/i18n/testi/modello.js",
+      "sha256": "50307496a68455d4b708a8c9476f6ba9af459408fbb8dacc0b8b320f2a88801c",
+      "voci": [
+        "inspector.worktree",
+        "inspector.tools"
+      ]
+    }
+  ],
   "it": {
     "inspector.sessionDetails": "Dettagli della sessione",
     "inspector.resizeTheDetailsColumn": "Ridimensiona la colonna dei dettagli",
@@ -17,7 +28,7 @@
     "inspector.processes": "Processi",
     "inspector.environment": "Ambiente",
     "inspector.branch": "Ramo",
-    "inspector.worktree": "Worktree",
+    "inspector.worktree": "Albero di lavoro",
     "inspector.avmHarnessDesktop": "AVM-harness-desktop",
     "inspector.unsaved": "Non salvate",
     "inspector.2Files": "2 file",
@@ -31,7 +42,7 @@
     "inspector.exportConversation": "Esporta la conversazione",
     "inspector.compactionActions": "Azioni sulla compattazione",
     "inspector.showWhatWasKept": "Mostra cosa ha tenuto",
-    "inspector.tools": "Attrezzi",
+    "inspector.tools": "Strumenti",
     "inspector.instructions": "Istruzioni",
     "inspector.memory": "Memoria",
     "inspector.conversation": "Conversazione",

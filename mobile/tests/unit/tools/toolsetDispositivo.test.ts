@@ -124,7 +124,7 @@ describe('i tool del telefono nel toolset', () => {
          * da nessuna parte e il decimo tool del telefono non richiedera' di
          * tornare qui.
          */
-        expect(senzaNiente).toContain('library_list')
+        expect(senzaNiente).toContain('library_find')
         const accesi = { ...TALOS_DEFAULT_AGENT_TOOL_ENABLED, ...Object.fromEntries(
             NOMI_DISPOSITIVO.map((nome) => [nome, true]),
         ) }

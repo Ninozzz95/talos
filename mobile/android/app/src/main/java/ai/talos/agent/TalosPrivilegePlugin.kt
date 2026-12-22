@@ -1,6 +1,7 @@
 package ai.talos.agent
 
 import ai.talos.agent.ponte.TalosFilaPonte
+import ai.talos.agent.ponte.TalosOperazioniPrivilegiate
 import ai.talos.agent.ponte.TalosScossaPonte
 import ai.talos.agent.ponte.TalosSentinelle
 import com.getcapacitor.JSObject
@@ -730,25 +731,30 @@ class TalosPrivilegePlugin : Plugin() {
      * che può scegliere anche il *programma* ha una shell in mano invece di uno
      * strumento.
      */
+    /*
+     * ⛔⛔ E DAL 11/12/2026 NEMMENO L'ELENCO DI PAROLE (audit, riga 42). `exec({ command })` controllava solo il primo
+     * programma: sotto `cmd`, `settings`, `dumpsys` gli argomenti erano liberi, e `adb shell` unisce le parole con spazi
+     * e le fa interpretare alla shell del telefono, quindi «un array» non bastava nemmeno contro il `;`. Adesso chi
+     * chiama nomina un'OPERAZIONE del catalogo chiuso [TalosOperazioniPrivilegiate]; l'argv lo costruisce il nativo, il
+     * pacchetto viene da `context.packageName`, e il transport è il nostro (`-s`, `TalosPonteAdb.shell`).
+     */
     @PluginMethod
-    fun exec(call: PluginCall) = sulPonte(call) {
+    fun execute(call: PluginCall) = sulPonte(call) {
         val esito = JSObject()
-        val comando = mutableListOf<String>()
-        val grezzo = call.getArray("command")
-        if (grezzo != null) {
-            for (indice in 0 until grezzo.length()) {
-                comando.add(grezzo.getString(indice) ?: "")
-            }
-        }
-
-        if (comando.isEmpty()) {
-            return@sulPonte esito.put("ok", false).put("reason", "no-command")
-        }
-        if (comando[0] !in PROGRAMMI_AMMESSI) {
-            // Col nome vero dentro: chi legge il registro deve capire cosa è
-            // stato rifiutato senza venire a rileggere questo file.
-            return@sulPonte esito.put("ok", false)
-                .put("reason", "program-not-allowed").put("program", comando[0])
+        val richiesta = TalosOperazioniPrivilegiate.Richiesta(
+            op = call.getString("op"),
+            acceso = call.getBoolean("enabled"),
+            modo = call.getString("mode"),
+            chiave = call.getString("key"),
+            valore = call.getString("value"),
+            servizio = call.getString("service"),
+        )
+        val comando = when (val costruito = TalosOperazioniPrivilegiate.costruisci(richiesta, context.packageName)) {
+            is TalosOperazioniPrivilegiate.Esito.Comando -> costruito.argv
+            // Col nome dell'operazione dentro: chi legge il registro capisce cosa è stato rifiutato senza rileggere
+            // questo file. Il valore NON si riporta: può venire dal modello.
+            is TalosOperazioniPrivilegiate.Esito.Rifiuto -> return@sulPonte esito.put("ok", false)
+                .put("reason", costruito.motivo).put("op", richiesta.op ?: "")
         }
         /*
          * ⭐⭐⭐ UNA STRADA SOLA, ED È LA NOSTRA — owner 2026-08-09.
@@ -824,7 +830,7 @@ class TalosPrivilegePlugin : Plugin() {
         if (!TalosPonteAdb.disponibile(context)) {
             return esito.put("ok", false).put("reason", motivoDiPartenza).put("via", "none")
         }
-        val ponte = TalosPonteAdb.shell(context, comando, PROGRAMMI_AMMESSI, riagganciaSeStaccato = riaggancia)
+        val ponte = TalosPonteAdb.shell(context, comando, TalosOperazioniPrivilegiate.PROGRAMMI, riagganciaSeStaccato = riaggancia)
         if (ponte.ok) {
             return esito.put("ok", true).put("via", "bridge")
                 .put("output", ponte.uscita).put("error", ponte.errore).put("exitCode", ponte.codice)
@@ -1188,12 +1194,6 @@ class TalosPrivilegePlugin : Plugin() {
          *  WebView abbia detto qualcosa. */
         const val MEMORIA_PONTE = "talos-ponte"
         const val SEMPRE_ACCESO = "sempre-acceso"
-
-        /**
-         * I programmi che il ponte accetta di lanciare: cinque nomi, tutti di
-         * Android, tutti con una superficie che sappiamo descrivere.
-         */
-        val PROGRAMMI_AMMESSI = setOf("cmd", "settings", "dumpsys", "pm", "am")
 
         /**
          * Sotto questa durata la finestra del ruolo NON è stata letta da

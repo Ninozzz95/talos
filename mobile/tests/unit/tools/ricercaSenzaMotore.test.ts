@@ -13,7 +13,7 @@ import { createTalosToolset } from '@/lib/tools/toolset'
  *
  * Senza motore di ricerca configurato il ponte offriva **64** strumenti e
  * `web_search` non era fra questi; appena l'owner ha messo Tavily sono passati
- * a **67**, con `web_search` e `web_read` in testa all'elenco.
+ * a **67**, con `web_search` e `naviga` in testa all'elenco.
  *
  * In `toolset.ts` la sorgente web è condizionata — `web ? createTalosWebTools(web) : []`
  * — mentre quella delle ricerche non lo è. Da qui l'asimmetria:
@@ -78,7 +78,7 @@ describe('WEB-SENZA-MOTORE-01 la deep research non sopravvive al motore mancante
 
     it('senza motore restano le operazioni locali sui rapporti già fatti', async () => {
         const nomi = await nomiOfferti(false)
-        expect(nomi).toContain('research_list')
+        expect(nomi).toContain('research_find')
         expect(nomi).toContain('research_read')
         expect(nomi).toContain('research_delete')
     })

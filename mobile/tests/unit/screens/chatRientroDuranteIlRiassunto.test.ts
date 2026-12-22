@@ -42,6 +42,7 @@ vi.mock('@/lib/chat/providerRegistry', () => ({
 vi.mock('@/services/localEngine', () => ({
     talosWarmLocalModel: vi.fn(async () => ({ opened: true, ms: 0 })),
     talosCancelLocalModelLoad: vi.fn(async () => undefined),
+    talosLocalModelLoadState: vi.fn(async () => ({ fraction: null, preparingGpu: false })),
 }))
 
 const schermo = vi.hoisted(() => ({
@@ -182,7 +183,7 @@ function setup() {
         shell: { library_context_enabled: false, library_autosave_generated: false },
         search: { source: null, endpoint: null },
         tools: { read: 'allow', write: 'ask', outbound: 'deny' },
-        agent_tools: { time_now: true, notes_list: true, document_create: true },
+        agent_tools: { time_now: true, notes_find: true, document_create: true },
         tool_authorizations: TALOS_EMPTY_TOOL_AUTHORIZATIONS,
         local_engine_probe: { consent: 'declined' },
     })
@@ -304,6 +305,40 @@ describe.each(['typewriter', 'fade'] as const)('riga 84 — la risposta non comp
         expect(w.exists()).toBe(true)
     })
 
+    it('R84V-05 durante il riassunto, uscire più volte (verso l\'altra chat e verso l\'elenco, riaprendo la stessa): sempre una copia', async () => {
+        /*
+         * ⛔ 10/12 (0.1.54, riga 84): il Tester R5 sulla 383 aveva provato una sola uscita, 1,3 s dopo la barra («Non provato:
+         * uscire più a lungo, uscire più volte»). Qui tre uscite nello stesso riassunto: due passando per l'altra chat, una verso
+         * l'elenco (la schermata si smonta, la stessa chat si riapre e si rilegge dal disco senza mai cambiare chat).
+         */
+        const { controller } = setup()
+        const { a, b } = await dueChat(controller, 2)
+        let w = await monta()
+
+        riassunto.attivo = true
+        const n = risposte + 1
+        const invio = controller.send('ancora una')
+        await vi.waitFor(() => expect(riassunto.arrivato).toBe(true), { timeout: 10_000 })
+        await unaCopiaNellaBolla(n)
+
+        w = await esciERientra(controller, w, a, b)
+        await unaCopiaNellaBolla(n)
+        await smonta(w)
+        await controller.sessionLifecycle.selectSession(a)
+        w = await monta()
+        expect(controller.chat.state.sending).toBe(true)
+        await unaCopiaNellaBolla(n)
+        w = await esciERientra(controller, w, a, b)
+        await unaCopiaNellaBolla(n)
+
+        riassunto.lascia()
+        await invio
+        await pronto()
+        expect(copie(n)).toEqual({ lista: 1, bolla: 0 })
+        expect(riassunti).toBe(1)
+        expect(w.exists()).toBe(true)
+    })
+
     it('R84V-02 durante una risposta normale, senza riassunto: una copia sola dopo il rientro e alla fine', async () => {
         const { controller } = setup()
         const { a, b } = await dueChat(controller, 1)
@@ -346,6 +381,12 @@ describe.each(['typewriter', 'fade'] as const)('riga 84 — la risposta non comp
     })
 
     it('R84V-04 durante il riassunto per «contesto pieno» e durante il ritentativo: la domanda una volta, la risposta una volta', async () => {
+        /*
+         * ⭐ 10/12 (revisione 0.1.54, MEDIO 3): la finestra torna 4.000 e gli scambi quattro. Con gli schemi del PC interi la parte
+         * fissa (sistema e attrezzi) lasciava troppo poco da togliere (pavimento 2.393 contro il 70% di 3.311) e su «contesto
+         * pieno» non partiva nessun riassunto. La cura sta nella causa: a una finestra piccola `library_find` e `memory_find`
+         * vanno nella forma corta (`finestraPiccola.ts`), e il riassunto torna a partire.
+         */
         const { controller } = setup()
         const { a, b } = await dueChat(controller, 4)
         const giaRiassunti = riassunti

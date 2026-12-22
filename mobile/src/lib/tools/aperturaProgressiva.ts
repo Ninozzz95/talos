@@ -66,8 +66,8 @@ import type { TalosToolDefinition } from '@/lib/tools/registry'
  */
 export const TALOS_ATTREZZI_SEMPRE_IN_VISTA: readonly string[] = Object.freeze([
     'time_now',
-    'memory_search',
-    'library_search',
+    'memory_find',
+    'library_find',
     'web_search',
 ])
 

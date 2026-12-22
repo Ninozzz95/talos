@@ -26,6 +26,8 @@ import TalosCodiceR4ComandiSheet, { type ComandoCodiceR4 } from '@/components/co
 import TalosCodiceR4RinominaSheet from '@/components/codice/TalosCodiceR4RinominaSheet.vue'
 import TalosCodiceR4ModoSheet from '@/components/codice/TalosCodiceR4ModoSheet.vue'
 import TalosCodiceR4Pannello from '@/components/codice/TalosCodiceR4Pannello.vue'
+import TalosCodiceR4Consumo from '@/components/codice/TalosCodiceR4Consumo.vue'
+import type { StatoConsumoR4 } from '@/lib/harness/r4/consumoR4'
 import TalosMobileComposerSheet from '@/components/chat/TalosMobileComposerSheet.vue'
 import TalosCodiceR4Terminale from '@/components/codice/TalosCodiceR4Terminale.vue'
 import TalosCodiceR4Viste, { type VistaCodiceR4 } from '@/components/codice/TalosCodiceR4Viste.vue'
@@ -86,7 +88,7 @@ import { createTalosChatLiveEdge } from '@/composables/useTalosChatLiveEdge'
 import { useTalosTabletLayout } from '@/composables/useTalosTabletLayout'
 import { talosTabletStationParent } from '@/lib/tabletLayout'
 import { talosCambiSessioniR4 } from '@/lib/harness/r4/avvisiSessioniR4'
-import { useTalosMobileDictation } from '@/composables/useTalosMobileDictation'
+import { talosDictationFallbackKey, useTalosMobileDictation } from '@/composables/useTalosMobileDictation'
 import { useTalosSpeech } from '@/composables/useTalosSpeech'
 import { useSettingsStore } from '@/stores/settings'
 import { useChatController } from '@/stores/chatController'
@@ -328,6 +330,25 @@ const agentiVivi = useAgentiViviR4({
     caricaFigli: () => conversazione.value?.figli() ?? Promise.resolve(null),
     giriFiniti,
 })
+/*
+ * 029 «TALOS misura il proprio consumo» (owner 16/12/2026): la riga sopra la casella e la scheda «Consumo» del pannello leggono la
+ * rotta `/consumo` della sessione aperta, al cambio di sessione e a ogni giro finito. Solo l'ultima lettura conta.
+ */
+const consumo = ref<StatoConsumoR4>({ stato: 'caricamento' })
+let letturaConsumo = 0
+async function caricaConsumo(): Promise<void> {
+    const conv = conversazione.value
+    const mia = ++letturaConsumo
+    if (!conv?.sessioneId.value) { consumo.value = { stato: 'nuova' }; return }
+    const stato = await conv.consumoSessione()
+    if (mia === letturaConsumo) consumo.value = stato
+}
+watch(() => [conversazione.value?.sessioneId.value ?? null, giriFiniti.value] as const, () => { void caricaConsumo() }, { immediate: true })
+/** Un tocco sulla riga apre il pannello sulla scheda «Consumo»: lo stesso foglio sul telefono, la stessa colonna sul tablet. */
+function apriConsumo(): void {
+    memoriaPannello.value.scheda.value = 'consumo'
+    pannelloAperto.value = true
+}
 const quanteNelFoglio = ref(0)
 const pulsanteStop = computed(() => pulsanteStopR4({
     suR4: true, chatAlLavoro: sending.value, alLavoro: agentiVivi.quanti.value, conTesto: prompt.value.trim() !== '',
@@ -377,6 +398,10 @@ const FRASI_DEL_PIANO: ReadonlySet<string> = new Set([
 ])
 const messaggi = computed(() => conversazione.value?.messaggi.value ?? [])
 const sending = computed(() => conversazione.value?.sorgente.sending.value ?? false)
+// riga 19 (decisioni 198-199): ▷ Riprendi spento quando non c'è niente da riprendere; a giro in corso lo spegne già `occupato`
+const nienteDaRiprendere = computed(() => !sending.value && conversazione.value?.riprendibile?.value === false)
+// riga 19 (116 C): l'accesso a ChatGPT si rinnova a metà giro, la riga viva coi secondi (come il PC)
+const rinnovoAccesso = computed(() => conversazione.value?.rinnovoAccesso?.value ?? null)
 // l'aggiornamento automatico non sale e non riavvia sopra un giro che lavora (owner 22/10, 1 e «Riavvia ora»)
 watch(sending, (lavora) => { talosSegnaleAggiornamento.codiceAlLavoro = lavora }, { immediate: true })
 onBeforeUnmount(() => { talosSegnaleAggiornamento.codiceAlLavoro = false })
@@ -612,6 +637,7 @@ const ricollegato = computed(() => conversazione.value?.ricollegato.value === tr
 provide(TALOS_APPROVAZIONI_R4, {
     politica: () => conversazione.value?.politica.value ?? { permessi: null, perAttrezzo: {} },
     leggiPolitica: async () => { await conversazione.value?.leggiPolitica() },
+    pcRemoto: () => pcRemoto !== null,
     rispondi: async (requestId, scelta, tipo, figlia) => (conversazione.value
         ? conversazione.value.rispondiApprovazione(requestId, scelta, tipo, figlia) : { ok: false, sempreNonSalvato: false }),
     // K3-AP2: la carta delle domande di TALOS
@@ -660,7 +686,7 @@ async function apriSessione(id: string | null): Promise<void> {
         // K3-C Scelta del modello (owner 16/10 «alla scelta e a ogni invio»): la chiave dell'app in r4 prima di ogni giro
         primaDiInviare: (modello) => sincronizzaFornitore(fornitoreDelModelloR4(modello), modello),
         // ⛔ CHATGPT NEL CODICE: r4 dice che il token del piano va rinnovato ⇒ il custode della chat rinnova (forzato) e si rispinge
-        rinnovaAccesso: () => sincronizzaChatgpt(true),
+        rinnovaAccesso: (_modello, forza = true) => sincronizzaChatgpt(forza),
         // IMPOSTAZIONE-RIFIUTATA: il modello o il ragionamento rifiutati dal PC, in un avviso sopra tutto (mai dietro il foglio)
         suImpostazioneRifiutata: avvisaImpostazioneRifiutata,
         // ⛔ D-0145-6(b): l'orologio del PC può essere sfasato; le sue ore dal vivo lo misurano, la riapertura lo rimisura
@@ -917,7 +943,7 @@ const dettatura = useTalosMobileDictation({
     autoLanguage: () => talosRilevamentoAcceso(settings.state.voice.dictation_language),
     zittisci: () => useTalosSpeech().stop('il Codice apre il microfono'),
     errorMessage: (code) => t(`chat.dictationErrors.${code}`),
-    onFallback: () => toasts.push({ message: t('chat.dictationLocalFallback'), durationMs: 6000 }),
+    onFallback: (code) => toasts.push({ message: t(talosDictationFallbackKey(code)), durationMs: 6000 }),
 })
 /** Solo il pezzo NUOVO, come in chat: la bozza è nascosta dalla barra mentre si parla. */
 const trascrizioneViva = computed(() => {
@@ -1365,9 +1391,29 @@ function suScorrimento(): void {
     if (inizioFinestra.value === SEGUI_LA_CODA && !bordoVivo.canAutoScroll()) inizioFinestra.value = inizioMostrato.value
     if (el.scrollTop < SOGLIA_PAGINA_PRECEDENTE_PX && ciSonoPrecedenti.value) void mostraPrecedenti()
 }
+/**
+ * Giro 3 della carta (Pad 12/12, 3 su 3): con la tastiera aperta «in fondo» era la riga di stato sotto la carta, e Nega e Consenti una
+ * volta uscivano dall'alto (53-101 px, testata fino a 88). Finché una carta aspetta, il fondo si ferma dove i suoi pulsanti restano in
+ * vista: come Codex, che mette l'approvazione al posto del compositore (`bottom_pane/mod.rs:2167-2199`), e Hermes, che col «↓» va alla
+ * carta e non al fondo vero (`scroll-to-bottom-button.tsx:52-55`, `:110-116`). Carta risolta: i pulsanti spariscono e torna il fondo.
+ */
+const RESPIRO_SOPRA_I_PULSANTI_PX = 12
+function cimaDeiPulsantiInAttesa(el: HTMLElement): number | null {
+    const tutti = el.querySelectorAll<HTMLElement>('[data-testid="talos-approvazione"] [data-parte="pulsanti"]')
+    const ultimi = tutti[tutti.length - 1]
+    if (!ultimi) return null
+    return Math.max(0, Math.floor(ultimi.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - RESPIRO_SOPRA_I_PULSANTI_PX))
+}
 function scorriInFondo(comportamento: ScrollBehavior): void {
     const el = scorrimento.value
     if (!el) return
+    const cima = cimaDeiPulsantiInAttesa(el)
+    if (cima !== null && cima < el.scrollHeight - el.clientHeight) {
+        // istantaneo: un salto morbido all'insù manderebbe eventi intermedi che il bordo vivo prenderebbe per il dito che sale
+        bordoVivo.markAutoScroll(cima)
+        el.scrollTop = cima
+        return
+    }
     bordoVivo.markAutoScroll(Math.max(0, el.scrollHeight - el.clientHeight))
     if (comportamento === 'smooth' && typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
     else el.scrollTop = el.scrollHeight
@@ -1514,6 +1560,7 @@ onBeforeUnmount(() => {
                 :titolo="conversazione?.titolo.value || t('harness.r4Title')"
                 :occupato="sending"
                 :compattando="conversazione?.rigaVivaAMano.value === true"
+                :niente-da-riprendere="nienteDaRiprendere"
                 @indietro="indietro"
                 @riprendi="void conversazione?.riprendi()"
                 @compatta="void compattaIlContesto()"
@@ -1537,6 +1584,7 @@ onBeforeUnmount(() => {
                 :con-sessione="!!conversazione?.sessioneId.value"
                 :occupato="sending"
                 :solo-dal-pc="soloDalPc"
+                :niente-da-riprendere="nienteDaRiprendere"
                 @comando="(c) => void eseguiComando(c)"
                 @close="foglio = null"
             />
@@ -1598,6 +1646,8 @@ onBeforeUnmount(() => {
                     :pannello="conversazione.pannello.value"
                     :carica-politica="conversazione.politicaCompattazione"
                     :carica-cache="conversazione.cacheSessione"
+                    :consumo="consumo"
+                    @riprova-consumo="caricaConsumo"
                     :giri-finiti="giriFiniti"
                     :azione-processo="conversazione.azioneProcesso"
                     :carica-risorse="conversazione.risorseProcessi"
@@ -1679,6 +1729,9 @@ onBeforeUnmount(() => {
                     <p v-else-if="ricollegato" role="status" data-testid="talos-codice-r4-ricollegato" class="mb-2 px-1 text-sm text-[var(--talos-success)]">
                         {{ t('harness.r4Reconnected') }}
                     </p>
+                    <div v-if="rinnovoAccesso" data-testid="talos-codice-r4-rinnovo-accesso" class="mb-2 px-1">
+                        <TalosRigaInCorso segno="linea" :testo="t('chat.chatgptAccess.renewingTitle')" :inizio="rinnovoAccesso.dal" />
+                    </div>
                     <!-- «Ferma tutto» (owner 29/10): la chat è ferma e sotto lavorano degli agenti; i secondi solo dopo 2 s (UI-110) -->
                     <div v-if="rigaAgenti" data-testid="talos-codice-r4-agenti-continuano" class="mb-2 px-1">
                         <TalosRigaInCorso
@@ -1807,6 +1860,12 @@ onBeforeUnmount(() => {
                         @togli="(id) => void conversazione?.togliDallaCoda(id)"
                         @riporta="(id) => void riportaDallaCoda(id)"
                     />
+                    <TalosCodiceR4Consumo
+                        v-if="conversazione?.sessioneId.value"
+                        forma="riga"
+                        :stato="consumo"
+                        @tocca="(cosa) => (cosa === 'apri' ? apriConsumo() : void caricaConsumo())"
+                    />
                     <TalosMobileComposer
                         ref="composer"
                         :prompt="prompt"
@@ -1930,6 +1989,8 @@ onBeforeUnmount(() => {
                     :pannello="conversazione.pannello.value"
                     :carica-politica="conversazione.politicaCompattazione"
                     :carica-cache="conversazione.cacheSessione"
+                    :consumo="consumo"
+                    @riprova-consumo="caricaConsumo"
                     :giri-finiti="giriFiniti"
                     :azione-processo="conversazione.azioneProcesso"
                     :carica-risorse="conversazione.risorseProcessi"

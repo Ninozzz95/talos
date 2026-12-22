@@ -209,6 +209,8 @@ public class MainActivity extends BridgeActivity {
         long tSuper = android.os.SystemClock.uptimeMillis();
         super.onCreate(savedInstanceState);
         Log.i("TalosAvvio", "super.onCreate: " + (android.os.SystemClock.uptimeMillis() - tSuper) + " ms");
+        // P012 (0.1.54): il processo che disegna è uno per l'app; se cade, una ricarica e poi un errore, mai l'app giù (TalosRendererCaduto)
+        getBridge().addWebViewListener(new TalosRendererCaduto(this));
     }
     /**
      * ⛔⛔⛔ IL DETTATO SICURO VINCE SUL CAPGO — dal punto giusto, senza toccare il build.

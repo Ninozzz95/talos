@@ -151,6 +151,40 @@ async function extractDocx(bytes: Uint8Array): Promise<string> {
     return boundedText(result.value)
 }
 
+/*
+ * ⛔ Terza revisione privacy 0.1.54 (B3): file-type riconosce un documento Office da un ZIP che DICHIARA il tipo in
+ * [Content_Types].xml, senza guardare il resto. Un pacchetto Android (classes.dex, META-INF/) o un archivio con uno script
+ * passava come presentazione o foglio. Qui: la parte principale del tipo dichiarato deve esserci ed essere registrata col suo
+ * tipo, e nessuna parte di un eseguibile. Mai accettato per la sola estensione.
+ */
+const OOXML_PARTE_PRINCIPALE: Readonly<Record<string, { parte: string; tipo: string }>> = {
+    docx: { parte: 'word/document.xml', tipo: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml' },
+    xlsx: { parte: 'xl/workbook.xml', tipo: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml' },
+    pptx: { parte: 'ppt/presentation.xml', tipo: 'application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml' },
+}
+
+async function assertOoxmlStructure(bytes: Uint8Array, ext: string): Promise<void> {
+    const attesa = OOXML_PARTE_PRINCIPALE[ext]
+    if (!attesa) return
+    const zip = await import('jszip').then(({ default: JSZip }) => JSZip.loadAsync(bytes)).catch(() => null)
+    if (!zip) throw new Error('TALOS_ATTACHMENT_TYPE_MISMATCH')
+    const nomi = Object.keys(zip.files)
+    if (nomi.some((nome) => {
+        const n = nome.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase()
+        return n === 'classes.dex' || /(^|\/)classes\d*\.dex$/.test(n) || n.startsWith('meta-inf/') || n === 'androidmanifest.xml'
+    })) throw new Error('TALOS_ATTACHMENT_TYPE_MISMATCH')
+    const parte = zip.file(attesa.parte)
+    const tipi = zip.file('[Content_Types].xml')
+    if (!parte || parte.dir || !tipi) throw new Error('TALOS_ATTACHMENT_TYPE_MISMATCH')
+    const xml = await tipi.async('string')
+    const registrata = [...xml.matchAll(/<Override\b[^>]*>/g)].some(([tag]) => {
+        const nome = /PartName\s*=\s*"([^"]*)"/.exec(tag)?.[1]
+        const tipo = /ContentType\s*=\s*"([^"]*)"/.exec(tag)?.[1]
+        return nome?.replace(/^\//, '').toLowerCase() === attesa.parte && tipo?.trim().toLowerCase() === attesa.tipo
+    })
+    if (!registrata) throw new Error('TALOS_ATTACHMENT_TYPE_MISMATCH')
+}
+
 export async function analyzeTalosMobileAttachment(
     request: TalosAttachmentAnalysisRequest,
 ): Promise<TalosMobileAttachmentAnalysis> {
@@ -187,6 +221,7 @@ export async function analyzeTalosMobileAttachment(
         || !contract.mediaTypes.includes(detected.mime)) {
         throw new Error('TALOS_ATTACHMENT_TYPE_MISMATCH')
     }
+    await assertOoxmlStructure(bytes, detected.ext)
 
     if (detected.ext === 'pdf') {
         const pdf = await extractPdf(bytes)

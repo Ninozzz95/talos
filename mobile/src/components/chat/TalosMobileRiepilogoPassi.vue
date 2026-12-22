@@ -7,6 +7,7 @@ import TalosMobileIconaDelPasso from '@/components/chat/TalosMobileIconaDelPasso
 import { talosParolaAttrezzo } from '@/lib/chat/parolaAttrezzo'
 import { talosToolActivityLabel } from '@/lib/tools/toolLabels'
 import { talosEtichettaUmana, talosFraseDelMotivo } from '@/lib/tools/avvisoDiTool'
+import { testoProcessiR4 } from '@/lib/harness/r4/processiR4'
 // Static on purpose: both modules already live in the start bundle (the chat list and the chat screen import them), and an
 // `import()` of a start-bundle module makes Rollup add a namespace object for it there (08/12/2026: +~300 bytes over 669.000).
 import { writeTalosClipboardText } from '@/services/clipboard'
@@ -51,7 +52,7 @@ const { t, tTesto, locale } = useTalosI18n()
 /** A tool's word, with the same fallbacks as its row had (an unknown tool by its name, never hidden). */
 const parola = (nome: string) => (nome ? talosToolActivityLabel({ name: nome, detail: null }, talosParolaAttrezzo(nome, tTesto, locale.value)) : undefined)
 // ⛔ Pad 09/12/2026: drawn as text only, so `tTesto` — `t` escaped the command («sleep 20 &amp;&amp; echo done»)
-const titolo = (passo: TalosPassoDelRiepilogo) => talosTitoloDelPasso(passo, tTesto, parola(passo.nome))
+const titolo = (passo: TalosPassoDelRiepilogo) => talosTitoloDelPasso(passo, tTesto, parola(passo.nome), locale.value)
 
 // ---- the filters ----
 const filtri = computed(() => talosFiltriDelRiepilogo(props.passi))
@@ -170,6 +171,10 @@ const stato = computed(() => {
     const passo = aperto.value
     if (!passo || passo.specie === 'pensiero' || passo.specie === 'piano' && passo.nome === '') return null
     if (passo.inCorso) return { testo: inCorsoDa(passo), tono: 'vivo' }
+    // Pad 19/12/2026: a step the person denied said «completed». It was not run: the Processes words, a muted badge (not a failure)
+    if (passo.negato) return { testo: testoProcessiR4('processi.process.deniedByYou', locale.value), tono: 'negato' }
+    // giudice 19/12/2026: the card is still open, nothing ran yet (the Processes' warning tone for «in-consenso»)
+    if (passo.inAttesa) return { testo: t('riepilogo.inAttesaDelTuoSi'), tono: 'attesa' }
     if (passo.nonRiuscito) return { testo: t(passo.esito === 'interrotta' ? 'riepilogo.statoInterrotto' : 'riepilogo.statoNonRiuscito'), tono: 'ko' }
     return { testo: t('riepilogo.statoCompletato'), tono: 'ok' }
 })
@@ -552,6 +557,14 @@ async function apriIndirizzo(url: string): Promise<void> {
 .talos-riepilogo-stato[data-tono='ko'] {
     border-color: color-mix(in srgb, var(--talos-danger) 45%, transparent);
     color: var(--talos-danger);
+}
+.talos-riepilogo-stato[data-tono='negato'] {
+    border-color: color-mix(in srgb, var(--talos-muted) 45%, transparent);
+    color: var(--talos-muted);
+}
+.talos-riepilogo-stato[data-tono='attesa'] {
+    border-color: color-mix(in srgb, var(--talos-warning) 45%, transparent);
+    color: var(--talos-warning);
 }
 .talos-riepilogo-stato[data-tono='vivo'] {
     border-color: color-mix(in srgb, var(--talos-accent) 45%, transparent);

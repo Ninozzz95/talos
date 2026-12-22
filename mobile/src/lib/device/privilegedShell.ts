@@ -35,18 +35,49 @@ import { Capacitor } from '@capacitor/core'
  * successa quando non è successa.
  */
 
+/**
+ * ⛔⛔ Il CATALOGO chiuso delle operazioni privilegiate (audit 11/12, riga 42).
+ *
+ * Prima `exec({ command })` mandava al nativo un argv grezzo, e il nativo ne controllava solo il primo programma: sotto
+ * `cmd`, `settings`, `dumpsys` gli argomenti erano liberi. Adesso si nomina un'OPERAZIONE coi suoi pochi parametri, e
+ * l'argv lo costruisce `TalosOperazioniPrivilegiate.kt`, che rifiuta tutto il resto. Questo elenco e quello Kotlin sono
+ * gli stessi: lo prova `ponteOperazioniTipate.test.ts`.
+ */
+export const TALOS_OPERAZIONI_PRIVILEGIATE = [
+    'wifi.set', 'bluetooth.set', 'airplane.set', 'powerSaving.set', 'dnd.set',
+    'setting.read', 'setting.write', 'brightness.readPercent', 'brightness.setPercent',
+    'state.read', 'apps.list', 'assistant.setRole', 'assistant.setVoiceInteraction', 'assistant.setAssistant',
+] as const
+
+/** Le impostazioni `system` che si leggono; si scrivono le stesse, ciascuna nei suoi limiti (vedi il nativo). */
+export type TalosChiaveImpostazione = 'screen_brightness' | 'screen_brightness_mode' | 'screen_off_timeout' | 'accelerometer_rotation'
+
+export type TalosOperazionePrivilegiata =
+    | { readonly op: 'wifi.set' | 'bluetooth.set' | 'airplane.set' | 'powerSaving.set', readonly enabled: boolean }
+    | { readonly op: 'dnd.set', readonly mode: 'off' | 'priority' | 'none' | 'alarms' }
+    | { readonly op: 'setting.read', readonly key: TalosChiaveImpostazione }
+    /** `value` è un intero in cifre: il nativo lo rilegge e lo controlla chiave per chiave. */
+    | { readonly op: 'setting.write', readonly key: TalosChiaveImpostazione, readonly value: string }
+    | { readonly op: 'brightness.readPercent' }
+    /** `value` è la percentuale 0-100 come la scrive `String(p)`. */
+    | { readonly op: 'brightness.setPercent', readonly value: string }
+    | { readonly op: 'state.read', readonly service: 'display' | 'power' | 'battery' | 'usagestats' }
+    | { readonly op: 'apps.list' }
+    /** ⛔ Senza pacchetto: il ruolo assistente si dà solo a sé stessi, e il pacchetto lo sa il nativo. */
+    | { readonly op: 'assistant.setRole' | 'assistant.setVoiceInteraction' | 'assistant.setAssistant' }
+
 interface PontePrivilegiato {
-    exec(options: { command: string[], probe?: boolean }): Promise<{
+    execute(options: TalosOperazionePrivilegiata & { probe: boolean }): Promise<{
         ok: boolean
         reason?: string
-        program?: string
+        op?: string
         exitCode?: number
         output?: string
         error?: string
     }>
 }
 
-export const TalosPrivilegeBridge = registerPlugin<PontePrivilegiato>('TalosPrivilege')
+const TalosPrivilegeBridge = registerPlugin<PontePrivilegiato>('TalosPrivilege')
 
 /** Com'è andata, e soprattutto **per quale strada**. */
 export interface TalosPrivilegedOutcome {
@@ -72,6 +103,12 @@ const MOTIVO: Record<string, string> = {
     'shizuku-not-authorised': 'The bridge is packaged but has never been paired. Offer to open the bridge page so the user can pair it once with the six-digit code shown on their own screen. Do not retry.',
     'denied-by-system': 'The device manufacturer refused this even through the privileged bridge. Tell the user plainly; there is nothing to retry.',
     'program-not-allowed': 'That program is not on the allowed list. This is a bug in TALOS, not something the user can fix.',
+    'operation-not-allowed': 'That privileged operation is not in TALOS\'s fixed list. This is a bug in TALOS, not something the user can fix. Do not retry.',
+    'invalid-parameter': 'The privileged bridge refused a value outside what this operation accepts. Tell the user it did not happen; do not retry with a guess.',
+    'bridge-foreign-only': 'The bridge is connected only to another device, not this one, so TALOS refused to act. Offer to open the bridge page to reconnect this device. Do not retry.',
+    'bridge-not-connected': 'The bridge to this device is not connected right now. Offer to open the bridge page to reconnect it. Do not retry.',
+    'invalid-package': 'This build of TALOS has a package name the bridge does not accept. This is a bug in TALOS, not something the user can fix. Do not retry.',
+    'unsafe-argument': 'The privileged bridge refused a command with an unsafe character in it. This is a bug in TALOS, not something the user can fix. Do not retry.',
     'exec-unavailable': 'The privileged bridge cannot run commands on this build of Shizuku. Tell the user; do not retry.',
     'not-on-this-platform': 'There is no device to act on here.',
     // ⛔ Non puo' piu' capitare — nessuno chiede piu' niente a Shizuku — ma la
@@ -107,14 +144,13 @@ export function talosPrivilegedReason(reason: string | undefined): string {
 }
 
 /**
- * Esegue un comando con l'identità della shell.
+ * Esegue un'operazione del catalogo con l'identità della shell.
  *
- * ⛔ Un **elenco di parole**, mai una riga da interpretare: gli argomenti li
- * sceglie il modello, e un testo di risposta con dentro uno spazio o un punto e
- * virgola diventerebbe un secondo comando.
+ * ⛔ Un'**operazione**, mai una riga e nemmeno un elenco di parole: gli argomenti li sceglie il modello, e `adb shell`
+ * unisce le parole con spazi e le fa interpretare alla shell del telefono. L'argv lo costruisce il nativo.
  */
-export async function talosRunAsShell(
-    command: readonly string[],
+export async function talosExecutePrivileged(
+    operazione: TalosOperazionePrivilegiata,
     /**
      * ⛔⭐ UNA DOMANDA NON DEVE AVERE EFFETTI.
      *
@@ -139,10 +175,7 @@ export async function talosRunAsShell(
         return { ok: false, output: '', reason: 'not-on-this-platform' }
     }
     try {
-        const esito = await TalosPrivilegeBridge.exec({
-            command: [...command],
-            probe: opzioni.probe === true,
-        })
+        const esito = await TalosPrivilegeBridge.execute({ ...operazione, probe: opzioni.probe === true })
         return { ok: esito.ok, output: esito.output ?? '', reason: esito.reason }
     }
     catch {
@@ -157,10 +190,7 @@ export async function talosPrivilegedReady(): Promise<boolean> {
     // che non c'è più.
     // ⛔ `probe`: e' una DOMANDA. Senza, il guardiano pagava sei secondi di
     // scoperta mDNS a ogni avvio per riagganciare un ponte che voleva solo
-    // guardare. Vedi `talosRunAsShell`.
-    const esito = await talosRunAsShell(
-        ['settings', 'get', 'system', 'screen_brightness'],
-        { probe: true },
-    )
+    // guardare. Vedi `talosExecutePrivileged`.
+    const esito = await talosExecutePrivileged({ op: 'setting.read', key: 'screen_brightness' }, { probe: true })
     return esito.ok
 }

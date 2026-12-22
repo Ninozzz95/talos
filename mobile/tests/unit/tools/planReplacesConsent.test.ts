@@ -65,6 +65,14 @@ describe('il piano al posto della scheda', () => {
         }, PULITA)).toBe(false)
     })
 
+    it('⛔ PAVIMENTO 1-bis — un file di un altra chat chiede COMUNQUE, anche se il piano contiene library_read con quella impronta', () => {
+        // Quarta revisione privacy 0.1.54 (owner 11/12 00:05): il sì vale per QUELLA richiesta e per QUEL file; nessun piano lo compra.
+        expect(talosPlanReplacesConsent(approvato(), { tool: 'library_read', digest: 'imp-2' }, PULITA)).toBe(true)
+        expect(talosPlanReplacesConsent(approvato(), {
+            tool: 'library_read', digest: 'imp-2', reason: 'altra_chat',
+        }, PULITA)).toBe(false)
+    })
+
     it('⛔ PAVIMENTO 2 — R4 chiede COMUNQUE', () => {
         // Le azioni che non si ritirano non entrano nemmeno nel piano; questo e'
         // il secondo controllo, nel caso ci si arrivi per via della catena.

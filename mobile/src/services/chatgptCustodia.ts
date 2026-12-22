@@ -177,6 +177,12 @@ export function creaSessioneChatgpt({ custodia, fetchFn = globalThis.fetch, cloc
     let attesaDi: Tentativo | null = null
     /** Cresce a ogni uscita e a ogni accesso riuscito: un rinnovo partito prima sa di non essere più quello buono (C3, C4). */
     let epoca = 0
+    /**
+     * ⛔ Terza revisione privacy 0.1.54 (M1): quante «Esci» sono in corso. Dal tocco fino alla sessione tolta, chi chiede un token
+     * riceve «non collegato» (controllo dopo la lettura, in `tokenDiAccesso` e `accessoValido`), quindi nessun rinnovo nuovo parte;
+     * quello già in viaggio ha l'epoca vecchia e si scarta da sé. L'epoca da sola non basta: chi arriva DOPO il tocco prende la nuova.
+     */
+    let usciteInCorso = 0
     /** Il refresh che sappiamo bruciato e che il deposito non ha voluto togliere: per questa vita dell'app non è una sessione (C2). */
     let morta: string | null = null
     const ascoltatori = new Set<(esito?: TalosChatgptEsitoAccesso) => void>()
@@ -360,11 +366,11 @@ export function creaSessioneChatgpt({ custodia, fetchFn = globalThis.fetch, cloc
      * o di un nuovo accesso non salva e non cancella niente (C3, C4); chi forza non riceve il token di prima (C5, in `tokenDiAccesso`).
      */
     /** Il rinnovo in corso, o uno nuovo: chi arriva intanto si accoda (chat e Codice insieme fanno UN rinnovo). */
-    function rinnovoUnico(s: TalosChatgptSessioneSalvata): Promise<Rinnovato> {
+    function rinnovoUnico(s: TalosChatgptSessioneSalvata, miaEpoca: number): Promise<Rinnovato> {
         if (!rinnovoInCorso) {
             // ⛔ Revisione 13/10/2026 (C6): il posto si libera DOPO averlo preso. Liberandolo nel `finally` del lavoro, un rinnovo
             // che falliva prima della sua prima attesa lo liberava prima dell'assegnazione, e la promessa finita restava lì per sempre.
-            const lavoro = rinnovaSessione(s)
+            const lavoro = rinnovaSessione(s, miaEpoca)
             rinnovoInCorso = lavoro
             const libera = () => { if (rinnovoInCorso === lavoro) rinnovoInCorso = null }
             void lavoro.then(libera, libera)
@@ -372,8 +378,19 @@ export function creaSessioneChatgpt({ custodia, fetchFn = globalThis.fetch, cloc
         return rinnovoInCorso
     }
 
-    async function rinnovaSessione(s: TalosChatgptSessioneSalvata): Promise<Rinnovato> {
-        const miaEpoca = epoca
+    /**
+     * ⛔ Revisione avversaria 0.1.54 (F6): «Esci» arrivato mentre il rinnovo salvava (già oltre il suo controllo dell'epoca). Il rinnovo
+     * tornava `fresco` e il token appena nato partiva verso r4 o il fornitore DOPO il tocco: chi aspettava riceve «non collegato».
+     * ⛔ Seconda revisione (R3): l'epoca è quella presa dal chiamante PRIMA di leggere la sessione, non dopo; il rinnovo la riceve,
+     * così un refresh nato sotto l'epoca vecchia si revoca invece di restare vivo presso OpenAI.
+     */
+    async function rinnovoDiQuestaEpoca(s: TalosChatgptSessioneSalvata, miaEpoca: number): Promise<Rinnovato> {
+        const esito = await rinnovoUnico(s, miaEpoca)
+        if (epoca !== miaEpoca) throw nonCollegato()
+        return esito
+    }
+
+    async function rinnovaSessione(s: TalosChatgptSessioneSalvata, miaEpoca: number): Promise<Rinnovato> {
         try {
             const t = leggiRispostaToken(await rinnova(corpoDelRinnovo({ clientId: s.clientId, refreshToken: s.refreshToken })),
                 { ora: clock(), scopesPrecedenti: s.scopes })
@@ -532,12 +549,14 @@ export function creaSessioneChatgpt({ custodia, fetchFn = globalThis.fetch, cloc
          * `CHATGPT_PIANO_NON_ABILITATO`, `CHATGPT_ACCESSO_SCADUTO` (rifare l'accesso) o `CHATGPT_RINNOVO_FALLITO` / `CHATGPT_RETE` (riprovare).
          */
         async tokenDiAccesso({ forzaRinnovo = false }: { forzaRinnovo?: boolean } = {}): Promise<string> {
+            const miaEpoca = epoca
             const s = await leggiSessione()
+            if (epoca !== miaEpoca || usciteInCorso > 0) throw nonCollegato()
             if (!s?.refreshToken || !s.accessToken) throw nonCollegato()
             if (!pianoAbilitato(s.scopes)) throw errore('Using the ChatGPT plan is not enabled for this sign-in.', 'CHATGPT_PIANO_NON_ABILITATO')
             const daRinnovare = forzaRinnovo || clock() >= quandoRinnovare({ scadeAlle: s.scadeAlle, rinnovaNonPrimaDi: s.rinnovaNonPrimaDi })
             if (!daRinnovare) return s.accessToken
-            const esito = await rinnovoUnico(s)
+            const esito = await rinnovoDiQuestaEpoca(s, miaEpoca)
             // C5: chi ha forzato (il piano gli ha appena rifiutato quel token) non lo riceve indietro, nemmeno se si è accodato.
             if (esito.fresco || !forzaRinnovo) return esito.token
             throw esito.guasto
@@ -550,13 +569,15 @@ export function creaSessioneChatgpt({ custodia, fetchFn = globalThis.fetch, cloc
          * `tokenDiAccesso`, mai col token nel messaggio.
          */
         async accessoValido({ almenoMs, forzaRinnovo = false }: { almenoMs: number, forzaRinnovo?: boolean }): Promise<{ accessToken: string, scadeAlle: number }> {
+            const miaEpoca = epoca
             const s = await leggiSessione()
+            if (epoca !== miaEpoca || usciteInCorso > 0) throw nonCollegato()
             if (!s?.refreshToken || !s.accessToken) throw nonCollegato()
             if (!pianoAbilitato(s.scopes)) throw errore('Using the ChatGPT plan is not enabled for this sign-in.', 'CHATGPT_PIANO_NON_ABILITATO')
             const corto = s.scadeAlle - clock() < almenoMs
             const daRinnovare = forzaRinnovo || corto || clock() >= quandoRinnovare({ scadeAlle: s.scadeAlle, rinnovaNonPrimaDi: s.rinnovaNonPrimaDi })
             if (!daRinnovare) return { accessToken: s.accessToken, scadeAlle: s.scadeAlle }
-            const esito = await rinnovoUnico(s)
+            const esito = await rinnovoDiQuestaEpoca(s, miaEpoca)
             if (forzaRinnovo && !esito.fresco) throw esito.guasto
             if (esito.scadeAlle - clock() < almenoMs) {
                 throw esito.guasto ?? errore('The ChatGPT session could not be renewed.', 'CHATGPT_RINNOVO_FALLITO')
@@ -569,11 +590,17 @@ export function creaSessioneChatgpt({ custodia, fetchFn = globalThis.fetch, cloc
             // ⛔ Revisione 13/10/2026 (C3): un rinnovo in viaggio si lascia FINIRE prima di leggere che cosa revocare. L'epoca cambiata
             // gli dice di non salvare niente e di revocare il refresh che gli nasce; così non ne resta uno vivo dopo l'uscita.
             epoca += 1
-            await chiudiTentativo()
-            await rinnovoInCorso?.catch(() => {})
-            const s = await custodia.leggi('sessione') as TalosChatgptSessioneSalvata | null
-            const revocaConfermata = s?.refreshToken && s.clientId ? await revocaInSilenzio(s.refreshToken, s.clientId) : false
-            await custodia.togli('sessione')
+            usciteInCorso += 1
+            let revocaConfermata: boolean
+            try {
+                await chiudiTentativo()
+                await rinnovoInCorso?.catch(() => {})
+                const s = await custodia.leggi('sessione') as TalosChatgptSessioneSalvata | null
+                revocaConfermata = s?.refreshToken && s.clientId ? await revocaInSilenzio(s.refreshToken, s.clientId) : false
+                await custodia.togli('sessione')
+            } finally {
+                usciteInCorso -= 1
+            }
             // Scollegare dimentica A CHI era legato TALOS (owner 13/10/2026): resta l'identità dell'installazione, non l'account.
             const reg = await custodia.leggi('registrazione')
             if (reg && (reg.sub !== undefined || reg.email !== undefined)) {

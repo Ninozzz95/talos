@@ -115,6 +115,27 @@ describe('la riga del Hub dice quello che dirà la sua pagina', () => {
         expect(talosBrowseRowJudgement({ ...soloQ8(null), id: 'x/Tiny-GGUF' }, device).verdict).toBe('unsized')
     })
 
+    it('⛔ 0.1.54: un 27B in NVFP4 senza byte va fra «non entra», non fra «senza misura»', () => {
+        const riga = (id: string, file: string) => ({
+            id, browseVariant: null, gguf: null,
+            siblings: [{ path: file, sizeBytes: null, sha256: null }, { path: 'mmproj-F16.gguf', sizeBytes: null, sha256: null }],
+        })
+        expect(talosBrowseRowJudgement(riga('cdiamond/Qwen3.8-27B-iMatrix-NVFP4-MTP-GGUF', 'Qwen3.8-27B-iMatrix-NVFP4-MTP.gguf'), device).verdict).toBe('over')
+        expect(talosBrowseRowJudgement(riga('x/Big-27B-GGUF', 'Big-27B-MXFP4.gguf'), device).verdict).toBe('over')
+        // Un formato che nessuna tabella conosce: nemmeno a 2 bit per peso 27 miliardi entrano in 7,5 GB.
+        expect(talosBrowseRowJudgement(riga('x/Big-27B-GGUF', 'Big-27B-ZZ9.gguf'), device).verdict).toBe('over')
+        // Un 1B ignoto a 2 bit entrerebbe, ma il limite basso non è una misura: resta senza misura.
+        expect(talosBrowseRowJudgement(riga('x/Tiny-1B-GGUF', 'Tiny-1B-ZZ9.gguf'), device).verdict).toBe('unsized')
+        // Un 1B in NVFP4 si stima e entra.
+        expect(talosBrowseRowJudgement(riga('x/Tiny-1B-GGUF', 'Tiny-1B-NVFP4.gguf'), device).verdict).toBe('fits')
+    })
+
+    it('⛔ 0.1.54: la versione dice se i suoi byte sono veri o stimati (604 MB stimati contro 610 veri)', () => {
+        expect(talosBrowseRowJudgement(soloQ8(639_446_688), device).version?.estimated).toBe(false)
+        expect(talosBrowseRowJudgement(soloQ8(null, 596_049_920), device).version?.estimated).toBe(true)
+        expect(talosBrowseRowJudgement({ id: 'x/Small-1B-GGUF', browseVariant: null, siblings: [], gguf: null }, device).version?.estimated).toBe(true)
+    })
+
     it('un dispositivo non ancora misurato non sposta il modello', () => {
         expect(talosBrowseRowJudgement(soloQ8(639_446_688), null).verdict).toBe('fits')
     })

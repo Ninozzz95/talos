@@ -80,9 +80,11 @@ afterAll(async () => {
 })
 const montate: VueWrapper[] = []
 beforeEach(() => { vi.stubGlobal('EventSource', FakeEventSource) })
-afterEach(() => {
+afterEach(async () => {
     while (montate.length) montate.pop()!.unmount()
     ;(finestra.__talosHarnessDestroy as (() => void) | undefined)?.()
+    // app.js scrolls a new row into view 40 ms later: let that timer run before jsdom is torn down
+    await new Promise((ok) => setTimeout(ok, 60))
     for (const nome of ['__talosHarnessRoot', '__talosHarnessHost', '__talosHarnessLocale', '__talosHarnessRiepilogoPassi', '__talosHarnessUiRuntime']) delete finestra[nome]
     __resetTalosOverlayBackForTests()
     document.body.replaceChildren()

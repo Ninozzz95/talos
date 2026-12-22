@@ -41,7 +41,7 @@ interface Esito { done: boolean, via: 'shell' | 'native' | 'panel' | 'none', out
 export interface TalosPrivilegedToolSources {
     wifi(on: boolean): Promise<Esito>
     bluetooth(on: boolean): Promise<Esito>
-    doNotDisturb(mode: string): Promise<Esito>
+    doNotDisturb(mode: 'off' | 'priority' | 'none' | 'alarms'): Promise<Esito>
     airplane(on: boolean): Promise<Esito>
     powerSaving(on: boolean): Promise<Esito>
     systemSetting(name: string, value?: string): Promise<Esito & { value?: string }>
@@ -49,6 +49,52 @@ export interface TalosPrivilegedToolSources {
     listApps(): Promise<Esito>
     ready(): Promise<boolean>
     reasonOf(reason: string | undefined): string
+    /**
+     * ⛔ Lo stato VERO dell'interruttore, letto dopo un ripiego sul pannello (`Settings.Global`, API pubblica).
+     * `null` = non si sa, e l'esito lo dice invece di inventarlo. Facoltativo: senza, «could not read».
+     */
+    stateOf?(what: TalosInterruttore): Promise<boolean | null>
+}
+
+export type TalosInterruttore = 'wifi' | 'bluetooth' | 'airplane' | 'powerSaving'
+
+/** Il nome che il modello ripete alla persona, e quale interruttore c'è dietro ogni scheda. */
+const INTERRUTTORI: Record<string, { cosa: TalosInterruttore, nome: string }> = {
+    device_wifi: { cosa: 'wifi', nome: 'Wi-Fi' },
+    device_bluetooth: { cosa: 'bluetooth', nome: 'Bluetooth' },
+    device_airplane: { cosa: 'airplane', nome: 'Airplane mode' },
+    device_power_saving: { cosa: 'powerSaving', nome: 'Battery saver' },
+}
+
+/**
+ * ⛔⛔ Pilota sul Pad, 19/12/2026 (r32, T1 «attiva il Bluetooth», `talos-pilota-lfm24b`): l'esito del pannello cominciava
+ * con «Bluetooth on.» e il modello ha letto solo quelle due parole: «ho attivato il Bluetooth», con `bluetooth_on` rimasto 0.
+ *
+ * ⇒ La frase del pannello non comincia MAI con la cosa chiesta: comincia con «NOT done yet», dice che TALOS ha solo aperto
+ * la pagina e che serve il tocco della persona, poi lo stato vero letto adesso (o che non si è potuto leggere).
+ * Hermes fa lo stesso nel dettato (`agent/prompt_builder.py:473`): un esito si riferisce per quel che dice, non per quel che si sperava.
+ */
+async function frasePannello(
+    sources: TalosPrivilegedToolSources,
+    scheda: { tool: string, acceso: boolean } | undefined,
+): Promise<string> {
+    const voce = scheda ? INTERRUTTORI[scheda.tool] : undefined
+    if (!voce || !scheda) {
+        return 'NOT done yet: TALOS only opened the phone settings — the person\'s tap is needed. Never say it is done; say exactly that.'
+    }
+    let stato: boolean | null = null
+    try {
+        stato = sources.stateOf ? await sources.stateOf(voce.cosa) : null
+    }
+    catch {
+        stato = null
+    }
+    const adesso = stato === null
+        ? `TALOS could not read whether ${voce.nome} is on or off.`
+        : stato === scheda.acceso
+            ? `${voce.nome} is ${stato ? 'ON' : 'OFF'} right now.`
+            : `${voce.nome} is still ${stato ? 'ON' : 'OFF'}.`
+    return `NOT done yet: TALOS only opened the ${voce.nome} settings — the person's tap is needed. ${adesso} Never say it is done; say exactly that.`
 }
 
 /**
@@ -71,7 +117,7 @@ export interface TalosPrivilegedToolSources {
  * `device_torch`, «un interruttore che mostra uno stato che non è stato
  * raggiunto è una bugia con una levetta sopra».
  */
-function esitoDi(
+async function esitoDi(
     sources: TalosPrivilegedToolSources,
     r: Esito,
     fatto: string,
@@ -109,7 +155,7 @@ function esitoDi(
          * l'aria di un servizio.
          */
         const perche = r.reason ? ` The privileged path was not available: ${sources.reasonOf(r.reason)}` : ''
-        return { ok: true, content: `${fatto} — but it is NOT done yet: the phone panel is open and the user must tap the switch. Say exactly that.${perche}` }
+        return { ok: true, content: `${await frasePannello(sources, scheda)}${perche}` }
     }
     return {
         ok: false,

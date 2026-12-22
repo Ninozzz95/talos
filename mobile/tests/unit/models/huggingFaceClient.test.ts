@@ -232,7 +232,7 @@ describe('resolving a download', () => {
 
     it('carries the token as a bearer when there is one', async () => {
         const { hf, calls } = client(
-            () => respond({ status: 302, headers: { location: 'https://cdn/x' } }),
+            () => respond({ status: 302, headers: { location: 'https://cdn.example.org/x' } }),
             'hf_secret',
         )
 
@@ -242,7 +242,7 @@ describe('resolving a download', () => {
     })
 
     it('sends no authorization at all when there is no token', async () => {
-        const { hf, calls } = client(() => respond({ status: 302, headers: { location: 'https://cdn/x' } }))
+        const { hf, calls } = client(() => respond({ status: 302, headers: { location: 'https://cdn.example.org/x' } }))
 
         await hf.resolveDownload('meta/repo', 'main', 'model.gguf')
 
@@ -283,5 +283,48 @@ describe('reading a GGUF file name', () => {
     /** No quantisation in the name is a fact, not a reason to guess one. */
     it('leaves the quantisation unknown rather than inventing it', () => {
         expect(talosParseGgufFileName('model.gguf')).toMatchObject({ quantisation: null })
+    })
+})
+
+/**
+ * 0.1.56 (audit riga 45): l'indirizzo del download lo sceglie la risposta del Hub (`Location`), cioè un contenuto esterno. Passa dal
+ * controllo unico degli indirizzi a ogni rinvio, come le pagine: solo https, niente credenziali, niente rete locale.
+ */
+describe('0.1.56 il rinvio del download passa dal controllo unico', () => {
+    it.each([
+        ['http://us.aws.cdn.hf.co/x?Expires=1', 'TALOS_WEB_REDIRECT_DOWNGRADE'],
+        ['https://user:pw@cdn.example.org/x', 'TALOS_WEB_URL_BLOCKED:credentials'],
+        ['https://192.168.1.10/x', 'TALOS_WEB_URL_BLOCKED:address'],
+        ['https://metadata.internal/x', 'TALOS_WEB_URL_BLOCKED:hostname'],
+    ])('HF-56-01 un Location verso %s non diventa l indirizzo del download (%s)', async (location, codice) => {
+        const { hf } = client(() => respond({ status: 302, headers: { location } }))
+        await expect(hf.resolveDownload('meta/repo', 'main', 'model.gguf'))
+            .rejects.toMatchObject({ kind: 'transport', message: expect.stringContaining(codice) })
+    })
+
+    it('HF-56-02 un rinvio relativo dentro il Hub si segue (come il nativo), con la chiave, e l indirizzo reso è assoluto', async () => {
+        const { hf, calls } = client((url) => url.includes('/resolve/')
+            ? respond({ status: 307, headers: { location: '/api/resolve-cache/models/meta/repo/abc/model.gguf' } })
+            : respond({ status: 302, headers: { location: `https://${TALOS_HF_RESOLVE_HOST}/xet/abc?Expires=1` } }), 'hf_secret')
+        const resolved = await hf.resolveDownload('meta/repo', 'main', 'model.gguf')
+        expect(resolved.url).toBe(`https://${TALOS_HF_RESOLVE_HOST}/xet/abc?Expires=1`)
+        expect(calls.map((c) => c.url)).toEqual([
+            'https://huggingface.co/meta/repo/resolve/main/model.gguf',
+            'https://huggingface.co/api/resolve-cache/models/meta/repo/abc/model.gguf',
+        ])
+        expect(new Headers(calls[1]!.init?.headers).get('authorization')).toBe('Bearer hf_secret')
+    })
+
+    it('HF-56-03 la lettura della testa sul CDN non segue un rinvio verso la rete locale', async () => {
+        const { hf, calls } = client((url) => url.includes('/resolve/')
+            ? respond({ status: 302, headers: { location: 'https://cdn.example.org/x' } })
+            : respond({ status: 302, headers: { location: 'http://10.0.0.1/' } }))
+        await expect(hf.readHead('meta/repo', 'main', 'model.gguf', 16))
+            .rejects.toMatchObject({ message: expect.stringContaining('TALOS_WEB_') })
+        expect(calls.map((c) => c.url)).toEqual([
+            'https://huggingface.co/meta/repo/resolve/main/model.gguf',
+            'https://cdn.example.org/x',
+        ])
+        expect(calls[1]!.init?.redirect).toBe('manual')
     })
 })

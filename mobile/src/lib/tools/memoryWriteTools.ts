@@ -5,7 +5,7 @@ import { talosStripPromptEnvelope } from '@/lib/chat/promptEnvelope'
 /**
  * Il modello puo' finalmente ANNOTARE, non solo ricordare.
  *
- * Fino a qui esisteva `memory_search` e basta: la memoria si leggeva e non si
+ * Fino a qui esisteva `memory_find` e basta: la memoria si leggeva e non si
  * scriveva, quindi «ricordati che preferisco le risposte brevi» finiva nel
  * nulla — l'unico modo di scriverci era la stazione, a mano.
  *
@@ -31,7 +31,7 @@ export interface TalosMemoryWriteSources {
         content: string
         kind: 'preference' | 'project_fact' | 'procedure' | 'policy_note'
     }): Promise<{ title: string }>
-    /** Corregge una memoria che esiste gia'. L'id viene da `memory_search`. */
+    /** Corregge una memoria che esiste gia'. L'id viene da `memory_find`. */
     update(input: {
         id: string
         title?: string
@@ -211,7 +211,7 @@ export function createTalosMemoryWriteTools(
             title: 'Correct something remembered',
             description: [
                 'Correct a memory that already exists, instead of saving a second one that says something different.',
-                'Get the id from memory_search first — never guess it.',
+                'Get the id from memory_find first — never guess it.',
                 'Use this when the user corrects, narrows or extends something TALOS already remembers.',
                 'Send only the fields that change; what you leave out stays as it is.',
                 'This does not turn a memory back on: if the user had disabled it, it stays disabled.',
@@ -219,7 +219,7 @@ export function createTalosMemoryWriteTools(
             action: 'write',
             input: z.object({
                 id: z.string().min(1).max(128)
-                    .describe('The memory id, as returned by memory_search.'),
+                    .describe('The memory id, as returned by memory_find.'),
                 title: z.string().min(1).max(80).optional()
                     .describe('A new name for the fact. Leave out to keep the current one.'),
                 content: z.string().min(1).max(600).optional()
@@ -313,7 +313,7 @@ export function createTalosMemoryWriteTools(
                         ok: false,
                         code: missing ? 'TALOS_MEMORY_NOT_FOUND' : 'TALOS_MEMORY_UPDATE_FAILED',
                         content: missing
-                            ? `No memory has the id "${input.id}". Use memory_search to find the right one.`
+                            ? `No memory has the id "${input.id}". Use memory_find to find the right one.`
                             : 'That memory could not be updated on this device.',
                         evidence: { detail },
                     }
@@ -336,13 +336,13 @@ export function createTalosMemoryWriteTools(
             description: [
                 'Remove one memory, so TALOS stops using it in future conversations.',
                 'Call this ONLY when the user asks to forget something — "forget that…", "stop remembering…".',
-                'Get the id from memory_search first, and say which memory you are about to remove.',
+                'Get the id from memory_find first, and say which memory you are about to remove.',
                 'This removes it from this device. A backup file exported earlier still contains it, and nothing here can reach inside that file.',
             ].join(' '),
             action: 'write',
             input: z.object({
                 id: z.string().min(1).max(128)
-                    .describe('The memory id, as returned by memory_search.'),
+                    .describe('The memory id, as returned by memory_find.'),
             }),
             /**
              * ⛔ La cancellazione è il caso in cui la verifica è più semplice e

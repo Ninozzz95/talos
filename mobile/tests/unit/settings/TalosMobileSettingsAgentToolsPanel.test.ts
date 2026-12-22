@@ -4,16 +4,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 const enabled = {
-    library_list: true,
-    library_search: true,
+    library_find: true,
     library_read: true,
     library_file_origin: true,
-    notes_list: true,
-    tasks_list: true,
-    memory_search: true,
+    notes_find: true,
+    tasks_find: true,
+    memory_find: true,
     time_now: true,
     web_search: true,
-    web_read: true,
+    naviga: true,
     document_create: true,
     generate_image: true,
     library_export: true,
@@ -38,15 +37,14 @@ const settings = vi.hoisted(() => ({
         // che ha il suo test in `interruttoreCheMente`.
         search: { source: 'tavily' as string | null },
         agent_tools: {
-            library_list: true,
-            library_search: true,
+            library_find: true,
             library_read: true,
-            notes_list: true,
-            tasks_list: true,
-            memory_search: true,
+            notes_find: true,
+            tasks_find: true,
+            memory_find: true,
             time_now: true,
             web_search: true,
-            web_read: true,
+            naviga: true,
             document_create: true,
             generate_image: true,
             library_export: true,
@@ -113,7 +111,7 @@ describe('TalosMobileSettingsAgentToolsPanel', () => {
     it('AGENT-TOOLS-07 renders every real tool with persistent accessible switches', async () => {
         const wrapper = mount(TalosMobileSettingsAgentToolsPanel)
 
-        // 26 dal 2026-08-06, non 24: `research_list` e `memory_write`
+        // 26 dal 2026-08-06, non 24: `research_find` e `memory_write`
         // esistevano da settimane e non comparivano in questo pannello, perché
         // mancavano dal catalogo. Due tool che il modello poteva usare e che
         // nessuno poteva spegnere.
@@ -128,14 +126,14 @@ describe('TalosMobileSettingsAgentToolsPanel', () => {
          */
         expect(wrapper.text()).not.toContain('agentTools.tools.')
 
-        const search = wrapper.get('[data-agent-tool="library_search"]')
+        const search = wrapper.get('[data-agent-tool="library_find"]')
         const toggle = search.get('[role="switch"]')
-        expect(toggle.attributes('aria-label')).toBe('Enable Search the Library')
+        expect(toggle.attributes('aria-label')).toBe('Enable Find in the Library')
         expect(toggle.attributes('aria-checked')).toBe('true')
 
         await toggle.trigger('click')
 
-        expect(settings.setAgentToolEnabled).toHaveBeenCalledWith('library_search', false)
+        expect(settings.setAgentToolEnabled).toHaveBeenCalledWith('library_find', false)
         const policy = wrapper.get('[data-agent-tool="library_context_policy_update"]')
         expect(policy.text()).toContain('Manage Library context')
         // The one tool that ships off: announced off, not merely unchecked.
@@ -144,7 +142,7 @@ describe('TalosMobileSettingsAgentToolsPanel', () => {
 
     it('AGENT-TOOLS-10 shows exactly one switch per row, and it is the shared one', () => {
         const wrapper = mount(TalosMobileSettingsAgentToolsPanel)
-        const row = wrapper.get('[data-agent-tool="library_search"]')
+        const row = wrapper.get('[data-agent-tool="library_find"]')
 
         // The hand-drawn track is gone with the private implementation. Two
         // controls in one row would be the bug this asserts against: the old
@@ -156,21 +154,21 @@ describe('TalosMobileSettingsAgentToolsPanel', () => {
 
     it('TOOL-AUTH-27 keeps the whole row tappable, not just the switch itself', async () => {
         const wrapper = mount(TalosMobileSettingsAgentToolsPanel)
-        const row = wrapper.get('[data-agent-tool="library_search"]')
-        const target = row.get('[data-agent-tool-label="library_search"]')
+        const row = wrapper.get('[data-agent-tool="library_find"]')
+        const target = row.get('[data-agent-tool-label="library_find"]')
 
         // `for` does nothing when the control is a button, so the row carries
         // the tap itself. The assertion is the effect, not the element: after
         // touching the row area, the store was asked to flip that tool.
         await target.trigger('click')
-        expect(settings.setAgentToolEnabled).toHaveBeenCalledWith('library_search', false)
+        expect(settings.setAgentToolEnabled).toHaveBeenCalledWith('library_find', false)
     })
 
     it('AGENT-TOOLS-PERSIST-03 restores the controlled switch and announces a failed save', async () => {
         settings.setAgentToolEnabled.mockRejectedValueOnce(new Error('native detail'))
         const wrapper = mount(TalosMobileSettingsAgentToolsPanel)
         const toggle = wrapper.get(
-            '[data-agent-tool="library_search"] [role="switch"]',
+            '[data-agent-tool="library_find"] [role="switch"]',
         )
 
         await toggle.trigger('click')
@@ -182,7 +180,7 @@ describe('TalosMobileSettingsAgentToolsPanel', () => {
         expect(wrapper.text()).toContain(`${accesiAttesi} of ${righeAttese} enabled`)
         expect(wrapper.get('[data-testid="agent-tools-save-error"]').attributes('role')).toBe('alert')
         expect(wrapper.get('[data-testid="agent-tools-save-error"]').text())
-            .toBe('Could not save Search the Library. The previous setting is still active.')
+            .toBe('Could not save Find in the Library. The previous setting is still active.')
         expect(wrapper.text()).not.toContain('native detail')
         expect(toggle.attributes('disabled')).toBeUndefined()
     })

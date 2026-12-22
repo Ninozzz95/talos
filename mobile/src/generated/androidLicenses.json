@@ -970,6 +970,26 @@
             ]
         },
         {
+            "uniqueId": "commons-codec:commons-codec",
+            "artifactVersion": "1.17.1",
+            "description": "The Apache Commons Codec component contains encoders and decoders for various formats such as Base16, Base32, Base64, digest, and Hexadecimal. In addition to these widely used encoders and decoders, the codec package also maintains a collection of phonetic encoding utilities.",
+            "name": "Apache Commons Codec",
+            "website": "https://commons.apache.org/proper/commons-codec/",
+            "licenses": [
+                "Apache-2.0"
+            ]
+        },
+        {
+            "uniqueId": "commons-io:commons-io",
+            "artifactVersion": "2.16.1",
+            "description": "The Apache Commons IO library contains utility classes, stream implementations, file filters, file comparators, endian transformation classes, and much more.",
+            "name": "Apache Commons IO",
+            "website": "https://commons.apache.org/proper/commons-io/",
+            "licenses": [
+                "Apache-2.0"
+            ]
+        },
+        {
             "uniqueId": "computer.iroh:iroh",
             "artifactVersion": "1.1.0",
             "description": "Kotlin bindings for iroh: distributed systems made simple.",
@@ -1049,6 +1069,26 @@
             "website": "https://www.zetetic.net/sqlcipher",
             "licenses": [
                 "45546b23f3f1354cdc022f8f8e4a7bb1"
+            ]
+        },
+        {
+            "uniqueId": "org.apache.commons:commons-compress",
+            "artifactVersion": "1.27.1",
+            "description": "Apache Commons Compress defines an API for working with compression and archive formats. These include bzip2, gzip, pack200, LZMA, XZ, Snappy, traditional Unix Compress, DEFLATE, DEFLATE64, LZ4, Brotli, Zstandard and ar, cpio, jar, tar, zip, dump, 7z, arj.",
+            "name": "Apache Commons Compress",
+            "website": "https://commons.apache.org/proper/commons-compress/",
+            "licenses": [
+                "Apache-2.0"
+            ]
+        },
+        {
+            "uniqueId": "org.apache.commons:commons-lang3",
+            "artifactVersion": "3.16.0",
+            "description": "Apache Commons Lang, a package of Java utility classes for the classes that are in java.lang's hierarchy, or are considered to be so standard as to justify existence in java.lang.",
+            "name": "Apache Commons Lang",
+            "website": "https://commons.apache.org/proper/commons-lang/",
+            "licenses": [
+                "Apache-2.0"
             ]
         },
         {

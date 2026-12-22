@@ -86,6 +86,11 @@ export function esitoAttrezzoFallito(nome: string, testo: string): boolean {
     return esitoDichiaraFallimento(nome, testo)
 }
 
+/** The person's no on a card (`esitoDettoNo` of the desktop `esito-comando.js:311`): only at the head. */
+export function esitoNegatoR4(testo: unknown): boolean {
+    return /^\s*DECLINED\./u.test(String(testo ?? ''))
+}
+
 /** La prova, il QR a remoto spento e il file oltre i 25 MB non sono partiti: «non eseguita», mai un errore (`app.js:23357`). */
 function nonEseguita(nome: string, testo: string): boolean {
     return (nome === 'prova' && /^\s*NOT RUN:/u.test(testo))
@@ -119,6 +124,10 @@ export function esitoDellaChiamataR4(nome: string, evento: Record<string, unknow
         if (comando.annullato || comando.terminato) return 'interrotta'
     }
     if (nonEseguita(nome, testo)) return 'non-eseguita'
+    /* ⛔ Cura 0.2.9 (Pad 18/12): the person's no on the card (`TESTO_DEL_NO`, talosHarness.mjs:770) comes with a `denied` receipt;
+       read as a failure it said «1 command failed». As the desktop (`legacy/app.js:26714-26716`): a no is decided before the
+       failure, from the text, and it is not a failure. Security refusals stay `REFUSED.` and stay errors. */
+    if (esitoNegatoR4(testo)) return 'non-eseguita'
     const perLaRicevuta = fallitaPerLaRicevuta(evento)
     const fallita = perLaRicevuta ?? esitoAttrezzoFallito(nome, testo)
     return fallita ? 'errore' : undefined

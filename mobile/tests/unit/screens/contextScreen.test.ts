@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, reactive, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 
@@ -28,7 +28,19 @@ const artifactBridge = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/device/artifactPlugin', () => ({ TalosArtifactBridge: artifactBridge }))
 
+// Phone 0.1.56 (v3571): «open» of an xlsx goes to ACTION_VIEW; a controllable fake here.
+const openExternally = vi.hoisted(() => ({
+    openTalosVaultFileExternally: vi.fn(),
+    isTalosPackageRefused: (e: unknown) => (e as { code?: unknown } | null)?.code === 'FILE_PACKAGE_REFUSED',
+}))
+// The package rule is the real one: the Library must ask the same question the opener asks.
+vi.mock('@/services/openVaultFile', async (importOriginal) => ({
+    isTalosPackageFile: (await importOriginal<typeof import('@/services/openVaultFile')>()).isTalosPackageFile,
+    ...openExternally,
+}))
+
 import ContextScreen from '@/screens/ContextScreen.vue'
+import TalosMobileLibraryFileRow from '@/components/talos/library/TalosMobileLibraryFileRow.vue'
 import { TALOS_SHEET_CONTEXT_KEY } from '@/lib/sheetContext'
 import { __resetToastsForTests, useTalosMobileToasts } from '@/stores/toasts'
 import { __resetSettingsStoreForTests, useSettingsStore } from '@/stores/settings'
@@ -1058,7 +1070,7 @@ describe('ContextScreen Library gallery', () => {
         await flushPromises()
 
         expect(wrapper.text()).toContain('Orologio.html')
-        expect(wrapper.text()).toMatch(/could not be shown as a page/i)
+        expect(useTalosMobileToasts().items.value.at(-1)?.message).toMatch(/could not be shown as a page/i)
         // The code stays visible: an honest failure never leaves an empty screen.
         const viewer = document.body.querySelector('[data-testid="talos-library-doc"]')
         expect(viewer!.textContent).toContain('Ciao')
@@ -1080,7 +1092,7 @@ describe('ContextScreen Library gallery', () => {
         await wrapper.get('[aria-label="Open Orologio.html"]').trigger('click')
         await flushPromises()
 
-        expect(wrapper.text()).toMatch(/could not be shown as a page/i)
+        expect(useTalosMobileToasts().items.value.at(-1)?.message).toMatch(/could not be shown as a page/i)
         const viewer = document.body.querySelector('[data-testid="talos-library-doc"]')
         expect(viewer!.textContent).toContain('Ciao')
     })
@@ -1348,5 +1360,126 @@ describe('ContextScreen Library gallery', () => {
         const plain = document.body.querySelector('[data-testid="talos-library-doc"]') as HTMLElement
         expect(plain.querySelector('pre')!.textContent).toContain('solo testo')
         expect(plain.querySelector('[data-testid="talos-library-doc-formatted"]')).toBeNull()
+    })
+})
+
+/*
+ * Phone 0.1.56 (v3571): «open» on a file no app shows in TALOS is ACTION_VIEW, never
+ * the share sheet. Only when no app on the phone opens it does the message carry
+ * «Share…», and the sheet appears only on that tap.
+ */
+describe('LIB-OPEN-WITH the Library opens a file with an app, not with the share sheet', () => {
+    // The opener's module (half real, half fake) loads once here, not inside the first tap.
+    beforeAll(async () => { await import('@/services/openVaultFile') })
+    const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    async function openSheet(outcome: unknown) {
+        openExternally.openTalosVaultFileExternally.mockReset()
+        if (outcome instanceof Error) openExternally.openTalosVaultFileExternally.mockRejectedValueOnce(outcome)
+        else openExternally.openTalosVaultFileExternally.mockResolvedValueOnce(outcome)
+        const controller = mockState.controller as ReturnType<typeof makeController>
+        controller.attachments.vaultFiles.push({
+            ...file('vault-sheet'), display_name: 'Bilancio.xlsx', media_type: XLSX,
+        })
+        const wrapper = mount(ContextScreen)
+        await flushPromises()
+        const row = wrapper.findAllComponents(TalosMobileLibraryFileRow)
+            .find((candidate) => candidate.attributes('data-vault-file-id') === 'vault-sheet')!
+        row.vm.$emit('open')
+        await flushPromises()
+        return wrapper
+    }
+
+    /*
+     * Phone 0.1.56 (Pad, 11/12): the message lived at the top of the sheet, and a tap on a card further down left it
+     * off screen (top -448 px): the user saw «nothing happens». Every Library message now goes to the app's toast
+     * region, fixed at the bottom of the screen, wherever the user is scrolled.
+     */
+    const lastToast = () => useTalosMobileToasts().items.value.at(-1)
+
+    it('no app opens it: the toast carries «Share…», and only that tap shares', async () => {
+        const share = vi.fn(async () => {})
+        const wrapper = await openSheet({ opened: false, share })
+        expect(openExternally.openTalosVaultFileExternally).toHaveBeenCalledTimes(1)
+        expect(lastToast()?.message).toContain('Bilancio.xlsx')
+        expect(share).not.toHaveBeenCalled()
+        expect(lastToast()?.action?.label).toBe('Share…')
+        useTalosMobileToasts().act(lastToast()!.id)
+        await flushPromises()
+        expect(share).toHaveBeenCalledTimes(1)
+        expect(useTalosMobileToasts().items.value).toHaveLength(0)
+        expect(wrapper.find('[data-testid="talos-library-open-error"]').exists()).toBe(false)
+    })
+
+    it('an app opens it: no error and no «Share…»', async () => {
+        await openSheet({ opened: true })
+        expect(openExternally.openTalosVaultFileExternally).toHaveBeenCalledTimes(1)
+        expect(useTalosMobileToasts().items.value).toHaveLength(0)
+    })
+
+    it('a refused opening is an error with nothing to share instead', async () => {
+        await openSheet(Object.assign(new Error('no'), { code: 'BAD_MESSAGE' }))
+        expect(lastToast()?.message).toContain('Bilancio.xlsx')
+        expect(lastToast()?.action).toBeUndefined()
+    })
+
+    it('an opening that fails says it failed, not «no app», and never offers «Share…»', async () => {
+        const wrapper = await openSheet(Object.assign(new Error('no'), { code: 'FILE_OPEN_FAILED' }))
+        expect(lastToast()?.message).toBe('“Bilancio.xlsx” could not be opened. Try again.')
+        // An error stays until dismissed (Hermes notifications.ts:63): never on a timer the user may miss.
+        expect(lastToast()?.durationMs ?? 0).toBe(0)
+        expect(lastToast()?.action).toBeUndefined()
+        // not at the top of the sheet, where a tap further down never sees it
+        expect(wrapper.find('[data-testid="talos-library-open-error"]').exists()).toBe(false)
+    })
+
+    it('a refused package gets its own message and never «Share…»', async () => {
+        await openSheet(Object.assign(new Error('no'), { code: 'FILE_PACKAGE_REFUSED' }))
+        expect(lastToast()?.message).toBe('“Bilancio.xlsx” is an app package: TALOS never opens or shares packages.')
+        expect(lastToast()?.action).toBeUndefined()
+    })
+
+    it('tapping the same broken file again replaces its message instead of stacking a second one', async () => {
+        const wrapper = await openSheet(Object.assign(new Error('no'), { code: 'FILE_OPEN_FAILED' }))
+        openExternally.openTalosVaultFileExternally.mockRejectedValueOnce(Object.assign(new Error('no'), { code: 'FILE_OPEN_FAILED' }))
+        wrapper.findAllComponents(TalosMobileLibraryFileRow)
+            .find((candidate) => candidate.attributes('data-vault-file-id') === 'vault-sheet')!.vm.$emit('open')
+        await flushPromises()
+        expect(useTalosMobileToasts().items.value.map((toast) => toast.message)).toEqual(['“Bilancio.xlsx” could not be opened. Try again.'])
+    })
+
+    it('leaving the Library takes its message away with it', async () => {
+        const wrapper = await openSheet(Object.assign(new Error('no'), { code: 'FILE_OPEN_FAILED' }))
+        expect(useTalosMobileToasts().items.value).toHaveLength(1)
+        wrapper.unmount()
+        expect(useTalosMobileToasts().items.value).toHaveLength(0)
+    })
+
+    it.each([
+        ['by name', 'pad.apk', 'application/octet-stream'],
+        ['by type', 'pad.bin', 'application/vnd.android.package-archive'],
+    ])('a package refused on the way in (%s) says so when tapped, and is never opened', async (_how, name, mediaType) => {
+        openExternally.openTalosVaultFileExternally.mockReset()
+        const controller = mockState.controller as ReturnType<typeof makeController>
+        controller.attachments.vaultFiles.push({ ...file('vault-apk', 'failed'), display_name: name, media_type: mediaType })
+        const wrapper = mount(ContextScreen)
+        await flushPromises()
+        wrapper.findAllComponents(TalosMobileLibraryFileRow)
+            .find((candidate) => candidate.attributes('data-vault-file-id') === 'vault-apk')!.vm.$emit('open')
+        await flushPromises()
+        expect(lastToast()?.message).toBe(`“${name}” is an app package: TALOS never opens or shares packages.`)
+        expect(lastToast()?.action).toBeUndefined()
+        expect(openExternally.openTalosVaultFileExternally).not.toHaveBeenCalled()
+        expect(controller.attachments.previewBytes).not.toHaveBeenCalledWith('vault-apk')
+    })
+
+    it('any other failed file stays as it was: its card already says why, a tap adds nothing', async () => {
+        const controller = mockState.controller as ReturnType<typeof makeController>
+        controller.attachments.vaultFiles.push({ ...file('vault-broken', 'failed'), display_name: 'notes.bin' })
+        const wrapper = mount(ContextScreen)
+        await flushPromises()
+        wrapper.findAllComponents(TalosMobileLibraryFileRow)
+            .find((candidate) => candidate.attributes('data-vault-file-id') === 'vault-broken')!.vm.$emit('open')
+        await flushPromises()
+        expect(useTalosMobileToasts().items.value).toHaveLength(0)
     })
 })

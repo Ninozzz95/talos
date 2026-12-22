@@ -54,6 +54,7 @@ internal class TalosArtifactPathHandler(
             reason,
             mapOf(
                 "Content-Security-Policy" to CSP,
+                "Connection-Allowlist" to LISTA_CONNESSIONI,
                 // ⛔ Mai la cache del disco: un artefatto è generato per QUESTA
                 // conversazione, e una versione vecchia servita dalla cache
                 // sarebbe un contenuto diverso da quello che il modello ha
@@ -89,5 +90,16 @@ internal class TalosArtifactPathHandler(
             "connect-src 'none'; font-src 'none'; object-src 'none'; " +
             "frame-src 'none'; worker-src 'none'; " +
             "base-uri 'none'; form-action 'none'"
+
+        /**
+         * ⛔ P012 (riga 52, 0.1.54): `connect-src 'none'` non ferma WebRTC. Una pagina crea `RTCPeerConnection` con `stun:`/`turn:`
+         * e i pacchetti (e il nome del server, nella domanda al DNS) vanno dove dice lei: misurato sul PC con Chrome 152
+         * (`harness-ui/desktop/finestra-artefatto.mjs`, strato 1). La lista delle connessioni di Chromium (di serie dalla 152,
+         * anche in Android WebView: Intent to Ship su blink-dev) chiude fetch, WebSocket, navigazione e WebRTC, che senza
+         * `webrtc=allow` resta spento. `(response-origin)`: solo l'origine della pagina, cioè il caricatore degli asset; la
+         * lista vuota `()` fermerebbe anche i suoi script (misurato sul PC). Su una WebView più vecchia l'intestazione è ignorata
+         * e resta la CSP di prima: il buco si misura sul Pad.
+         */
+        const val LISTA_CONNESSIONI = "(response-origin)"
     }
 }

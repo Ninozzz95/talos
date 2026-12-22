@@ -31,9 +31,23 @@ import { talosStripPromptEnvelope } from '@/lib/chat/promptEnvelope'
  * lo stesso nome» e' un danno che l'utente scopre settimane dopo.
  */
 
+/** Il sì della persona per un file di un'altra chat, per QUESTA chiamata (dall'esecutore). */
+type TalosContestoDelCancello = { altraChatConsentita?: string }
+
+/**
+ * ⛔ Quinta revisione privacy 0.1.54: le sorgenti arrivano dal cancello della Library (`toolset.ts`), che decide se il file
+ * si può toccare da questa chat. Un file di un'altra chat chiede prima con la scheda «Rinominare/Eliminare «x» dall'altra
+ * chat?»; senza il sì, `describe` non lo trova e `rename`/`remove` rifiutano.
+ */
 export interface TalosLibraryWriteSources {
-    /** Il nome attuale, per poterlo dire prima e dopo. Null se non esiste. */
-    describe(fileId: string): Promise<{ id: string, name: string } | null>
+    /** Il nome attuale, per poterlo dire prima e dopo. Null se non esiste o non è di questa chat. */
+    describe(fileId: string, contesto?: TalosContestoDelCancello): Promise<{ id: string, name: string } | null>
+    rename(fileId: string, displayName: string, contesto?: TalosContestoDelCancello): Promise<{ id: string, name: string }>
+    remove(fileId: string, contesto?: TalosContestoDelCancello): Promise<void>
+}
+
+/** Il deposito, dal controller: scrive e basta. Il cancello sta davanti (`toolset.ts`). */
+export interface TalosLibraryWriteStore {
     rename(fileId: string, displayName: string): Promise<{ id: string, name: string }>
     remove(fileId: string): Promise<void>
 }
@@ -66,14 +80,14 @@ export function createTalosLibraryWriteTools(
             title: 'Rename a Library file',
             description: [
                 'Give a Library file a different name.',
-                'Get the id from library_list or library_search first — never guess it, and never pass a file name as the id.',
+                'Get the id from library_find first — never guess it, and never pass a file name as the id.',
                 'Use this when the user asks to rename something, or when a generated file kept a placeholder name.',
                 'The contents do not change; only the name shown in the Library and used when exporting.',
             ].join(' '),
             action: 'write',
             input: z.object({
                 id: z.string().min(1).max(128)
-                    .describe('The file id from library_list or library_search.'),
+                    .describe('The file id from library_find.'),
                 name: z.string().min(1).max(180)
                     .describe('The new name, including the extension if the file has one.'),
             }),
@@ -85,15 +99,20 @@ export function createTalosLibraryWriteTools(
              * boccerebbe ogni rinomina che conteneva una barra — cioe accuserebbe
              * il tool di non aver fatto proprio la cosa che ha fatto bene.
              */
-            async verify(input) {
+            // Sesta revisione (B4): la scheda dice il nome NUOVO, non solo il file
+            async perLaScheda(input) {
+                const nuovo = talosSafeLibraryName(input.name)
+                return nuovo ? { new_name: nuovo } : null
+            },
+            async verify(input, _result, contesto) {
                 const atteso = talosSafeLibraryName(input.name)
                 if (!atteso) return { held: true }
-                const adesso = await sources.describe(input.id)
+                const adesso = await sources.describe(input.id, contesto)
                 if (!adesso) return { held: false, reason: 'that file is no longer in the Library' }
                 if (adesso.name !== atteso) return { held: false, reason: 'the file still has its old name' }
                 return { held: true }
             },
-            async run(input) {
+            async run(input, contesto) {
                 const name = talosSafeLibraryName(input.name)
                 if (!name) {
                     return {
@@ -102,16 +121,16 @@ export function createTalosLibraryWriteTools(
                         content: 'That name is empty once path characters are removed. Choose a plain name.',
                     }
                 }
-                const before = await sources.describe(input.id)
+                const before = await sources.describe(input.id, contesto)
                 if (!before) {
                     return {
                         ok: false,
                         code: 'TALOS_LIBRARY_FILE_NOT_FOUND',
-                        content: `No Library file has the id "${input.id}". Use library_list or library_search to find it.`,
+                        content: `No Library file has the id "${input.id}". Use library_find to find it.`,
                     }
                 }
                 try {
-                    const after = await sources.rename(input.id, name)
+                    const after = await sources.rename(input.id, name, contesto)
                     // Si dicono ENTRAMBI i nomi: chi legge deve poter accorgersi
                     // subito di aver rinominato il file sbagliato.
                     return {
@@ -129,7 +148,7 @@ export function createTalosLibraryWriteTools(
                      * doppione sarebbe un secondo rinomina a vuoto; su
                      * `library_delete` sarebbe peggio.
                      */
-                    const adesso = await sources.describe(input.id).catch(() => null)
+                    const adesso = await sources.describe(input.id, contesto).catch(() => null)
                     if (adesso?.name === name) {
                         return {
                             ok: true,
@@ -162,13 +181,13 @@ export function createTalosLibraryWriteTools(
             description: [
                 'Remove a file from the user\'s Library.',
                 'Call this ONLY when the user asks to delete something.',
-                'Get the id from library_list or library_search first, and say the file\'s name in your message before calling, so the user can stop you if it is the wrong one.',
+                'Get the id from library_find first, and say the file\'s name in your message before calling, so the user can stop you if it is the wrong one.',
                 'This also removes the file from any chat that referenced it. A backup exported earlier still contains it.',
             ].join(' '),
             action: 'write',
             input: z.object({
                 id: z.string().min(1).max(128)
-                    .describe('The file id from library_list or library_search.'),
+                    .describe('The file id from library_find.'),
             }),
             /**
              * ⛔ La postcondizione di una cancellazione e un'ASSENZA, e un'assenza
@@ -177,13 +196,13 @@ export function createTalosLibraryWriteTools(
              * recupero, quindi non e un giro in piu: e lo stesso giro, chiesto
              * anche quando le cose sono andate bene.
              */
-            async verify(input) {
-                const resta = await sources.describe(input.id)
+            async verify(input, _result, contesto) {
+                const resta = await sources.describe(input.id, contesto)
                 if (resta) return { held: false, reason: 'that file is still in the Library' }
                 return { held: true }
             },
-            async run(input) {
-                const before = await sources.describe(input.id)
+            async run(input, contesto) {
+                const before = await sources.describe(input.id, contesto)
                 if (!before) {
                     return {
                         ok: false,
@@ -192,7 +211,7 @@ export function createTalosLibraryWriteTools(
                     }
                 }
                 try {
-                    await sources.remove(input.id)
+                    await sources.remove(input.id, contesto)
                     return {
                         ok: true,
                         content: `«${before.name}» has been removed from the Library on this device. `
@@ -201,7 +220,7 @@ export function createTalosLibraryWriteTools(
                     }
                 } catch (failure) {
                     // Se non risulta piu', era andata: si e' persa la conferma.
-                    const resta = await sources.describe(input.id).catch(() => null)
+                    const resta = await sources.describe(input.id, contesto).catch(() => null)
                     if (!resta) {
                         return {
                             ok: true,

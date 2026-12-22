@@ -7,7 +7,7 @@ import { talosStripPromptEnvelope } from '@/lib/chat/promptEnvelope'
  *
  * ## Lo stesso buco delle note, sulla funzione accanto
  *
- * Esisteva `tasks_list` e basta. «Segnati che devo chiamare l'idraulico» finiva
+ * Esisteva `tasks_find` e basta. «Segnati che devo chiamare l'idraulico» finiva
  * in una risposta cortese e in nessuna attività; «ho finito quella cosa» non
  * spuntava niente. Elencare senza poter cambiare è la forma di funzione a metà
  * che l'owner ha chiesto di smettere di produrre: due porte per ogni funzione,
@@ -135,12 +135,12 @@ export function createTalosTasksWriteTools(
             title: 'Mark a task done',
             description: [
                 'Mark one of the user\'s tasks as done, or move it back to in-progress or not-started.',
-                'Call tasks_list first to get the task id — do not guess it from the title.',
+                'Call tasks_find first to get the task id — do not guess it from the title.',
                 'Only change a task the user actually referred to. Finishing something adjacent is not the same task.',
             ].join(' '),
             action: 'write',
             input: z.object({
-                id: z.string().min(1).describe('The task id, from tasks_list.'),
+                id: z.string().min(1).describe('The task id, from tasks_find.'),
                 status: z.enum(STATUSES).default('done')
                     .describe('done = finished; doing = started; todo = back to not started.'),
             }),
@@ -173,7 +173,7 @@ export function createTalosTasksWriteTools(
                     return missingTask(failure)
                         ? {
                             ok: false,
-                            content: 'There is no task with that id. Call tasks_list to see the current ones.',
+                            content: 'There is no task with that id. Call tasks_find to see the current ones.',
                             evidence: { error_code: 'TALOS_TASK_NOT_FOUND', id: input.id },
                         }
                         : failed('TALOS_TASK_UPDATE_FAILED', 'That task could not be updated on this device.', failure)
@@ -192,13 +192,13 @@ export function createTalosTasksWriteTools(
              */
             description: [
                 'Change the title, the detail or the priority of a task that already exists.',
-                'Call tasks_list first to get the task id — do not guess it from the title, because two tasks can share a name.',
+                'Call tasks_find first to get the task id — do not guess it from the title, because two tasks can share a name.',
                 'Do NOT use this to mark something done or started: that is tasks_complete.',
                 'Send only the fields that change. What you omit stays as it is.',
             ].join(' '),
             action: 'write',
             input: z.object({
-                id: z.string().min(1).describe('The task id, from tasks_list.'),
+                id: z.string().min(1).describe('The task id, from tasks_find.'),
                 title: z.string().min(1).max(200).optional()
                     .describe('The new action to take. Omit to leave the title alone.'),
                 description: z.string().max(2000).nullable().optional()
@@ -263,7 +263,7 @@ export function createTalosTasksWriteTools(
                     return missingTask(failure)
                         ? {
                             ok: false,
-                            content: 'There is no task with that id. Call tasks_list to see the current ones.',
+                            content: 'There is no task with that id. Call tasks_find to see the current ones.',
                             evidence: { error_code: 'TALOS_TASK_NOT_FOUND', id: input.id },
                         }
                         : failed('TALOS_TASK_UPDATE_FAILED', 'That task could not be updated on this device.', failure)
@@ -285,7 +285,7 @@ export function createTalosTasksWriteTools(
             // per tutte le funzioni, non qui.
             action: 'write',
             input: z.object({
-                id: z.string().min(1).describe('The task id, from tasks_list.'),
+                id: z.string().min(1).describe('The task id, from tasks_find.'),
             }),
             /** A5 — la postcondizione di una cancellazione: **non c'e' piu'**. */
             async verify(input) {

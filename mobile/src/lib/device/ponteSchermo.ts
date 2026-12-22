@@ -1,6 +1,5 @@
 import { registerPlugin, Capacitor } from '@capacitor/core'
-import { talosRunAsShell } from '@/lib/device/privilegedShell'
-import type { TalosElementoSchermo } from '@/lib/agent/passoDelloSchermo'
+import type { TalosElementoSchermo, TalosFinestraSchermo } from '@/lib/agent/passoDelloSchermo'
 
 /**
  * ⭐⭐ IL PONTE VERSO L'OCCHIO — e il freno che si arma DAVVERO.
@@ -24,6 +23,8 @@ export interface PonteSchermo {
     disponibile(): Promise<{ aperto: boolean }>
     guarda(): Promise<{
         elementi: TalosElementoSchermo[]
+        /** Riga 18 (cura del revisore, punto 2): la finestra attiva, solo per le protezioni. Un APK vecchio non la manda. */
+        finestra?: TalosFinestraSchermo
         millisecondi: number
         frenoArmato: boolean
         /** Quale dei due freni è in servizio: sentono cose diverse. */
@@ -176,9 +177,8 @@ export type TalosTipoFreno = 'grezzo' | 'eventi'
 /**
  * Arma il freno: da adesso qualunque ingresso fisico ferma l'agente.
  *
- * ⛔ Il comando arriva DAL NATIVO (`comando`), non è scritto qui. Due posti che
- * sanno come si ascolta il dito sono due posti che possono divergere, e il
- * giorno che divergono il freno resta indietro di una build.
+ * ⛔ Il comando del freno grezzo vive SOLO nel nativo (`TalosDitoVero.COMANDO`), e da qui non si manda più al ponte
+ * privilegiato: era `sh`, che il ponte rifiuta (vedi sotto).
  *
  * ## ⛔⛔ IL RIPIEGO NON È UN DETTAGLIO: È LA FUNZIONE
  *
@@ -188,8 +188,8 @@ export type TalosTipoFreno = 'grezzo' | 'eventi'
  * avviato IO da un adb esterno — la guida dello schermo non esisteva. Il freno
  * non stava proteggendo nessuno: stava spegnendo la funzione.
  *
- * Ora si prova il freno grezzo, e se non parte si resta su quello degli eventi,
- * che vive nel servizio che il pilota richiede comunque per vedere lo schermo.
+ * Ora si resta su quello degli eventi, che vive nel servizio che il pilota
+ * richiede comunque per vedere lo schermo; `guarda()` dice se è in servizio il grezzo.
  * ⇒ Se TALOS può vedere lo schermo, TALOS può sentire la tua mano.
  */
 export async function talosArmaIlFreno(): Promise<{
@@ -200,36 +200,23 @@ export async function talosArmaIlFreno(): Promise<{
     if (!Capacitor.isNativePlatform()) {
         return { armato: false, motivo: 'non-su-questa-piattaforma' }
     }
-    let comando: readonly string[]
     try {
         // ⭐ Questa chiamata arma GIÀ il freno degli eventi lato nativo: da qui
         // in poi il ripiego c'è, qualunque cosa faccia la shell.
-        comando = (await TalosSchermoBridge.armaIlFreno()).comando
+        await TalosSchermoBridge.armaIlFreno()
     }
     catch {
         return { armato: false, motivo: 'ponte-chiuso' }
     }
     /*
-     * ⛔⛔ IL FRENO GREZZO NON STA SUL CAMMINO CRITICO — owner 2026-08-13:
-     * «se utente aspetta per piu di qualche secondo si stufa e lo fara
-     * manualmente».
+     * ⛔⛔ IL FRENO GREZZO NON SI CHIEDE PIÙ DA QUI (audit 11/12, riga 42).
      *
-     * `getevent` vuole l'identità della shell: un'app non legge `/dev/input`.
-     * Se non c'è, non è una sconfitta — è l'altro freno che resta in servizio,
-     * e quello è **già armato** dalla chiamata qui sopra.
-     *
-     * ⇒ Aspettare questa shell è tempo speso per un MIGLIORAMENTO del freno,
-     * non per la sua esistenza: su un telefono senza ponte si paga un timeout
-     * intero prima di scoprire ciò che si sapeva già, e lo si paga **a ogni
-     * armamento**, cioè davanti alla persona che guarda lo schermo fermo.
-     *
-     * Parte e non si aspetta. Se arriva, il freno grezzo prende servizio al
-     * primo `guarda()` successivo; se non arriva, non è cambiato niente.
-     *
-     * ⛔ `catch` esplicito: senza, un rifiuto della shell diventa una rejection
-     * non gestita — invisibile, e indistinguibile da «non è mai partita».
+     * Qui partiva `sh -c 'getevent … &'` (la costante `TalosDitoVero.COMANDO`) come argv grezzo verso il ponte
+     * privilegiato. Ma `sh` non è fra i programmi del ponte: il nativo lo rifiutava SEMPRE con
+     * `program-not-allowed`, e il freno in servizio era comunque quello degli eventi, armato dalla chiamata qui sopra.
+     * Con il ponte a operazioni tipate una shell libera non esiste per costruzione, e rimetterla sarebbe allargare.
+     * Il freno grezzo resta nel nativo (`TalosDitoVero`): `guarda()` dice quale freno è in servizio.
      */
-    void talosRunAsShell(comando).catch(() => undefined)
     /*
      * ⛔ Si RILEGGE dal nativo invece di fidarsi del comando riuscito.
      *

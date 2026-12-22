@@ -2,9 +2,101 @@
 
 What changed in each release, written for someone using the app rather than
 someone reading the commits. Every version here has a matching tag and a
-signed APK under [Releases](../../releases).
+signed APK under [Releases](https://github.com/Ninozzz95/talos/releases).
 
 Numbers in this file are measured on a device unless a version says otherwise.
+
+## mobile-v0.1.54
+
+Safer artifacts and safer permission cards. The artifact window blocks WebRTC connections with Android System WebView
+152 and stays closed on older versions, and a crash of the web engine no longer closes the app. In Code, the card for
+writing a secret file shows the text the model proposes, computer use asks before more destructive dialogs, and
+Settings → Models has a «Model memory» card.
+
+### Changed
+
+- **Opening a file no longer shows the share sheet.** «Open» on a Library file (in the chat's media panel and in
+  Library) and on a file received from the PC handed the file to Android's share sheet, which puts Direct Share contacts
+  one tap away from a private document. It now asks Android only for the apps that open that type: the default app
+  opens it at once, or Android shows its «Open with» list. Only when no app on the phone opens the file does the error
+  message carry a «Share…» button, and the share sheet appears only after that tap. Packages and executables (APK, DEX,
+  ELF, scripts) are still never opened, and only a Library copy in the app's own open folder can be opened this way.
+- **The card for writing a secret file shows the proposed text.** When Code asks to write or edit a secret file, such as
+  `.env`, the card showed only the reason and the path. It now shows the text the model proposes, as the computer app
+  does: secrets are masked by their shape, invisible characters are written out, and a text over 13 lines shows its
+  first 4 and last 8 lines, with «Show all». Only inert lines can be folded: empty lines, comments and plain
+  `NAME=value` lines with nothing after the value and no expansion. Every other line is always shown, since it could
+  run code when the file is read by a shell (`eval`, `source`, `curl`, `$(…)`, a shell operator). A double-quoted value
+  with `$(`, a backtick or `${` stays readable instead of masked, because the shell runs it; a single-quoted value is
+  still masked. A line changed in the middle of a long file is shown with the card closed, and the count of hidden
+  characters no longer counts an emoji twice.
+- **A «Model memory» card in Settings → Models.** It sets how many tokens each model of Code can hold in one
+  conversation: when TALOS cannot read it, it uses a cautious measure, and here you can write the right one. The card is
+  closed by default and starts nothing until you open it. Write a whole number between 4,096 and 10,000,000 tokens and
+  Save, or remove it to go back to automatic. The card says the memory Code uses now and where it comes from: the
+  catalog, a cautious measure, or your value, also when it is larger than the catalog. Local models are not listed.
+  Same rules and words as the card of the computer app.
+- **Code runs on the core of the computer app 0.2.9.** Phone 0.1.53 ran on the core of 0.2.6. The checks of computer use
+  and of the picture tool below are the ones the computer app has carried since 0.2.7.
+
+### Security
+
+- **Artifacts can no longer open WebRTC connections.** Every artifact of the Chat and of Code opens in the artifact
+  window, which already blocked network requests but not WebRTC: a page could open a connection to a STUN or TURN
+  server of its choice. With Android System WebView 152 or later the window now blocks it, with the same rule as the
+  computer app. On an older WebView, or when its version cannot be read, the window does not open the artifact and says
+  to update «Android System WebView» from the Play Store.
+- **A crash of the web engine no longer closes the app.** Android runs one web engine for the whole app, so an artifact
+  that crashed it took the app down. Now the artifact window closes and the app reloads its screen once; if the engine
+  stops again before the app is closed, the app shows a plain message that asks you to close and reopen it.
+- **A picture for a blocked folder is refused before it is paid for.** The picture tool called the paid generator and
+  only then checked whether the creations folder was blocked, so a refusal still cost a generation. The folder is now
+  checked first, and nothing is generated when it is blocked or when the list of blocked folders cannot be read. The
+  name of the file is checked again after, as before.
+- **Computer use asks before more destructive dialogs.** Italian dialogs that say all data will be lost, erased or
+  deleted, or that ask for a factory reset, now ask for your permission, as the English «All data will be lost» did. So
+  do the bare Uninstall and Overwrite buttons inside a dialog (Italian, English, German, French, Spanish and
+  Portuguese), the Android dialog that uninstalls an app, buttons that cancel a subscription and, where computer use
+  checks the open dialog, the Replace button of a copy dialog whose destination already has the file or files with the
+  same names. Where a dialog says that unsaved changes will be lost, «Non salvare», «Scarta» and «Ignora modifiche» ask,
+  as «Don't save» does, while «Salva» and Cancel go through. Phrases that lose nothing do not ask: the past tense, «no
+  data will be lost», quality lost in a conversion, replacing the selected text or removing a filter.
+
+- **Keys and passwords in the results of tools are covered on the screen.** When you open the row of a tool in Code, the
+  output of a command, the content of a file and the error output no longer show the secrets TALOS recognises, not even
+  one cut in half where the text stops. Commands, secret files such as `.env` or `.ssh/`, and tools TALOS does not know
+  use the stricter cover; ordinary files use a lighter one, so that code stays readable. The model and the saved session
+  still have the real text. A very long result stops at 200 lines or 120,000 characters and says so.
+
+### Fixed
+
+- **The permission button in Code says only what the core really asks.** With Full access it said that TALOS still asks
+  for secret files and after suspicious content, and it did not. It now names the three things that always ask: deleting
+  a drive, a top folder, your user folder or the project, reading your saved keys, and paid research. At the other
+  levels it also names those deletions, and Read only no longer says that files or documents can be written without
+  asking. A test compares the words with the permission check of the core at all four levels.
+- **Cards and refusals say why.** The card for data that could leave the phone has a clear title and no longer offers
+  «For this session», which the core does not accept there. A command on the Computer use settings, a git command that can
+  start another program and the retry of a sub-agent have their own sentence. Your «No», a request you already refused, a
+  reply the model stopped halfway and a cybersecurity refusal are told in your language, without the instructions meant
+  for the model.
+
+### Checked
+
+- **A reply is shown once after several exits during a summary.** A new test leaves the chat three times while it
+  summarises after an answer, once through the list of chats back to the same chat, and finds the text only once.
+  Nothing to change: the cause was fixed in 0.1.48.
+
+### Known limits
+
+- **A secret mixed with a variable stays readable on the secret-file card.** In a value such as
+  `DB_PASSWORD="${USER}:hunter2"`, the double quotes and `${` let the shell expand it, so the card shows the whole
+  value to let you see what will run, and its literal part (`hunter2`) is not masked. This is by design.
+- **The cover on the results of tools does not know every secret.** An ordinary file can still show a short password, a
+  password made only of letters, the password of a `curl -u` command and an `Authorization: Basic` header. The exported
+  session file keeps the results as they were.
+- **Artifacts need Android System WebView 152 or later.** On an older version the artifact window stays closed until
+  you update it from the Play Store.
 
 ## mobile-v0.1.53
 
@@ -243,23 +335,12 @@ A new top bar, Code on the same core as the computer app 0.2.5, and secrets hidd
 - **The top bar puts its buttons in one capsule.** Bell, update arrow, downloads and options sit together in one capsule
   on the right; a long model name is shortened before the capsule instead of pushing it aside, there is no gap before the
   time after a short model name, and on a tablet the header of a reply keeps clear of the back button.
-  - In italiano: la barra in alto mette i suoi tasti in una capsula. Campanella, freccia dell'aggiornamento, download e
-    opzioni stanno insieme in una capsula a destra; un nome di modello lungo si accorcia prima della capsula invece di
-    spingerla di lato, non c'è più un buco prima dell'ora dopo un nome corto, e sul tablet l'intestazione di una risposta
-    non copre il tasto indietro.
 - **Code on the device runs on the same core as the computer app 0.2.5.** More deletions hidden by quotes (an ANSI-C quote,
   an apostrophe) ask first; with «Writes to the project» a command that writes or deletes outside the project asks; a
   command whose name is formed only while it runs, next to a critical place such as the home folder, asks before it can
   delete; on a «Read only» card an automatic yes becomes an automatic No; the assistant no longer opens a web page whose
   address contains one of your saved keys; a card for many calls lists the first 20 and says how many more your answer
   covers. The field with the pictures of a web page has its label, as on the computer app.
-  - In italiano: il Codice sul dispositivo gira sullo stesso nucleo dell'app del computer 0.2.5. Più cancellazioni nascoste
-    dalle virgolette (una virgoletta ANSI-C, un apostrofo) chiedono prima; con «Scrive nel progetto» un comando che scrive o
-    cancella fuori dal progetto chiede; un comando il cui nome si forma solo mentre gira, accanto a un posto critico come la
-    cartella di casa, chiede prima di poter cancellare; su una carta «Sola lettura» un sì automatico diventa un No
-    automatico; l'assistente non apre più una pagina web il cui indirizzo contiene una delle tue chiavi salvate; una carta
-    per molte chiamate elenca le prime 20 e dice quante altre copre la tua risposta. Il campo con le immagini di una pagina
-    web ha la sua etichetta, come sull'app del computer.
 
 ### Security
 
@@ -267,33 +348,18 @@ A new top bar, Code on the same core as the computer app 0.2.5, and secrets hidd
   a call showed in clear in the activity row, while the permission cards already hid it. Now the row hides it in the
   arguments, in their raw text, while they are still arriving (half-written JSON is closed and read by structure, with
   «…» on the value still open), and in a call that was interrupted and saved, also after a reload.
-  - In italiano: le righe dell'attività nel Codice nascondono i segreti, come l'app del computer. Fino alla 0.1.49 una
-    chiave o una password negli argomenti di una chiamata si vedeva in chiaro nella riga dell'attività, mentre le carte dei
-    permessi la nascondevano già. Ora la riga la nasconde negli argomenti, nel loro testo grezzo, mentre stanno ancora
-    arrivando (un JSON a metà si chiude e si legge per struttura, con «…» sul valore ancora aperto) e in una chiamata
-    interrotta e salvata, anche dopo una ricarica.
 
 ### Known limits
 
 - **Raw arguments that are not JSON.** While the arguments of a call arrive as plain text, the end of a Z.AI key or of
   `user:password@` in an address can show until it is complete. The same happens on the computer app.
-  - In italiano: argomenti grezzi che non sono JSON. Mentre gli argomenti di una chiamata arrivano come testo semplice, la
-    fine di una chiave Z.AI o di `utente:password@` in un indirizzo può vedersi finché non è completa. Succede anche
-    sull'app del computer.
 - **The result of a tool is not masked.** A tool result that contains a secret in its text is shown as it is, also on the
   computer app.
-  - In italiano: il risultato di uno strumento non è mascherato. Un risultato che contiene un segreto nel suo testo si
-    mostra così com'è, anche sull'app del computer.
 - **The keyboard over a permission card.** If the keyboard is open when a permission card appears, the card can scroll
   out of view and show only its buttons. Close the keyboard and read the whole card before you choose.
-  - In italiano: la tastiera sopra una carta dei permessi. Se la tastiera è aperta quando compare una carta, la carta può
-    scorrere fuori vista e mostrare solo i tasti. Chiudi la tastiera e leggi tutta la carta prima di scegliere.
 - **Where the core is checked.** The check that Code's core is the released core of the computer app runs when the
   release is prepared, from the private repository; the public build does not repeat it.
-  - In italiano: dove si controlla il nucleo. Il controllo che il nucleo del Codice sia quello uscito dell'app del
-    computer si fa quando si prepara l'uscita, dal deposito privato; la build pubblica non lo ripete.
 - The Chat still runs on its own engine and checks, unchanged in this version.
-  - In italiano: la Chat gira ancora su un motore e controlli suoi, invariati in questa versione.
 
 ## mobile-v0.1.49
 
@@ -308,59 +374,30 @@ plugins and Tool Forge ask before they run, and more deletions and secrets are c
   tool and shows what the call sends, with secrets hidden; "Asks first" asks every time, "Read only" asks before each
   call unless the connector declared the tool read-only, "Full access" does not ask, as for the other tools. On the device the card offers "Allow once" and "Deny", not
   "For this tool".
-  - In italiano: nel Codice lo strumento di un connettore, di un plugin o di Tool Forge partiva senza chiederti niente.
-    Ogni altro strumento che cambia qualcosa passa dalla carta dei permessi; questi tre andavano dritti al programma
-    dietro di loro. Ora passano dallo stesso cancello: col permesso di serie il primo uso porta una carta che dice il
-    connettore (o il plugin) e lo strumento e mostra che cosa manda la chiamata, coi segreti nascosti; «Chiede prima»
-    chiede ogni volta, «Solo lettura» chiede prima di ogni chiamata, tranne per uno strumento che il connettore ha
-    dichiarato di sola lettura, «Accesso pieno» non chiede, come per gli altri
-    strumenti. Sul dispositivo la carta offre «Consenti una volta» e «Nega», non «Per questo strumento».
 - **With Full access, some deletions of whole folders ran without asking.** A command such as
   `rm -rf "$EMPTY"/`, where an empty or unknown variable comes before `/`, now counts as deleting the root of the disk,
   and a command too complex to read before it runs, that may delete something, asks every time, with any permission,
   Full access included. The card now says what the command deletes; before, it gave a generic reason and offered "For
   this session", which never stopped the question.
-  - In italiano: con Accesso pieno alcune cancellazioni di cartelle intere partivano senza chiedere. Un comando come `rm -rf "$VUOTA"/`,
-    dove davanti a `/` c'è una variabile vuota o sconosciuta, ora conta come la cancellazione della radice del disco, e un
-    comando troppo complesso per essere letto prima che parta, che potrebbe cancellare qualcosa, chiede ogni volta, con
-    qualsiasi permesso, anche con Accesso pieno. La carta ora dice che cosa cancella il comando; prima dava un motivo
-    generico e offriva «Per questa sessione», che non fermava mai la domanda.
 - **More secrets are hidden.** Values after names such as `DB_PASSPHRASE=`, `session-cookie:` or `APP_SECRETS=`, and
   fields whose name ends with the name of a secret (`clientsecret`, `dbpassword`), are now hidden where Code hides
   secrets, the new cards included.
-  - In italiano: si nascondono più segreti. I valori dopo nomi come `DB_PASSPHRASE=`, `session-cookie:` o `APP_SECRETS=`,
-    e i campi il cui nome finisce col nome di un segreto (`clientsecret`, `dbpassword`), ora si nascondono dove il Codice
-    nasconde i segreti, carte nuove comprese.
 - **The description of "Writes to the project" said that every command goes through the gate.** It now says what is
   true: writing a file outside the session folder asks you, and commands ask only for sensitive places (home, the
   project, the phone's folders), not for every folder outside.
-  - In italiano: la descrizione di «Scrive nel progetto» diceva che ogni comando passa dal cancello. Ora dice il vero:
-    scrivere un file fuori dalla cartella della sessione ti chiede, e i comandi chiedono solo per i posti delicati (la
-    casa, il progetto, le cartelle del telefono), non per ogni cartella fuori.
 
 ### Known limitations
 
 - These fixes are in Code. The Chat of the app still runs on its own engine, with its own checks, which did not change
   in this version.
-  - In italiano: queste cure sono nel Codice. La Chat dell'app gira ancora su un motore suo, coi suoi controlli, che in
-    questa versione non sono cambiati.
 - The Assistant and folder trust of the computer app are not on the device.
-  - In italiano: l'Assistente e la fiducia delle cartelle dell'app del computer non ci sono sul dispositivo.
 - Known limit: a critical deletion hidden inside another language's one-liner (for example `perl -e` or `python -c`
   calling a delete) is not recognised and runs without the critical-deletion card. This is also true on the PC and in
   the CLI. A later release recognises these commands.
-  - Limite noto: una cancellazione critica nascosta dentro una riga di un altro linguaggio (per esempio `perl -e` o
-    `python -c` che chiamano una cancellazione) non viene riconosciuta e parte senza la carta delle cancellazioni
-    critiche. Vale anche sul PC e nella CLI. Una versione successiva riconosce questi comandi.
 - Known limit: if the keyboard is open when a permission card appears, the card can scroll out of view and show only its buttons. Close the keyboard and read the whole card before you choose.
-  - Limite noto: se la tastiera è aperta quando compare una carta dei permessi, la carta può scorrere fuori vista e mostrare solo i tasti. Chiudi la tastiera e leggi tutta la carta prima di scegliere.
 - Tested on a computer, with the phone's own tests on the core of this version, and on a test tablet with the app built
   from this version: the app starts, Chat and Code work, and a critical deletion is stopped with Full access. The card
   for tools of connectors, plugins and Tool Forge is tested in the code, not yet live on a device.
-  - In italiano: provato su un computer, con le prove del telefono sul nucleo di questa versione, e su un tablet di
-    prova con l'app costruita da questa versione: l'app si avvia, Chat e Codice funzionano, e una cancellazione critica
-    viene fermata con Accesso pieno. La carta per gli strumenti di connettori, plugin e Tool Forge è provata nel codice,
-    non ancora dal vivo su un dispositivo.
 
 ### Install
 
@@ -385,14 +422,8 @@ disappearing in a new chat.
   being written was still on screen, so the same words were there twice until it went away. The text being written now
   leaves at the very moment the finished message arrives, also on a tablet. This was already in 0.1.47. One case is
   left, during a summary of the conversation: see Known limitations.
-  - In italiano: alla fine di una risposta lo stesso testo compariva due volte per un attimo: il messaggio finito arrivava
-    mentre il testo in scrittura era ancora a schermo. Ora il testo in scrittura se ne va nell'istante in cui arriva il
-    messaggio finito, anche su un tablet. Il difetto c'era già nella 0.1.47. Resta un caso, durante il riassunto della
-    conversazione: vedi i limiti noti.
 - **Text typed as the first reply of a new chat was finishing disappeared from the field.** It was kept under "new
   chat" instead of the chat you were in. The draft now follows the chat as soon as your first message creates it.
-  - In italiano: il testo scritto mentre finiva la prima risposta di una chat nuova spariva dal campo: restava sotto
-    «chat nuova» invece che nella chat in cui eri. Ora la bozza segue la chat appena il tuo primo messaggio la crea.
 - **A long chat with a model on the device failed when it did not fit the model.** On a tablet the reply stopped with
   "This conversation and its tools need about 4107 tokens, and this device can safely give this model 2816": the summary
   always kept the last two exchanges, the last requests, the system text and the tools whole, and that alone did not fit.
@@ -411,35 +442,11 @@ disappearing in a new chat.
   own message no longer reaches the screen. This retry is tested on a computer and on a tablet, in both orientations,
   with a refusal provoked by pasted text; the two messages for a chat that still does not fit never appeared on the
   tablet and are tested only on a computer.
-  - In italiano: una chat lunga con un modello sul dispositivo falliva quando non entrava nel modello: il riassunto teneva
-    sempre interi gli ultimi due scambi, le ultime richieste, il testo di sistema e gli strumenti, e già quello non ci
-    stava. Ora, quando la chat non entra, il riassunto accorcia anche la parte tenuta intera: prima i risultati vecchi degli
-    strumenti, poi gli scambi più vecchi, mai il messaggio che stai mandando. Al modello si chiede un riassunto che stia nello
-    spazio rimasto, e se non c'è posto nemmeno per uno breve TALOS dice subito «Niente da guadagnare», senza chiedere al
-    modello. Vale per «Compatta ora» e per il riassunto
-    prima di una risposta, la regola del 30% resta, e la riga del riassunto dice cosa ha lasciato fuori. La chat salvata,
-    la ricerca, l'esportazione e Annulla hanno ancora tutto. Se il tuo messaggio da solo non entra nel modello, TALOS lo
-    dice subito, coi numeri. Quando una risposta si ferma perché la chat è piena, il riassunto può usare tutto lo spazio
-    che il modello ha, anche meno del minimo solito, e un riassunto più lungo del chiesto si taglia a fine frase o a fine
-    riga invece di buttarlo. Con spazio per meno di circa 24 parole TALOS non chiede al modello: dice quanti token
-    servirebbero alla chat e propone una chat nuova, dove il tuo messaggio entra. Il limite che il dispositivo può dare
-    al modello in sicurezza cambia in pochi minuti (su un tablet 3.328 e poi 4.096 token con 5.120 aperti): quando il
-    dispositivo rifiuta una risposta, TALOS prende il limite che dice in quel momento, riassume e riprova una volta. Se
-    la chat ancora non entra, TALOS dice quanti token servono e quanti il modello ne può ricevere lì, oppure, quando il
-    dispositivo non dà numeri, che la chat è troppo lunga per lui; il messaggio del dispositivo non arriva più a schermo.
-    Questo ritentativo è provato su un computer e su un tablet, nei due versi, con un rifiuto provocato da testo incollato;
-    i due messaggi per una chat che non entra nemmeno così sul tablet non sono mai comparsi e sono provati solo su un
-    computer.
 - **"Compact now" no longer thinks for about two minutes and then says "Nothing to gain".** On a tablet, at about 4,100
   tokens and six exchanges, the model wrote a summary and TALOS then threw it away. Now TALOS counts the summary it
   expects before asking for one, with the same rule as the computer app: at least 400 tokens, or the usual length of the
   summaries already made in that chat. When even that cannot save 30%, it says "Nothing to gain" at once, without asking
   the model. At eight exchanges the summary is still made.
-  - In italiano: «Compatta ora» non pensa più per circa due minuti per poi dire «Niente da guadagnare». Su un tablet, a
-    circa 4.100 token e sei scambi, il modello scriveva un riassunto e TALOS poi lo buttava. Ora TALOS conta il riassunto
-    che si aspetta prima di chiederlo, con la stessa regola dell'app per il computer: almeno 400 token, oppure la lunghezza
-    solita dei riassunti già fatti in quella chat. Quando nemmeno così si risparmia il 30%, dice subito «Niente da
-    guadagnare», senza chiedere al modello. A otto scambi il riassunto si fa ancora.
 
 ### Known limitations
 
@@ -451,48 +458,24 @@ disappearing in a new chat.
   landscape: the end of each reply watched showed once, while a build without the fix showed it twice on the same tablet.
   The fix for the text typed in a new chat was tested in a browser on a computer, at normal speed and with the processor
   slowed four times; on the tablet the text stayed in the field even without the fix, so that test does not show it.
-  - In italiano: la cura del testo doppio è provata anche su un tablet con l'app costruita da questa versione, in verticale
-    e in orizzontale: ogni fine di risposta guardata è comparsa una volta sola, mentre una versione senza la cura, sullo
-    stesso tablet, la mostrava due volte. La cura del testo scritto in una chat nuova è provata in un browser sul computer,
-    a velocità normale e col processore rallentato quattro volte; sul tablet il testo restava nel campo anche senza la
-    cura, quindi quella prova non la mostra.
 - **The reply no longer shows twice when you come back to a chat while it is being summarized.** On a tablet, leaving a
   chat and coming back during the summary that follows a reply showed the text being written below the finished message
   until the summary ended (97.4 seconds measured in landscape and 96.5 in portrait, for summaries of 100.7 and 99.9
   seconds). The chat read again kept the reply already saved while the reply was still being written on screen; now the
   saved reply comes in when the writing ends, as when you do not leave.
-  - In italiano: la risposta non compare più due volte se torni in una chat mentre viene riassunta. Su un tablet, uscendo
-    da una chat e rientrando durante il riassunto che segue una risposta, il testo in scrittura restava sotto il messaggio
-    finito finché il riassunto finiva (misurati 97,4 secondi in orizzontale e 96,5 in verticale, per riassunti di 100,7 e
-    99,9 secondi). La chat riletta teneva la risposta già salvata mentre la risposta era ancora in scrittura a schermo;
-    ora la risposta salvata entra quando la scrittura finisce, come quando non esci.
 - When the computer refuses "Allow" on a question because this device cannot show the whole list it is about, the
   question opens again on the device, but the reason it shows is a generic one ("This question can be answered only
   from the session that asked or from one that started it") instead of "Open the whole list on the PC". Refusing or
   stopping works from the device; to allow, answer from the computer.
-  - In italiano: quando il computer rifiuta «Consenti» su una domanda perché questo dispositivo non mostra l'elenco
-    intero a cui si riferisce, la domanda si riapre sul dispositivo, ma il motivo mostrato è generico («A questa domanda
-    si risponde solo dalla sessione che l'ha fatta o da una che l'ha avviata») invece di «Apri l'elenco intero sul PC».
-    Rifiutare o fermare funziona dal dispositivo; per consentire rispondi dal computer.
 - On a tablet "Compact now" can take about 10 seconds (9.9 to 11.0 measured, six exchanges) before saying "Nothing to
   gain". The model is not called; the device counts the conversation three times to decide.
-  - In italiano: su un tablet «Compatta ora» può metterci circa 10 secondi (misurati da 9,9 a 11,0, sei scambi) prima di
-    dire «Niente da guadagnare». Il modello non viene chiamato; per decidere il dispositivo conta la conversazione tre
-    volte.
 - On a tablet, when a message does not fit and the conversation is summarized first, about 10 seconds pass between
   sending and "Summarizing the conversation…" (9.7 and 10.0 measured; 22.3 when the model still has to load), and the
   summary itself is slow: 189.8 and 521.1 seconds in the two runs measured on the final build, about 100 in the earlier
   runs. The reply comes after the summary and one retry (520 seconds from the tap in the slowest run measured).
-  - In italiano: su un tablet, quando un messaggio non entra e prima si riassume la conversazione, passano circa 10
-    secondi fra l'invio e «Riassumo la conversazione…» (misurati 9,7 e 10,0; 22,3 se il modello è ancora da caricare), e
-    il riassunto stesso è lento: 189,8 e 521,1 secondi nelle due prove misurate sulla costruzione finale, circa 100 in
-    quelle di prima. La risposta arriva dopo il riassunto e una riprova (520 secondi dal tocco nella prova più lenta).
 - Two things were not tried on a tablet with the final build: coming back to a chat during a summary in landscape (tried
   in portrait; landscape was tried on the build before it, and the code that draws the chat did not change since), and
   "Resume" in portrait (no error offering "Resume" appeared).
-  - In italiano: due cose non sono state provate su un tablet con la costruzione finale: rientrare in una chat durante un
-    riassunto in orizzontale (provato in verticale; in orizzontale era provato sulla costruzione precedente, e il codice
-    che disegna la chat da allora non è cambiato), e «Riprendi» in verticale (non è comparso nessun errore che lo offra).
 - The TypeScript check announced in 0.1.47 for "the next version" is not in this one.
 
 ### Install

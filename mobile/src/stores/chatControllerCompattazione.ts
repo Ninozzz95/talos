@@ -38,7 +38,9 @@ export function creaCompattazioneDelController(d: TalosDipendenzeCompattazioneCo
                 : null
         }
         return {
-            finestraToken: scelto.model.contextLength ?? null,
+            finestraToken: scelto.provider === 'ollama'
+                ? await (await import('@/lib/chat/finestraOllama')).talosFinestraOllama(scelto.model.id, await d.getEndpoint('ollama'), d.transport)
+                : scelto.model.contextLength ?? null,
             riservaUscita: scelto.model.maxOutputTokens ?? null,
             tettoToken: null,
             promptTokens: null,

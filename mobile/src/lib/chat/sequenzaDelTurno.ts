@@ -55,6 +55,27 @@ export interface TalosRisultatoAttrezzo {
     contenuto: string
     stdout?: string
     stderr?: string
+    /** M8 (T6): l uscita lunga salvata dal nucleo in `uscite/<id>`, o il motivo per cui non lo è; solo nella forma nota. */
+    uscitaSalvata?: TalosUscitaSalvata
+}
+
+/** M8 (T6): il campo tipato dell evento `ToolCallResult` (`harness-ui/src/agui-events.mjs`, `uscitaSalvataValida`). */
+export type TalosUscitaSalvata =
+    | { percorso: string; caratteri: number; righe: number }
+    | { motivo: 'troppo-grande' | 'chat-piena' | 'scrittura'; caratteri: number; righe: number }
+
+const MOTIVI_USCITA_NON_SALVATA: readonly unknown[] = ['troppo-grande', 'chat-piena', 'scrittura']
+const conteggio = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0
+
+/** Il campo `uscitaSalvata` nella sua forma, ricostruito (niente chiavi in più), o `undefined`. Viene dalla rete o dal disco. */
+export function talosUscitaSalvataValida(valore: unknown): TalosUscitaSalvata | undefined {
+    if (!valore || typeof valore !== 'object' || Array.isArray(valore)) return undefined
+    const { percorso, motivo, caratteri, righe } = valore as Record<string, unknown>
+    if (!conteggio(caratteri) || !conteggio(righe)) return undefined
+    if (motivo !== undefined) return percorso === undefined && MOTIVI_USCITA_NON_SALVATA.includes(motivo)
+        ? { motivo: motivo as 'troppo-grande' | 'chat-piena' | 'scrittura', caratteri, righe } : undefined
+    return typeof percorso === 'string' && percorso.length > 0 && percorso.length <= 4096 && !percorso.includes('\0')
+        ? { percorso, caratteri, righe } : undefined
 }
 
 /** Gli stati del PC (`impostaEsitoRiga`): error, interrupted, not-run, duplicate. */
@@ -215,8 +236,10 @@ function risultatoValido(valore: unknown): valore is TalosRisultatoAttrezzo {
     return typeof contenuto === 'string' && (stdout === undefined || typeof stdout === 'string') && (stderr === undefined || typeof stderr === 'string')
 }
 
-function risultatoPulito({ contenuto, stdout, stderr }: TalosRisultatoAttrezzo): TalosRisultatoAttrezzo {
-    return { contenuto, ...(stdout ? { stdout } : {}), ...(stderr ? { stderr } : {}) }
+function risultatoPulito({ contenuto, stdout, stderr, uscitaSalvata }: TalosRisultatoAttrezzo): TalosRisultatoAttrezzo {
+    // M8 (T6): un campo storto si lascia, il resto del risultato resta
+    const salvata = talosUscitaSalvataValida(uscitaSalvata)
+    return { contenuto, ...(stdout ? { stdout } : {}), ...(stderr ? { stderr } : {}), ...(salvata ? { uscitaSalvata: salvata } : {}) }
 }
 
 /**

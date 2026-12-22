@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
  * di sistema; la logica e le regole stanno in `TalosRemotoFile`, provate su JVM.
  *
  *  - I file scaricati vivono in `cacheDir/remoto-file/<chiave>.bin` (la chiave è sha256 di pc, sessione, file e versione).
- *    FileProvider li vede già (`res/xml/file_paths.xml`, `cache-path "."`).
+ *    FileProvider li vede (`res/xml/file_paths.xml`, `cache-path "remoto-file/"`: solo questa cartella della cache, telefono 0.1.56).
  *  - «Salva in…» li passa a `TalosFileExport.saveFile`, che accetta solo un figlio diretto di `cache/talos-export`: `perSalvare`
  *    ne mette lì una copia col nome vero.
  *  - Un eseguibile (deciso dai byte) non si apre MAI da qui: `apri` lo rifiuta (contratto P2.3).
@@ -152,10 +152,10 @@ class TalosRemotoFilePlugin : Plugin() {
 
     /**
      * Revisione S3-2 (Desktop, 25/10): il lavoro sul file sta su IO, l'intenzione parte sul thread principale. Senza un'activity
-     * davanti non si apre niente: `FILE_NOT_OPENABLE`, come per un eseguibile.
+     * davanti non si apre niente: `FILE_OPEN_FAILED`. `FILE_NOT_OPENABLE` resta solo a «nessuna app apre questo tipo».
      */
     private fun avviaSulPrincipale(call: PluginCall, intenzione: Intent) {
-        val a = activity ?: return call.reject("There is no screen to open the file from.", "FILE_NOT_OPENABLE")
+        val a = activity ?: return call.reject("There is no screen to open the file from.", "FILE_OPEN_FAILED")
         a.runOnUiThread {
             try { a.startActivity(intenzione); call.resolve() } catch (e: android.content.ActivityNotFoundException) {
                 call.reject("No app on this device opens this file.", "FILE_NOT_OPENABLE")
@@ -170,14 +170,15 @@ class TalosRemotoFilePlugin : Plugin() {
             try {
                 val f = locale(call)
                 val tipo = f.inputStream().use { i -> TalosRemotoFile.tipo(ByteArray(4096).let { b -> b.copyOf(maxOf(0, i.read(b))) }) }
-                if (tipo.eseguibile) throw TalosRemotoFile.ErroreFile("FILE_NOT_OPENABLE", "Packages and executables are only saved, never opened.")
+                if (tipo.eseguibile) throw TalosRemotoFile.ErroreFile("FILE_PACKAGE_REFUSED", "Packages and executables are only saved, never opened.")
                 val uri = uriDi(f)
+                // Phone 0.1.56 (v3571): ACTION_VIEW da solo, mai il chooser: è lo Sharesheet coi contatti diretti.
                 val vista = Intent(Intent.ACTION_VIEW).setDataAndType(uri, tipo.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                avviaSulPrincipale(call, Intent.createChooser(vista, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                avviaSulPrincipale(call, vista)
             } catch (e: TalosRemotoFile.ErroreFile) {
                 call.reject(e.message, e.codice)
             } catch (e: Exception) {
-                call.reject(e.message ?: "FILE_NOT_OPENABLE", "FILE_NOT_OPENABLE")
+                call.reject(e.message ?: "The file could not be opened.", "FILE_OPEN_FAILED")
             }
         }
     }
@@ -195,6 +196,30 @@ class TalosRemotoFilePlugin : Plugin() {
                 call.reject(e.message, e.codice)
             } catch (e: Exception) {
                 call.reject(e.message ?: "FILE_NOT_OPENABLE", "FILE_NOT_OPENABLE")
+            }
+        }
+    }
+
+    /**
+     * Phone 0.1.56 (v3571), «Apri con» della Libreria: la copia che `openVaultFile.ts` scrive in `cache/talos-open/<id>/`.
+     * ACTION_VIEW da solo, come chiede la guida Android per aprire un file: `createChooser` mostrerebbe lo Sharesheet,
+     * coi contatti di Direct Share a un tocco da un documento privato. Nessuna app per quel tipo: `FILE_NOT_OPENABLE`
+     * (da `avviaSulPrincipale`), e solo allora la Libreria offre «Condividi…». Pacchetti ed eseguibili mai: `FILE_PACKAGE_REFUSED`.
+     * Copia illeggibile o altro errore: `FILE_OPEN_FAILED`, un errore e mai un'offerta di condivisione.
+     * Niente `resolveActivity`: senza `<queries>` per ACTION_VIEW la visibilità dei pacchetti lo farebbe mentire.
+     */
+    @PluginMethod
+    fun apriCon(call: PluginCall) {
+        ambito.launch {
+            try {
+                val f = TalosRemotoFile.daAprire(context.cacheDir, call.getString("percorso") ?: "")
+                val vista = Intent(Intent.ACTION_VIEW).setDataAndType(uriDi(f), TalosRemotoFile.mimeDaAprire(f, call.getString("mime")))
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                avviaSulPrincipale(call, vista)
+            } catch (e: TalosRemotoFile.ErroreFile) {
+                call.reject(e.message, e.codice)
+            } catch (e: Exception) {
+                call.reject(e.message ?: "The file could not be opened.", "FILE_OPEN_FAILED")
             }
         }
     }

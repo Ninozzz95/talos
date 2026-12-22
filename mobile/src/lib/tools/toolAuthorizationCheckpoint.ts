@@ -1,3 +1,4 @@
+import { talosNomeAttuale } from '@/lib/tools/nomiDelPc'
 import type { TalosChatSendIdentity } from '@/lib/chat/sendSnapshot'
 import {
     canonicalizeTalosToolAuthorizationInput,
@@ -9,6 +10,7 @@ import {
 } from '@/lib/tools/toolAuthorizations'
 import { isTalosAuthorizableToolName } from '@/lib/tools/toolControls'
 import type { TalosToolAction } from '@/lib/tools/permissionTypes'
+import type { TalosToolCardDetail } from '@/lib/tools/registry'
 import {
     cloneJsonObject,
     type TalosChatRepository,
@@ -47,6 +49,8 @@ export interface TalosToolAuthorizationPendingView {
     readonly session_id: string
     readonly session_title: string
     readonly model_profile_id: string | null
+    /** ⛔ A2 (terza revisione privacy 0.1.54): il messaggio che ha fatto la richiesta, per legarci «Per questa richiesta». */
+    readonly send_id: string
     // ⛔ 2026-08-27: era `TalosAgentToolId` con un cast a valle e un commento
     // che diceva "parseRequest ha già scartato i nomi fuori catalogo" — vero
     // fino a Fase 8, falso da quando `parseRequest` accetta anche
@@ -56,6 +60,9 @@ export interface TalosToolAuthorizationPendingView {
     readonly input: unknown
     readonly allow_persistent: boolean
     readonly created_at: string
+    /** ⛔ Quarta revisione privacy 0.1.54: il file di un'altra chat che la scheda nomina (solo sul telefono). */
+    readonly altra_chat?: { readonly file_id: string; readonly file_name: string }
+    readonly card_detail?: TalosToolCardDetail
 }
 
 export interface TalosToolAuthorizationRecoveryToolView {
@@ -263,8 +270,40 @@ function parseRequest(value: unknown): TalosToolAuthorizationRequestV1 | null {
      * autorizzabile" ha UNA sola definizione, non due che devono restare
      * d'accordo a mano.
      */
-    if (!isTalosAuthorizableToolName(record.tool)) return null
-    const tool = record.tool
+    // 0.1.54: una richiesta in attesa salvata con un nome di prima (`web_read`) si risponde col nome del PC.
+    const tool = talosNomeAttuale(record.tool)
+    if (!isTalosAuthorizableToolName(tool)) return null
+    // ⛔ Quarta revisione privacy 0.1.54: un file di un'altra chat non si consente mai «sempre» né per il turno
+    let altraChat: { readonly file_id: string; readonly file_name: string } | undefined
+    if (record.altra_chat !== undefined) {
+        const altra = objectOf(record.altra_chat)
+        if (
+            !altra
+            || !boundedId(altra.file_id)
+            || typeof altra.file_name !== 'string'
+            || altra.file_name.length === 0
+            || altra.file_name.length > 512
+            || record.allow_persistent !== false
+            || decision === 'always_allow'
+        ) return null
+        altraChat = Object.freeze({ file_id: altra.file_id as string, file_name: altra.file_name })
+    }
+    // Sesta revisione privacy 0.1.54: i dettagli della scheda, solo testo breve
+    let cardDetail: TalosToolCardDetail | undefined
+    if (record.card_detail !== undefined) {
+        const dettaglio = objectOf(record.card_detail)
+        const breve = (valore: unknown) => valore === undefined || (typeof valore === 'string' && valore.length > 0 && valore.length <= 512)
+        const nomi = dettaglio?.file_names
+        if (
+            !dettaglio || !breve(dettaglio.new_name) || !breve(dettaglio.provider)
+            || !(nomi === undefined || (Array.isArray(nomi) && nomi.length <= 64 && nomi.every((nome) => breve(nome) && nome !== undefined)))
+        ) return null
+        cardDetail = Object.freeze({
+            ...(nomi ? { file_names: Object.freeze([...nomi as string[]]) } : {}),
+            ...(dettaglio.new_name ? { new_name: dettaglio.new_name as string } : {}),
+            ...(dettaglio.provider ? { provider: dettaglio.provider as string } : {}),
+        })
+    }
     try {
         // Validates I-JSON now; hydrate additionally verifies the digest.
         canonicalizeTalosToolAuthorizationInput(record.input)
@@ -287,6 +326,8 @@ function parseRequest(value: unknown): TalosToolAuthorizationRequestV1 | null {
         decision: decision as TalosToolAuthorizationDecision,
         created_at: record.created_at,
         decided_at: record.decided_at,
+        ...(altraChat ? { altra_chat: altraChat } : {}),
+        ...(cardDetail ? { card_detail: cardDetail } : {}),
     })
 }
 
@@ -693,6 +734,7 @@ export function createTalosToolAuthorizationCoordinator(deps: {
                     session_id: checkpoint.session_id,
                     session_title: checkpoint.send_identity.sessionTitle,
                     model_profile_id: checkpoint.send_identity.modelProfileId,
+                    send_id: checkpoint.send_identity.sendId,
                     // parseRequest has already rejected tools outside the
                     // settings-controlled catalog; retain that narrow UI type.
                     tool: request.tool,
@@ -700,6 +742,8 @@ export function createTalosToolAuthorizationCoordinator(deps: {
                     input: request.input,
                     allow_persistent: request.allow_persistent,
                     created_at: request.created_at,
+                    ...(request.altra_chat ? { altra_chat: request.altra_chat } : {}),
+                    ...(request.card_detail ? { card_detail: request.card_detail } : {}),
                 })))
         },
         recoveries() {
@@ -736,6 +780,8 @@ export function createTalosToolAuthorizationCoordinator(deps: {
                 const target = owner.checkpoint.requests.find(
                     (request) => request.id === requestId,
                 )!
+                // ⛔ Quarta revisione privacy 0.1.54: il sì a un file di un'altra chat vale solo per questa richiesta
+                if (target.altra_chat && decision !== 'deny') decision = 'allow_once'
                 /**
                  * Which other pending requests this decision also answers.
                  *

@@ -72,14 +72,14 @@ describe('memoria: i verbi che mancavano', () => {
         expect(esito.content.toLowerCase()).toContain('backup')
     })
 
-    it('un id che non esiste manda a memory_search invece di dire «errore»', async () => {
+    it('un id che non esiste manda a memory_find invece di dire «errore»', async () => {
         const update = vi.fn(async () => { throw new Error('TALOS_MEMORY_NOT_FOUND') })
         const esito = await tool(memoria({ update }), 'memory_update')
             .run({ id: 'inventato', content: 'x' } as never, CONTESTO)
 
         expect(esito.ok).toBe(false)
         expect(esito.code).toBe('TALOS_MEMORY_NOT_FOUND')
-        expect(esito.content).toContain('memory_search')
+        expect(esito.content).toContain('memory_find')
     })
 })
 

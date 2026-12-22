@@ -25,6 +25,8 @@ const props = defineProps<{
      * rifiuta al telefono (`soloSulPc`): spente, col perché al posto del sottotitolo. Vuoto o assente in locale.
      */
     soloDalPc?: string
+    /** Riga 19 (decisioni 198-199): niente da riprendere, «Riprendi» spenta e il sottotitolo dice quando si accende. */
+    nienteDaRiprendere?: boolean
 }>()
 const emit = defineEmits<{ close: [], comando: [comando: ComandoCodiceR4] }>()
 const { t } = useTalosI18n()
@@ -36,7 +38,7 @@ const VOCI = computed<Voce[]>(() => [
     { id: 'nuova', gruppo: 'sessione', titolo: t('harness.r4CmdNew'), sottotitolo: props.soloDalPc ? t('harness.r4CmdNewOnPcHint') : t('harness.r4CmdNewHint'), icona: Plus, diSessione: false },
     { id: 'rinomina', gruppo: 'sessione', titolo: t('harness.r4CmdRename'), sottotitolo: t('harness.r4CmdRenameHint'), icona: Pencil, diSessione: true },
     { id: 'duplica', gruppo: 'sessione', titolo: t('harness.r4CmdDuplicate'), sottotitolo: t('harness.r4CmdDuplicateHint'), icona: CopyPlus, diSessione: true }, // CENSIMENTO G (a), 27/10: il PC ha `session.fork`, si duplica anche in remoto
-    { id: 'riprendi', gruppo: 'sessione', titolo: t('harness.r4Resume'), sottotitolo: t('harness.r4CmdResumeHint'), icona: Play, diSessione: true },
+    { id: 'riprendi', gruppo: 'sessione', titolo: t('harness.r4Resume'), sottotitolo: props.nienteDaRiprendere ? t('harness.r4ResumeNothing') : t('harness.r4CmdResumeHint'), icona: Play, diSessione: true },
     { id: 'compatta', gruppo: 'sessione', titolo: t('harness.r4Compact'), sottotitolo: t('harness.r4CmdCompactHint'), icona: FoldVertical, diSessione: true },
     { id: 'esporta', gruppo: 'sessione', titolo: t('harness.r4CmdExport'), sottotitolo: t('harness.r4CmdExportHint'), icona: Download, diSessione: true, soloLettura: true, soloSulPc: true },
     { id: 'condividi', gruppo: 'sessione', titolo: t('harness.r4CmdShare'), sottotitolo: t('harness.r4CmdShareHint'), icona: Share2, diSessione: true, soloLettura: true, soloSulPc: true },
@@ -56,7 +58,8 @@ const gruppi = computed(() => (['sessione', 'vai'] as const)
     .map((g) => ({ id: g, titolo: g === 'sessione' ? t('harness.r4GroupSession') : t('harness.r4GroupGoTo'), voci: trovate.value.filter((v) => v.gruppo === g) }))
     .filter((g) => g.voci.length > 0))
 const soloSulPc = (v: Voce): boolean => Boolean(props.soloDalPc) && v.soloSulPc === true
-const spenta = (v: Voce): boolean => soloSulPc(v) || (v.diSessione && (!props.conSessione || (props.occupato && !v.soloLettura)))
+const spenta = (v: Voce): boolean => soloSulPc(v) || (v.id === 'riprendi' && props.nienteDaRiprendere === true)
+    || (v.diSessione && (!props.conSessione || (props.occupato && !v.soloLettura)))
 
 onMounted(() => { void nextTick(() => campo.value?.focus()) })
 </script>

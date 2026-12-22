@@ -555,6 +555,9 @@ export const TALOS_METADATA_CHIAMATA_TRONCATA = 'tool_call_cut_off'
  */
 export const TALOS_METADATA_AZIONE_NON_ESEGUITA = 'talos_azione_dichiarata_non_eseguita'
 
+/** Owner 10/12 21:40: documents of OTHER chats entered this turn because the person asked; the view shows the step. */
+export const TALOS_METADATA_LIBRARY_CERCATA = 'library_searched'
+
 /**
  * CONT (25/09/2026): lo stesso fatto ha tre nomi — `length` (OpenAI, OpenRouter, Ollama), `max_tokens` (Anthropic),
  * `MAX_TOKENS` (Gemini). Il controller guardava solo il primo: una risposta di Claude o Gemini tagliata non lo diceva.

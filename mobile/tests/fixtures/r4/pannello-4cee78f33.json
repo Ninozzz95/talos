@@ -376,7 +376,7 @@
               "percentuale": 5.416666666666667
             }
           ],
-          "perche": "TALOS compatta oltre 96k, il 75% della finestra del modello (128k).",
+          "perche": "TALOS compatta oltre 96k: il 75% della finestra del modello (128k), tolto lo spazio per la risposta.",
           "anteprima": "250k / 96k"
         },
         {
@@ -397,7 +397,7 @@
             ]
           ],
           "fette": [],
-          "perche": "Il motore del contesto riassume oltre 150k: la finestra del modello (200k) meno lo spazio per la risposta e un margine.",
+          "perche": "Il motore del contesto compatta oltre 150k: la finestra del modello (200k) meno lo spazio per la risposta e un margine.",
           "anteprima": "— / 150k"
         },
         {
@@ -718,7 +718,7 @@
               "percentuale": 5.416666666666667
             }
           ],
-          "perche": "TALOS compacts above 96k, 75% of the model window (128k).",
+          "perche": "TALOS compacts above 96k: 75% of the model window (128k), after the room kept for the answer.",
           "anteprima": "250k / 96k"
         },
         {
@@ -739,7 +739,7 @@
             ]
           ],
           "fette": [],
-          "perche": "The context engine summarizes above 150k: the model window (200k) minus room for the answer and a margin.",
+          "perche": "The context engine compacts above 150k: the model window (200k) minus room for the answer and a margin.",
           "anteprima": "— / 150k"
         },
         {

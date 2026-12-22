@@ -422,6 +422,36 @@ describe('App shell (header/sidebar + chat base + station sheets)', () => {
     })
 
     /**
+     * Telefono 0.1.54, visto sul Pad (c'era già nella 0.1.52): Impostazioni aperte dalla barra fissa, poi «indietro» →
+     * sopra la barra fissa compariva anche il menu a cassetto, un secondo menu uguale. `leaveStation` guardava se la barra
+     * fissa era visibile mentre la rotta era ANCORA le Impostazioni, dove la barra non c'è: così riapriva il cassetto.
+     */
+    it('TABLET-SETTINGS-RAIL-02: on the tablet, leaving Settings opened from the fixed rail does not open the drawer over it', async () => {
+        const { useTalosTabletLayout, __resetTalosTabletLayoutForTests } = await import('@/composables/useTalosTabletLayout')
+        __resetTalosTabletLayoutForTests()
+        useTalosTabletLayout().isTablet.value = true
+        const router = makeRouter('/')
+        const wrapper = mount(App, { global: { plugins: [router] }, attachTo: document.body })
+        try {
+            await flushPromises()
+            await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-mobile-sidebar"][data-fixed="true"]').exists()).toBe(true))
+            await wrapper.get('[data-testid="talos-mobile-sidebar"][data-fixed="true"] button[aria-label="Open Settings"]').trigger('click')
+            await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('settings'))
+            await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-sheet-back"]').exists()).toBe(true))
+            await wrapper.get('[data-testid="talos-sheet-back"]').trigger('click')
+            await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('chat'))
+            await flushPromises()
+            await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-mobile-sidebar"][data-fixed="true"]').exists()).toBe(true))
+            // un menu solo: la barra fissa, nessun cassetto sopra di lei
+            expect(document.querySelectorAll('[data-testid="talos-mobile-sidebar"]')).toHaveLength(1)
+            expect(document.querySelector('dialog[data-testid="talos-mobile-sidebar"]')).toBeNull()
+        } finally {
+            wrapper.unmount()
+            __resetTalosTabletLayoutForTests()
+        }
+    })
+
+    /**
      * ⛔ N13-RECENTI-01 — MISURATO sul Pad il 12/10/2026 (OnePlus Pad 3, layout tablet, app di sviluppo): dalle
      * Impostazioni, «Nuova chat o sessione» → «Chat» atterrava nella chat VECCHIA e il messaggio scritto finiva lì;
      * la chat nuova non compariva in «Recenti». Dalla chat lo stesso gesto funzionava.
@@ -876,6 +906,72 @@ describe('App shell (header/sidebar + chat base + station sheets)', () => {
         wrapper.unmount()
     })
 
+    /*
+     * ⛔ Riga 22 del registro (241, COD-257): alla riapertura il telefono torna dove la persona era, come il PC
+     * (`harness-ui/frontend/src/legacy/app.js`, `rememberOpenSession` a ogni chat aperta). La rotta ricordata si scriveva solo
+     * dal menu (`navigate`): entrata nel Codice dal + della chat, da Computer o da una sessione dell'elenco, la riapertura
+     * tornava alla stazione di prima e l'ultima sessione non si vedeva.
+     */
+    it('ULTIMA-22-01 Chat e Codice si ricordano comunque ci si arrivi, e l avvio non cancella la stazione ricordata', async () => {
+        window.localStorage.setItem(
+            'CapacitorStorage.talos.mobile.preferences',
+            JSON.stringify({ schema_version: 1, presentation: 'drawer', last_route: 'memory' }),
+        )
+        const router = makeRouter('/')
+        const wrapper = mount(App, { global: { plugins: [router] }, attachTo: document.body })
+        const ricordata = () => JSON.parse(window.localStorage.getItem('CapacitorStorage.talos.mobile.preferences') ?? '{}').last_route
+        try {
+            await flushPromises()
+            await vi.waitFor(() => expect(notificationSpy.takeLaunchRoute).toHaveBeenCalledOnce())
+            await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('memory'))
+            expect(usePreferencesStore().state.last_route).toBe('memory')
+
+            await router.push({ name: 'harness-session', params: { id: 'refactor-auth-flow' } }) // non dal menu
+            await vi.waitFor(() => expect(usePreferencesStore().state.last_route).toBe('harness'))
+            await vi.waitFor(() => expect(ricordata()).toBe('harness'))
+
+            await router.push({ name: 'chat' })
+            await vi.waitFor(() => expect(ricordata()).toBe('chat'))
+
+            // Le altre stazioni restano come prima: si ricordano solo dal menu.
+            await router.push({ name: 'memory' })
+            await flushPromises()
+            expect(usePreferencesStore().state.last_route).toBe('chat')
+        } finally {
+            wrapper.unmount()
+        }
+    })
+
+    it('ULTIMA-22-03 una navigazione fermata (il Codice non disponibile, una guardia) non cambia la rotta ricordata', async () => {
+        const router = makeRouter('/')
+        router.beforeEach((to) => to.name !== 'harness-session')
+        const wrapper = mount(App, { global: { plugins: [router] }, attachTo: document.body })
+        try {
+            await flushPromises()
+            await vi.waitFor(() => expect(notificationSpy.takeLaunchRoute).toHaveBeenCalledOnce())
+            await router.push({ name: 'memory' })
+            await router.push({ name: 'chat' })
+            await vi.waitFor(() => expect(usePreferencesStore().state.last_route).toBe('chat'))
+
+            await router.push({ name: 'harness-session', params: { id: 'refactor-auth-flow' } })
+            await flushPromises()
+            expect(router.currentRoute.value.name).toBe('chat')
+            expect(usePreferencesStore().state.last_route).toBe('chat')
+        } finally {
+            wrapper.unmount()
+        }
+    })
+
+    it('ULTIMA-22-02 ogni pagina del Codice si ricorda come «harness» (la rotta che si riapre), la Chat come «chat», il resto no', async () => {
+        const { talosMobileRouteToRemember } = await import('@/lib/mobileRoutes')
+        expect(['harness', 'harness-session', 'codice-r4', 'computer-codice'].map(talosMobileRouteToRemember))
+            .toEqual(['harness', 'harness', 'harness', 'harness'])
+        expect(talosMobileRouteToRemember('chat')).toBe('chat')
+        for (const altra of ['chats', 'memory', 'computer', 'computer-item', 'settings', 'settings-models-providers', undefined, null, Symbol('x')]) {
+            expect(talosMobileRouteToRemember(altra)).toBeNull()
+        }
+    })
+
     it('C45-RED-09B gives Model Lab child routes a tokenized directional transition boundary', async () => {
         const router = makeRouter('/settings/models')
         const wrapper = mount(App, { global: { plugins: [router] } })
@@ -1111,6 +1207,39 @@ describe('Indietro non esce dalla stazione per la cronologia (collaudo 0.1.53, g
         expect(await indietro.onBack!({ canGoBack: true })).toBe('handled')
         expect(router.currentRoute.value.name).toBe('chat')
         expect(useTalosMobileToasts().items.value.at(-1)?.message).toBe('Press back again to leave TALOS')
+        wrapper.unmount()
+    })
+})
+
+/**
+ * Giudice 0.1.54, peso d'avvio: il profilo locale (nome e iniziale) e l'icona che segue il tema non sono più nel pezzo
+ * d'avvio, App li carica con `import()` dopo le impostazioni. Qui si prova che il percorso asincrono arriva davvero.
+ */
+describe('PEZZO — profilo e icona dal percorso asincrono', () => {
+    beforeEach(() => {
+        window.__TALOS_M1_DISABLE__ = ['lifecycle']
+        mockState.controller = makeController()
+        __resetSettingsStoreForTests()
+        __resetPreferencesStoreForTests()
+    })
+    afterEach(() => {
+        window.__TALOS_M1_DISABLE__ = undefined
+        window.localStorage.clear()
+    })
+
+    it('PEZZO-APP-01 all avvio il profilo locale si idrata e l icona riceve i cambi di tema', async () => {
+        const { useTalosAccountStore } = await import('@/stores/account')
+        const idrata = vi.spyOn(useTalosAccountStore(), 'hydrate')
+        iconSpy.evaluate.mockClear()
+        const wrapper = mount(App, { global: { plugins: [makeRouter()] } })
+        await flushPromises()
+        await vi.dynamicImportSettled()
+        expect(idrata).toHaveBeenCalledTimes(1)
+        iconSpy.evaluate.mockClear()
+        await useSettingsStore().setShell({ launcher_icon_follows_theme: false })
+        await flushPromises()
+        expect(iconSpy.evaluate).toHaveBeenCalled()
+        idrata.mockRestore()
         wrapper.unmount()
     })
 })

@@ -158,6 +158,40 @@ describe('search source panel', () => {
         expect(wrapper.find('[data-testid="talos-search-key"]').exists()).toBe(false)
     })
 
+    /*
+     * ⛔ 0.1.56 (11/12/2026): the address was saved as typed and refused only later, at search time
+     * (`searchSources.personalEndpoint`). Same classifier, now also when it is saved, with the sentence the provider
+     * endpoints already use.
+     */
+    it('SEARCH-ENDPOINT-01 refuses at save time what the search would refuse, and says what to type', async () => {
+        settings.state.search.source = 'searxng'
+        const wrapper = mount(TalosMobileSearchSourcePanel)
+        const field = wrapper.get('[data-testid="talos-search-endpoint"]')
+        for (const [typed, sentence] of [
+            ['http://search.example.org', /only accepted for a machine on your own network/i],
+            ['https://me:pw@search.example.org', /Remove the username and password/i],
+            ['ftp://search.example.org', /Only http:\/\/ and https:\/\//i],
+            ['search.example.org', /not a complete address/i],
+        ] as const) {
+            await field.setValue(typed)
+            await field.trigger('blur')
+            await flushPromises()
+            expect(settings.setSearchPreferences).not.toHaveBeenCalled()
+            expect(wrapper.text()).toMatch(sentence)
+        }
+
+        await field.setValue('http://192.168.1.5:8888')
+        await field.trigger('blur')
+        await flushPromises()
+        expect(settings.setSearchPreferences).toHaveBeenLastCalledWith({ endpoint: 'http://192.168.1.5:8888' })
+        expect(wrapper.text()).toMatch(/Address saved/i)
+
+        await field.setValue('  ')
+        await field.trigger('blur')
+        await flushPromises()
+        expect(settings.setSearchPreferences).toHaveBeenLastCalledWith({ endpoint: null })
+    })
+
     it('a chosen source with no key still reports web search as OFF', () => {
         settings.state.search.source = 'tavily'
         const wrapper = mount(TalosMobileSearchSourcePanel)

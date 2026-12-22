@@ -9,6 +9,7 @@ import { talosShortModelLabel } from '@/lib/models/modelLabel'
 import {
     TALOS_METADATA_AZIONI,
     TALOS_METADATA_AZIONE_NON_ESEGUITA,
+    TALOS_METADATA_LIBRARY_CERCATA,
     TALOS_METADATA_CHIAMATA_TRONCATA,
     TALOS_METADATA_TRONCATA,
     talosHaAzioniDaMostrare,
@@ -94,7 +95,6 @@ import TalosMobileReasoningBlock from '@/components/chat/TalosMobileReasoningBlo
 // Le fonti web compaiono solo sui messaggi che ne citano: pigre come le ricevute dei permessi (20/10/2026: il pacchetto d'avvio era a
 // 668.133 su 668.000 dopo le cure del controllo remoto; la barra le carica già così, `TalosBarraRoot.vue`).
 const TalosMobileSourcesChip = defineAsyncComponent(() => import('@/components/chat/TalosMobileSourcesChip.vue'))
-import { writeTalosClipboardText } from '@/services/clipboard'
 import { talosRelativeTime } from '@/lib/relativeTime'
 import { talosChatTextSize } from '@/lib/talosChatLayout'
 import type { TalosChatBubbleScale } from '@/lib/talosTypes'
@@ -608,6 +608,8 @@ const firstMemoryDisclosureMessageId = computed(
 
 async function copyMessage(message: TalosMobileMessageView): Promise<void> {
     try {
+        // Pigro: gli appunti servono al tocco su «Copia», non alla prima schermata (pezzo d'avvio, 0.1.54).
+        const { writeTalosClipboardText } = await import('@/services/clipboard')
         await writeTalosClipboardText(message.content)
         copyStatus.value = t('chat.messageCopied')
     } catch {
@@ -981,6 +983,10 @@ function messageStateLabel(state: string): string {
                         :activities="message.browserActivities"
                     />
                 </div>
+                <!-- ⛔ B2 (terza revisione privacy 0.1.54): documenti di altre chat entrati dopo il consenso ⇒ il passo sulla risposta. -->
+                <p v-if="message.role === 'assistant' && message.metadata?.[TALOS_METADATA_LIBRARY_CERCATA] === true" data-testid="talos-library-searched"
+                    class="mt-1 inline-flex items-center gap-1 text-2xs text-[var(--talos-muted)]" role="status"
+                ><BookMarked class="size-3.5" aria-hidden="true" />{{ $t('chat.librarySearched') }}</p>
                 <p v-if="message.role === 'assistant' && message.metadata.interrupted === true"
                     data-testid="talos-message-interrupted" class="mt-2 text-xs text-[var(--talos-muted)]" role="status"
                 >{{ $t('chat.messageInterrupted') }}</p>
@@ -993,6 +999,9 @@ function messageStateLabel(state: string): string {
                         <!-- K3-B2 (Pad, 15/10): senza ora (storia rigiocata di r4) solo chi parla, mai «Tu ·» col punto appeso. -->
                         <span>{{ message.role === 'user' ? $t('chat.you') : 'Talos' }}<template v-if="relativeTime(message.created_at)"> · {{ relativeTime(message.created_at) }}</template></span>
                         <span v-if="message.state !== 'persisted'"> · {{ messageStateLabel(message.state) }}</span>
+                        <!-- ⭐⭐ owner 10/12 21:40: Library di altre chat entrata su richiesta ⇒ il passo si vede. -->
+                        <span v-if="message.metadata?.[TALOS_METADATA_LIBRARY_CERCATA] === true" data-testid="talos-library-searched"
+                            class="inline-flex items-center gap-1"><BookMarked class="size-3.5" aria-hidden="true" />{{ $t('chat.librarySearched') }}</span>
                     </template>
                     <div
                         v-if="message.id === firstMemoryDisclosureMessageId"

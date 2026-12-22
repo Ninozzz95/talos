@@ -169,6 +169,9 @@ const BASE_PROMPT = 'You are TALOS. Answer the user\'s message. '
      * quel giorno apposta per cadere oggi.
      */
     + 'Never state an outcome before the tool that produces it has returned: say it after, not before. '
+    // ⛔ Pilota sul Pad 19/12/2026 (r32, r23): «ho attivato il Bluetooth» dopo un esito che aveva solo aperto la pagina.
+    // Hermes `agent/prompt_builder.py:473`: «'done' means every named acceptance criterion is verified».
+    + 'Say something is done ONLY when a tool result positively confirms it; if the tool only opened a screen, say what is still needed. '
     /*
      * ⛔⛔⛔ LA CAUSA INVENTATA PER UNA COSA CHE NON SAPPIAMO FARE.
      *

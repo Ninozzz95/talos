@@ -1,5 +1,6 @@
 ﻿import type { TalosTranslate } from '@/i18n/contracts'
 import { dynamicToolIdFromName } from '@/lib/tools/dynamic/ids'
+import { talosConINomiDiPrima, talosNomeAttuale } from '@/lib/tools/nomiDelPc'
 
 /*
  * Phone 0.1.51, giro 2: the PC's secret masks load LAZILY, in a chunk of their own. A static import put
@@ -32,11 +33,10 @@ export function mascheraDeiSegretiPronta(): Promise<void> {
  * when someone remembers to look.
  */
 export const TALOS_TOOL_LABELS: Record<string, string> = {
-    library_list: 'Browsing your Library',
-    library_search: 'Searching your Library',
+    library_find: 'Looking in your Library',
     library_read: 'Reading a document',
     library_file_origin: 'Checking where a file came from',
-    notes_list: 'Looking at your notes',
+    notes_find: 'Looking at your notes',
     notes_create: 'Writing a note',
     notes_update: 'Editing a note',
     notes_delete: 'Deleting a note',
@@ -44,24 +44,25 @@ export const TALOS_TOOL_LABELS: Record<string, string> = {
     tasks_complete: 'Updating a task',
     tasks_update: 'Editing a task',
     tasks_delete: 'Deleting a task',
-    tasks_list: 'Looking at your tasks',
+    tasks_find: 'Looking at your tasks',
     memory_write: 'Saving something to memory',
     memory_update: 'Correcting a memory',
     memory_delete: 'Forgetting something',
     library_rename: 'Renaming a Library file',
     library_delete: 'Deleting a Library file',
-    memory_search: 'Checking what it remembers',
+    memory_find: 'Checking what it remembers',
     time_now: 'Checking the time',
     calendar_read: 'Checking your calendar',
     calendar_write: 'Adding to your calendar',
     web_search: 'Searching the web',
-    web_read: 'Reading a web page',
+    naviga: 'Reading a web page',
     document_create: 'Making a document',
     generate_image: 'Generating an image',
     artifact_create: 'Making an interactive visual',
     library_export: 'Saving a file to your device',
     library_context_policy_update: 'Changing Library context policy',
-    research_list: 'Looking at your researches',
+    research_find: 'Looking at your researches',
+    research_control: 'Pausing, resuming or stopping a research',
     research_start: 'Starting a deep research',
     research_read: 'Reading a research report',
     research_rename: 'Renaming a research',
@@ -129,6 +130,8 @@ export const TALOS_TOOL_LABELS: Record<string, string> = {
     tool_search: 'Looking for the right tool',
     tool_create: 'Creating a custom tool',
 }
+// 0.1.54: una conversazione salvata coi nomi di prima si legge con le parole di oggi (la tabella sta in `nomiDelPc.ts`).
+talosConINomiDiPrima(TALOS_TOOL_LABELS)
 
 /*
  * Phone 0.1.51, giro 2: the shared `toolActivity.` prefix is written once, here, instead of 76 times. The keys are the
@@ -138,11 +141,10 @@ export const TALOS_TOOL_LABELS: Record<string, string> = {
 const attivita = (chiave: string): string => `toolActivity.${chiave}`
 
 export const TALOS_TOOL_LABEL_KEYS: Record<string, string> = {
-    library_list: attivita('libraryList'),
-    library_search: attivita('librarySearch'),
+    library_find: attivita('libraryFind'),
     library_read: attivita('libraryRead'),
     library_file_origin: attivita('libraryFileOrigin'),
-    notes_list: attivita('notesList'),
+    notes_find: attivita('notesFind'),
     notes_create: attivita('notesCreate'),
     notes_update: attivita('notesUpdate'),
     notes_delete: attivita('notesDelete'),
@@ -150,24 +152,24 @@ export const TALOS_TOOL_LABEL_KEYS: Record<string, string> = {
     tasks_complete: attivita('tasksComplete'),
     tasks_update: attivita('tasksUpdate'),
     tasks_delete: attivita('tasksDelete'),
-    tasks_list: attivita('tasksList'),
+    tasks_find: attivita('tasksFind'),
     memory_write: attivita('memoryWrite'),
     memory_update: attivita('memoryUpdate'),
     memory_delete: attivita('memoryDelete'),
     library_rename: attivita('libraryRename'),
     library_delete: attivita('libraryDelete'),
-    memory_search: attivita('memorySearch'),
+    memory_find: attivita('memoryFind'),
     time_now: attivita('timeNow'),
     calendar_read: attivita('calendarRead'),
     calendar_write: attivita('calendarWrite'),
     web_search: attivita('webSearch'),
-    web_read: attivita('webRead'),
+    naviga: attivita('naviga'),
     document_create: attivita('documentCreate'),
     generate_image: attivita('generateImage'),
     artifact_create: attivita('artifactCreate'),
     library_export: attivita('libraryExport'),
     library_context_policy_update: attivita('libraryContextPolicyUpdate'),
-    research_list: attivita('researchList'),
+    research_find: attivita('researchFind'),
     research_start: attivita('researchStart'),
     research_read: attivita('researchRead'),
     research_rename: attivita('researchRename'),
@@ -215,6 +217,8 @@ export const TALOS_TOOL_LABEL_KEYS: Record<string, string> = {
     tool_search: attivita('toolSearch'),
     tool_create: attivita('toolCreate'),
 }
+// 0.1.54: una conversazione salvata coi nomi di prima si legge con le parole di oggi (la tabella sta in `nomiDelPc.ts`).
+talosConINomiDiPrima(TALOS_TOOL_LABEL_KEYS)
 
 export interface TalosToolConsentCopy {
     title: string
@@ -264,6 +268,46 @@ export function talosToolConsentKeys(name: string): TalosToolConsentCopy {
         title: `toolConsent.${camel}.title`,
         description: `toolConsent.${camel}.description`,
     }
+}
+
+const POLICY_ACTIONS: Readonly<Record<string, string>> = {
+    set_mode: 'chat.policyCard.actionSetMode', set_enabled: 'chat.policyCard.actionSetEnabled',
+    include_files: 'chat.policyCard.actionInclude', exclude_files: 'chat.policyCard.actionExclude',
+    clear_overrides: 'chat.policyCard.actionClear', undo: 'chat.policyCard.actionUndo',
+}
+const POLICY_SCOPES: Readonly<Record<string, string>> = {
+    global: 'chat.policyCard.scopeGlobal', chat: 'chat.policyCard.scopeChat', turn: 'chat.policyCard.scopeTurn',
+}
+const POLICY_MODES: Readonly<Record<string, string>> = {
+    broad_compat_v1: 'aiDefaults.libraryModes.broad', smart_relevant_v1: 'aiDefaults.libraryModes.smart',
+    ask_before_use_v1: 'aiDefaults.libraryModes.ask', agentic_on_demand_v1: 'aiDefaults.libraryModes.onDemand',
+}
+const chiaveDi = (mappa: Readonly<Record<string, string>>, valore: unknown) =>
+    (typeof valore === 'string' && Object.hasOwn(mappa, valore) ? mappa[valore] : undefined)
+
+/**
+ * ⛔ Settima revisione privacy 0.1.54 (S1, N1): la scheda della policy della Library dice a parole COSA cambia e PER QUALI chat
+ * («per tutte le chat», «per questa chat», «solo per questa risposta»), mai «Scope: global» o «Action: include_files».
+ * La revisione attesa è un dettaglio tecnico e non si mostra. Un input di forma sconosciuta = null: restano le righe grezze.
+ */
+export function talosLibraryPolicyCardRows(input: unknown, translate: TalosTranslate): Readonly<Record<string, string>> | null {
+    if (input === null || typeof input !== 'object' || Array.isArray(input)) return null
+    const dato = input as Record<string, unknown>
+    const azione = chiaveDi(POLICY_ACTIONS, dato.action)
+    const ambito = chiaveDi(POLICY_SCOPES, dato.scope)
+    if (!azione || !ambito) return null
+    const righe: Record<string, string> = {
+        [translate('chat.policyCard.action')]: translate(azione),
+        [translate('chat.policyCard.scope')]: translate(ambito),
+    }
+    const modo = chiaveDi(POLICY_MODES, dato.mode)
+    if (dato.mode !== undefined) righe[translate('chat.policyCard.mode')] = modo ? translate(modo) : String(dato.mode)
+    if (typeof dato.enabled === 'boolean') {
+        righe[translate('chat.policyCard.enabled')] = translate(dato.enabled ? 'chat.policyCard.on' : 'chat.policyCard.off')
+    }
+    if (Array.isArray(dato.file_ids)) righe[translate('chat.policyCard.files')] = dato.file_ids.map(String).join(', ')
+    if (typeof dato.receipt_id === 'string') righe[translate('chat.policyCard.receipt')] = dato.receipt_id
+    return Object.freeze(righe)
 }
 
 /**
@@ -377,11 +421,10 @@ export type TalosToolIconName =
     | 'tool'
 
 export const TALOS_TOOL_ICONS: Record<string, TalosToolIconName> = {
-    library_list: 'library',
-    library_search: 'library',
+    library_find: 'library',
     library_read: 'library',
     library_file_origin: 'library',
-    notes_list: 'note',
+    notes_find: 'note',
     notes_create: 'note',
     notes_update: 'note',
     notes_delete: 'note',
@@ -389,18 +432,18 @@ export const TALOS_TOOL_ICONS: Record<string, TalosToolIconName> = {
     tasks_complete: 'task',
     tasks_update: 'task',
     tasks_delete: 'task',
-    tasks_list: 'task',
+    tasks_find: 'task',
     memory_write: 'memory',
     memory_update: 'memory',
     memory_delete: 'memory',
     library_rename: 'library',
     library_delete: 'library',
-    memory_search: 'memory',
+    memory_find: 'memory',
     time_now: 'clock',
     calendar_read: 'clock',
     calendar_write: 'clock',
     web_search: 'web',
-    web_read: 'web',
+    naviga: 'web',
     document_create: 'document',
     generate_image: 'image',
     // Nessuna icona propria nell'elenco chiuso sopra: 'image' è la più
@@ -412,7 +455,8 @@ export const TALOS_TOOL_ICONS: Record<string, TalosToolIconName> = {
     // dura minuti, si mette in pausa, e finisce in un rapporto. Darle il globo
     // direbbe una cosa falsa su cosa sta succedendo — lo stesso difetto del
     // documento che mostrava il globo, al contrario.
-    research_list: 'research',
+    research_find: 'research',
+    research_control: 'research',
     research_start: 'research',
     research_read: 'research',
     research_rename: 'research',
@@ -471,6 +515,8 @@ export const TALOS_TOOL_ICONS: Record<string, TalosToolIconName> = {
     tool_search: 'tool',
     tool_create: 'tool',
 }
+// 0.1.54: una conversazione salvata coi nomi di prima si legge con le parole di oggi (la tabella sta in `nomiDelPc.ts`).
+talosConINomiDiPrima(TALOS_TOOL_ICONS)
 
 /** An unknown tool gets the generic mark rather than another tool's. */
 export function talosToolIconName(name: string): TalosToolIconName {
@@ -551,7 +597,7 @@ export function talosToolActivityDetail(name: string, argumentsJson: string): st
         const scope = typeof input.scope === 'string' ? input.scope : null
         return action && scope ? `${scope}: ${action}`.slice(0, 48) : null
     }
-    if (name === 'web_read' || name === 'library_read') {
+    if (talosNomeAttuale(name) === 'naviga' || name === 'library_read') {
         const value = input.url ?? input.id
         if (typeof value !== 'string' || value === '') return null
         try {

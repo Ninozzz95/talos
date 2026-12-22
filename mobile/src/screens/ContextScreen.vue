@@ -200,7 +200,7 @@ async function openOriginChat(sessionId: string): Promise<void> {
      * — a disproportionate answer to a chat someone deleted in another tab.
      */
     if (!controller.chat.sessions.some((session) => session.id === sessionId)) {
-        openError.value = t('library.originChatGone')
+        showOpenError(t('library.originChatGone'))
         return
     }
     await controller.sessionLifecycle.selectSession(sessionId)
@@ -239,7 +239,7 @@ const logicalLibraryItemCount = computed(() => (
 ))
 
 async function openLink(url: string): Promise<void> {
-    openError.value = null
+    showOpenError(null)
     const { openTalosLinkOnce } = await import('@/services/inAppBrowserService')
     // The user's own browser, with the user's own cookies. This is him going
     // back to a page, not TALOS reading one on his behalf — the isolated
@@ -247,7 +247,7 @@ async function openLink(url: string): Promise<void> {
     // The address stays on screen either way, so a refusal is a sentence rather
     // than a tap that quietly did nothing.
     if (!await openTalosLinkOnce(url, 'system_browser')) {
-        openError.value = t('library.linkOpenFailed', { url })
+        showOpenError(t('library.linkOpenFailed', { url }))
     }
 }
 
@@ -299,31 +299,59 @@ const VisualizzatorePdf = defineAsyncComponent(
 // Perf review 2026-07-25: the list now holds bounded previews, so the viewer
 // hydrates the full extracted text on open.
 const docText = ref<string | null>(null)
-const openError = ref<string | null>(null)
+/*
+ * Phone 0.1.56 (Pad 11/12): the Library's message sat at the top of the sheet, so under a lower card it was off
+ * screen and a tap «did nothing». It is the app's toast now, pinned above the composer where the user is looking
+ * (Gallery MobileActionsScreen.kt:384 snackbar for errors). One at a time: a new attempt replaces it, it stays until
+ * dismissed and leaves with the Library (Hermes notifications.ts:63 errors persist, :410 a repeat replaces).
+ * «Share…», only when no app opens the file, is the toast's action and goes with it.
+ */
+let openErrorToast: number | null = null
+function showOpenError(message: string | null, share?: () => Promise<void>): void {
+    if (openErrorToast !== null) toasts.dismiss(openErrorToast)
+    openErrorToast = message === null ? null : toasts.push({
+        message,
+        action: share ? { label: t('library.shareInstead'), run: () => { void share().catch(() => undefined) } } : undefined,
+    })
+}
+onBeforeUnmount(() => showOpenError(null))
 
 async function openFile(file: TalosLocalVaultFile): Promise<void> {
-    if (file.status !== 'available') return
+    if (file.status !== 'available') {
+        // Pad 11/12: a package refused on the way in was a card that said nothing when tapped.
+        const { isTalosPackageFile } = await import('@/services/openVaultFile')
+        if (isTalosPackageFile({ displayName: file.display_name, mediaType: file.media_type })) {
+            showOpenError(t('library.packageRefused', { name: file.display_name }))
+        }
+        return
+    }
     // Owner 2026-07-26: tapping an xlsx did nothing, and it could not do
     // anything — the in-app viewer renders text, and a spreadsheet is not text.
     // Hand it to the app the user already trusts with that format instead of
     // showing a preview that is subtly wrong about a file they are about to
     // send to someone.
     if (talosNeedsExternalOpen(file.media_type)) {
-        const { openTalosVaultFileExternally } = await import('@/services/openVaultFile')
-        openError.value = null
+        const { openTalosVaultFileExternally, isTalosPackageRefused } = await import('@/services/openVaultFile')
+        showOpenError(null)
         const preview = await attachments.previewBytes(file.id).catch(() => null)
         if (!preview) {
-            openError.value = t('library.deviceReadFailed', { name: file.display_name })
+            showOpenError(t('library.deviceReadFailed', { name: file.display_name }))
             return
         }
         try {
-            await openTalosVaultFileExternally({
+            const outcome = await openTalosVaultFileExternally({
                 displayName: file.display_name,
                 mediaType: file.media_type,
                 bytes: preview,
             })
-        } catch {
-            openError.value = t('library.noOpenApp', { name: file.display_name })
+            if (!outcome.opened) {
+                // Phone 0.1.56: no app opens it. The share sheet only behind
+                // an explicit tap, never on its own (Direct Share contacts).
+                showOpenError(t('library.noOpenApp', { name: file.display_name }), outcome.share)
+            }
+        } catch (error) {
+            // A package has its own message; any other error is a failure, not «no app». Never Share.
+            showOpenError(t(isTalosPackageRefused(error) ? 'library.packageRefused' : 'library.openFailed', { name: file.display_name }))
         }
         return
     }
@@ -388,9 +416,9 @@ async function renderArtifactFile(file: TalosLocalVaultFile): Promise<void> {
         // UI-108: la testata nativa porta il titolo
         const { talosApriArtefatto } = await import('@/lib/device/apriArtefatto')
         const opened = await talosApriArtefatto(id, titolo)
-        if (!opened) openError.value = t('library.viewAsPageFailed', { name: file.display_name })
+        if (!opened) showOpenError(t('library.viewAsPageFailed', { name: file.display_name }))
     } catch {
-        openError.value = t('library.viewAsPageFailed', { name: file.display_name })
+        showOpenError(t('library.viewAsPageFailed', { name: file.display_name }))
     }
 }
 // Product review 2026-07-25: Android Back inside a fullscreen preview used to
@@ -455,12 +483,12 @@ async function attachFile(file: TalosLocalVaultFile): Promise<void> {
 
 async function saveFileToDevice(file: TalosLocalVaultFile): Promise<void> {
     if (savingFileId.value !== null || file.status !== 'available') return
-    openError.value = null
+    showOpenError(null)
     savingFileId.value = file.id
     try {
         const bytes = await attachments.previewBytes(file.id).catch(() => null)
         if (!bytes) {
-            openError.value = t('library.deviceReadFailedNoCopy', { name: file.display_name })
+            showOpenError(t('library.deviceReadFailedNoCopy', { name: file.display_name }))
             return
         }
         const { saveTalosVaultFileToDevice } = await import('@/services/saveVaultFileToDevice')
@@ -477,7 +505,7 @@ async function saveFileToDevice(file: TalosLocalVaultFile): Promise<void> {
             toasts.push({ message: t('library.savedToChosenLocation', { name: result.displayName }), durationMs: 4000 })
         }
     } catch {
-        openError.value = t('library.externalSaveFailed', { name: file.display_name })
+        showOpenError(t('library.externalSaveFailed', { name: file.display_name }))
     } finally {
         savingFileId.value = null
     }
@@ -507,14 +535,14 @@ async function setGlobalFileContext(
     if (next === 'included') included.push(file.id)
     if (next === 'excluded') excluded.push(file.id)
     contextPolicySavingFileId.value = file.id
-    openError.value = null
+    showOpenError(null)
     try {
         await settings.setLibraryContextPolicy({
             included_file_ids: included,
             excluded_file_ids: excluded,
         }, policy?.revision ?? 0)
     } catch {
-        openError.value = t('library.contextPolicyChangeFailed', { name: file.display_name })
+        showOpenError(t('library.contextPolicyChangeFailed', { name: file.display_name }))
     } finally {
         contextPolicySavingFileId.value = null
     }
@@ -1133,12 +1161,6 @@ useTalosSheetTitle(() => t('library.title'))
 
 <template>
     <TalosMobileScreen :title="t('library.title')" :eyebrow="t('library.contextVault')" sheet-background>
-        <p
-            v-if="openError"
-            role="alert"
-            data-testid="talos-library-open-error"
-            class="mb-2 rounded-lg bg-[var(--talos-panel)] px-3 py-2 text-2xs text-[var(--talos-text)]"
-        >{{ openError }}</p>
         <template #eyebrow-icon>
             <Database class="h-4 w-4 text-[var(--talos-accent)]" aria-hidden="true" />
         </template>

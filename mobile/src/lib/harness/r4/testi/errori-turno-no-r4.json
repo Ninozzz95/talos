@@ -8,6 +8,23 @@
       "turno.rifiuto."
     ]
   },
+  "origineVoci": [
+    {
+      "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
+      "percorso": "harness-ui/frontend/src/i18n/testi/errori.js",
+      "sha256": "47c2933b441eaac384b9f5262d4079bc9915b66122d71d90430ed79c5223afee",
+      "voci": [
+        "turno.rifiuto.pubblicaSenzaPersona",
+        "turno.no.rifiuto",
+        "turno.no.nonTrovato",
+        "turno.no.nonValido",
+        "turno.no.dettoNo",
+        "turno.no.giaDettoNo",
+        "turno.rifiuto.cosaParziale",
+        "turno.rifiuto.percheParziale"
+      ]
+    }
+  ],
   "it": {
     "turno.rifiuto.htmlVuoto": "L’HTML era vuoto: non è stato creato niente.",
     "turno.rifiuto.cartellaMancante": "Manca la cartella: il sotto-agente non è partito.",
@@ -17,10 +34,15 @@
     "turno.rifiuto.nonConfigurata": "Questa capacità non è configurata su questo TALOS.",
     "turno.rifiuto.senzaApprovazione": "Serviva un permesso che questa sessione non poteva chiedere.",
     "turno.rifiuto.troppoGrande": "Il contenuto era troppo grande per essere accettato.",
-    "turno.no.rifiuto": "L’attrezzo ha rifiutato la richiesta.",
-    "turno.no.nonTrovato": "Quello che l’attrezzo cercava non c’è: non è cambiato niente.",
+    "turno.rifiuto.pubblicaSenzaPersona": "TALOS non pubblica (push, publish, pull request) se non c’è una persona davanti a confermarlo: il comando non è partito.",
+    "turno.no.rifiuto": "Lo strumento ha rifiutato la richiesta.",
+    "turno.no.nonTrovato": "Quello che lo strumento cercava non c’è: non è cambiato niente.",
     "turno.no.ambiguo": "Il testo da sostituire compare più volte: non è cambiato niente.",
-    "turno.no.nonValido": "La richiesta all’attrezzo non era valida: non è cambiato niente."
+    "turno.no.nonValido": "La richiesta allo strumento non era valida: non è cambiato niente.",
+    "turno.no.dettoNo": "Hai detto di no: non è stato fatto niente.",
+    "turno.no.giaDettoNo": "In questo giro avevi già detto di no a questa stessa richiesta, quindi non ti è stato chiesto di nuovo.",
+    "turno.rifiuto.cosaParziale": "Il modello si è fermato e ha rifiutato di continuare.",
+    "turno.rifiuto.percheParziale": "Il testo qui sopra è quello scritto fino a quel punto: può essere incompleto."
   },
   "en": {
     "turno.rifiuto.htmlVuoto": "The HTML was empty: nothing was created.",
@@ -31,9 +53,14 @@
     "turno.rifiuto.nonConfigurata": "This capability is not set up on this TALOS.",
     "turno.rifiuto.senzaApprovazione": "A permission was needed that this session could not ask for.",
     "turno.rifiuto.troppoGrande": "The content was too large to be accepted.",
+    "turno.rifiuto.pubblicaSenzaPersona": "TALOS does not publish (push, publish, pull request) without a person here to confirm it: the command was not run.",
     "turno.no.rifiuto": "The tool rejected the request.",
     "turno.no.nonTrovato": "What the tool was looking for is not there: nothing changed.",
     "turno.no.ambiguo": "The text to replace appears more than once: nothing changed.",
-    "turno.no.nonValido": "The request to the tool was not valid: nothing changed."
+    "turno.no.nonValido": "The request to the tool was not valid: nothing changed.",
+    "turno.no.dettoNo": "You said no: nothing was done.",
+    "turno.no.giaDettoNo": "You had already said no to this same request in this turn, so you were not asked again.",
+    "turno.rifiuto.cosaParziale": "The model stopped and refused to continue.",
+    "turno.rifiuto.percheParziale": "The text above is what it wrote up to that point: it may be incomplete."
   }
 }

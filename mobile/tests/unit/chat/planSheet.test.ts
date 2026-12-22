@@ -139,3 +139,33 @@ describe('la scheda del piano', () => {
         expect(wrapper.emitted('later')).toHaveLength(1)
     })
 })
+
+/*
+ * Row 26 (split screen, a foldable's cover screen, the keyboard): the plan card is an authorization card that grew upwards from
+ * the bottom with no ceiling. In a window ~440 points tall (an upright phone in the top half of split screen) or sideways, a plan
+ * of a few steps pushed its title and its close button off the top, and there was no scroll: the buttons said «approve N» with no
+ * way to see the steps. Like the consent sheet and the recovery card (row 23): `max-h-[85dvh]`, title row and buttons fixed, the
+ * steps scroll.
+ */
+describe('la scheda del piano in una finestra bassa (riga 26)', () => {
+    it('PLAN-LATO-01 a ceiling of 85dvh, title row and buttons fixed, the steps and the irreversible warning scroll', () => {
+        const passi = Array.from({ length: 8 }, (_, i) => passo({
+            id: `p${i}`,
+            title: `Passo ${i}`,
+            security: sicurezza(i === 3 ? { reversibility: 'irreversible' } : {}),
+        }))
+        const w = monta(passi)
+        const carta = w.get('[data-testid="talos-plan-sheet"]')
+        expect(carta.classes()).toEqual(expect.arrayContaining(['flex', 'flex-col', 'max-h-[85dvh]', 'talos-carta-in-basso']))
+        const corpo = carta.get('[data-testid="talos-plan-corpo"]')
+        expect(corpo.classes()).toEqual(expect.arrayContaining(['min-h-0', 'flex-1', 'overflow-y-auto']))
+        expect(corpo.findAll('[data-plan-step]')).toHaveLength(8)
+        expect(corpo.find('[data-testid="talos-plan-irreversible-warning"]').exists()).toBe(true)
+        expect(corpo.find('#talos-plan-title').exists(), 'the title stays out of the scroll').toBe(false)
+        expect(corpo.find('[data-testid="talos-plan-later"]').exists()).toBe(false)
+        expect(corpo.find('[data-testid="talos-plan-approve"]').exists(), 'the buttons stay out of the scroll').toBe(false)
+        for (const figlio of Array.from(carta.element.children)) {
+            if (figlio !== corpo.element) expect(figlio.classList.contains('shrink-0'), figlio.outerHTML.slice(0, 80)).toBe(true)
+        }
+    })
+})

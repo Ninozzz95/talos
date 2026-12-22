@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const bridge = vi.hoisted(() => ({
     safeRead: vi.fn(),
+    safeImage: vi.fn(),
     capacitorRequest: vi.fn(),
 }))
 
 vi.mock('@/services/safeWebRead', () => ({
     readTalosSafeWebPage: bridge.safeRead,
+    readTalosSafeWebImage: bridge.safeImage,
 }))
 
 vi.mock('@capacitor/core', () => ({
@@ -17,7 +19,7 @@ vi.mock('@capacitor/core', () => ({
     },
 }))
 
-import { readTalosPage, runTalosSearch } from '@/services/webSearchRuntime'
+import { readTalosPage, readTalosWebImage, runTalosSearch } from '@/services/webSearchRuntime'
 
 const ARTICLE = `
 <article>
@@ -52,6 +54,29 @@ describe('webSearchRuntime safe page integration', () => {
         })
 
         await expect(readTalosPage('https://example.org/missing')).resolves.toBeNull()
+    })
+})
+
+describe('webSearchRuntime: le foto della pagina (riga 160)', () => {
+    it('SAFE-WEB-13 la pagina letta porta l elenco delle sue foto, con le regole del nucleo e l indirizzo finale come base', async () => {
+        bridge.safeRead.mockResolvedValueOnce({
+            status: 200,
+            url: 'https://example.org/dopo/finale',
+            body: `<html><head><meta property="og:image" content="/copertina.jpg"></head><body>${ARTICLE}
+                <img src="foto.jpg" alt="Il pezzo" width="800" height="600"><img src="/favicon.png"></body></html>`,
+        })
+        const page = await readTalosPage('https://example.org/inizio')
+        expect(page?.images?.map((v) => v.url)).toEqual(['https://example.org/copertina.jpg', 'https://example.org/dopo/foto.jpg'])
+        expect(page?.images?.[1]).toMatchObject({ alt: 'Il pezzo', larghezza: 800, altezza: 600 })
+    })
+
+    it('SAFE-WEB-14 le foto passano SOLO dal lettore nativo protetto, e un suo rifiuto arriva com è', async () => {
+        bridge.safeImage.mockResolvedValueOnce({ status: 200, url: 'https://example.org/a.png', contentType: 'image/png', base64: 'AAAA' })
+        await expect(readTalosWebImage('https://example.org/a.png')).resolves.toMatchObject({ base64: 'AAAA' })
+        expect(bridge.safeImage).toHaveBeenCalledWith('https://example.org/a.png')
+        expect(bridge.capacitorRequest).not.toHaveBeenCalled()
+        bridge.safeImage.mockRejectedValueOnce(new Error('TALOS_WEB_URL_BLOCKED:address'))
+        await expect(readTalosWebImage('https://example.org/b.png')).rejects.toThrow('TALOS_WEB_URL_BLOCKED:address')
     })
 })
 
@@ -98,5 +123,92 @@ describe('webSearchRuntime search — DuckDuckGo block detection', () => {
         bridge.capacitorRequest.mockResolvedValueOnce({ status: 403, data: '' })
         await expect(runTalosSearch('tavily', { apiKey: 'tvly-x' }, 'x', 5))
             .rejects.toThrow(/TALOS_SEARCH_KEY_REJECTED/)
+    })
+})
+
+/**
+ * 0.1.56 (audit riga 45, cura di d88da5720 rifatta): la ricerca era l'unica richiesta del web lasciata al trasporto nativo che
+ * segue i rinvii da solo, senza guardarli. Ora i rinvii li segue `runTalosSearch`, uno per uno, ognuno dal controllo unico; l'origine
+ * scritta dalla persona può stare nella rete di casa, tutto il resto no; le chiavi non escono verso un'altra origine.
+ */
+describe('0.1.56 la ricerca e i rinvii, uno per uno', () => {
+    beforeEach(() => bridge.capacitorRequest.mockReset())
+    const ok = { status: 200, data: { results: [{ title: 'T', url: 'https://example.org/r', content: 'S' }] } }
+
+    it('SEARCH-RT-56-01 il trasporto non segue i rinvii da solo', async () => {
+        bridge.capacitorRequest.mockResolvedValueOnce(ok)
+        await runTalosSearch('searxng', { endpoint: 'https://searx.example.org' }, 'x', 3)
+        expect(bridge.capacitorRequest).toHaveBeenCalledWith(expect.objectContaining({ disableRedirects: true }))
+    })
+
+    it('SEARCH-RT-56-02 un istanza in chiaro su internet non parte', async () => {
+        await expect(runTalosSearch('searxng', { endpoint: 'http://searx.example.org' }, 'x', 3))
+            .rejects.toThrow('TALOS_SEARCH_ENDPOINT_CLEARTEXT_PUBLIC')
+        expect(bridge.capacitorRequest).not.toHaveBeenCalled()
+    })
+
+    it('SEARCH-RT-56-03 un rinvio verso la rete locale si ferma prima della seconda richiesta', async () => {
+        bridge.capacitorRequest.mockResolvedValueOnce({ status: 302, headers: { Location: 'http://127.0.0.1:8888/admin' }, data: '' })
+        await expect(runTalosSearch('searxng', { endpoint: 'https://searx.example.org' }, 'x', 3))
+            .rejects.toThrow('TALOS_WEB_URL_BLOCKED:address')
+        expect(bridge.capacitorRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it('SEARCH-RT-56-04 AL CONTRARIO: l istanza della persona nella rete di casa segue il suo rinvio dentro la stessa origine', async () => {
+        bridge.capacitorRequest
+            .mockResolvedValueOnce({ status: 301, headers: { location: '/searx/search?q=x&format=json' }, data: '' })
+            .mockResolvedValueOnce(ok)
+        const results = await runTalosSearch('searxng', { endpoint: 'http://192.168.1.20:8080' }, 'x', 3)
+        expect(results.map((r) => r.url)).toEqual(['https://example.org/r'])
+        expect(bridge.capacitorRequest.mock.calls[1]![0]).toMatchObject({ url: 'http://192.168.1.20:8080/searx/search?q=x&format=json', method: 'GET' })
+    })
+
+    it('SEARCH-RT-56-05 dalla rete di casa permessa a un altra macchina della rete di casa: no', async () => {
+        bridge.capacitorRequest.mockResolvedValueOnce({ status: 302, headers: { location: 'http://192.168.1.21/' }, data: '' })
+        await expect(runTalosSearch('searxng', { endpoint: 'http://192.168.1.20:8080' }, 'x', 3))
+            .rejects.toThrow('TALOS_WEB_URL_BLOCKED:address')
+        expect(bridge.capacitorRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it('SEARCH-RT-56-06 verso un altra origine pubblica si segue, ma la chiave resta a casa', async () => {
+        bridge.capacitorRequest
+            .mockResolvedValueOnce({ status: 307, headers: { location: 'https://mirror.example.net/search' }, data: '' })
+            .mockResolvedValueOnce(ok)
+        await runTalosSearch('tavily', { apiKey: 'tvly-segreta' }, 'x', 3)
+        const seconda = bridge.capacitorRequest.mock.calls[1]![0] as { url: string, method: string, headers: Record<string, string>, data?: unknown }
+        expect(seconda).toMatchObject({ url: 'https://mirror.example.net/search', method: 'POST' })
+        expect(seconda.data).toBeDefined()
+        expect(JSON.stringify(seconda.headers)).not.toContain('tvly-segreta')
+    })
+
+    it('SEARCH-RT-56-07 da https a http no', async () => {
+        bridge.capacitorRequest.mockResolvedValueOnce({ status: 302, headers: { location: 'http://searx.example.org/search' }, data: '' })
+        await expect(runTalosSearch('searxng', { endpoint: 'https://searx.example.org' }, 'x', 3))
+            .rejects.toThrow('TALOS_WEB_REDIRECT_DOWNGRADE')
+    })
+
+    it('SEARCH-RT-56-08 al massimo 5 rinvii, e un rinvio senza destinazione si ferma', async () => {
+        bridge.capacitorRequest.mockImplementation(async (r: { url: string }) => ({
+            status: 302, headers: { location: `${r.url.split('?')[0]}x` }, data: '',
+        }))
+        await expect(runTalosSearch('searxng', { endpoint: 'https://searx.example.org' }, 'x', 3))
+            .rejects.toThrow('TALOS_WEB_TOO_MANY_REDIRECTS')
+        expect(bridge.capacitorRequest).toHaveBeenCalledTimes(6)
+        bridge.capacitorRequest.mockReset()
+        bridge.capacitorRequest.mockResolvedValueOnce({ status: 302, headers: {}, data: '' })
+        await expect(runTalosSearch('searxng', { endpoint: 'https://searx.example.org' }, 'x', 3))
+            .rejects.toThrow('TALOS_WEB_REDIRECT_INVALID')
+    })
+
+    it('SEARCH-RT-56-09 un 303 dopo un POST diventa GET senza corpo', async () => {
+        bridge.capacitorRequest
+            .mockResolvedValueOnce({ status: 303, headers: { location: 'https://api.tavily.com/search/v2' }, data: '' })
+            .mockResolvedValueOnce(ok)
+        await runTalosSearch('tavily', { apiKey: 'tvly-x' }, 'x', 3)
+        const seconda = bridge.capacitorRequest.mock.calls[1]![0] as { method: string, data?: unknown, headers: Record<string, string> }
+        expect(seconda.method).toBe('GET')
+        expect(seconda.data).toBeUndefined()
+        // stessa origine: la chiave resta, è la sua casa
+        expect(seconda.headers.authorization).toBe('Bearer tvly-x')
     })
 })

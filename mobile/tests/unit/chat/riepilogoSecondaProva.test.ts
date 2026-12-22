@@ -62,7 +62,7 @@ async function ricercaRifiutata() {
     const { runTalosSearch } = await import('@/services/webSearchRuntime')
     const [ricerca] = createTalosWebTools({
         search: (query: string, quanti: number) => runTalosSearch('duckduckgo', {}, query, quanti),
-        read: vi.fn(), rememberSearch: vi.fn(), remember: vi.fn(),
+        read: vi.fn(), rememberSearch: vi.fn(), remember: vi.fn(), knownKeys: async () => [],
     } as unknown as Parameters<typeof createTalosWebTools>[0])
     const argomenti = { query: 'llama.cpp latest release' }
     const esito = await executeTalosTool(ricerca!, argomenti, {

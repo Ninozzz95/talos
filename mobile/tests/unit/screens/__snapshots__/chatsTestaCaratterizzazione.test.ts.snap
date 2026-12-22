@@ -1,0 +1,758 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Chats header characterization (UI-161, before and after the move to the shared header) > CHATS-TESTA-01 phone in portrait: the header is today's, element by element 1`] = `
+[
+  {
+    "classi": "pt-[var(--talos-space-section)] px-[var(--talos-space-page)]",
+    "figli": [
+      {
+        "classi": "flex gap-[var(--talos-space-section)] items-center justify-between",
+        "figli": [
+          {
+            "classi": "font-semibold leading-[1.15] text-2xl text-[var(--talos-text)] tracking-[-0.03em]",
+            "tag": "h1",
+            "testo": "Chats",
+          },
+          {
+            "attr": {
+              "aria-label": "New chat",
+              "data-testid": "talos-chats-new",
+              "type": "button",
+            },
+            "classi": "[&_svg:not([class*=size-])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 [a]:hover:bg-primary/80 active:not-aria-[haspopup]:translate-y-px aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 bg-[var(--talos-accent)] bg-clip-padding border border-transparent dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 disabled:opacity-50 disabled:pointer-events-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 font-medium gap-1.5 group/button has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 hover:bg-[var(--talos-accent-hover)] inline-flex items-center justify-center outline-none p-0 rounded-[var(--talos-radius-control)] select-none shrink-0 size-12 talos-pressable talos-wave-host text-[var(--talos-accent-text)] text-sm transition-all whitespace-nowrap",
+            "figli": [
+              {
+                "attr": {
+                  "aria-hidden": "true",
+                },
+                "classi": "lucide lucide-plus lucide-plus-icon size-5",
+                "tag": "svg",
+              },
+            ],
+            "tag": "button",
+          },
+        ],
+        "tag": "div",
+      },
+      {
+        "attr": {
+          "data-testid": "talos-chats-subtitle",
+        },
+        "classi": "leading-6 mt-[var(--talos-space-inline)] text-[var(--talos-muted)] text-sm",
+        "tag": "p",
+        "testo": "Your conversations, most recent first. Press and hold a chat for actions.",
+      },
+    ],
+    "tag": "header",
+  },
+  {
+    "classi": "flex gap-[var(--talos-space-inline)] items-stretch mt-[var(--talos-space-section)] px-[var(--talos-space-page)]",
+    "figli": [
+      {
+        "classi": "flex-1 min-w-0 relative",
+        "figli": [
+          {
+            "attr": {
+              "aria-hidden": "true",
+            },
+            "classi": "-translate-y-1/2 absolute left-3 lucide lucide-search lucide-search-icon pointer-events-none size-4 text-[var(--talos-muted)] top-1/2",
+            "tag": "svg",
+          },
+          {
+            "attr": {
+              "aria-label": "Search chats",
+              "data-testid": "talos-chats-search",
+              "placeholder": "Search chats",
+              "type": "search",
+            },
+            "classi": "bg-[var(--talos-panel)] border border-[var(--talos-border)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)] focus:border-[var(--talos-accent)] min-h-touch outline-none pl-9 placeholder:text-[var(--talos-muted)] pr-3 rounded-[var(--talos-radius-control)] text-[var(--talos-text)] text-sm w-full",
+            "tag": "input",
+          },
+        ],
+        "tag": "div",
+      },
+      {
+        "attr": {
+          "aria-expanded": "false",
+          "aria-haspopup": "dialog",
+          "aria-label": "Chat list options",
+          "data-testid": "talos-chats-options",
+          "type": "button",
+        },
+        "classi": "[&_svg:not([class*=size-])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 active:not-aria-[haspopup]:translate-y-px aria-expanded:bg-muted aria-expanded:text-foreground aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 bg-clip-padding border border-[var(--talos-border)] dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 dark:hover:bg-muted/50 disabled:opacity-50 disabled:pointer-events-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 font-medium group/button hover:bg-muted hover:text-foreground inline-flex items-center justify-center min-h-touch min-w-touch outline-none relative rounded-[var(--talos-radius-control)] select-none shrink-0 size-8 text-sm transition-all whitespace-nowrap",
+        "figli": [
+          {
+            "attr": {
+              "aria-hidden": "true",
+            },
+            "classi": "lucide lucide-sliders-horizontal lucide-sliders-horizontal-icon size-5",
+            "tag": "svg",
+          },
+        ],
+        "tag": "button",
+      },
+    ],
+    "tag": "div",
+  },
+  {
+    "attr": {
+      "aria-label": "Chat status",
+      "data-testid": "talos-chats-filters",
+      "role": "radiogroup",
+    },
+    "classi": "[scrollbar-width:none] border-[var(--talos-border)] border-b flex gap-[var(--talos-space-inline)] items-center min-h-touch mt-[var(--talos-space-card)] mx-[var(--talos-space-page)] overflow-x-auto",
+    "figli": [
+      {
+        "attr": {
+          "aria-checked": "true",
+          "data-testid": "talos-chats-filter-tutte",
+          "role": "radio",
+          "tabindex": "0",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-text)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "All",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "2",
+          },
+          {
+            "attr": {
+              "aria-hidden": "true",
+              "data-talos-indicator": "",
+            },
+            "classi": "absolute bg-[var(--talos-accent)] bottom-0 h-[2px] left-[var(--talos-space-control)] right-[var(--talos-space-control)] rounded-full talos-calm-indicator",
+            "tag": "span",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-checked": "false",
+          "data-testid": "talos-chats-filter-in-corso",
+          "role": "radio",
+          "tabindex": "-1",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-muted)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "In progress",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "0",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-checked": "false",
+          "data-testid": "talos-chats-filter-in-coda",
+          "role": "radio",
+          "tabindex": "-1",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-muted)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "Queued",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "0",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-checked": "false",
+          "data-testid": "talos-chats-filter-in-pausa",
+          "role": "radio",
+          "tabindex": "-1",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-muted)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "Paused",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "0",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-checked": "false",
+          "data-testid": "talos-chats-filter-concluse",
+          "role": "radio",
+          "tabindex": "-1",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-muted)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "Finished",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "0",
+          },
+        ],
+        "tag": "button",
+      },
+    ],
+    "tag": "div",
+  },
+  {
+    "classi": "flex items-center min-h-touch px-[var(--talos-space-page)] text-[var(--talos-muted)] text-xs",
+    "figli": [
+      {
+        "attr": {
+          "aria-live": "polite",
+          "data-testid": "talos-chats-count",
+          "role": "status",
+        },
+        "tag": "span",
+        "testo": "2 chats",
+      },
+      {
+        "attr": {
+          "aria-label": "Select chats",
+          "data-testid": "talos-chats-select-header",
+          "type": "button",
+        },
+        "classi": "inline-flex items-center justify-center ml-auto rounded-full shrink-0 size-11 talos-pressable text-[var(--talos-muted)]",
+        "figli": [
+          {
+            "attr": {
+              "aria-hidden": "true",
+            },
+            "classi": "lucide lucide-square-check-big lucide-square-check-big-icon size-4",
+            "tag": "svg",
+          },
+        ],
+        "tag": "button",
+      },
+    ],
+    "tag": "div",
+  },
+]
+`;
+
+exports[`Chats header characterization (UI-161, before and after the move to the shared header) > CHATS-TESTA-02 full-page tablet: the header is today's, element by element 1`] = `
+[
+  {
+    "classi": "pt-[var(--talos-space-section)] px-[var(--talos-space-page)]",
+    "figli": [
+      {
+        "classi": "flex gap-[var(--talos-space-section)] items-center justify-between",
+        "figli": [
+          {
+            "classi": "font-semibold leading-[1.15] text-3xl text-[var(--talos-text)] tracking-[-0.03em]",
+            "tag": "h1",
+            "testo": "Chats",
+          },
+        ],
+        "tag": "div",
+      },
+      {
+        "attr": {
+          "data-testid": "talos-chats-subtitle",
+        },
+        "classi": "leading-6 mt-[var(--talos-space-inline)] text-[var(--talos-muted)] text-sm",
+        "tag": "p",
+        "testo": "Your conversations, most recent first. Press and hold a chat for actions.",
+      },
+    ],
+    "tag": "header",
+  },
+  {
+    "classi": "flex gap-[var(--talos-space-inline)] items-stretch mt-[var(--talos-space-section)] px-[var(--talos-space-page)]",
+    "figli": [
+      {
+        "classi": "flex-1 min-w-0 relative",
+        "figli": [
+          {
+            "attr": {
+              "aria-hidden": "true",
+            },
+            "classi": "-translate-y-1/2 absolute left-3 lucide lucide-search lucide-search-icon pointer-events-none size-4 text-[var(--talos-muted)] top-1/2",
+            "tag": "svg",
+          },
+          {
+            "attr": {
+              "aria-label": "Search chats",
+              "data-testid": "talos-chats-search",
+              "placeholder": "Search chats",
+              "type": "search",
+            },
+            "classi": "bg-[var(--talos-panel)] border border-[var(--talos-border)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)] focus:border-[var(--talos-accent)] min-h-touch outline-none pl-9 placeholder:text-[var(--talos-muted)] pr-3 rounded-[var(--talos-radius-control)] text-[var(--talos-text)] text-sm w-full",
+            "tag": "input",
+          },
+        ],
+        "tag": "div",
+      },
+      {
+        "attr": {
+          "aria-expanded": "false",
+          "aria-haspopup": "dialog",
+          "aria-label": "Chat list options",
+          "data-testid": "talos-chats-options",
+          "type": "button",
+        },
+        "classi": "[&_svg:not([class*=size-])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 active:not-aria-[haspopup]:translate-y-px aria-expanded:bg-muted aria-expanded:text-foreground aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 bg-clip-padding border border-[var(--talos-border)] dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 dark:hover:bg-muted/50 disabled:opacity-50 disabled:pointer-events-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 font-medium group/button hover:bg-muted hover:text-foreground inline-flex items-center justify-center min-h-touch min-w-touch outline-none relative rounded-[var(--talos-radius-control)] select-none shrink-0 size-8 text-sm transition-all whitespace-nowrap",
+        "figli": [
+          {
+            "attr": {
+              "aria-hidden": "true",
+            },
+            "classi": "lucide lucide-sliders-horizontal lucide-sliders-horizontal-icon size-5",
+            "tag": "svg",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-label": "New chat",
+          "data-testid": "talos-chats-new",
+          "type": "button",
+        },
+        "classi": "[&_svg:not([class*=size-])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 [a]:hover:bg-primary/80 active:not-aria-[haspopup]:translate-y-px aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 bg-[var(--talos-accent)] bg-clip-padding border border-transparent dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 disabled:opacity-50 disabled:pointer-events-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 font-medium gap-2 group/button h-8 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 hover:bg-[var(--talos-accent-hover)] inline-flex items-center justify-center min-h-touch outline-none px-5 rounded-[var(--talos-radius-control)] select-none shrink-0 talos-pressable talos-wave-host text-[var(--talos-accent-text)] text-sm transition-all whitespace-nowrap",
+        "figli": [
+          {
+            "attr": {
+              "aria-hidden": "true",
+            },
+            "classi": "lucide lucide-plus lucide-plus-icon size-5",
+            "tag": "svg",
+          },
+          {
+            "tag": "span",
+            "testo": "New chat",
+          },
+        ],
+        "tag": "button",
+      },
+    ],
+    "tag": "div",
+  },
+  {
+    "attr": {
+      "aria-label": "Chat status",
+      "data-testid": "talos-chats-filters",
+      "role": "radiogroup",
+    },
+    "classi": "[scrollbar-width:none] border-[var(--talos-border)] border-b flex gap-[var(--talos-space-inline)] items-center min-h-touch mt-[var(--talos-space-card)] mx-[var(--talos-space-page)] overflow-x-auto",
+    "figli": [
+      {
+        "attr": {
+          "aria-checked": "true",
+          "data-testid": "talos-chats-filter-tutte",
+          "role": "radio",
+          "tabindex": "0",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-text)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "All",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "2",
+          },
+          {
+            "attr": {
+              "aria-hidden": "true",
+              "data-talos-indicator": "",
+            },
+            "classi": "absolute bg-[var(--talos-accent)] bottom-0 h-[2px] left-[var(--talos-space-control)] right-[var(--talos-space-control)] rounded-full talos-calm-indicator",
+            "tag": "span",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-checked": "false",
+          "data-testid": "talos-chats-filter-in-corso",
+          "role": "radio",
+          "tabindex": "-1",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-muted)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "In progress",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "0",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-checked": "false",
+          "data-testid": "talos-chats-filter-in-coda",
+          "role": "radio",
+          "tabindex": "-1",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-muted)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "Queued",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "0",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-checked": "false",
+          "data-testid": "talos-chats-filter-in-pausa",
+          "role": "radio",
+          "tabindex": "-1",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-muted)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "Paused",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "0",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-checked": "false",
+          "data-testid": "talos-chats-filter-concluse",
+          "role": "radio",
+          "tabindex": "-1",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-muted)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "Finished",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "0",
+          },
+        ],
+        "tag": "button",
+      },
+    ],
+    "tag": "div",
+  },
+  {
+    "classi": "flex items-center min-h-touch px-[var(--talos-space-page)] text-[var(--talos-muted)] text-xs",
+    "figli": [
+      {
+        "attr": {
+          "aria-live": "polite",
+          "data-testid": "talos-chats-count",
+          "role": "status",
+        },
+        "tag": "span",
+        "testo": "2 chats",
+      },
+      {
+        "attr": {
+          "aria-label": "Select chats",
+          "data-testid": "talos-chats-select-header",
+          "type": "button",
+        },
+        "classi": "inline-flex items-center justify-center ml-auto rounded-full shrink-0 size-11 talos-pressable text-[var(--talos-muted)]",
+        "figli": [
+          {
+            "attr": {
+              "aria-hidden": "true",
+            },
+            "classi": "lucide lucide-square-check-big lucide-square-check-big-icon size-4",
+            "tag": "svg",
+          },
+        ],
+        "tag": "button",
+      },
+    ],
+    "tag": "div",
+  },
+]
+`;
+
+exports[`Chats header characterization (UI-161, before and after the move to the shared header) > CHATS-TESTA-03 tablet side panel: the header is today's, element by element 1`] = `
+[
+  {
+    "classi": "flex gap-[var(--talos-space-inline)] items-stretch pt-3 px-4",
+    "figli": [
+      {
+        "classi": "flex-1 min-w-0 relative",
+        "figli": [
+          {
+            "attr": {
+              "aria-hidden": "true",
+            },
+            "classi": "-translate-y-1/2 absolute left-3 lucide lucide-search lucide-search-icon pointer-events-none size-4 text-[var(--talos-muted)] top-1/2",
+            "tag": "svg",
+          },
+          {
+            "attr": {
+              "aria-label": "Search chats",
+              "data-testid": "talos-chats-search",
+              "placeholder": "Search chats",
+              "type": "search",
+            },
+            "classi": "bg-[var(--talos-panel)] border border-[var(--talos-border)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)] focus:border-[var(--talos-accent)] min-h-touch outline-none pl-9 placeholder:text-[var(--talos-muted)] pr-3 rounded-[var(--talos-radius-control)] text-[var(--talos-text)] text-sm w-full",
+            "tag": "input",
+          },
+        ],
+        "tag": "div",
+      },
+      {
+        "attr": {
+          "aria-expanded": "false",
+          "aria-haspopup": "dialog",
+          "aria-label": "Chat list options",
+          "data-testid": "talos-chats-options",
+          "type": "button",
+        },
+        "classi": "[&_svg:not([class*=size-])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 active:not-aria-[haspopup]:translate-y-px aria-expanded:bg-muted aria-expanded:text-foreground aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 bg-clip-padding border border-[var(--talos-border)] dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 dark:hover:bg-muted/50 disabled:opacity-50 disabled:pointer-events-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 font-medium group/button hover:bg-muted hover:text-foreground inline-flex items-center justify-center min-h-touch min-w-touch outline-none relative rounded-[var(--talos-radius-control)] select-none shrink-0 size-8 text-sm transition-all whitespace-nowrap",
+        "figli": [
+          {
+            "attr": {
+              "aria-hidden": "true",
+            },
+            "classi": "lucide lucide-sliders-horizontal lucide-sliders-horizontal-icon size-5",
+            "tag": "svg",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-label": "New chat",
+          "data-testid": "talos-chats-new",
+          "type": "button",
+        },
+        "classi": "[&_svg:not([class*=size-])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 [a]:hover:bg-primary/80 active:not-aria-[haspopup]:translate-y-px aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 bg-[var(--talos-accent,var(--primary))] bg-clip-padding border border-transparent dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 disabled:opacity-50 disabled:pointer-events-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 font-medium gap-2 group/button h-8 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 inline-flex items-center justify-center min-h-touch outline-none px-3 rounded-xl select-none shrink-0 talos-pressable text-[var(--talos-accent-contrast,var(--primary-foreground))] text-sm transition-all whitespace-nowrap",
+        "figli": [
+          {
+            "attr": {
+              "aria-hidden": "true",
+            },
+            "classi": "lucide lucide-message-square-plus lucide-message-square-plus-icon size-4",
+            "tag": "svg",
+          },
+        ],
+        "tag": "button",
+        "testo": "New",
+      },
+    ],
+    "tag": "div",
+  },
+  {
+    "attr": {
+      "aria-label": "Chat status",
+      "data-testid": "talos-chats-filters",
+      "role": "radiogroup",
+    },
+    "classi": "[scrollbar-width:none] border-[var(--talos-border)] border-b flex gap-[var(--talos-space-inline)] items-center min-h-touch mt-[var(--talos-space-card)] mx-4 overflow-x-auto",
+    "figli": [
+      {
+        "attr": {
+          "aria-checked": "true",
+          "data-testid": "talos-chats-filter-tutte",
+          "role": "radio",
+          "tabindex": "0",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-text)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "All",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "2",
+          },
+          {
+            "attr": {
+              "aria-hidden": "true",
+              "data-talos-indicator": "",
+            },
+            "classi": "absolute bg-[var(--talos-accent)] bottom-0 h-[2px] left-[var(--talos-space-control)] right-[var(--talos-space-control)] rounded-full talos-calm-indicator",
+            "tag": "span",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-checked": "false",
+          "data-testid": "talos-chats-filter-in-corso",
+          "role": "radio",
+          "tabindex": "-1",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-muted)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "In progress",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "0",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-checked": "false",
+          "data-testid": "talos-chats-filter-in-coda",
+          "role": "radio",
+          "tabindex": "-1",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-muted)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "Queued",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "0",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-checked": "false",
+          "data-testid": "talos-chats-filter-in-pausa",
+          "role": "radio",
+          "tabindex": "-1",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-muted)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "Paused",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "0",
+          },
+        ],
+        "tag": "button",
+      },
+      {
+        "attr": {
+          "aria-checked": "false",
+          "data-testid": "talos-chats-filter-concluse",
+          "role": "radio",
+          "tabindex": "-1",
+          "type": "button",
+        },
+        "classi": "gap-[var(--talos-space-inline)] inline-flex items-center min-h-touch px-[var(--talos-space-control)] relative rounded-[var(--talos-radius-control)] shrink-0 talos-pressable talos-wave-host text-[var(--talos-muted)] text-xs whitespace-nowrap",
+        "figli": [
+          {
+            "tag": "span",
+            "testo": "Finished",
+          },
+          {
+            "classi": "tabular-nums text-2xs",
+            "tag": "small",
+            "testo": "0",
+          },
+        ],
+        "tag": "button",
+      },
+    ],
+    "tag": "div",
+  },
+  {
+    "classi": "flex items-center min-h-touch px-5 text-[var(--talos-muted)] text-xs",
+    "figli": [
+      {
+        "attr": {
+          "aria-live": "polite",
+          "data-testid": "talos-chats-count",
+          "role": "status",
+        },
+        "tag": "span",
+        "testo": "2 chats",
+      },
+      {
+        "attr": {
+          "aria-label": "Select chats",
+          "data-testid": "talos-chats-select-header",
+          "type": "button",
+        },
+        "classi": "inline-flex items-center justify-center ml-auto rounded-full shrink-0 size-11 talos-pressable text-[var(--talos-muted)]",
+        "figli": [
+          {
+            "attr": {
+              "aria-hidden": "true",
+            },
+            "classi": "lucide lucide-square-check-big lucide-square-check-big-icon size-4",
+            "tag": "svg",
+          },
+        ],
+        "tag": "button",
+      },
+    ],
+    "tag": "div",
+  },
+]
+`;

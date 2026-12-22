@@ -8,6 +8,19 @@
       "foot.activeOf"
     ]
   },
+  "origineVoci": [
+    {
+      "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
+      "percorso": "harness-ui/frontend/src/i18n/testi/chat.js",
+      "sha256": "ea163497bffa9964b5d14f812274f5f139cb3f6774b278f91ab38a9b0c0d9340",
+      "voci": [
+        "foot.permission.changeWithExceptions",
+        "foot.permission.always.criticalDelete",
+        "foot.permission.always.savedKeys",
+        "foot.permission.always.paidResearch"
+      ]
+    }
+  ],
   "it": {
     "foot.permission.readOnly": "Solo lettura",
     "foot.permission.workspaceWrite": "Scrive nel progetto",
@@ -17,7 +30,7 @@
     "foot.permission.research": "Solo ricerca",
     "foot.permission.exceptionsOne": "{base} · {n} eccezione",
     "foot.permission.exceptionsMany": "{base} · {n} eccezioni",
-    "foot.permission.changeWithExceptions": "Cambia il permesso · eccezioni per attrezzo: {eccezioni}",
+    "foot.permission.changeWithExceptions": "Cambia il permesso · eccezioni per strumento: {eccezioni}",
     "foot.permission.change": "Cambia il permesso",
     "foot.permission.withoutAsking": "Senza chiedere: {cosa}",
     "foot.permission.withoutAskingAll": "Senza chiedere: tutto",
@@ -41,7 +54,10 @@
     "foot.permission.part.prova": "solo test",
     "foot.permission.part.document_create": "solo testi",
     "foot.permission.part.generate_image": "solo immagini",
-    "foot.activeOf": "{totali} ({attivi} attivi)"
+    "foot.activeOf": "{totali} ({attivi} attivi)",
+    "foot.permission.always.criticalDelete": "cancellare un disco, una cartella principale, la tua cartella utente o il progetto (anche da uno script)",
+    "foot.permission.always.savedKeys": "leggere le tue chiavi salvate",
+    "foot.permission.always.paidResearch": "ricerche a pagamento"
   },
   "en": {
     "foot.permission.readOnly": "Read only",
@@ -76,6 +92,9 @@
     "foot.permission.part.prova": "tests only",
     "foot.permission.part.document_create": "texts only",
     "foot.permission.part.generate_image": "images only",
-    "foot.activeOf": "{totali} ({attivi} active)"
+    "foot.activeOf": "{totali} ({attivi} active)",
+    "foot.permission.always.criticalDelete": "deleting a drive, a top folder, your user folder or the project (also from a script)",
+    "foot.permission.always.savedKeys": "reading your saved keys",
+    "foot.permission.always.paidResearch": "paid research"
   }
 }

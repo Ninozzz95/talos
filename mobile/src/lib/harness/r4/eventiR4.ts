@@ -21,9 +21,11 @@ import {
     type TalosConfineDelGiro,
     type TalosEsitoAttrezzo,
     type TalosRisultatoAttrezzo,
+    talosUscitaSalvataValida,
 } from '@/lib/chat/sequenzaDelTurno'
 import { TALOS_METADATA_RISULTATO_DELEGA, vociRisultatoDelegaR4 } from './risultatiDelegaR4'
 import { esitoDellaChiamataR4 } from './esitoAttrezzoR4'
+import { argomentiPerLoSchermoR4 } from './maschereArgomentiR4'
 import { oscuraPerStruttura } from '../../../../../harness-ui/src/forme-di-segreto.mjs'
 import { istantaneaR4, type IstantaneaR4 } from './impostazioniDalVivoR4'
 import { TALOS_METADATA_APPROVAZIONE, type VoceApprovazioneR4 } from './approvazioneChiave'
@@ -51,6 +53,8 @@ export interface OpzioniEventiR4 {
     testoDelCodice?: (codice: string, riserva: string) => string
     /** K3 piano: la sessione di questa conversazione; un `talos.plan` di un'altra sessione non è suo (`parsePlanEvent`). */
     sessioneId?: string | null
+    /** Riga 19 (116 C): una frase del dizionario dell'app per chiave; senza, resta la riserva inglese del server. */
+    testoDaChiave?: (chiave: string, riserva: string) => string
 }
 
 /** K3 piano: il modo e il permesso che r4 annuncia (`talos.impostazioni-sessione`); `dalVivo` falso se viene dalla storia rigiocata. */
@@ -119,6 +123,8 @@ export interface ConversazioneR4 {
      * disegna la bolla, quindi un chip si prova «dentro» già al primo disegno.
      */
     cartelle?: { radice: string; base: string }
+    /** Riga 19 (116 C): l'accesso a ChatGPT si rinnova a metà del giro aperto (solo dal vivo, mai nella storia); `dal` in ms. */
+    rinnovoAccesso?: { requestId: string; dal: number } | null
 }
 
 /** I campi degli argomenti che dicono «su che cosa» lavora un attrezzo: il dettaglio della riga. */
@@ -180,10 +186,13 @@ function dettaglio(argomenti: string): string | null {
 
 function attrezzo(giro: GiroInterno, id: string, conStato = false): TalosAttrezzoDelGiro {
     const chiamata = giro.chiamate[id]
+    // ⛔ Cura 0.2.9 (Pad): riga e corpo aperto vanno a schermo, quindi con le maschere del nucleo (`maschereArgomentiR4.ts`), come la
+    // carta del consenso sotto; `chiamata.argomenti` resta quello vero (il modello e l'attrezzo non passano di qui).
+    const argomenti = argomentiPerLoSchermoR4(chiamata.argomenti)
     const base: TalosAttrezzoDelGiro = {
-        name: chiamata.name, detail: dettaglio(chiamata.argomenti), ...(chiamata.esito ? { esito: chiamata.esito } : {}),
+        name: chiamata.name, detail: dettaglio(argomenti), ...(chiamata.esito ? { esito: chiamata.esito } : {}),
         // T8: il corpo della riga (argomenti e risultato), come lo apre il PC; solo in memoria, il Codice si rifà dagli eventi di r4
-        ...(chiamata.argomenti.trim() ? { argomenti: chiamata.argomenti } : {}), ...(chiamata.risultato ? { risultato: chiamata.risultato } : {}),
+        ...(argomenti.trim() ? { argomenti } : {}), ...(chiamata.risultato ? { risultato: chiamata.risultato } : {}),
     }
     // `finita` solo nella vista dal vivo: il salvato resta nella forma di prima (l'esito invece resta, ESITO-RIGA)
     return conStato && chiamata.finita ? { ...base, finita: true } : base
@@ -284,6 +293,9 @@ function conIlRisultato(chiamata: GiroInterno['chiamate'][string], evento: Recor
         ...(typeof evento.stdout === 'string' && evento.stdout ? { stdout: evento.stdout } : {}),
         ...(typeof evento.stderr === 'string' && evento.stderr ? { stderr: evento.stderr } : {}),
     }
+    // M8 (T6): l uscita lunga salvata dal nucleo arriva come campo tipato; solo nella forma nota (`talosUscitaSalvataValida`)
+    const uscitaSalvata = talosUscitaSalvataValida(evento.uscitaSalvata)
+    if (uscitaSalvata) risultato.uscitaSalvata = uscitaSalvata
     return { ...chiamata, finita: true, risultato, ...(esito ? { esito } : {}) }
 }
 
@@ -364,7 +376,48 @@ export function conRigaVivaAMano(c: ConversazioneR4, aperta: boolean): Conversaz
 }
 
 /** La fine del giro chiude una riga viva rimasta aperta (desktop: la barra si spegne a fine giro). */
-const senzaRigaViva = (c: ConversazioneR4): ConversazioneR4 => (c.rigaViva || c.inSottofondo ? { ...c, rigaViva: null, inSottofondo: false } : c)
+const senzaRigaViva = (c: ConversazioneR4): ConversazioneR4 => (c.rigaViva || c.inSottofondo || c.rinnovoAccesso
+    ? { ...c, rigaViva: null, inSottofondo: false, rinnovoAccesso: null } : c)
+
+/*
+ * Riga 19 dell'audit 0.1.53 (decisione 116 C), come il PC (`provider-retry.js` e `context-separator.js`):
+ *   · `talos.provider-retry` sul canale `rinnovo-accesso` apre la riga viva «Rinnovo l'accesso a ChatGPT · N s»: solo dal vivo (l'evento
+ *     non è durevole: dalla storia conterebbe secondi passati), solo per il giro aperto; la chiude il suo `fine` o la fine del giro;
+ *   · `talos.accesso-chatgpt` (durevole) è la riga QUIETA: una sola riga di stato, nessun tasto, una per `at` (la rigiocata non la
+ *     raddoppia). Un esito che questa versione non conosce non si dice, come il PC.
+ */
+const FRASI_ACCESSO_CHATGPT: Record<string, [string, string]> = {
+    rinnovato: ['chat.chatgptAccess.renewed', 'chat.chatgptAccess.renewed'],
+    ripreso: ['chat.chatgptAccess.resumed', 'chat.chatgptAccess.resumed'],
+    rientrato: ['chat.chatgptAccess.signedInAgain', 'chat.chatgptAccess.signedInAgainSending'],
+    raggiunto: ['chat.chatgptAccess.reachedAgain', 'chat.chatgptAccess.reachedAgainSending'],
+}
+function conLAccessoChatgpt(c: ConversazioneR4, giro: GiroInterno | null, valore: unknown, opzioni: OpzioniEventiR4): ConversazioneR4 {
+    const v = (valore && typeof valore === 'object' ? valore : {}) as Record<string, unknown>
+    const esito = testo(v.esito)
+    const at = testo(v.at)
+    const frasi = esito !== null && Object.hasOwn(FRASI_ACCESSO_CHATGPT, esito) ? FRASI_ACCESSO_CHATGPT[esito] : null
+    if (v.schema !== 'talos.accesso-chatgpt.v1' || !frasi || !at) return c
+    const id = `accesso-chatgpt:${at}`
+    if (c.messaggi.some((m) => m.id === id)) return c
+    const riserva = testo(v.testo) ?? ''
+    const chiave = frasi[v.allInvio === true ? 1 : 0]
+    const content = (opzioni.testoDaChiave ? opzioni.testoDaChiave(chiave, riserva) : riserva).trim()
+    if (!content) return c
+    return conMessaggioNelGiro(c, giro, {
+        id, role: 'system', content, created_at: at, state: 'persisted', model_profile_id: null, run_id: giro?.runId ?? null,
+        metadata: { origine: 'r4' }, reasoning: null,
+    })
+}
+function conIlRinnovoAccesso(c: ConversazioneR4, giro: GiroInterno | null, valore: unknown): ConversazioneR4 {
+    const v = (valore && typeof valore === 'object' ? valore : {}) as Record<string, unknown>
+    const requestId = testo(v.requestId)
+    if (v.schema !== 'talos.provider-retry.v1' || !requestId) return c
+    if (v.fase === 'fine') return c.rinnovoAccesso?.requestId === requestId ? { ...c, rinnovoAccesso: null } : c
+    const dal = v.at
+    if (v.fase !== 'invio' || !c.storiaFinita || !giro || v.runId !== giro.runId || !Number.isSafeInteger(dal) || (dal as number) < 1) return c
+    return { ...c, rinnovoAccesso: { requestId, dal: dal as number } }
+}
 
 /** L'esito che chiude una carta (`ApprovalResolved`, `UserQuestionResolved`); una richiesta ignota non cambia niente. */
 function conEsitoDellaCarta(c: ConversazioneR4, id: string, chiave: string, esito: unknown): ConversazioneR4 {
@@ -651,6 +704,10 @@ export function applicaEventoR4(c: ConversazioneR4, evento: Record<string, unkno
         case 'CUSTOM': {
             if (evento.name === 'talos.fine-rigiocata') return { ...c, storiaFinita: true }
             if (evento.name === 'talos.plan') return conIlPiano(c, giro, evento.value, opzioni.sessioneId ?? null, sequenza)
+            if (evento.name === 'talos.accesso-chatgpt') return conLAccessoChatgpt(c, giro, evento.value, opzioni)
+            if (evento.name === 'talos.provider-retry' && (evento.value as { canale?: unknown } | null | undefined)?.canale === 'rinnovo-accesso') {
+                return conIlRinnovoAccesso(c, giro, evento.value)
+            }
             /* ⛔ «Ferma tutto» (owner 29/10/2026, contratto §1, §5 e §6): lo Stop (o il modello) ha fermato N agenti. L'evento è durevole:
                la stessa riga anche alla rigiocata, nel giro come le note del PC (`nellaChat`); una per evento (l'id dalla sequenza). */
             const figlieFermate = voceFiglieFermateR4(evento)

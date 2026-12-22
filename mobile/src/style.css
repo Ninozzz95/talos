@@ -1431,3 +1431,18 @@
         opacity: 1;
     }
 }
+
+/*
+ * Riga 26 (pieghevoli): mezzo piegato sul tavolo (postura «tabletop») la cerniera taglia la finestra a metà. Chrome su Android la
+ * descrive con la Viewport Segments API: `(vertical-viewport-segments: 2)` e l'inizio della metà bassa in
+ * `env(viewport-segment-top 0 1)` (developer.chrome.com/docs/web-platform/viewport-segments). Le tre carte di autorizzazione
+ * (consenso, recupero, piano) crescono dal fondo fino all'85% e salivano oltre la piega: titolo sulla metà inclinata, bottoni
+ * nella piega. Qui restano nella metà bassa (Material: in tabletop i comandi stanno sotto); il mezzo scorre già. Fuori da ogni
+ * `@layer`, così vince su `max-h-[85dvh]` senza !important; un motore senza l'API non entra mai nella regola.
+ * NON VERIFICATO su un pieghevole vero. Prova: tests/unit/theme/cartaSopraLaCerniera.test.ts.
+ */
+@media (vertical-viewport-segments: 2) {
+    .talos-carta-in-basso {
+        max-height: calc(100dvh - env(viewport-segment-top 0 1, 0px) - max(1rem, env(safe-area-inset-bottom)) - 0.75rem);
+    }
+}

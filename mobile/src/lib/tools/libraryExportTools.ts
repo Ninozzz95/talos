@@ -13,12 +13,12 @@ export interface TalosLibraryExportSources {
      * Metadata only. The body remains unread until the executor has passed the
      * read-plus-write boundary and an unambiguous candidate has been selected.
      */
-    listCandidates(): Promise<TalosLibraryExportCandidate[]>
+    listCandidates(contesto?: { altraChatConsentita?: string }): Promise<TalosLibraryExportCandidate[]>
     /**
      * Re-authorizes the id, reads its bytes, then invokes the canonical
      * Save-As service. Null means it disappeared or was withdrawn meanwhile.
      */
-    exportById(fileId: string): Promise<TalosDeviceFileSaveResult | null>
+    exportById(fileId: string, contesto?: { altraChatConsentita?: string }): Promise<TalosDeviceFileSaveResult | null>
 }
 
 function normalizedName(value: string): string {
@@ -58,8 +58,10 @@ export function createTalosLibraryExportTools(
             reference: z.string().trim().min(1).max(240)
                 .describe('Exact Library id or complete visible filename.'),
         }),
-        async run(input) {
-            const candidates = await sources.listCandidates()
+        // ⛔ Quinta revisione privacy 0.1.54: i candidati vengono dal cancello della Library (questa chat, più il file col sì
+        // della persona per QUESTA chiamata), e il contesto porta quel sì fino ai byte.
+        async run(input, contesto) {
+            const candidates = await sources.listCandidates(contesto)
             const byId = candidates.find((candidate) => candidate.id === input.reference)
             let selected: TalosLibraryExportCandidate | null = byId ?? null
 
@@ -86,7 +88,7 @@ export function createTalosLibraryExportTools(
                 }
             }
 
-            const result = await sources.exportById(selected.id)
+            const result = await sources.exportById(selected.id, contesto)
             if (!result) {
                 return {
                     ok: false,

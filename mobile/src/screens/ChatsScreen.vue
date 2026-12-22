@@ -7,12 +7,12 @@
  * mode (the sort_index model stays).
  */
 import TalosThemedCheckbox from '@/components/talos/ui/TalosThemedCheckbox.vue'
-import TalosMobilePageHeader from '@/components/talos/ui/TalosMobilePageHeader.vue'
+import TalosMobileElencoTesta from '@/components/talos/ui/TalosMobileElencoTesta.vue'
 import { computed, nextTick, onMounted, ref, unref } from 'vue'
 import { useRouter } from 'vue-router'
 import TalosRowActions, { type TalosRowAction } from '@/components/talos/ui/TalosRowActions.vue'
 import { useTalosI18n } from '@/i18n'
-import { Archive, ArchiveRestore, Check, CheckSquare, ChevronDown, FileText, LoaderCircle, MessageSquarePlus, Paperclip, Plus, Search, SlidersHorizontal, Trash2, X } from '@lucide/vue'
+import { Archive, ArchiveRestore, Check, CheckSquare, ChevronDown, FileText, LoaderCircle, Paperclip, Trash2, X } from '@lucide/vue'
 import TalosMobileNovitaChat from '@/components/chat/TalosMobileNovitaChat.vue'
 import TalosMobileProviderIcon from '@/components/models/TalosMobileProviderIcon.vue'
 import { talosCaricaNovita, talosChatNuova } from '@/stores/chatNovita'
@@ -27,8 +27,6 @@ import {
 } from '@/lib/chat/sessionCleanup'
 import TalosMobileStationOptionsSheet from '@/components/talos/ui/TalosMobileStationOptionsSheet.vue'
 import { useTalosTabletLayout } from '@/composables/useTalosTabletLayout'
-import { useTalosSlidingIndicator } from '@/composables/useTalosSlidingIndicator'
-import { useTalosTouchWave } from '@/composables/useTalosTouchWave'
 import { talosShortModelLabel } from '@/lib/models/modelLabel'
 import {
     TALOS_FACETTE_CHAT_NESSUNA,
@@ -180,18 +178,13 @@ const schede = computed(() => {
         count: id === 'tutte' ? nelFoglioAttive.length : nelFoglioAttive.filter((session) => talosStatoNelFiltro(statoDi(session), id)).length,
     }))
 })
-const gruppoSchede = ref<HTMLElement | null>(null)
-useTalosSlidingIndicator(gruppoSchede, filtroStato)
-const onda = useTalosTouchWave()
-/** Le frecce spostano la scheda scelta, come un radiogroup vero (WAI-ARIA APG, «Radio Group»). */
-function frecciaSchede(event: KeyboardEvent): void {
-    const passo = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
-    if (passo === 0) return
-    event.preventDefault()
-    const indice = TALOS_FILTRI_STATO_CHAT.indexOf(filtroStato.value)
-    const prossimo = TALOS_FILTRI_STATO_CHAT[(indice + passo + TALOS_FILTRI_STATO_CHAT.length) % TALOS_FILTRI_STATO_CHAT.length]!
-    filtroStato.value = prossimo
-    void nextTick(() => gruppoSchede.value?.querySelector<HTMLElement>(`[data-testid="talos-chats-filter-${prossimo}"]`)?.focus())
+/*
+ * UI-161 (Desktop 05/11 16:48): the header (title, search, Options, «New», status tabs with the sliding indicator and the arrow
+ * keys, count) lives in the shared `TalosMobileElencoTesta.vue`, the same piece as Code. Portrait and tablet render as before
+ * (`chatsTestaCaratterizzazione.test.ts`); a phone lying sideways gets the two-row header.
+ */
+function scegliScheda(id: string): void {
+    if ((TALOS_FILTRI_STATO_CHAT as readonly string[]).includes(id)) filtroStato.value = id as TalosFiltroStatoChat
 }
 
 const facetteAccese = computed(() => talosFacetteAttive(facette.value))
@@ -789,160 +782,44 @@ function act(
          header height (single-class specificity tie — stylesheet order wins),
          clipping the last chat row behind the shell's overflow-hidden. -->
     <div class="relative flex flex-col" :class="props.embedded ? 'min-h-0' : 'min-h-full'" data-testid="talos-chats-screen">
-        <!-- ⭐ A3-84 — che posto è questo, come nelle stazioni (Memoria, Note): il titolo e una riga sola che dice cosa
-             c'è e come si agisce. Nel pannello del tablet no: il pannello ha già la sua intestazione (owner, 25/09). -->
-        <TalosMobilePageHeader
-            v-if="!props.embedded"
-            class="px-[var(--talos-space-page)] pt-[var(--talos-space-section)]"
-            :title="t('navigation.chats')"
-            :subtitle="t('chats.subtitle')"
-            :sheet-title="false"
-            subtitle-testid="talos-chats-subtitle"
+        <!-- ⭐ A3-84 / UI-161: the station header, shared with Code. In the tablet panel no title (the panel has its own header). -->
+        <TalosMobileElencoTesta
+            test-id-prefix="talos-chats"
+            :titolo="t('navigation.chats')"
+            :frase="t('chats.subtitle')"
+            :nuova-etichetta="t('chat.newChat')"
+            :nuova-compatta="t('chats.newShort')"
+            :cerca-etichetta="t('chats.search')"
+            :opzioni-etichetta="facetteAccese > 0 ? t('chats.optionsActive', { count: facetteAccese }) : t('chats.options')"
+            :opzioni-accese="facetteAccese"
+            :opzioni-aperte="optionsOpen"
+            :schede-etichetta="t('chats.filterLabel')"
+            :schede="schede"
+            :scheda="filtroStato"
+            :conteggio="countLabel"
+            :tablet="isTablet"
+            :incassata="props.embedded"
+            v-model:testo="query"
+            @update:scheda="scegliScheda"
+            @nuova="newChat"
+            @opzioni="optionsOpen = true"
         >
-            <template #action>
-                <!-- Sul telefono l'azione principale sta accanto al titolo (owner 14/09 per le stazioni; 25/09 per le
-                     chat, dove prende il posto del pulsante flottante). -->
-                <Button
-                    v-if="!isTablet"
+            <template #conteggio-fine>
+                <!-- ⭐ P4-bis (owner 02/10, «Riga del conteggio, icona»): come «Ricerca approfondita»
+                     (`ResearchScreen.vue:792-808`). Nella riga del conteggio e non nella testata: lì l'icona era stata
+                     tolta il 22/08 perché costava spazio. Sparisce mentre la selezione è accesa: la barra ha già l'uscita. -->
+                <button
+                    v-if="!bulk.active.value && selectableIds.length > 0"
                     type="button"
-                    data-testid="talos-chats-new"
-                    :aria-label="t('chat.newChat')"
-                    class="talos-pressable talos-wave-host size-12 shrink-0 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] p-0 text-[var(--talos-accent-text)] hover:bg-[var(--talos-accent-hover)]"
-                    @click="newChat"
-                    @pointerdown="onda.onPointerDown"
+                    data-testid="talos-chats-select-header"
+                    :aria-label="t('chats.selectChats')"
+                    class="talos-pressable ml-auto inline-flex size-11 shrink-0 items-center justify-center rounded-full text-[var(--talos-muted)]"
+                    @click="bulk.enter()"
                 >
-                    <Plus class="size-5" aria-hidden="true" />
-                </Button>
+                    <CheckSquare class="size-4" aria-hidden="true" />
+                </button>
             </template>
-        </TalosMobilePageHeader>
-
-        <div
-            class="flex items-stretch gap-[var(--talos-space-inline)]"
-            :class="props.embedded ? 'px-4 pt-3' : 'mt-[var(--talos-space-section)] px-[var(--talos-space-page)]'"
-        >
-            <div class="relative min-w-0 flex-1">
-                <Search class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--talos-muted)]" aria-hidden="true" />
-                <input
-                    v-model="query"
-                    data-testid="talos-chats-search"
-                    type="search"
-                    :aria-label="t('chats.search')"
-                    :placeholder="t('chats.search')"
-                    class="min-h-touch w-full rounded-[var(--talos-radius-control)] border border-[var(--talos-border)] bg-[var(--talos-panel)] pl-9 pr-3 text-sm text-[var(--talos-text)] outline-none placeholder:text-[var(--talos-muted)] focus:border-[var(--talos-accent)] focus-visible:ring-2 focus-visible:ring-[var(--talos-ring)]"
-                >
-            </div>
-            <!-- Il foglio Opzioni delle stazioni. Il numero dice quanti filtri del foglio sono accesi: una lista più
-                 corta del solito deve dire da sé perché (LibreChat PR #16246, 23/09/2026). -->
-            <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                data-testid="talos-chats-options"
-                :aria-label="facetteAccese > 0 ? t('chats.optionsActive', { count: facetteAccese }) : t('chats.options')"
-                aria-haspopup="dialog"
-                :aria-expanded="optionsOpen"
-                class="relative min-h-touch min-w-touch shrink-0 rounded-[var(--talos-radius-control)] border border-[var(--talos-border)]"
-                @click="optionsOpen = true"
-            >
-                <SlidersHorizontal class="size-5" aria-hidden="true" />
-                <span
-                    v-if="facetteAccese > 0"
-                    data-testid="talos-chats-options-active"
-                    aria-hidden="true"
-                    class="absolute -right-1.5 -top-1.5 grid min-h-[var(--talos-space-section)] min-w-[var(--talos-space-section)] place-items-center rounded-full bg-[var(--talos-accent)] px-[calc(var(--talos-space-inline)/2)] text-3xs font-semibold tabular-nums text-[var(--talos-accent-contrast)]"
-                >{{ facetteAccese }}</span>
-            </Button>
-            <!-- Sul tablet a tutta pagina «Nuova chat» con l'etichetta, nella riga degli strumenti (owner 13/09 per le
-                 stazioni). -->
-            <Button
-                v-if="!props.embedded && isTablet"
-                type="button"
-                data-testid="talos-chats-new"
-                :aria-label="t('chat.newChat')"
-                class="talos-pressable talos-wave-host min-h-touch shrink-0 gap-2 rounded-[var(--talos-radius-control)] bg-[var(--talos-accent)] px-5 text-sm font-medium text-[var(--talos-accent-text)] hover:bg-[var(--talos-accent-hover)]"
-                @click="newChat"
-                @pointerdown="onda.onPointerDown"
-            >
-                <Plus class="size-5" aria-hidden="true" />
-                <span>{{ t('chat.newChat') }}</span>
-            </Button>
-            <!-- Owner 2026-07-27 added a header button here because holding a
-                 row to select went unnoticed. Owner 2026-08-22, reversing that:
-                 the icon costs too much header space and hold-to-select (the
-                 long-press timer below, plus the row context-menu's "select"
-                 action) is enough on its own - removed, not hidden, so a later
-                 pass does not read this as an oversight and bring it back. -->
-
-            <!-- Embedded (tablet panel): compact inline New keeps the narrow
-                 panel tidy. Full-page uses the floating FAB (owner Claude-style). -->
-            <Button
-                v-if="props.embedded"
-                type="button"
-                data-testid="talos-chats-new"
-                :aria-label="t('chat.newChat')"
-                class="talos-pressable min-h-touch gap-2 rounded-xl bg-[var(--talos-accent,var(--primary))] px-3 text-sm text-[var(--talos-accent-contrast,var(--primary-foreground))]"
-                @click="newChat"
-            >
-                <MessageSquarePlus class="size-4" aria-hidden="true" />
-                {{ t('chats.newShort') }}
-            </Button>
-        </div>
-
-        <!-- ⭐ A3-84 — le schede di stato, con quante chat ha ciascuna (i numeri contano il foglio, non la ricerca).
-             Un radiogroup come nelle stazioni: sono alternative, e l'indicatore SCIVOLA da dov'era. -->
-        <div
-            ref="gruppoSchede"
-            role="radiogroup"
-            :aria-label="t('chats.filterLabel')"
-            data-testid="talos-chats-filters"
-            class="mt-[var(--talos-space-card)] flex min-h-touch items-center gap-[var(--talos-space-inline)] overflow-x-auto border-b border-[var(--talos-border)] [scrollbar-width:none]"
-            :class="props.embedded ? 'mx-4' : 'mx-[var(--talos-space-page)]'"
-            @keydown="frecciaSchede"
-        >
-            <button
-                v-for="scheda in schede"
-                :key="scheda.id"
-                type="button"
-                role="radio"
-                :aria-checked="filtroStato === scheda.id"
-                :tabindex="filtroStato === scheda.id ? 0 : -1"
-                :data-testid="`talos-chats-filter-${scheda.id}`"
-                :class="[
-                    'talos-pressable talos-wave-host relative inline-flex min-h-touch shrink-0 items-center gap-[var(--talos-space-inline)] whitespace-nowrap rounded-[var(--talos-radius-control)] px-[var(--talos-space-control)] text-xs',
-                    filtroStato === scheda.id ? 'text-[var(--talos-text)]' : 'text-[var(--talos-muted)]',
-                ]"
-                @click="filtroStato = scheda.id"
-                @pointerdown="onda.onPointerDown"
-            >
-                <span>{{ scheda.label }}</span>
-                <small class="text-2xs tabular-nums">{{ scheda.count }}</small>
-                <span
-                    v-if="filtroStato === scheda.id"
-                    data-talos-indicator
-                    aria-hidden="true"
-                    class="talos-calm-indicator absolute bottom-0 left-[var(--talos-space-control)] right-[var(--talos-space-control)] h-[2px] rounded-full bg-[var(--talos-accent)]"
-                />
-            </button>
-        </div>
-        <div
-            class="flex min-h-touch items-center text-xs text-[var(--talos-muted)]"
-            :class="props.embedded ? 'px-5' : 'px-[var(--talos-space-page)]'"
-        >
-            <span role="status" aria-live="polite" data-testid="talos-chats-count">{{ countLabel }}</span>
-            <!-- ⭐ P4-bis (owner 02/10, «Riga del conteggio, icona»): come «Ricerca approfondita»
-                 (`ResearchScreen.vue:792-808`). Nella riga del conteggio e non nella testata: lì l'icona era stata
-                 tolta il 22/08 perché costava spazio. Sparisce mentre la selezione è accesa: la barra ha già l'uscita. -->
-            <button
-                v-if="!bulk.active.value && selectableIds.length > 0"
-                type="button"
-                data-testid="talos-chats-select-header"
-                :aria-label="t('chats.selectChats')"
-                class="talos-pressable ml-auto inline-flex size-11 shrink-0 items-center justify-center rounded-full text-[var(--talos-muted)]"
-                @click="bulk.enter()"
-            >
-                <CheckSquare class="size-4" aria-hidden="true" />
-            </button>
-        </div>
+        </TalosMobileElencoTesta>
         <p v-if="contenutoNonLetto" role="alert" data-testid="talos-chats-content-failed" class="px-5 pb-2 text-xs leading-5 text-[var(--talos-danger,#dc5b5b)]">
             {{ t('chats.contentReadFailed') }}
         </p>
@@ -1105,8 +982,16 @@ function act(
                         `right-1` che lo stacca dal bordo. Non è un numero a occhio,
                         è la somma di due misure che stanno qui accanto — se il
                         pulsante cambia taglia, va cambiata anche questa.
+
+                        ⛔ `z-[1]`, NON `z-10` (Pad 11/12, v3598): di lato la testa
+                        (`TalosMobileElencoTesta.vue`) è sticky a z-index 10 nello
+                        stesso scorritore; a pari valore vince chi viene dopo, cioè
+                        ogni riga, e il ⋮ rubava il tocco a «+ Nuova». 1 basta a
+                        stare sopra il bottone della riga (che premuto fa da
+                        contesto a z 0); il menu va su `body` a z-[110].
+                        Prova: `chatsMenuSottoLaTesta.test.ts`.
                     -->
-                    <div v-if="!bulk.active.value" class="absolute right-1 top-1 z-10">
+                    <div v-if="!bulk.active.value" class="absolute right-1 top-1 z-[1]">
                         <TalosRowActions
                             :ref="(istanza) => registraMenu(session.id, istanza)"
                             :test-id="`talos-chats-menu-${session.id}`"
@@ -1198,7 +1083,7 @@ function act(
                         @contextmenu.prevent="apriMenuDiRiga(session.id)"
                     >
                     <!-- ⋮, tieni-premuto e tasto destro: lo stesso menu (vedi sopra). -->
-                    <div v-if="!bulk.active.value" class="absolute right-1 top-1 z-10">
+                    <div v-if="!bulk.active.value" class="absolute right-1 top-1 z-[1]">
                         <TalosRowActions
                             :ref="(istanza) => registraMenu(session.id, istanza)"
                             :test-id="`talos-chats-menu-${session.id}`"

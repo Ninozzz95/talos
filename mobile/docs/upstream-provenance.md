@@ -1,115 +1,116 @@
 # TALOS Mobile - Upstream Provenance
 
-Registro delle decisioni upstream per la lane mobile. Ogni riga registra
-versione, licenza, provenance, compatibilita e rollback. Regola: adottare
-l'upstream reale pinnato; adattare solo contratti, identita e policy AVM;
-mai ricreare localmente un comportamento che un upstream approvato possiede.
+Log of upstream decisions for the mobile lane. Each entry records version,
+license, provenance, compatibility and rollback. Rule: adopt the real, pinned
+upstream; adapt only AVM contracts, identity and policy; never recreate
+locally a behavior that an approved upstream already owns.
 
-Fonti primarie ispezionate il 2026-07-18 (charter §3):
+Primary sources inspected on 2026-07-18 (charter §3):
 
-- Capacitor v8 architettura e plugin boundary: <https://capacitorjs.com/docs>
+- Capacitor v8 architecture and plugin boundary: <https://capacitorjs.com/docs>
 - Android offline-first data layer: <https://developer.android.com/topic/architecture/data-layer/offline-first>
 - Android data-layer repository boundary: <https://developer.android.com/topic/architecture/data-layer>
-- Rust Android Tier-2 targets e NDK LTS: <https://doc.rust-lang.org/rustc/platform-support/android.html>
-- shadcn-vue Dialog/Drawer composizione responsive: <https://www.shadcn-vue.com/docs/components/dialog>, <https://v3.shadcn-vue.com/docs/components/drawer>
-- Kimi Code K3 configurazione: <https://moonshotai.github.io/kimi-code/en/configuration/config-files.html>
-- JSON Schema Draft 2020-12 e oggetti chiusi:
+- Rust Android Tier-2 targets and NDK LTS: <https://doc.rust-lang.org/rustc/platform-support/android.html>
+- shadcn-vue Dialog/Drawer responsive composition: <https://www.shadcn-vue.com/docs/components/dialog>, <https://v3.shadcn-vue.com/docs/components/drawer>
+- Kimi Code K3 configuration: <https://moonshotai.github.io/kimi-code/en/configuration/config-files.html>
+- JSON Schema Draft 2020-12 and closed objects:
   <https://json-schema.org/draft/2020-12>,
   <https://json-schema.org/understanding-json-schema/reference/object>
-- Design Tokens Community Group Format Module stabile `2025.10`:
+- Design Tokens Community Group Format Module, stable `2025.10`:
   <https://www.designtokens.org/TR/2025.10/format/>
-- Node.js type stripping, baseline documentata `v22.18.0`:
+- Node.js type stripping, documented baseline `v22.18.0`:
   <https://nodejs.org/download/release/v22.18.0/docs/api/typescript.html>
 
-## Pin congelati (M0/M1 research manifest, 2026-07-18)
+## Frozen pins (M0/M1 research manifest, 2026-07-18)
 
-| Dipendenza | Versione | Licenza | Uso previsto | Compatibilita |
+| Dependency | Version | License | Intended use | Compatibility |
 |---|---:|---|---|---|
-| `@capacitor/core` | 8.4.2 | MIT | bridge nativo | Android/iOS; Capacitor 8 CLI richiede Node 22+ |
-| `@capacitor/cli` | 8.4.2 | MIT | `cap sync/add` | allineata a core |
-| `@capacitor/android` | 8.4.2 | MIT | piattaforma Android | richiede JDK 21 (capacitor.build.gradle -> JavaVersion.VERSION_21), Android SDK, AGP 8.13.0 |
-| `@capacitor/app` | 8.1.1 | MIT | lifecycle/back button | plugin ufficiale |
-| `@capacitor/keyboard` | 8.0.5 | MIT | tastiera virtuale | plugin ufficiale |
-| `@capacitor/status-bar` | 8.0.3 | MIT | safe area/status bar | plugin ufficiale |
-| `@capacitor/preferences` | 8.0.1 | MIT | preferenze semplici | solo non-segrete; Vault e M2 |
-| `vue` | 3.5.40 | MIT | UI framework | allineata al desktop |
-| `vue-router` | 5.2.0 | MIT | routing shell | history Capacitor-safe |
-| `@vueuse/core` | 14.3.0 | MIT | composable utility | gia in uso desktop |
-| `vite` | 7.3.6 | MIT | build (baseline mobile compatibile con gli SFC upstream congelati) | pin amendment 2026-07-20 |
-| `@vitejs/plugin-vue` | 6.0.8 | MIT | SFC | con vite 7 |
-| `typescript` | 5.9.3 | Apache-2.0 | compilatore classico richiesto da vue-tsc@3.3.7 | pin amendment 2026-07-20 |
-| `vitest` | 4.1.10 | MIT | unit test M1+ | solo dopo autorizzazione install |
-| `shadcn-vue` CLI | 2.8.0 | MIT | generatore Drawer/Dialog | sorgente generato e posseduto nel repo; hash upstream e adattamenti TALOS revisionati sono registrati separatamente |
-| `reka-ui` | 2.10.1 | MIT | primitive headless | stessa base del desktop |
-| `vaul-vue` | 0.4.1 | MIT | drawer gesture | dipendenza Drawer shadcn-vue |
-| `tailwindcss` | 4.3.3 | MIT | utility CSS | token bridge come desktop |
-| `@tailwindcss/vite` | 4.3.3 | MIT | integrazione | con tailwind 4 |
-| `@lucide/vue` | 1.25.0 | ISC | icone | stessa famiglia desktop |
-| `zod` | 4.4.3 | MIT | contratti runtime | allineata a validator |
-| `@playwright/test` | 1.61.1 | Apache-2.0 | E2E M1+ | stessa pin del desktop |
-| `jsdom` | 29.1.1 | MIT | DOM test | harness unit |
+| `@capacitor/core` | 8.4.2 | MIT | native bridge | Android/iOS; Capacitor 8 CLI requires Node 22+ |
+| `@capacitor/cli` | 8.4.2 | MIT | `cap sync/add` | aligned with core |
+| `@capacitor/android` | 8.4.2 | MIT | Android platform | requires JDK 21 (capacitor.build.gradle -> JavaVersion.VERSION_21), Android SDK, AGP 8.13.0 |
+| `@capacitor/app` | 8.1.1 | MIT | lifecycle/back button | official plugin |
+| `@capacitor/keyboard` | 8.0.5 | MIT | virtual keyboard | official plugin |
+| `@capacitor/status-bar` | 8.0.3 | MIT | safe area/status bar | official plugin |
+| `@capacitor/preferences` | 8.0.1 | MIT | simple preferences | non-secret only; Vault is M2 |
+| `vue` | 3.5.40 | MIT | UI framework | aligned with desktop |
+| `vue-router` | 5.2.0 | MIT | shell routing | Capacitor-safe history |
+| `@vueuse/core` | 14.3.0 | MIT | composable utilities | already used on desktop |
+| `vite` | 7.3.6 | MIT | build (mobile baseline compatible with the frozen upstream SFCs) | pin amendment 2026-07-20 |
+| `@vitejs/plugin-vue` | 6.0.8 | MIT | SFC | with vite 7 |
+| `typescript` | 5.9.3 | Apache-2.0 | classic compiler required by vue-tsc@3.3.7 | pin amendment 2026-07-20 |
+| `vitest` | 4.1.10 | MIT | unit tests M1+ | only after install authorization |
+| `shadcn-vue` CLI | 2.8.0 | MIT | Drawer/Dialog generator | generated source owned in the repo; upstream hashes and reviewed TALOS adaptations are recorded separately |
+| `reka-ui` | 2.10.1 | MIT | headless primitives | same base as desktop |
+| `vaul-vue` | 0.4.1 | MIT | drawer gestures | shadcn-vue Drawer dependency |
+| `tailwindcss` | 4.3.3 | MIT | utility CSS | token bridge as on desktop |
+| `@tailwindcss/vite` | 4.3.3 | MIT | integration | with tailwind 4 |
+| `@lucide/vue` | 1.25.0 | ISC | icons | same family as desktop |
+| `zod` | 4.4.3 | MIT | runtime contracts | aligned with validator |
+| `@playwright/test` | 1.61.1 | Apache-2.0 | E2E M1+ | same pin as desktop |
+| `jsdom` | 29.1.1 | MIT | DOM tests | unit harness |
 
-**Decisione (charter §3):** ADOPT Capacitor, Vue, shadcn-vue (sorgente
-generato), reka-ui e vaul-vue direttamente alle versioni esatte. ADAPT solo
-contratti, identita e policy AVM. Non ricreare Drawer, Dialog, lifecycle
-Android, code di persistenza o bridge nativi quando un upstream approvato li
-possiede. M2 encryption, M3 inference, M6 cryptography e M7 WASM runtime
-restano **unpinned e bloccati** finche le loro decisioni dedicate di
-ricerca/sicurezza non vengono approvate.
+**Decision (charter §3):** ADOPT Capacitor, Vue, shadcn-vue (generated
+source), reka-ui and vaul-vue directly at the exact versions. ADAPT only AVM
+contracts, identity and policy. Do not recreate Drawer, Dialog, Android
+lifecycle, persistence queues or native bridges when an approved upstream
+owns them. M2 encryption, M3 inference, M6 cryptography and M7 WASM runtime
+remain **unpinned and blocked** until their dedicated research/security
+decisions are approved.
 
-## Decisione pin toolchain build (amendment Codex 2026-07-20)
+## Build toolchain pin decision (Codex amendment 2026-07-20)
 
-Al primo install+build reale i pin `typescript@7.0.2` e `vite@8.1.5` non
-compilano il progetto. Amendment autorevole Codex
+On the first real install+build, the pins `typescript@7.0.2` and `vite@8.1.5`
+do not compile the project. Authoritative Codex amendment
 `CODEX-TO-KIMI-M1-PIN-AMENDMENT.md`:
 
-- **ADOPT `typescript@5.9.3`** (Apache-2.0): compilatore classico compatibile
-  con `vue-tsc@3.3.7`, che risolve `typescript/lib/tsc`. Baseline richiesta dal
-  gate `vue-tsc -b`.
-- **ADOPT `vite@7.3.6`** (MIT): baseline mobile di produzione; il suo transform
-  SFC risolve i props base reka-ui degli SFC upstream congelati senza alias,
-  `@vue-ignore`, patch o modifica delle export map.
-- **DEFER `typescript@7.0.2` (toolchain nativa/tsgo):** non esporta l'API
-  Strada `typescript/lib/tsc` usata da `vue-tsc`; rivalutabile solo quando
-  `vue-tsc` dichiara e prova una API compatibile. Nessun secondo compiler
-  installato ora.
-- **DEFER `vite@8.1.5` (Rolldown):** richiede un conformance gate dedicato che
-  compili i 24 file upstream senza workaround. Fino ad allora resta upgrade
-  differito.
-- **REJECT** upgrade di `reka-ui`, modifica di `Button.vue`, `paths` speciali,
-  `@vue-ignore`, patch di `node_modules`: la combinazione conservativa risolve
-  la causa senza intaccare provenance o hash conformance (24/24 invariata).
+- **ADOPT `typescript@5.9.3`** (Apache-2.0): classic compiler compatible
+  with `vue-tsc@3.3.7`, which resolves `typescript/lib/tsc`. Baseline required
+  by the `vue-tsc -b` gate.
+- **ADOPT `vite@7.3.6`** (MIT): production mobile baseline; its SFC transform
+  resolves the reka-ui base props of the frozen upstream SFCs without aliases,
+  `@vue-ignore`, patches or changes to the export maps.
+- **DEFER `typescript@7.0.2` (native toolchain/tsgo):** it does not export the
+  Strada API `typescript/lib/tsc` used by `vue-tsc`; to be re-evaluated only
+  when `vue-tsc` declares and proves a compatible API. No second compiler is
+  installed now.
+- **DEFER `vite@8.1.5` (Rolldown):** requires a dedicated conformance gate that
+  compiles the 24 upstream files without workarounds. Until then it stays a
+  deferred upgrade.
+- **REJECT** upgrading `reka-ui`, changing `Button.vue`, special `paths`,
+  `@vue-ignore`, patching `node_modules`: the conservative combination fixes
+  the cause without affecting provenance or hash conformance (24/24 unchanged).
 
-Rollback: ripristinare le due righe pin ai valori precedenti e rigenerare il
-lockfile; nessun altro file cambia. Le altre dipendenze e i 24 file
-hash-locked restano invariati.
+Rollback: restore the two pin rows to their previous values and regenerate the
+lockfile; no other file changes. The other dependencies and the 24
+hash-locked files stay unchanged.
 
-## Decisione contratti M0 (remediation 2026-07-18)
+## M0 contract decision (remediation 2026-07-18)
 
-- **ADAPT JSON Schema Draft 2020-12:** envelope e payload applicano semantica
-  equivalente a `required`, discriminatore costante e
-  `additionalProperties: false`; le revisioni sono coerenti a livello di
-  snapshot.
-- **ADAPT il contratto V6 esistente:** `TalosMobileDesignTokens` usa la stessa
-  struttura portabile `TalosThemeIdentity` del desktop. Canvas, DOM, FPS, DPR
-  e implementazione dell'animazione restano desktop-owned.
-- **DEFER DTCG 2025.10:** e il formato upstream preferito per un futuro adapter
-  di scambio interoperabile, ma non sostituisce silenziosamente il wire
-  contract V6 attuale. La migrazione richiede fixture desktop/mobile e una
-  versione di envelope dedicata.
-- **REJECT Ajv/Zod per M0:** nessuna nuova dipendenza e necessaria per questo
-  gate circoscritto. I due parser restano indipendenti e sono vincolati da test
-  differenziali comuni; l'adozione di un validatore schema upstream verra
-  rivalutata quando il contratto diventera un workspace package pubblicabile.
+- **ADAPT JSON Schema Draft 2020-12:** envelope and payload apply semantics
+  equivalent to `required`, a constant discriminator and
+  `additionalProperties: false`; revisions are consistent at the
+  snapshot level.
+- **ADAPT the existing V6 contract:** `TalosMobileDesignTokens` uses the same
+  portable `TalosThemeIdentity` structure as the desktop. Canvas, DOM, FPS, DPR
+  and the animation implementation remain desktop-owned.
+- **DEFER DTCG 2025.10:** it is the preferred upstream format for a future
+  interoperable exchange adapter, but it does not silently replace the current
+  V6 wire contract. Migration requires desktop/mobile fixtures and a
+  dedicated envelope version.
+- **REJECT Ajv/Zod for M0:** no new dependency is needed for this narrow
+  gate. The two parsers stay independent and are bound by shared differential
+  tests; adopting an upstream schema validator will be re-evaluated when the
+  contract becomes a publishable workspace package.
 
-## Stato installazione
+## Installation status
 
-- M0: **zero dipendenze installate**. I package `contracts` e `design-tokens`
-  non hanno dipendenze; i test usano `node --test` con type stripping nativo.
-- M1 prodotto: nessuna installazione autorizzata al momento del charter; la
-  generazione del progetto Capacitor/shadcn-vue avviene solo in
-  `.tools/research/kimi-mobile-m1/` (usa-e-getta) dopo sblocco finestra
-  installazioni.
+- M0: **zero dependencies installed**. The `contracts` and `design-tokens`
+  packages have no dependencies; tests use `node --test` with native type
+  stripping.
+- M1 product: no installation was authorized at the time of the charter;
+  generation of the Capacitor/shadcn-vue project happens only in
+  `.tools/research/kimi-mobile-m1/` (throwaway) after the installation window
+  is unlocked.
 
 ## Chat thread parity P1.3-A (2026-07-22)
 
@@ -513,89 +514,90 @@ inventoried `npx cap sync android` gate is complete.
   and physical Android gates. Rollback never deletes unresolved encrypted
   authorization activity.
 
-## Compatibilita host (ultimo gate 2026-07-22)
+## Host compatibility (last gate 2026-07-22)
 
-- Node 24.18.0 e npm 11.16.0 presenti; runtime M1 pinnato a
-  `engines.node >=24.18.0 <25` (Capacitor 8 CLI richiede solo Node 22+).
-- Requisito compilazione Android: JDK 21 (il `capacitor.build.gradle`
-  generato fissa `JavaVersion.VERSION_21`; supera il precedente requisito
-  documentato). Il gate usa Eclipse Temurin `21.0.11+10` come archivio
-  portabile sotto `.tools/jdk`, senza installazione host o modifica permanente
-  di `JAVA_HOME`; SHA-256 archivio Adoptium
+- Node 24.18.0 and npm 11.16.0 present; M1 runtime pinned to
+  `engines.node >=24.18.0 <25` (Capacitor 8 CLI only requires Node 22+).
+- Android build requirement: JDK 21 (the generated `capacitor.build.gradle`
+  fixes `JavaVersion.VERSION_21`; this supersedes the previously documented
+  requirement). The gate uses Eclipse Temurin `21.0.11+10` as a portable
+  archive under `.tools/jdk`, with no host installation or permanent change
+  to `JAVA_HOME`; Adoptium archive SHA-256
   `d3625e7cadf23787ea540229544b6e2ab494b3b54da1801879e583e1dfee0a64`.
-- Android SDK e adb sono presenti nel profilo utente con Platform 36,
-  Build Tools 35.0.0/36.0.0 e Command-line Tools `latest`; le variabili
-  `ANDROID_HOME`/`ANDROID_SDK_ROOT` vengono impostate solo nel processo di
-  build. `gradlew test assembleDebug --no-daemon` e riuscito; debug APK
+- Android SDK and adb are present in the user profile with Platform 36,
+  Build Tools 35.0.0/36.0.0 and Command-line Tools `latest`; the
+  `ANDROID_HOME`/`ANDROID_SDK_ROOT` variables are set only in the build
+  process. `gradlew test assembleDebug --no-daemon` succeeded; debug APK
   SHA-256 `fbba81cae06b2bdaa145ab73d4ed3177e8843311c5fb47d38cd1457e2708d3bd`.
-  La verifica device resta aperta: `adb.exe` termina sull'host con
-  `0xC0000135` prima di enumerare dispositivi, quindi install e launch non sono
-  ancora dichiarati verdi.
+  Device verification remains open: `adb.exe` exits on the host with
+  `0xC0000135` before enumerating devices, so install and launch are not
+  yet declared green.
 
-## llama.cpp — motore locale (aggiornato 2026-10-22)
+## llama.cpp — local engine (updated 2026-10-22)
 
-- **ADOPT DIRECTLY** `ggml-org/llama.cpp` come sottomodulo
-  `mobile/third_party/llama.cpp`, licenza MIT. Pin: tag **`v0.7.0`** (b11669),
-  commit `620d2225c` (2026-10-21), la stessa versione del motore desktop: un
-  solo llama.cpp per tutta TALOS. Precedente: `0c1e57098` (b11312, 2026-10-01).
-- Adattamenti per v0.7.0: le tre patch OpenCL `0002`-`0004` rigenerate dai loro
-  generatori sul nuovo sorgente (14 punti di chiamata invece di 12), e il JNI
-  allineato a `common/chat.h` (`prompt.str()`, `common_chat_input`, parser
-  copiato dalla sessione). Lo stato salvato su disco passa alla versione 4
-  (`LLAMA_STATE_SEQ_VERSION`): i prefissi congelati con la versione precedente
-  vengono rifiutati e ricostruiti.
-- **Binari NPU ricompilati** dalla stessa v0.7.0 con l'Hexagon SDK 6.6.0.0
-  ufficiale (Hexagon Clang 19.0.07, NDK r27, `GGML_BACKEND_DL`). Impronte:
+- **ADOPT DIRECTLY** `ggml-org/llama.cpp` as the submodule
+  `mobile/third_party/llama.cpp`, MIT license. Pin: tag **`v0.7.0`** (b11669),
+  commit `620d2225c` (2026-10-21), the same version as the desktop engine: a
+  single llama.cpp for all of TALOS. Previous: `0c1e57098` (b11312, 2026-10-01).
+- Adaptations for v0.7.0: the three OpenCL patches `0002`-`0004` regenerated by
+  their generators on the new source (14 call sites instead of 12), and the JNI
+  aligned with `common/chat.h` (`prompt.str()`, `common_chat_input`, parser
+  copied from the session). The state saved on disk moves to version 4
+  (`LLAMA_STATE_SEQ_VERSION`): prefixes frozen with the previous version
+  are rejected and rebuilt.
+- **NPU binaries rebuilt** from the same v0.7.0 with the official Hexagon SDK
+  6.6.0.0 (Hexagon Clang 19.0.07, NDK r27, `GGML_BACKEND_DL`). Fingerprints:
   `6ac4c63f…13a1` (`libggml-hexagon.so`), `1e32e8fd…f3bc` (v73),
   `925de297…6e86` (v75), `83187191…aae2` (v79), `c801430b…fece` (v81).
-  Il modo d'energia dell'NPU resta quello predefinito di upstream (burst).
-- Misura sul Pad (Snapdragon 8 Elite), binari pubblicati da llama.cpp,
-  b11312 contro v0.7.0, `llama-perplexity` 4×512: CPU identica (LFM2.5-2.6B
-  Q4_0 23,377; Q4_K_M 27,473), NPU corretta in tutte e due (Q4_0 23,25 →
-  23,41; Q4_K_M 26,93 → 26,65). La GPU OpenCL dei binari pubblicati si ferma
-  su LFM2.5 con l'errore OpenCL -54 in TUTTE E DUE le versioni (difetto di
-  upstream già presente, coperto nell'app dalle patch `0002`-`0004`).
-- Rollback: riportare il gitlink a `0c1e57098` insieme al JNI, alle patch e ai
-  binari NPU della b11312 (stesso commit).
+  The NPU power mode stays at the upstream default (burst).
+- Measured on a test tablet (Snapdragon 8 Elite), binaries published by
+  llama.cpp, b11312 versus v0.7.0, `llama-perplexity` 4×512: CPU identical
+  (LFM2.5-2.6B Q4_0 23.377; Q4_K_M 27.473), NPU correct in both (Q4_0 23.25 →
+  23.41; Q4_K_M 26.93 → 26.65). The OpenCL GPU of the published binaries stops
+  on LFM2.5 with OpenCL error -54 in BOTH versions (an existing upstream
+  defect, covered in the app by the `0002`-`0004` patches).
+- Rollback: return the gitlink to `0c1e57098` together with the JNI, the
+  patches and the b11312 NPU binaries (same commit).
 
-### Pin precedente (2026-10-01)
+### Previous pin (2026-10-01)
 
 - Pin: tag `b11312`, commit
-  `0c1e57098` (2026-10-01). Precedente: `451b89bae` (b10903 + un commit di
-  sola CI, 2026-09-11); nessuna patch locale (merge-base = pin).
-- Motivo dell'aggiornamento: K-quant sull'NPU Hexagon
+  `0c1e57098` (2026-10-01). Previous: `451b89bae` (b10903 + one CI-only
+  commit, 2026-09-11); no local patches (merge-base = pin).
+- Reason for the update: K-quants on the Hexagon NPU
   ([#28994](https://github.com/ggml-org/llama.cpp/pull/28994), 2026-09-16;
-  Q5_K [#29123](https://github.com/ggml-org/llama.cpp/pull/29123)). Misura sul
-  Pad (Snapdragon 8 Elite, Qwen3-4B Q4_K_M): lettura NPU 1.062,6 t/s contro
-  46,4 del pin precedente; perplessità +0,1 % rispetto alla CPU.
-- Adattamento: `talos_genera_speculativo` (solo ricerca) passa a
-  `common_batch` + `llama_process`, come `examples/speculative-simple` di
-  b11312; `common_batch_clear/add` non esistono più a monte.
-- **Binari NPU — nella release (decisione dell'owner, 2026-10-01).** Compilati
-  da noi con l'Hexagon SDK **6.6.0.0** ufficiale, scaricato dal Qualcomm
-  Software Center dopo l'accettazione del PKLA (Product Kit License Agreement,
-  Qualcomm Technologies International, Ltd.), dalla stessa b11312: lato ARM
-  `libggml-hexagon.so` (spedito come `libtalos-npu-hexagon.so`) e skel
+  Q5_K [#29123](https://github.com/ggml-org/llama.cpp/pull/29123)). Measured on
+  a test tablet (Snapdragon 8 Elite, Qwen3-4B Q4_K_M): NPU prompt reading
+  1,062.6 t/s versus 46.4 with the previous pin; perplexity +0.1% relative to
+  the CPU.
+- Adaptation: `talos_genera_speculativo` (research only) moves to
+  `common_batch` + `llama_process`, like `examples/speculative-simple` in
+  b11312; `common_batch_clear/add` no longer exist upstream.
+- **NPU binaries — in the release (owner decision, 2026-10-01).** Built by us
+  with the official Hexagon SDK **6.6.0.0**, downloaded from the Qualcomm
+  Software Center after accepting the PKLA (Product Kit License Agreement,
+  Qualcomm Technologies International, Ltd.), from the same b11312: ARM side
+  `libggml-hexagon.so` (shipped as `libtalos-npu-hexagon.so`) and skel
   `libggml-htp-v73/75/79/81.so` (Hexagon Clang 19.0.07, qaic 01.00.51).
-  Impronte: `481e5683…a874`, `e5261db8…cdaa`, `bfc86e26…2c18`,
-  `e02c451c…f307`, `a1aa2cba…8a71`. Prestazioni sul Pad uguali ai binari
-  pubblicati da llama.cpp (prima parola 1,0 s, 16 t/s).
-- **Conformità al PKLA**: il modulo NPU si carica solo dopo che l'utente ha
-  accettato in app le condizioni del software Qualcomm (`TalosNpuTerms`,
-  versione `npu-qualcomm-v1`, PKLA 2.1 b); i file escono dall'APK senza
-  modifiche (`keepDebugSymbols`, verificato da
-  `scripts/verify-npu-unmodified.mjs`, PKLA 3.9); la build si ferma su
-  licenze GPL/LGPL/AGPL o non note (AboutLibraries `strictMode FAIL` per
-  Android, `scripts/verify-licenses.mjs` per npm, PKLA 3.6); avviso Qualcomm e
-  licenze complete in Impostazioni → Note legali (PKLA 3.8).
-- Rollback: riportare il gitlink a `451b89bae` insieme al JNI (stesso commit).
+  Fingerprints: `481e5683…a874`, `e5261db8…cdaa`, `bfc86e26…2c18`,
+  `e02c451c…f307`, `a1aa2cba…8a71`. Performance on the test tablet matches the
+  binaries published by llama.cpp (first word 1.0 s, 16 t/s).
+- **PKLA compliance**: the NPU module loads only after the user has
+  accepted the Qualcomm software terms in the app (`TalosNpuTerms`,
+  version `npu-qualcomm-v1`, PKLA 2.1 b); the files leave the APK without
+  modification (`keepDebugSymbols`, verified by
+  `scripts/verify-npu-unmodified.mjs`, PKLA 3.9); the build stops on
+  GPL/LGPL/AGPL or unknown licenses (AboutLibraries `strictMode FAIL` for
+  Android, `scripts/verify-licenses.mjs` for npm, PKLA 3.6); the Qualcomm notice
+  and full licenses are in Settings → Legal notices (PKLA 3.8).
+- Rollback: return the gitlink to `451b89bae` together with the JNI (same commit).
 
 ## Rollback
 
-- Ogni pin e revocabile restituendo la riga in questo file e rimuovendo la
-  dipendenza dai package interessati; nessun artefatto M0 dipende da questi
-  pacchetti (M0 e dependency-free), quindi il rollback di M0 = eliminazione
-  dei file M0, senza effetti su desktop/core/validator.
-- Per M1+: il rollback di una dipendenza richiede la rimozione dal lockfile
-  mobile, la riesecuzione dei gate focalizzati e la registrazione del motivo
-  nel manifest M1.
+- Every pin is revocable by reverting its row in this file and removing the
+  dependency from the affected packages; no M0 artifact depends on these
+  packages (M0 is dependency-free), so the M0 rollback = deleting the M0
+  files, with no effect on desktop/core/validator.
+- For M1+: rolling back a dependency requires removing it from the mobile
+  lockfile, re-running the focused gates and recording the reason in the M1
+  manifest.

@@ -3,6 +3,27 @@ import { Capacitor } from '@capacitor/core'
 import { talosDettaturaAnnota, talosDictationEngine, type TalosDictationEngine } from '@/services/dictation'
 import type { TalosDictationErrorCode } from '@/lib/dictationPolicy'
 import { talosSegnaVoce } from '@/lib/voce/voceInCorso'
+import type { numeriDettati } from '../../../harness-ui/src/dettatura/numeri-dettati-it.mjs'
+
+/**
+ * 029 (18/12/2026): the number reader is ~10 KB minified and sat in the first chunk, which pushed it over its budget
+ * (679,993 > 669,000 bytes). It loads on demand instead: fetched when a dictation starts, so it is ready long before the
+ * final text; a final that arrives first waits for it, and if it never loads the text is written as spoken.
+ */
+let numeriPronti: typeof numeriDettati | null = null
+let numeriInArrivo: Promise<typeof numeriDettati> | null = null
+export function talosCaricaNumeriDettati(): Promise<typeof numeriDettati> {
+    numeriInArrivo ??= import('../../../harness-ui/src/dettatura/numeri-dettati-it.mjs').then(
+        (m) => (numeriPronti = m.numeriDettati),
+        (e: unknown) => { numeriInArrivo = null; throw e },
+    )
+    return numeriInArrivo
+}
+
+/** La frase del ripiego sul sistema: il modello sul dispositivo ancora in verifica ha la sua (0.1.54), gli altri motivi «non ha finito». */
+export function talosDictationFallbackKey(code: string): 'chat.dictationLocalVerifying' | 'chat.dictationLocalFallback' {
+    return code === 'TALOS_ASR_DA_VERIFICARE' ? 'chat.dictationLocalVerifying' : 'chat.dictationLocalFallback'
+}
 
 /**
  * F2-T5 — dictation state for the composer. Live partials compose onto the
@@ -58,6 +79,11 @@ export interface UseTalosMobileDictationOptions {
      * errore (il testo c'è), ma chi detta deve poterlo sapere. Arriva il codice del motivo; la frase la sceglie chi compone.
      */
     onFallback?: (code: string) => void
+    /**
+     * 029 (owner 18/12/2026) — i numeri detti in cifre («duemilaventisei» ⇒ 2026, «alle nove e mezza» ⇒ 9:30), solo sul testo
+     * DEFINITIVO del motore locale e solo in italiano. Acceso di serie; `false` lo spegne.
+     */
+    numeriInCifre?: () => boolean
 }
 
 export interface TalosMobileDictation {
@@ -336,6 +362,7 @@ export function useTalosMobileDictation(options: UseTalosMobileDictationOptions)
     }
 
     async function start(): Promise<void> {
+        if (options.numeriInCifre?.() !== false) void talosCaricaNumeriDettati().catch(() => {})
         error.value = null
         errorCode.value = null
         // ⛔⛔ CHI PARLA TACE, quando l'altro comincia — owner 2026-08-10, sul Pad:
@@ -395,9 +422,16 @@ export function useTalosMobileDictation(options: UseTalosMobileDictationOptions)
                     const atteso = finaleAtteso
                     if (!atteso || atteso.epoch !== epoch) return
                     finaleAtteso = null
-                    const finale = text.trim()
-                    if (!finale || options.base().trim() !== atteso.scritto.trim()) return
-                    options.onTranscript(atteso.base ? `${atteso.base} ${finale}` : finale)
+                    // 029: l'ITN solo qui, sul finale; i parziali sopra restano come il motore li dà.
+                    const lingua = linguaSentita.value ?? options.language?.() ?? null
+                    const attivo = options.numeriInCifre?.() !== false
+                    const scrivi = (converti: typeof numeriDettati | null): void => {
+                        const finale = converti ? converti(text.trim(), { lingua, attivo }) : text.trim()
+                        if (!finale || options.base().trim() !== atteso.scritto.trim()) return
+                        options.onTranscript(atteso.base ? `${atteso.base} ${finale}` : finale)
+                    }
+                    if (!attivo || numeriPronti) scrivi(attivo ? numeriPronti : null)
+                    else void talosCaricaNumeriDettati().then(scrivi, () => scrivi(null))
                     return
                 }
                 if (status.value === 'starting') {

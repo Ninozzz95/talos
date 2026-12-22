@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { runTalosAgentLoop } from '@/lib/tools/agentLoop'
-import { TALOS_SOLLECITO_AZIONE_DICHIARATA } from '@/lib/tools/azioneDichiarata'
+import { TALOS_NESSUNA_AZIONE_DICHIARATA, TALOS_SOLLECITO_AZIONE_DICHIARATA } from '@/lib/tools/azioneDichiarata'
 import type { ChatTurn, TalosToolCall } from '@/stores/chat'
 
 /*
@@ -93,5 +93,52 @@ describe('P4-quinquies — riprova, poi avviso', () => {
         const esito = await runTalosAgentLoop([{ role: 'user', content: 'ricetta delle crêpe' }], { complete, execute: vi.fn() })
         expect(complete).toHaveBeenCalledTimes(1)
         expect(esito.azioneNonEseguita).not.toBe(true)
+    })
+
+    /*
+     * ⭐⭐ Prova dal vivo dell'owner 10/12 (Chat, Gemini): «Come sai il mio nome?» ⇒ una spiegazione («il nome è salvato
+     * nella tua memoria») ha fatto scattare il controllo, e la risposta del modello AL CONTROLLO («No action was requested
+     * or performed…», in inglese) è finita sotto la risposta vera. Il controllo non scatta su una spiegazione, e il suo
+     * scambio non arriva mai alla persona: né il testo, né il ragionamento di quel giro.
+     */
+    it('LOOP-AZD-07 una spiegazione a una domanda non fa scattare il controllo', async () => {
+        const complete = vi.fn().mockResolvedValueOnce({
+            text: '1. **Profilo:** il nome `"Mario"` è salvato nella tua memoria globale come nome visualizzato.',
+        })
+        const esito = await runTalosAgentLoop([{ role: 'user', content: 'Come sai il mio nome?' }], { complete, execute: vi.fn() })
+        expect(complete).toHaveBeenCalledTimes(1)
+        expect(esito.azioneNonEseguita).not.toBe(true)
+    })
+
+    it('LOOP-AZD-08 la risposta al controllo non si mostra mai: niente azione dichiarata ⇒ resta solo la prima', async () => {
+        const complete = vi.fn()
+            .mockResolvedValueOnce({ text: 'Salvato la nota ✅', reasoning: 'primo' })
+            .mockResolvedValueOnce({ text: `${TALOS_NESSUNA_AZIONE_DICHIARATA}`, reasoning: 'Checking guardrails' })
+        const esito = await runTalosAgentLoop(domanda, { complete, execute: vi.fn() })
+        expect(complete.mock.calls[1]![1]).toMatchObject({ inSilenzio: true })
+        expect(esito.text).toBe('Salvato la nota ✅')
+        expect(esito.reasoning ?? '').not.toContain('Checking guardrails')
+        expect(esito.azioneNonEseguita).not.toBe(true)
+    })
+
+    it('LOOP-AZD-09 se il modello risponde al controllo con altre parole, quelle restano nascoste e vale la riga onesta', async () => {
+        const complete = vi.fn()
+            .mockResolvedValueOnce({ text: 'Salvato la nota ✅' })
+            .mockResolvedValueOnce({ text: 'No action was requested or performed, and no tool was called.' })
+        const esito = await runTalosAgentLoop(domanda, { complete, execute: vi.fn() })
+        expect(esito.text).toBe('Salvato la nota ✅')
+        expect(esito.azioneNonEseguita).toBe(true)
+    })
+
+    it('LOOP-AZD-10 se al controllo risponde chiamando lo strumento, il preambolo per il controllo non si mostra', async () => {
+        const complete = vi.fn()
+            .mockResolvedValueOnce({ text: 'Salvato la nota ✅' })
+            .mockResolvedValueOnce({ text: 'You are right, saving it now.', toolCalls: [nota] })
+            .mockResolvedValueOnce({ text: 'Nota salvata davvero.' })
+        const execute = vi.fn(async () => ({ content: 'saved', ok: true }))
+        const esito = await runTalosAgentLoop(domanda, { complete, execute })
+        expect(execute).toHaveBeenCalledWith(nota)
+        expect(esito.text).not.toContain('You are right')
+        expect(esito.text).toContain('Nota salvata davvero.')
     })
 })

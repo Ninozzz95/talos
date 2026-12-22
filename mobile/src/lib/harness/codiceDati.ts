@@ -6,6 +6,7 @@ import { talosResearchReportRefOf } from '@/lib/research/researchCard'
 import { talosResearchParseReport } from '@/lib/research/researchReport'
 import { rankLibraryDocs, type LibraryDoc } from '@/lib/chat/libraryContext'
 import { parseVaultOrigin } from '@/lib/vaultLibrary'
+import { creaCancelloLibreria, type TalosAccessoLibreria } from '@/lib/library/cancelloLibreria'
 import { parseTalosFileProvenance } from '@/lib/files/provenance'
 
 /**
@@ -238,10 +239,41 @@ export interface TalosCodiceFileLibreria {
 
 const TETTO_LIBRERIA = 50
 
+/**
+ * ⛔ Quarta revisione privacy 0.1.54 (Q4): il Codice classico vede la Library con la regola delle chat. Niente file segnati «non
+ * usare nelle chat» (`library_shared: false`) e niente documenti nati in una chat: il Codice non ha una chat da cui la persona li
+ * scelga, quindi restano nella loro (owner 11/12 00:05). Restano i file messi nella Library dalla persona.
+ *
+ * ⛔ Quinta revisione: la regola è quella del cancello della Library (`cancelloLibreria.ts`), per OGNI uso, anche rinominare e
+ * cancellare (B1: prima toccavano qualunque id). E la Library negata nelle impostazioni vale anche qui: lo schermo del Codice
+ * passa la sua lettura con `talosImpostaAccessoLibreriaDelCodice`.
+ */
+let accessoDelCodice: () => TalosAccessoLibreria = () => 'ask'
+export function talosImpostaAccessoLibreriaDelCodice(leggi: () => TalosAccessoLibreria): void {
+    accessoDelCodice = leggi
+}
+const cancelloDelCodice = creaCancelloLibreria({
+    voce: (id: string) => productionChatRepository.getVaultFile(id), // cancello-libreria: fonte
+    ambito: () => ({ sessionId: null, includedFileIds: [], senzaChatDentro: true }),
+    accesso: () => {
+        try {
+            return accessoDelCodice()
+        } catch {
+            return 'deny'
+        }
+    },
+})
+async function voceDelCodice(id: string, uso: 'leggi' | 'rinomina' | 'cancella' | 'origine') {
+    const esito = await cancelloDelCodice.risolvi(id, { uso })
+    return esito.ok ? esito.voce : null
+}
+
 export async function listCodiceLibraryEntries(): Promise<TalosCodiceFileLibreria[]> {
-    const riepiloghi = await productionChatRepository.listVaultFileSummaries()
-    return riepiloghi
-        .filter((f) => f.status === 'available')
+    const { dentro } = await cancelloDelCodice.elenca(
+        { uso: 'codice' },
+        () => productionChatRepository.listVaultFileSummaries(), // cancello-libreria: fonte
+    ).catch(() => ({ dentro: [] }))
+    return dentro
         .slice(0, TETTO_LIBRERIA)
         .map((f) => ({ id: f.id, displayName: f.display_name, mediaType: f.media_type }))
 }
@@ -253,8 +285,8 @@ export async function listCodiceLibraryEntries(): Promise<TalosCodiceFileLibreri
  * fonte che `toolset.ts` legge per `library_read` sulla chat normale.
  */
 export async function readCodiceLibraryDoc(id: string): Promise<{ name: string, text: string } | null> {
-    const file = await productionChatRepository.getVaultFile(id)
-    if (!file || file.status !== 'available') return null
+    const file = await voceDelCodice(id, 'leggi')
+    if (!file) return null
     if (file.media_type.startsWith('image/')) {
         return { name: file.display_name, text: '(questo file è un\'immagine: il kernel dell\'harness non può ancora leggerne il contenuto visivo)' }
     }
@@ -262,15 +294,13 @@ export async function readCodiceLibraryDoc(id: string): Promise<{ name: string, 
 }
 
 export async function renameCodiceLibraryFile(id: string, displayName: string): Promise<{ id: string, name: string } | null> {
-    const file = await productionChatRepository.getVaultFile(id)
-    if (!file) return null
+    if (!(await voceDelCodice(id, 'rinomina'))) return null
     const dopo = await productionChatRepository.updateVaultFile(id, { display_name: displayName })
     return { id: dopo.id, name: dopo.display_name }
 }
 
 export async function deleteCodiceLibraryFile(id: string): Promise<boolean> {
-    const file = await productionChatRepository.getVaultFile(id)
-    if (!file) return false
+    if (!(await voceDelCodice(id, 'cancella'))) return false
     await productionChatRepository.deleteVaultFile(id)
     return true
 }
@@ -304,10 +334,12 @@ const TETTO_RICERCA_LIBRERIA = 20
  * sotto).
  */
 export async function searchCodiceLibrary(query: string, limit = 5): Promise<TalosCodiceLibrarySearchHit[]> {
-    const file = await productionChatRepository.listVaultFiles()
+    const { dentro: file } = await cancelloDelCodice.elenca(
+        { uso: 'codice' },
+        () => productionChatRepository.listVaultFiles(), // cancello-libreria: fonte
+    ).catch(() => ({ dentro: [] }))
     const mediaTypeOf = new Map(file.map((f) => [f.id, f.media_type]))
     const docs: LibraryDoc[] = file
-        .filter((f) => f.status === 'available')
         .map((f) => ({
             id: f.id,
             displayName: f.display_name,
@@ -349,7 +381,7 @@ export interface TalosCodiceFileOrigin {
  * della chat normale).
  */
 export async function readCodiceLibraryFileOrigin(id: string): Promise<TalosCodiceFileOrigin | null> {
-    const file = await productionChatRepository.getVaultFile(id)
+    const file = await voceDelCodice(id, 'origine')
     if (!file) return null
     const record = parseTalosFileProvenance((file.metadata as { provenance?: unknown } | null)?.provenance)
     return {
@@ -434,6 +466,7 @@ export async function readCodiceResearchReport(runId: string): Promise<string | 
     if (!run) return null
     const ref = talosResearchReportRefOf(run)
     if (!ref) return null
+    // cancello-libreria: fuori (il rapporto di una ricerca del Codice, per run: non una voce scelta della Library)
     const file = await productionChatRepository.getVaultFile(ref)
     if (!file?.extracted_text) return null
     const record = talosResearchParseReport(file.extracted_text)

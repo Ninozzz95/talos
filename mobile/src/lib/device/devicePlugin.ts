@@ -167,6 +167,8 @@ interface PonteDispositivo {
      * permesso di lettura: qui si rigira a chi riceve. ⛔ `reason` vale
      * `non-e-content` per uno schema sbagliato — un `file://` esploderebbe
      * nell'app di destinazione, e il difetto sembrerebbe suo mentre è nostro.
+     * `uri-nostro` (0.1.56) per un URI del nostro FileProvider: rigirarlo
+     * passerebbe un file privato; i file nostri escono da `condividiFile`.
      */
     condividiUri(options: {
         uri: string
@@ -355,6 +357,15 @@ export function createTalosDeviceSources(): TalosDeviceHardwareSources | null {
             }
             catch {
                 return nonQui({})
+            }
+        },
+        // `device_open_app` trova l'app dal nome visibile (pilota 19/12/2026, C1): lo stesso elenco di `device_list_apps`.
+        async listApps() {
+            try {
+                return await TalosDeviceBridge.listApps()
+            }
+            catch {
+                return { done: false }
             }
         },
         async openSettings(action, forThisApp) {

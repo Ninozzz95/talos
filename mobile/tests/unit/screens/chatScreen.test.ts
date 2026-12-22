@@ -58,6 +58,25 @@ const mockState = vi.hoisted(() => ({
 }))
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mockState.routerPush }) }))
+/*
+ * Giudice 0.1.54 (peso d'avvio): la voce che si zittisce quando si apre il microfono ora si carica pigra. Le opzioni
+ * della dettatura si catturano (la dettatura resta VERA) e `stop` si spia, per provare il percorso asincrono.
+ */
+const pigra = vi.hoisted(() => ({ opzioni: null as null | { zittisci?: () => void | Promise<void> }, stop: vi.fn(async () => undefined) }))
+vi.mock('@/composables/useTalosMobileDictation', async (originale) => {
+    const vero = await originale<typeof import('@/composables/useTalosMobileDictation')>()
+    return {
+        ...vero,
+        useTalosMobileDictation: (opzioni: Parameters<typeof vero.useTalosMobileDictation>[0]) => {
+            pigra.opzioni = opzioni
+            return vero.useTalosMobileDictation(opzioni)
+        },
+    }
+})
+vi.mock('@/composables/useTalosSpeech', async (originale) => {
+    const vero = await originale<typeof import('@/composables/useTalosSpeech')>()
+    return { ...vero, useTalosSpeech: () => Object.assign(vero.useTalosSpeech(), { stop: pigra.stop }) }
+})
 vi.mock('@/stores/chatController', () => ({ useChatController: () => mockState.controller }))
 vi.mock('@/stores/settings', () => ({ useSettingsStore: () => mockState.settings }))
 vi.mock('@/services/inAppBrowserService', () => ({
@@ -1583,6 +1602,18 @@ describe('bozzetto 0.1.52 — la carta dell’apertura del modello locale sopra 
         controller.selectedModelId.value = 'chiave' as never
         await flushPromises()
         expect(wrapper.find('[data-testid="talos-local-open-slot"]').exists()).toBe(false)
+        wrapper.unmount()
+    })
+})
+
+describe('PEZZO — la voce si zittisce dal percorso asincrono (giudice 0.1.54)', () => {
+    it('PEZZO-VOCE-01 aprire il microfono carica la voce e la ferma col motivo della chat', async () => {
+        pigra.stop.mockClear()
+        const wrapper = mount(ChatScreen)
+        await flushPromises()
+        expect(pigra.opzioni?.zittisci).toBeTypeOf('function')
+        await pigra.opzioni!.zittisci!()
+        expect(pigra.stop).toHaveBeenCalledWith('la chat apre il microfono')
         wrapper.unmount()
     })
 })

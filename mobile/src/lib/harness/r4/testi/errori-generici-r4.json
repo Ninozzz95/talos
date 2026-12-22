@@ -1,8 +1,8 @@
 {
   "origine": {
-    "commit": "b000e725325cf4d9d1fa1266a43805e86029e7bc",
+    "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
     "percorso": "harness-ui/frontend/src/i18n/testi/errori.js",
-    "sha256": "33c13319b8ed7522ef4345804ce6429d38e2af89df7b89b398b7e3fb5ab82200",
+    "sha256": "47c2933b441eaac384b9f5262d4079bc9915b66122d71d90430ed79c5223afee",
     "prefisso": [
       "PROVIDER_KEY_MISSING.",
       "DELEGATION_READ_ONLY.",
@@ -14,7 +14,7 @@
   "it": {
     "PROVIDER_KEY_MISSING.message": "Su questo computer manca la chiave del fornitore di questo modello: aggiungila, oppure scegli un altro modello",
     "DELEGATION_READ_ONLY.message": "Questa delega è di sola lettura. Per eseguire modifiche avvia una nuova delega esplicita dalla sessione padre.",
-    "FORGE_INVALID.message": "Il manifesto dell’attrezzo non è valido: correggilo prima di abilitarlo",
+    "FORGE_INVALID.message": "Il manifesto dello strumento non è valido: correggilo prima di abilitarlo",
     "HISTORY_RECOVERY_AMBIGUOUS.message": "La cronologia della conversazione non si può ricomporre con certezza. Nessun dato è stato cambiato.",
     "START_OPERATION_CONFLICT.message": "Questa operazione è già stata usata per avviare una sessione diversa",
     "START_OPERATION_CONFLICT.operation_id_conflict": "La stessa identità operazione è già associata a un avvio diverso",

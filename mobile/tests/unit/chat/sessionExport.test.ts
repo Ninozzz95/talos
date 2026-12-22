@@ -54,6 +54,55 @@ function input(overrides: Partial<TalosMobileSessionExportInput> = {}): TalosMob
     }
 }
 
+// ⭐⭐ Prova dell owner 10/12: nell export ogni attività aveva message_id null (il telefono le salva così).
+describe('EXPORT-LINK-01 ogni attività dell export punta alla risposta del suo turno', () => {
+    function messaggio(id: string, role: 'user' | 'assistant', ordinal: number, at: string) {
+        return { id, session_id: 'session-1', role, content: id, state: 'persisted', model_profile_id: null, run_id: null,
+            ordinal, metadata: {}, created_at: at, updated_at: at } as TalosMobileSessionExportInput['messages'][number]
+    }
+    function attivita(id: string, messageId: string | null, at: string) {
+        return { id, session_id: 'session-1', message_id: messageId, operation: 'tool.note_create', status: 'succeeded',
+            payload: {}, evidence: {}, created_at: at, updated_at: at } as TalosMobileSessionExportInput['activities'][number]
+    }
+    it('lega le attività senza messaggio alla risposta del turno, e dice da dove viene il legame', () => {
+        const pack = buildTalosMobileEvidencePack(input({
+            messages: [
+                messaggio('u1', 'user', 0, '2026-07-23T10:00:00.000Z'),
+                messaggio('r1', 'assistant', 1, '2026-07-23T10:00:30.000Z'),
+                messaggio('u2', 'user', 2, '2026-07-23T10:01:00.000Z'),
+                messaggio('r2a', 'assistant', 3, '2026-07-23T10:01:10.000Z'),
+                messaggio('r2b', 'assistant', 4, '2026-07-23T10:01:40.000Z'),
+            ],
+            activities: [
+                attivita('a1', null, '2026-07-23T10:00:05.000Z'),
+                attivita('a2', null, '2026-07-23T10:01:20.000Z'),
+                attivita('a3', 'r1', '2026-07-23T10:01:30.000Z'),
+                attivita('a0', null, '2026-07-23T09:59:00.000Z'),
+            ],
+        }))
+        const legami = Object.fromEntries(pack.tool_activities.map((a) => [a.id, [a.message_id, a.message_link]]))
+        expect(legami).toEqual({
+            a1: ['r1', 'turn'],
+            a2: ['r2b', 'turn'],
+            a3: ['r1', 'stored'],
+            a0: [null, null],
+        })
+    })
+    it('un turno ancora senza risposta resta senza legame', () => {
+        const pack = buildTalosMobileEvidencePack(input({
+            messages: [
+                messaggio('g0', 'assistant', 0, '2026-07-23T09:58:00.000Z'),
+                messaggio('u1', 'user', 1, '2026-07-23T10:00:00.000Z'),
+                messaggio('r1', 'assistant', 2, '2026-07-23T10:00:30.000Z'),
+                messaggio('u2', 'user', 3, '2026-07-23T10:01:00.000Z'),
+            ],
+            activities: [attivita('a1', null, '2026-07-23T10:01:05.000Z'), attivita('a0', null, '2026-07-23T09:59:00.000Z')],
+        }))
+        // né la risposta del turno prima, né un messaggio che non risponde a nessuna domanda
+        expect(pack.tool_activities.map((a) => [a.message_id, a.message_link])).toEqual([[null, null], [null, null]])
+    })
+})
+
 describe('buildTalosMobileEvidencePack (F4-#16)', () => {
     it('produces the desktop-parity envelope with messages, activities, manifest and transcript', () => {
         const pack = buildTalosMobileEvidencePack(input())

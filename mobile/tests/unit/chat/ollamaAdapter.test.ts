@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ollamaAdapter } from '@/lib/chat/providers/ollamaAdapter'
+import { anthropicAdapter } from '@/lib/chat/providers/anthropicAdapter'
+import { geminiAdapter } from '@/lib/chat/providers/geminiAdapter'
+import { deepSeekAdapter, openAiAdapter, openRouterAdapter } from '@/lib/chat/providers/openAiCompatibleAdapter'
 import type { TalosMobileHttpTransport } from '@/lib/chat/httpTransport'
 
 function transportWith(...responses: Array<{ status: number; data: unknown }>) {
@@ -9,6 +12,21 @@ function transportWith(...responses: Array<{ status: number; data: unknown }>) {
 }
 
 describe('Ollama mobile adapter', () => {
+    it('solo Ollama riceve truncate:false: nessun altro fornitore vede il campo', async () => {
+        for (const adapter of [ollamaAdapter, anthropicAdapter, geminiAdapter, openAiAdapter, deepSeekAdapter, openRouterAdapter]) {
+            const { request, transport } = transportWith({ status: 400, data: { error: 'no' } })
+            await adapter.complete({
+                model: {
+                    id: 'm', provider: adapter.provider, displayName: 'M', chatCompatibility: 'supported',
+                    inputModalities: ['text'], outputModalities: ['text'], supportedParameters: [],
+                },
+                turns: [{ role: 'user', content: 'Hi' }], effort: 'off', thinking: false,
+            }, { apiKey: 'fake-key', endpoint: 'http://10.0.0.4:11434' }, transport).catch(() => {})
+            expect(request, adapter.provider).toHaveBeenCalled()
+            expect(request.mock.calls[0][0].data.truncate, adapter.provider).toBe(adapter === ollamaAdapter ? false : undefined)
+        }
+    })
+
     it('AV-09 maps canonical image parts to the per-message images array', async () => {
         const { request, transport } = transportWith({
             status: 200,

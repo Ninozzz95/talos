@@ -16,6 +16,7 @@ import trascrizione from './testi/app-trascrizione-r4.json'
 import { testoDelCampoR4 } from './testiServerR4'
 import { nomeDiRipiegoAttrezzoR4, nomeUmanoAttrezzoR4 } from './agentiR4'
 import { descriviAzioneApprovazioneR4 } from './approvazioniR4'
+import { argomentiPerLoSchermoR4 } from './maschereArgomentiR4'
 
 const it = trascrizione.it as Record<string, string>
 const en = trascrizione.en as Record<string, string>
@@ -133,8 +134,10 @@ export function trascrizioneMarkdownR4(esportato: Record<string, any>, lingua: s
             }
             case 'ToolCallResult': {
                 const info = toolBuffer.get(evento.toolCallId) || { nome: tr('app.transcript.unknown'), argomenti: '' }
-                let argFormattati = info.argomenti
-                try { argFormattati = JSON.stringify(JSON.parse(info.argomenti), null, 2) } catch { /* args non-JSON o incompleti: mostrati grezzi, mai persi */ }
+                // ⛔ Cura 0.2.9 (Pad): la trascrizione esce dal telefono, quindi gli argomenti con le maschere del nucleo, come la riga
+                const coperti = argomentiPerLoSchermoR4(info.argomenti)
+                let argFormattati = coperti
+                try { argFormattati = JSON.stringify(JSON.parse(coperti), null, 2) } catch { /* args non-JSON o incompleti: mostrati grezzi, mai persi */ }
                 riempiPosto(`tool:${evento.toolCallId}`, [
                     `**🔧 ${nomeUmanoAttrezzo(info.nome)}** · \`${info.nome}\``, '', tr('app.transcript.arguments'), blocco(argFormattati || tr('app.transcript.none'), 'json'), '',
                     tr('app.transcript.outcomeFull'), blocco(String(evento.content ?? '')), '',

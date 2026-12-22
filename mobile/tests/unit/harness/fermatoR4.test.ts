@@ -16,8 +16,8 @@ describe('la nota dello Stop (K3 Stop)', () => {
             titolo: 'TALOS · fermato',
             cosa: 'Hai fermato il giro.',
             perche: 'Il lavoro si è chiuso al primo punto sicuro (mentre «shell» era in corso), come chiesto. Quello che era già fatto resta: i file scritti restano scritti.',
-            rimedi: ['Scrivi un altro messaggio per continuare da qui, nella stessa sessione.'],
-            etichettaTecnico: 'Testo del server',
+            rimedi: ['Un messaggio nuovo è una richiesta nuova.'],
+            etichettaTecnico: 'Dettagli tecnici',
             tecnico: STOP_VERO,
         })
         expect(errori.origine.commit.startsWith('701c6c0d2')).toBe(true)
@@ -27,7 +27,7 @@ describe('la nota dello Stop (K3 Stop)', () => {
         const en = cartaFermatoR4(STOP_VERO, 'en-US')
         expect(en.cosa).toBe('You stopped the turn.')
         expect(en.perche).toBe('The work closed at the first safe point (while “shell” was running), as requested. What was already done stays: the files written stay written.')
-        expect([en.badge, en.titolo, en.etichettaTecnico]).toEqual(['Stopped', 'TALOS · stopped', 'Server text'])
+        expect([en.badge, en.titolo, en.etichettaTecnico]).toEqual(['Stopped', 'TALOS · stopped', 'Technical details'])
         expect(cartaFermatoR4('⛔ stopped on request.', 'it').perche).toBe(errori.it['turno.fermato.perche'])
         // l'italiano delle sessioni salvate prima
         expect(cartaFermatoR4('⛔ interrotto su richiesta: before round 3.', 'it').perche).toContain('(prima del giro 3)')

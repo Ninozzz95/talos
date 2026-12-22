@@ -7,7 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Where four gigabytes live while they are arriving.
@@ -314,6 +316,36 @@ public final class TalosModelStore {
      */
     public Listing leftovers() {
         return walk((name) -> name.endsWith(PARTIAL_SUFFIX));
+    }
+
+    /**
+     * The leftovers no download in the queue still owns. A paused, running or waiting download keeps its
+     * pieces here to resume from them: counting them as abandoned, and freeing them, broke the resume
+     * (telefono 0.1.54, already in 0.1.52). The queue is the durable journal, so this holds after a restart.
+     */
+    public Listing abandoned(List<TalosTransferJournal.Snapshot> queue) {
+        Set<String> owned = partialsOf(queue);
+        Listing listing = leftovers();
+        listing.entries.removeIf((entry) -> owned.contains(new File(entry.path).getAbsolutePath()));
+        return listing;
+    }
+
+    public boolean ownedByQueue(File partial, List<TalosTransferJournal.Snapshot> queue) {
+        return partialsOf(queue).contains(partial.getAbsolutePath());
+    }
+
+    private Set<String> partialsOf(List<TalosTransferJournal.Snapshot> queue) {
+        Set<String> owned = new HashSet<>();
+        for (TalosTransferJournal.Snapshot transfer : queue) {
+            for (String path : transfer.paths) {
+                try {
+                    owned.add(slot(transfer.repo, transfer.revision, path).partial.getAbsolutePath());
+                } catch (IllegalArgumentException hostile) {
+                    // A path that escapes the store owns nothing in it.
+                }
+            }
+        }
+        return owned;
     }
 
     /**

@@ -1,8 +1,8 @@
 {
   "origine": {
-    "commit": "5bccc25a866dffc7ce6c656962de77afbcc0baec",
+    "commit": "4e09f35dca2011dc3e51d78ff01238d3244d5dc2",
     "percorso": "harness-ui/frontend/src/i18n/testi/errori.js",
-    "sha256": "a48b45e5800ca56e3b5e348eaa7bd3f02fe22844e945aca8963bbe4fc0a396cc",
+    "sha256": "47c2933b441eaac384b9f5262d4079bc9915b66122d71d90430ed79c5223afee",
     "prefisso": "kernel."
   },
   "it": {
@@ -10,12 +10,13 @@
     "kernel.sseJsonNonValido": "Evento SSE con JSON non valido.",
     "kernel.sseNonValido": "Evento SSE non valido.",
     "kernel.flussoSenzaFine": "Flusso del fornitore concluso senza un evento finale.",
-    "kernel.motoreLocaleRifiuta": "Il motore locale non ha accettato questa richiesta, nemmeno senza gli attrezzi.",
+    "kernel.motoreLocaleRifiuta": "Il motore locale non ha accettato questa richiesta, nemmeno senza gli strumenti.",
+    "kernel.modelloLocaleNonVede": "Questo modello locale non vede le immagini: è aperto senza la parte che le legge. Manda il messaggio senza l'immagine, o usa un modello che le vede.",
     "kernel.rispostaInutilizzabile": "Il fornitore non ha restituito una risposta utilizzabile.",
     "kernel.rispostaIncompleta": "Il fornitore non ha completato la risposta.",
     "kernel.inattivoOltreLimite": "OpenRouter è rimasto inattivo oltre il limite configurato.",
     "kernel.motoreLocaleScollegato": "Il motore locale non è collegato a questo server.",
-    "kernel.motoreOspiteOccupato": "Il modello sul dispositivo è occupato con un altro lavoro (una risposta nella chat o un riassunto del contesto); riprova quando ha finito.",
+    "kernel.motoreOspiteOccupato": "Il modello sul dispositivo è occupato con un altro lavoro (una risposta nella chat o una compattazione del contesto); riprova quando ha finito.",
     "kernel.motoreOspiteNonAperto": "Nessun modello locale è aperto nell’app: aprine uno dal selettore dei modelli.",
     "kernel.motoreOspiteCambiato": "Ora sul dispositivo è aperto un altro modello: sceglilo di nuovo nel Codice.",
     "kernel.motoreOspiteNonRisponde": "Il motore sul dispositivo non ha risposto: rimanda il messaggio, l’app lo riapre.",
@@ -34,6 +35,7 @@
     "kernel.nonRisponde": "Il fornitore non risponde.",
     "kernel.rispostaInterrotta": "La risposta del fornitore si è interrotta.",
     "kernel.budgetOccupato": "Il budget è temporaneamente occupato da richieste in corso o appena concluse.",
+    "kernel.creditoBasso": "Il credito OpenRouter è troppo basso per questa richiesta: aggiungi credito sul sito di OpenRouter, in Settings, Credits, oppure scegli un modello più economico.",
     "kernel.limiteChiave": "Il limite di spesa della chiave è stato raggiunto.",
     "kernel.richiestaCostosa": "Il costo stimato della richiesta supera il budget disponibile.",
     "kernel.limiteNonSpecificato": "Il servizio ha rifiutato la richiesta per un limite di spesa non specificato.",
@@ -61,6 +63,7 @@
     "kernel.sseNonValido": "Invalid SSE event.",
     "kernel.flussoSenzaFine": "The provider's stream finished without a final event.",
     "kernel.motoreLocaleRifiuta": "The local engine did not accept this request, not even as a plain chat.",
+    "kernel.modelloLocaleNonVede": "This local model cannot see images: it was opened without the part that reads them. Send the message without the image, or use a model that sees images.",
     "kernel.rispostaInutilizzabile": "The provider did not return a usable response.",
     "kernel.rispostaIncompleta": "The provider did not complete the response.",
     "kernel.inattivoOltreLimite": "OpenRouter stayed idle past the configured limit.",
@@ -84,6 +87,7 @@
     "kernel.nonRisponde": "The provider is not responding.",
     "kernel.rispostaInterrotta": "The provider response was cut off.",
     "kernel.budgetOccupato": "The budget is temporarily taken by requests in progress or just finished.",
+    "kernel.creditoBasso": "Your OpenRouter credit is too low for this request: add credit on the OpenRouter site, under Settings, Credits, or choose a cheaper model.",
     "kernel.limiteChiave": "The spending limit of the key has been reached.",
     "kernel.richiestaCostosa": "The estimated cost of the request exceeds the available budget.",
     "kernel.limiteNonSpecificato": "The service rejected the request because of an unspecified spending limit.",
@@ -106,10 +110,10 @@
     "kernel.quantiToken": " ({n} tokens)"
   },
   "origineRegole": {
-    "commit": "5bccc25a866dffc7ce6c656962de77afbcc0baec",
+    "commit": "4e09f35dca2011dc3e51d78ff01238d3244d5dc2",
     "percorso": "harness-ui/frontend/src/components/errori.js",
     "tabella": "MESSAGGI_DEL_KERNEL",
-    "sha256": "87b0486005bfe4d8a3f536172946c18f68cab4e9251f7b641703b122093e57ad"
+    "sha256": "e7f2d28daf3bd7e4b532fa36fdcd0fce6c5e7ecfe8a2a0f1fa51779dfb6eeef6"
   },
   "regole": [
     {
@@ -138,7 +142,13 @@
     },
     {
       "chiave": "errori.kernel.motoreLocaleRifiuta",
-      "sorgente": "^(?:The local engine did not accept this request, not even as a plain chat\\.|Il motore locale non ha accettato questa richiesta, nemmeno senza gli attrezzi\\.)$",
+      "sorgente": "^(?:The local engine did not accept this request, not even as a plain chat\\.|Il motore locale non ha accettato questa richiesta, nemmeno senza gli (?:strumenti|attrezzi)\\.)$",
+      "flag": "u",
+      "parametri": []
+    },
+    {
+      "chiave": "errori.kernel.modelloLocaleNonVede",
+      "sorgente": "^(?:This local model cannot see images: it was opened without the part that reads them\\. Send the message without the image, or use a model that sees images\\.|Questo modello locale non vede le immagini: è aperto senza la parte che le legge\\. Manda il messaggio senza l'immagine, o usa un modello che le vede\\.)$",
       "flag": "u",
       "parametri": []
     },
@@ -168,7 +178,7 @@
     },
     {
       "chiave": "errori.kernel.motoreOspiteOccupato",
-      "sorgente": "^(?:The on-device model is busy with another job \\(a chat reply or a context summary\\); try again when it has finished\\.|Il modello sul dispositivo è occupato con un altro lavoro \\(una risposta nella chat o un riassunto del contesto\\); riprova quando ha finito\\.|The local model is busy answering in the chat: one reply at a time\\. Try again when it has finished\\.|Il modello locale sta rispondendo nella chat: una risposta alla volta\\. Riprova quando ha finito\\.)$",
+      "sorgente": "^(?:The on-device model is busy with another job \\(a chat reply or a context summary\\); try again when it has finished\\.|Il modello sul dispositivo è occupato con un altro lavoro \\(una risposta nella chat o un riassunto del contesto\\); riprova quando ha finito\\.|Il modello sul dispositivo è occupato con un altro lavoro \\(una risposta nella chat o una compattazione del contesto\\); riprova quando ha finito\\.|The local model is busy answering in the chat: one reply at a time\\. Try again when it has finished\\.|Il modello locale sta rispondendo nella chat: una risposta alla volta\\. Riprova quando ha finito\\.)$",
       "flag": "u",
       "parametri": []
     },
@@ -277,6 +287,12 @@
     {
       "chiave": "errori.kernel.budgetOccupato",
       "sorgente": "^(?:The budget is temporarily taken by requests in progress or just finished\\.|Il budget è temporaneamente occupato da richieste in corso o appena concluse\\.)$",
+      "flag": "u",
+      "parametri": []
+    },
+    {
+      "chiave": "errori.kernel.creditoBasso",
+      "sorgente": "^(?:Your OpenRouter credit is too low for this request: add credit on the OpenRouter site, under Settings, Credits, or choose a cheaper model\\.|Il credito OpenRouter è troppo basso per questa richiesta: aggiungi credito sul sito di OpenRouter, in Settings, Credits, oppure scegli un modello più economico\\.)$",
       "flag": "u",
       "parametri": []
     },

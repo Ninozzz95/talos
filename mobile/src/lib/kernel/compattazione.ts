@@ -414,6 +414,11 @@ export function testoRichiestaDiRiassunto({ paroleMassime = PAROLE_MASSIME_RIASS
         '## Constraints — rules, limits and preferences stated by the person or found in the project',
         '## Done — what is verifiably done, with the real state of the files as you last saw it',
         '## Open — what is still to do, the next single step, and anything unverified',
+        // 0.1.54 (owner 10/12/2026, «Tutto nella 0.1.54»): le due righe che il PC ha dal 06/10 (`compattazione-desktop.mjs`,
+        // C-a della cura post-compact, modello opencode `summary.txt:10-11`). Senza, la chat del telefono perdeva nel riassunto
+        // la domanda rimasta aperta e l'azione irreversibile, e il riassunto non era più quello del PC.
+        'Preserve VERBATIM any question to the person left unanswered, and every irreversible action taken',
+        '(commit, push, publish, delete) with its identifier — the full commit hash, never a shorthand.',
         '',
         `Budget: at most ${paroleMassime} words in total. Preserve exact file paths, identifiers, error strings and`,
         'numbers. Reply with ONLY the summary. Do not call any tool in this turn.',

@@ -180,4 +180,25 @@ object TalosRemotoFile {
         if (f.canonicalFile.parentFile != cartella.canonicalFile) throw ErroreFile("BAD_MESSAGE", "Not a transfer file name.")
         return f
     }
+
+    /** Phone 0.1.56 (v3571), «apri con» della Libreria: solo una copia sotto `cache/talos-open/`, risolta (`..` e link compresi). */
+    fun daAprire(cache: File, percorso: String): File {
+        val base = File(cache, "talos-open").canonicalFile
+        val f = runCatching { File(cache, percorso).canonicalFile }.getOrNull()
+        if (f == null || !f.path.startsWith(base.path + File.separator) || !f.isFile) throw ErroreFile("BAD_MESSAGE", "Only a Library copy in talos-open opens.")
+        return f
+    }
+
+    private val MIME = Regex("^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$")
+    private val PACCHETTO = Regex("\\.(apk|apks|apkm|xapk)$", RegexOption.IGNORE_CASE)
+
+    /** Il tipo per ACTION_VIEW: quello della Libreria se ben formato, se no dai byte. Pacchetti ed eseguibili mai (P2.3), col loro codice: con `FILE_NOT_OPENABLE` la Libreria offrirebbe «Condividi…». */
+    fun mimeDaAprire(f: File, mime: String?): String {
+        val tipo = f.inputStream().use { i -> tipo(ByteArray(TESTA).let { b -> b.copyOf(maxOf(0, i.read(b))) }) }
+        val m = mime?.trim()?.lowercase()?.takeIf { MIME.matches(it) } ?: tipo.mime
+        if (tipo.eseguibile || m == "application/vnd.android.package-archive" || PACCHETTO.containsMatchIn(f.name)) {
+            throw ErroreFile("FILE_PACKAGE_REFUSED", "Packages and executables are only saved, never opened.")
+        }
+        return m
+    }
 }

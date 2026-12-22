@@ -20,6 +20,21 @@ class TalosMotivoScaricamentoTest {
         assertEquals("scaricamento:troppi-rinvii", TalosMotivoScaricamento.definitivo("troppi-rinvii"))
     }
 
+    /**
+     * ⛔ 0.1.56: an address refused at connect (`TalosTransferDns`, DNS rebinding or a private answer) ends the runner with its
+     * `TALOS_WEB_URL_BLOCKED:*` code, and the walk throws it as a refused redirect. It is final: asking the same resolver again is
+     * no cure. A name that does not resolve (`TALOS_WEB_ADDRESS_NOT_FOUND`) is a network fault and stays retryable.
+     */
+    @Test
+    fun `UPD-MOT-03 un indirizzo rifiutato alla connessione e' definitivo, col suo codice`() {
+        assertEquals("scaricamento:TALOS_WEB_URL_BLOCKED:address", TalosMotivoScaricamento.definitivo("TALOS_WEB_URL_BLOCKED:address"))
+        assertEquals("scaricamento:TALOS_WEB_URL_BLOCKED:hostname", TalosMotivoScaricamento.definitivo("TALOS_WEB_URL_BLOCKED:hostname"))
+        assertNull(TalosMotivoScaricamento.definitivo("TALOS_WEB"))
+        assertNull(TalosMotivoScaricamento.definitivo("TALOS_WEB_URL_BLOCKED:"))
+        assertNull(TalosMotivoScaricamento.definitivo("TALOS_WEB_ADDRESS_NOT_FOUND"))
+        assertNull(TalosMotivoScaricamento.definitivo("talos_web_url_blocked:address"))
+    }
+
     @Test
     fun `UPD-MOT-02 rete, limiti, fermate e file cambiato si riprovano`() {
         for (passeggero in listOf("stopped", "io", "unreachable", "rate-limited", "file-changed", "qualcosa-di-nuovo")) {

@@ -1,0 +1,16 @@
+{
+    "en": [
+        "Artifacts can no longer open WebRTC connections with Android System WebView 152 or later; on an older version the artifact window stays closed and asks you to update it from the Play Store.",
+        "A crash of the web engine no longer closes the app: the screen reloads once, then a plain message asks you to reopen the app.",
+        "Code: the card for writing a secret file shows the proposed text, and every line that could run code stays visible.",
+        "Computer use asks before more destructive dialogs, Italian ones included; a picture for a blocked folder is refused before it is paid for.",
+        "Settings, Models: a new Model memory card sets how many tokens each model of Code can hold, as on the computer app."
+    ],
+    "it": [
+        "Gli artefatti non possono più aprire connessioni WebRTC con Android System WebView 152 o successivo; con una versione più vecchia la finestra degli artefatti resta chiusa e chiede di aggiornarla dal Play Store.",
+        "Se il motore web si ferma l'app non si chiude più: lo schermo si ricarica una volta, poi un messaggio semplice chiede di riaprire l'app.",
+        "Codice: la carta per scrivere un file segreto mostra il testo proposto, e ogni riga che potrebbe eseguire codice resta visibile.",
+        "L'uso del computer chiede prima di più dialoghi distruttivi, anche in italiano; un'immagine per una cartella bloccata è rifiutata prima di pagarla.",
+        "Impostazioni, Modelli: la nuova carta Memoria del modello decide quanti token può tenere ogni modello del Codice, come sull'app del computer."
+    ]
+}

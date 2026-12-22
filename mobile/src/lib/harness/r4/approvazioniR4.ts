@@ -19,6 +19,7 @@ import chatPermessi from './testi/chat-permessi-r4.json'
 import kernel from './testi/kernel-approvazione-r4.json'
 import { testoDelCampoR4, testoDelServerR4 } from './testiServerR4'
 import { nomeDiRipiegoAttrezzoR4, nomeUmanoAttrezzoR4 } from './agentiR4'
+import { comandoPerLoSchermoR4 } from './maschereArgomentiR4'
 import type { AzioneApprovazioneR4, EsitoApprovazioneR4 } from './approvazioneChiave'
 
 type Tabella = { it: Record<string, string>; en: Record<string, string> }
@@ -52,6 +53,25 @@ function bersaglioDiFuori(a: Record<string, unknown>): string {
     if (a.tipo === 'plugin_tool' && attrezzo) return `${nomeDiRipiegoAttrezzoR4(attrezzo)}${typeof a.plugin === 'string' && a.plugin ? ` (${nomeDiRipiegoAttrezzoR4(a.plugin)})` : ''}`
     if (a.tipo === 'forge_tool' && attrezzo) return nomeDiRipiegoAttrezzoR4(attrezzo)
     return ''
+}
+
+/*
+ * Owner 20/12/2026 (DECISIONE-OWNER-2026-12-20-PERMESSI-ACCESSO-COMPLETO): aprire una cartella a un dispositivo, accoppiare un telefono,
+ * accendere il controllo remoto e sbloccare una cartella si consentono solo dal computer. Il PC segna la carta con `siSoloSulPC` e rifiuta
+ * un sì col 403 di questo motivo; da qui vale solo il no. Codex manda al client l'elenco delle risposte ammesse (`available_decisions`).
+ */
+export const MOTIVO_SOLO_SUL_PC_R4 = 'permission-yes-only-on-computer'
+const CHIAVE_SOLO_SUL_PC = 'server.approval.onlyOnComputer'
+const LIMITE_FRASE_SOLO_SUL_PC = 240
+
+/** La frase al posto del sì: la chiave se il telefono la conosce, se no le parole del PC come testo semplice su una riga, tagliate. */
+export function fraseSoloSulPcR4(azione: unknown, lingua: string): string | null {
+    const segno = azione && typeof azione === 'object' ? (azione as Record<string, unknown>).siSoloSulPC : null
+    if (!segno) return null
+    const detta = (testoDelCampoR4(segno, 'frase', lingua) ?? '').replace(/\s+/gu, ' ').trim()
+    if (!detta) return testoDelServerR4(CHIAVE_SOLO_SUL_PC, null, '', lingua)
+    const lettere = [...detta]
+    return lettere.length > LIMITE_FRASE_SOLO_SUL_PC ? `${lettere.slice(0, LIMITE_FRASE_SOLO_SUL_PC - 1).join('')}…` : detta
 }
 const italiano = (lingua: string) => /^it(?:-|$)/iu.test(lingua)
 const propria = (t: Record<string, string>, k: string) => (Object.hasOwn(t, k) ? t[k] : undefined)
@@ -147,6 +167,7 @@ const CONTROLLO_FIGLIE: Readonly<Record<string, readonly [string, string]>> = Ob
     stop_child: ['app.approval.wantsStopAgent', 'app.approval.wantsStopAllAgents'],
     pause_child: ['app.approval.wantsPauseAgent', 'app.approval.wantsPauseAllAgents'],
     resume_child: ['app.approval.wantsResumeAgent', 'app.approval.wantsResumeAllAgents'],
+    retry_child: ['app.approval.wantsRetryAgent', 'app.approval.wantsRetryAllAgents'],
 })
 
 function perche(a: Record<string, unknown>, lingua: string): string {
@@ -158,6 +179,8 @@ function perche(a: Record<string, unknown>, lingua: string): string {
     if (a.tipo === 'elenca') return tr('app.approval.wantsListFolder')
     // lavoro 06g-bis: il comando che cambia i ganci o la configurazione di git, come il PC (`legacy/app.js`, `azione.ganciDiGit`)
     if (a.tipo === 'shell' && a.ganciDiGit) return tr('app.approval.wantsRunCommandGitHooks')
+    if (a.tipo === 'shell' && a.fileDiControllo) return tr('app.approval.wantsRunCommandControlFile')
+    if (a.tipo === 'shell' && a.gitEsegue) return tr('app.approval.wantsRunCommandGitRuns')
     if (a.tipo === 'shell') return tr('app.approval.wantsRunCommand')
     if (a.tipo === 'document_create') return tr('app.approval.wantsCreateDocument', { formato: stringa(a.formato) || '?' })
     if (a.tipo === 'prova') return tr('app.approval.wantsRunTests')
@@ -179,10 +202,20 @@ export function descriviAzioneApprovazioneR4(azione: unknown, lingua: string): s
     return perche(azione && typeof azione === 'object' ? azione as Record<string, unknown> : {}, lingua)
 }
 
+/*
+ * Pad 19/12/2026: la carta disegnava il comando che arriva in `azione.comando`; se il nucleo lo manda grezzo (nucleo vecchio, un
+ * percorso che non passa da `domandaPerLaCarta`) usciva in chiaro, `Authorization: Bearer …` compreso. Seconda difesa: bersaglio e
+ * codice della carta passano dalla maschera del comando senza la riga del dubbio (la mette solo il nucleo); il modello riceve sempre il
+ * comando vero. Come Hermes, che maschera gli argomenti solo per lo schermo (`agent/display.py`, `redact_tool_args_for_display`).
+ */
+function comandoSullaCarta(v: unknown): string {
+    return comandoPerLoSchermoR4(stringa(v), { dubbio: false })
+}
+
 function codice(a: Record<string, unknown>): string {
-    if (a.tipo === 'shell' || a.tipo === 'prova') return stringa(a.comando)
+    if (a.tipo === 'shell' || a.tipo === 'prova') return comandoSullaCarta(a.comando)
     if (a.tipo === 'scrivi' || a.tipo === 'leggi') return stringa(a.percorso)
-    if (a.tipo === 'naviga') return stringa(a.url)
+    if (a.tipo === 'naviga') return comandoSullaCarta(a.url)
     if (a.tipo === CHIAVE_COORDINAZIONE) return stringa(a.compito)
     // P018: che cosa manda la chiamata, già oscurato e tagliato dal nucleo (`legacy/app.js:18710-18716`, «Clients SHOULD show tool inputs»)
     if (typeof a.tipo === 'string' && TIPI_STRUMENTO_DI_FUORI.has(a.tipo) && a.argomenti && typeof a.argomenti === 'object'
@@ -207,7 +240,7 @@ function motivo(a: Record<string, unknown>, politica: PoliticaSessioneR4, lingua
         const f = fraseDelloStrumentoDiFuori(a, lingua)
         if (f) frasiVere.push(f)
     }
-    const trifecta = typeof a.trifecta === 'string' ? a.trifecta.trim() : (a.trifecta === true ? tr('app.approval.trifecta') : '')
+    const trifecta = typeof a.trifecta === 'string' ? a.trifecta.trim() : (a.trifecta === true ? `${tr('app.approval.trifectaTitle')} ${tr('app.approval.trifecta')}` : '')
     if (trifecta) frasiVere.push(trifecta)
     if (frasiVere.length) return frasiVere.join(' ')
     if (a.tipo === CHIAVE_COORDINAZIONE) {
@@ -234,7 +267,7 @@ const BADGE: Record<string, string> = {
 export function cartaApprovazioneR4(azione: unknown, politica: PoliticaSessioneR4, lingua: string, { senzaPolitica = false }: { senzaPolitica?: boolean } = {}): CartaApprovazioneR4 {
     const a: AzioneApprovazioneR4 = azione && typeof azione === 'object' && !Array.isArray(azione) ? azione as AzioneApprovazioneR4 : {}
     const tr = (k: string) => testoApprovazioneR4(k, lingua)
-    const bersaglio = stringa(a.percorso) || stringa(a.comando) || stringa(a.question) || stringa(a.title)
+    const bersaglio = stringa(a.percorso) || comandoSullaCarta(a.comando) || stringa(a.question) || stringa(a.title)
         || (a.tipo === CHIAVE_COORDINAZIONE ? stringa(a.modello) : '') || bersaglioDiFuori(a) || ''
     let unaVolta = tr('chat.approval.allowOnce')
     let terzo: CartaApprovazioneR4['terzo'] = { etichetta: tr('chat.approval.forThisSession'), scelta: 'sessione' }
@@ -250,7 +283,8 @@ export function cartaApprovazioneR4(azione: unknown, politica: PoliticaSessioneR
         terzo = { etichetta: tr('app.approval.allowSecretSession'), scelta: 'percorso' }
         nota = tr('app.approval.appliesSession')
     } else if (davantiAUnSegreto) terzo = null
-    if (a.contenutoSospetto) terzo = null
+    // anche la trifecta chiede ogni volta: un «sempre» non la fa passare (nucleo 0.2.9)
+    if (a.contenutoSospetto || a.trifecta) terzo = null
     if (a.percorsoDiRete) terzo = null
     // Decisione 155 del PC (`legacy/app.js:18771-18774`): una cancellazione critica si chiede ogni volta, il sì vale una volta sola
     if (critica) terzo = null

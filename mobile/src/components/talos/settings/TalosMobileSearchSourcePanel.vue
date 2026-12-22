@@ -5,6 +5,7 @@ import { Check, ExternalLink, Loader2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { useSettingsStore } from '@/stores/settings'
 import { TALOS_SEARCH_SOURCES, type TalosSearchSourceId } from '@/lib/search/searchSources'
+import { talosClassifyProviderEndpoint } from '@/lib/network/localEndpointPolicy'
 import TalosThemedFilter from '@/components/talos/ui/TalosThemedFilter.vue'
 
 /**
@@ -118,8 +119,22 @@ async function openTavilyPlatform(): Promise<void> {
     }
 }
 
+/**
+ * ⛔ 0.1.56 (11/12/2026): the same classifier the search runs at every request (`searchSources.personalEndpoint`), now also
+ * here, with the sentence the provider endpoints use (`chatController.saveEndpoint`). Before, an address the search would
+ * refuse was saved and confirmed, and failed only at the first search.
+ */
 async function saveEndpoint(): Promise<void> {
-    await settings.setSearchPreferences({ endpoint: endpointDraft.value.trim() || null })
+    const typed = endpointDraft.value.trim()
+    if (typed) {
+        const verdict = talosClassifyProviderEndpoint(typed)
+        if (!verdict.allowed) {
+            const key = verdict.reason.replace(/_(.)/g, (_, letter: string) => letter.toUpperCase())
+            feedback.value = t(`models.endpointRefused.${key}`)
+            return
+        }
+    }
+    await settings.setSearchPreferences({ endpoint: typed || null })
     feedback.value = t('search.addressSaved')
 }
 

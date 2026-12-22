@@ -77,6 +77,8 @@ const codiceDatiMock = vi.hoisted(() => ({
     listCodiceLibraryEntries: vi.fn(), readCodiceLibraryDoc: vi.fn(), renameCodiceLibraryFile: vi.fn(), deleteCodiceLibraryFile: vi.fn(),
     searchCodiceLibrary: vi.fn(), readCodiceLibraryFileOrigin: vi.fn(),
     listCodiceResearch: vi.fn(), readCodiceResearchReport: vi.fn(),
+    // ⛔ Quinta revisione privacy 0.1.54: lo schermo dice al Codice se la Library è negata
+    talosImpostaAccessoLibreriaDelCodice: vi.fn(),
 }))
 vi.mock('@/lib/harness/codiceDati', () => codiceDatiMock)
 

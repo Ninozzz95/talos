@@ -93,10 +93,10 @@ function argomenti(step: TalosPlanStep): string {
             role="dialog"
             aria-labelledby="talos-plan-title"
             tabindex="-1"
-            class="pointer-events-auto fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[95] mx-auto w-auto max-w-[560px] rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-4 shadow-2xl"
+            class="talos-carta-in-basso pointer-events-auto fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[95] mx-auto flex max-h-[85dvh] w-auto max-w-[560px] flex-col rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-4 shadow-2xl"
             @keydown.esc.stop="emit('later')"
         >
-            <div class="flex items-start gap-3">
+            <div class="flex shrink-0 items-start gap-3">
                 <ClipboardList
                     class="mt-0.5 size-5 shrink-0 text-[var(--talos-accent)]"
                     aria-hidden="true"
@@ -126,6 +126,9 @@ function argomenti(step: TalosPlanStep): string {
                 </Button>
             </div>
 
+            <!-- Riga 26: in una finestra bassa (schermo diviso, di lato, tastiera) la carta ha un tetto come quella del consenso;
+                 titolo e bottoni restano, scorrono i passi. -->
+            <div data-testid="talos-plan-corpo" class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <ol class="mt-3 flex flex-col gap-1.5" data-testid="talos-plan-steps">
                 <li
                     v-for="(step, indice) in plan.steps"
@@ -183,8 +186,9 @@ function argomenti(step: TalosPlanStep): string {
                 <ShieldAlert class="mt-px size-3.5 shrink-0" aria-hidden="true" />
                 {{ $t('chat.plan.irreversibleCount', { count: irreversibili }) }}
             </p>
+            </div>
 
-            <div class="mt-4 grid grid-cols-2 gap-2">
+            <div class="mt-4 grid shrink-0 grid-cols-2 gap-2">
                 <Button
                     type="button"
                     data-testid="talos-plan-cancel"
@@ -199,7 +203,7 @@ function argomenti(step: TalosPlanStep): string {
                     @click="emit('approve', attivi.map((step) => step.id))"
                 >{{ $t('chat.plan.approve', { count: attivi.length }) }}</Button>
             </div>
-            <p class="mt-2 text-center text-2xs text-[var(--talos-muted)]">
+            <p class="mt-2 shrink-0 text-center text-2xs text-[var(--talos-muted)]">
                 {{ $t(`chat.plan.risk.${rischio}`) }}
             </p>
         </section>

@@ -187,3 +187,57 @@ describe('search sources', () => {
         expect(results.map((entry) => entry.url)).toEqual(['https://example.org/e'])
     })
 })
+
+/**
+ * 0.1.56 (audit riga 45: «`searchSources.ts:79` accetta qualunque `http:`»; cura di d88da5720 rifatta). L'istanza della persona
+ * passa dal classificatore degli endpoint a ogni richiesta, e gli indirizzi dei risultati, che sono contenuto esterno, dal
+ * controllo unico: niente credenziali, niente rete locale.
+ */
+describe('0.1.56 il controllo degli indirizzi nella ricerca', () => {
+    const domanda = { query: 'x', maxResults: 3 }
+
+    it.each([
+        ['http://searx.example.org', 'TALOS_SEARCH_ENDPOINT_CLEARTEXT_PUBLIC'],
+        ['https://user:pw@searx.example.org', 'TALOS_SEARCH_ENDPOINT_CREDENTIALS'],
+        ['ftp://searx.example.org', 'TALOS_SEARCH_ENDPOINT_SCHEME'],
+        ['searx', 'TALOS_SEARCH_ENDPOINT_MALFORMED'],
+    ])('SEARCH-56-01 l istanza %s non parte: %s', (endpoint, codice) => {
+        for (const id of ['searxng', 'custom'] as const) {
+            expect(() => buildTalosSearchRequest(talosSearchSourceById(id), domanda, { endpoint })).toThrow(codice)
+        }
+    })
+
+    it('SEARCH-56-02 AL CONTRARIO: la rete di casa scritta come numero, o https ovunque, resta permessa', () => {
+        for (const endpoint of ['http://192.168.1.20:8080', 'https://searx.example.org', 'https://10.0.0.2']) {
+            expect(buildTalosSearchRequest(talosSearchSourceById('searxng'), domanda, { endpoint }).url)
+                .toContain(`${endpoint}/search?`)
+        }
+    })
+
+    it('SEARCH-56-03 i risultati con credenziali o verso la rete locale non arrivano al modello né alla Libreria', () => {
+        const pubblico = { title: 'ok', url: 'https://example.org/a', content: '' }
+        for (const id of ['tavily', 'searxng', 'custom'] as const) {
+            const results = parseTalosSearchResponse(talosSearchSourceById(id), {
+                results: [
+                    { title: 'c', url: 'https://user:pw@example.org/', content: '' },
+                    { title: 'p', url: 'http://192.168.1.1/admin', content: '' },
+                    { title: 'l', url: 'http://localhost:3000/', content: '' },
+                    { title: 'm', url: 'http://169.254.169.254/latest/meta-data', content: '' },
+                    pubblico,
+                ],
+            })
+            expect(results.map((r) => r.url)).toEqual(['https://example.org/a'])
+        }
+        const brave = parseTalosSearchResponse(talosSearchSourceById('brave'), {
+            web: { results: [{ title: 'p', url: 'http://10.1.2.3/', description: '' }, { title: 'ok', url: 'https://example.org/b', description: '' }] },
+        })
+        expect(brave.map((r) => r.url)).toEqual(['https://example.org/b'])
+    })
+
+    it('SEARCH-56-04 anche DuckDuckGo: un rinvio uddg verso la rete locale non diventa un risultato', () => {
+        const html = `<div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=${encodeURIComponent('http://192.168.0.1/')}">Router</a></div>`
+            + `<div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=${encodeURIComponent('https://example.org/c')}">Ok</a></div>`
+        const results = parseTalosSearchResponse(talosSearchSourceById('duckduckgo'), html)
+        expect(results.map((r) => r.url)).toEqual(['https://example.org/c'])
+    })
+})

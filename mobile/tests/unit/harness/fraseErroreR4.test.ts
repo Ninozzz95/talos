@@ -4,6 +4,7 @@ import { messaggioErroreModelloR4 } from '@/lib/harness/r4/modelloR4'
 import { messaggioErroreServerR4 } from '@/lib/harness/r4/pianoR4'
 import remoti from '@/lib/harness/r4/testi/errori-remoti-r4.json'
 import sessioni from '@/lib/harness/r4/testi/errori-sessioni-r4.json'
+import { testoDelServerR4 } from '@/lib/harness/r4/testiServerR4'
 
 /**
  * ⛔ FRASI-UNICHE (censimento «Avvisi ed errori», punto b; Desktop 27/10/2026): una regola sola, `testoErroreServer` del desktop
@@ -63,5 +64,19 @@ describe('FRASI-UNICHE — il rifiuto del PC nella lingua dell’app, con la reg
         expect(fraseDelMotivoR4({ ...busta, explanation: 'Session not ready for this action' }, 'it')).toBe('')
         expect(fraseDelMotivoR4({ ...busta, reason: undefined }, 'it')).toBe('')
         expect(fraseDelMotivoR4({ ...busta, reason: 'motivo-mai-visto' }, 'it')).toBe('')
+    })
+
+    /* Nucleo 0.2.9: RunError copiato da `talosHarness.mjs:24917` (la riserva arriva senza chiave). */
+    it('FU-08 il modello che si ferma a metà risposta: la frase della scheda del PC, in italiano e in inglese', () => {
+        const busta = { code: 'rifiuto-del-modello', message: '⛔ the model stopped and refused to continue: the text that arrived is kept.' }
+        expect(messaggioErroreModelloR4(busta, 'it')).toBe('Il modello si è fermato e ha rifiutato di continuare. Il testo qui sopra è quello scritto fino a quel punto: può essere incompleto.')
+        expect(messaggioErroreModelloR4(busta, 'en')).toBe('The model stopped and refused to continue. The text above is what it wrote up to that point: it may be incomplete.')
+        // AL CONTRARIO: un altro testo con lo stesso codice resta com'è, senza dire «il testo qui sopra»
+        expect(messaggioErroreModelloR4({ ...busta, message: 'The model refused this request.' }, 'it')).not.toContain('qui sopra')
+    })
+
+    it('FU-09 il rifiuto per sicurezza informatica dice anche i due rimedi', () => {
+        expect(testoDelServerR4('server.providerOutcome.refusedCyber', null, '', 'it')).toMatch(/sicurezza informatica[\s\S]*Altro modello[\s\S]*Versione difensiva/u)
+        expect(testoDelServerR4('server.providerOutcome.refusedCyber', null, '', 'en')).toMatch(/cybersecurity[\s\S]*Another model[\s\S]*Defensive version/u)
     })
 })

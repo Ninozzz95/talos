@@ -22,10 +22,10 @@ describe('what a temporary chat may call', () => {
     it('hides everything that could say who you are', () => {
         const tools = talosAnonymousAgentTools(on, true) as Record<string, boolean>
 
-        for (const id of ['library_search', 'library_read', 'library_list', 'library_export']) {
+        for (const id of ['library_find', 'library_read', 'library_find', 'library_export']) {
             expect(tools[id], `${id} must be hidden`).toBe(false)
         }
-        for (const id of ['memory_search', 'notes_list', 'tasks_list']) {
+        for (const id of ['memory_find', 'notes_find', 'tasks_find']) {
             expect(tools[id], `${id} must be hidden`).toBe(false)
         }
     })
@@ -34,7 +34,7 @@ describe('what a temporary chat may call', () => {
     it('leaves the web and the making of things alone', () => {
         const tools = talosAnonymousAgentTools(on, true) as Record<string, boolean>
 
-        for (const id of ['web_search', 'web_read', 'document_create', 'generate_image']) {
+        for (const id of ['web_search', 'naviga', 'document_create', 'generate_image']) {
             expect(tools[id], `${id} must keep working`).toBe(true)
         }
     })

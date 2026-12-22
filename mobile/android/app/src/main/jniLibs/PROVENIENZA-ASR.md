@@ -40,6 +40,8 @@ Base Kotlin: `https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.8/sherp
 | `kotlin/QnnConfig.kt` | 156 | `86c963f27677f690eb0d6639735052eba5e60d9f81ccd4c1df0aa831fd680d6f` |
 | `kotlin/OfflineStream.kt` | 1080 | `5c90b7c060cdd0a2222cc935b54f69465a4a7544de29240bafe4d3a8d86dbb6e` |
 | `kotlin/OfflineRecognizer.kt` | 56380 | `85054fa9722913bce96c94c5c7eaaa7fd99606b79fbfbeac6cfb60040eae2164` |
+| `kotlin/OnlineStream.kt` | 1178 | `6b9f8de317e6a0bb51f0f29d940617b781cb31b190e1c725dd438231836c06ab` |
+| `kotlin/OnlineRecognizer.kt` | 30509 | `3204ff816361d99d94dda1e8c26681f6d4a5ad749a68d8fee93b4e8bb2b21d17` |
 | `kotlin/Vad.kt` | 4112 | `dc3fe3b63cea2becd4780a9cc8ef2aaee552eed9533d4c0f178db1172a53662c` |
 | `kotlin/WaveReader.kt` | 1416 | `1b4abcf6c7afdb6e8cc4cd4a71098eec4b45c473b470c71671fd20b641aee8e7` |
 | `kotlin/VersionInfo.kt` | 627 | `8a9ada883d8cb802b4e70cc6770af20f4b7d85935a16b0b71974d22d55d0c90a` |
@@ -60,3 +62,11 @@ N1-bis, 25/10/2026).
 
 Parakeet TDT 0.6B v3 int8 (CC-BY-4.0, NVIDIA), circa 670 MB, si scarica al primo uso dal telefono. I suoi quattro file,
 con revisione, pesi e impronte, sono fissati in `mobile/src/lib/voice/modelloParakeet.ts`.
+
+Testo dal vivo (funzione 029, owner 18/12/2026): Nemotron 3.5 ASR streaming 0.6B 560 ms int8 (OpenMDW-1.1, NVIDIA),
+archivio `sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11.tar.bz2` della release `asr-models` di
+k2-fsa/sherpa-onnx (475271763 byte, sha256 `c6bf5e0df765f9d5b43bc9e0536d4b4b3e7d40bdf5ecf13e45f134c51c05ae3a`), si scarica
+SOLO quando si accende l'interruttore. Archivio e quattro file fissati due volte, in `mobile/src/lib/voice/modelloNemotron.ts`
+e in `TalosAsrDalVivo.kt`; `tests/unit/voice/dalVivoNativo.test.ts` controlla che coincidano. `OnlineRecognizer.kt` e
+`OnlineStream.kt` (tabella sopra) sono l'interfaccia Kotlin ufficiale v1.13.8 del riconoscitore in streaming, scaricate
+il 18/12/2026 da Base Kotlin e confrontate con l'impronta.

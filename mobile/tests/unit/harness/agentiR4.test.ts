@@ -57,7 +57,14 @@ describe('gli Agenti su r4, contro il desktop (K3-C3b-2b)', () => {
     })
 
     it('AGE-04 i nomi degli attrezzi: la stessa tabella del desktop, le stesse parole, lo stesso ripiego', () => {
-        expect(NOMI_UMANI_ATTREZZI_R4).toEqual(golden.nomiAttrezzi)
+        // la 0.2.9 aggiunge nove strumenti; i nomi del golden restano
+        expect(NOMI_UMANI_ATTREZZI_R4).toEqual({
+            ...golden.nomiAttrezzi,
+            allegati_spazio: 'varie.tools.name.attachmentSpace', app_settings: 'varie.tools.name.appSettings', blocco_aggiorna: 'varie.tools.name.bloccoAggiorna',
+            browser_page: 'varie.tools.name.browserPage', computer_use: 'varie.tools.name.computerUse', local_model: 'varie.tools.name.localModel',
+            computer_use_places_list: 'varie.tools.name.computerUsePlacesList', computer_use_places_remove: 'varie.tools.name.computerUsePlacesRemove',
+            run_script: 'varie.tools.name.runScript',
+        })
         const ids = ['leggi', 'shell', 'delega_sottotask', 'web_search', 'inventato', 'mcp__github__create_issue']
         for (const esito of golden.esiti) {
             expect(ids.map((x) => nomeUmanoAttrezzoR4(x, esito.lingua))).toEqual(esito.nomiUmani)
@@ -126,5 +133,27 @@ describe('il numero della scheda Agenti (owner 29/10 notte)', () => {
         expect(contaAgentiAttiviR4([])).toBe(0)
         // la stessa regola di «Ferma tutto» (`agenteVivoR4`), voce per voce
         for (const a of lista) expect(contaAgentiAttiviR4([a]), a.sessionId).toBe(agenteVivoR4(a) ? 1 : 0)
+    })
+})
+
+/*
+ * Funzione 029 (carta dei flussi, 18/12): l'istantanea di una figlia di un flusso porta in più `programma` {runId, tettoUsd,
+ * spesoUsd, superato} e una chiusura forzata porta operation.code WORKFLOW_CHILD_FORCED_CLOSE. Il telefono non li legge: la voce,
+ * lo stato e il conto restano quelli di prima.
+ */
+describe('il campo nuovo «programma» (funzione 029)', () => {
+    it('F029-TEL-01 una figlia con programma e chiusura forzata si legge come senza', () => {
+        const agente = { sessionId: 'c9', padreId: 'main', conclusa: true, interrotta: false, taskCorto: 'Somma i totali' }
+        const evento = (extra: Record<string, unknown>, codice?: string) => ({
+            type: 'CUSTOM', name: 'talos.agenti',
+            value: { version: 1, sessionId: 'main', parentId: 'main', childId: 'c9', reason: 'completed', agent: { ...agente, ...extra },
+                operation: { kind: 'lifecycle', status: 'failed', label: 'Agent did not finish', ...(codice ? { code: codice } : {}) } },
+        })
+        const prima = istantaneaAgenteR4(evento({}), 'main')
+        const dopo = istantaneaAgenteR4(evento({ programma: { runId: 'run-1', tettoUsd: 0.5, spesoUsd: 0.62, superato: 'spesa' } }, 'WORKFLOW_CHILD_FORCED_CLOSE'), 'main')
+        expect(dopo).not.toBeNull()
+        expect(statoDelegaR4(dopo)).toBe(statoDelegaR4(prima))
+        expect(contaAgentiAttiviR4([dopo!])).toBe(contaAgentiAttiviR4([prima!]))
+        expect(etichettaDelegaR4(dopo!, 'it')).toBe(etichettaDelegaR4(prima!, 'it'))
     })
 })

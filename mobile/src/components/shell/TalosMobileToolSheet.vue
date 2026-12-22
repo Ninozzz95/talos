@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, provide, ref, type Component } fr
 import { TALOS_SHEET_TITLE_KEY, type TalosSheetTitleRegistry } from '@/lib/sheetTitle'
 import { ArrowLeft, Menu, X } from '@lucide/vue'
 import { TALOS_SHEET_CONTEXT_KEY } from '@/lib/sheetContext'
+import { TALOS_SHEET_MENU_KEY, type TalosSheetMenuHost } from '@/lib/sheetMenu'
 import { useTalosSheetNav } from '@/composables/useTalosSheetNav'
 import { useTalosI18n } from '@/i18n'
 
@@ -208,6 +209,24 @@ provide(TALOS_SHEET_TITLE_KEY, titleRegistry)
 const barTitle = computed(() => pageTitles.value.at(-1)?.title ?? (subView.value ? subView.value.title : props.title))
 /** C'e' almeno un tondo in alto? Solo allora il contenuto scende sotto la loro riga. */
 const hasControls = computed(() => Boolean(subView.value || props.parentBack || props.rootBack) || !props.hideMenu || props.presentation === 'drawer')
+/*
+ * Decisione 253 (owner 05/11/2026, variante A; vedi `lib/sheetMenu.ts`): dove il tondo del menu e' l'UNICO comando (radice
+ * di una stazione a schermo intero) una pagina puo' tenerlo nella sua testata. Allora il foglio non disegna la riga dei tondi
+ * ne' la barra del titolo: resta la fascia della barra di sistema, col fondo della finestra.
+ */
+const menuOspitabile = computed(() => !props.hideChrome && !props.hideMenu && !subView.value && !props.parentBack && !props.rootBack && props.presentation === 'fullscreen')
+const pagineColMenu = ref(new Set<symbol>())
+const menuOspitato = computed(() => menuOspitabile.value && pagineColMenu.value.size > 0)
+const menuHost: TalosSheetMenuHost = {
+    ospitabile: menuOspitabile,
+    ospita(id, dentro) {
+        if (dentro) pagineColMenu.value.add(id)
+        else pagineColMenu.value.delete(id)
+    },
+    apriMenu() { emit('openMenu') },
+    etichetta: () => t('navigation.openMenu'),
+}
+provide(TALOS_SHEET_MENU_KEY, menuHost)
 const scrollLinked = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('animation-timeline: scroll()')
 const scrolled = ref(false)
 /*
@@ -304,13 +323,19 @@ function onSheetScroll(event: Event): void {
                 a sinistra, chiudi in finestra a destra) e una barra che compare scorrendo col titolo
                 della pagina. Un solo indietro contestuale, come prima (owner 2026-07-24).
             -->
-            <div v-if="!hideChrome" data-testid="talos-sheet-chrome" class="talos-sheet-chrome pointer-events-none absolute inset-x-0 top-0 z-20">
+            <div
+                v-if="!hideChrome && menuOspitato"
+                data-testid="talos-sheet-fascia"
+                aria-hidden="true"
+                class="pointer-events-none absolute inset-x-0 top-0 z-20 h-[env(safe-area-inset-top)] bg-[var(--talos-window-bg,var(--talos-background))]"
+            />
+            <div v-else-if="!hideChrome" data-testid="talos-sheet-chrome" class="talos-sheet-chrome pointer-events-none absolute inset-x-0 top-0 z-20">
                 <div data-testid="talos-sheet-bar" aria-hidden="true" class="talos-sheet-bar pointer-events-auto absolute inset-0 border-b border-[var(--talos-border)] bg-[var(--talos-window-bg,var(--talos-background))]">
                     <div class="flex h-full items-center justify-center px-16 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
                         <p class="talos-title truncate text-sm font-medium text-[var(--talos-text)]">{{ barTitle }}</p>
                     </div>
                 </div>
-                <div class="relative flex min-h-16 items-center justify-between gap-2 px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+                <div class="talos-sheet-comandi relative flex min-h-16 items-center justify-between gap-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
                     <button
                         v-if="subView || parentBack || rootBack"
                         type="button"
@@ -347,7 +372,8 @@ function onSheetScroll(event: Event): void {
             <div
                 data-testid="talos-mobile-sheet-body"
                 class="talos-sheet-body min-h-0 flex-1"
-                :data-under-controls="String(!hideChrome && hasControls)"
+                :data-under-controls="String(!hideChrome && hasControls && !menuOspitato)"
+                :data-menu-ospitato="String(menuOspitato)"
                 :data-fondo-a-filo="String(fondoAFilo === true)"
                 :class="[
                     lockBodyScroll || fondoAFilo
@@ -478,7 +504,20 @@ function onSheetScroll(event: Event): void {
  * sua barra). E sotto i tondi 3,25rem, non 4: il margine della pagina si somma (vuoto di ~90 px).
  */
 .talos-sheet-body[data-under-controls="false"]:not(.talos-mobile-tool-sheet-body-chromeless) { padding-top: env(safe-area-inset-top); }
-.talos-sheet-body[data-under-controls="true"] { padding-top: calc(3.25rem + env(safe-area-inset-top)); }/* Nascosta non ruba i tocchi: `visibility` passa a visible solo quando la barra c'e'. */
+.talos-sheet-body[data-under-controls="true"] { padding-top: calc(3.25rem + env(safe-area-inset-top)); }
+/*
+ * Riga 23 (telefono di lato): di lato il foro della fotocamera e la barra a tre tasti stanno sui lati LUNGHI. Il contenuto
+ * (Chat, Codice, Impostazioni) e i tondi li scansano; in piedi i lati valgono 0 e non si muove niente. Sul tablet il pannello
+ * fisso scansa gia' il lato sinistro (`TalosTabletSidebar.vue`): qui si toglie la sua larghezza, invece di contarlo due volte.
+ */
+.talos-sheet-body {
+    padding-left: max(0px, calc(env(safe-area-inset-left, 0px) - var(--talos-tablet-rail, 0px)));
+    padding-right: env(safe-area-inset-right, 0px);
+}
+.talos-sheet-comandi {
+    padding-left: max(0.75rem, calc(env(safe-area-inset-left, 0px) - var(--talos-tablet-rail, 0px)));
+    padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+}/* Nascosta non ruba i tocchi: `visibility` passa a visible solo quando la barra c'e'. */
 .talos-sheet-bar { opacity: 0; visibility: hidden; }
 .talos-mobile-tool-sheet-surface[data-scrolled="true"] .talos-sheet-bar { opacity: 1; visibility: visible; }
 @supports (animation-timeline: scroll()) {

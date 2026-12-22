@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { createTalosLineAccumulator, talosStreamText } from '@/lib/chat/providers/streamShared'
 import { parseOllamaToolCalls } from '@/lib/tools/wire'
 import { talosToolsForOpenAi } from '@/lib/tools/registry'
+import { talosCreateThinkSplitter, talosSplitFinalThink, type TalosThinkSlice } from '@/lib/chat/thinkStream'
+import { talosParseInlineToolCalls } from '@/lib/chat/inlineToolCall'
 import type { TalosMobileCompletionInput, TalosMobileProviderAdapter } from '@/lib/chat/providerContracts'
 import {
     malformedProviderResponse,
@@ -103,6 +105,8 @@ function ollamaCompletionData(input: TalosMobileCompletionInput, stream: boolean
         model: input.model.id,
         messages,
         stream,
+        // Oltre la finestra Ollama taglia i messaggi vecchi in silenzio (`server/routes.go:3319`): così rifiuta, e la chat riassume o lo dice.
+        truncate: false,
         /**
          * Keep the model resident between messages.
          *
@@ -122,6 +126,26 @@ function ollamaCompletionData(input: TalosMobileCompletionInput, stream: boolean
         ...(input.tools?.length ? { tools: talosToolsForOpenAi(input.tools as never) } : {}),
         ...(input.thinking ? { think: input.effort === 'off' ? true : input.effort } : {}),
     }
+}
+
+/**
+ * ⛔ Pilota sul Pad, 19/12/2026 (giro 7, `talos-pilota-lfm24b`): LFM2 scrive la chiamata nel TESTO,
+ * `<|tool_call_start|>[device_open_settings(action='theme_mode')]<|tool_call_end|>`, e la bolla la mostrava; quando Ollama
+ * l'aveva già letta nel campo `tool_calls` compariva due volte. Il blocco passa dal separatore (mai a schermo); se Ollama
+ * ha già le chiamate native il blocco è un doppione e si butta (come vLLM, che lo toglie dal testo quando lo estrae);
+ * altrimenti diventa una chiamata, ma SOLO per uno strumento offerto in questo turno: un nome inventato non esegue nulla.
+ */
+function chiamateDalTesto(
+    blocchi: readonly string[],
+    input: TalosMobileCompletionInput,
+    native: number,
+): ReturnType<typeof parseOllamaToolCalls> {
+    if (native > 0 || blocchi.length === 0) return []
+    const offerti = new Set((input.tools ?? []).map((tool) => tool.name))
+    return blocchi
+        .flatMap((blocco) => talosParseInlineToolCalls(blocco))
+        .filter((call) => offerti.has(call.name))
+        .map((call) => ({ id: '', name: call.name, arguments: call.arguments }))
 }
 
 export const ollamaAdapter: TalosMobileProviderAdapter = {
@@ -169,14 +193,18 @@ export const ollamaAdapter: TalosMobileProviderAdapter = {
         requireHttpSuccess({ provider: 'ollama', operation: 'complete', status: response.status, data: response.data })
         const parsed = completionSchema.safeParse(response.data)
         if (!parsed.success) throw malformedProviderResponse('ollama', 'complete', { received: response.data, issues: parsed.error.issues })
-        const toolCalls = parseOllamaToolCalls(parsed.data.message)
+        const native = parseOllamaToolCalls(parsed.data.message)
+        const diviso = talosSplitFinalThink(parsed.data.message.content, null)
+        const toolCalls = [...native, ...chiamateDalTesto(diviso.calls ?? [], input, native.length)]
+            .map((call, index) => ({ ...call, id: `${call.name}-${index}` }))
         // A tool-calling turn has an EMPTY content, which this used to treat as
         // a malformed response.
-        if (!parsed.data.message.content && toolCalls.length === 0) {
+        if (!diviso.text && !diviso.reasoning && toolCalls.length === 0) {
             throw malformedProviderResponse('ollama', 'complete', { received: response.data, note: 'no message content and no tool calls' })
         }
         return {
-            text: parsed.data.message.content,
+            text: diviso.text,
+            ...(diviso.reasoning ? { reasoning: diviso.reasoning } : {}),
             model: parsed.data.model ?? input.model.id,
             finishReason: parsed.data.done_reason ?? null,
             ...(toolCalls.length ? { toolCalls } : {}),
@@ -193,6 +221,21 @@ export const ollamaAdapter: TalosMobileProviderAdapter = {
         const collected: ReturnType<typeof parseOllamaToolCalls> = []
         // CONT (25/09/2026): il motivo di fine viaggiava solo nel percorso senza streaming; la chat usa lo streaming, e l'avviso «Si è fermata qui» non poteva scattare.
         let motivoDiFine: string | null = null
+        const separatore = talosCreateThinkSplitter()
+        let testo = ''
+        let ragionamentoDalTesto = ''
+        const blocchi: string[] = []
+        const accogli = (fetta: TalosThinkSlice): void => {
+            if (fetta.text) {
+                testo += fetta.text
+                handlers.onChunk(fetta.text)
+            }
+            if (fetta.reasoning) {
+                ragionamentoDalTesto += fetta.reasoning
+                handlers.onReasoning?.(fetta.reasoning)
+            }
+            if (fetta.calls) blocchi.push(...fetta.calls)
+        }
         const stream = await conLaReteDiCasa(endpoint, 'complete', () => talosStreamText({
             url: `${endpoint}/api/chat`,
             headers: { 'content-type': 'application/json' },
@@ -211,17 +254,20 @@ export const ollamaAdapter: TalosMobileProviderAdapter = {
                 const event = JSON.parse(payload) as { message?: { thinking?: string | null } }
                 return event.message?.thinking ?? ''
             },
-            onChunk: handlers.onChunk,
+            onChunk: (pezzo) => accogli(separatore.push(pezzo)),
             onReasoning: handlers.onReasoning,
         }))
+        accogli(separatore.flush())
         // Ids are positional for Ollama, so they must be assigned once over the
         // whole stream rather than per line — otherwise every call is `-0`.
-        const calls = collected.map((call, index) => ({ ...call, id: `${call.name}-${index}` }))
-        if (!stream.text && calls.length === 0) throw malformedProviderResponse('ollama', 'complete', { received: { text: stream.text, calls: calls.length }, note: 'stream ended with no text and no tool calls' })
+        const calls = [...collected, ...chiamateDalTesto(blocchi, input, collected.length)]
+            .map((call, index) => ({ ...call, id: `${call.name}-${index}` }))
+        const ragionamento = stream.reasoning + ragionamentoDalTesto
+        if (!testo && !ragionamento && calls.length === 0) throw malformedProviderResponse('ollama', 'complete', { received: { text: stream.text, calls: calls.length }, note: 'stream ended with no text and no tool calls' })
         return {
-            text: stream.text,
+            text: testo,
             model: input.model.id,
-            reasoning: stream.reasoning || undefined,
+            reasoning: ragionamento || undefined,
             ...(calls.length ? { toolCalls: calls, finishReason: 'tool_calls' } : { finishReason: motivoDiFine }),
         }
     },

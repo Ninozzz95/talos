@@ -5,6 +5,14 @@ import {
     type TalosResearchBucket,
 } from '@/lib/research/researchCard'
 import type { TalosResearchRun } from '@/lib/research/researchRun'
+import { newTalosMobileId } from '@/lib/mobileIds'
+import { TALOS_RESEARCH_CONTROL_AZIONE_SBAGLIATA, talosEInternoDiResearchControl } from '@/lib/tools/chiamataDelModello'
+import {
+    TALOS_DESCRIZIONI_ELENCO,
+    talosCursoriDiElenco,
+    talosParoleDellaRicerca,
+    talosPunteggioDiRicerca,
+} from '@/lib/tools/elencoPaginato'
 
 /**
  * «Che ricerche ho fatto?» — la domanda che la chat non sapeva rispondere.
@@ -65,7 +73,7 @@ const DEPTHS = ['quick', 'deep', 'exhaustive'] as const
 function mancante(id: string) {
     return {
         ok: false as const,
-        content: 'There is no research with that id. Call research_list to see the current ones.',
+        content: 'There is no research with that id. Call research_find to see the current ones.',
         evidence: { error_code: 'TALOS_RESEARCH_NOT_FOUND', id },
     }
 }
@@ -82,7 +90,8 @@ function fallito(code: string, message: string, failure: unknown) {
 }
 
 /** Il vocabolario della stazione, non uno nuovo: sono le stesse linguette. */
-const BUCKETS = ['all', 'running', 'paused', 'unfinished', 'done', 'cancelled', 'failed'] as const
+/** Gli stati del PC (`research_find`); `no_report` è la linguetta `unfinished` della stazione. */
+const STATI = ['all', 'running', 'paused', 'done', 'no_report', 'cancelled', 'failed'] as const
 
 function riga(card: {
     id: string
@@ -91,35 +100,58 @@ function riga(card: {
     startedAt: string
     done: number
     total: number
-}): string {
+}, dettagli = false): string {
     const avanzamento = card.total > 0 ? ` ${card.done}/${card.total}` : ''
-    return `${card.question} — ${card.bucket}${avanzamento} — ${card.startedAt.slice(0, 10)} — id ${card.id}`
+    // La parola del PC; sul telefono una ricerca senza rapporto si può anche riprendere.
+    const stato = card.bucket === 'unfinished' ? 'no_report, can be resumed' : card.bucket
+    const giorno = dettagli ? card.startedAt : card.startedAt.slice(0, 10)
+    return `${card.question} — ${stato}${avanzamento} — ${giorno} — id ${card.id}`
 }
 
 export function createTalosResearchTools(
     sources: TalosResearchToolSources,
 ): TalosToolDefinition<never>[] {
+    const cursori = talosCursoriDiElenco('research_find', newTalosMobileId)
     return [
+        /*
+         * ⭐ 0.1.54 (owner 10/12/2026): `research_list` → `research_find`, nome, descrizione e schema del PC
+         * (`talosHarness.mjs`, `research_find`). Il freno delle pagine è quello del PC (`elencoPaginato.ts`).
+         *
+         * ⛔ Lo stato `no_report` del PC è la linguetta `unfinished` della stazione del telefono: una ricerca finita
+         * senza rapporto. Sul telefono quelle si possono anche riprendere, e la riga lo dice.
+         */
         defineTalosTool({
-            name: 'research_list',
-            title: 'Browse deep researches',
-            /**
-             * La descrizione fa un lavoro solo, ed e' distinguersi da
-             * `library_list`: i rapporti stanno in Libreria, quindi senza
-             * questa riga il modello risponderebbe alla domanda sbagliata con
-             * lo strumento sbagliato — e sembrerebbe pure che funzioni.
-             */
-            description: 'List the deep researches the user has run, with how each one ended and how far it got. Use this whenever the user asks about their researches — what they investigated, which ones are still running, which failed. Do NOT use library_list for that: research reports are saved as Library files, so library_list finds them mixed in with every other document and cannot say whether a research finished, was paused, or failed.',
+            name: 'research_find',
+            title: 'Find deep researches',
+            description: 'Find the deep researches run on this project, one line each with how it ended, the day it started and the id '
+                + 'for research_read. Without query: most recently started first; with query: by words in title and question. Use '
+                + 'it whenever the user asks about their researches. Do NOT use the Library for that: research reports are saved '
+                + 'there too, mixed with every other document, and it cannot say whether a research finished, was paused or failed. '
+                + 'The first page reports the total: do not keep paging unless the person explicitly asked for every entry.',
             action: 'read',
             input: z.object({
-                status: z.enum(BUCKETS).default('all')
-                    .describe('Filter by how it ended. `running` and `paused` are the ones still worth acting on.'),
-                page_size: z.number().int().min(1).max(20).default(10)
-                    .describe('Maximum entries in this page.'),
-                offset: z.number().int().min(0).default(0)
-                    .describe('How many to skip. Newest first, so 0 is the most recent.'),
+                query: z.string().optional().describe('Words to look for in titles and questions. Omit to list.'),
+                status: z.enum(STATI).optional()
+                    .describe('`running` and `paused` are the ones still worth acting on. Default all.'),
+                since: z.string().optional().describe('Only runs started on or after this day (YYYY-MM-DD).'),
+                until: z.string().optional().describe('Only runs started on or before this day (YYYY-MM-DD).'),
+                sort: z.enum(['recent', 'title']).optional().describe('Order when listing (default recent).'),
+                limit: z.number().int().min(1).max(100).optional().describe(TALOS_DESCRIZIONI_ELENCO.limit),
+                cursor: z.string().min(1).max(128).optional().describe(TALOS_DESCRIZIONI_ELENCO.cursor),
+                response_format: z.enum(['concise', 'detailed']).optional().describe(TALOS_DESCRIZIONI_ELENCO.response_format),
+                browse_every_page: z.boolean().optional()
+                    .describe('Set true only when the person explicitly asked to see or act on every research entry.'),
             }),
             async run(input) {
+                const query = (input.query ?? '').trim()
+                const status = input.status ?? 'all'
+                const sort = input.sort ?? 'recent'
+                const sfoglia = input.browse_every_page === true
+                const firma = JSON.stringify([query, status, input.since ?? '', input.until ?? '', query ? 'match' : sort])
+                const apertura = cursori.apri(input.cursor, firma, sfoglia)
+                if (!apertura.permesso) {
+                    return { ok: false, content: apertura.messaggio, evidence: { listed: [], returned: 0 } }
+                }
                 let runs: readonly TalosResearchRun[]
                 try {
                     runs = await sources.list()
@@ -135,37 +167,60 @@ export function createTalosResearchTools(
                     isRunning: sources.isRunning(run.id),
                     standing: null,
                 }))
-                const filtrate = input.status === 'all'
-                    ? cards
-                    : cards.filter((card) => card.bucket === input.status)
-                // Le piu' recenti per prime: «che ricerche ho fatto» quasi
-                // sempre vuol dire «le ultime», e chi cerca una vecchia scorre.
-                const ordinate = [...filtrate].sort((a, b) => b.startedAt.localeCompare(a.startedAt))
-                const pagina = ordinate.slice(input.offset, input.offset + input.page_size)
+                const linguetta = status === 'no_report' ? 'unfinished' : status
+                const filtrate = cards
+                    .filter((card) => linguetta === 'all' || card.bucket === linguetta)
+                    .filter((card) => !input.since || card.startedAt.slice(0, 10) >= input.since)
+                    .filter((card) => !input.until || card.startedAt.slice(0, 10) <= input.until)
+                const parole = talosParoleDellaRicerca(query)
+                const ordinate = parole.length > 0
+                    ? filtrate
+                        .map((card) => ({ card, punti: talosPunteggioDiRicerca(parole, card.question, card.question) }))
+                        .filter((voce) => voce.punti > 0)
+                        .sort((a, b) => b.punti - a.punti || b.card.startedAt.localeCompare(a.card.startedAt))
+                        .map((voce) => voce.card)
+                    // Le piu' recenti per prime: «che ricerche ho fatto» quasi sempre vuol dire «le ultime».
+                    : [...filtrate].sort(sort === 'title'
+                        ? (a, b) => a.question.localeCompare(b.question)
+                        : (a, b) => b.startedAt.localeCompare(a.startedAt))
 
                 if (ordinate.length === 0) {
-                    // «Nessuna» e «nessuna di quel tipo» sono frasi diverse, e
-                    // dire la prima quando vale la seconda manda a rifare una
-                    // ricerca che esiste gia'.
+                    // «Nessuna» e «nessuna di quel tipo» sono frasi diverse, e dire la prima quando vale la seconda
+                    // manda a rifare una ricerca che esiste gia'.
                     return {
                         ok: true,
-                        content: input.status === 'all'
+                        content: cards.length === 0
                             ? 'No deep research has been run on this device yet.'
-                            : `No research matches the status "${input.status}", though others exist.`,
+                            : `No research matches those filters, though ${cards.length === 1 ? '1 exists' : `${cards.length} exist`}: research_find without filters lists them.`,
                         evidence: { listed: [], returned: 0, total: cards.length },
                     }
                 }
-
+                const limit = input.limit ?? 20
+                const pagina = ordinate.slice(apertura.offset, apertura.offset + limit)
+                if (pagina.length === 0) {
+                    return {
+                        ok: true,
+                        content: `No more researches. Total: ${ordinate.length}.`,
+                        evidence: { listed: [], returned: 0, total: ordinate.length },
+                    }
+                }
+                const fine = apertura.offset + pagina.length
+                const restanti = ordinate.length - fine
+                const gettone = restanti > 0 ? cursori.emetti(firma, fine, apertura.pagina) : null
+                const dettagli = input.response_format === 'detailed'
                 return {
                     ok: true,
-                    content: pagina.map(riga).join('\n'),
+                    content: [
+                        parole.length > 0
+                            ? `Researches: showing ${apertura.offset + 1}-${fine} of ${ordinate.length} matches, best matches first.`
+                            : `Researches: showing ${apertura.offset + 1}-${fine} of ${ordinate.length}, ${sort === 'title' ? 'by title' : 'most recently started first'}.`,
+                        ...pagina.map((card) => `- ${riga(card, dettagli)}`),
+                        ...cursori.coda(apertura.pagina, restanti, gettone, sfoglia, 'status/since/until'),
+                    ].join('\n'),
                     evidence: {
                         listed: pagina.map((card) => card.id),
                         returned: pagina.length,
                         total: ordinate.length,
-                        next_offset: input.offset + pagina.length < ordinate.length
-                            ? input.offset + pagina.length
-                            : null,
                     },
                 }
             },
@@ -181,10 +236,14 @@ export function createTalosResearchTools(
              * «che tempo fa» sarebbe sprecare entrambi.
              */
             description: [
-                'Start a deep research: TALOS plans several lines of enquiry, searches, reads the sources and writes a report with verified claims.',
-                'It takes MINUTES and spends real search credit. Use it only when the user asks to investigate, compare or produce a documented answer — "research this", "dig into", "write me a report on".',
-                'For a single fact or a quick check, use web_search instead: it answers in seconds and costs almost nothing.',
-                'This returns as soon as the research has started, not when it is finished. Tell the user it is running and that they can ask about it later.',
+                // ⭐ 0.1.54: la frase del PC (`talosHarness.mjs`, `research_start`) parola per parola.
+                'Start a deep research: TALOS searches the web, reads the sources and writes a report.',
+                'It takes MINUTES and spends real search credit. Use it only when the user asks to investigate,',
+                'compare or produce a documented answer — "research this", "dig into", "write me a report on".',
+                'A question about research is not a request.',
+                'For a single fact or a quick check, use web_search instead: it answers in seconds and costs',
+                'almost nothing. This returns as soon as the research has started, not when it is finished — tell',
+                'the user it is running and that they can ask about it later (research_find, research_read).',
             ].join(' '),
             action: 'write',
             /*
@@ -196,9 +255,9 @@ export function createTalosResearchTools(
             requiredActions: ['outbound'],
             input: z.object({
                 question: z.string().min(1).max(500)
-                    .describe('What to investigate, as a question. This is also the name the research will carry.'),
+                    .describe('What to investigate, as a question (1-500 characters). This is also the name the research will carry until renamed.'),
                 depth: z.enum(DEPTHS).default('deep')
-                    .describe('quick = a few lines of enquiry; deep = the usual; exhaustive = many, and much slower. Do not choose exhaustive unless the user asked for thoroughness.'),
+                    .describe('quick = a few searches, a short report; deep = the usual, several angles (default); exhaustive = many angles, cross-checked, much slower. Do not choose exhaustive unless the user asked for thoroughness.'),
             }),
             async run(input) {
                 try {
@@ -236,13 +295,14 @@ export function createTalosResearchTools(
         defineTalosTool({
             name: 'research_read',
             title: 'Read a research report',
-            description: [
-                'Read the report a finished deep research wrote, with its claims and how each one was verified.',
-                'Use this when the user asks what a research found — do not answer from the title alone, which says what was asked and not what was learnt.',
-            ].join(' '),
+            /*
+             * La frase del PC, più UNA capacità che il PC non ha: sul telefono il rapporto porta le affermazioni con la
+             * verifica di ciascuna (`researchCard`, giudice delle affermazioni). Senza, il modello non saprebbe di poterle citare.
+             */
+            description: 'Read the report a finished deep research wrote. Use this when the user asks what a research found — do not answer from the title alone, which says what was asked and not what was learnt. On this device the report also lists its claims and how each one was verified.',
             action: 'read',
             input: z.object({
-                id: z.string().min(1).describe('The research id, from research_list.'),
+                id: z.string().min(1).describe('The research id, from research_find.'),
             }),
             async run(input) {
                 let testo: string | null
@@ -261,7 +321,7 @@ export function createTalosResearchTools(
                     return {
                         ok: false,
                         content: 'There is no readable report for that research: it may still be running, '
-                            + 'or it may have stopped before writing one. Call research_list to see how it ended.',
+                            + 'or it may have stopped before writing one. Call research_find to see how it ended.',
                         evidence: { error_code: 'TALOS_RESEARCH_REPORT_UNAVAILABLE', id: input.id },
                     }
                 }
@@ -275,12 +335,12 @@ export function createTalosResearchTools(
             description: [
                 'Change the label a research carries in the list.',
                 'This changes the name only — it does not change what was investigated or re-run anything.',
-            ].join(' '),
+            ].join(' '), // la frase del PC, parola per parola
             action: 'write',
             input: z.object({
-                id: z.string().min(1).describe('The research id, from research_list.'),
+                id: z.string().min(1).describe('The research id, from research_find.'),
                 title: z.string().min(1).max(200).nullable()
-                    .describe('The new label. Send null to go back to showing the question.'),
+                    .describe('The new label (1-200 characters). Send null to go back to showing the original question.'),
             }),
             async run(input) {
                 try {
@@ -317,7 +377,7 @@ export function createTalosResearchTools(
             ].join(' '),
             action: 'write',
             input: z.object({
-                id: z.string().min(1).describe('The research id, from research_list.'),
+                id: z.string().min(1).describe('The research id, from research_find.'),
             }),
             async run(input) {
                 try {
@@ -348,7 +408,7 @@ export function createTalosResearchTools(
             // come l'avvio, e chiede lo stesso permesso.
             requiredActions: ['outbound'],
             input: z.object({
-                id: z.string().min(1).describe('The research id, from research_list.'),
+                id: z.string().min(1).describe('The research id, from research_find.'),
             }),
             async run(input) {
                 try {
@@ -375,7 +435,7 @@ export function createTalosResearchTools(
             ].join(' '),
             action: 'write',
             input: z.object({
-                id: z.string().min(1).describe('The research id, from research_list.'),
+                id: z.string().min(1).describe('The research id, from research_find.'),
             }),
             async run(input) {
                 try {
@@ -397,13 +457,14 @@ export function createTalosResearchTools(
             name: 'research_delete',
             title: 'Delete a research',
             description: [
+                // La frase del PC (`talosHarness.mjs`, `research_delete`) parola per parola.
                 'Delete a research and the report it wrote, permanently.',
                 'Say which one you are about to delete before doing it.',
-                'Prefer research_cancel for one that is merely unwanted: a stopped research is still a record, a deleted one is gone along with its sources.',
+                'Prefer research_control with action "cancel" for one that is merely unwanted: a stopped research is still a record, a deleted one is gone along with its report.',
             ].join(' '),
             action: 'write',
             input: z.object({
-                id: z.string().min(1).describe('The research id, from research_list.'),
+                id: z.string().min(1).describe('The research id, from research_find.'),
             }),
             async run(input) {
                 try {
@@ -426,4 +487,48 @@ export function createTalosResearchTools(
             },
         }) as TalosToolDefinition<never>,
     ]
+}
+
+/**
+ * ⭐ 0.1.54 — `research_control`, come lo vede il MODELLO (nome, descrizione e schema del PC, `talosHarness.mjs`).
+ *
+ * ⛔ Non si esegue mai da sé: all'ingresso del dispatch `talosChiamataDalModello` (`chiamataDelModello.ts`) lo traduce in
+ * `research_pause` / `research_resume` / `research_cancel`. Così interruttori, permessi (riprendere esce dal telefono,
+ * fermare no), consensi salvati ed etichette restano azione per azione, come sul PC («permesso, hook, ricevuta firmata,
+ * catena di sicurezza e Piano restano quelli di sempre, azione per azione»).
+ */
+const RESEARCH_CONTROL = defineTalosTool({
+    name: 'research_control',
+    title: 'Pause, resume or stop a research',
+    description: 'Pause, resume or cancel one deep research. pause: it stops for now and keeps everything it collected; it can be '
+        + 'resumed later. resume: a paused research carries on from where it stopped (the ones worth resuming show as paused). '
+        + 'cancel: it stops for good; what it collected stays readable, nothing more is searched or paid for, and it cannot be '
+        + 'resumed, so prefer pause when the user only wants it to stop for now.',
+    action: 'write',
+    input: z.object({
+        id: z.string().min(1).describe('The research id, from research_find.'),
+        action: z.enum(['pause', 'resume', 'cancel']),
+    }),
+    async run() {
+        return { ok: false, content: TALOS_RESEARCH_CONTROL_AZIONE_SBAGLIATA }
+    },
+}) as TalosToolDefinition<never>
+
+/**
+ * Gli strumenti come li vede il modello: i tre interni di `research_control` diventano UNO, al posto del primo che
+ * compare, e solo se almeno uno è offerto (un'azione spenta dalla persona resta spenta: la sua chiamata tradotta
+ * trova il cancello di sempre). Tutto il resto, e l'ordine, restano.
+ */
+export function talosStrumentiPerIlModello<T extends { name: string }>(offerti: readonly T[]): T[] {
+    const esposti: T[] = []
+    let messo = false
+    for (const tool of offerti) {
+        if (!talosEInternoDiResearchControl(tool.name)) {
+            esposti.push(tool)
+        } else if (!messo) {
+            esposti.push(RESEARCH_CONTROL as unknown as T)
+            messo = true
+        }
+    }
+    return esposti
 }

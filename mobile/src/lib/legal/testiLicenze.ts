@@ -23,7 +23,8 @@ export interface TalosLicenzeNative {
         /** N1-bis: `sorgenti` (solo MPL, §3.2(a)) = dove sta il sorgente di ogni crate, nello stesso ordine; lo scrive lo script. */
         licenze: Array<{ id: string, testo: string, crates: string[], sorgenti?: string[] }>
     }
-    android: { perLicenza: Record<string, TalosTestoLicenza>, perLibreria: Record<string, TalosTestoLicenza> }
+    // `avvisi`: il NOTICE di una libreria Apache-2.0 (sezione 4d), che va dato insieme alla licenza (giudice 18/12, punto c).
+    android: { perLicenza: Record<string, TalosTestoLicenza>, perLibreria: Record<string, TalosTestoLicenza>, avvisi?: Record<string, TalosTestoLicenza> }
 }
 
 /**
@@ -81,5 +82,7 @@ export function talosTestoAndroid(
         if (about?.trim()) parti.push(about.trim())
         else if (comune?.testo.trim() && !propria?.copre?.includes(chiave)) parti.push(`${separatore(comune.titolo, comune.fonte)}\n\n${comune.testo.trim()}`)
     }
+    const avviso = dati.android.avvisi?.[id]
+    if (avviso?.testo.trim()) parti.push(`${separatore(avviso.titolo, avviso.fonte)}\n\n${avviso.testo.trim()}`)
     return parti.length ? parti.join('\n\n') : null
 }

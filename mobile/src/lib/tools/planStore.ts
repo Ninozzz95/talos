@@ -34,6 +34,16 @@ export function talosSetPlan(sessionId: string | null, piano: TalosPlan | null):
 }
 
 /**
+ * ⛔ Terza revisione privacy 0.1.54 (A2): il piano che vale per QUESTO messaggio. Un piano `turn` nato da un altro messaggio
+ * (un «Per questa richiesta» dato a una richiesta del messaggio 1) non copre la continuazione del messaggio 2.
+ */
+export function talosPlanForTurn(sessionId: string | null, sendId: string): TalosPlan | null {
+    const piano = talosPlanFor(sessionId)
+    if (piano && piano.scope === 'turn' && piano.turnSendId !== undefined && piano.turnSendId !== sendId) return null
+    return piano
+}
+
+/**
  * Chiude il piano alla fine del turno, se valeva solo per quello.
  *
  * Il predefinito è `turn`, quindi questa è la strada normale: un piano vive

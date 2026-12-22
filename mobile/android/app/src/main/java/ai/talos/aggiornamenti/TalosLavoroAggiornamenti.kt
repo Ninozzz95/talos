@@ -25,7 +25,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object TalosMotivoScaricamento {
     private val DEFINITIVI = setOf("gone", "forbidden", "rinvio-senza-indirizzo", "rinvio-non-sicuro", "troppi-rinvii")
 
-    fun definitivo(motivo: String?): String? = motivo?.takeIf { it in DEFINITIVI }?.let { "scaricamento:$it" }
+    /**
+     * ⛔ 0.1.56: un indirizzo rifiutato dal resolver protetto (`TalosTransferDns`, nel runner e nel passo dei rinvii) finisce con
+     * il codice `TALOS_WEB_URL_BLOCKED:<motivo>` (`TalosTransferRedirectPolicy.connectAddresses`): lo stesso nome darà lo stesso
+     * rifiuto, riprovarlo è solo rete. `TALOS_WEB_ADDRESS_NOT_FOUND` invece è un guasto di rete e resta da riprovare.
+     */
+    private const val PREFISSO_WEB = "TALOS_WEB_URL_BLOCKED:"
+
+    fun definitivo(motivo: String?): String? = motivo
+        ?.takeIf { it in DEFINITIVI || (it.startsWith(PREFISSO_WEB) && it.length > PREFISSO_WEB.length) }
+        ?.let { "scaricamento:$it" }
 }
 
 /**

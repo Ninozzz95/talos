@@ -14,6 +14,7 @@ const blocchi = sse.split(/\n\n/u).filter((b) => b.includes('data:'))
 const tipo = (b: string) => (JSON.parse(b.split('\n').find((r) => r.startsWith('data:'))!.slice(5)) as { type: string }).type
 const finoAllaPrima = blocchi.slice(0, blocchi.findIndex((b) => tipo(b) === 'ApprovalRequested') + 1)
 const primaRisolta = blocchi.find((b) => tipo(b) === 'ApprovalResolved')!
+const dalSiAlRisultato = blocchi.slice(blocchi.indexOf(primaRisolta), blocchi.findIndex((b) => tipo(b) === 'ToolCallResult') + 1)
 
 const stato = vi.hoisted(() => ({
     ascoltatori: {} as Record<string, ((d: Record<string, unknown>) => void)[]>,
@@ -101,17 +102,25 @@ describe('le approvazioni nel Codice su r4 (K3-AP1)', () => {
         // sotto la riga dell'attrezzo: la parte del giro con «Lancia i test» viene prima della carta
         // ⭐ 08/12/2026 (riepilogo dei passi): la riga è la pillola del giro; il comando esatto sta nel suo pannello
         const riga = w.findAll('[data-testid="talos-tool-trail"]').at(-1)!
-        expect(riga.text()).toContain('Ran a command')
+        // finché la carta aspetta, il comando non è partito: la riga lo dice (giudice 19/12); «Ran a command» solo dopo
+        expect(riga.text()).toContain('waiting for your yes')
+        expect(riga.text()).not.toContain('Ran a command')
         expect(riga.element.compareDocumentPosition(carta.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
         await riga.get('[data-testid="talos-riepilogo-pillola"]').trigger('click')
         await vi.dynamicImportSettled()
         await flushPromises()
         // la riga dice la descrizione del modello; il dettaglio del passo, nella Richiesta, il comando esatto
-        const passo = riga.findAll('[data-testid="talos-riepilogo-passo"]').find((p) => p.text().includes('Ran a command'))!
+        const passo = riga.findAll('[data-testid="talos-riepilogo-passo"]').find((p) => p.text().includes('waiting for your yes'))!
         expect(passo.text()).toContain('Lancia i test')
         await passo.get('button').trigger('click')
         await flushPromises()
         expect(riga.get('[data-testid="talos-riepilogo-richiesta"]').text()).toBe('echo test-ok')
+        // dopo il sì e il risultato del comando, le due scritte si scambiano
+        await carte(w)[0].get('[data-scelta="unaVolta"]').trigger('click')
+        await consegna(dalSiAlRisultato)
+        const dopo = w.findAll('[data-testid="talos-tool-trail"]').map((r) => r.text()).join('\n')
+        expect(dopo).toContain('Ran a command')
+        expect(dopo).not.toContain('waiting for your yes')
         w.unmount()
     })
 
@@ -163,6 +172,86 @@ describe('le approvazioni nel Codice su r4 (K3-AP1)', () => {
         expect(carte(w)[0].get('[data-parte="non-inviata"]').text()).not.toBe('')
         expect(carte(w)[0].get('[data-scelta="nega"]').attributes('disabled')).toBeUndefined()
         expect(carte(w)[0].attributes('data-tono')).toBe('attesa')
+        w.unmount()
+    })
+
+    /*
+     * Giro 3 della carta (Pad 12/12, ROSSO 3 su 3): la carta arriva, si apre la tastiera, e «in fondo» porta la riga di stato sotto la
+     * carta in vista: Nega e Consenti una volta escono dall'alto (53-101 px, testata fino a 88). Finché la carta aspetta, il fondo tiene
+     * in vista i suoi pulsanti; risolta, torna il fondo vero, e il bordo vivo non si è staccato per lo scorrimento all'insù.
+     */
+    it('CAP-06 con la tastiera aperta i pulsanti della carta in attesa restano in vista; risolta, si torna in fondo', async () => {
+        const osservatori: { richiamo: () => void; elementi: Element[] }[] = []
+        vi.stubGlobal('ResizeObserver', class {
+            elementi: Element[] = []
+            constructor(public richiamo: () => void) { osservatori.push(this) }
+            observe(e: Element) { this.elementi.push(e) }
+            unobserve() {}
+            disconnect() { this.elementi = [] }
+        })
+        // la carta in coordinate del contenuto: i pulsanti a 1900 (Nega e Consenti una volta alti 48), sotto il terzo e la riga di stato
+        const CIMA_PULSANTI = 1900
+        const misura = { alto: 2300, vista: 826 }
+        let top = 0
+        const rettangolo = HTMLElement.prototype.getBoundingClientRect
+        const spia = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+            if (this.classList.contains('talos-codice-r4-approvazione__pulsanti')) {
+                const y = CIMA_PULSANTI - top
+                return { top: y, bottom: y + 140, height: 140, left: 0, right: 300, width: 300, x: 0, y, toJSON: () => ({}) } as DOMRect
+            }
+            return rettangolo.call(this)
+        })
+        const w = await schermata()
+        const el = w.get('[data-testid="talos-codice-r4-scorrimento"]').element as HTMLElement
+        const dock = w.get('[data-testid="talos-codice-r4-dock"]').element
+        Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => misura.alto })
+        Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => misura.vista })
+        Object.defineProperty(el, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => { top = Math.max(0, Math.min(v, misura.alto - misura.vista)) } })
+        const evento = async () => { el.dispatchEvent(new Event('scroll')); await flushPromises() }
+        const richiama = async (soloIlDock: boolean) => {
+            for (const o of osservatori) if (o.elementi.length && o.elementi.includes(dock) === soloIlDock) o.richiamo()
+            await asciuga()
+        }
+        const pulsantiInVista = () => CIMA_PULSANTI - top >= 0 && CIMA_PULSANTI + 48 - top <= misura.vista
+        await consegna(finoAllaPrima)
+        await evento()
+        expect(carte(w)[0].attributes('data-tono')).toBe('attesa')
+        // senza tastiera: in fondo, e i pulsanti si vedono già
+        expect(top).toBe(2300 - 826)
+        expect(pulsantiInVista()).toBe(true)
+        // si apre la tastiera: lo scorrimento si accorcia e il dock cambia (il suo osservatore chiama `inFondo`)
+        misura.vista = 300
+        await richiama(true)
+        await evento()
+        expect(pulsantiInVista()).toBe(true)
+        // il contenuto che si ridisegna (la riga di stato che cambia) non li porta via
+        misura.alto = 2340
+        await richiama(false)
+        await evento()
+        expect(pulsantiInVista()).toBe(true)
+        // anche se il browser era già sceso al fondo vero: si risale ai pulsanti, e il bordo vivo resta attaccato
+        top = 2340 - 300
+        await evento()
+        await richiama(false)
+        await evento()
+        expect(pulsantiInVista()).toBe(true)
+        expect(w.find('[data-testid="talos-codice-r4-in-fondo"]').exists()).toBe(false)
+        // la carta è risolta: i pulsanti spariscono e il fondo torna quello di prima
+        await consegna([primaRisolta])
+        expect(carte(w)[0].find('[data-scelta]').exists()).toBe(false)
+        misura.alto = 2200
+        await richiama(false)
+        expect(top).toBe(2200 - 300)
+        spia.mockRestore()
+        vi.unstubAllGlobals()
+        w.unmount()
+    })
+
+    it('SSP-L1 il telefono è il server: una carta segnata «sì solo dal computer» tiene tutti i suoi pulsanti (owner 20/12/2026)', async () => {
+        const w = await schermata()
+        await consegna(finoAllaPrima.map((b) => b.replace('"azione":{', '"azione":{"siSoloSulPC":{"fraseChiave":"server.approval.onlyOnComputer","frase":"x"},')))
+        expect(carte(w)[0].findAll('[data-scelta]').map((b) => b.attributes('data-scelta'))).toEqual(['nega', 'unaVolta', 'sessione'])
+        expect(carte(w)[0].find('[data-parte="solo-sul-pc"]').exists()).toBe(false)
         w.unmount()
     })
 })

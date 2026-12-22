@@ -11,14 +11,15 @@ import { computed, getCurrentScope, onScopeDispose, ref, shallowRef, watch } fro
 import { applicaEventoR4, chiudiGiroInterrottoR4, conRigaVivaAMano, creaConversazioneR4, leggiFlussoSse, type OpzioniEventiR4 } from '@/lib/harness/r4/eventiR4'
 import { testoDelServerR4 } from '@/lib/harness/r4/testiServerR4'
 import { applicaEventoPannelloR4, creaPannelloR4, senzaGiroInCorsoR4 } from '@/lib/harness/r4/pannelloR4'
+import { leggiConsumoR4, type StatoConsumoR4 } from '@/lib/harness/r4/consumoR4'
 import { motivoDelRifiutoR4, type AzioneProcessoR4, type RisorsaR4 } from '@/lib/harness/r4/processiR4'
 import { corpoStopR4, figlieFermateDallaRispostaR4, type SceltaStopR4 } from '@/lib/harness/r4/fermaTuttoR4'
 import { richiestaFermaFigliaR4 } from '@/lib/harness/r4/fermaAgenteR4'
 import { suUnaRigaR4 } from '@/lib/harness/r4/agentiR4'
 import { leggiEsitoCompattaOraR4, type EsitoCompattaOraR4 } from '@/lib/harness/r4/compattazioneR4'
 import { motivoErroreFileR4, riassuntoRicercaR4, vociAlberoR4, type AzioneFileR4, type RisultatoRicercaR4, type VoceAlberoR4 } from '@/lib/harness/r4/alberoR4'
-import { talosCurrentLocale } from '@/i18n'
-import { corpoApprovazioneR4, type PoliticaSessioneR4, type SceltaApprovazioneR4 } from '@/lib/harness/r4/approvazioniR4'
+import { talosCurrentLocale, talosT } from '@/i18n'
+import { MOTIVO_SOLO_SUL_PC_R4, corpoApprovazioneR4, type PoliticaSessioneR4, type SceltaApprovazioneR4 } from '@/lib/harness/r4/approvazioniR4'
 import type { TalosR4ClientePonte } from '@/lib/harness/r4/clienteR4'
 import { TALOS_METADATA_DOMANDA, type EsitoDomandaR4 } from '@/lib/harness/r4/domandaChiave'
 import { TALOS_METADATA_APPROVAZIONE, type FigliaR4 } from '@/lib/harness/r4/approvazioneChiave'
@@ -32,6 +33,7 @@ import type { DecisionePianoR4 } from '@/lib/harness/r4/pianoChiave'
 import { CHIAVE_COORDINAZIONE_R4, catenaDellaSessioneR4, coordinazioneAccesaNellaCatenaR4 } from '@/lib/harness/r4/coordinazioneR4'
 import { annunciaCambioSessioneR4 } from '@/lib/harness/r4/avvisiSessioniR4'
 import { arrivaIstantanea, creaStatoImpostazioniR4, fineScrittura, inizioScrittura, istantaneaR4, type IstantaneaR4 } from '@/lib/harness/r4/impostazioniDalVivoR4'
+import { STATO_INIZIALE_DA_RIPRENDERE_R4, passoDaRiprendereR4, statoDaRiprendereDallaRigaR4, tastoRiprendiAccesoR4, type StatoDaRiprendereR4 } from '@/lib/harness/r4/daRiprendereR4'
 import { FIDUCIA_NESSUNA_R4, corpoFiduciaR4, fiduciaDaFonteR4, fidataDallaRispostaR4, type FiduciaR4 } from '@/lib/harness/r4/fiduciaR4'
 import {
     MOTIVO_TROPPE_RICHIESTE, attendiConsenso, chiediConsenso as apriRichiestaDiConsenso, consensoRichiesto, leggiAttesaConsenso, type AttesaConsenso, type EsitoConsenso,
@@ -102,7 +104,8 @@ export interface OpzioniConversazioneR4 {
      * ⛔ CHATGPT NEL CODICE (ledger `LEDGER-CHATGPT-NEL-CODICE-2026-10-18.md`): r4 non rinnova mai il token del piano. Quando un invio è
      * rifiutato con `CHATGPT_TOKEN_DA_RINNOVARE`, qui la schermata rinnova (forzato) e rispinge; l'invio si ripete UNA volta.
      */
-    rinnovaAccesso?: (modello: string | null) => Promise<void>
+    /** `forza` falso: il token è già stato rinnovato in questo giro, si rispinge senza ruotare di nuovo il refresh (revisione 0.1.54 F5). */
+    rinnovaAccesso?: (modello: string | null, forza?: boolean) => Promise<void>
     /**
      * ⛔ CHATGPT NEL CODICE (emendamento 18/10): il consumo di un giro DAL VIVO, come lo dice r4 (`StateDelta` `replace /usage`,
      * totali cumulativi nel giro): le chiamate al modello e i token (richiesta + risposta) in più rispetto al totale di prima.
@@ -124,6 +127,17 @@ export interface OpzioniConversazioneR4 {
     suImpostazioneRifiutata?: (errore: ErroreR4) => void
 }
 
+/**
+ * 116 C: la richiesta di r4 all'app di un token ChatGPT nuovo (`runtime-owner-adapter.mjs`, riga viva `talos.provider-retry` sul canale
+ * `rinnovo-accesso`, fase `invio`, con `chiedeTokenAllApp`): il suo `requestId`, o `null` se l'evento non è quella richiesta.
+ */
+function richiestaDiTokenR4(dati: Record<string, unknown>): string | null {
+    if (dati.type !== 'CUSTOM' || dati.name !== 'talos.provider-retry') return null
+    const v = dati.value as { schema?: unknown; canale?: unknown; fase?: unknown; chiedeTokenAllApp?: unknown; requestId?: unknown } | null | undefined
+    if (v?.schema !== 'talos.provider-retry.v1' || v.canale !== 'rinnovo-accesso' || v.fase !== 'invio' || v.chiedeTokenAllApp !== true) return null
+    return typeof v.requestId === 'string' && v.requestId ? v.requestId : null
+}
+
 /** I totali che r4 manda a ogni chiamata del giro (`talosHarness.mjs` `conto`); `null` se l'evento non è un consumo. */
 function totaliDelConsumo(dati: Record<string, unknown>): { giri: number; token: number } | null {
     if (dati.type !== 'StateDelta' || !Array.isArray(dati.delta)) return null
@@ -134,7 +148,12 @@ function totaliDelConsumo(dati: Record<string, unknown>): { giri: number; token:
     return { giri: numero(v.giri), token: numero(v.prompt_tokens) + numero(v.completion_tokens) }
 }
 
-const attesaDiSerie = (tentativo: number): number => Math.min(5000, 500 * 2 ** (tentativo - 1))
+/*
+ * Riga 309, VELOCITÀ V1 (18/12/2026): la prima riapertura del flusso parte SUBITO (0 ms invece di 500); dalla seconda caduta di fila
+ * il riposo cresce come prima (500 ms, 1, 2, 4, 5 s). La ripresa di una sessione non pronta (`riprendi`) tiene le sue attese.
+ */
+export const attesaDiSerie = (tentativo: number): number => (tentativo <= 1 ? 0 : Math.min(5000, 500 * 2 ** (tentativo - 2)))
+const attesaDellaRipresa = (tentativo: number): number => Math.min(5000, 500 * 2 ** (tentativo - 1))
 
 /** K3-C Allegati A2: ciò che accompagna il testo per il modello. */
 export interface ExtraDelMessaggioR4 {
@@ -180,9 +199,12 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         testoDelServer: (chiave, params, riserva) => testoDelServerR4(chiave, params, riserva, talosCurrentLocale()),
         testoDelCodice: (codice, riserva) => messaggioErroreModelloR4({ code: codice, message: riserva }, talosCurrentLocale()),
         get sessioneId() { return sessioneId.value },
+        // riga 19 (116 C): la riga quieta dell'accesso a ChatGPT con le parole del PC; una chiave che il dizionario non ha torna la riserva
+        testoDaChiave: (chiave, riserva) => { const detto = talosT(chiave); return detto && detto !== chiave ? detto : riserva },
     }
     const { cliente, cartella, cartellaId } = opzioni
     const attesa = opzioni.attesaRiapertura ?? attesaDiSerie
+    const attesaRipresa = opzioni.attesaRiapertura ?? attesaDellaRipresa
 
     const stato = shallowRef(creaConversazioneR4())
     /** La compattazione chiesta a mano è in volo (la riga viva è sua: niente Salta né Ferma). */
@@ -340,6 +362,23 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
     let buffer = ''
     /** D-0145-6(b): il flusso CORRENTE ha già passato la sua storia (`talos.fine-rigiocata`). */
     let dalVivo = false
+    /** 198-199: un flusso riaperto con `?after=` rigioca solo eventi che qui non si sono visti: contano per il ▶ come quelli vivi. */
+    let piegaLaRigiocata = false
+    /*
+     * Riga 19 dell'audit 0.1.53 (decisioni 198-199): il ▶ Riprendi si accende solo quando c'è un giro da riprendere, come il PC. La riga
+     * della sessione nell'elenco è l'autorità all'apertura (e a ogni rilettura, se la riga è chiusa o qui un giro lavora); tra una
+     * lettura e l'altra si piegano solo gli eventi VIVI con la tabella del server (la rigiocata no: la riga l'ha già contata). `null` =
+     * non si sa (un PC di prima senza il campo, o l'elenco non ancora letto): il ▶ resta com'era, acceso.
+     */
+    const statoRiprendi = ref<StatoDaRiprendereR4 | null>(null)
+    const rigaRiprendiPresente = ref(true)
+    let rigaRiprendiLetta = false
+    const riprendibile = computed(() => tastoRiprendiAccesoR4({
+        stato: statoRiprendi.value,
+        giroAttivo: inviando.value || inCorso.value !== null,
+        contattoPerso: collegamentoPerso.value || sessioneSparita.value,
+        rigaPresente: rigaRiprendiPresente.value,
+    }))
     let tentativi = 0
     let chiuso = false
     let timerRiapertura: ReturnType<typeof setTimeout> | null = null
@@ -358,11 +397,15 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         let p = statoPannello.value
         const eraFinita = c.storiaFinita
         let daRinnovare = false
+        const richiesteDiToken: string[] = []
         /** Pad 0.1.52: il giro rimasto aperto quando la rigiocata di QUESTO flusso è finita (`null` = nessuno, o nessuna fine nel pezzo). */
         let apertoAllaFine: string | null = null
         for (const evento of leggiFlussoSse(interi)) {
             // la fine della storia può stare nello stesso pezzo: il vivo si decide evento per evento
             if (c.storiaFinita && evento.dati.type === 'RunError' && evento.dati.code === 'CHATGPT_TOKEN_DA_RINNOVARE') daRinnovare = true
+            // 116 C: r4 chiede all'app un token nuovo e aspetta ≤10 s; si risponde subito, solo dal vivo (la storia non lo porta)
+            const richiestaDiToken = c.storiaFinita ? richiestaDiTokenR4(evento.dati) : null
+            if (richiestaDiToken) richiesteDiToken.push(richiestaDiToken)
             // il consumo: l'ultimo totale si segue anche nella storia (un flusso riaperto a metà giro non riconta), si dice solo dal vivo
             if (evento.dati.type === 'RunStarted') consumoDelGiro = { giri: 0, token: 0 }
             const totali = totaliDelConsumo(evento.dati)
@@ -374,6 +417,10 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
             }
             if (dalVivo && typeof evento.dati.timestamp === 'number') opzioni.suOraDalVivo?.(evento.dati.timestamp)
             if (evento.dati.type === 'CUSTOM' && evento.dati.name === 'talos.fine-rigiocata') dalVivo = true
+            // 198-199: il ▶ sugli eventi vivi; da «non si sa» lo tolgono solo l'inizio o la fine di un giro
+            if ((dalVivo || piegaLaRigiocata) && (statoRiprendi.value !== null || evento.dati.type === 'RunStarted' || evento.dati.type === 'RunError')) {
+                statoRiprendi.value = passoDaRiprendereR4(statoRiprendi.value, evento.dati)
+            }
             // il guardiano del flusso: da qui in poi il silenzio di questo PC vuol dire flusso morto
             if (evento.dati.type === 'CUSTOM' && evento.dati.name === 'talos.battito') {
                 battitoVisto = true
@@ -417,6 +464,7 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         if (c !== stato.value) stato.value = c
         if (p !== statoPannello.value) statoPannello.value = p
         if (!eraFinita && c.storiaFinita) void riprendiFiglie()
+        for (const requestId of richiesteDiToken) void rispondiAllaRichiestaDiToken(requestId)
         if (daRinnovare) void riprendiDopoIlRinnovo()
         if (apertoAllaFine !== null && stato.value.giro?.runId === apertoAllaFine) void chiudiSeInterrottaSulPc(apertoAllaFine)
     }
@@ -576,6 +624,16 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
             if (fresca && Number.isSafeInteger(versione)) statoImpostazioni = { ...statoImpostazioni, applicata: versione as number }
             // riga 70: la fiducia è lo stato di adesso del PC, non un'impostazione scritta dal telefono: vale sempre
             if (voce && sessioneId.value === id) fiducia.value = fiduciaDaFonteR4(voce)
+            /* 198-199 (`rileggiRigaDelTastoRiprendi` del PC): una sessione che non c'è più spegne il ▶; una riga «in corso» mentre qui il
+               giro è già chiuso è più vecchia degli eventi visti, e non li smentisce */
+            if (sessioneId.value === id) {
+                rigaRiprendiPresente.value = Boolean(voce)
+                const chiusa = (voce as { conclusa?: unknown; interrotta?: unknown } | undefined)
+                if (voce && (!rigaRiprendiLetta || chiusa?.conclusa === true || chiusa?.interrotta === true || inviando.value || inCorso.value !== null)) {
+                    statoRiprendi.value = statoDaRiprendereDallaRigaR4(voce)
+                }
+                rigaRiprendiLetta = true
+            }
             if (voce && sessioneId.value === id && !fresca) {
                 const catena = catenaDellaSessioneR4(id, elenco as { sessionId?: unknown; padreId?: unknown; permessiPerAttrezzo?: unknown }[], politica.value.perAttrezzo)
                 coordinazione.value = { accesa: catena.scelte ? coordinazioneAccesaNellaCatenaR4(catena.scelte) : false, delega: catena.delega, conosciuta: catena.scelte !== null }
@@ -616,7 +674,7 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
     /* K3-AP3: con `figlia` la carta è di una sotto-sessione disegnata qui: la risposta va a LEI con `rispostoDa` (il registro la
        accetta solo dalla catena), e «Per questa sessione» scrive le SUE impostazioni, solo se la stessa richiesta aspetta ancora
        (`richiestaDellaFigliaAncoraInAttesa`): un «sempre» accompagna una risposta viva. La politica di questa sessione non cambia. */
-    async function rispondiApprovazione(requestId: string, scelta: SceltaApprovazioneR4, tipo: string | null, figlia?: { sessionId: string }): Promise<{ ok: boolean; sempreNonSalvato: boolean }> {
+    async function rispondiApprovazione(requestId: string, scelta: SceltaApprovazioneR4, tipo: string | null, figlia?: { sessionId: string }): Promise<{ ok: boolean; sempreNonSalvato: boolean; soloSulPC?: true }> {
         const id = sessioneId.value
         if (!id) return { ok: false, sempreNonSalvato: false }
         const base = `/api/v1/sessions/${encodeURIComponent(figlia?.sessionId ?? id)}`
@@ -643,8 +701,9 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
                 // il permesso resta «chiedi»: la risposta alla richiesta parte comunque
             }
         }
-        const esito = await posta(`${base}/approve`, { ...corpoApprovazioneR4(requestId, scelta), ...(figlia ? { rispostoDa: id } : {}) })
-        return { ok: esito.ok, sempreNonSalvato }
+        const esito = await posta(`${base}/approve`, { ...corpoApprovazioneR4(requestId, scelta), ...(figlia ? { rispostoDa: id } : {}) }, MOTIVO_SOLO_SUL_PC_R4)
+        // owner 20/12: il sì a questa richiesta si dà solo sul computer; lo dice la carta, non la riga d'errore
+        return { ok: esito.ok, sempreNonSalvato, ...(!esito.ok && esito.atteso ? { soloSulPC: true as const } : {}) }
     }
 
     /**
@@ -891,27 +950,62 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
      * `interrupted-write-message` (il messaggio non è stato salvato) no: resta l'errore.
      */
     let giroRiprovato = false
+    /** Revisione 0.1.54 F5: la richiesta viva di r4 ha già rinnovato in questo giro; il RunError dopo i 10 s rispinge senza forzare. */
+    let rinnovatoNelGiro = false
+    /** ⛔ Seconda revisione 0.1.54 (R6): il rinnovo della richiesta viva ancora in viaggio; il RunError lo aspetta invece di forzarne un altro. */
+    let rinnovoDelGiro: Promise<boolean> | null = null
     const TENTATIVI_RIPRESA = 5
     async function riprendiDopoIlRinnovo(): Promise<void> {
         if (giroRiprovato || chiuso || !opzioni.rinnovaAccesso || !sessioneId.value) return
         giroRiprovato = true
+        // il rinnovo della richiesta viva fallito ha già detto il suo errore nella riga: niente seconda rotazione
+        if (rinnovoDelGiro && !(await rinnovoDelGiro)) return
         try {
-            await opzioni.rinnovaAccesso(modello.value)
+            await opzioni.rinnovaAccesso(modello.value, !rinnovatoNelGiro)
         } catch (guasto) {
             errore.value = erroreDalGuasto(guasto)
             return
         }
         const percorso = `/api/v1/sessions/${encodeURIComponent(sessioneId.value)}/resume`
+        /* riga 19 (116 C), come il PC (`resumeSession('', [], { ripresaDopo })`): il server scrive la riga quieta «L'accesso a ChatGPT era
+           scaduto: rinnovato, riprendo da qui» dopo il RunStarted della ripresa. Un server di prima non conosce il campo (QUERY_INVALID):
+           si riprende come prima, senza la riga. */
+        let corpo: Record<string, unknown> = { ripresaDopo: 'rinnovo' }
         for (let tentativo = 1; !chiuso; tentativo += 1) {
-            const esito = await posta(percorso, {})
+            const esito = await posta(percorso, corpo)
             if (esito.ok) {
                 errore.value = null
                 if (!flussoId) await apri()
                 return
             }
             const rifiuto = errore.value
+            if (rifiuto?.code === 'QUERY_INVALID' && Object.hasOwn(corpo, 'ripresaDopo')) {
+                corpo = {}
+                continue
+            }
             if (rifiuto?.code !== 'SESSION_NOT_READY' || rifiuto.reason === 'interrupted-write-message' || tentativo >= TENTATIVI_RIPRESA) return
-            await new Promise((fatto) => setTimeout(fatto, attesa(tentativo)))
+            await new Promise((fatto) => setTimeout(fatto, attesaRipresa(tentativo)))
+        }
+    }
+
+    /**
+     * ⭐ 116 C, stato 2 sul telefono (`chatgpt-accesso-ospite.mjs` `attendiTokenNuovo`): dopo un 401 r4 chiede all'app un token NUOVO sulla
+     * riga viva (`chiedeTokenAllApp`) e lo aspetta al massimo 10 s. Prima il telefono rispondeva solo al RunError che arriva DOPO quei
+     * 10 s. Qui si risponde alla richiesta: il custode della chat rinnova (forzato) e rispinge, e l'attesa di r4 si chiude con la spinta.
+     * Se il rinnovo non riesce lo si dice subito nella riga; il RunError che segue non rinnova una seconda volta (una volta per invio).
+     * Una richiesta vista due volte (flusso riaperto) ha una risposta sola. Nessun token passa di qui: lo porta `rinnovaAccesso`.
+     */
+    const richiesteDiTokenRisposte = new Set<string>()
+    async function rispondiAllaRichiestaDiToken(requestId: string): Promise<void> {
+        if (!opzioni.rinnovaAccesso || richiesteDiTokenRisposte.has(requestId)) return
+        richiesteDiTokenRisposte.add(requestId)
+        const lavoro = opzioni.rinnovaAccesso(modello.value).then(() => { rinnovatoNelGiro = true })
+        rinnovoDelGiro = lavoro.then(() => true, () => false)
+        try {
+            await lavoro
+        } catch (guasto) {
+            giroRiprovato = true
+            errore.value = erroreDalGuasto(guasto)
         }
     }
 
@@ -1152,6 +1246,7 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         flussoId = id
         buffer = ''
         dalVivo = false
+        piegaLaRigiocata = dopo !== null
         opzioni.suApertura?.()
         try {
             await cliente.apriFlusso({ id, percorso })
@@ -1160,11 +1255,14 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         }
     }
 
-    async function posta(percorso: string, corpo: unknown): Promise<{ ok: true; corpo: string } | { ok: false }> {
+    /** `motivoAtteso`: un rifiuto con quel motivo torna a chi chiama (`atteso`) e non diventa l'errore del Codice. */
+    async function posta(percorso: string, corpo: unknown, motivoAtteso?: string): Promise<{ ok: true; corpo: string } | { ok: false; atteso?: true }> {
         try {
             const risposta = await cliente.richiesta({ metodo: 'POST', percorso, corpo: JSON.stringify(corpo) })
             if (risposta.stato >= 200 && risposta.stato < 300) return { ok: true, corpo: risposta.corpo }
-            errore.value = erroreDalCorpo(risposta.stato, risposta.corpo)
+            const rifiuto = erroreDalCorpo(risposta.stato, risposta.corpo)
+            if (motivoAtteso && rifiuto.reason === motivoAtteso) return { ok: false, atteso: true }
+            errore.value = rifiuto
         } catch (guasto) {
             const message = guasto instanceof Error ? guasto.message : String(guasto)
             errore.value = { code: 'TALOS_R4_IRRAGGIUNGIBILE', message }
@@ -1184,7 +1282,8 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         inviando.value = true
         inviatoAlle.value = Date.now()
         errore.value = null
-        giroRiprovato = false
+        giroRiprovato = rinnovatoNelGiro = false
+        rinnovoDelGiro = null
         // RG-09: l'invio rinfresca l'orologio del guardiano. RG-05: la resa resta finché il PC non ha ricevuto il messaggio
         ultimoSegnale = sequenzaAvanzataAlle = Date.now()
         if (!(await prontoPerInviare())) {
@@ -1340,9 +1439,11 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
 
     /** K3-C1, «Riprendi la sessione»: un giro interrotto riparte, senza un messaggio nuovo (`resume` con `{}`). */
     async function riprendi(): Promise<void> {
-        if (!sessioneId.value) return
+        // 198-199: spento non manda niente (il PC: `if (tastoRiprendiAcceso()) resumeSession()`)
+        if (!sessioneId.value || !riprendibile.value) return
         errore.value = null
         const esito = await posta(`/api/v1/sessions/${encodeURIComponent(sessioneId.value)}/resume`, {})
+        if (esito.ok) statoRiprendi.value = STATO_INIZIALE_DA_RIPRENDERE_R4
         if (esito.ok && !flussoId) await apri()
     }
 
@@ -1409,6 +1510,8 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         chiuso = true
         if (timerRiapertura !== null) clearTimeout(timerRiapertura)
         if (timerRicollegato !== null) clearTimeout(timerRicollegato)
+        if (typeof window !== 'undefined') window.removeEventListener('online', riapriSubito)
+        if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', riapriSeInVista)
         ricollegamento.value = null
         ricollegato.value = false
         if (guardiano !== null) clearInterval(guardiano)
@@ -1418,6 +1521,20 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         const tolte = await Promise.all(maniglie.splice(0))
         await Promise.all(tolte.map((m) => m.remove().catch(() => undefined)))
     }
+
+    /*
+     * Riga 309: la rete che torna (`online`) o l'app di nuovo in vista (`visibilitychange` con `visible`) riaprono SUBITO un flusso
+     * caduto che sta riposando, senza aspettare il timer. Un flusso aperto lo sorveglia il guardiano del silenzio, come prima.
+     */
+    function riapriSubito(): void {
+        if (chiuso || timerRiapertura === null || flussoId) return
+        clearTimeout(timerRiapertura)
+        timerRiapertura = null
+        void apri()
+    }
+    const riapriSeInVista = (): void => { if (document.visibilityState === 'visible') riapriSubito() }
+    if (typeof window !== 'undefined') window.addEventListener('online', riapriSubito)
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', riapriSeInVista)
 
     if (getCurrentScope()) onScopeDispose(() => { void chiudi() })
 
@@ -1445,6 +1562,11 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         const dati = await leggi(`/api/v1/sessions/${encodeURIComponent(sessioneId.value)}/metrics`)
         const misura = dati?.cacheSessione
         return misura && typeof misura === 'object' && !Array.isArray(misura) ? misura as Record<string, unknown> : null
+    }
+
+    /** 029 Consumo (owner 16/12/2026): il rapporto di consumo della sessione (`GET /:id/consumo`), sempre uno stato (`consumoR4.ts`). */
+    async function consumoSessione(): Promise<StatoConsumoR4> {
+        return leggiConsumoR4((r) => cliente.richiesta(r), sessioneId.value)
     }
 
     /**
@@ -1624,11 +1746,11 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
 
     return {
         sessioneId, titolo, messaggi, inCorso, inviando, errore, ultimaSequenza, storiaFinita, sorgente,
-        apri, ritrovata, invia, ferma, fermaFiglia, riprendi, compatta, saltaRiassunto, annullaCompattazione, figli, hook, fidaHook, rinomina, duplica, doctor, esporta, chiudi,
+        apri, ritrovata, invia, ferma, fermaFiglia, riprendi, riprendibile, compatta, saltaRiassunto, annullaCompattazione, figli, hook, fidaHook, rinomina, duplica, doctor, esporta, chiudi,
         pannello: computed(() => statoPannello.value),
         /** Allegati apribili (owner 26/10): la radice della sessione e la cartella di partenza, dal `RunStarted`. */
         cartelle: computed(() => stato.value.cartelle ?? null),
-        politicaCompattazione, cacheSessione, azioneProcesso, risorseProcessi, sessioni,
+        politicaCompattazione, cacheSessione, consumoSessione, azioneProcesso, risorseProcessi, sessioni,
         albero, cercaFile, apriFile, azioneFile, politica, leggiPolitica, rispondiApprovazione, rispondiDomanda,
         coda, accoda, inviaDallaCoda, togliDallaCoda, riportaDallaCoda,
         // GFR-12: il collegamento perso dopo il tetto del guardiano, e «Riconnetti» (non per una sessione interrotta sul PC, BST-03)
@@ -1651,6 +1773,8 @@ export function useConversazioneR4(opzioni: OpzioniConversazioneR4) {
         revisioneDalVivo: computed(() => stato.value.revisioneDalVivo ?? null),
         // D-MO-12: la riga viva del riassunto che il giro aspetta (`null` quando non c'è)
         rigaViva: computed(() => stato.value.rigaViva ?? null),
+        /** Riga 19 (116 C): l'accesso a ChatGPT si sta rinnovando nel giro (dal vivo); `null` quando no. */
+        rinnovoAccesso: computed(() => stato.value.rinnovoAccesso ?? null),
         rigaVivaAMano: computed(() => aMano.value),
         // D-MOCK-11: il consenso del PC (solo sul PC)
         attesaConsenso, chiediConsenso, annullaConsenso,

@@ -17,6 +17,7 @@ import {
     type TalosBrowseSibling,
     type TalosBrowseVariant,
 } from './browseVariant'
+import { TALOS_RINVII_MASSIMI, talosEUnRinvio, talosIndirizzoDiReteBloccato } from '@/lib/network/indirizzoPubblico'
 
 /** The 2026 CDN. The legacy `cdn-lfs*` hosts did not appear once in probing. */
 export const TALOS_HF_RESOLVE_HOST = 'us.aws.cdn.hf.co'
@@ -429,6 +430,26 @@ export function talosCreateHuggingFaceClient(
      * error — and an app that reads the body first tells the user "malformed
      * response" about a situation it could have named to the second.
      */
+    /**
+     * ⛔ 0.1.56: la destinazione di UN rinvio, assoluta e senza frammento, se passa dal controllo unico (`indirizzoPubblico.ts`) e
+     * non scende da https a http; altrimenti un errore di trasporto col codice del lettore nativo.
+     */
+    function rinvioControllato(da: string, location: string, response: Response): string {
+        let next: URL
+        try {
+            next = new URL(location, da)
+        } catch {
+            throw fail('transport', response, 'TALOS_WEB_REDIRECT_INVALID')
+        }
+        next.hash = ''
+        const bloccato = talosIndirizzoDiReteBloccato(next.toString())
+        if (bloccato) throw fail('transport', response, bloccato)
+        if (new URL(da).protocol === 'https:' && next.protocol !== 'https:') {
+            throw fail('transport', response, 'TALOS_WEB_REDIRECT_DOWNGRADE')
+        }
+        return next.toString()
+    }
+
     function refuse(response: Response, repo: string): TalosHuggingFaceFailure | null {
         if (response.ok || response.status === 302) return null
         if (response.status === 429) {
@@ -711,23 +732,36 @@ export function talosCreateHuggingFaceClient(
          * files: exactly the phone.
          */
         async resolveDownload(repo, revision, path) {
-            const response = await options.fetch(
-                `${HUB}/${repo}/resolve/${revision}/${path}`,
-                { method: 'GET', headers: headers(), redirect: 'manual' },
-            )
-            const refusal = refuse(response, repo)
-            if (refusal) throw refusal
+            /*
+             * ⛔ 0.1.56 (audit riga 45): l'indirizzo del download lo sceglie la risposta del Hub (`Location`), cioè un contenuto
+             * esterno. Ogni rinvio passa dal controllo unico degli indirizzi (`rinvioControllato`). Come il nativo
+             * (`TalosTransferSession.resolveOn`): un rinvio dentro il Hub (anche relativo, «/api/resolve-cache/…») si segue con la
+             * chiave; il primo che esce dal Hub è l'indirizzo firmato del CDN e chiude la catena, senza la chiave.
+             */
+            let current = `${HUB}/${repo}/resolve/${revision}/${path}`
+            for (let hop = 0; ; hop += 1) {
+                const response = await options.fetch(current, { method: 'GET', headers: headers(), redirect: 'manual' })
+                const location = talosEUnRinvio(response.status) ? response.headers.get('location') : null
+                if (!location) {
+                    const refusal = refuse(response, repo)
+                    if (refusal) throw refusal
+                    throw fail('transport', response, 'Hugging Face returned no download address.')
+                }
+                if (hop >= TALOS_RINVII_MASSIMI) throw fail('transport', response, 'TALOS_WEB_TOO_MANY_REDIRECTS')
+                const url = rinvioControllato(current, location, response)
+                if (new URL(url).host === new URL(HUB).host) {
+                    current = url
+                    continue
+                }
 
-            const url = response.headers.get('location')
-            if (!url) throw fail('transport', response, 'Hugging Face returned no download address.')
+                const expires = Number(new URL(url).searchParams.get('Expires'))
+                const served = Date.parse(response.headers.get('date') ?? '')
+                const livesForSeconds = Number.isFinite(expires) && expires > 0 && !Number.isNaN(served)
+                    ? expires - Math.floor(served / 1000)
+                    : null
 
-            const expires = Number(new URL(url, HUB).searchParams.get('Expires'))
-            const served = Date.parse(response.headers.get('date') ?? '')
-            const livesForSeconds = Number.isFinite(expires) && expires > 0 && !Number.isNaN(served)
-                ? expires - Math.floor(served / 1000)
-                : null
-
-            return { url, livesForSeconds }
+                return { url, livesForSeconds }
+            }
         },
 
         /**
@@ -742,12 +776,23 @@ export function talosCreateHuggingFaceClient(
          */
         async readHead(repo, revision, path, bytes) {
             const { url } = await this.resolveDownload(repo, revision, path)
-            const response = await options.fetch(url, {
-                headers: new Headers({ range: `bytes=0-${bytes - 1}` }),
-            })
-            const refusal = refuse(response, repo)
-            if (refusal) throw refusal
-            return await response.arrayBuffer()
+            // ⛔ 0.1.56: anche il CDN, se rinvia, rinvia uno alla volta dal controllo unico (prima il trasporto lo seguiva da solo).
+            let current = url
+            for (let hop = 0; ; hop += 1) {
+                const response = await options.fetch(current, {
+                    headers: new Headers({ range: `bytes=0-${bytes - 1}` }),
+                    redirect: 'manual',
+                })
+                const location = talosEUnRinvio(response.status) ? response.headers.get('location') : null
+                if (location) {
+                    if (hop >= TALOS_RINVII_MASSIMI) throw fail('transport', response, 'TALOS_WEB_TOO_MANY_REDIRECTS')
+                    current = rinvioControllato(current, location, response)
+                    continue
+                }
+                const refusal = refuse(response, repo)
+                if (refusal) throw refusal
+                return await response.arrayBuffer()
+            }
         },
     }
 }
