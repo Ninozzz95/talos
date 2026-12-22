@@ -29,7 +29,7 @@
 | | **TALOS Desktop** (PC) | **TALOS CLI** (terminal) | **TALOS Mobile** (phone) |
 |---|---|---|---|
 | What it is | A Windows app for coding and everyday work: chat, terminal, review, browser, notes, library | A coding agent in your terminal: it reads, edits and runs code in your project | A personal agent for Android that reasons, remembers, researches and acts on the device; it also has a coding agent, Code |
-| Latest release | **0.2.9** (22 December 2026) | **0.7.3** (12 December 2026) | **0.1.54** (22 December 2026) |
+| Latest release | **0.2.9** (22 December 2026) | **0.7.3** (12 December 2026) | **0.1.54** (23 December 2026) |
 | Where to get it | [Release `desktop-v0.2.9`](https://github.com/Ninozzz95/talos/releases/tag/desktop-v0.2.9) | npm package [`talos-code`](https://www.npmjs.com/package/talos-code), command `talos` ([release `talos-cli-v0.7.3`](https://github.com/Ninozzz95/talos/releases/tag/talos-cli-v0.7.3)) | [Release `mobile-v0.1.54`](https://github.com/Ninozzz95/talos/releases/tag/mobile-v0.1.54) |
 | Runs on | Windows 11 x64 (Windows 10 1809 or later declared, not yet tested); Node.js is included | Node.js 24 (24.18 or later in the 24 line); tested on Windows 11 x64 only | Android 8.0 or later, `arm64-v8a` |
 | Models | The provider you choose, or a local GGUF model | OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter and 19 more cloud providers; Ollama, LM Studio and llama.cpp locally, with no key | A GGUF model on the device, or the cloud model you choose |

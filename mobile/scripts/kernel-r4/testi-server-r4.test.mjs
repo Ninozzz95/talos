@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -10,6 +10,9 @@ import {
     PERCORSO_REGISTRO_FORNITORI, PERCORSO_REGOLE_ERRORI, PERCORSO_TESTI_SERVER, PERCORSO_TESTI_VARIE, SCHEMA_FORNITORI_R4,
     estraiFornitoriR4, estraiPercorsiSegretiR4, estraiRegoleR4, estraiTestiR4, estraiTestiServerR4, fornitoriDalRegistro,
 } from './testi-server-r4.mjs'
+
+/* il nucleo vuole le sue dipendenze (`eventsource-parser`): senza `npm ci` in harness-ui TSR4-14 non può girare, e lo dice */
+const senzaDipendenze = !existsSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'harness-ui', 'node_modules', 'eventsource-parser'))
 
 /* TSR4-14: gira in un processo a parte, perché finge l'ambiente del telefono (Android, cartelle dell'app). Chiede al cancello VERO del
    nucleo che cosa fa di ogni azione, per livello e per «sempre»; niente viene eseguito. 'C' carta, 'passa', 'no'. */
@@ -417,7 +420,7 @@ describe('testi del server r4 (K3-C3a2)', () => {
 
     /* ⛔ Nucleo 0.2.9: «Chiede sempre» sulla pillola del permesso è una promessa. Con Accesso pieno il telefono diceva di chiedere per i
        file con segreti e dopo un contenuto sospetto, e il nucleo non chiedeva. La scritta vale solo se il cancello vero dà quella carta. */
-    it('TSR4-14 ciò che la pillola promette è ciò che il cancello del nucleo fa, ai quattro livelli', async () => {
+    it('TSR4-14 ciò che la pillola promette è ciò che il cancello del nucleo fa, ai quattro livelli', { skip: senzaDipendenze && 'manca eventsource-parser: serve `npm ci` in harness-ui' }, async () => {
         const mobile = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
         const nucleo = pathToFileURL(join(mobile, '..', 'harness-ui', 'src', 'kernel', 'talosHarness.mjs')).href
         const uscita = execFileSync(process.execPath, ['--input-type=module', '-e', `await (${sondaDelCancello})(${JSON.stringify(nucleo)})`], { encoding: 'utf8' })

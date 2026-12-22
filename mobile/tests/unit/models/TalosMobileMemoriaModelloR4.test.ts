@@ -13,14 +13,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { computed } from 'vue'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 
 /* ⛔ LANE-01: lo store VERO di r4 dal percorso composto, col `require` di Node (come `memoriaModelloR4.test.ts`); il pacchetto non lo legge */
+const HARNESS_UI = join(resolve(__dirname, '..', '..', '..', '..'), 'harness-ui')
+/* lo store arriva fino al nucleo, che vuole `eventsource-parser`: senza `npm ci` in harness-ui le prove che lo leggono (MMR4-02, -03, -05) si saltano, e lo dicono */
+const senzaDipendenze = !existsSync(join(HARNESS_UI, 'node_modules', 'eventsource-parser'))
+const richiedi = createRequire(import.meta.url)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const { createImpostazioniContesto } = createRequire(import.meta.url)(join(resolve(__dirname, '..', '..', '..', '..'), 'harness-ui', 'src', 'impostazioni-contesto.mjs')) as { createImpostazioniContesto: (opzioni: Record<string, unknown>) => any }
+const createImpostazioniContesto = (opzioni: Record<string, unknown>): any => richiedi(join(HARNESS_UI, 'src', 'impostazioni-contesto.mjs')).createImpostazioniContesto(opzioni)
 
 const r4 = vi.hoisted(() => ({
     disponibile: true,
@@ -69,7 +73,7 @@ import TalosThemedSelect from '@/components/talos/ui/TalosThemedSelect.vue'
 
 beforeEach(() => {
     Object.assign(r4, { disponibile: true, pronto: true, accensioni: 0, rifiuta: false, richieste: [], inUso: null })
-    r4.store = createImpostazioniContesto({ file: join(mkdtempSync(join(tmpdir(), 'mmr4-')), 'context', 'impostazioni-contesto.json'), fonteOspite: true, avvisa: () => {} })
+    r4.store = senzaDipendenze ? null : createImpostazioniContesto({ file: join(mkdtempSync(join(tmpdir(), 'mmr4-')), 'context', 'impostazioni-contesto.json'), fonteOspite: true, avvisa: () => {} })
 })
 
 async function aperta() {
@@ -92,7 +96,7 @@ describe('TalosMobileMemoriaModelloR4 (riga 85)', () => {
         expect(r4.richieste).toEqual([])
     })
 
-    it('MMR4-02 i modelli del Codice senza i locali; salva, la riga compare, il cestino la toglie', async () => {
+    it.skipIf(senzaDipendenze)('MMR4-02 i modelli del Codice senza i locali; salva, la riga compare, il cestino la toglie', async () => {
         const wrapper = await aperta()
         expect(r4.accensioni).toBe(1)
         const voci = wrapper.getComponent(TalosThemedSelect).props('items').map((v: { value: string }) => v.value)
@@ -123,7 +127,7 @@ describe('TalosMobileMemoriaModelloR4 (riga 85)', () => {
         expect(wrapper.find('[data-model="deepseek:deepseek-v4-flash"]').exists()).toBe(false)
     })
 
-    it('MMR4-03 un numero assurdo non parte; r4 che rifiuta lascia lo stato di r4', async () => {
+    it.skipIf(senzaDipendenze)('MMR4-03 un numero assurdo non parte; r4 che rifiuta lascia lo stato di r4', async () => {
         const wrapper = await aperta()
         await wrapper.get('[data-testid="talos-model-memory-r4-value"]').setValue('12')
         await wrapper.get('[data-testid="talos-model-memory-r4-save"]').trigger('click')
@@ -148,7 +152,7 @@ describe('TalosMobileMemoriaModelloR4 (riga 85)', () => {
         expect(wrapper.find('[data-testid="talos-model-memory-r4-value"]').exists()).toBe(false)
     })
 
-    it('MMR4-05 la riga «in uso» e il segnaposto dicono la memoria di adesso e da dove viene', async () => {
+    it.skipIf(senzaDipendenze)('MMR4-05 la riga «in uso» e il segnaposto dicono la memoria di adesso e da dove viene', async () => {
         r4.inUso = { finestra: 300_000, fonte: 'persona', letta: { finestra: 200_000, fonte: 'catalogo' } }
         const wrapper = await aperta()
         expect(wrapper.get('[data-testid="talos-model-memory-r4-in-use"]').text()).toBe('TALOS now uses 300,000 tokens, written by you: larger than the catalog (200,000).')

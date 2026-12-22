@@ -8,7 +8,7 @@ import TESTI from '@/lib/harness/r4/testi/memoria-modello-r4.json'
 // il PC, in sola lettura e solo nella prova: il pacchetto del telefono non lo importa
 import { leggiMemoriaScritta, memoriaInUso, MEMORIA_MINIMA, MEMORIA_MASSIMA } from '../../../../harness-ui/frontend/src/components/carta-memoria-modello.js'
 import VARIE from '../../../../harness-ui/frontend/src/i18n/testi/varie.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -18,11 +18,14 @@ import { tmpdir } from 'node:os'
  * `require` di Node da un percorso composto, come `codiceNucleoDiOggiCarta.test.ts` e `fiduciaDalTelefono70.test.ts`: solo la prova lo
  * legge, il pacchetto del telefono no.
  */
-const SERVER_DEL_PC = join(resolve(__dirname, '..', '..', '..', '..'), 'harness-ui', 'src')
+const RADICE = resolve(__dirname, '..', '..', '..', '..')
+const SERVER_DEL_PC = join(RADICE, 'harness-ui', 'src')
+/* lo store arriva fino al nucleo, che vuole `eventsource-parser`: senza `npm ci` in harness-ui MEM-R4-05 e -06 non possono girare, e lo dicono */
+const senzaDipendenze = !existsSync(join(RADICE, 'harness-ui', 'node_modules', 'eventsource-parser'))
 const richiedi = createRequire(import.meta.url)
 const { controllaFinestraScritta } = richiedi(join(SERVER_DEL_PC, 'finestra-di-ripiego.mjs')) as { controllaFinestraScritta: (valore: number) => { ok: boolean } }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const { createImpostazioniContesto } = richiedi(join(SERVER_DEL_PC, 'impostazioni-contesto.mjs')) as { createImpostazioniContesto: (opzioni: Record<string, unknown>) => any }
+const createImpostazioniContesto = (opzioni: Record<string, unknown>): any => richiedi(join(SERVER_DEL_PC, 'impostazioni-contesto.mjs')).createImpostazioniContesto(opzioni)
 
 /**
  * Riga 85 (decisione dell'owner 11/11/2026 17:27, punto 2): il telefono SCRIVE la memoria della finestra del modello.
@@ -82,7 +85,7 @@ describe('memoriaModelloR4 — riga 85, il telefono scrive la memoria della fine
         expect(testoMemoriaR4('modelMemory.card.title', 'fr')).toBe('Model memory')
     })
 
-    it('MEM-R4-05 scrive e toglie su r4 un modello alla volta; lo stato è quello che r4 ha salvato', async () => {
+    it.skipIf(senzaDipendenze)('MEM-R4-05 scrive e toglie su r4 un modello alla volta; lo stato è quello che r4 ha salvato', async () => {
         const cartella = mkdtempSync(join(tmpdir(), 'mem-r4-'))
         try {
             const r4 = ponteVero(createImpostazioniContesto({ file: join(cartella, 'context', 'impostazioni-contesto.json'), fonteOspite: true, avvisa: () => {} }))
@@ -97,7 +100,7 @@ describe('memoriaModelloR4 — riga 85, il telefono scrive la memoria della fine
         }
     })
 
-    it('MEM-R4-06 un valore fuori dai limiti lo rifiuta r4 e non cambia niente', async () => {
+    it.skipIf(senzaDipendenze)('MEM-R4-06 un valore fuori dai limiti lo rifiuta r4 e non cambia niente', async () => {
         const cartella = mkdtempSync(join(tmpdir(), 'mem-r4-'))
         try {
             const r4 = ponteVero(createImpostazioniContesto({ file: join(cartella, 'context', 'impostazioni-contesto.json'), fonteOspite: true, avvisa: () => {} }))
