@@ -3,11 +3,15 @@ import { defineTalosTool, type TalosToolDefinition } from '@/lib/tools/registry'
 import type { TalosExtractedPage } from '@/lib/search/pageExtract'
 import type { TalosSearchResult } from '@/lib/search/searchSources'
 import type { TalosWebArchiveReport } from '@/lib/search/webSourceArchive'
+import { indirizzoNonPubblico } from '@/lib/network/indirizzoPubblico'
+
+// 0.1.56: la regola degli indirizzi pubblici vive nel controllo unico della rete (`indirizzoPubblico.ts`); il nome resta qui per chi lo importava.
+export { indirizzoNonPubblico }
 
 /**
  * F1 — the two tools the model actually calls.
  *
- * `web_search` asks the configured source for candidates; `web_read` fetches ONE
+ * `web_search` asks the configured source for candidates; `naviga` (was `web_read`) fetches ONE
  * page and extracts it on the device. They are separate on purpose: the model
  * decides what is worth opening, and every open is a distinct, auditable act
  * rather than a side effect of searching. It is also what makes D6 enforceable —
@@ -26,6 +30,20 @@ export interface TalosWebToolSources {
     rememberSearch(query: string, results: readonly TalosSearchResult[]): Promise<TalosWebArchiveReport>
     /** D5: every page read becomes a source of this chat's dossier. */
     remember(page: TalosExtractedPage): Promise<void>
+    /**
+     * Riga 160: i byte di UNA foto, SOLO dal lettore nativo protetto (`readTalosSafeWebImage`: DNS controllato nella connessione,
+     * ogni rinvio rivalidato, nessun cookie). Assente = la Chat non scarica foto e lo dice.
+     */
+    readImage?(url: string): Promise<import('@/lib/search/fotoDellaPagina').TalosImmagineLetta>
+    /** Il modello che risponde vede le immagini? La stessa domanda di `modelSeesImages` del giro. Assente = no. */
+    seesImages?(): boolean
+    /**
+     * Riga 160: i valori delle chiavi della persona (del fornitore del modello e della ricerca), perché un indirizzo (`naviga`, le sue
+     * foto) o una domanda (`web_search`) con una di loro non parta (`indirizzoConUnaChiave` del nucleo, come il PC). Se lancia, chiude.
+     * Obbligatorio (revisione avversaria della riga 160, F4): chi la dimentica non apre un buco, perché la sua assenza chiude come un
+     * portachiavi che non risponde. Le prove senza chiavi passano `async () => []`.
+     */
+    knownKeys(): Promise<readonly (string | null | undefined)[]>
 }
 
 const MAX_CONTENT = 8_000
@@ -90,7 +108,7 @@ function offline(error: unknown): boolean {
 
 function archiveLine(report: TalosWebArchiveReport): string {
     if (report.policy === 'provider_retention_restricted') {
-        return 'Library: the configured search provider’s retention rules do not allow TALOS to save these search results. Call web_read on every source used; directly fetched pages can be saved.'
+        return 'Library: the configured search provider’s retention rules do not allow TALOS to save these search results. Call naviga on every source used; directly fetched pages can be saved.'
     }
     if (report.failed > 0) {
         return report.saved > 0
@@ -114,6 +132,28 @@ function webUrl(value: string): string | null {
 }
 
 export function createTalosWebTools(sources: TalosWebToolSources): TalosToolDefinition<never>[] {
+    /* Riga 160, il tetto del PC (`guardateNelGiro`): quante volte ogni foto è stata allegata. Gli attrezzi nascono una volta per
+       messaggio (`toolset.offer`), quindi questa mappa vive quanto un giro, come quella del PC. */
+    const guardateNelGiro = new Map<string, number>()
+    /*
+     * Riga 160, il testo del web come il PC (`apriPaginaWeb`, `cercaSulWeb`): un indirizzo o una domanda col VALORE di una chiave della
+     * persona non partono, prima della rete e in ogni livello; mai per forma. Il controllo è quello del nucleo
+     * (`chiaviNegliIndirizzi.ts` → `kernel/chiavi-negli-indirizzi.mjs`), le chiavi le stesse delle foto (`knownKeys`). Un portachiavi
+     * che non risponde chiude. `null` = si può andare; altrimenti la frase per il modello. Hermes: `tools/web_tools_extract.py:102`.
+     */
+    async function fermatoDaUnaChiave(come: 'indirizzo' | 'ricerca', testo: string, ...altreForme: string[]): Promise<string | null> {
+        const chiavi = await import('@/lib/search/chiaviNegliIndirizzi')
+        let note: Awaited<ReturnType<TalosWebToolSources['knownKeys']>>
+        try {
+            // F4: senza `knownKeys` (un chiamante che l'ha dimenticato, fuori dai tipi) si chiude, non si apre.
+            if (typeof sources.knownKeys !== 'function') throw new Error('TALOS_KNOWN_KEYS_MISSING')
+            note = await sources.knownKeys()
+        } catch {
+            return `blocked: ${come === 'ricerca' ? chiavi.FRASE_CHIAVI_ILLEGGIBILI_RICERCA : chiavi.FRASE_CHIAVI_ILLEGGIBILI_TESTO}`
+        }
+        if (come === 'ricerca') return chiavi.ricercaConUnaChiave(testo, note) ? `blocked: ${chiavi.FRASE_CHIAVE_NELLA_RICERCA}` : null
+        return chiavi.indirizzoConUnaChiaveDellaPersona(testo, note, ...altreForme) ? `blocked: ${chiavi.FRASE_CHIAVE_NEL_TESTO}` : null
+    }
     const search = defineTalosTool({
         name: 'web_search',
         title: 'Search the web',
@@ -125,15 +165,24 @@ export function createTalosWebTools(sources: TalosWebToolSources): TalosToolDefi
         // and the reply was a polite lecture about Settings. The model is not
         // the permission gate; the gate is, and it asks the user at call time.
         // A description says what a tool DOES.
-        description: 'Search the web and return candidate pages with their title, url, a short snippet and the publication date the source reports. Call it whenever the answer depends on current information — if a confirmation is needed the user is asked at that moment, so never decline on the assumption that you lack permission. Then call web_read on the pages worth opening.',
+        /*
+         * ⭐ 0.1.54 (owner 10/12/2026): la frase del PC (`talosHarness.mjs`, `web_search`) parola per parola. Non nomina i
+         * permessi, che era il difetto misurato qui sopra: il cancello resta l'unico a parlarne.
+         */
+        description: 'Searches the web and returns candidate pages: title, url, a short snippet, '
+            + 'and the publication date the source reports. Use it when the answer depends on current '
+            + 'information the workspace cannot provide. Follow up with "naviga" on the pages worth '
+            + 'reading in full.',
         action: 'outbound',
         requiredActions: ['outbound', 'write'],
         input: z.object({
-            query: z.string().min(1).describe('What to search for, in the language of the expected sources.'),
+            query: z.string().min(1).describe('what to search for'),
             maxResults: z.number().int().min(1).max(10).optional()
-                .describe('How many candidates to return. Default 5.'),
+                .describe('how many candidates to return (1-10, default 5)'),
         }),
         async run(input) {
+            const conChiave = await fermatoDaUnaChiave('ricerca', input.query)
+            if (conChiave) return { ok: false, content: conChiave }
             let results: TalosSearchResult[]
             try {
                 results = await sources.search(input.query, input.maxResults ?? 5)
@@ -207,22 +256,44 @@ export function createTalosWebTools(sources: TalosWebToolSources): TalosToolDefi
         },
     })
 
+    /*
+     * ⭐ 0.1.54 (owner 10/12/2026): `web_read` → `naviga`, nome, descrizione e schema del PC (`talosHarness.mjs`, `naviga`),
+     * `images` compreso.
+     *
+     * ⭐ Riga 160 (owner 18/11, 10/12/2026): come sul PC, la pagina porta in coda l'ELENCO delle sue foto, e `images: true`
+     * allega le prime 4 (`fotoDellaPagina.ts`: regole del nucleo, rete del lettore nativo). Prima rispondeva
+     * `TALOS_WEB_IMAGES_UNSUPPORTED`.
+     *
+     * ⛔ La descrizione promette «only public addresses — no local network, no credentials in the URL», e la promessa tiene
+     * su tre livelli: l'indirizzo scritto qui (`indirizzoNonPubblico`), poi nel lettore nativo ogni risposta del nome
+     * (`TalosPublicDns`) e ogni rinvio, al massimo 5 e mai da https a http (`TalosSafeWebClient.walk`). Fuori da Android il
+     * lettore non c'è e si chiude (`safeWebRead.ts`), così non si promette niente che il codice non faccia (revisione 0.1.54).
+     */
     const read = defineTalosTool({
-        name: 'web_read',
+        name: 'naviga',
         title: 'Read a web page',
-        // Same repair as web_search above, and for the same reason.
-        description: 'Download ONE web page and return its readable text, title, site and publication date. The page is fetched and extracted on this device. Call it on urls returned by web_search, or on a url the user has explicitly asked you to read — if a confirmation is needed the user is asked at that moment, so never decline on the assumption that you lack permission.',
+        description: 'Reads a public web page (GET only). Use it to check documentation or a reference '
+            + 'you cannot know from the workspace alone. Only http/https, only public addresses — no '
+            + 'local network, no credentials in the URL.',
         action: 'outbound',
         requiredActions: ['outbound', 'write'],
         input: z.object({
-            url: z.string().min(1).describe('The full http(s) url of the page to read.'),
+            url: z.string().min(1).describe('the page to read, e.g. "https://example.org/docs"'),
+            images: z.boolean().optional()
+                .describe('true only when you need to look at the page\'s photos: the first 4 images of its list are attached.'),
         }),
-        async run(input) {
+        async run(input, context) {
             const url = webUrl(input.url)
+            // Prima di ogni altra regola, come il PC: la frase della chiave vince sulla forma (utente:parola d'ordine compresa).
+            const conChiave = await fermatoDaUnaChiave('indirizzo', input.url, ...(url ? [url] : []))
+            if (conChiave) return { ok: false, content: conChiave }
             if (!url) {
                 return { ok: false, content: `Not a web address: "${input.url}". Only http and https can be read.` }
             }
-
+            const chiuso = indirizzoNonPubblico(url)
+            if (chiuso) {
+                return { ok: false, content: `naviga reads only public web pages: ${chiuso}. Nothing was read.`, code: 'TALOS_WEB_NOT_PUBLIC' }
+            }
             let page: TalosExtractedPage | null
             try {
                 page = await sources.read(url)
@@ -264,18 +335,40 @@ export function createTalosWebTools(sources: TalosWebToolSources): TalosToolDefi
                 saved = 'Library: the page was read, but it could not be saved to the Library.'
             }
 
+            /*
+             * Riga 160, come sul PC: l'elenco in coda (fuori dal taglio, così non si perde), la testa dell'elenco scritta DALLA
+             * PAGINA disinnescata, e con `images: true` le prime 4 da guardare, con la coda `[TALOS: …]` che dice quali.
+             */
+            const foto = await import('@/lib/search/fotoDellaPagina')
+            const elenco = page.images ?? []
+            const testoElenco = foto.testoDellElencoTelefono(elenco)
+            const allegate = input.images === true
+                ? await foto.allegaFotoDellaPagina(elenco, {
+                    leggi: sources.readImage ? (indirizzo) => sources.readImage!(indirizzo) : null,
+                    vedeImmagini: sources.seesImages?.() === true,
+                    segnale: context?.signal,
+                    guardateNelGiro,
+                    valoriDelleChiavi: () => sources.knownKeys(),
+                })
+                : null
+
             return {
                 ok: true,
-                content: clip([
-                    `title: ${page.title}`,
-                    `url: ${page.url}`,
-                    `site: ${page.siteName ?? 'unknown'}`,
-                    `published: ${page.publishedAt ?? 'date unknown'}`,
-                    page.byline ? `byline: ${page.byline}` : '',
-                    saved,
-                    '',
-                    page.text,
-                ].filter(Boolean).join('\n')),
+                content: [
+                    clip([
+                        `title: ${page.title}`,
+                        `url: ${page.url}`,
+                        `site: ${page.siteName ?? 'unknown'}`,
+                        `published: ${page.publishedAt ?? 'date unknown'}`,
+                        page.byline ? `byline: ${page.byline}` : '',
+                        saved,
+                        '',
+                        foto.disinnescaTestaDellElenco(page.text),
+                    ].filter(Boolean).join('\n')),
+                    testoElenco,
+                    allegate?.coda ?? '',
+                ].filter(Boolean).join('\n\n'),
+                ...(allegate?.immagini.length ? { images: allegate.immagini } : {}),
             }
         },
     })

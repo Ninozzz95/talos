@@ -1,8 +1,8 @@
 {
   "origine": {
-    "commit": "4cee78f3349c5d34b4f44303a157b93542656aef",
+    "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
     "percorso": "harness-ui/frontend/src/i18n/testi/errori.js",
-    "sha256": "f0f4c90b510618958ac0843a8484760e9a1d2827259028982349d2b6fd4c9b9e",
+    "sha256": "47c2933b441eaac384b9f5262d4079bc9915b66122d71d90430ed79c5223afee",
     "prefisso": [
       "PLAN_",
       "NOT_FOUND.",
@@ -46,6 +46,7 @@
     "INTERNAL_ERROR.workflow_step_not_resumed": "La sessione del passo non è ripartita",
     "INTERNAL_ERROR.automation_run_not_started": "Il giro dell'automazione non è partito",
     "NOT_FOUND.source_session_not_found": "Sessione origine non trovata",
+    "NOT_FOUND.saved_output_not_found": "Questo risultato salvato non esiste",
     "NOT_FOUND.hook_not_found": "Hook \"{hookId}\" non trovato in .harness-ui-hooks.json",
     "NOT_FOUND.mcp_server_not_found": "Server MCP \"{serverId}\" non trovato in .harness-ui-mcp.json",
     "NOT_FOUND.forged_tool_not_found": "Tool forgiato \"{id}\" non trovato in .tool-forge-store/",
@@ -92,6 +93,7 @@
     "INTERNAL_ERROR.workflow_step_not_resumed": "The step session did not resume",
     "INTERNAL_ERROR.automation_run_not_started": "The automation run did not start",
     "NOT_FOUND.source_session_not_found": "Source session not found",
+    "NOT_FOUND.saved_output_not_found": "This saved output does not exist",
     "NOT_FOUND.hook_not_found": "Hook \"{hookId}\" not found in .harness-ui-hooks.json",
     "NOT_FOUND.mcp_server_not_found": "MCP server \"{serverId}\" not found in .harness-ui-mcp.json",
     "NOT_FOUND.forged_tool_not_found": "Forged tool \"{id}\" not found in .tool-forge-store/",

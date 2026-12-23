@@ -41,6 +41,8 @@ function porte(su: Partial<TalosPortePilota> & { sguardo?: () => TalosSguardo | 
         // Ogni giro costa un secondo finto: così il tetto del tempo si tocca
         // senza aspettare, e i passi restano contati davvero.
         adesso: vi.fn(() => (orologio += 1_000)),
+        // Riga 18: qui si provano i tetti e gli ordinali; le protezioni hanno le loro prove (`protezioniDelTelefono.test.ts`).
+        protezioni: () => ({ decisione: 'procedi', protezione: null, motivo: null }),
     }
     return { ...base, ...su } as TalosPortePilota
 }

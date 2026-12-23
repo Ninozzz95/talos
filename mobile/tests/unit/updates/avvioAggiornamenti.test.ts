@@ -187,6 +187,36 @@ describe('versione uscita, non ancora scaricata', () => {
     })
 })
 
+describe('già aggiornata: niente da dire (riga 280)', () => {
+    it('UPD-UPTODATE-01 il controllo dice «sei all\'ultima»: né segnale né cassetto, neanche a fase AGGIORNATA già vista', async () => {
+        stacca = await talosAvviaCablaggioAggiornamenti(occupazione)
+        // «Controlla ora» → aggiornata: il nativo lascia NESSUNA, senza versione trovata
+        talosApplicaStatoAggiornamenti({ fase: 'NESSUNA', installata: '0.1.54', versione: null, ultimoControllo: Date.now() })
+        await nextTick()
+        expect(talosSegnaleAggiornamento.visibile).toBe(false)
+        expect(talosSegnaleAggiornamento.aperto).toBe(false)
+        talosApplicaStatoAggiornamenti({ fase: 'AGGIORNATA', appenaAggiornata: null })
+        await nextTick()
+        expect(talosSegnaleAggiornamento.visibile).toBe(false)
+        expect(talosSegnaleAggiornamento.aperto).toBe(false)
+    })
+
+    it('UPD-UPTODATE-02 «Aggiornata» si dice una volta; vista, non risale più, neanche dopo un turno', async () => {
+        stacca = await talosAvviaCablaggioAggiornamenti(occupazione)
+        talosApplicaStatoAggiornamenti({ fase: 'AGGIORNATA', installata: '0.1.54', appenaAggiornata: '0.1.54' })
+        await nextTick()
+        expect(talosSegnaleAggiornamento.aperto).toBe(true)
+        talosSegnaleAggiornamento.aperto = false
+        talosApplicaStatoAggiornamenti({ fase: 'NESSUNA', appenaAggiornata: null })
+        chatScrive.value = true
+        await nextTick()
+        chatScrive.value = false
+        await nextTick()
+        expect(talosSegnaleAggiornamento.visibile).toBe(false)
+        expect(talosSegnaleAggiornamento.aperto).toBe(false)
+    })
+})
+
 describe('«Domani» e «Salta»', () => {
     it('UPD-LATER-01 rimandata a domani: non sale prima, sale una volta dopo le 24 ore; il segnale resta', async () => {
         vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
@@ -253,6 +283,22 @@ describe('«Domani» e «Salta»', () => {
         })
         await nextTick()
         expect(talosSegnaleAggiornamento.visibile).toBe(true)
+        expect(talosSegnaleAggiornamento.aperto).toBe(true)
+    })
+
+    it('UPD-SKIP-03 versione di sicurezza rimandata a domani: tace 24 ore, poi risale anche se saltata', async () => {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+        vi.setSystemTime(new Date('2026-12-10T10:00:00Z'))
+        stacca = await talosAvviaCablaggioAggiornamenti(occupazione)
+        talosApplicaStatoAggiornamenti({
+            fase: 'IN_SCARICAMENTO', versione: '0.1.54', saltata: '0.1.54', rimandataFino: Date.now() + UN_GIORNO,
+            note: { en: ['Fixes a hole.'], it: ['Chiude un buco.'], sicurezza: true },
+        })
+        await nextTick()
+        expect(talosSegnaleAggiornamento.visibile).toBe(true)
+        expect(talosSegnaleAggiornamento.aperto).toBe(false)
+        vi.advanceTimersByTime(UN_GIORNO + 60_000)
+        await nextTick()
         expect(talosSegnaleAggiornamento.aperto).toBe(true)
     })
 })

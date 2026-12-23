@@ -6,6 +6,8 @@ import {
 import { readTalosSafeWebImage, readTalosSafeWebPage } from '@/services/safeWebRead'
 import { createAttachmentFileStore } from '@/services/attachmentFileStore'
 import { talosLogDeviceIssue } from '@/lib/talosDeviceLog'
+import { chiaviDellaChat, indirizzoConUnaChiaveDellaPersona, type TalosChiaviNote } from '@/lib/search/chiaviNegliIndirizzi'
+import { everyStoredSecretValue } from '@/services/secureKeyStore'
 
 /**
  * The production wiring for Library source cards: the real network boundary,
@@ -73,31 +75,41 @@ function fileStore(): ReturnType<typeof createAttachmentFileStore> {
     return (store ??= createAttachmentFileStore())
 }
 
-const capture = createTalosSourceCardCapture({
-    readPage: (url) => readTalosSafeWebPage(url),
-    readImage: (url) => readTalosSafeWebImage(url),
-    shrink: shrinkImage,
-    exists: (path) => fileStore().existsPrivate(path),
-    read: (path) => fileStore().readPrivate(path),
-    write: (path, base64) => fileStore().writePrivateBytes(path, base64),
-    now: () => Date.now(),
-})
-
-const queue = createTalosSourceCardQueue({
-    settled: (url) => capture.settled(url),
-    capture: (url) => capture.capture(url),
-    log: talosLogDeviceIssue,
-})
+/**
+ * Riga 160: le schede aprono i risultati di una ricerca guidata dal modello, e poi l'icona e l'anteprima che la pagina indica. Con le
+ * chiavi della persona del giro, ogni indirizzo col VALORE di una di loro (com'è o codificato) non si apre: lo stesso controllo del
+ * nucleo di `naviga` (`chiaviNegliIndirizzi.ts`), prima della rete. Il motivo nel registro del dispositivo non nomina mai l'indirizzo.
+ */
+function codaDelleSchede(chiavi: TalosChiaviNote) {
+    const fermaSeChiave = (url: string) => {
+        if (indirizzoConUnaChiaveDellaPersona(url, chiavi)) throw new Error('TALOS_SOURCE_CARD_KEY_IN_ADDRESS')
+    }
+    const capture = createTalosSourceCardCapture({
+        readPage: async (url) => { fermaSeChiave(url); return readTalosSafeWebPage(url) },
+        readImage: async (url) => { fermaSeChiave(url); return readTalosSafeWebImage(url) },
+        shrink: shrinkImage,
+        exists: (path) => fileStore().existsPrivate(path),
+        read: (path) => fileStore().readPrivate(path),
+        write: (path, base64) => fileStore().writePrivateBytes(path, base64),
+        now: () => Date.now(),
+    })
+    return createTalosSourceCardQueue({
+        settled: (url) => capture.settled(url),
+        capture: (url) => capture.capture(url),
+        log: talosLogDeviceIssue,
+    })
+}
 
 /**
  * Capture cards for URLs that were just saved.
  *
  * Fire-and-forget by contract: the caller has already stored the link and is
  * not waiting. No budget — these are the handful of results of one search, and
- * the user just asked for them.
+ * the user just asked for them. `chiavi`: the person's keys of this turn
+ * (riga 160), so no address carrying one is opened.
  */
-export function captureTalosSourceCards(urls: readonly string[]): void {
-    void queue.run(urls).then(
+export function captureTalosSourceCards(urls: readonly string[], chiavi: TalosChiaviNote): void {
+    void codaDelleSchede(chiavi).run(urls).then(
         (report) => forget(report.attempted),
         (error) => talosLogDeviceIssue('TALOS_SOURCE_CARD_BATCH', String(error).slice(0, 200)),
     )
@@ -115,7 +127,17 @@ export async function backfillTalosSourceCards(
     urls: readonly string[],
     signal?: AbortSignal,
 ): Promise<TalosSourceCardQueueReport> {
-    const report = await queue.run(urls, { budget: BACKFILL_BUDGET, signal })
+    /* Riga 160, revisione avversaria F3: l'aggiornamento della Library apre gli stessi indirizzi delle schede del giro (anche quelli che
+       il giro non ha aperto perché il portachiavi taceva, o perché portavano una chiave), quindi con le stesse chiavi: tutti i segreti
+       del telefono. Un portachiavi che non risponde = nessuna scheda aggiornata (si riprova alla prossima apertura). */
+    let chiavi: TalosChiaviNote
+    try {
+        chiavi = await chiaviDellaChat(null, () => everyStoredSecretValue())
+    } catch {
+        talosLogDeviceIssue('TALOS_SOURCE_CARD_KEYS_UNREADABLE', 'backfill skipped: the keystore did not answer')
+        return { attempted: [], settled: 0, deferred: urls.length, cancelled: false }
+    }
+    const report = await codaDelleSchede(chiavi).run(urls, { budget: BACKFILL_BUDGET, signal })
     forget(report.attempted)
     return report
 }

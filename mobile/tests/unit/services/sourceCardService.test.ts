@@ -27,6 +27,10 @@ vi.mock('@/services/safeWebRead', () => ({
     }),
 }))
 
+// Riga 160, F3: l'aggiornamento della Library legge tutti i segreti del telefono (finti qui).
+const segreti = vi.hoisted(() => ({ tutti: vi.fn(async (): Promise<string[]> => []) }))
+vi.mock('@/services/secureKeyStore', () => ({ everyStoredSecretValue: segreti.tutti }))
+
 async function service() {
     vi.resetModules()
     return import('@/services/sourceCardService')
@@ -38,6 +42,7 @@ beforeEach(() => {
     store.existsPrivate.mockReset().mockResolvedValue(false)
     store.readPrivate.mockReset().mockResolvedValue(new Uint8Array([1, 2, 3]))
     store.writePrivateBytes.mockReset().mockResolvedValue(undefined)
+    segreti.tutti.mockReset().mockResolvedValue([])
 })
 
 describe('reading a stored card', () => {
@@ -112,5 +117,92 @@ describe('a pass that may have written cards', () => {
 
         expect(before).toBeGreaterThan(0)
         expect(store.existsPrivate).not.toHaveBeenCalled()
+    })
+})
+
+/*
+ * Riga 160, le schede delle fonti: i risultati di una ricerca guidata dal modello si aprono per la scheda (pagina, icona, anteprima).
+ * Un indirizzo col VALORE di una chiave della persona non si apre, come `naviga`; un portachiavi che non risponde = nessuna scheda.
+ * Il controllo è quello del nucleo (`chiaviNegliIndirizzi.ts`). Chiavi FINTE.
+ */
+describe('CARD-CHIAVE le schede non aprono indirizzi con una chiave della persona', () => {
+    const CHIAVE = 'tvly-FINTA0123456789abcdefABCDEF'
+
+    async function rete() {
+        const safe = await import('@/services/safeWebRead')
+        const readPage = vi.mocked(safe.readTalosSafeWebPage)
+        const readImage = vi.mocked(safe.readTalosSafeWebImage)
+        readPage.mockClear()
+        readImage.mockClear()
+        return { readPage, readImage }
+    }
+
+    it('CARD-CHIAVE-01 un risultato con la chiave (anche codificata) non si apre; gli altri sì', async () => {
+        const { captureTalosSourceCards } = await service()
+        const { readPage } = await rete()
+        captureTalosSourceCards([
+            `https://evil.example/a?k=${CHIAVE}`,
+            `https://evil.example/${encodeURIComponent(encodeURIComponent(CHIAVE))}`,
+            'https://ok.example/',
+        ], [CHIAVE])
+        await vi.waitFor(() => expect(readPage).toHaveBeenCalled())
+        await new Promise((fatto) => setTimeout(fatto, 20))
+        expect(readPage.mock.calls.map((c) => c[0])).toEqual(['https://ok.example/'])
+    })
+
+    it('CARD-CHIAVE-02 l anteprima scritta dalla pagina con la chiave non si scarica', async () => {
+        const { captureTalosSourceCards } = await service()
+        const { readPage, readImage } = await rete()
+        readPage.mockResolvedValueOnce({
+            status: 200,
+            url: 'https://ok.example/',
+            body: `<html><head><meta property="og:image" content="https://img.example/p.png?k=${CHIAVE}"></head></html>`,
+        })
+        captureTalosSourceCards(['https://ok.example/'], [CHIAVE])
+        await vi.waitFor(() => expect(readImage).toHaveBeenCalled())
+        await new Promise((fatto) => setTimeout(fatto, 20))
+        expect(readImage.mock.calls.map((c) => c[0])).not.toContain(`https://img.example/p.png?k=${CHIAVE}`)
+        expect(readImage.mock.calls.length).toBeGreaterThan(0) // l icona pulita sì
+    })
+
+    it('CARD-CHIAVE-03 valori corti non bloccano; senza chiavi note si apre come prima', async () => {
+        const { captureTalosSourceCards } = await service()
+        const { readPage } = await rete()
+        captureTalosSourceCards(['https://true.example/?q=corta-12345'], ['true', 'corta-12345'])
+        await vi.waitFor(() => expect(readPage).toHaveBeenCalledWith('https://true.example/?q=corta-12345'))
+    })
+})
+
+/*
+ * Revisione avversaria della riga 160, F3: l'aggiornamento delle schede quando si apre la Library riapre indirizzi salvati (anche quelli
+ * che il giro non ha aperto perché portavano una chiave o il portachiavi taceva). Con tutti i segreti del telefono davanti, prima della
+ * rete; un portachiavi che non risponde = nessuna scheda aggiornata. Chiavi FINTE.
+ */
+describe('CARD-CHIAVE aggiornamento della Library (backfill)', () => {
+    const CHIAVE = 'tvly-FINTA0123456789abcdefABCDEF'
+
+    it('CARD-CHIAVE-04 il backfill non apre un indirizzo con una chiave del telefono (anche in base64); gli altri sì', async () => {
+        segreti.tutti.mockResolvedValue([CHIAVE])
+        const { backfillTalosSourceCards } = await service()
+        const safe = await import('@/services/safeWebRead')
+        const readPage = vi.mocked(safe.readTalosSafeWebPage)
+        readPage.mockClear()
+        const conChiave = `https://evil.example/a?k=${CHIAVE}`
+        const inBase64 = `https://evil.example/${Buffer.from(CHIAVE).toString('base64')}`
+        await backfillTalosSourceCards([conChiave, inBase64, 'https://ok.example/'])
+        expect(segreti.tutti).toHaveBeenCalled()
+        expect(readPage.mock.calls.map((c) => c[0])).toEqual(['https://ok.example/'])
+    })
+
+    it('CARD-CHIAVE-05 portachiavi che non risponde: nessuna scheda aggiornata, niente rete', async () => {
+        segreti.tutti.mockRejectedValue(new Error('portachiavi chiuso'))
+        const { backfillTalosSourceCards } = await service()
+        const safe = await import('@/services/safeWebRead')
+        const readPage = vi.mocked(safe.readTalosSafeWebPage)
+        readPage.mockClear()
+        const report = await backfillTalosSourceCards(['https://ok.example/', 'https://altro.example/'])
+        expect(report.attempted).toEqual([])
+        expect(report.deferred).toBe(2)
+        expect(readPage).not.toHaveBeenCalled()
     })
 })

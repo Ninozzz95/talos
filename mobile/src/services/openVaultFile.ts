@@ -1,5 +1,7 @@
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
+import { newTalosMobileId } from '@/lib/mobileIds'
+import { nativoFileRemoti } from '@/services/nativeFileRemoti'
 
 /**
  * Hand a Library file to whatever app on the phone can open it.
@@ -10,10 +12,16 @@ import { Share } from '@capacitor/share'
  * the worst of both worlds: a preview that is subtly wrong about a document the
  * user is about to send to someone.
  *
- * So the file is written to the app's cache and handed to the system chooser.
+ * So the file is written to the app's cache and opened with ACTION_VIEW:
  * Excel, a PDF reader, Drive — whatever the user actually has. The copy lives in
  * the cache directory, which Android reclaims on its own, so a document does not
  * end up duplicated in storage forever.
+ *
+ * Phone 0.1.56: "open" no longer goes through the share sheet. The sheet put
+ * Direct Share contacts one tap away from a private document (Android's own
+ * guide: don't call createChooser() to open a file). The native `apriCon` asks
+ * only for the apps that VIEW the type; sharing is offered, as an explicit
+ * button, only when no app opens it.
  */
 export interface TalosOpenableFile {
     displayName: string
@@ -35,21 +43,94 @@ function safeName(name: string): string {
     return name.replace(/[/\\:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim() || 'document'
 }
 
-export async function openTalosVaultFileExternally(file: TalosOpenableFile): Promise<void> {
-    const path = `talos-open/${safeName(file.displayName)}`
+/**
+ * Phone 0.1.56: the copies of the PREVIOUS openings go before a new one is
+ * written. The target app reads its copy while the sheet is open and after,
+ * so a copy cannot be removed when `Share.share` returns; the next opening is
+ * the first moment nothing is reading it any more. Best effort: a failure here
+ * never stops the opening.
+ */
+async function removePreviousCopies(): Promise<void> {
+    try {
+        const { files } = await Filesystem.readdir({ path: 'talos-open', directory: Directory.Cache })
+        await Promise.all(files.map((entry) => {
+            const path = `talos-open/${entry.name}`
+            return (entry.type === 'directory'
+                ? Filesystem.rmdir({ path, directory: Directory.Cache, recursive: true })
+                : Filesystem.deleteFile({ path, directory: Directory.Cache })
+            ).catch(() => undefined)
+        }))
+    } catch {
+        // no folder yet, or unreadable: nothing to clean
+    }
+}
+
+/**
+ * `opened: false` means no app on the phone opens this type (or there is no
+ * native opener): the caller offers `share` behind an explicit button, never
+ * on its own.
+ */
+export type TalosOpenOutcome =
+    | { opened: true }
+    | { opened: false, share: () => Promise<void> }
+
+function codeOf(error: unknown): unknown {
+    return typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
+}
+
+/**
+ * Phone 0.1.56: a package has its own refusal code. `FILE_NOT_OPENABLE` means
+ * «no app opens it» and earns the Share button; a package must never be
+ * shared in place of opening it, so it can not travel under that code. The
+ * same rule as the native `mimeDaAprire`, checked here too, so it holds even
+ * outside the Android app and whatever the Library let in. A failed opening
+ * (`FILE_OPEN_FAILED`) is an error too: only `FILE_NOT_OPENABLE` offers Share.
+ */
+export const TALOS_PACKAGE_REFUSED = 'FILE_PACKAGE_REFUSED'
+const PACKAGE_NAME = /\.(apk|apks|apkm|xapk)$/i
+
+export function isTalosPackageRefused(error: unknown): boolean {
+    return codeOf(error) === TALOS_PACKAGE_REFUSED
+}
+
+/** An app package, by type or by name: never opened, never shared (the Library says so when one is tapped). */
+export function isTalosPackageFile(file: Pick<TalosOpenableFile, 'displayName' | 'mediaType'>): boolean {
+    return file.mediaType.trim().toLowerCase() === 'application/vnd.android.package-archive' || PACKAGE_NAME.test(safeName(file.displayName))
+}
+
+export async function openTalosVaultFileExternally(file: TalosOpenableFile): Promise<TalosOpenOutcome> {
+    if (isTalosPackageFile(file)) {
+        throw Object.assign(new Error('Packages are only saved, never opened.'), { code: TALOS_PACKAGE_REFUSED })
+    }
+    await removePreviousCopies()
+    // Its own subfolder: two files with the same name never share a path, so
+    // one opening can not overwrite the copy another app is reading.
+    const path = `talos-open/${newTalosMobileId()}/${safeName(file.displayName)}`
     await Filesystem.writeFile({
         path,
         data: base64Of(file.bytes),
         directory: Directory.Cache,
         recursive: true,
     })
-    const { uri } = await Filesystem.getUri({ path, directory: Directory.Cache })
 
-    // The system sheet, not a download: on Android this is what offers "open
-    // with", and it is the only path that reaches the app the user already
-    // trusts with that format.
-    await Share.share({
-        title: file.displayName,
-        files: [uri],
-    })
+    const nativo = nativoFileRemoti()
+    if (nativo) {
+        try {
+            await nativo.apriCon({ percorso: path, mime: file.mediaType })
+            return { opened: true }
+        } catch (error) {
+            // Only "no app opens it" falls back to an offer to share; a refused
+            // path or a package (`FILE_PACKAGE_REFUSED`) stays an error and is
+            // never shared instead.
+            if (codeOf(error) !== 'FILE_NOT_OPENABLE') throw error
+        }
+    }
+
+    const { uri } = await Filesystem.getUri({ path, directory: Directory.Cache })
+    return {
+        opened: false,
+        share: async () => {
+            await Share.share({ title: file.displayName, files: [uri] })
+        },
+    }
 }

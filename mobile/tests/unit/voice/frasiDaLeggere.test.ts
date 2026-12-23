@@ -88,7 +88,7 @@ describe('⛔ un nome interno non si pronuncia', () => {
 
     it('e vale per qualunque id del catalogo, anche fra virgolette', () => {
         expect(talosFrasiDaLeggere('"device_torch"\n', 0, true).pronte).toEqual([])
-        expect(talosFrasiDaLeggere('library_list.\n', 0, true).pronte).toEqual([])
+        expect(talosFrasiDaLeggere('library_find.\n', 0, true).pronte).toEqual([])
     })
 
     it('⛔ ma una FRASE che contiene il nome si dice comunque', () => {

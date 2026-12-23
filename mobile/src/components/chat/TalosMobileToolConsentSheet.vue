@@ -15,6 +15,12 @@ const props = defineProps<{
     sessionTitle: string
     pendingCount: number
     allowPersistent: boolean
+    /**
+     * ⛔ Quarta revisione privacy 0.1.54 (owner 11/12 00:05, «Chiede con un tocco»): la scheda di un file di un'ALTRA chat. Solo
+     * il titolo che lo nomina, una riga e due scelte, «No» e «Sì, solo per questa richiesta»: niente «sempre», niente argomenti.
+     * Chiuderla vale «No» (lo decide il controller).
+     */
+    altraChat?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -162,6 +168,8 @@ const PAROLE_DEGLI_ARGOMENTI: Readonly<Record<string, string>> = {
     name: 'chat.toolArg.name',
     description: 'chat.toolArg.description',
     filename: 'chat.toolArg.filename',
+    // ⛔ Riga 18: il passo delicato (pagamento, cancellazione, invio) a cui la persona sta dicendo sì, uno (`passoConsentito.ts`)
+    consenti_passo: 'chat.toolArg.allowedStep',
 }
 function etichettaArgomento(voce: string): string {
     const chiave = PAROLE_DEGLI_ARGOMENTI[voce.toLowerCase()]
@@ -223,7 +231,7 @@ onMounted(() => {
             role="dialog"
             aria-labelledby="talos-tool-authorization-title"
             tabindex="-1"
-            class="pointer-events-auto fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[95] mx-auto flex max-h-[85dvh] w-auto max-w-[560px] flex-col rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-4 shadow-2xl"
+            class="talos-carta-in-basso pointer-events-auto fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[95] mx-auto flex max-h-[85dvh] w-auto max-w-[560px] flex-col rounded-2xl border border-[var(--talos-border)] bg-[var(--talos-panel)] p-4 shadow-2xl"
             @keydown.esc.stop="emit('later')"
         >
             <!--
@@ -249,9 +257,11 @@ onMounted(() => {
                     aria-hidden="true"
                 />
                 <div class="min-w-0 flex-1">
+                    <!-- ⛔ Quinta revisione privacy (B3): sulla scheda di un file di un'altra chat «Dalla chat “X”» sembrava la chat del
+                         FILE; è la chat della RICHIESTA, e lo dice. -->
                     <!-- ⭐ CONSENSO-DA-01 (owner 25/09/2026, «frase breve normale»): era «RICHIESTO DA» + l'intera domanda
                          in maiuscolo. Una riga coi puntini; il titolo resta testo semplice, fuori da `t()` (apostrofi). -->
-                    <p data-testid="talos-tool-consent-from" class="truncate text-2xs text-[var(--talos-muted)]" :title="sessionTitle">{{ $t('chat.authorizationFromChatShort') }} “{{ sessionTitle }}”</p>
+                    <p data-testid="talos-tool-consent-from" class="truncate text-2xs text-[var(--talos-muted)]" :title="sessionTitle">{{ $t(altraChat ? 'chat.altraChatAskedIn' : 'chat.authorizationFromChatShort') }} “{{ sessionTitle }}”</p>
                     <h2
                         id="talos-tool-authorization-title"
                         class="mt-0.5 text-md font-semibold text-[var(--talos-text)]"
@@ -273,7 +283,7 @@ onMounted(() => {
                 </Button>
             </div>
 
-            <div class="mt-3 flex flex-wrap items-center gap-1.5">
+            <div v-if="!altraChat" class="mt-3 flex flex-wrap items-center gap-1.5">
                 <span
                     v-for="action in actions"
                     :key="action"
@@ -288,7 +298,7 @@ onMounted(() => {
                 «Consenti» da solo si legge come «consenti per sempre» a chi non
                 ha mai visto questa scheda, e chi lo scopre dopo non fida piu'.
             -->
-            <div class="mt-2">
+            <div v-if="!altraChat" class="mt-2">
                 <p class="text-2xs leading-4 text-[var(--talos-muted)]">
                     {{ $t('chat.consentScopeNote') }}
                 </p>
@@ -297,7 +307,7 @@ onMounted(() => {
             <!-- ⛔ Righe leggibili quando si può; il JSON solo dove appiattire
                  perderebbe informazione. Vedi `righeArgomenti`. -->
             <dl
-                v-if="haArgomenti && righeArgomenti"
+                v-if="!altraChat && haArgomenti && righeArgomenti"
                 data-testid="talos-tool-consent-arguments"
                 class="mt-3 max-h-40 overflow-auto rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel-soft)] p-2"
             >
@@ -307,7 +317,7 @@ onMounted(() => {
                 </div>
             </dl>
             <pre
-                v-else-if="haArgomenti"
+                v-else-if="!altraChat && haArgomenti"
                 data-testid="talos-tool-consent-input"
                 class="mt-3 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-[var(--talos-border)] bg-[var(--talos-panel-soft)] p-2 text-2xs leading-4 text-[var(--talos-muted)]"
             >{{ rendered }}</pre>
@@ -337,15 +347,15 @@ onMounted(() => {
                     data-testid="talos-tool-consent-deny"
                     class="talos-pressable min-h-touch rounded-full border border-[var(--talos-border)] bg-transparent text-sm text-[var(--talos-text)]"
                     @click="emit('deny')"
-                >{{ $t('chat.denyTool') }}</Button>
+                >{{ altraChat ? $t('chat.altraChatNo') : $t('chat.denyTool') }}</Button>
                 <Button
                     type="button"
                     data-testid="talos-tool-consent-allow-once"
                     class="talos-pressable min-h-touch rounded-full bg-[var(--talos-accent)] text-sm font-medium text-[var(--talos-accent-contrast,var(--primary-foreground))]"
                     @click="emit('allowTurn')"
-                >{{ $t('chat.consentOnce') }}</Button>
+                >{{ altraChat ? $t('chat.altraChatYes') : $t('chat.consentOnce') }}</Button>
                 <Button
-                    v-if="allowPersistent"
+                    v-if="allowPersistent && !altraChat"
                     type="button"
                     data-testid="talos-tool-consent-always"
                     class="talos-pressable col-span-2 min-h-touch rounded-full border border-[var(--talos-accent)] bg-transparent text-sm font-medium text-[var(--talos-accent)] sm:col-span-1"
@@ -370,7 +380,7 @@ onMounted(() => {
                 dell'interruttore acceso su una capacità che non può esistere.
             -->
             <p
-                v-if="!allowPersistent"
+                v-if="!allowPersistent && !altraChat"
                 data-testid="talos-tool-consent-no-always"
                 class="mt-2 shrink-0 text-2xs leading-4 text-[var(--talos-muted)]"
             >{{ $t('chat.authorizationAlwaysUnavailable') }}</p>

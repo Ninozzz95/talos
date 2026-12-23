@@ -1,14 +1,14 @@
 {
   "origine": {
-    "commit": "701c6c0d2d711879b53aa21bddad5a06d33538e7",
+    "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
     "percorso": "harness-ui/frontend/src/i18n/testi/chat.js",
-    "sha256": "eaaf4c713de5ca18948df455c22a29386587aa815e46576a7ed166d1afc13458",
+    "sha256": "ea163497bffa9964b5d14f812274f5f139cb3f6774b278f91ab38a9b0c0d9340",
     "prefisso": "note.serverText"
   },
   "it": {
-    "note.serverText": "Testo del server"
+    "note.serverText": "Dettagli tecnici"
   },
   "en": {
-    "note.serverText": "Server text"
+    "note.serverText": "Technical details"
   }
 }

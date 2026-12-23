@@ -79,9 +79,12 @@ const SILENZIO_MASSIMO_MS = 45_000
 const SILENZIO_ALLA_RIPRESA_MS = 22_500
 const CONTROLLO_SILENZIO_MS = 5_000
 
-function corpoSorvegliato(risposta: Response, segnale: AbortSignal | null | undefined): Response {
+function corpoSorvegliato(risposta: Response, segnale: AbortSignal | null | undefined, suByte: () => void = () => undefined): Response {
     // Senza documento (nessuna pagina) o con la libreria che ha già chiuso, non c'è niente da sorvegliare.
-    if (risposta.status !== 200 || !risposta.body || segnale?.aborted || typeof document === 'undefined') return risposta
+    if (risposta.status !== 200 || !risposta.body || segnale?.aborted || typeof document === 'undefined') {
+        if (risposta.status === 200) suByte() // riga 309: senza sorveglianza, un 200 basta a dire che la strada c'è
+        return risposta
+    }
     const lettore = risposta.body.getReader()
     let ultimoByte = Date.now()
     let finito = false
@@ -133,6 +136,7 @@ function corpoSorvegliato(risposta: Response, segnale: AbortSignal | null | unde
             }
             if (finito) return
             ultimoByte = Date.now()
+            suByte()
             c.enqueue(lettura.value)
         },
         cancel(motivo) {
@@ -143,6 +147,44 @@ function corpoSorvegliato(risposta: Response, segnale: AbortSignal | null | unde
     return new Response(corpo, { status: risposta.status, statusText: risposta.statusText, headers: risposta.headers })
 }
 
+/*
+ * Riga 309, VELOCITÀ V1 (18/12/2026): il server ora chiede `retry: 250`, e il polyfill riprova ogni 250 ms PER SEMPRE. Col PC
+ * spento, dietro il tunnel, sono quattro tentativi al secondo: batteria del telefono e relay martellati. Come sul PC
+ * (`harness-ui/frontend/src/components/ripresa-flusso.js`): il primo tentativo dopo una caduta parte subito; dal secondo di fila
+ * senza un byte ricevuto si riposa 1, 2, 4, 8, 10 s prima di chiedere. La rete che torna (`online`) o l'app di nuovo in vista
+ * (`visibilitychange` con `visible`) chiudono il riposo SUBITO. Il guardiano del silenzio (45 s, sopra) resta com'è.
+ */
+export const ATTESE_RIPRESA_MS: readonly number[] = Object.freeze([1000, 2000, 4000, 8000, 10000])
+
+/** Il riposo prima del tentativo numero `n` di fila senza byte: 0 per il primo, poi `ATTESE_RIPRESA_MS`. */
+export function riposoPrimaDelTentativo(n: number): number {
+    return n <= 1 ? 0 : ATTESE_RIPRESA_MS[Math.min(n - 2, ATTESE_RIPRESA_MS.length - 1)]
+}
+
+/** Aspetta `ms`, ma finisce subito su `online`, sull'app di nuovo in vista o sulla `close()` della libreria (allora rifiuta). */
+export function riposa(ms: number, segnale?: AbortSignal | null): Promise<void> {
+    if (ms <= 0) return Promise.resolve()
+    return new Promise((risolvi, rifiuta) => {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const finisci = (errore?: unknown) => {
+            clearTimeout(timer)
+            if (typeof window !== 'undefined') window.removeEventListener('online', avanti)
+            if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', inVista)
+            segnale?.removeEventListener('abort', chiuso)
+            if (errore === undefined) risolvi()
+            else rifiuta(errore)
+        }
+        const avanti = () => finisci()
+        const inVista = () => { if (document.visibilityState === 'visible') finisci() }
+        const chiuso = () => finisci(segnale?.reason ?? new DOMException('Chiuso', 'AbortError'))
+        if (segnale?.aborted) { chiuso(); return }
+        timer = setTimeout(avanti, ms)
+        if (typeof window !== 'undefined') window.addEventListener('online', avanti)
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', inVista)
+        segnale?.addEventListener('abort', chiuso)
+    })
+}
+
 /**
  * Il flusso degli eventi di una sessione, con il segreto. `EventSource` del browser non manda intestazioni: si usa la
  * libreria `eventsource@5.1.2` (owner, 30/09), che accetta un `fetch` proprio. La libreria chiude il flusso su
@@ -150,14 +192,18 @@ function corpoSorvegliato(risposta: Response, segnale: AbortSignal | null | unde
  * una volta. Il corpo è sorvegliato (RIPRESA-SSE, sopra): una connessione ferma si riapre con `Last-Event-ID`.
  */
 export function apriEventiServerCodice(url: string): EventSource {
+    // Riga 309: i tentativi di fila senza un byte ricevuto; il primo byte di un corpo lo rimette a zero.
+    let tentativiSenzaByte = 0
     return new EventSource(url, {
         fetch: async (input, init) => {
+            tentativiSenzaByte += 1
+            await riposa(riposoPrimaDelTentativo(tentativiSenzaByte), init?.signal)
             const chiedi = async (rinnova: boolean) => fetch(input, {
                 ...init,
                 headers: { ...(init?.headers as Record<string, string> | undefined), ...await intestazioniServerCodice({ rinnova }) },
             })
             const prima = await chiedi(false)
-            return corpoSorvegliato(prima.status === 401 ? await chiedi(true) : prima, init?.signal)
+            return corpoSorvegliato(prima.status === 401 ? await chiedi(true) : prima, init?.signal, () => { tentativiSenzaByte = 0 })
         },
     })
 }

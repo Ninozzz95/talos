@@ -2,6 +2,7 @@ import type { TalosMobileProviderId } from '@/components/chat/mobileChatTypes'
 import type { TalosMessageParameters } from '@/i18n/contracts'
 import type { TalosMobileProviderCredential } from '@/lib/chat/providerContracts'
 import { talosLogDeviceIssue } from '@/lib/talosDeviceLog'
+import { talosClassifyProviderEndpoint } from '@/lib/network/localEndpointPolicy'
 import {
     talosDescribeSchemaIssues,
     talosDescribeShape,
@@ -62,6 +63,8 @@ export function providerErrorMessage(data: unknown, fallback: string): string {
     const record = data as Record<string, unknown>
     if (typeof record.message === 'string' && record.message.trim()) return record.message
     const nested = record.error
+    // Ollama dice `{"error":"…"}`, una stringa (`server/routes.go:2656`): prima il suo testo andava perso.
+    if (typeof nested === 'string' && nested.trim()) return nested
     if (nested && typeof nested === 'object') {
         const message = (nested as Record<string, unknown>).message
         if (typeof message === 'string' && message.trim()) return message
@@ -297,6 +300,22 @@ export function normalizeHttpEndpoint(
             operation,
             message: 'TALOS_PROVIDER_ENDPOINT_CREDENTIALS',
             uiMessageKey: 'models.providerEndpointCredentials',
+            uiMessageParameters: { provider },
+        })
+    }
+    /*
+     * ⛔ 0.1.56 (audit riga 45, cura di `d88da5720` rifatta sul codice di oggi): il classificatore degli endpoint lavorava solo al
+     * salvataggio (`chatController.saveEndpoint`). Questa funzione la chiamano il negozio degli endpoint quando SALVA e ogni
+     * adattatore subito prima di MANDARE, quindi la regola del chiaro decide anche qui: un http pubblico, salvato prima della regola
+     * o da un'altra strada, non parte, e nessuna chiave viaggia in chiaro verso internet. Frase: quella del salvataggio.
+     */
+    const verdict = talosClassifyProviderEndpoint(value)
+    if (!verdict.allowed && verdict.reason === 'cleartext_public') {
+        throw new TalosMobileProviderError({
+            provider,
+            operation,
+            message: 'TALOS_PROVIDER_ENDPOINT_CLEARTEXT',
+            uiMessageKey: 'models.endpointRefused.cleartextPublic',
             uiMessageParameters: { provider },
         })
     }

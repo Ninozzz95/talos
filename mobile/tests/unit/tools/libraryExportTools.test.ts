@@ -74,7 +74,7 @@ describe('library_export tool', () => {
             { sessionId: 'session-1' },
         )
 
-        expect(deps.exportById).toHaveBeenCalledWith('vault-report')
+        expect(deps.exportById).toHaveBeenCalledWith('vault-report', expect.objectContaining({ sessionId: 'session-1' }))
         expect(result).toMatchObject({
             ok: true,
             evidence: {
@@ -104,7 +104,7 @@ describe('library_export tool', () => {
             { sessionId: 'session-1' },
         )
 
-        expect(deps.exportById).toHaveBeenCalledWith('vault-photo')
+        expect(deps.exportById).toHaveBeenCalledWith('vault-photo', expect.objectContaining({ sessionId: 'session-1' }))
         expect(result.ok).toBe(true)
     })
 

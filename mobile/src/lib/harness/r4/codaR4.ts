@@ -10,6 +10,7 @@
 import chat from './testi/chat-coda-r4.json'
 import agenti from './testi/agenti-coda-r4.json'
 import { descriviRisultatoDelegaR4 } from './risultatiDelegaR4'
+import { comandoPerLoSchermoR4 } from './maschereArgomentiR4'
 import type { TalosCodaVoce } from '@/lib/chat/codaDelGiro'
 
 type Tabella = Record<string, string>
@@ -62,10 +63,14 @@ function accorcia(testo: string, massimo: number): string {
     return pulito.length > massimo ? `${pulito.slice(0, massimo - 1).trimEnd()}…` : pulito
 }
 
-/** `descriviUscitaSfondo`: un comando in sottofondo finito, dai suoi fatti; qui serve la riga corta. */
+/**
+ * `descriviUscitaSfondo`: un comando in sottofondo finito, dai suoi fatti; qui serve la riga corta. ⛔ Cura 0.2.9 (giudice, 19/12/2026):
+ * il comando va a schermo, quindi con la maschera dei comandi del telefono (`comandoPerLoSchermoR4`, come la riga dei Processi); prima
+ * `curl -H "Authorization: Bearer sk-…" … &` finito a giro vivo mostrava il token nella striscia. Il modello legge il vero dal server.
+ */
 function rigaSfondo(fatti: unknown, lingua: string): string {
     const f = fatti && typeof fatti === 'object' ? fatti as Record<string, unknown> : {}
-    const comando = typeof f.comando === 'string' && f.comando.trim() ? f.comando.trim() : null
+    const comando = typeof f.comando === 'string' && f.comando.trim() ? senzaRigaDiDubbio(f.comando.trim()) : null
     const codice = Number.isSafeInteger(f.codice) ? f.codice as number : null
     const fermato = f.fermatoDallaPersona === true
     const stato = fermato ? t('chat.background.stoppedByYou', lingua)
@@ -73,6 +78,17 @@ function rigaSfondo(fatti: unknown, lingua: string): string {
             : f.esito === 'fallito' ? (codice !== null ? t('chat.background.failed', lingua, { codice }) : t('chat.background.failedToRun', lingua))
                 : typeof f.segnale === 'string' && f.segnale ? t('chat.background.terminatedSignal', lingua, { segnale: f.segnale }) : t('chat.background.terminated', lingua)
     return `${comando ?? t('chat.background.aCommand', lingua)}: ${stato}`
+}
+
+/**
+ * Giro 2 (revisore): la maschera della carta mette in testa una riga di dubbio (in italiano) a un comando che non sa leggere, per esempio
+ * uno lungo tagliato dal server dentro un apice; nella striscia di una riga quella frase prendeva il posto del comando. Qui si toglie la
+ * prima riga solo se la maschera l'ha AGGIUNTA (il comando vero non comincia così): il valore resta coperto, i Processi non cambiano.
+ */
+function senzaRigaDiDubbio(vero: string): string {
+    const coperto = comandoPerLoSchermoR4(vero)
+    const a = coperto.indexOf('\n')
+    return a > 0 && coperto.startsWith('[') && !vero.startsWith(coperto.slice(0, a)) ? coperto.slice(a + 1) : coperto
 }
 
 /** `STATI_RUN` (`grafo/comuni.js:46-53`): la parola dello stato di un run Workflow. */

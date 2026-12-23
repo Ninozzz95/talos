@@ -48,14 +48,18 @@ vi.mock('@/lib/device/devicePlugin', () => ({
         },
     },
 }))
-vi.mock('@/lib/device/privilegedShell', () => ({
-    talosPrivilegedReason: () => null,
-    talosPrivilegedReady: async () => true,
-    talosRunAsShell: async (comando: readonly string[]) => {
-        finto.comandi.push([...comando])
-        return { ok: finto.shellOk, output: finto.uscitaShell, reason: finto.shellOk ? undefined : 'no' }
-    },
-}))
+vi.mock('@/lib/device/privilegedShell', async () => {
+    const { argvDellOperazione } = await import('./argvDellOperazione')
+    return {
+        talosPrivilegedReason: () => null,
+        talosPrivilegedReady: async () => true,
+        talosExecutePrivileged: async (operazione: Record<string, unknown>) => {
+            const comando = argvDellOperazione(operazione)
+            finto.comandi.push([...comando])
+            return { ok: finto.shellOk, output: finto.uscitaShell, reason: finto.shellOk ? undefined : 'no' }
+        },
+    }
+})
 
 import { createTalosPrivilegedSources } from '@/lib/device/privilegedSources'
 

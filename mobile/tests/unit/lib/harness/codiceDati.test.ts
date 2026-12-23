@@ -22,12 +22,13 @@ import {
     listCodiceTasks, createCodiceTask, setCodiceTaskStatus, updateCodiceTask, deleteCodiceTask,
     searchCodiceMemories, createCodiceMemory, updateCodiceMemoryByTitle, deleteCodiceMemoryByTitle,
     listCodiceLibraryEntries, readCodiceLibraryDoc, renameCodiceLibraryFile, deleteCodiceLibraryFile,
-    searchCodiceLibrary, readCodiceLibraryFileOrigin,
+    searchCodiceLibrary, readCodiceLibraryFileOrigin, talosImpostaAccessoLibreriaDelCodice,
     listCodiceResearch, readCodiceResearchReport,
 } from '@/lib/harness/codiceDati'
 
 beforeEach(() => {
     repo.current = createMemoryChatRepository()
+    talosImpostaAccessoLibreriaDelCodice(() => 'ask')
 })
 
 describe('codiceDati (30/8) — il ponte verso i dati del telefono per il kernel dell\'harness', () => {
@@ -139,6 +140,64 @@ describe('codiceDati (30/8) — il ponte verso i dati del telefono per il kernel
             expect(await readCodiceLibraryDoc('mai-esistito')).toBeNull()
             expect(await renameCodiceLibraryFile('mai-esistito', 'x')).toBeNull()
             expect(await deleteCodiceLibraryFile('mai-esistito')).toBe(false)
+        })
+    })
+
+    /**
+     * ⛔ Quarta revisione privacy 0.1.54 (Q4): il Codice classico leggeva TUTTA la Library, anche i file segnati «non usare nelle
+     * chat» (`library_shared: false`) e i documenti delle chat. Ora la stessa regola della chat: niente file non condivisi, niente
+     * documenti nati in una chat (il Codice non ha una chat da cui sceglierli).
+     */
+    describe('Q4 — il Codice classico segue la regola della Library delle chat', () => {
+        const file = async (id: string, nome: string, testo: string, metadata?: Record<string, unknown>) => {
+            await repo.current?.createVaultFile({
+                id, display_name: nome, media_type: 'text/plain', size_bytes: testo.length,
+                private_uri: `file:///${id}`, status: 'available', trust: 'untrusted',
+                sha256: null, extracted_text: testo, failure_code: null, created_at: '2026-12-11T00:00:00.000Z',
+                ...(metadata ? { metadata } : {}),
+            })
+        }
+
+        it('CODICE-LIB-Q4: un file library_shared:false e un documento di una chat non escono da elenco, lettura, ricerca e provenienza', async () => {
+            await file('libero', 'quarzo-libero.txt', 'quarzo della Library')
+            await file('privato', 'quarzo-privato.txt', 'quarzo SEGRETO_NON_CONDIVISO', { library_shared: false })
+            await file('dichat', 'quarzo-chat.txt', 'quarzo SEGRETO_DI_UNA_CHAT', { origin_session_id: 'chat-a' })
+
+            expect((await listCodiceLibraryEntries()).map((f) => f.id)).toEqual(['libero'])
+            expect(await readCodiceLibraryDoc('privato')).toBeNull()
+            expect(await readCodiceLibraryDoc('dichat')).toBeNull()
+            expect(await readCodiceLibraryDoc('libero')).toEqual({ name: 'quarzo-libero.txt', text: 'quarzo della Library' })
+            const trovati = await searchCodiceLibrary('quarzo', 20)
+            expect(trovati.map((h) => h.id)).toEqual(['libero'])
+            expect(JSON.stringify(trovati)).not.toMatch(/SEGRETO/)
+            expect(await readCodiceLibraryFileOrigin('privato')).toBeNull()
+            expect(await readCodiceLibraryFileOrigin('dichat')).toBeNull()
+        })
+
+        /*
+         * ⛔ Quinta revisione privacy 0.1.54 (B1): rinomina e cancellazione del Codice passavano per id senza la regola della
+         * Library. Il Codice non ha la scheda: un file di una chat o «non usare» non si tocca; la Library negata chiude tutto.
+         */
+        it('CODICE-LIB-Q5: rinominare e cancellare passano dal cancello; la Library negata chiude elenco, lettura, rinomina e cancellazione', async () => {
+            await file('libero', 'quarzo-libero.txt', 'quarzo della Library')
+            await file('privato', 'quarzo-privato.txt', 'quarzo SEGRETO_NON_CONDIVISO', { library_shared: false })
+            await file('dichat', 'quarzo-chat.txt', 'quarzo SEGRETO_DI_UNA_CHAT', { origin_session_id: 'chat-a' })
+            for (const id of ['privato', 'dichat']) {
+                expect(await renameCodiceLibraryFile(id, 'rubato.txt')).toBeNull()
+                expect(await deleteCodiceLibraryFile(id)).toBe(false)
+                expect((await repo.current!.getVaultFile(id))?.display_name).toMatch(/^quarzo-/)
+                expect((await repo.current!.getVaultFile(id))?.status).toBe('available')
+            }
+            talosImpostaAccessoLibreriaDelCodice(() => 'deny')
+            expect(await listCodiceLibraryEntries()).toEqual([])
+            expect(await readCodiceLibraryDoc('libero')).toBeNull()
+            expect(await searchCodiceLibrary('quarzo', 20)).toEqual([])
+            expect(await renameCodiceLibraryFile('libero', 'x.txt')).toBeNull()
+            expect(await deleteCodiceLibraryFile('libero')).toBe(false)
+            expect((await repo.current!.getVaultFile('libero'))?.display_name).toBe('quarzo-libero.txt')
+            // Un accesso che non si legge vale «no»
+            talosImpostaAccessoLibreriaDelCodice(() => { throw new Error('rotto') })
+            expect(await readCodiceLibraryDoc('libero')).toBeNull()
         })
     })
 

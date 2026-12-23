@@ -16,6 +16,7 @@ import appAttivita from './testi/app-attivita-r4.json'
 import { leggiEsitoComandoR4 } from './esitoAttrezzoR4'
 import { chiudiJsonParziale } from './chiudiJsonParzialeR4'
 import { oscuraFormeDiSegreto, oscuraPerStruttura, oscuraTestoInArrivo } from '../../../../../harness-ui/src/forme-di-segreto.mjs'
+import { mascheraPerR4, mostraCopertoR4, type MascheraR4 } from './mascheraRisultatoR4'
 import type { TalosRisultatoAttrezzo } from '@/lib/chat/sequenzaDelTurno'
 
 export type PezzoDelCorpoR4 =
@@ -56,12 +57,17 @@ function tr(chiave: string, lingua: string, valori?: Record<string, unknown>): s
 
 /* `PAROLE_DEL_NO` e `RIFIUTI` di `errori.js` @ 79ea996de (H-05: REFUSED a sicurezza e permessi, NOT FOUND, AMBIGUOUS, INVALID). */
 const PAROLE_DEL_NO = [
+    { parola: /^DECLINED\b\.?\s*/iu, detto: 'turno.no.dettoNo' }, // nucleo 0.2.9: il «No» della persona (`errori.js:1043`)
     { parola: /^REFUSED\b\.?\s*/iu, detto: 'turno.no.rifiuto' },
     { parola: /^NOT FOUND\b\.?\s*/iu, detto: 'turno.no.nonTrovato' },
     { parola: /^AMBIGUOUS\b\.?\s*/iu, detto: 'turno.no.ambiguo' },
     { parola: /^INVALID\b\.?\s*/iu, detto: 'turno.no.nonValido' },
 ] as const
 const RIFIUTI = [
+    { prova: /^the person already said no to this same call in this turn\b/iu, detto: 'turno.no.giaDettoNo' }, // `errori.js:1022`
+    /* kernel 0.2.7, via `pubblica-senza-persona` (`motivoDellaPubblicazioneSenzaPersona`): un comando che pubblica, con nessuno davanti; in
+       testa e ancorata, perché il resto della frase del kernel non tocchi le prove sotto. Voce del telefono, non ancora nel dizionario del PC */
+    { prova: /^this command publishes outside this computer\b/iu, detto: 'turno.rifiuto.pubblicaSenzaPersona' },
     { prova: /empty html|html vuoto/iu, detto: 'turno.rifiuto.htmlVuoto' },
     { prova: /cartella is required|folder is required/iu, detto: 'turno.rifiuto.cartellaMancante' },
     { prova: /must be different from your own/iu, detto: 'turno.rifiuto.cartellaUguale' },
@@ -109,14 +115,13 @@ function rigaEsitoR4(grezzo: string, lingua: string): string | null {
 }
 
 /** Il taglio a 200 righe, col plurale dal numero (LINGUA-7). */
-function tagliato(testo: string, lingua: string): { testo: string; tagliato?: string } {
-    const righe = testo.split('\n')
-    if (righe.length <= RIGHE_ESITO_R4) return { testo }
-    const quante = righe.length - RIGHE_ESITO_R4
-    return {
-        testo: righe.slice(0, RIGHE_ESITO_R4).join('\n'),
-        tagliato: tr(quante === 1 ? 'activity.moreLinesOne' : 'activity.moreLinesMany', lingua, { nascoste: quante, totale: righe.length }),
-    }
+function tagliato(testo: string, lingua: string, maschera: MascheraR4): { testo: string; tagliato?: string } {
+    const { testo: coperto, righe, fermoAiCaratteri } = mostraCopertoR4(testo, RIGHE_ESITO_R4, maschera)
+    const mostrato = fermoAiCaratteri ? `${coperto}…` : coperto
+    const quante = righe - RIGHE_ESITO_R4
+    if (quante > 0) return { testo: mostrato, tagliato: tr(quante === 1 ? 'activity.moreLinesOne' : 'activity.moreLinesMany', lingua, { nascoste: quante, totale: righe }) }
+    if (fermoAiCaratteri) return { testo: mostrato, tagliato: tr('activity.characters', lingua, { n: testo.length.toLocaleString(italiano(lingua) ? 'it' : 'en') }) }
+    return { testo: mostrato }
 }
 
 /* P5 della 0.1.50: le maschere della riga del PC (`renderizzaArgomentiAttrezzo`), dallo stesso file; senza risultato gli argomenti
@@ -156,18 +161,21 @@ export function corpoAttrezzoR4(chiamata: { nome: string; argomenti: string; ris
     const testoEsito = String(risultato.contenuto ?? '')
     const no = fraseDelNoR4(testoEsito, lingua)
     if (no) pezzi.push({ tipo: 'no', frase: no })
+    // il resto di questi due NO parla al modello («Do not ask again…»), non alla persona: la frase sopra dice già tutto
+    if (/^(?:DECLINED\b|REFUSED\. the person already said no to this same call\b)/iu.test(testoEsito.trim())) return pezzi
     // la testata la scrive il kernel SOLO per i comandi: il nome dell'attrezzo è l'unico testimone affidabile
     const scriveLaTestata = chiamata.nome === 'shell' || chiamata.nome === 'prova'
     const rigaEsito = scriveLaTestata ? rigaEsitoR4(testoEsito, lingua) : null
     if (rigaEsito) pezzi.push({ tipo: 'esito', riga: rigaEsito })
+    const maschera = mascheraPerR4(chiamata.nome, chiamata.argomenti)
     if (haFlusso(risultato.stdout) || haFlusso(risultato.stderr)) {
         for (const [etichetta, testo] of [[tr('activity.outputLabel', lingua), risultato.stdout], [tr('activity.diagnosticsLabel', lingua), risultato.stderr]] as const) {
-            if (haFlusso(testo)) pezzi.push({ tipo: 'flusso', etichetta, ...tagliato(testo, lingua) })
+            if (haFlusso(testo)) pezzi.push({ tipo: 'flusso', etichetta, ...tagliato(testo, lingua, maschera) })
         }
         return pezzi
     }
     const blocco = scriveLaTestata ? leggiEsitoComandoR4(testoEsito).output : testoEsito
-    pezzi.push({ tipo: 'blocco', ...tagliato(blocco.trim() === '' ? tr('activity.noOutput', lingua) : blocco, lingua) })
+    pezzi.push({ tipo: 'blocco', ...(blocco.trim() === '' ? { testo: tr('activity.noOutput', lingua) } : tagliato(blocco, lingua, maschera)) })
     return pezzi
 }
 

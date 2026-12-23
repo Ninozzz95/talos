@@ -195,7 +195,7 @@ describe('talosPreVelatiSempreVisibili — il locale riusa la stessa lista', () 
 
     it('più nomi sempre-in-vista offerti insieme: tutti tornano', () => {
         const ricercaLibreria = defineTalosTool<{ query: string }>({
-            name: 'library_search',
+            name: 'library_find',
             title: 'Library search',
             description: 'Search the library.',
             action: 'read',
@@ -203,7 +203,7 @@ describe('talosPreVelatiSempreVisibili — il locale riusa la stessa lista', () 
             run: async () => ({ ok: true, content: '' }),
         }) as TalosToolDefinition<never>
         const offerti = talosPreVelatiSempreVisibili([oraCorrente, ricercaLibreria, torcia])
-        expect(offerti).toEqual(['time_now', 'library_search'])
+        expect(offerti).toEqual(['time_now', 'library_find'])
     })
 
     it('talosSvelatiInConSempreVisibili pre-svela dal PRIMO messaggio', () => {

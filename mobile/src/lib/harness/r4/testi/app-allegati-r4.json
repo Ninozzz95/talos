@@ -5,6 +5,9 @@
     "sha256": "3520e3b597a275ab341a6976bf50c5f7492fbc8e78c53c64a192462a80ecd124",
     "prefisso": "attachments."
   },
+  "vociDelTelefono": {
+    "attachments.screenshotBody": "Solo l’italiano è del telefono: «casella di scrittura»."
+  },
   "it": {
     "attachments.countOne": "{n} allegato",
     "attachments.countMany": "{n} allegati",

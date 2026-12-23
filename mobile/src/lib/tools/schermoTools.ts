@@ -5,6 +5,7 @@ import {
     talosFraseDiFine,
     type TalosCorsaDelPilota,
 } from '@/lib/agent/pilotaDelloSchermo'
+import { talosAffidaIlSi, talosLasciaIlVolante, talosPrendiIlVolante } from '@/lib/agent/passoConsentito'
 
 /**
  * ⭐⭐ IL TOOL CHE FA GUIDARE TALOS: «apri Chrome e cerca il meteo di Catania».
@@ -84,9 +85,23 @@ export function talosRacconto(corsa: TalosCorsaDelPilota): string {
      * risposta è no per sempre — chiedere «vuoi che continui?» dopo che
      * qualcuno ha ripreso in mano il telefono è insistere.
      */
+    /*
+     * ⛔ Riga 18 (ASS-151, decisione 133): una protezione si è fermata APPOSTA, prima di un passo che spetta alla persona. Riprovare o
+     * cercare un'altra strada per lo stesso passo è aggirarla: il modello lo deve sapere con le parole che lo fanno agire. Per un
+     * pagamento, una cancellazione o un invio c'è UNA strada: il sì della persona sulla scheda, chiesto con `consenti_passo`.
+     */
     const cosaFare = corsa.fine.motivo === 'mano-sullo-schermo'
         ? 'The user touched the screen, so TALOS stopped. Do NOT offer to continue unless they ask.'
-        : 'Tell the user where it got to, and ask whether to continue. Do not silently retry.'
+        : corsa.fine.motivo !== 'protezione'
+            ? 'Tell the user where it got to, and ask whether to continue. Do not silently retry.'
+            : corsa.fine.passo === undefined
+                ? `TALOS stopped on purpose before a step the user must do themselves (${corsa.fine.protezione}). `
+                    + 'Do NOT retry it, and do NOT look for another way to do the same step. Tell the user to do that step themselves.'
+                : `TALOS stopped on purpose BEFORE a step that needs the user's explicit yes (${corsa.fine.protezione}). `
+                    + 'Do NOT retry it, and do NOT look for another way to do the same step. Ask the user. Only if they clearly say yes '
+                    + 'to this exact step, call device_screen_drive again with the same goal and consenti_passo set to exactly: '
+                    + `${JSON.stringify(corsa.fine.passo)}. The app then asks them on a confirmation card for that one step; `
+                    + '"always allow" does not cover it.'
     /*
      * ⛔⛔ IL MOTIVO INTERNO NON SI RIPETE ALLA PERSONA.
      *
@@ -131,22 +146,59 @@ export function createTalosSchermoTools(
                 `It stops on its own after ${TALOS_LIMITI_PREDEFINITI.passi} steps,`,
                 `${Math.round(TALOS_LIMITI_PREDEFINITI.millisecondi / 1000)} seconds,`,
                 'two failures in a row, or the moment the user touches the screen.',
+                'It also stops BEFORE a password or other secret, a payment, a permanent deletion,',
+                'or sending something the user did not ask to send.',
                 'Give ONE concrete goal, not a vague wish. Prefer a direct tool when one',
                 'exists: this is for things TALOS cannot do any other way.',
+                // ⛔ Pilota sul Pad 19/12/2026: 34 corse, mai scelto per i compiti dentro un'app.
+                'USE IT for tasks INSIDE an app when no direct tool does the job: taps, fields and buttons',
+                'of the app on screen — e.g. compute 12×7 in the Calculator, delete an alarm in the Clock app,',
+                'switch a setting the settings tools only open. After device_open_app this is how the task gets done.',
             ].join(' '),
             input: z.object({
                 obiettivo: z.string().min(3).max(300),
+                /*
+                 * ⛔ Riga 18: SOLO dopo una corsa fermata davanti a un pagamento, una cancellazione o un invio, e SOLO se la persona ha
+                 * detto sì a quel passo. La chiamata mostra sempre la scheda (`confermaOgniVoltaSe`), con questo testo sopra.
+                 */
+                consenti_passo: z.string().min(3).max(300).optional().describe(
+                    'Only after a run stopped before a payment, deletion or send AND the user explicitly said yes to that step: '
+                    + 'the exact step text the stop gave you. The user confirms it on a card. Never set it otherwise.',
+                ),
             }),
             confirmation: 'always',
-            async run(input) {
-                if (!(await sources.occhioAperto())) {
+            confermaOgniVoltaSe: (input) => input.consenti_passo !== undefined,
+            async run(input, context) {
+                /*
+                 * ⛔⛔ Cura del revisore (punto 3): IL VOLANTE si prende qui, PRIMA di ogni attesa. Le chiamate dello stesso giro
+                 * partono in parallelo (`agentLoop.ts`): la seconda corsa contemporanea si rifiuta, e il sì affidato porta l'id
+                 * della chiamata, così non arriva mai alla corsa di un'altra.
+                 */
+                const chiamata = typeof context?.callId === 'string' && context.callId !== ''
+                    ? context.callId
+                    : `corsa-${Date.now()}-${Math.random().toString(36).slice(2)}`
+                if (!talosPrendiIlVolante(chiamata)) {
                     return {
                         ok: false,
-                        content: 'TALOS cannot see the screen: the screen-reading permission is off. Offer to open its settings screen with device_open_settings; do not retry.',
-                        code: 'TALOS_SCHERMO_OCCHIO_CHIUSO',
+                        content: 'Not run: another device_screen_drive is already driving the screen. Two runs at once would fight over the same screen. Wait for its result; call again only if it is still needed, never in parallel.',
+                        code: 'TALOS_SCHERMO_GIA_IN_CORSA',
                     }
                 }
-                const corsa = await sources.guida(input.obiettivo)
+                let corsa: TalosCorsaDelPilota
+                try {
+                    if (!(await sources.occhioAperto())) {
+                        return {
+                            ok: false,
+                            content: 'TALOS cannot see the screen: the screen-reading permission is off. Offer to open its settings screen with device_open_settings; do not retry.',
+                            code: 'TALOS_SCHERMO_OCCHIO_CHIUSO',
+                        }
+                    }
+                    // ⛔ Il sì arriva qui solo DOPO la scheda (l'esecutore chiede prima di `run`), e non sopravvive alla corsa.
+                    talosAffidaIlSi(chiamata, input.consenti_passo)
+                    corsa = await sources.guida(input.obiettivo)
+                } finally {
+                    talosLasciaIlVolante(chiamata)
+                }
                 if (corsa.fine.motivo === 'fine') {
                     return { ok: true, content: talosRacconto(corsa) }
                 }

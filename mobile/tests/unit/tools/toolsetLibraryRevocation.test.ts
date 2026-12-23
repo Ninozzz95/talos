@@ -128,7 +128,7 @@ describe('live Library revocation', () => {
             readVaultFileText: vi.fn(async () => 'PRIVATE_REVOKED_PAYLOAD'),
             libraryAccess: () => (enabled ? 'allow' as const : 'deny' as const),
         })
-        const tool = offered(toolset, 'library_list')
+        const tool = offered(toolset, 'library_find')
 
         const result = await executeTalosTool(
             tool,
@@ -235,8 +235,8 @@ describe('la Libreria ha la stessa grammatica di ogni altra autorizzazione', () 
         const offerti = toolset
             .offer(TALOS_DEFAULT_TOOL_PERMISSIONS, TALOS_DEFAULT_AGENT_TOOL_ENABLED)
             .map((tool) => tool.name)
-        expect(offerti).toContain('library_list')
-        expect(offerti).toContain('library_search')
+        expect(offerti).toContain('library_find')
+        expect(offerti).toContain('library_find')
     })
 
     it('su NEGA spariscono, cosi il modello non promette cio che non fara', () => {
@@ -248,8 +248,8 @@ describe('la Libreria ha la stessa grammatica di ogni altra autorizzazione', () 
                 const offerti = toolset
                     .offer(TALOS_DEFAULT_TOOL_PERMISSIONS, TALOS_DEFAULT_AGENT_TOOL_ENABLED)
                     .map((tool) => tool.name)
-                expect(offerti).not.toContain('library_list')
-                expect(offerti).not.toContain('library_search')
+                expect(offerti).not.toContain('library_find')
+                expect(offerti).not.toContain('library_find')
             })
     })
 
@@ -262,7 +262,7 @@ describe('la Libreria ha la stessa grammatica di ogni altra autorizzazione', () 
                 const offerti = toolset
                     .offer(TALOS_DEFAULT_TOOL_PERMISSIONS, TALOS_DEFAULT_AGENT_TOOL_ENABLED)
                     .map((tool) => tool.name)
-                expect(offerti).toContain('library_list')
+                expect(offerti).toContain('library_find')
             })
     })
 })

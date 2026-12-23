@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it } from 'vitest'
+import { vi } from 'vitest'
 import {
+    TALOS_DOCUMENT_FORMATS,
     TALOS_SOURCE_TEXT_FORMATS,
     generateTalosDocument,
 } from '@/lib/documents/documentGenerator'
 import { analyzeTalosMobileAttachment } from '@/lib/chat/attachmentAnalysis'
+import { createAttachmentFileStore, type TalosFilesystemPort } from '@/services/attachmentFileStore'
 
 /**
  * Owner testing 2026-07-26: the model reported saving a PDF to the Library and
@@ -113,5 +116,51 @@ describe('the exact document the owner asked for', () => {
             declaredMediaType: document.mediaType,
         })
         expect(analysis.extension).toBe('pdf')
+    }, 60_000)
+})
+
+/*
+ * ⭐⭐ Prova dell owner 10/12: «Crea presentazione» ⇒ il .pptx passava l analizzatore ma la COPIA PRIVATA
+ * (attachmentFileStore, la sua lista di estensioni) lo rifiutava con TALOS_ATTACHMENT_EXTENSION_UNSUPPORTED.
+ * Il test sopra guardava solo l analizzatore: qui ogni formato di document_create passa anche dalla copia.
+ */
+describe('DOC-STORE-01 ogni formato di document_create entra anche nella copia privata della Library', () => {
+    function filesystem(): TalosFilesystemPort {
+        return {
+            mkdir: vi.fn().mockResolvedValue(undefined),
+            readFile: vi.fn(),
+            writeFile: vi.fn().mockResolvedValue(undefined),
+            appendFile: vi.fn().mockResolvedValue(undefined),
+            deleteFile: vi.fn().mockResolvedValue(undefined),
+            stat: vi.fn(),
+        }
+    }
+    for (const format of TALOS_DOCUMENT_FORMATS) {
+        it(`${format}: la copia privata lo accetta`, async () => {
+            const store = createAttachmentFileStore({ filesystem: filesystem() })
+            const bytes = new TextEncoder().encode('x')
+            const copy = await store.copyToPrivate({
+                name: `Documento.${format}`, declaredMediaType: 'application/octet-stream', sizeBytes: bytes.byteLength,
+                source: { kind: 'web-blob', blob: new Blob([bytes]) },
+            }, 'file-1')
+            expect(copy.privateUri).toBe(`talos-vault/files/file-1.${format}`)
+        })
+    }
+    it('la copia rifiuta ancora ciò che nessuno produce', async () => {
+        const store = createAttachmentFileStore({ filesystem: filesystem() })
+        await expect(store.copyToPrivate({
+            name: 'x.exe', declaredMediaType: 'application/octet-stream', sizeBytes: 1,
+            source: { kind: 'web-blob', blob: new Blob([new Uint8Array([1])]) },
+        }, 'file-1')).rejects.toThrow('TALOS_ATTACHMENT_EXTENSION_UNSUPPORTED')
+    })
+    it('un .pptx che non è una presentazione resta rifiutato dal controllo del contenuto', async () => {
+        const docx = await generateTalosDocument({ format: 'docx', ...SPEC })
+        await expect(analyzeTalosMobileAttachment({
+            bytes: docx.bytes, name: 'Finta.pptx',
+            declaredMediaType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        })).rejects.toThrow('TALOS_ATTACHMENT_TYPE_MISMATCH')
+        // anche senza un tipo dichiarato: decide la firma del contenuto, non il nome
+        await expect(analyzeTalosMobileAttachment({ bytes: docx.bytes, name: 'Finta.pptx', declaredMediaType: '' }))
+            .rejects.toThrow('TALOS_ATTACHMENT_TYPE_MISMATCH')
     }, 60_000)
 })

@@ -48,6 +48,8 @@ export interface TalosDeviceToolSources {
     /** ⛔ Il contrario di `alarm`: senza, il modello richiama `alarm` e ne crea una seconda. */
     alarmDismiss(input: { hour?: number, minute?: number, all?: boolean }): Promise<Esito>
     openApp(packageName: string): Promise<Esito>
+    /** «Nome visibile<TAB>pacchetto» per riga (PackageManager, senza privilegi): `device_open_app` trova l'app dal nome. */
+    listApps?(): Promise<{ done: boolean, output?: string, reason?: string }>
     openSettings(action: string, forThisApp: boolean): Promise<Esito & { scope?: string }>
     compose(kind: string, value: string, text?: string): Promise<Esito>
     status(): Promise<Record<string, unknown>>
@@ -99,8 +101,11 @@ export interface TalosDeviceToolSources {
      * usa la modifica delle immagini, e due copie vorrebbero dire che un giorno
      * «Foto.PNG» si trova da una parte e non dall'altra.
      */
-    findImage(reference: string): Promise<{ base64: string, mediaType: string, name: string } | null>
-    availableImages(): string[]
+    findImage(
+        reference: string,
+        contesto?: { altraChatConsentita?: string },
+    ): Promise<{ base64: string, mediaType: string, name: string } | null>
+    availableImages(contesto?: { altraChatConsentita?: string }): Promise<readonly string[]>
     speak(text: string): Promise<{ spoken: boolean, reason?: string }>
 }
 
@@ -181,6 +186,50 @@ const MOTIVO: Record<string, string> = {
  * **quando uno strumento che AGISCE riesce, la persona deve vederlo anche se il
  * modello lo racconta male.** Compito #65.
  */
+/**
+ * ⛔⛔ Pilota sul Pad, 19/12/2026 (C1, 8 corse su 10): «la Calcolatrice non è installata». `device_open_app` voleva il
+ * pacchetto, il modello ha inventato `com.android.calculator2`, sul Pad c'era `com.oneplus.calculator` («Calcolatrice»).
+ * ⇒ L'app si trova dal NOME che la persona legge, o da una parola del pacchetto; se non c'è, si dicono i nomi vicini.
+ */
+const normaApp = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
+
+function prefissoComune(a: string, b: string): number {
+    let i = 0
+    while (i < a.length && i < b.length && a[i] === b[i]) i += 1
+    return i
+}
+
+function righeApp(elenco: string): { nome: string, pacchetto: string }[] {
+    return elenco.split('\n').map((riga) => riga.split('\t')).filter((p) => p.length === 2 && p[0]!.trim() && p[1]!.trim())
+        .map(([nome, pacchetto]) => ({ nome: nome!.trim(), pacchetto: pacchetto!.trim() }))
+}
+
+/** La riga che la persona intendeva, o `null`. Nome uguale, poi nome contenuto, poi una parola del pacchetto. */
+export function talosTrovaApp(cercato: string, elenco: string): { nome: string, pacchetto: string } | null {
+    const q = normaApp(cercato)
+    const righe = righeApp(elenco)
+    const uguale = righe.find((r) => normaApp(r.nome) === q || r.pacchetto === cercato.trim())
+    if (uguale) return uguale
+    const contiene = righe.find((r) => normaApp(r.nome).length >= 3 && (q.includes(normaApp(r.nome)) || normaApp(r.nome).includes(q)))
+    if (contiene && q.length >= 3) return contiene
+    // «Calculator», o il pacchetto inventato `com.android.calculator2`: la parola senza le cifre in coda.
+    const parole = (q.includes('.') && !q.includes(' ') ? [q.split('.').pop()!] : q.split(/\s+/))
+        .map((p) => p.replace(/\d+$/, '')).filter((p) => p.length >= 4)
+    return righe.find((r) => r.pacchetto.toLowerCase().split('.').slice(1)
+        .some((pezzo) => parole.includes(pezzo.replace(/\d+$/, '')))) ?? null
+}
+
+/** Fino a tre nomi che cominciano come una parola cercata (almeno 4 lettere in comune), i più vicini prima. */
+export function talosAppVicine(cercato: string, elenco: string): string[] {
+    const parole = normaApp(cercato).split(/[\s.]+/).filter(Boolean)
+    return righeApp(elenco)
+        .map((r) => ({ nome: r.nome, punti: Math.max(0, ...normaApp(r.nome).split(/\s+/).flatMap((w) => parole.map((p) => prefissoComune(w, p)))) }))
+        .filter((r) => r.punti >= 4)
+        .sort((a, b) => b.punti - a.punti)
+        .slice(0, 3)
+        .map((r) => r.nome)
+}
+
 function esitoDi(r: Esito, fatto: string) {
     if (r.done) return { ok: true, content: fatto.startsWith('Done') ? fatto : `Done. ${fatto}` }
     return {
@@ -731,7 +780,7 @@ export function createTalosDeviceTools(
             name: 'device_open_app',
             action: 'write',
             title: 'Open an app',
-            description: 'Open an installed app by package name, for example com.android.chrome.',
+            description: 'Open an installed app by the name the user sees (e.g. Calculator) or its package name. If it is not found, the result lists close names.',
             input: z.object({ package: z.string().min(1).max(200) }),
             async run(input) {
                 /*
@@ -755,12 +804,28 @@ export function createTalosDeviceTools(
                  * un'app è aprire un'app: dentro non è stato premuto niente, e
                  * l'attrezzo lo dichiara invece di lasciarlo dedurre.
                  */
-                return esitoDi(
-                    await sources.openApp(input.package),
-                    `Opened ${input.package}. ⛔ ONLY the app was opened: nothing inside it was`
-                        + ' done and TALOS pressed nothing. Never say the task inside the app was'
-                        + ' carried out — say the app is open and the user finishes it.',
-                )
+                const soloAperta = (chi: string): string => `Opened ${chi}. ⛔ ONLY the app was opened: nothing inside it was`
+                    + ' done and TALOS pressed nothing. Never say the task inside the app was'
+                    + ' carried out — say the app is open, or do the task with device_screen_drive.'
+                const cercato = input.package.trim()
+                const sembraPacchetto = /^[\w]+(\.[\w]+)+$/.test(cercato)
+                // Il pacchetto giusto si apre al primo colpo, senza leggere l'elenco.
+                const primo = sembraPacchetto || !sources.listApps ? await sources.openApp(cercato) : null
+                if (primo?.done || !sources.listApps) return esitoDi(primo!, soloAperta(cercato))
+                const elenco = await sources.listApps().catch(() => ({ done: false, output: '' }))
+                if (!elenco.done || !elenco.output) {
+                    return esitoDi(primo ?? await sources.openApp(cercato), soloAperta(cercato))
+                }
+                const trovata = talosTrovaApp(cercato, elenco.output)
+                if (trovata) return esitoDi(await sources.openApp(trovata.pacchetto), soloAperta(`${trovata.nome} (${trovata.pacchetto})`))
+                const vicine = talosAppVicine(cercato, elenco.output)
+                return {
+                    ok: false,
+                    content: `No app called "${cercato}" on this phone.`
+                        + (vicine.length ? ` Close names: ${vicine.join(', ')}.` : '')
+                        + ' Ask the user which one they mean, or call device_list_apps with a search word — never guess a package.',
+                    code: 'TALOS_DEVICE_APP_NOT_FOUND',
+                }
             },
         }) as TalosToolDefinition<never>,
 
@@ -876,12 +941,22 @@ export function createTalosDeviceTools(
                  * sbagliato lei.
                  */
                 const ripiegato = esito.done && chiesta && esito.scope === 'general'
-                return esitoDi(
-                    esito,
-                    ripiegato
-                        ? 'Opened the general settings list, not TALOS\'s own row — this phone does not offer a per-app page here. Tell the user to find TALOS in the list.'
-                        : 'Opened that settings screen.',
-                )
+                /*
+                 * ⛔⛔ Pilota sul Pad, 19/12/2026 (r23, `talos-pilota-lfm24b`): «Done. Opened that settings screen.» e il
+                 * modello ha detto «fatto» a una pagina che aspettava ancora il dito della persona. Aprire non è fare:
+                 * qui il «Done.» di `esitoDi` non va, la frase comincia con ciò che NON è successo.
+                 */
+                if (esito.done) {
+                    return {
+                        ok: true,
+                        content: 'NOT done yet: TALOS only opened '
+                            + (ripiegato
+                                ? 'the general settings list, not TALOS\'s own row — this phone does not offer a per-app page here. Tell the user to find TALOS in the list;'
+                                : 'that settings screen —')
+                            + ' the person\'s tap is needed to change anything there. Never say it is done.',
+                    }
+                }
+                return esitoDi(esito, '')
             },
         }) as TalosToolDefinition<never>,
 
@@ -964,8 +1039,10 @@ export function createTalosDeviceTools(
                 image: z.string().min(1).max(300),
                 where: z.enum(['home', 'lock', 'both']).optional(),
             }),
-            async run(input) {
-                const trovata = await sources.findImage(input.image)
+            // ⛔ Quinta revisione privacy 0.1.54: l'immagine viene dal cancello della Library (toolset), col sì della persona se
+            // è di un'altra chat; nell'errore solo i nomi di questa chat (M1).
+            async run(input, contesto) {
+                const trovata = await sources.findImage(input.image, contesto)
                 if (!trovata) {
                     /*
                      * ⛔ L'errore dice COSA c'e'. Misurato il 2026-08-04 sulla
@@ -974,7 +1051,7 @@ export function createTalosDeviceTools(
                      * errore che non offre l'alternativa costringe a
                      * indovinare, e indovinare costa round veri.
                      */
-                    const ci = sources.availableImages()
+                    const ci = await Promise.resolve().then(() => sources.availableImages(contesto)).catch(() => [] as readonly string[])
                     return {
                         ok: false,
                         code: 'TALOS_DEVICE_IMAGE_NOT_FOUND',

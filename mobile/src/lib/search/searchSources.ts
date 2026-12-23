@@ -1,4 +1,6 @@
 import { DUCKDUCKGO_ENDPOINT, DUCKDUCKGO_USER_AGENT, parseDuckDuckGoHtml } from './duckduckgoSearch'
+import { talosClassifyProviderEndpoint } from '@/lib/network/localEndpointPolicy'
+import { talosIndirizzoDiReteBloccato } from '@/lib/network/indirizzoPubblico'
 
 /**
  * F1 — the web search sources.
@@ -108,6 +110,13 @@ function requireKey(credential: TalosSearchCredential): string {
 function requireEndpoint(credential: TalosSearchCredential): string {
     const endpoint = credential.endpoint?.trim().replace(/\/+$/, '')
     if (!endpoint) throw new Error('TALOS_SEARCH_ENDPOINT_MISSING')
+    /*
+     * ⛔ 0.1.56 (audit riga 45, cura di `d88da5720` rifatta): l'istanza SearXNG o l'endpoint su misura sono un server che la persona
+     * ha scritto, come l'endpoint di un fornitore, e Android permette il chiaro ovunque. Stesso classificatore, a ogni richiesta e
+     * non solo quando si salva: https ovunque, http solo verso un IP privato scritto o il loopback, mai credenziali nell'URL.
+     */
+    const verdict = talosClassifyProviderEndpoint(endpoint)
+    if (!verdict.allowed) throw new Error(`TALOS_SEARCH_ENDPOINT_${verdict.reason.toUpperCase()}`)
     return endpoint
 }
 
@@ -306,7 +315,12 @@ export function parseTalosSearchResponse(
     payload: unknown,
 ): TalosSearchResult[] {
     try {
-        return source.parse(payload)
+        /*
+         * ⛔ 0.1.56 (audit riga 45: «accetta qualunque `http:`»): l'indirizzo di un risultato è contenuto esterno, e da qui va al
+         * modello, alla Libreria e alle schede che leggono la pagina. Uno con le credenziali dentro o verso la rete locale non è
+         * una fonte: si scarta qui, per tutte e cinque le fonti, con il controllo unico (`indirizzoPubblico.ts`).
+         */
+        return source.parse(payload).filter((result) => talosIndirizzoDiReteBloccato(result.url) === null)
     } catch {
         // Belt and braces: a parser is not allowed to take down a send, whatever
         // the far end returned.

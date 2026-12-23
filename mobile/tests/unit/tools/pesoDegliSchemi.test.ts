@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createTalosToolset } from '@/lib/tools/toolset'
+import { createTalosToolset, talosStrumentiPerIlModello } from '@/lib/tools/toolset'
 import { talosToolsForLocalEngine } from '@/lib/tools/registry'
 import { TALOS_AGENT_TOOL_IDS } from '@/lib/tools/toolControls'
 
@@ -67,7 +67,8 @@ async function schemiLocali(): Promise<Array<Record<string, unknown>>> {
         { read: 'allow', write: 'allow', outbound: 'allow' },
         OGNI_TOOL_ACCESO as never,
     )
-    return talosToolsForLocalEngine(tools as never) as Array<Record<string, unknown>>
+    // 0.1.54: si pesa ciò che il modello VEDE — pausa, ripresa e annullo sono un solo research_control.
+    return talosToolsForLocalEngine(talosStrumentiPerIlModello(tools) as never) as Array<Record<string, unknown>>
 }
 
 function byte(valore: unknown): number {
@@ -261,7 +262,7 @@ function byte(valore: unknown): number {
  * aumenta, ma con parsimonia». Le tre volte qui sopra il tetto era salito perché
  * ogni byte era un contratto provato sul telefono. Stavolta no: c'era grasso.
  *
- * La riga «Call research_list first to get the research id.» stava scritta DUE
+ * La riga «Call research_find first to get the research id.» stava scritta DUE
  * volte in sei `research_*`: nella descrizione e nel `.describe()` del campo
  * `id` — cioè nel posto più vicino al gesto, dove il modello la legge mentre
  * riempie proprio quel campo. Tolta la copia lontana: **−298 byte**, e la
@@ -305,12 +306,12 @@ function byte(valore: unknown): number {
  * non manda.
  *
  * ⛔ La descrizione di `invia_file` non diceva MAI cosa fa: due note sui
- * parametri, senza un verbo. Accanto, `library_search` dichiara il territorio a
+ * parametri, senza un verbo. Accanto, `library_find` dichiara il territorio a
  * lettere — «Use it BEFORE answering questions about the user's own files».
  *
  * ⛔ E la prima sonda ha detto che non c'entrava: tre attrezzi in gara,
  * `invia_file` scelto **12/12** con la descrizione vecchia. Era una sonda
- * TROPPO FACILE. Rimessi i concorrenti veri — `library_search`, `library_read`,
+ * TROPPO FACILE. Rimessi i concorrenti veri — `library_find`, `library_read`,
  * `library_export`, `document_create`, `app_azione`, `device_screen_drive` —
  * quattro formulazioni per tre giri ciascuna:
  *
@@ -321,7 +322,7 @@ function byte(valore: unknown): number {
  *   | + il verbo, stretto         |  248 | 10/12             |
  *   | **quella adottata**         |  318 | **12/12**         |
  *
- * «scrivi a X su WhatsApp allegando Y» andava **0/3** a `library_search`.
+ * «scrivi a X su WhatsApp allegando Y» andava **0/3** a `library_find`.
  *
  * ⛔ PRIMA si è sgrassato, come vuole la regola — e lo sgrassare è stato
  * MISURATO invece che dato per buono. «this tool matches the name itself»
@@ -359,7 +360,16 @@ function byte(valore: unknown): number {
  * del modello) a un tool che deve poterli usare tutti — non prosa da
  * limare, è la STRUTTURA dello schema stesso.
  */
-const TETTO_BYTE = 52_700
+/*
+ * ⛔ 52.700 → 54.300, il 2026-12-10, per la 0.1.54 — owner: «il modello della Chat del telefono deve ricevere ciò che
+ * riceve quello del PC». Gli attrezzi di lettura hanno ora nomi, descrizioni e schemi del PC (contratto C5: `query`
+ * facoltativa, `limit`, `cursor`, `response_format`; `browse_every_page` su library_find e research_find).
+ * MISURATO dopo: 66 attrezzi, **54.068 byte**; library_find 1.886, research_find 1.687, memory_find 1.026,
+ * tasks_find 907, notes_find 812, research_control 699 (al posto di tre). Accorciare vorrebbe dire testi DIVERSI dal
+ * PC, cioè proprio ciò che l'owner ha chiesto di togliere: vale la regola «se accorciare azzoppa, il tetto si alza».
+ * Ai locali arrivano comunque pochi attrezzi in vista più tool_search (`catalogoCompatto.ts`). Margine 232 byte.
+ */
+const TETTO_BYTE = 54_300
 
 /**
  * ⛔ E nessun tool da solo può valere un ottavo di tutto.

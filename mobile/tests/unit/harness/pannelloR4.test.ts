@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { conLeParoleNuove } from './paroleNuoveNelGolden'
 import { leggiFlussoSse } from '@/lib/harness/r4/eventiR4'
 import {
     anteprimaIndiceGiriR4, applicaEventoPannelloR4, contaDiffR4, creaPannelloR4, giriDelPannelloR4, kiloR4, limiteCheAgisceR4,
     percentoR4, percheDelLimiteR4, riassuntoFileR4, righeAmbienteR4, righeFileR4, righeFinestraR4, righeFinestraSulLimiteR4,
-    righeGiriR4, testoPannelloR4, testoRiusoCacheR4,
+    righeGiriR4, testoPannelloR4, testoRiusoCacheR4, SCHEDE_PANNELLO_R4, nomeSchedaPannelloR4,
 } from '@/lib/harness/r4/pannelloR4'
+import { limiteCheAgisce, percheDelLimite } from '../../../../harness-ui/frontend/src/components/contesto-scheda.js'
+import PROCESSI_PC from '../../../../harness-ui/frontend/src/i18n/testi/processi.js'
+import PROCESSI_TELEFONO from '@/lib/harness/r4/testi/processi-inspector-r4.json'
 
 /**
  * ⛔ K3-C3b-1 (ledger `LEDGER-K3-CODICE-COME-LA-CHAT-2026-10-15.md`): le schede Contesto e File del pannello ▤ dicono ESATTAMENTE
@@ -21,8 +25,12 @@ const stato = (nome: string) => leggiFlussoSse(readFileSync(resolve(FIXTURE, nom
 describe('il pannello ▤ del Codice su r4 (K3-C3b-1)', () => {
     it('PAN-01 le regole del desktop, parola per parola, in italiano e in inglese', () => {
         const c = golden.casi
-        for (const e of golden.esiti) {
-            const l = e.lingua
+        for (const vecchio of golden.esiti) {
+            const l = vecchio.lingua
+            // `inspector.envWorktree`, `windowTools`, `turnToolsOne` e `turnToolsMany`: parole nuove della 0.2.9, solo in italiano
+            const e = l === 'it'
+                ? conLeParoleNuove(vecchio, [['Worktree', 'Albero di lavoro'], ['Attrezzi', 'Strumenti'], [' attrezzo', ' strumento'], [' attrezzi', ' strumenti']])
+                : vecchio
             expect(c.ambiente.map((x: any) => righeAmbienteR4(x, l)), `${l} ambiente`).toEqual(e.ambiente)
             expect(c.limite.map((x: any) => limiteCheAgisceR4(x)), `${l} limite`).toEqual(e.limite)
             expect(c.limite.map((x: any) => percheDelLimiteR4(limiteCheAgisceR4(x))), `${l} perché`).toEqual(e.perche)
@@ -63,7 +71,7 @@ describe('il pannello ▤ del Codice su r4 (K3-C3b-1)', () => {
             { numero: 5, titolo: 'Scrivi slugify.mjs con una prima', tu: true },
             { numero: 6, titolo: 'Fatto: slugify.mjs ora toglie gli', attrezzi: 2 },
         ])
-        expect(righeGiriR4(giri, 'it')[1]).toEqual(['2 · Cosa dice la nota Il', '1 attrezzo', ''])
+        expect(righeGiriR4(giri, 'it')[1]).toEqual(['2 · Cosa dice la nota Il', '1 strumento', ''])
         expect(anteprimaIndiceGiriR4(giri, 'it')).toBe('3 giri · 3 messaggi')
     })
 
@@ -144,5 +152,127 @@ describe('i comandi nello stato del pannello (K3-C3b-2a)', () => {
             { type: 'RunFinished' },
         ]) p = applicaEventoPannelloR4(p, e)
         expect(p.giri.filter((g) => !g.tu).map((g) => g.titolo)).toEqual(['Prima parte. Seconda.'])
+    })
+})
+
+/**
+ * Riga 85, seguito (owner 11/11 17:27 Q1; revisore unico, foto 7): la memoria della finestra scritta dalla persona si dice nel pannello,
+ * come la scheda Contesto del PC (`contesto-scheda.js:23-28` e `percheDelLimite` :67,69): «Scritta da te», e se supera il catalogo
+ * «più grande del catalogo» col numero letto. Le parole sono quelle di `i18n/testi/processi.js` del PC; i casi senza memoria scritta
+ * restano come prima (una riga sola, nessuna parola nuova).
+ */
+describe('il pannello dice da dove viene la finestra (riga 85, seguito)', () => {
+    const casi = [
+        { nome: 'scritta, sotto il catalogo', politica: { source: 'route-minimum', triggerTokens: 96000, windowTokens: 128000, windowWritten: true } },
+        { nome: 'scritta, sopra il catalogo', politica: { source: 'route-minimum', triggerTokens: 150000, windowTokens: 200000, windowWritten: true, windowWrittenAboveCatalog: 128000 } },
+        { nome: 'scritta ma un tetto scritto apposta vince', politica: { source: 'explicit-cap', triggerTokens: 50000, windowTokens: 128000, windowWritten: true, windowWrittenAboveCatalog: 64000 } },
+        { nome: 'scritta e il motore decide', budget: { triggerTokens: 120000, windowTokens: 200000 }, politica: { source: 'route-minimum', triggerTokens: 150000, windowTokens: 200000, windowWritten: true } },
+        { nome: 'sopra il catalogo e il motore decide', budget: { triggerTokens: 120000, windowTokens: 200000 }, politica: { source: 'route-minimum', triggerTokens: 150000, windowTokens: 200000, windowWritten: true, windowWrittenAboveCatalog: 128000 } },
+        { nome: 'non scritta', politica: { source: 'route-minimum', triggerTokens: 96000, windowTokens: 128000 } },
+        { nome: 'sopra il catalogo storto', politica: { source: 'route-minimum', triggerTokens: 96000, windowTokens: 128000, windowWrittenAboveCatalog: -5 } },
+        { nome: 'memoria non nota', politica: { source: 'fallback', triggerTokens: 96000, windowTokens: 128000, windowUnknown: true } },
+        { nome: 'memoria non nota e il motore decide', budget: { triggerTokens: 90000, windowTokens: 128000 }, politica: { source: 'fallback', triggerTokens: 96000, windowTokens: 128000, windowUnknown: true } },
+        { nome: 'memoria non nota ma un tetto scritto apposta', politica: { source: 'explicit-cap', triggerTokens: 50000, windowTokens: 128000, windowUnknown: true } },
+        // il tetto del motore non c'è più (nucleo 0.2.9): un vecchio `engineCeiling` non cambia niente, nemmeno con la memoria scritta
+        { nome: 'vecchio tetto del motore', politica: { source: 'explicit-cap', engineCeiling: true, triggerTokens: 200000, windowTokens: 1000000 } },
+        { nome: 'vecchio tetto del motore con la memoria scritta sopra', politica: { source: 'explicit-cap', engineCeiling: true, triggerTokens: 200000, windowTokens: 1000000, windowWritten: true, windowWrittenAboveCatalog: 400000 } },
+        { nome: 'finestra larga, soglia sotto il 75%', politica: { source: 'route-minimum', triggerTokens: 200000, windowTokens: 1000000 } },
+        { nome: 'motore senza politica', budget: { triggerTokens: 180000, windowTokens: 200000 } },
+        // la finestra di lavoro: prima di tutto tranne la memoria non nota
+        { nome: 'lavoro', politica: { source: 'explicit-cap', windowSource: 'working-window', workingWindowTokens: 400000, triggerTokens: 300000, windowTokens: 1000000 } },
+        { nome: 'lavoro e il motore decide', budget: { triggerTokens: 290000, windowTokens: 1000000 }, politica: { source: 'explicit-cap', windowSource: 'working-window', workingWindowTokens: 400000, triggerTokens: 300000, windowTokens: 1000000 } },
+        { nome: 'lavoro con la memoria scritta sopra il catalogo', politica: { source: 'route-minimum', windowSource: 'working-window', workingWindowTokens: 400000, triggerTokens: 300000, windowTokens: 1000000, windowWritten: true, windowWrittenAboveCatalog: 600000 } },
+        { nome: 'lavoro senza finestra', politica: { source: 'explicit-cap', windowSource: 'working-window', workingWindowTokens: 400000, triggerTokens: 300000, windowTokens: null } },
+        { nome: 'lavoro ma memoria non nota', politica: { source: 'fallback', windowSource: 'working-window', workingWindowTokens: 400000, triggerTokens: 96000, windowTokens: 128000, windowUnknown: true } },
+        { nome: 'lavoro, memoria non nota, tetto scritto', politica: { source: 'explicit-cap', windowSource: 'working-window', workingWindowTokens: 400000, triggerTokens: 96000, windowTokens: 128000, windowUnknown: true } },
+        { nome: 'lavoro a zero', politica: { source: 'explicit-cap', windowSource: 'working-window', workingWindowTokens: 0, triggerTokens: 300000, windowTokens: 1000000 } },
+        { nome: 'lavoro negativo', politica: { source: 'explicit-cap', windowSource: 'working-window', workingWindowTokens: -1, triggerTokens: 300000, windowTokens: 1000000 } },
+        { nome: 'lavoro come stringa', politica: { source: 'explicit-cap', windowSource: 'working-window', workingWindowTokens: '400000', triggerTokens: 300000, windowTokens: 1000000 } },
+        { nome: 'lavoro da un altra fonte', politica: { source: 'explicit-cap', windowSource: 'model-window', workingWindowTokens: 400000, triggerTokens: 300000, windowTokens: 1000000 } },
+        { nome: 'soglia al 75% esatto', politica: { source: 'route-minimum', triggerTokens: 75000, windowTokens: 100000 } },
+        { nome: 'tetto scritto apposta', politica: { source: 'explicit-cap', triggerTokens: 50000, windowTokens: 128000 } },
+        { nome: 'ripiego', politica: { source: 'fallback', triggerTokens: 200000, windowTokens: null } },
+    ]
+
+    it('PAN-08 la stessa riga del perché del PC, in italiano e in inglese', () => {
+        for (const c of casi) {
+            const pc = percheDelLimite(limiteCheAgisce(c as any))
+            const telefono = percheDelLimiteR4(limiteCheAgisceR4(c as any))
+            expect(telefono?.chiave, c.nome).toBe(pc?.chiave)
+            // ogni frase è quella del PC; le sole eccezioni dichiarate: il dove della memoria non nota (PAN-10) e la finestra di lavoro (PAN-11)
+            expect((telefono as any)?.lavoro, c.nome).toBe((pc as any)?.lavoro)
+            expect(limiteCheAgisceR4(c as any)?.lavoro, c.nome).toBe((limiteCheAgisce(c as any) as any)?.lavoro)
+            if (pc!.chiave.endsWith('limitWhyWorking')) continue
+            for (const lingua of ['it', 'en']) {
+                const pcFrase = (PROCESSI_PC as any)[lingua][pc!.chiave.replace(/^processi\./u, '')]
+                    .replace(/\{soglia\}/gu, kiloR4(pc!.soglia, lingua)).replace(/\{finestra\}/gu, pc!.finestra === null ? '—' : kiloR4(pc!.finestra, lingua))
+                    .replace(/\{catalogo\}/gu, Number.isSafeInteger((pc as any).catalogo) ? kiloR4((pc as any).catalogo, lingua) : '—')
+                const frase = righeFinestraSulLimiteR4({ limite: limiteCheAgisceR4(c as any) }, lingua)?.perche
+                if (pc!.chiave.endsWith('limitWhyPrudent')) expect(frase?.split('. ')[0], `${c.nome} ${lingua}`).toBe(pcFrase.split('. ')[0])
+                else expect(frase, `${c.nome} ${lingua}`).toBe(pcFrase)
+            }
+        }
+    })
+
+    it('PAN-09 le parole a schermo: «Scritta da te», «più grande del catalogo»; senza memoria scritta nulla cambia', () => {
+        const [sotto, sopra] = casi
+        expect(righeFinestraSulLimiteR4({ limite: limiteCheAgisceR4(sotto as any) }, 'it')?.perche).toBe('Scritta da te (128k): TALOS compatta oltre 96k.')
+        expect(righeFinestraSulLimiteR4({ limite: limiteCheAgisceR4(sopra as any) }, 'it')?.perche)
+            .toBe('Scritta da te (200k), più grande del catalogo (128k): TALOS usa la tua e compatta oltre 150k.')
+        expect(righeFinestraSulLimiteR4({ limite: limiteCheAgisceR4(sopra as any) }, 'en')?.perche)
+            .toBe('Written by you (200k), larger than the catalog (128k): TALOS uses yours and compacts above 150k.')
+        expect(righeFinestraSulLimiteR4({ limite: limiteCheAgisceR4(casi.find((c) => c.nome === 'non scritta') as any) }, 'it')?.perche).toBe('TALOS compatta oltre 96k: il 75% della finestra del modello (128k), tolto lo spazio per la risposta.')
+        // le due voci sono copie esatte di quelle del PC
+        for (const lingua of ['it', 'en'] as const) {
+            for (const k of ['inspector.limitWhyWritten', 'inspector.limitWhyWrittenAbove']) {
+                expect((PROCESSI_TELEFONO as any)[lingua][k], `${lingua} ${k}`).toBe((PROCESSI_PC as any)[lingua][k])
+            }
+        }
+    })
+
+    it('PAN-10 memoria non nota: «~» davanti al limite e il dove del telefono; tetto del motore con la finestra', () => {
+        const trova = (nome: string) => casi.find((c) => c.nome === nome) as any
+        const ignota = righeFinestraSulLimiteR4({ usage: { prompt_tokens: 40000 }, limite: limiteCheAgisceR4(trova('memoria non nota')) }, 'it')
+        expect(ignota?.perche).toBe('La memoria di questo modello non è nota: TALOS usa una misura prudente e compatta oltre 96k. Puoi scrivere quella giusta in Modelli → Provider e accessi → Memoria del modello.')
+        expect(ignota?.titoloDestra).toBe('~96k')
+        expect(ignota?.anteprima).toBe('40k / ~96k')
+        expect(righeFinestraSulLimiteR4({ limite: limiteCheAgisceR4(trova('memoria non nota e il motore decide')) }, 'en'))
+            .toMatchObject({ titoloDestra: '~90k', perche: 'This model\'s memory is not known: TALOS uses a careful measure and compacts above 90k. You can write the right one in Models → Providers and access → Model memory.' })
+        expect(righeFinestraSulLimiteR4({ limite: limiteCheAgisceR4(trova('vecchio tetto del motore')) }, 'it'))
+            .toMatchObject({ titoloDestra: '200k', perche: 'Tetto impostato per questa installazione: TALOS compatta oltre 200k.' })
+        expect(righeFinestraSulLimiteR4({ limite: limiteCheAgisceR4(trova('tetto scritto apposta')) }, 'it')?.titoloDestra).toBe('50k')
+    })
+
+    /*
+     * Eccezione dichiarata, come il dove di PAN-10. Il PC dice «Hai scelto…» e «Puoi cambiarla in Impostazioni → Memoria e contesto». Sul
+     * telefono quella scelta non ha ancora una schermata, e la finestra può nascere da sola (`FINESTRE_AUTOMATICHE` del nucleo): la frase
+     * dice gli stessi numeri e non promette né la scelta né il posto.
+     */
+    it('PAN-11 la finestra di lavoro: i numeri del PC, senza promettere una scelta o una schermata che il telefono non ha', () => {
+        const frase = (nome: string, lingua: string) => righeFinestraSulLimiteR4({ limite: limiteCheAgisceR4(casi.find((c) => c.nome === nome) as any) }, lingua)?.perche
+        expect(frase('lavoro', 'it')).toBe('Finestra di lavoro di 400k per questo modello (la sua è 1000k): TALOS compatta oltre 300k.')
+        expect(frase('lavoro', 'en')).toBe('Working window of 400k for this model (its own is 1,000k): TALOS compacts above 300k.')
+        expect(frase('lavoro e il motore decide', 'it')).toBe('Finestra di lavoro di 400k per questo modello (la sua è 1000k): TALOS compatta oltre 290k.')
+        expect(frase('lavoro senza finestra', 'en')).toBe('Working window of 400k for this model (its own is —): TALOS compacts above 300k.')
+        for (const lingua of ['it', 'en'] as const) {
+            const testi = (PROCESSI_TELEFONO as any)[lingua]
+            // il tetto del motore è sparito dal PC e da qui; la frase della finestra è quella del PC alla lettera
+            expect(testi['inspector.limitWhyCeiling'], lingua).toBeUndefined()
+            for (const k of ['limitWhyWindow', 'limitWhyCap', 'limitWhyEngine', 'limitWhyUnverified']) expect(testi[`inspector.${k}`], `${lingua} ${k}`).toBe((PROCESSI_PC as any)[lingua][`inspector.${k}`])
+        }
+    })
+})
+
+/**
+ * ⛔ 029 Consumo sul telefono (owner 16/12/2026): la scheda «Consumo» del pannello ▤, accanto a Contesto, File, Agenti e Processi; il
+ * nome viene dai testi del PC (`consumo.board.tab` @ 5b8a402e0), le altre restano quelle di `inspector.js`.
+ */
+describe('pannello r4: la scheda Consumo (029)', () => {
+    it('le schede in ordine, con Consumo ultima', () => {
+        expect(SCHEDE_PANNELLO_R4).toEqual(['contesto', 'file', 'agenti', 'processi', 'consumo'])
+    })
+    it('i nomi delle schede nelle due lingue', () => {
+        expect(SCHEDE_PANNELLO_R4.map((s) => nomeSchedaPannelloR4(s, 'it'))).toEqual(['Contesto', 'File', 'Agenti', 'Processi', 'Consumo'])
+        expect(SCHEDE_PANNELLO_R4.map((s) => nomeSchedaPannelloR4(s, 'en'))).toEqual(['Context', 'Files', 'Agents', 'Processes', 'Usage'])
     })
 })

@@ -99,7 +99,9 @@ describe('i testi delle licenze nelle Note legali (N1)', () => {
         const commit = /^https:\/\/raw\.githubusercontent\.com\/[^/]+\/[^/]+\/([0-9a-f]{40})\//u
         const elenco = (fonti as unknown as { componenti: Record<string, Array<{ url?: string }>> }).componenti
         const fissati = TALOS_NATIVE_COMPONENTS.flatMap((voce) => {
-            const sha = (elenco[voce.name] ?? []).map((f) => commit.exec(f.url ?? '')?.[1]).find(Boolean)
+            // 029 (18/12/2026): the OpenMDW-1.1 text is pinned to a commit of the license steward's own repository, not of
+            // the component (Nemotron is a downloaded model with no version of its own), so it does not count as «pinned».
+            const sha = (elenco[voce.name] ?? []).filter((f) => !(f.url ?? '').includes('/OpenMDW/OpenMDW/')).map((f) => commit.exec(f.url ?? '')?.[1]).find(Boolean)
             return sha ? [{ nome: voce.name, versione: voce.version, attesa: sha.slice(0, 7) }] : []
         })
         expect(fissati.map((v) => v.nome).sort()).toEqual(['Classificatore della parola «TALOS»', 'SentencePiece', 'Silero VAD'])
@@ -158,6 +160,31 @@ describe('i testi delle licenze nelle Note legali (N1)', () => {
             .filter(([, voce, fonte]) => !fonte || fonte.titolo !== voce.titolo || sha256(voce.testo) !== voce.sha256 || voce.sha256 !== fonte.sha256)
             .map(([chi]) => chi)
         expect(storte).toEqual([])
+    })
+
+    it('N1-LIC-13 (giudice 12:12, c): i NOTICE di Apache delle quattro librerie commons sono fissati alla release, e il pannello li aggiunge alla licenza', () => {
+        const avvisi = (fonti as unknown as { android: { avvisi?: Record<string, { titolo: string, url: string, sha256: string }> } }).android.avvisi ?? {}
+        const versioni = Object.fromEntries((androidLicenses as unknown as { libraries: Array<{ uniqueId: string, artifactVersion: string }> }).libraries.map((l) => [l.uniqueId, l.artifactVersion]))
+        const attesi: Record<string, string> = {
+            'org.apache.commons:commons-compress': 'commons-compress/rel/commons-compress-',
+            'commons-codec:commons-codec': 'commons-codec/rel/commons-codec-',
+            'commons-io:commons-io': 'commons-io/rel/commons-io-',
+            'org.apache.commons:commons-lang3': 'commons-lang/rel/commons-lang-',
+        }
+        expect(Object.keys(avvisi).sort()).toEqual(Object.keys(attesi).sort())
+        for (const [id, percorso] of Object.entries(attesi)) {
+            expect(avvisi[id]?.titolo, id).toBe('NOTICE')
+            expect(avvisi[id]?.url, id).toBe(`https://raw.githubusercontent.com/apache/${percorso}${versioni[id]}/NOTICE.txt`)
+            expect(avvisi[id]?.sha256, id).toMatch(/^[0-9a-f]{64}$/u)
+        }
+        // once generated, the NOTICE comes AFTER the Apache-2.0 text (Apache-2.0 section 4(d)), never instead of it
+        const finti = { ...dati, android: { ...dati.android, avvisi: { 'x:y': { titolo: 'NOTICE', fonte: 'u', sha256: 's', testo: 'Apache Commons Y\nCopyright' } } } } as TalosLicenzeNative
+        const testo = talosTestoAndroid('x:y', ['Apache-2.0'], {}, finti) ?? ''
+        expect(testo.indexOf(dati.android.perLicenza['Apache-2.0'].testo.trim().slice(0, 40))).toBeGreaterThan(-1)
+        expect(testo.indexOf('Apache Commons Y')).toBeGreaterThan(testo.indexOf(dati.android.perLicenza['Apache-2.0'].testo.trim().slice(0, 40)))
+        // generated file and sources agree as soon as the generator has written the group
+        const generati = (dati.android as { avvisi?: Record<string, { sha256: string }> }).avvisi
+        if (generati) for (const [id, v] of Object.entries(avvisi)) expect(generati[id]?.sha256, id).toBe(v.sha256)
     })
 
     it('N1-LIC-12 (REV6-N1/N2) i testi dei crate Rust hanno un’impronta in fonti.json, e la versione di cargo-about è quella fissata', () => {

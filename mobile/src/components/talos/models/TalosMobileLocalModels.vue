@@ -306,6 +306,9 @@ async function importFromDevice(): Promise<void> {
 }
 
 /* ---------------- download abbandonati ---------------- */
+// Un download che sparisce dalla lista (annullato, finito) cambia i file a metà sul disco: la riga si rilegge
+// subito, invece di tenere il numero di prima finché la pagina non si riapre (telefono 0.1.54).
+watch(() => transfers.value.map((item) => item.id).join(' '), () => { void talosRefreshLeftovers() })
 async function reclaim(): Promise<void> {
     const freed = store.leftovers.totalBytes
     for (const leftover of store.leftovers.items) await talosDiscardModelTransfer(leftover.path)

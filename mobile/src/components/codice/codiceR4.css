@@ -52,7 +52,9 @@
 .talos-codice-r4-voce-doctor[data-gravita="success"] :is(.talos-codice-r4-doctor-icona, .talos-codice-r4-doctor-gravita) { color: var(--talos-success); }
 /* K3-C3b-1: il pannello ▤ — schede, sezioni e righe chiave/valore come le card del desktop (`talos-kv`): etichetta a sinistra, valore
    a destra che non va a capo, salvo le righe che il desktop marca «a-capo». Le stime («~») sono in grigio come nel desktop. */
-.talos-codice-r4-schede { display: flex; gap: 0.25rem; padding: 0 0.75rem; border-bottom: 1px solid var(--talos-border); }
+/* 029: the fifth tab («Consumo») does not fit a 340px column: the strip scrolls on its own, never the whole column sideways */
+.talos-codice-r4-schede { display: flex; gap: 0.25rem; padding: 0 0.75rem; border-bottom: 1px solid var(--talos-border); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.talos-codice-r4-schede > .talos-codice-r4-scheda { flex: none; white-space: nowrap; }
 .talos-codice-r4-scheda { min-height: var(--talos-touch-target, 3rem); padding: 0 0.75rem; color: var(--talos-muted); font-size: var(--text-sm); border-bottom: 2px solid transparent; }
 .talos-codice-r4-scheda[aria-selected="true"] { color: var(--talos-text); border-bottom-color: var(--talos-accent); }
 .talos-codice-r4-scheda:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: -2px; }
@@ -155,7 +157,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr)); /* K3 Revisione: Chat · Terminale · Review */
     gap: 0.25rem;
     min-height: 68px;
-    padding: 5px max(5px, env(safe-area-inset-right)) max(5px, env(safe-area-inset-bottom)) max(5px, env(safe-area-inset-left));
+    padding: 5px 5px max(5px, env(safe-area-inset-bottom)); /* riga 23: i lati li scansa gia' il corpo del foglio */
     border-top: 1px solid var(--talos-border);
     background: var(--talos-window-bg);
 }
@@ -299,7 +301,24 @@
     word-break: break-word;
 }
 .talos-codice-r4-approvazione__codice:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: 1px; }
-.talos-codice-r4-approvazione__pulsanti { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+/* Riga 290: il testo proposto, una riga per riga del file; i colori del diff della chat (+ aggiunta, − tolta, conto delle nascoste) */
+/* Giro 2 (Pad 12/12): il riquadro cresce fino a metà schermo (21 righe sul Pad senza scorrere, 14rem ne teneva 12); se scorre ancora, il
+   fondo sfuma e sotto c'è il conto delle righe (`data-parte="altro-sotto"`); la riga che esegue ha il colore del pericolo */
+.talos-codice-r4-approvazione__proposto { position: relative; max-height: min(24rem, 50vh); }
+.talos-codice-r4-approvazione__proposto[data-altro-sotto="true"] {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5rem), rgb(0 0 0 / 0.25));
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5rem), rgb(0 0 0 / 0.25));
+}
+.talos-codice-r4-approvazione__proposto > span { display: block; }
+.talos-codice-r4-approvazione__proposto > [data-riga="add"] { color: var(--talos-success); }
+.talos-codice-r4-approvazione__proposto > [data-riga="del"] { color: var(--talos-danger); }
+.talos-codice-r4-approvazione__proposto > [data-riga="ctx"] { color: var(--talos-muted); font-style: italic; }
+.talos-codice-r4-approvazione__proposto > [data-esegue="true"] { color: var(--talos-danger); background: var(--talos-danger-soft); font-weight: 600; }
+/* Foto 12: i pulsanti di una carta in attesa si portano in vista sopra il compositore, non sotto */
+.talos-codice-r4-approvazione__pulsanti {
+    display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem;
+    scroll-margin-bottom: var(--talos-codice-r4-spazio, var(--talos-code-composer-height, 180px));
+}
 /* UI-160: il pulsante e la sua frase stanno insieme; sotto «Consenti una volta» la frase va a destra, sotto il terzo a tutta larghezza */
 .talos-codice-r4-approvazione__coppia { display: flex; flex-direction: column; align-items: flex-end; gap: 0.125rem; }
 .talos-codice-r4-approvazione__terzo { flex-basis: 100%; align-items: stretch; }
@@ -646,3 +665,47 @@
     .talos-codice-r4-revisione .talos-codice-r4-terminale-schede { flex-basis: 100%; }
     .talos-codice-r4-revisione .talos-codice-r4-revisione-sommario { max-width: none; flex: 1; padding-left: 0.5rem; border-left: 0; }
 }
+
+/* 029 «Consumo» (owner 16/12/2026): la riga sopra la casella (bozzetto B) e la scheda del pannello (bozzetto A). Colori e tocco del pannello. */
+.talos-codice-r4-consumo-riga {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    width: 100%;
+    min-height: var(--talos-touch-target, 3rem);
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--talos-border);
+    border-radius: 0.75rem;
+    background: transparent;
+    color: var(--talos-muted);
+    font-size: var(--text-sm);
+    text-align: start;
+}
+.talos-codice-r4-consumo-riga:focus-visible { outline: 2px solid var(--talos-ring); outline-offset: 2px; }
+.talos-codice-r4-consumo-riga b { color: var(--talos-text); font-weight: 600; }
+.talos-codice-r4-consumo-frase { display: inline-flex; align-items: center; gap: 0.375rem; }
+.talos-codice-r4-consumo-riga .talos-codice-r4-consumo-frase { margin-inline-start: auto; }
+.talos-codice-r4-consumo-pallino { width: 0.5rem; height: 0.5rem; border-radius: 999px; background: var(--talos-success); flex-shrink: 0; }
+[data-tono='att'] .talos-codice-r4-consumo-pallino, .talos-codice-r4-consumo-frase[data-tono='att'] .talos-codice-r4-consumo-pallino { background: var(--talos-warning); }
+[data-tono='spento'] .talos-codice-r4-consumo-pallino, .talos-codice-r4-consumo-frase[data-tono='spento'] .talos-codice-r4-consumo-pallino { background: var(--talos-muted); }
+.talos-codice-r4-consumo-consiglio { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.5rem 0; border-top: 1px solid var(--talos-border); }
+.talos-codice-r4-consumo-cosa { color: var(--talos-text); font-weight: 600; }
+.talos-codice-r4-consumo-perche { color: var(--talos-muted); font-size: var(--text-sm); }
+.talos-codice-r4-consumo-guadagno { color: var(--talos-success); font-size: var(--text-sm); }
+.talos-codice-r4-consumo-consiglio button { align-self: flex-start; min-height: var(--talos-touch-target, 3rem); }
+.talos-codice-r4-consumo-grafico { display: flex; align-items: flex-end; gap: 2px; height: 6rem; padding-top: 0.25rem; }
+.talos-codice-r4-consumo-barra { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
+.talos-codice-r4-consumo-barra span, .talos-codice-r4-consumo-legenda span::before { background: var(--talos-success); }
+.talos-codice-r4-consumo-barra [data-parte='nuova'], .talos-codice-r4-consumo-legenda [data-parte='nuova']::before { background: var(--talos-warning); }
+.talos-codice-r4-consumo-barra [data-parte='scritta'], .talos-codice-r4-consumo-legenda [data-parte='scritta']::before { background: var(--talos-accent); }
+.talos-codice-r4-consumo-legenda { display: flex; flex-wrap: wrap; gap: 0.75rem; color: var(--talos-muted); font-size: var(--text-xs); margin-top: 0.375rem; }
+.talos-codice-r4-consumo-legenda span { display: inline-flex; align-items: center; gap: 0.25rem; }
+.talos-codice-r4-consumo-legenda span::before { content: ''; width: 0.625rem; height: 0.625rem; border-radius: 2px; }
+.talos-codice-r4-consumo-perdita { display: grid; grid-template-columns: 1fr auto; gap: 0.125rem 0.5rem; padding: 0.375rem 0; border-top: 1px solid var(--talos-border); }
+.talos-codice-r4-consumo-perdita dt { color: var(--talos-text); }
+.talos-codice-r4-consumo-perdita dd { color: var(--talos-warning); }
+.talos-codice-r4-consumo-perdita p { grid-column: 1 / -1; }
+.talos-codice-r4-consumo-ora { color: var(--talos-muted); font-variant-numeric: tabular-nums; }
+.talos-codice-r4-consumo-esatti summary { min-height: var(--talos-touch-target, 3rem); display: flex; align-items: center; cursor: pointer; color: var(--talos-text); }
+.talos-codice-r4-consumo-spento { opacity: 0.5; display: inline-flex; align-items: center; gap: 0.25rem; align-self: flex-start; }

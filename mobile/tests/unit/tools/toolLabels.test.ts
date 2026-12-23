@@ -15,7 +15,7 @@ import { talosTestT } from '../../helpers/talosTestI18n'
 
 /**
  * Owner testing 2026-07-26, the first real run of the web tools: the chat showed
- * four identical rows reading `web_read...` — the wire name, repeated, with no
+ * four identical rows reading `naviga...` — the wire name, repeated, with no
  * hint of which page. Two failures at once: the label map still only knew the
  * original six tools, and the activity carried no detail at all.
  *
@@ -46,8 +46,8 @@ beforeAll(() => mascheraDeiSegretiPronta())
 
 describe('tool activity labels', () => {
     it('P1-LIB-LABEL-01 owns a human label and icon for Library browsing', () => {
-        expect(TALOS_TOOL_LABELS).toHaveProperty('library_list', 'Browsing your Library')
-        expect(TALOS_TOOL_ICONS).toHaveProperty('library_list', 'library')
+        expect(TALOS_TOOL_LABELS).toHaveProperty('library_find', 'Looking in your Library')
+        expect(TALOS_TOOL_ICONS).toHaveProperty('library_find', 'library')
     })
 
     it('C45-RED-09D gives memory_write a natural localized activity boundary', () => {
@@ -88,9 +88,9 @@ describe('tool activity labels', () => {
          * fissare la convenzione: se qualcuno cambiasse la derivazione, ogni
          * chiave del progetto cambierebbe in silenzio.
          */
-        expect(talosToolConsentKeys('library_list')).toEqual({
-            title: 'toolConsent.libraryList.title',
-            description: 'toolConsent.libraryList.description',
+        expect(talosToolConsentKeys('library_find')).toEqual({
+            title: 'toolConsent.libraryFind.title',
+            description: 'toolConsent.libraryFind.description',
         })
         expect(talosToolConsentKeys('device_do_not_disturb').title)
             .toBe('toolConsent.deviceDoNotDisturb.title')
@@ -254,8 +254,8 @@ describe('tool activity labels', () => {
 
     it('says WHICH page is being read, which is the whole point', () => {
         expect(talosToolActivityLabel({
-            name: 'web_read',
-            detail: talosToolActivityDetail('web_read', '{"url":"https://www.agenziaentrate.gov.it/portale/x"}'),
+            name: 'naviga',
+            detail: talosToolActivityDetail('naviga', '{"url":"https://www.agenziaentrate.gov.it/portale/x"}'),
         })).toBe('Reading a web page: agenziaentrate.gov.it')
     })
 
@@ -300,15 +300,15 @@ describe('tool activity labels', () => {
     })
 
     it('survives arguments that are not valid JSON', () => {
-        expect(talosToolActivityDetail('web_read', '{ broken')).toBeNull()
-        expect(talosToolActivityLabel({ name: 'web_read', detail: null })).toBe('Reading a web page')
+        expect(talosToolActivityDetail('naviga', '{ broken')).toBeNull()
+        expect(talosToolActivityLabel({ name: 'naviga', detail: null })).toBe('Reading a web page')
     })
 
     it('I18N-07 accepts a localized label without translating protocol details', () => {
         const activity = {
-            name: 'web_read',
+            name: 'naviga',
             detail: talosToolActivityDetail(
-                'web_read',
+                'naviga',
                 '{"url":"https://www.agenziaentrate.gov.it/portale/x"}',
             ),
         }
@@ -318,7 +318,7 @@ describe('tool activity labels', () => {
     })
 
     it('falls back to the raw value when a url cannot be parsed', () => {
-        expect(talosToolActivityDetail('web_read', '{"url":"not a url"}')).toBe('not a url')
+        expect(talosToolActivityDetail('naviga', '{"url":"not a url"}')).toBe('not a url')
     })
 
     /**

@@ -121,3 +121,29 @@ describe('DEBT-MOBILE-016 — a 429 is a traffic limit, not a failure', () => {
     })
 })
 
+
+/**
+ * 0.1.56 (audit riga 45, cura di d88da5720 rifatta): il classificatore degli endpoint lavorava solo al salvataggio
+ * (`chatController.saveEndpoint`). Un endpoint salvato prima di quella regola, o da un'altra strada, partiva comunque in chiaro
+ * verso internet con la chiave nell'intestazione. Ora decide anche qui, immediatamente prima di ogni richiesta degli adattatori.
+ */
+describe('0.1.56 l endpoint del fornitore si classifica prima di ogni richiesta', () => {
+    it('PROV-56-01 in chiaro verso internet: no, con la frase che dice cosa scrivere', () => {
+        for (const endpoint of ['http://ollama.example.org:11434', 'http://8.8.8.8:11434', 'http://ollama.lan:11434']) {
+            const errore = capture(() => normalizeHttpEndpoint('ollama', 'complete', endpoint))
+            expect(errore.message).toBe('TALOS_PROVIDER_ENDPOINT_CLEARTEXT')
+            expect(errore.uiMessageKey).toBe('models.endpointRefused.cleartextPublic')
+        }
+    })
+
+    it('PROV-56-02 AL CONTRARIO: la rete di casa scritta come numero, il loopback e https restano', () => {
+        expect(normalizeHttpEndpoint('ollama', 'complete', 'http://192.168.1.20:11434/')).toBe('http://192.168.1.20:11434')
+        expect(normalizeHttpEndpoint('ollama', 'complete', 'http://localhost:11434')).toBe('http://localhost:11434')
+        expect(normalizeHttpEndpoint('ollama', 'complete', 'https://ollama.example.org')).toBe('https://ollama.example.org')
+    })
+
+    it('PROV-56-03 credenziali e schema restano i rifiuti di prima', () => {
+        expect(capture(() => normalizeHttpEndpoint('ollama', 'complete', 'https://u:p@example.org')).message).toBe('TALOS_PROVIDER_ENDPOINT_CREDENTIALS')
+        expect(capture(() => normalizeHttpEndpoint('ollama', 'complete', 'nonunurl')).message).toBe('TALOS_PROVIDER_ENDPOINT_INVALID')
+    })
+})

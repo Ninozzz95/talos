@@ -25,15 +25,14 @@ import type { TalosAgentToolId } from '@/lib/tools/toolControls'
 import type { TalosToolSecurity } from '@/lib/tools/security'
 
 export const TALOS_TOOL_SECURITY: Readonly<Record<TalosAgentToolId, TalosToolSecurity>> = Object.freeze({
-    library_list: { risk: 'R1', reversibility: 'read-only', readsPrivateData: true, readsUntrustedContent: true, canTransmit: false },
-    library_search: { risk: 'R1', reversibility: 'read-only', readsPrivateData: true, readsUntrustedContent: true, canTransmit: false },
+    library_find: { risk: 'R1', reversibility: 'read-only', readsPrivateData: true, readsUntrustedContent: true, canTransmit: false },
     library_read: { risk: 'R1', reversibility: 'read-only', readsPrivateData: true, readsUntrustedContent: true, canTransmit: false },
     library_file_origin: { risk: 'R0', reversibility: 'read-only', readsPrivateData: true, readsUntrustedContent: false, canTransmit: false },
-    notes_list: { risk: 'R1', reversibility: 'read-only', readsPrivateData: true, readsUntrustedContent: true, canTransmit: false },
-    tasks_list: { risk: 'R1', reversibility: 'read-only', readsPrivateData: true, readsUntrustedContent: true, canTransmit: false },
-    memory_search: { risk: 'R1', reversibility: 'read-only', readsPrivateData: true, readsUntrustedContent: true, canTransmit: false },
+    notes_find: { risk: 'R1', reversibility: 'read-only', readsPrivateData: true, readsUntrustedContent: true, canTransmit: false },
+    tasks_find: { risk: 'R1', reversibility: 'read-only', readsPrivateData: true, readsUntrustedContent: true, canTransmit: false },
+    memory_find: { risk: 'R1', reversibility: 'read-only', readsPrivateData: true, readsUntrustedContent: true, canTransmit: false },
     time_now: { risk: 'R0', reversibility: 'read-only', readsPrivateData: false, readsUntrustedContent: false, canTransmit: false },
-    research_list: { risk: 'R1', reversibility: 'read-only', readsPrivateData: true, readsUntrustedContent: true, canTransmit: false },
+    research_find: { risk: 'R1', reversibility: 'read-only', readsPrivateData: true, readsUntrustedContent: true, canTransmit: false },
     research_start: { risk: 'R2', reversibility: 'reversible', readsPrivateData: true, readsUntrustedContent: true, canTransmit: true },
     research_read: { risk: 'R1', reversibility: 'reversible', readsPrivateData: true, readsUntrustedContent: true, canTransmit: false },
     research_rename: { risk: 'R1', reversibility: 'reversible', readsPrivateData: true, readsUntrustedContent: false, canTransmit: false },
@@ -75,7 +74,7 @@ export const TALOS_TOOL_SECURITY: Readonly<Record<TalosAgentToolId, TalosToolSec
      * voci di Libreria che si cancellano — ma è una scrittura.
      */
     web_search: { risk: 'R2', reversibility: 'reversible', readsPrivateData: false, readsUntrustedContent: true, canTransmit: true, sempreConsentibile: true },
-    web_read: { risk: 'R2', reversibility: 'reversible', readsPrivateData: false, readsUntrustedContent: true, canTransmit: true },
+    naviga: { risk: 'R2', reversibility: 'reversible', readsPrivateData: false, readsUntrustedContent: true, canTransmit: true },
     document_create: { risk: 'R1', reversibility: 'reversible', readsPrivateData: true, readsUntrustedContent: false, canTransmit: false },
     // ⛔ Owner 2026-08-27: canTransmit resta false per un motivo VERO, non
     // per omissione — l'HTML gira in TalosArtifactActivity con

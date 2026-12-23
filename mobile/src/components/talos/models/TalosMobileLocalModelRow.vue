@@ -39,8 +39,10 @@ const downloads = computed(() => t('localModelsPage.dlsN', { s: talosFormatCompa
 const judged = computed(() => talosBrowseRowJudgement(props.model, props.device))
 const variant = computed(() => {
     const v = judged.value.version
-    return v ? { quantisation: v.label, fileBytes: v.totalBytes } : props.model.browseVariant
+    return v ? { quantisation: v.label, fileBytes: v.totalBytes, estimated: v.estimated } : props.model.browseVariant
 })
+// 0.1.54: una taglia stimata dai parametri si legge «~604 MB»; i byte veri del Hub (quelli della pagina) senza «~».
+const bytes = (n: number) => `${variant.value?.estimated ? '~' : ''}${talosFormatBytes(n, locale.value)}`
 const fit = computed(() => talosMemoryFit(variant.value?.fileBytes ?? null, props.device))
 const fitWord = computed(() => fit.value.tone === 'ok' ? t('localModelsPage.fitOk')
     : fit.value.tone === 'tight' ? t('localModelsPage.fitTight')
@@ -48,12 +50,12 @@ const fitWord = computed(() => fit.value.tone === 'ok' ? t('localModelsPage.fitO
 const label = computed(() => {
     const v = variant.value
     if (!v) return ''
-    return [v.quantisation, talosFormatBytes(v.fileBytes, locale.value), fitWord.value].filter(Boolean).join(' · ')
+    return [v.quantisation, bytes(v.fileBytes), fitWord.value].filter(Boolean).join(' · ')
 })
 // Senza una versione misurata non c'è «la più piccola» da citare: si dice quello, non «0 B».
 const why = computed(() => !variant.value ? t('localModelsPage.notFitNoVersion') : t('localModelsPage.notFitWhy', {
     q: variant.value?.quantisation ?? '',
-    need: talosFormatBytes(fit.value.needBytes ?? 0, locale.value),
+    need: bytes(fit.value.needBytes ?? 0),
     free: talosFormatBytes(fit.value.freeBytes ?? 0, locale.value),
 }))
 </script>

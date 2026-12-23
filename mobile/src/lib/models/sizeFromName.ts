@@ -29,9 +29,18 @@
  * quantizzazione invece si assume, e lo si dichiara — vedi dentro.
  */
 
-/** Bit per peso, per quantizzazione. Dal formato GGUF, non stimati. */
+/**
+ * Bit per peso, per quantizzazione. Dal formato GGUF, non stimati.
+ *
+ * 0.1.54: un 27B in NVFP4 finiva fra «senza misura» perche' qui mancava il formato. I blocchi da `ggml-common.h`
+ * (llama.cpp vendorizzato): NVFP4 = 64 pesi in 32 byte + 4 scale = 4,5 bit; MXFP4 = 32 pesi in 16 byte + 1 scala =
+ * 4,25; Q1_0 = 128 in 16 + 2 = 1,125; Q2_0 = 64 in 16 + 2 = 2,25. Gli altri dall'elenco di `llama-quantize`
+ * (`tools/quantize/quantize.cpp:36-56`). Q2_K_S PRIMA di Q2_K: la ricerca nel nome prende la prima che combacia.
+ */
 const BITS: Record<string, number> = {
-    Q2_K: 2.6, Q3_K_S: 3.4, Q3_K_M: 3.9, Q3_K_L: 4.3,
+    NVFP4: 4.5, MXFP4: 4.25, Q1_0: 1.125, Q2_0: 2.25, TQ1_0: 1.69, TQ2_0: 2.06,
+    IQ1_S: 1.56, IQ1_M: 1.75, IQ2_S: 2.5, IQ2_M: 2.7, IQ3_XS: 3.3, IQ3_M: 3.66, Q4_K_XL: 4.8,
+    Q2_K_S: 2.6, Q2_K: 2.6, Q3_K_S: 3.4, Q3_K_M: 3.9, Q3_K_L: 4.3,
     Q4_0: 4.5, Q4_1: 5.0, Q4_K_S: 4.6, Q4_K_M: 4.8,
     Q5_0: 5.5, Q5_1: 6.0, Q5_K_S: 5.5, Q5_K_M: 5.7,
     Q6_K: 6.6, Q8_0: 8.5,
@@ -42,6 +51,11 @@ const BITS: Record<string, number> = {
 /** I bit per peso di una quantizzazione, o `null` se non la conosciamo: la stessa tabella per tutte le stime. */
 export function talosBitsPerWeight(quantisation: string): number | null {
     return BITS[quantisation.toUpperCase()] ?? null
+}
+
+/** La quantizzazione scritta nel nome (`…-NVFP4-MTP.gguf`), fra quelle della tabella; `null` se non ce n'e' una nota. */
+export function talosQuantisationInName(name: string): string | null {
+    return Object.keys(BITS).find((q) => new RegExp(`[-_.]${q}(?:[-_.]|$)`, 'i').test(name)) ?? null
 }
 
 /** I parametri, in miliardi, se il nome li dice: `30B`, `9b`, `1.5B`. */
@@ -118,7 +132,7 @@ export function talosEstimateSizeFromName(name: string): TalosEstimatedSize | nu
      *
      * E si DICHIARA: `assumedQuantisation` viaggia con la stima.
      */
-    const trovata = Object.keys(BITS).find((q) => new RegExp(`[-_.]${q}(?:[-_.]|$)`, 'i').test(name))
+    const trovata = talosQuantisationInName(name)
     const chiave = trovata ?? 'Q4_K_M'
 
     // miliardi di pesi × bit per peso ÷ 8 = byte

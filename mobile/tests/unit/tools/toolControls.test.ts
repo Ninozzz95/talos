@@ -44,11 +44,11 @@ function everyExecutableTool() {
             readLibraryDoc: vi.fn(async () => null),
             listNotes: vi.fn(async () => []),
             listTasks: vi.fn(async () => []),
-            searchMemories: vi.fn(async () => []),
+            listMemories: vi.fn(async () => []),
             now: () => '2026-07-28T00:00:00.000Z',
         }),
         /*
-         * `research_list` e `memory_write` mancavano da QUESTA lista, e per
+         * `research_find` e `memory_write` mancavano da QUESTA lista, e per
          * questo il test non si era mai accorto che mancassero anche dal
          * catalogo — un controllo di copertura che non conosce due dei suoi
          * oggetti non copre niente, e nel frattempo quei due tool non
@@ -86,6 +86,7 @@ function everyExecutableTool() {
                 failed: 0,
             })),
             remember: vi.fn(async () => {}),
+            knownKeys: vi.fn(async () => []),
         }),
         ...createTalosDocumentTools({
             generate: vi.fn(),
@@ -218,12 +219,12 @@ describe('Agent Tools control registry', () => {
             .every(([, value]) => value)).toBe(true)
 
         const parsed = parseTalosAgentToolEnabled({
-            library_search: false,
+            library_find: false,
             web_search: 'yes',
             future_shell: true,
         })
 
-        expect(parsed.library_search).toBe(false)
+        expect(parsed.library_find).toBe(false)
         expect(parsed.web_search).toBe(true)
         expect(parsed).not.toHaveProperty('future_shell')
         expect(parsed.library_context_policy_update).toBe(false)
@@ -231,7 +232,7 @@ describe('Agent Tools control registry', () => {
         // `library_delete` (owner 2026-08-07: la chat sapeva solo inserire e
         // leggere su Memoria e Libreria).
         expect(Object.keys(parsed)).toHaveLength(TALOS_AGENT_TOOL_CONTROLS.length)
-        expect(isTalosAgentToolEnabled('library_search', parsed)).toBe(false)
+        expect(isTalosAgentToolEnabled('library_find', parsed)).toBe(false)
         expect(isTalosAgentToolEnabled('future_shell', parsed)).toBe(false)
     })
 
@@ -292,10 +293,10 @@ describe('Agent Tools control registry', () => {
         const withoutNotesWrite = tools.filter((tool) => ![
             'notes_create', 'notes_update', 'notes_delete',
             'tasks_create', 'tasks_complete', 'tasks_delete',
-            // 2026-08-06: `research_list` e `memory_write` non erano MAI stati
+            // 2026-08-06: `research_find` e `memory_write` non erano MAI stati
             // in questa lista, pur esistendo da settimane — quindi rispetto ai
             // digest storici sono «nuovi» esattamente come lo erano gli altri.
-            'research_list', 'memory_write',
+            'research_find', 'memory_write',
             // 2026-08-07: i quattro che completano il CRUD di Memoria e
             // Libreria. Se togliendoli il digest storico NON tornasse, vorrebbe
             // dire che ho mosso anche un contratto vecchio senza accorgermene.
@@ -453,12 +454,48 @@ describe('Agent Tools control registry', () => {
              * torni `369a6da1…` byte per byte lo esclude.
              */
             'artifact_create',
-        ].includes(tool.name))
-        expect(digestOf(controlPlaneOf(withoutNotesWrite)))
+        ].includes(tool.name)).map((tool) => (
+            /*
+             * 0.1.54 (owner 10/12/2026, «ciò che riceve il modello è quello del PC»): `time_now` prende la descrizione del PC. Qui
+             * torna quella di prima, così le impronte storiche restano ferme byte per byte e provano che si è mosso SOLO lui.
+             */
+            tool.name === 'time_now'
+                ? { ...tool, description: 'The current local date and time on this device. Use it instead of guessing today\'s date.' }
+                : tool
+        ))
+        /*
+         * ⭐ 0.1.54 (owner 10/12/2026, «il modello del telefono riceve ciò che riceve il PC»): TUTTE le impronte di questo test
+         * ri-fissate insieme, di proposito. I nomi del PC sostituiscono sette attrezzi (library_list e library_search → library_find,
+         * memory_search → memory_find, notes_list → notes_find, tasks_list → tasks_find, research_list → research_find,
+         * web_read → naviga) e venti descrizioni nominano ora gli attrezzi nuovi o prendono il testo del PC: library_read,
+         * library_file_origin, library_rename, library_delete, research_start/read/rename/pause/resume/cancel/delete,
+         * memory_update/delete, notes_update/delete, tasks_complete/update/delete, web_search, generate_image.
+         *
+         * **Misurato, non assunto**, attrezzo per attrezzo contro d20f52191: nome, titolo e azioni richieste di OGNI attrezzo
+         * rimasto sono identici byte per byte e nello stesso ordine; si muovono solo le descrizioni e gli schemi elencati. La
+         * guardia qui sotto lo tiene fermo.
+         *
+         * ⭐ 10/12 (revisione 0.1.54, BASSO): non più un'impronta nuova fissata qui, ma il confronto col valore di d20f52191. Ai
+         * nomi nuovi si rimettono le righe di ieri (nome, titolo e azioni dal sorgente di d20f52191), nello stesso posto, e deve
+         * tornare `369a6da1…`, l'impronta che questo test fissava a d20f52191. Se un attrezzo rimasto si muovesse, non tornerebbe.
+         */
+        const righeDiIeri: Record<string, { name: string, title: string, actions: string[] }[]> = {
+            library_find: [
+                { name: 'library_list', title: 'Browse the Library', actions: ['read'] },
+                { name: 'library_search', title: 'Search the Library', actions: ['read'] },
+            ],
+            notes_find: [{ name: 'notes_list', title: 'List notes', actions: ['read'] }],
+            tasks_find: [{ name: 'tasks_list', title: 'List tasks', actions: ['read'] }],
+            memory_find: [{ name: 'memory_search', title: 'Search memory', actions: ['read'] }],
+            naviga: [{ name: 'web_read', title: 'Read a web page', actions: ['outbound', 'write'] }],
+        }
+        expect(digestOf(controlPlaneOf(withoutNotesWrite).flatMap((riga) => righeDiIeri[riga.name] ?? [riga])))
             .toBe('369a6da1a52e717bbe9e92b780151ac3da57352d21177064cf399a81356fff67')
+        expect(digestOf(controlPlaneOf(withoutNotesWrite)))
+            .toBe('ee25c9b4a59152b90c586e01f6e135c6f4819cecb4133c1327102d9d8175e818')
 
         /*
-         * Ri-fissato 2026-08-06 per `research_list` e `memory_write`, che
+         * Ri-fissato 2026-08-06 per `research_find` e `memory_write`, che
          * esistevano da settimane ma non erano MAI entrati in questa lista —
          * quindi la guardia non li ha mai guardati, e nel frattempo non
          * comparivano neppure fra gli interruttori né nell'elenco dei permessi.
@@ -612,7 +649,7 @@ describe('Agent Tools control registry', () => {
          * la rete — verificato sul Pad). Gesto deliberato, dichiarato qui.
          */
         expect(digestOf(controlPlane))
-            .toBe('fd2191d88e645a3fd141c693ae431b2988b4954645ae82f0fd76c18e53f07bfb')
+            .toBe('14a3b1d00afa6c89eabe57b18e0c71d44a078b4e8ed35b06241e8f6108461f48')
         /*
          * ⭐ Ri-fissato 2026-08-08 per i TRE tool delle NOTIFICHE:
          * `device_notifications_list`, `device_notification_reply`,
@@ -633,7 +670,7 @@ describe('Agent Tools control registry', () => {
          * plane above did not move, which is the proof that nothing structural
          * changed: only two descriptions did.
          *
-         * Why they changed is worth keeping. `web_search` and `web_read` used to
+         * Why they changed is worth keeping. `web_search` and `naviga` used to
          * end their description with "so this requires outbound and write
          * permission". A description is sent TO THE MODEL, and a model told that
          * a tool needs permissions it cannot inspect will explain the
@@ -681,7 +718,7 @@ describe('Agent Tools control registry', () => {
          * ⛔⛔ Ri-fissate 2026-08-14, e QUESTA volta non per un tool nuovo: sei
          * `research_*` hanno perso una riga di descrizione, di proposito.
          *
-         * La riga era «Call research_list first to get the research id.», e
+         * La riga era «Call research_find first to get the research id.», e
          * stava scritta DUE volte per attrezzo: nella descrizione e nel
          * `.describe()` del campo `id`, che è il posto più vicino al gesto — il
          * modello la legge mentre riempie proprio quel campo. Una delle due
@@ -698,11 +735,11 @@ describe('Agent Tools control registry', () => {
          * byte per byte — nessun nome, titolo o permesso è cambiato.
          */
         expect(digestOf(talosToolsForAnthropic(beforeDescriptionUpdate as never)))
-            .toBe('5674f0945c2f976d9051b59d9126c086aec06aa95a59a72b0d4ff0c40c972281')
+            .toBe('07ee19f6af44e1fb5948c89706c49c0db82b1d57ef5ed972d185abcb5f9399f0')
         expect(digestOf(talosToolsForOpenAi(beforeDescriptionUpdate as never)))
-            .toBe('f033acbae8e56319f0a00c9c963df5b59b1b6f41e2e06c11d9678ec6b9015d96')
+            .toBe('c2561d41c1fe0700f220f4e1e2a4bb94423562a4797f46fe4e778be9dc3df1af')
         expect(digestOf(talosToolsForGemini(beforeDescriptionUpdate as never)))
-            .toBe('b4f4768a16612cd4e0f6eefc4ac17f7d2b3de1f7b7c8bef1a23e1f525dbfb9fe')
+            .toBe('6cd0eb49d530c07f0a66a7e871a7e9c8c8a3ed168b982b4cb8b04e7b57138eac')
 
         /*
          * Gli stessi tre dialetti SENZA i tool nuovi. ⛔ Fino al 2026-08-14
@@ -714,9 +751,9 @@ describe('Agent Tools control registry', () => {
          * numeri diversi.
          */
         expect(digestOf(talosToolsForAnthropic(withoutNotesWrite as never)))
-            .toBe('737c93a85b550d7c1ec9ada5ac2fb6168553549a49d92071bd1bc784baf1802c')
+            .toBe('58c1e486f3e84d1dcc57f54bc56b0e96d79178c8de4665c5f5e0fbb4478bc3a4')
         expect(digestOf(talosToolsForOpenAi(withoutNotesWrite as never)))
-            .toBe('f50b839bad2ae17111d1e3c78cfcdb1722a6efb0073c8a36c465de7f08cdf336')
+            .toBe('dfaece0a8fca8dcb58ea2c921fb8070cf33d5cb01109d985a6e710dad52eaf76')
         /*
          * ⛔ 2026-08-10: SOLO l'impronta Gemini si muove qui, e non e' una
          * deriva del contratto — e' il TRADUTTORE verso Gemini che e' cambiato.
@@ -727,7 +764,7 @@ describe('Agent Tools control registry', () => {
          * "additionalProperties"», e Gemini rifiutava l'INTERA conversazione.
          */
         expect(digestOf(talosToolsForGemini(withoutNotesWrite as never)))
-            .toBe('6fc38f2c4a35ba8576f825da191b1abc4da6862bd90f935b6db3340aab243ed1')
+            .toBe('eaf53585cb90506c3f64541dd538da3fd24f25f13f285142ef7f9590abd94aea')
 
         /*
          * ⭐ Ri-fissati 2026-08-08 anche per i TRE tool delle NOTIFICHE.
@@ -957,7 +994,7 @@ describe('Agent Tools control registry', () => {
          * misura dietro. Il difetto: «manda il file X a Y» e quel tool non parte
          * mai — il registro delle notifiche del Pad dice che gira soltanto
          * «Ricerca nella Libreria». La descrizione non diceva MAI cosa fa lo
-         * strumento; `library_search` invece dichiara il territorio a lettere.
+         * strumento; `library_find` invece dichiara il territorio a lettere.
          * Sonda diretta all'API coi concorrenti veri, quattro formulazioni per
          * tre giri: 8/12 con quella vecchia, **12/12** con il verbo davanti.
          *
@@ -997,12 +1034,25 @@ describe('Agent Tools control registry', () => {
          * «brightness is 0-255, screen_timeout is in seconds» mentre il controllo voleva millisecondi e il OnePlus 13 legge 1352. Ora dice
          * le unità vere (percentuale come il cursore, secondi da 15 a 1800), prese dalle costanti di `unitaImpostazioni.ts`. Si muovono i
          * tre dialetti insieme; le impronte storiche sopra restano ferme byte per byte, perché nome, titolo e azioni non cambiano.
+         *
+         * ⛔ 2026-12-10, cambio VOLUTO (0.1.54, owner «ciò che riceve il modello è quello del PC»): `time_now` prende la descrizione
+         * del PC parola per parola. Si muovono i tre dialetti insieme; le storiche restano ferme perché lì torna la frase di prima.
+         *
+         * ⛔ 2026-12-09, cambio di contratto VOLUTO (riga 18, protezioni del pilota; portato nella 0.1.55 l'11/12): `device_screen_drive`
+         * dice che si ferma anche prima di password, pagamenti, cancellazioni e invii non chiesti, e prende `consenti_passo`
+         * (facoltativo) per il sì della persona a UN passo. Si muovono i tre dialetti insieme; le impronte storiche sopra restano ferme.
+         * Stesso giorno, cura del revisore (punto 5): `consenti_passo` arriva a 300 caratteri, perché il passo porta anche app, importi e
+         * destinatario. Si muovono Anthropic e OpenAI; Gemini no (il suo dialetto non porta la lunghezza massima).
+         *
+         * ⛔ 2026-12-19, cambio VOLUTO (pilota 0.1.54, giudice 17:58 e 19:17): `device_open_app` cerca per nome visibile e propone
+         * i nomi vicini; `device_screen_drive` dice che serve per i compiti DENTRO un'app quando nessun attrezzo diretto basta.
+         * Solo descrizioni: si muovono i tre dialetti insieme; le storiche sopra restano ferme (nome, titolo e azioni uguali).
          */
         expect(digestOf(talosToolsForAnthropic(tools as never)))
-            .toBe('cf4c5db84a6275ae68db541fb1653a18e51588d826943d9345b128ab26e77912')
+            .toBe('e299be7a5a70c4eef50fd4ba282e1262e70fc54ec565e7abaa5213e506f6746f')
         expect(digestOf(talosToolsForOpenAi(tools as never)))
-            .toBe('88f49e014e0170954a0651c880bfc671c5da1eb4b103b16f510ff1f6fb7ec80f')
+            .toBe('4c1b06c9ed2efd17238505b5f8e1e6416fbaf0c31e7509d8d4abaf097250eef9')
         expect(digestOf(talosToolsForGemini(tools as never)))
-            .toBe('207de6b9d47c9166ee61d5e11b19785a250a2ef9f360e1d1732073d0cf209e20')
+            .toBe('25e672a94de3b10f6a9e52b9c69546a1b3d3ce7f6c2c78a2b678bdb2b80a6695')
     })
 })

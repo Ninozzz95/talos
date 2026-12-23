@@ -1,8 +1,8 @@
 {
   "origine": {
-    "commit": "b000e725325cf4d9d1fa1266a43805e86029e7bc",
+    "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
     "percorso": "harness-ui/frontend/src/i18n/testi/errori.js",
-    "sha256": "33c13319b8ed7522ef4345804ce6429d38e2af89df7b89b398b7e3fb5ab82200",
+    "sha256": "47c2933b441eaac384b9f5262d4079bc9915b66122d71d90430ed79c5223afee",
     "prefisso": [
       "LOCAL_GUEST_",
       "kernel.motoreOspite"
@@ -14,7 +14,7 @@
     "LOCAL_GUEST_SOCKET_INVALID.not_a_socket": "Il percorso del motore locale non è un socket.",
     "LOCAL_GUEST_DISABLED.message": "Questo server non accetta un motore locale da un’app",
     "LOCAL_GUEST_SOCKET_INVALID.message": "Il socket del motore locale non è valido: deve essere un socket dentro la cartella dell’app",
-    "kernel.motoreOspiteOccupato": "Il modello sul dispositivo è occupato con un altro lavoro (una risposta nella chat o un riassunto del contesto); riprova quando ha finito.",
+    "kernel.motoreOspiteOccupato": "Il modello sul dispositivo è occupato con un altro lavoro (una risposta nella chat o una compattazione del contesto); riprova quando ha finito.",
     "kernel.motoreOspiteNonAperto": "Nessun modello locale è aperto nell’app: aprine uno dal selettore dei modelli.",
     "kernel.motoreOspiteCambiato": "Ora sul dispositivo è aperto un altro modello: sceglilo di nuovo nel Codice.",
     "kernel.motoreOspiteNonRisponde": "Il motore sul dispositivo non ha risposto: rimanda il messaggio, l’app lo riapre."

@@ -40,10 +40,13 @@
     <string name="talos_occhio_descrizione">Reads the screen to recognise the open app and operate it when you ask. It does not turn on accessibility shortcuts or buttons.</string>
     <!--
         ⛔ TalosArtifactActivity, 2026-08-27: shown ONLY when the device lacks
-        WebView MULTI_PROFILE/MULTI_PROCESS — the raw-HTML feature refuses to
-        run with weaker isolation instead of falling back silently.
+        WebView MULTI_PROFILE/MULTI_PROCESS, or (P012, 0.1.54) its WebView is older
+        than 152 and would ignore the connection allowlist — the raw-HTML feature
+        refuses to run with weaker isolation instead of falling back silently.
     -->
-    <string name="talos_artifact_unsupported">This device\'s WebView cannot isolate this content safely, so it will not be shown.</string>
+    <string name="talos_artifact_unsupported">This content cannot be shown safely on this device. Update «Android System WebView» from the Play Store, then open it again.</string>
+    <!-- P012 (0.1.54): the main WebView lost its renderer twice in this run; TalosRendererCaduto shows this instead of reloading again. -->
+    <string name="talos_renderer_caduto">TALOS stopped showing its screen because the web engine stopped working. Close the app and open it again.</string>
     <!--
         R-M5a (21/10/2026): the wake notifications from a paired computer. Title = the computer's name; on the lock screen only the
         generic public version (owner R-M5 Q1). %1$s = the session name, %2$s = what it asks (a path, a command, the question).

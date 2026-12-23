@@ -10,6 +10,9 @@ const tutte: TalosFineCorsa[] = [
     { motivo: 'fine', esito: 'riuscito', testo: '' }, { motivo: 'fine', esito: 'fallito', testo: '' }, { motivo: 'fine', testo: '' },
     { motivo: 'mano-sullo-schermo' }, { motivo: 'freno-non-armato' }, { motivo: 'occhio-chiuso' }, { motivo: 'troppi-passi' },
     { motivo: 'tempo-scaduto' }, { motivo: 'troppi-fallimenti' }, { motivo: 'modello-non-capito' },
+    // riga 18: le frasi delle protezioni seguono la stessa regola delle lingue
+    ...(['credenziale', 'consenso', 'anti-robot', 'cancellazione', 'pagamento', 'invio'] as const)
+        .map((protezione) => ({ motivo: 'protezione', protezione })),
 ] as TalosFineCorsa[]
 
 describe('le frasi del pilota dello schermo in due lingue', () => {

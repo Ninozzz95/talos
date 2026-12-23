@@ -1,3 +1,5 @@
+import type { TalosToolCardDetail } from '@/lib/tools/registry'
+import { talosConsensiDiPrima } from '@/lib/tools/nomiDelPc'
 import {
     decideTalosToolPermission,
     type TalosToolAction,
@@ -82,6 +84,13 @@ export interface TalosToolAuthorizationRequestV1 {
     readonly decision: TalosToolAuthorizationDecision
     readonly created_at: string
     readonly decided_at: string | null
+    /**
+     * ⛔ Quarta revisione privacy 0.1.54 (owner 11/12 00:05): la richiesta legge un file di un'ALTRA chat. La scheda dice
+     * «Usare «<file_name>» dall'altra chat?» con «Sì, solo per questa richiesta» e «No»; mai «sempre», mai piano.
+     */
+    readonly altra_chat?: { readonly file_id: string; readonly file_name: string }
+    /** Sesta revisione privacy 0.1.54: ciò che la scheda nomina (file, nome nuovo, fornitore). Solo sul telefono. */
+    readonly card_detail?: TalosToolCardDetail
 }
 
 export type TalosToolAuthorizationResolution =
@@ -167,7 +176,9 @@ export function parseTalosToolAuthorizationGrants(
     if (!Number.isSafeInteger(record.revision) || (record.revision as number) < 0) {
         return TALOS_EMPTY_TOOL_AUTHORIZATIONS
     }
-    const rawGrants = recordOf(record.grants)
+    // 0.1.54: un consenso «sempre» salvato con un nome di prima vale per il nome del PC (regole in `nomiDelPc.ts`).
+    const grezzi = recordOf(record.grants)
+    const rawGrants = grezzi ? talosConsensiDiPrima(grezzi) : null
     if (!rawGrants) return freezeGrants(record.revision as number, {})
 
     const grants: Partial<Record<string, TalosToolAuthorizationGrantV1>> = {}
@@ -467,6 +478,18 @@ export function resolveTalosToolAuthorization(input: {
         }
     }
     return { status: 'allowed', source: 'baseline', actions: [] }
+}
+
+/**
+ * ⛔⛔ La domanda per un file di un'ALTRA chat (quinta revisione privacy 0.1.54, owner 11/12 «Chiede con un tocco»).
+ *
+ * Una regola in un posto solo: si chiede SEMPRE, un «sempre» salvato non vale e non si offre. L'esecutore la chiama da
+ * qui invece di ripetere i due argomenti, e la prova `CANC-M02` la tiene ferma.
+ */
+export function resolveTalosAltraChatAuthorization(
+    input: Omit<Parameters<typeof resolveTalosToolAuthorization>[0], 'forceConfirmation' | 'sempreConsentibile'>,
+): TalosToolAuthorizationResolution {
+    return resolveTalosToolAuthorization({ ...input, forceConfirmation: true, sempreConsentibile: false })
 }
 
 function hasUnpairedSurrogate(value: string): boolean {

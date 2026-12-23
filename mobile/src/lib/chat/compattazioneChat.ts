@@ -136,6 +136,11 @@ export function applicaCompattazioneChat(turni: readonly ChatTurn[], attiva: Tal
 /*
  * Locale, come Gallery (`SummarizationContextCompactor.kt:99-109`): parole = min(max(rimasti × 0,75, 50), 1000), la
  * domanda allo stesso modello in coda ai turni identici.
+ * ⛔ Differenza VOLUTA dal PC (verifica 0.1.54, owner 10/12/2026 «ciò che riceve il modello è quello del PC»): i fornitori remoti
+ * e il locale senza giro in memoria ricevono la richiesta del PC parola per parola (`costruisciRichiestaDiRiassunto` del nucleo,
+ * prova ALLINEA-0154-COMP). Solo qui, modello locale con la conversazione viva in cache (decisione owner 02/10, sotto), la domanda
+ * è quella corta di Gallery: la richiesta del PC è ~1.300 caratteri (~300 token) presi da finestre da 4.096, nel momento in cui lo
+ * spazio è già finito. Il PC non ha questo caso: il suo modello locale passa dal nucleo, senza coda.
  */
 const PAROLE_MINIME = 50
 const PAROLE_MASSIME = 1_000

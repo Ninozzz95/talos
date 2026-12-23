@@ -24,7 +24,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import {
     BookMarked, BookOpenCheck, Bot, Camera as CameraIcon, Code2, Cpu, FilePlus, FileSearch, FileText, Images, Library, ListTodo,
-    Paperclip, Presentation, Smartphone, Sparkles, StickyNote, Telescope, Wrench, Zap,
+    Paperclip, Presentation, Search, Smartphone, Sparkles, StickyNote, Telescope, Wrench, Zap,
 } from '@lucide/vue'
 import TalosMobileComposerSheet from '@/components/chat/TalosMobileComposerSheet.vue'
 import { talosCurva, talosDurataMs, talosMotionConsentito } from '@/composables/useTalosCalmMotion'

@@ -295,4 +295,33 @@ describe('library_context_policy_update', () => {
             1,
         )
     })
+
+    /*
+     * ⛔⛔ Telefono 0.1.55, R1 della revisione avversaria della cura 8: una ricevuta 0.1.52 (il modello esclude un file che aveva
+     * incluso per tutte le chat) si annulla solo se la revisione è ancora la sua. Il secondo passo una tantum alza la revisione:
+     * l'«undo» non rimette più il file in tutte le chat. Dati finti.
+     */
+    it('REV9-R1-01 dopo il secondo passo l undo di una ricevuta 0.1.52 non vale più', async () => {
+        for (const secondoPasso of [false, true] as const) {
+            const ricevuta0152 = {
+                contract: 'talos.library-context-policy-receipt/1', receipt_id: 'r2', scope: 'global', session_id: null,
+                previous_revision: 2, applied_revision: 3, action: 'exclude_files', created_at: '2026-12-01T11:00:00.000Z',
+                before: { enabled: true, mode: 'broad_compat_v1', included_file_ids: ['qui-a'], excluded_file_ids: [] },
+            }
+            const state = mutableSources(snapshot({ revision: secondoPasso ? 4 : 3 }))
+            state.sources.readReceipt = vi.fn(async () => ricevuta0152)
+            const [tool] = createTalosLibraryContextPolicyTools(state.sources)
+            const esito = await tool!.run({
+                action: 'undo', scope: 'global', expected_revision: secondoPasso ? 4 : 3, receipt_id: 'r2',
+            }, { sessionId: 'chat-a' })
+            if (secondoPasso) {
+                expect(esito).toMatchObject({ ok: false, code: 'TALOS_LIBRARY_POLICY_UNDO_INVALID' })
+                expect(state.current().included_file_ids).toEqual([])
+            } else {
+                // controllo: senza la revisione alzata il file torna in tutte le chat
+                expect(esito).toMatchObject({ ok: true })
+                expect(state.current().included_file_ids).toEqual(['qui-a'])
+            }
+        }
+    })
 })

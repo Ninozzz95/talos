@@ -78,11 +78,12 @@ describe('toolset Library discovery boundary', () => {
 
         const names = toolset.offer(
             TALOS_DEFAULT_TOOL_PERMISSIONS,
-            { ...TALOS_DEFAULT_AGENT_TOOL_ENABLED, library_search: false },
+            { ...TALOS_DEFAULT_AGENT_TOOL_ENABLED, library_find: false },
         ).map((tool) => tool.name)
 
-        expect(names).toContain('library_list')
-        expect(names).not.toContain('library_search')
+        // 0.1.54: library_list e library_search sono UN attrezzo; spento quello, la lettura resta.
+        expect(names).toContain('library_read')
+        expect(names).not.toContain('library_find')
     })
 
     it('P1-LIB-DEEP-01 lists from summaries but searches complete text past character 600', async () => {
@@ -109,7 +110,7 @@ describe('toolset Library discovery boundary', () => {
         })
 
         const listed = await executeTalosTool(
-            offeredTool(toolset, 'library_list'),
+            offeredTool(toolset, 'library_find'),
             { origin: 'all', file_type: 'all', page_size: 20 },
             executionDeps(),
         )
@@ -120,7 +121,7 @@ describe('toolset Library discovery boundary', () => {
         expect(listFull).not.toHaveBeenCalled()
 
         const searched = await executeTalosTool(
-            offeredTool(toolset, 'library_search'),
+            offeredTool(toolset, 'library_find'),
             { query: 'TALOS_DEEP_MARKER_742', limit: 5 },
             executionDeps(),
         )
@@ -160,15 +161,15 @@ describe('toolset Library discovery boundary', () => {
         })
 
         const listed = await executeTalosTool(
-            offeredTool(toolset, 'library_list'),
+            offeredTool(toolset, 'library_find'),
             { origin: 'all', file_type: 'all', page_size: 20 },
             executionDeps(),
         )
 
         expect(listed.ok).toBe(true)
-        expect(listed.content).toContain('id: source-with-image-mime')
-        expect(listed.content).toContain('type: link')
-        expect(listed.content).not.toMatch(/^type: image$/m)
+        expect(listed.content).toContain('id source-with-image-mime')
+        expect(listed.content).toContain('retained-source.md — link — generated')
+        expect(listed.content).not.toContain('— image —')
     })
 
     it('P1-CTX-COMPAT-06 keeps shared generated documents tool-discoverable while excluding withdrawn and unavailable rows', async () => {
@@ -226,14 +227,14 @@ describe('toolset Library discovery boundary', () => {
         })
 
         const search = await executeTalosTool(
-            offeredTool(toolset, 'library_search'),
+            offeredTool(toolset, 'library_find'),
             { query: 'ds4 inference engine antirez', limit: 10 },
             executionDeps(),
         )
         expect(search.ok).toBe(true)
         expect(search.content).toContain('generated-ds4')
         expect(search.content).toContain('ds4-inference-engine-antirez.pdf')
-        expect(search.content).toContain('origin: generated')
+        expect(search.content).toContain('ds4-inference-engine-antirez.pdf — generated')
         expect(search.content).not.toContain('uploaded-photo')
         expect(search.content).not.toContain('generated-withdrawn')
         expect(search.content).not.toContain('generated-failed')

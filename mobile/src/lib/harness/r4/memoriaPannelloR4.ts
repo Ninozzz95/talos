@@ -6,7 +6,7 @@
 import { computed, ref, type Ref, type WritableComputedRef } from 'vue'
 import type { VoceAlberoR4 } from './alberoR4'
 
-export type SchedaPannelloR4 = 'contesto' | 'file' | 'processi' | 'agenti'
+export type SchedaPannelloR4 = 'contesto' | 'file' | 'processi' | 'agenti' | 'consumo'
 
 export interface MemoriaFileR4 {
     /** I livelli dell'albero già letti (si rileggono comunque a ogni giro finito). */

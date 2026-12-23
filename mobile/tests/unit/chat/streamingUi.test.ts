@@ -64,7 +64,7 @@ function mountStreaming(
     sending: boolean,
     streamingText: string | null,
     // Owner testing 2026-07-26: the activity carries a DETAIL now, because four
-    // rows all reading `web_read` told the user nothing about which page.
+    // rows all reading `naviga` told the user nothing about which page.
     tools: Array<{ name: string; detail: string | null }> = [],
 ) {
     // The live reply now belongs to a conversation: without the owner it is
@@ -262,14 +262,14 @@ describe('TalosMobileComposer stop control (F2-T4)', () => {
  */
 describe('tool activity in the streaming reply', () => {
     it('names the running tools in plain language, before any text exists', async () => {
-        const wrapper = mountStreaming(true, null, [{ name: 'library_search', detail: null }])
+        const wrapper = mountStreaming(true, null, [{ name: 'library_find', detail: null }])
         // N13: le righe vivono nella linea del tempo del turno, caricata a richiesta (il primo caricamento costa qualche tick).
         // ⭐ 08/12/2026: and the pill inside it is lazy too (its styles travel with it): wait for the pill, not only the timeline.
         await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-tool-activity"] [data-testid="talos-riepilogo-pillola"]').exists()).toBe(true))
         const activity = wrapper.get('[data-testid="talos-tool-activity"]')
-        expect(activity.text()).toContain('Searching your Library')
+        expect(activity.text()).toContain('Looking in your Library')
         // The wire name must not leak into the interface.
-        expect(activity.text()).not.toContain('library_search')
+        expect(activity.text()).not.toContain('library_find')
     })
 
     it('shows an unknown tool by name rather than hiding it', async () => {
@@ -280,8 +280,8 @@ describe('tool activity in the streaming reply', () => {
 
     it('says WHICH page it is reading, so repeated rows are distinguishable', async () => {
         const wrapper = mountStreaming(true, null, [
-            { name: 'web_read', detail: 'agenziaentrate.gov.it' },
-            { name: 'web_read', detail: 'fiscoetasse.com' },
+            { name: 'naviga', detail: 'agenziaentrate.gov.it' },
+            { name: 'naviga', detail: 'fiscoetasse.com' },
         ])
         await flushPromises()
         await vi.dynamicImportSettled()
@@ -289,7 +289,7 @@ describe('tool activity in the streaming reply', () => {
         // ⭐ 08/12/2026 (riepilogo dei passi): one pill; each page its own step in the sheet
         const activity = wrapper.get('[data-testid="talos-tool-activity"]')
         expect(activity.text()).toContain('fiscoetasse.com')
-        expect(activity.text()).not.toContain('web_read')
+        expect(activity.text()).not.toContain('naviga')
         await wrapper.get('[data-testid="talos-riepilogo-pillola"]').trigger('click')
         await vi.dynamicImportSettled()
         await flushPromises()

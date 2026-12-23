@@ -170,4 +170,13 @@ class TalosAsrLocalePluginTest {
         val dopo = anticipa.substringAfter("anticipato = Anticipato(presa, testo)")
         assertTrue(dopo.contains("if (cattura === presa && testo.isNotBlank()) notifyListeners(\"talosAsrRiletto\", JSObject().put(\"text\", testo))"))
     }
+
+    /** Pad 18/12/2026 — una rilettura VUOTA alla prima pausa (voce bassa) non è il finale: si rilegge tutto l'audio. */
+    @Test
+    fun unaRiletturaVuotaNonEIlFinale() {
+        assertNull(TalosAsrLocalePlugin.anticipoUsabile(null))
+        assertNull(TalosAsrLocalePlugin.anticipoUsabile(""))
+        assertNull(TalosAsrLocalePlugin.anticipoUsabile("  \n "))
+        assertEquals("Ciao a tutti.", TalosAsrLocalePlugin.anticipoUsabile("Ciao a tutti."))
+    }
 }

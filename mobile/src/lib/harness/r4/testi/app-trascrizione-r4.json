@@ -10,6 +10,17 @@
       "sessions.menu.exportTranscript"
     ]
   },
+  "origineVoci": [
+    {
+      "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
+      "percorso": "harness-ui/frontend/src/i18n/testi/app.js",
+      "sha256": "1c3a778cf24b0d3047f9dafcf9f09fa98655723a80da52e9b51256cb1a37ff40",
+      "voci": [
+        "transcript.workspaceChanged",
+        "transcript.queuedFollowUp"
+      ]
+    }
+  ],
   "it": {
     "transcript.noDetail": "(nessun dettaglio)",
     "transcript.directCommand": "Comando diretto: `{comando}`",
@@ -39,8 +50,8 @@
     "transcript.artifactCreated": "📦 **Artefatto creato:** {titolo} (`{id}`)",
     "transcript.untitled": "(senza titolo)",
     "transcript.pathsUnspecified": "(percorsi non specificati)",
-    "transcript.workspaceChanged": "📁 _Cambiamento esterno nel workspace: {elenco}_",
-    "transcript.queuedFollowUp": "⏭️ **Follow-up dalla coda:**",
+    "transcript.workspaceChanged": "📁 _Cambiamento esterno nello spazio di lavoro: {elenco}_",
+    "transcript.queuedFollowUp": "⏭️ **Seguito dalla coda:**",
     "transcript.approvalRequested": "⏸ **Approvazione richiesta:** {azione}",
     "transcript.approvalResolved": "_Approvazione {esito}{cartella}{automatica}._",
     "transcript.granted": "CONCESSA",

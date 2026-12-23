@@ -147,6 +147,13 @@
         "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
       }
     ],
+    "NVIDIA Nemotron 3.5 ASR Streaming 0.6B": [
+      {
+        "titolo": "OpenMDW-1.1",
+        "url": "https://raw.githubusercontent.com/OpenMDW/OpenMDW/9067ba54b2f84bc9e15a05734f570ec88e9f445d/1.1/LICENSE.OpenMDW-1.1",
+        "sha256": "2ab44b68365473c112f5092211a38f231cb23e50de68b75a13369adbd76a74df"
+      }
+    ],
     "Google speech_embedding — melspectrogram ed embedding": [
       {
         "titolo": "Apache License 2.0 (Kaggle: google/speech-embedding, «License: Apache 2.0»)",
@@ -264,6 +271,28 @@
         "copre": [
           "45546b23f3f1354cdc022f8f8e4a7bb1"
         ]
+      }
+    },
+    "avvisi": {
+      "org.apache.commons:commons-compress": {
+        "titolo": "NOTICE",
+        "url": "https://raw.githubusercontent.com/apache/commons-compress/rel/commons-compress-1.27.1/NOTICE.txt",
+        "sha256": "28a309fd415da6e802ecf85061a451f7ac4353f3610f2982f7af29e9d1529289"
+      },
+      "commons-codec:commons-codec": {
+        "titolo": "NOTICE",
+        "url": "https://raw.githubusercontent.com/apache/commons-codec/rel/commons-codec-1.17.1/NOTICE.txt",
+        "sha256": "fc5bececcc4708ba23267644c1dbca212cfb015f21713f8080f99e441592d2e2"
+      },
+      "commons-io:commons-io": {
+        "titolo": "NOTICE",
+        "url": "https://raw.githubusercontent.com/apache/commons-io/rel/commons-io-2.16.1/NOTICE.txt",
+        "sha256": "67c72e54966f6545bd78b068b6f8ab1cabb5dd040d8a299e5ce00401ebdd030c"
+      },
+      "org.apache.commons:commons-lang3": {
+        "titolo": "NOTICE",
+        "url": "https://raw.githubusercontent.com/apache/commons-lang/rel/commons-lang-3.16.0/NOTICE.txt",
+        "sha256": "73c3dd73ad54910699e4e364345798d083a9126b9799663d4bdce8d7468b7f66"
       }
     }
   }

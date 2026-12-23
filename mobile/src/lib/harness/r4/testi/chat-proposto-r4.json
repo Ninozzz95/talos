@@ -1,0 +1,30 @@
+{
+  "origine": {
+    "commit": "a73a6a75fa92e8b7291db3ba54c52bc9815813ca",
+    "percorso": "harness-ui/frontend/src/i18n/testi/chat.js",
+    "sha256": "ea163497bffa9964b5d14f812274f5f139cb3f6774b278f91ab38a9b0c0d9340",
+    "prefisso": "approval.proposed"
+  },
+  "it": {
+    "approval.proposedAppend": "Testo proposto dal modello, da aggiungere in fondo al file. Il file non è stato letto.",
+    "approval.proposedReplace": "Testo proposto dal modello, al posto di tutto il file. Il file non è stato letto.",
+    "approval.proposedEdit": "Testo proposto dal modello: il pezzo da cambiare (−) e quello nuovo (+). Il file non è stato letto.",
+    "approval.proposedHiddenOne": "… {n} riga nascosta …",
+    "approval.proposedHiddenMany": "… {n} righe nascoste …",
+    "approval.proposedCharsHiddenOne": "… {n} carattere nascosto …",
+    "approval.proposedCharsHiddenMany": "… {n} caratteri nascosti …",
+    "approval.proposedShowAll": "Mostra tutto",
+    "approval.proposedEditAll": "Testo proposto dal modello: il pezzo da cambiare (−) in tutte le occorrenze, e quello nuovo (+). Il file non è stato letto."
+  },
+  "en": {
+    "approval.proposedAppend": "Text proposed by the model, to add at the end of the file. The file was not read.",
+    "approval.proposedReplace": "Text proposed by the model, to replace the whole file. The file was not read.",
+    "approval.proposedEdit": "Text proposed by the model: the part to change (−) and the new one (+). The file was not read.",
+    "approval.proposedHiddenOne": "… {n} line hidden …",
+    "approval.proposedHiddenMany": "… {n} lines hidden …",
+    "approval.proposedCharsHiddenOne": "… {n} character hidden …",
+    "approval.proposedCharsHiddenMany": "… {n} characters hidden …",
+    "approval.proposedShowAll": "Show all",
+    "approval.proposedEditAll": "Text proposed by the model: the part to change (−) in all its occurrences, and the new one (+). The file was not read."
+  }
+}

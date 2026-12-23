@@ -58,6 +58,7 @@ export const TALOS_NATIVE_COMPONENTS: readonly TalosNativeComponent[] = Object.f
     { name: 'sherpa-onnx', version: '1.13.8', license: 'Apache-2.0', source: 'https://github.com/k2-fsa/sherpa-onnx', noteKey: 'legal.nativeNotes.sherpa' },
     { name: 'Silero VAD', version: '066409f', license: 'MIT', source: 'https://github.com/snakers4/silero-vad', noteKey: 'legal.nativeNotes.silero' },
     { name: 'NVIDIA Parakeet TDT 0.6B v3', version: null, license: 'CC-BY-4.0', source: 'https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3', noteKey: 'legal.nativeNotes.parakeet' },
+    { name: 'NVIDIA Nemotron 3.5 ASR Streaming 0.6B', version: null, license: 'OpenMDW-1.1', source: 'https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b', noteKey: 'legal.nativeNotes.nemotron' },
     // Riga 284 (0.1.52, 02/12/2026): i due file di openWakeWord v0.5.1 erano CC BY-NC-SA 4.0 (README di openWakeWord).
     // Riga 279 (0.1.53, 09/12/2026): rifatti da noi dalla fonte Google Apache-2.0 (`scripts/parola/rifai_modelli_parola.py`,
     // `PROVENIENZA-PAROLA.md`); di openWakeWord non resta nessun modello. «1» è la versione del modello Google su Kaggle.

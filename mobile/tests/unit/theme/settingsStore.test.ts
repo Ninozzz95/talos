@@ -487,7 +487,7 @@ describe('useSettingsStore', () => {
     it('AGENT-TOOLS-03 hydrates and persists one known switch while dropping unknown tools', async () => {
         prefs.set(TALOS_MOBILE_SETTINGS_KEY, JSON.stringify({
             agent_tools: {
-                library_search: false,
+                library_find: false,
                 future_shell: true,
             },
         }))
@@ -495,7 +495,7 @@ describe('useSettingsStore', () => {
 
         await store.hydrate()
 
-        expect(store.state.agent_tools.library_search).toBe(false)
+        expect(store.state.agent_tools.library_find).toBe(false)
         expect(store.state.agent_tools).not.toHaveProperty('future_shell')
         expect(store.state.agent_tools.library_context_policy_update).toBe(false)
         // ⛔ Contro il CATALOGO, non contro un numero: un conteggio scritto a
@@ -504,11 +504,11 @@ describe('useSettingsStore', () => {
         // deve valere e' che lo store rispecchi il catalogo, uno a uno.
         expect(Object.keys(store.state.agent_tools)).toHaveLength(TALOS_AGENT_TOOL_CONTROLS.length)
 
-        await store.setAgentToolEnabled('library_search', true)
+        await store.setAgentToolEnabled('library_find', true)
 
-        expect(store.state.agent_tools.library_search).toBe(true)
+        expect(store.state.agent_tools.library_find).toBe(true)
         const persisted = JSON.parse(prefs.get(TALOS_MOBILE_SETTINGS_KEY)!)
-        expect(persisted.agent_tools.library_search).toBe(true)
+        expect(persisted.agent_tools.library_find).toBe(true)
         expect(persisted.agent_tools).not.toHaveProperty('future_shell')
     })
 
@@ -518,15 +518,15 @@ describe('useSettingsStore', () => {
         const store = useSettingsStore()
 
         try {
-            await expect(store.setAgentToolEnabled('library_search', false))
+            await expect(store.setAgentToolEnabled('library_find', false))
                 .rejects.toThrow('native Preferences write failed')
-            expect(store.state.agent_tools.library_search).toBe(true)
+            expect(store.state.agent_tools.library_find).toBe(true)
             expect(prefs.has(TALOS_MOBILE_SETTINGS_KEY)).toBe(false)
 
-            await store.setAgentToolEnabled('library_search', false)
+            await store.setAgentToolEnabled('library_find', false)
 
-            expect(store.state.agent_tools.library_search).toBe(false)
-            expect(JSON.parse(prefs.get(TALOS_MOBILE_SETTINGS_KEY)!).agent_tools.library_search)
+            expect(store.state.agent_tools.library_find).toBe(false)
+            expect(JSON.parse(prefs.get(TALOS_MOBILE_SETTINGS_KEY)!).agent_tools.library_find)
                 .toBe(false)
         } finally {
             set.mockRestore()
@@ -546,7 +546,7 @@ describe('useSettingsStore', () => {
         const store = useSettingsStore()
 
         try {
-            const first = store.setAgentToolEnabled('library_search', false)
+            const first = store.setAgentToolEnabled('library_find', false)
             const second = store.setAgentToolEnabled('web_search', false)
             await Promise.resolve()
             const callsBeforeFirstSettlement = set.mock.calls.length
@@ -556,10 +556,10 @@ describe('useSettingsStore', () => {
 
             expect(callsBeforeFirstSettlement).toBe(1)
             expect(set).toHaveBeenCalledTimes(2)
-            expect(store.state.agent_tools.library_search).toBe(false)
+            expect(store.state.agent_tools.library_find).toBe(false)
             expect(store.state.agent_tools.web_search).toBe(false)
             const persisted = JSON.parse(prefs.get(TALOS_MOBILE_SETTINGS_KEY)!)
-            expect(persisted.agent_tools.library_search).toBe(false)
+            expect(persisted.agent_tools.library_find).toBe(false)
             expect(persisted.agent_tools.web_search).toBe(false)
         } finally {
             set.mockRestore()
@@ -748,7 +748,7 @@ describe('useSettingsStore', () => {
 
         try {
             const first = store.setToolPermissions({ write: 'allow' })
-            const second = store.setAgentToolEnabled('library_search', false)
+            const second = store.setAgentToolEnabled('library_find', false)
             await Promise.resolve()
 
             releaseFirst()
@@ -757,9 +757,9 @@ describe('useSettingsStore', () => {
             const persisted = JSON.parse(prefs.get(TALOS_MOBILE_SETTINGS_KEY)!)
             // Both survive, whatever order the native writes settled in.
             expect(persisted.tools.write).toBe('allow')
-            expect(persisted.agent_tools.library_search).toBe(false)
+            expect(persisted.agent_tools.library_find).toBe(false)
             expect(store.state.tools.write).toBe('allow')
-            expect(store.state.agent_tools.library_search).toBe(false)
+            expect(store.state.agent_tools.library_find).toBe(false)
         } finally {
             set.mockRestore()
         }

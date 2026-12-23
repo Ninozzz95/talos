@@ -7,9 +7,16 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { NativoFileRemoti } from '@/lib/remoto/fileRemoti'
 
 export interface TalosFileRemotiNativo extends NativoFileRemoti {
-    /** «Apri»: rifiutato (`FILE_NOT_OPENABLE`) per i pacchetti e gli eseguibili. */
+    /** «Apri»: rifiutato (`FILE_PACKAGE_REFUSED`) per i pacchetti e gli eseguibili. */
     apri(o: { percorsoLocale: string }): Promise<void>
     condividi(o: { percorsoLocale: string }): Promise<void>
+    /**
+     * Phone 0.1.56: «Apri con» della Libreria. `percorso` relativo alla cache, solo sotto
+     * `talos-open/`; ACTION_VIEW senza foglio di condivisione. `FILE_NOT_OPENABLE` se nessuna
+     * app lo apre; `FILE_PACKAGE_REFUSED` (mai «Condividi…») se è un pacchetto o un eseguibile;
+     * `FILE_OPEN_FAILED` (un errore, mai «Condividi…») se la copia non si legge o non c'è schermo.
+     */
+    apriCon(o: { percorso: string, mime: string }): Promise<void>
     /** Per «Salva in…»: la copia che `TalosFileExport.saveFile` accetta. */
     perSalvare(o: { percorsoLocale: string, nome: string }): Promise<{ percorso: string, byte: number }>
     /** «Togli dal dispositivo»: solo la copia locale. */

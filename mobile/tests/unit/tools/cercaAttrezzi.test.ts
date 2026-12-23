@@ -83,7 +83,7 @@ describe('cerca attrezzi — la scelta', () => {
             ['search the web for the weather', 'web_search'],
             ['remember my favourite colour', 'memory_write'],
             ['read my latest notifications', 'device_notifications_list'],
-            ['what did I write in my notes', 'notes_list'],
+            ['what did I write in my notes', 'notes_find'],
             // «check» vale anche «search» (CA-13): non deve portare la batteria verso una ricerca
             ['check battery level', 'device_status'],
             ['check my calendar for tomorrow', 'calendar_read'],
@@ -184,9 +184,9 @@ describe('cerca attrezzi — l\'attrezzo che vede il modello', () => {
     /*
      * CA-13 — banco sul Pad del 02/10 (Qwen3-4B, «solo ora e web»): «nella mia libreria trovi un pdf sulle tasse?» →
      * la ricerca metteva per primo library_file_origin, il modello lo chiamava con un id inventato. Cercare un file è
-     * library_search: deve venire prima.
+     * library_find: deve venire prima.
      */
-    it('CA-13 cercare un file nella libreria mette library_search per primo', () => {
+    it('CA-13 cercare un file nella libreria mette library_find per primo', () => {
         const voci = TALOS_IT_MESSAGES.agentTools.tools as Record<string, { title?: string, description?: string }>
         const etichette = (nome: string) => [voci[nome]?.title, voci[nome]?.description].filter(Boolean).join(' ')
         for (const query of [
@@ -196,7 +196,7 @@ describe('cerca attrezzi — l\'attrezzo che vede il modello', () => {
             'find pdf on taxes in library', 'check if there is a PDF on taxes in the library',
         ]) {
             expect({ query, primo: talosCercaNelCatalogo(offerti, query, 3, etichette)[0] })
-                .toEqual({ query, primo: 'library_search' })
+                .toEqual({ query, primo: 'library_find' })
         }
     })
 

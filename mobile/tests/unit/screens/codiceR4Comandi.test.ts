@@ -105,4 +105,19 @@ describe('rinomina (K3-C3a)', () => {
         expect(TALOS_IT_MESSAGES.harness.r4CmdDuplicateHint).toBe('Un ramo con la stessa storia: TALOS risponde di nuovo (una richiesta in più)')
         expect(TALOS_EN_MESSAGES.harness.r4CmdDuplicateHint).toBe('A branch with the same history: TALOS answers again (one more request)')
     })
+    // Row 19 (198-199): with nothing to resume, «Resume» is off and its subtitle says when it lights up; only «Resume»
+    it('CMD-RIP the command «Resume» follows the ▶: off with nothing to resume, with the reason as subtitle', async () => {
+        const w = await tavolozza({ nienteDaRiprendere: true })
+        const voce = document.body.querySelector('[data-comando="riprendi"]')!
+        expect(voce.hasAttribute('disabled')).toBe(true)
+        expect(voce.textContent).toContain('Nothing to resume: it lights up after a Stop, an error or an interruption')
+        for (const id of ['rinomina', 'duplica', 'compatta']) expect(document.body.querySelector(`[data-comando="${id}"]`)!.hasAttribute('disabled'), id).toBe(false)
+        w.unmount()
+        document.body.innerHTML = ''
+        const acceso = await tavolozza({ nienteDaRiprendere: false })
+        expect(document.body.querySelector('[data-comando="riprendi"]')!.hasAttribute('disabled')).toBe(false)
+        expect(document.body.querySelector('[data-comando="riprendi"]')!.textContent).toContain('Pick up an interrupted turn')
+        acceso.unmount()
+        expect(TALOS_IT_MESSAGES.harness.r4ResumeNothing).toBe('Niente da riprendere: si accende dopo uno Stop, un errore o un’interruzione')
+    })
 })

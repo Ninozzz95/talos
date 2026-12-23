@@ -1,5 +1,7 @@
 package ai.talos.agent
 
+import ai.talos.agent.ponte.TalosBersaglioDiSe
+import ai.talos.agent.ponte.TalosIndirizziPropri
 import ai.talos.agent.ponte.TalosSentinelle
 import android.content.Context
 import android.net.nsd.NsdManager
@@ -338,11 +340,13 @@ object TalosPonteAdb {
      * Shizuku, per la stessa ragione.
      */
     fun collegato(context: Context): Boolean {
-        val esito = esegui(context, listOf("devices"), attesaMs = 10_000)
-        val riga = esito.uscita.lines().drop(1)
-            .map { it.trim() }
-            .firstOrNull { it.isNotEmpty() && it.endsWith("device") }
-            ?: return false
+        /*
+         * ⛔⛔ «Collegato» vuol dire che c'è il NOSTRO transport (audit 11/12, riga 42): prima bastava una riga
+         * qualunque in stato `device`, anche di un altro telefono. La regola sta in `TalosBersaglioDiSe`.
+         */
+        val collegati = transportCollegati(context)
+        val propri = TalosIndirizziPropri.delDispositivo()
+        if (TalosBersaglioDiSe.decidi(collegati, propri) !is TalosBersaglioDiSe.Bersaglio.Legato) return false
         /*
          * ⭐ L'INDIRIZZO DEL PROSSIMO RIAGGANCIO SI IMPARA QUI, GRATIS.
          *
@@ -354,10 +358,21 @@ object TalosPonteAdb {
          * Il perché in una riga: la sentinella mDNS accesa NEL momento della
          * caduta non ha ancora sentito nulla, e il riaggancio ricadeva nel
          * censimento da sei secondi. Vedi `TalosSentinellaMdns.ricorda`.
+         *
+         * ⛔ Si impara il primo transport PROPRIO, mai quello di un altro telefono.
          */
-        indirizzoDi(riga)?.let { TalosSentinelle.collegamento.ricorda(it) }
+        collegati.firstOrNull { TalosBersaglioDiSe.decidi(listOf(it), propri) is TalosBersaglioDiSe.Bersaglio.Legato }
+            ?.let { TalosSentinelle.collegamento.ricorda(it) }
         return true
     }
+
+    /** I transport in stato `device` con un `ip:porta`, come li stampa `adb devices`. */
+    private fun transportCollegati(context: Context): List<String> =
+        TalosBersaglioDiSe.collegatiDa(esegui(context, listOf("devices"), attesaMs = 10_000).uscita)
+
+    /** Il bersaglio del prossimo `-s`: il nostro transport, o perché non c'è. */
+    private fun bersaglioDiSe(context: Context): TalosBersaglioDiSe.Bersaglio =
+        TalosBersaglioDiSe.decidi(transportCollegati(context), TalosIndirizziPropri.delDispositivo())
 
     /**
      * La prima colonna di `adb devices`, se è davvero un `indirizzo:porta`.
@@ -366,13 +381,7 @@ object TalosPonteAdb {
      * finirebbe in `adb connect` come indirizzo, e fallirebbe ogni volta senza
      * dire perché.
      */
-    internal fun indirizzoDi(riga: String): String? {
-        val primo = riga.split(Regex("\\s+")).firstOrNull()?.trim().orEmpty()
-        if (primo.count { it == ':' } != 1) return null
-        val porta = primo.substringAfterLast(':').toIntOrNull() ?: return null
-        if (porta !in 1..65_535) return null
-        return primo.takeIf { it.substringBeforeLast(':').isNotBlank() }
-    }
+    internal fun indirizzoDi(riga: String): String? = TalosBersaglioDiSe.indirizzoDi(riga)
 
     /**
      * ⭐ La shell. È il punto di tutto il file.
@@ -425,9 +434,26 @@ object TalosPonteAdb {
         if (comando.isEmpty()) return Esito(false, motivo = "no-command")
         if (comando[0] !in ammessi) return Esito(false, motivo = "program-not-allowed")
 
-        var esito = esegui(context, listOf("shell") + comando, attesaMs = 30_000, ingresso = ingresso)
+        /*
+         * ⛔⛔ LEGATO A QUESTO DISPOSITIVO, con `-s` (audit 11/12, riga 42). `adb shell` nudo lascia scegliere ad adb:
+         * con la porta fissa e il TLS insieme fallisce con «more than one device», e con un solo transport estraneo
+         * agirebbe sull'altro telefono. Se il nostro non c'è si prova il riaggancio (che si collega solo a indirizzi
+         * propri) e, se ancora non c'è, non si esegue.
+         */
+        var bersaglio = when (val b = bersaglioDiSe(context)) {
+            is TalosBersaglioDiSe.Bersaglio.Legato -> b.indirizzo
+            else -> {
+                val perche = if (b is TalosBersaglioDiSe.Bersaglio.SoloEstranei) "bridge-foreign-only" else "bridge-not-connected"
+                if (!riagganciaSeStaccato || !riaggancia(context)) return Esito(false, motivo = perche)
+                (bersaglioDiSe(context) as? TalosBersaglioDiSe.Bersaglio.Legato)?.indirizzo
+                    ?: return Esito(false, motivo = perche)
+            }
+        }
+        var esito = esegui(context, listOf("-s", bersaglio, "shell") + comando, attesaMs = 30_000, ingresso = ingresso)
         if (riagganciaSeStaccato && staccato(esito) && riaggancia(context)) {
-            esito = esegui(context, listOf("shell") + comando, attesaMs = 30_000, ingresso = ingresso)
+            // Dopo un riaggancio il transport può avere un indirizzo nuovo: si rilegge, non si riusa quello caduto.
+            bersaglio = (bersaglioDiSe(context) as? TalosBersaglioDiSe.Bersaglio.Legato)?.indirizzo ?: bersaglio
+            esito = esegui(context, listOf("-s", bersaglio, "shell") + comando, attesaMs = 30_000, ingresso = ingresso)
         }
         if (staccato(esito)) return esito.copy(motivo = "bridge-not-connected")
         // Stessa trappola del percorso Shizuku: `cmd` e `settings` escono con 0

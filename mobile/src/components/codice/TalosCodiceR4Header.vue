@@ -33,6 +33,8 @@ defineProps<{
     conSessione?: boolean
     /** ⛔ RA-11 (revisione avversariale R-M4, 21/10/2026): sulla sessione di un PC Esporta e Condividi si fanno dal PC; qui il perché. */
     soloDalPc?: string
+    /** Riga 19 (decisioni 198-199): niente da riprendere, ▷ spento col perché nel titolo, come il PC. Assente = come prima. */
+    nienteDaRiprendere?: boolean
 }>()
 const emit = defineEmits<{ indietro: [], riprendi: [], compatta: [], dettagli: [], hook: [], comandi: [], doctor: [], pannello: [], esporta: [], condividi: [] }>()
 
@@ -98,8 +100,8 @@ function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' 
             data-testid="talos-codice-r4-riprendi-in-vista"
             class="talos-pressable hidden min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--talos-text)] disabled:opacity-50 sm:inline-flex"
             :aria-label="$t('harness.r4Resume')"
-            :title="$t('harness.r4Resume')"
-            :disabled="occupato"
+            :title="nienteDaRiprendere ? $t('harness.r4ResumeNothing') : $t('harness.r4Resume')"
+            :disabled="occupato || nienteDaRiprendere"
             @click="emit('riprendi')"
         >
             <Play class="size-5" aria-hidden="true" />
@@ -165,7 +167,8 @@ function scegli(azione: 'riprendi' | 'compatta' | 'hook' | 'doctor' | 'esporta' 
                         type="button"
                         data-testid="talos-codice-r4-riprendi"
                         class="talos-codice-r4-azione"
-                        :disabled="occupato"
+                        :title="nienteDaRiprendere ? $t('harness.r4ResumeNothing') : undefined"
+                        :disabled="occupato || nienteDaRiprendere"
                         @click="scegli('riprendi')"
                     >
                         <Play class="talos-codice-r4-azione-icona" aria-hidden="true" />

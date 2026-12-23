@@ -14,6 +14,7 @@
  * `processiDagliEventi` legge solo quelli): stesso risultato, meno memoria su una sessione lunga.
  */
 import { analizzaComandoR4, type AnalisiComandoR4, type FamigliaR4 } from './comandoShellR4'
+import { comandoPerLoSchermoR4 } from './maschereArgomentiR4'
 import processi from './testi/processi-scheda-r4.json'
 import kernel from './testi/kernel-prova-r4.json'
 import errori from './testi/errori-processi-r4.json'
@@ -134,7 +135,10 @@ export function eventoAttrezzoR4(evento: Record<string, unknown>, { ricevutoA, g
             durataMs: Number.isFinite(evento.durataMs) ? evento.durataMs : null,
             comando: typeof evento.comando === 'string' ? evento.comando : null,
             cwd: typeof evento.cwd === 'string' ? evento.cwd : null,
-            rifiutato: typeof content === 'string' && /^\s*REFUSED\b/u.test(content),
+            /* ⛔ Cura 0.2.9 (Pad 18/12): since 03/11 the kernel writes the person's no on the card as `DECLINED.` with
+               `isError: false` and no `exitCode` (`comeNoDellaPersona`, talosHarness.mjs:770-779). Read only as `REFUSED`, a denied
+               command fell to exit 0 = «Succeeded». As the desktop (`legacy/app.js:26007`, `esitoDettoNo` of esito-comando.js:311). */
+            rifiutato: typeof content === 'string' && /^\s*(?:REFUSED\b|DECLINED\.)/u.test(content),
             doppione: evento.duplicate === true,
             senzaSuite: provaSenzaSuiteR4(content),
             nessunTest: provaSenzaTestEseguitiR4(content),
@@ -230,7 +234,8 @@ export function processiDagliEventiR4(eventi: VoceAttrezzoR4[] = [], { adesso = 
         } else if (e.type === 'ToolCallArgs' && avviati.has(e.toolCallId)) {
             argomenti.set(e.toolCallId, (argomenti.get(e.toolCallId) || '') + String(e.delta ?? ''))
             const p = avviati.get(e.toolCallId)!
-            p.comando = comandoDagliArgomentiR4(argomenti.get(e.toolCallId))
+            // ⛔ Cura 0.2.9 (Pad): il comando va a schermo (Processi), quindi nella forma della carta del nucleo (`maschereArgomentiR4.ts`)
+            p.comando = comandoPerLoSchermoR4(comandoDagliArgomentiR4(argomenti.get(e.toolCallId)))
             p.descrizione = descrizioneDagliArgomentiR4(argomenti.get(e.toolCallId))
             if (p.stato === 'in-avvio' && p.comando) p.stato = 'in-corso'
         } else if (e.type === 'ToolCallResult' && avviati.has(e.toolCallId)) {
@@ -250,7 +255,7 @@ export function processiDagliEventiR4(eventi: VoceAttrezzoR4[] = [], { adesso = 
             else if (Number.isFinite(p.ricevutoA) && Number.isFinite(e.ricevutoA) && (e.ricevutoA as number) - (p.ricevutoA as number) >= RISOLUZIONE_ARRIVI_MS) p.durataMs = (e.ricevutoA as number) - (p.ricevutoA as number)
             if (e.inSfondo === true && e.rifiutato !== true && e.senzaSuite !== true) p.durataMs = p.durataSfondoMs ?? null
             if (!p.comando && typeof e.comando === 'string' && e.comando.trim()) {
-                p.comando = e.comando.trim()
+                p.comando = comandoPerLoSchermoR4(e.comando.trim())
                 if (p.stato === 'in-avvio') p.stato = 'in-corso'
             }
             if (typeof e.cwd === 'string' && e.cwd.trim()) p.cwd = e.cwd.trim()
@@ -325,7 +330,9 @@ export function datiProcessoR4(p: ProcessoGrezzoR4, lingua: string): ProcessoR4 
             : stato === 'non-eseguito' && p.senzaSuite === true ? tr('processi.process.noTestSuite')
                 : [durata, !descrittore.vivo && Number.isFinite(p.uscita) ? tr('processi.process.exitCode', { codice: p.uscita }) : null].filter(Boolean).join(' · ') || (descrittore.vivo ? '' : '—')
     const chi = p.chi === 'tu' ? tr('processi.process.whoYou') : tr('processi.process.whoAgent', { giro: p.giro ?? '—' })
-    const fermo = stato !== 'in-sfondo' && Number.isFinite(p.fermoDaMs) && (p.fermoDaMs as number) >= SOGLIA_ATTESA_MS
+    // Pad 19/12/2026: sulla carta del consenso non gira niente, il silenzio è la persona che decide; il conto riparte dal sì
+    // (`ApprovalResolved` rimette `ricevutoA`). La riga grezza resta uguale al desktop (PRC-02): cambia solo ciò che si dice.
+    const fermo = stato !== 'in-sfondo' && stato !== 'in-consenso' && Number.isFinite(p.fermoDaMs) && (p.fermoDaMs as number) >= SOGLIA_ATTESA_MS
         ? tr('processi.process.silent', { secondi: Math.round((p.fermoDaMs as number) / 1000) })
         : null
     const analisi = analizzaComandoR4(p.comando || '')

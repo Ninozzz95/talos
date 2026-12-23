@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
-import { useTalosMobileDictation } from '@/composables/useTalosMobileDictation'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { talosCaricaNumeriDettati, talosDictationFallbackKey, useTalosMobileDictation } from '@/composables/useTalosMobileDictation'
+import { TALOS_EN_MESSAGES } from '@/i18n/locales/en'
+import { TALOS_IT_MESSAGES } from '@/i18n/locales/it'
 import type { TalosDictationEngine, TalosDictationEvents } from '@/services/dictation'
 import { effectScope } from 'vue'
 import { talosAzzeraVocePerTest, talosVoceInCorso } from '@/lib/voce/voceInCorso'
@@ -337,6 +339,97 @@ describe('native visibility inversion (F4-#18)', () => {
  * arrivato dopo lo stop veniva scartato, ed era giusto per il riconoscitore di sistema; per un motore che lo dichiara
  * (`attendeIlFinale`) quell'ultimo testo è la ragione per cui esiste.
  */
+describe('DETT-ITN numbers in digits on the final text only (029, owner 18/12/2026)', () => {
+    async function detta(opzioni: { language?: string, numeriInCifre?: boolean }) {
+        const { engine, events } = engineStub({ attendeIlFinale: true })
+        const onTranscript = vi.fn()
+        let campo = ''
+        const dictation = useTalosMobileDictation({
+            base: () => campo, onTranscript: (t) => { campo = t; onTranscript(t) }, engine,
+            ...(opzioni.language ? { language: () => opzioni.language! } : {}),
+            ...(opzioni.numeriInCifre !== undefined ? { numeriInCifre: () => opzioni.numeriInCifre! } : {}),
+        })
+        await flush()
+        await dictation.toggle()
+        events().onPartial('ci vediamo alle nove e mezza')
+        const parziale = onTranscript.mock.calls.at(-1)?.[0]
+        await dictation.toggle()
+        events().onPartial('Ci vediamo alle nove e mezza.')
+        await talosCaricaNumeriDettati() // 029: the number reader loads on demand; the final waits for it
+        await flush()
+        return { parziale, finale: onTranscript.mock.calls.at(-1)?.[0] }
+    }
+
+    it('DETT-ITN-01: in Italian the FINAL text gets the digits, the live partial stays as the engine gave it', async () => {
+        const { parziale, finale } = await detta({ language: 'it-IT' })
+        expect(parziale).toBe('ci vediamo alle nove e mezza')
+        expect(finale).toBe('Ci vediamo alle 9:30.')
+    })
+
+    it('DETT-ITN-02 THE OTHER WAY: numeriInCifre false leaves the final text as spoken', async () => {
+        const { finale } = await detta({ language: 'it-IT', numeriInCifre: false })
+        expect(finale).toBe('Ci vediamo alle nove e mezza.')
+    })
+
+    it('DETT-ITN-03 THE OTHER WAY: another language is never touched', async () => {
+        const { finale } = await detta({ language: 'en-US' })
+        expect(finale).toBe('Ci vediamo alle nove e mezza.')
+    })
+})
+
+/**
+ * 029 (18/12/2026): the number reader left the first chunk (679,993 > 669,000 bytes). It loads when a dictation starts,
+ * never when digits are off, and a final that comes before it waits for it instead of being lost.
+ */
+describe('DETT-ITN-PIGRO the number reader loads on demand (029, first-chunk gate)', () => {
+    const LETTORE = '../../../../harness-ui/src/dettatura/numeri-dettati-it.mjs'
+    async function fresco(apri: Promise<void>) {
+        vi.resetModules()
+        const caricato = vi.fn()
+        vi.doMock(LETTORE, async () => {
+            caricato()
+            await apri
+            return vi.importActual(LETTORE)
+        })
+        const { useTalosMobileDictation: crea } = await import('@/composables/useTalosMobileDictation')
+        return { crea, caricato }
+    }
+    async function detta(crea: typeof useTalosMobileDictation, numeriInCifre: boolean) {
+        const { engine, events } = engineStub({ attendeIlFinale: true })
+        const onTranscript = vi.fn()
+        let campo = ''
+        const dictation = crea({ base: () => campo, onTranscript: (t) => { campo = t; onTranscript(t) }, engine,
+            language: () => 'it-IT', numeriInCifre: () => numeriInCifre })
+        await flush()
+        await dictation.toggle()
+        events().onPartial('alle nove e mezza')
+        await dictation.toggle()
+        return { onTranscript, finale: () => events().onPartial('Alle nove e mezza.') }
+    }
+    afterEach(() => { vi.doUnmock(LETTORE); vi.resetModules() })
+
+    it('DETT-ITN-PIGRO-01 THE OTHER WAY: with digits off the reader is never loaded and the final is written as spoken', async () => {
+        const { crea, caricato } = await fresco(Promise.resolve())
+        const { onTranscript, finale } = await detta(crea, false)
+        finale()
+        await flush()
+        expect(caricato).not.toHaveBeenCalled()
+        expect(onTranscript.mock.calls.at(-1)?.[0]).toBe('Alle nove e mezza.')
+    })
+
+    it('DETT-ITN-PIGRO-02: the load starts with the dictation, and a final that arrives first waits for it', async () => {
+        let apri!: () => void
+        const { crea, caricato } = await fresco(new Promise<void>((r) => { apri = r }))
+        const { onTranscript, finale } = await detta(crea, true)
+        await flush()
+        expect(caricato).toHaveBeenCalledTimes(1)
+        finale()
+        expect(onTranscript.mock.calls.at(-1)?.[0]).toBe('alle nove e mezza')
+        apri()
+        await vi.waitFor(() => expect(onTranscript.mock.calls.at(-1)?.[0]).toBe('Alle 9:30.'))
+    })
+})
+
 describe('useTalosMobileDictation — il testo finale dopo lo stop (N12)', () => {
     it('DETT-N12-01: con un motore che attende il finale, il testo arrivato DOPO lo stop sostituisce quello vivo', async () => {
         const { engine, events } = engineStub({ attendeIlFinale: true })
@@ -549,5 +642,14 @@ describe('DETT-LINGUA la lingua sentita dal motore', () => {
         expect(talosVoceInCorso()).toBe(true)
         scope.stop()
         expect(talosVoceInCorso()).toBe(false)
+    })
+})
+
+describe('0.1.54 — l avviso di ripiego dice il motivo giusto', () => {
+    it('il modello ancora in verifica ha la sua frase, in inglese e in italiano; gli altri ripieghi restano «non ha finito»', () => {
+        expect(talosDictationFallbackKey('TALOS_ASR_DA_VERIFICARE')).toBe('chat.dictationLocalVerifying')
+        expect(talosDictationFallbackKey('TALOS_ASR_MIC_BUSY')).toBe('chat.dictationLocalFallback')
+        expect(TALOS_EN_MESSAGES.chat.dictationLocalVerifying).toMatch(/still being checked.*system recognizer/)
+        expect(TALOS_IT_MESSAGES.chat.dictationLocalVerifying).toMatch(/ancora in verifica.*riconoscitore di sistema/)
     })
 })

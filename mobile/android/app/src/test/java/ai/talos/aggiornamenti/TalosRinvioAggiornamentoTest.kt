@@ -1,8 +1,11 @@
 package ai.talos.aggiornamenti
 
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -15,33 +18,34 @@ import org.junit.Test
  * `TalosTransferSession.resolveOn`; per l'aggiornamento mancava. Le regole sono quelle di Obtainium (`http_service.dart:185-240`):
  * rinvii seguiti a mano, un tetto, mai da https a http, nessuna credenziale all'altro host.
  *
- * Nessun server vero: `risolvi` riceve chi apre le connessioni, e qui le apre un GitHub finto che risponde per indirizzo.
+ * Nessun server vero: `risolvi` riceve il client, e qui è un OkHttp il cui primo intercettore fa da GitHub finto e risponde per
+ * indirizzo prima di toccare la rete. Il resolver protetto e le prese vere sono in `ai.talos.TalosRinvioAggiornamentoDnsTest`.
  */
 class TalosRinvioAggiornamentoTest {
 
     private class Risposta(val stato: Int, val intestazioni: Map<String, String> = emptyMap())
 
-    /** Una connessione finta: risponde con lo stato e le intestazioni dati, e ricorda come è stata usata. */
-    private class Finta(url: URL, private val risposta: Risposta) : HttpURLConnection(url) {
-        var richiestaAutorizzazione: String? = null
-        override fun connect() = Unit
-        override fun disconnect() = Unit
-        override fun usingProxy() = false
-        override fun getResponseCode() = risposta.stato
-        override fun getHeaderField(name: String?): String? =
-            risposta.intestazioni.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
-        override fun setRequestProperty(key: String?, value: String?) {
-            if (key.equals("Authorization", ignoreCase = true)) richiestaAutorizzazione = value
-            super.setRequestProperty(key, value)
-        }
-    }
-
     private class GitHubFinto(private val risposte: Map<String, Risposta>) {
-        val aperte = mutableListOf<Finta>()
-        val apri: (URL) -> HttpURLConnection = { url ->
-            val risposta = risposte[url.toString()] ?: throw AssertionError("richiesta inattesa: $url")
-            Finta(url, risposta).also { aperte += it }
-        }
+        val richieste = mutableListOf<Request>()
+        val client: OkHttpClient = OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor(Interceptor { catena ->
+                val richiesta = catena.request()
+                richieste += richiesta
+                val risposta = risposte[richiesta.url.toString()] ?: throw AssertionError("richiesta inattesa: ${richiesta.url}")
+                Response.Builder()
+                    .request(richiesta)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(risposta.stato)
+                    .message("finta")
+                    .apply { risposta.intestazioni.forEach { (nome, valore) -> header(nome, valore) } }
+                    .build()
+            })
+            .build()
+
+        fun risolvi(origine: String, adesso: () -> Long, rifiuto: () -> String? = { null }) =
+            TalosRinvioAggiornamento.risolvi(origine, client, rifiuto, adesso)
     }
 
     private val origine = "https://github.com/Ninozzz95/talos/releases/download/mobile-v0.1.46/TALOS-0.1.46.apk"
@@ -56,11 +60,11 @@ class TalosRinvioAggiornamentoTest {
     @Test
     fun `UPD-RIN-01 un 302 verso un altro host torna l'indirizzo firmato, senza richiederlo`() {
         val gh = GitHubFinto(mapOf(origine to rinvio(firmato)))
-        val risolto = TalosRinvioAggiornamento.risolvi(origine, gh.apri, adesso)
+        val risolto = gh.risolvi(origine, adesso)
         assertEquals(firmato, risolto.url)
-        assertEquals("solo github.com è stato interrogato", listOf(origine), gh.aperte.map { it.url.toString() })
-        assertEquals("HEAD", gh.aperte.single().requestMethod)
-        assertTrue("i rinvii si seguono a mano", !gh.aperte.single().instanceFollowRedirects)
+        assertEquals("solo github.com è stato interrogato", listOf(origine), gh.richieste.map { it.url.toString() })
+        assertEquals("HEAD", gh.richieste.single().method)
+        assertEquals("byte come sono, niente gzip", "identity", gh.richieste.single().header("Accept-Encoding"))
     }
 
     @Test
@@ -71,51 +75,51 @@ class TalosRinvioAggiornamentoTest {
             altroPercorso to rinvio("/Ninozzz95/talos-nuovo/releases/download/mobile-v0.1.46/x.apk", 307),
             "https://github.com/Ninozzz95/talos-nuovo/releases/download/mobile-v0.1.46/x.apk" to rinvio(firmato),
         ))
-        assertEquals(firmato, TalosRinvioAggiornamento.risolvi(origine, gh.apri, adesso).url)
-        assertEquals(3, gh.aperte.size)
+        assertEquals(firmato, gh.risolvi(origine, adesso).url)
+        assertEquals(3, gh.richieste.size)
     }
 
     @Test
     fun `UPD-RIN-03 oltre cinque rinvii sullo stesso host e' un rifiuto definitivo`() {
         val passi = (0..6).map { "https://github.com/a/$it" }
         val gh = GitHubFinto(passi.zipWithNext().associate { (da, a) -> da to rinvio(a) })
-        rifiutato("troppi-rinvii") { TalosRinvioAggiornamento.risolvi(passi[0], gh.apri, adesso) }
-        assertEquals(TalosRinvioAggiornamento.MASSIMO_SALTI + 1, gh.aperte.size)
+        rifiutato("troppi-rinvii") { gh.risolvi(passi[0], adesso) }
+        assertEquals(TalosRinvioAggiornamento.MASSIMO_SALTI + 1, gh.richieste.size)
     }
 
     @Test
     fun `UPD-RIN-04 da https a http e' un rifiuto definitivo`() {
         val gh = GitHubFinto(mapOf(origine to rinvio("http://release-assets.githubusercontent.com/x?se=2026-10-26T11%3A27%3A46Z")))
-        rifiutato("rinvio-non-sicuro") { TalosRinvioAggiornamento.risolvi(origine, gh.apri, adesso) }
+        rifiutato("rinvio-non-sicuro") { gh.risolvi(origine, adesso) }
     }
 
     @Test
     fun `UPD-RIN-05 una risposta diretta torna lo stesso indirizzo, e la fonte di prova resta su 127_0_0_1`() {
         val diretto = "http://127.0.0.1:4391/download/v0.1.90/TALOS-0.1.90.apk"
-        assertEquals(diretto, TalosRinvioAggiornamento.risolvi(diretto, GitHubFinto(mapOf(diretto to Risposta(200))).apri, adesso).url)
+        assertEquals(diretto, GitHubFinto(mapOf(diretto to Risposta(200))).risolvi(diretto, adesso).url)
         val firmatoDiProva = "http://127.0.0.1:4392/firmato/v0.1.90/TALOS-0.1.90.apk?se=2026-10-26T11%3A27%3A46Z"
-        assertEquals(firmatoDiProva, TalosRinvioAggiornamento.risolvi(diretto, GitHubFinto(mapOf(diretto to rinvio(firmatoDiProva))).apri, adesso).url)
+        assertEquals(firmatoDiProva, GitHubFinto(mapOf(diretto to rinvio(firmatoDiProva))).risolvi(diretto, adesso).url)
         // http fuori da 127.0.0.1 no, nemmeno partendo dalla fonte di prova
         rifiutato("rinvio-non-sicuro") {
-            TalosRinvioAggiornamento.risolvi(diretto, GitHubFinto(mapOf(diretto to rinvio("http://example.com/x"))).apri, adesso)
+            GitHubFinto(mapOf(diretto to rinvio("http://example.com/x"))).risolvi(diretto, adesso)
         }
     }
 
     @Test
     fun `UPD-RIN-06 la scadenza viene da se= o da X-Amz, in tempo monotono, e senza resta ignota`() {
         val gh = GitHubFinto(mapOf(origine to rinvio(firmato)))
-        assertEquals(1_000_000L + 3_600_000L, TalosRinvioAggiornamento.risolvi(origine, gh.apri, adesso).deadlineMs)
+        assertEquals(1_000_000L + 3_600_000L, gh.risolvi(origine, adesso).deadlineMs)
 
         val amz = "https://objects.githubusercontent.com/x?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Date=20261026T102746Z&X-Amz-Expires=1800&X-Amz-Signature=y"
         assertEquals(1_000_000L + 1_800_000L,
-            TalosRinvioAggiornamento.risolvi(origine, GitHubFinto(mapOf(origine to rinvio(amz))).apri, adesso).deadlineMs)
+            GitHubFinto(mapOf(origine to rinvio(amz))).risolvi(origine, adesso).deadlineMs)
 
         val senza = "https://release-assets.githubusercontent.com/x?sig=z"
         assertEquals(Long.MIN_VALUE,
-            TalosRinvioAggiornamento.risolvi(origine, GitHubFinto(mapOf(origine to rinvio(senza))).apri, adesso).deadlineMs)
+            GitHubFinto(mapOf(origine to rinvio(senza))).risolvi(origine, adesso).deadlineMs)
         // senza `Date` del server la durata non si può misurare: ignota, mai inventata
         val senzaData = GitHubFinto(mapOf(origine to Risposta(302, mapOf("Location" to firmato))))
-        assertEquals(Long.MIN_VALUE, TalosRinvioAggiornamento.risolvi(origine, senzaData.apri, adesso).deadlineMs)
+        assertEquals(Long.MIN_VALUE, senzaData.risolvi(origine, adesso).deadlineMs)
     }
 
     /**
@@ -127,14 +131,14 @@ class TalosRinvioAggiornamentoTest {
     fun `UPD-RIN-11 una firma piu' corta del margine del runner non ha scadenza, se no si rifirma all'infinito`() {
         val corta = "https://objects.githubusercontent.com/x?X-Amz-Date=20261026T102746Z&X-Amz-Expires=300&X-Amz-Signature=y"
         assertEquals(Long.MIN_VALUE,
-            TalosRinvioAggiornamento.risolvi(origine, GitHubFinto(mapOf(origine to rinvio(corta))).apri, adesso).deadlineMs)
+            GitHubFinto(mapOf(origine to rinvio(corta))).risolvi(origine, adesso).deadlineMs)
         val venti = "https://release-assets.githubusercontent.com/x?se=2026-10-26T10%3A28%3A06Z&sig=z"
         assertEquals(Long.MIN_VALUE,
-            TalosRinvioAggiornamento.risolvi(origine, GitHubFinto(mapOf(origine to rinvio(venti))).apri, adesso).deadlineMs)
+            GitHubFinto(mapOf(origine to rinvio(venti))).risolvi(origine, adesso).deadlineMs)
         // appena sopra il margine la scadenza c'è, e il runner rifirmerà prima del 403
         val sopra = "https://objects.githubusercontent.com/x?X-Amz-Date=20261026T102746Z&X-Amz-Expires=301&X-Amz-Signature=y"
         assertEquals(1_000_000L + 301_000L,
-            TalosRinvioAggiornamento.risolvi(origine, GitHubFinto(mapOf(origine to rinvio(sopra))).apri, adesso).deadlineMs)
+            GitHubFinto(mapOf(origine to rinvio(sopra))).risolvi(origine, adesso).deadlineMs)
     }
 
     @Test
@@ -144,33 +148,43 @@ class TalosRinvioAggiornamentoTest {
             "https://github.com/Ninozzz95/talos/releases/download/mobile-v0.1.46b/TALOS-0.1.46.apk" to Risposta(200),
         ))
         assertEquals("https://github.com/Ninozzz95/talos/releases/download/mobile-v0.1.46b/TALOS-0.1.46.apk",
-            TalosRinvioAggiornamento.risolvi(origine, gh.apri, adesso).url)
+            gh.risolvi(origine, adesso).url)
     }
 
     @Test
     fun `UPD-RIN-08 nessuna credenziale mandata, a nessun host`() {
         val gh = GitHubFinto(mapOf(origine to rinvio(firmato)))
-        TalosRinvioAggiornamento.risolvi(origine, gh.apri, adesso)
-        assertTrue(gh.aperte.all { it.richiestaAutorizzazione == null })
+        gh.risolvi(origine, adesso)
+        assertTrue(gh.richieste.isNotEmpty())
+        assertTrue(gh.richieste.all { it.header("Authorization") == null && it.header("Cookie") == null })
     }
 
     @Test
     fun `UPD-RIN-09 un 3xx senza Location e' un rifiuto definitivo, non un giro infinito`() {
         val gh = GitHubFinto(mapOf(origine to Risposta(302, mapOf("Date" to dataServer))))
-        rifiutato("rinvio-senza-indirizzo") { TalosRinvioAggiornamento.risolvi(origine, gh.apri, adesso) }
-        assertEquals(1, gh.aperte.size)
+        rifiutato("rinvio-senza-indirizzo") { gh.risolvi(origine, adesso) }
+        assertEquals(1, gh.richieste.size)
     }
 
     @Test
     fun `UPD-RIN-10 un guasto di rete resta un guasto da riprovare, non un rifiuto`() {
-        val apri: (URL) -> HttpURLConnection = { throw IOException("rete giù") }
+        val giu = OkHttpClient.Builder().addInterceptor(Interceptor { throw IOException("rete giù") }).build()
         try {
-            TalosRinvioAggiornamento.risolvi(origine, apri, adesso)
+            TalosRinvioAggiornamento.risolvi(origine, giu, { null }, adesso)
             fail("doveva lanciare")
         } catch (rifiuto: TalosRinvioRifiutato) {
             fail("un guasto di rete non è un rifiuto: ${rifiuto.motivo}")
         } catch (atteso: IOException) {
             assertEquals("rete giù", atteso.message)
+        }
+    }
+
+    /** ⛔ 0.1.56: se il resolver protetto ha rifiutato l'indirizzo, il guasto che OkHttp alza diventa un rifiuto col suo codice. */
+    @Test
+    fun `UPD-RIN-12 un indirizzo rifiutato dal resolver protetto e' un rifiuto definitivo col suo codice`() {
+        val giu = OkHttpClient.Builder().addInterceptor(Interceptor { throw java.net.UnknownHostException("TALOS_WEB_URL_BLOCKED:address") }).build()
+        rifiutato("TALOS_WEB_URL_BLOCKED:address") {
+            TalosRinvioAggiornamento.risolvi(origine, giu, { "TALOS_WEB_URL_BLOCKED:address" }, adesso)
         }
     }
 

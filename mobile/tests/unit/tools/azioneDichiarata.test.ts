@@ -96,4 +96,19 @@ describe('P4-quinquies — il rilevatore delle frasi di esito', () => {
         expect(talosAzioneDichiarata('Perfetto. Salvato la nota ✅ e basta.').frase).toMatch(/Salvato la nota/)
         expect(talosAzioneDichiarata('Ciao!').frase).toBeNull()
     })
+
+    it('AZD-10 «è salvato» descrive uno stato: conta solo se la persona ha chiesto un azione (prova dell owner 10/12)', () => {
+        const spiegazione = 'Il nome è salvato nella tua memoria globale come nome visualizzato.'
+        expect(talosAzioneDichiarata(spiegazione, 'Come sai il mio nome?').dichiarata).toBe(false)
+        expect(talosAzioneDichiarata('Your reminder is set for 7 am.', 'What do you know about me?').dichiarata).toBe(false)
+        // chiesta un azione, lo stato dichiarato senza strumenti è un esito
+        expect(talosAzioneDichiarata('La sveglia è impostata alle 7.', 'Imposta una sveglia alle 7').dichiarata).toBe(true)
+        expect(talosAzioneDichiarata('Your reminder is set for 7 am.', 'Remind me to call Anna').dichiarata).toBe(true)
+        expect(talosAzioneDichiarata(spiegazione, 'Salve! Come sai il mio nome?').dichiarata).toBe(false)
+        // senza la richiesta (chiamate vecchie) resta come prima
+        expect(talosAzioneDichiarata(spiegazione).dichiarata).toBe(true)
+        // un esito vero resta tale anche su una domanda
+        expect(talosAzioneDichiarata('Ho salvato la nota nella memoria.', 'Come sai il mio nome?').dichiarata).toBe(true)
+        expect(talosAzioneDichiarata('La nota è stata salvata.', 'Come sai il mio nome?').dichiarata).toBe(true)
+    })
 })

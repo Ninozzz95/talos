@@ -1,0 +1,59 @@
+{
+  "origine": {
+    "commit": "875961326bad08d2c0bf98be88a23ece7fa42fec",
+    "percorso": "harness-ui/frontend/src/i18n/testi/varie.js",
+    "sha256": "4ccc1a85d66ef6ed01b78f732c58fb0f06915c380d788466b7ff40f69ba085d1",
+    "prefisso": [
+      "modelMemory.card.",
+      "contextEngine.card.unavailable"
+    ]
+  },
+  "it": {
+    "contextEngine.card.unavailable": "Questa impostazione non è disponibile in questa istanza.",
+    "modelMemory.card.title": "Memoria del modello",
+    "modelMemory.card.description": "Quanto un modello riesce a tenere in una conversazione, in token. Quando TALOS non riesce a leggerla usa una misura prudente: qui puoi scrivere quella giusta.",
+    "modelMemory.card.modelLabel": "Modello",
+    "modelMemory.card.valueLabel": "Memoria (token)",
+    "modelMemory.card.valueHelp": "Lasciala vuota per tornare automatica.",
+    "modelMemory.card.save": "Salva",
+    "modelMemory.card.remove": "Togli",
+    "modelMemory.card.rowOne": "{modello}: memoria di {n} token",
+    "modelMemory.card.rowMany": "{modello}: memoria di {n} token",
+    "modelMemory.card.saved": "Salvata.",
+    "modelMemory.card.notSaved": "Non salvata: riprova.",
+    "modelMemory.card.none": "Nessun modello ha una memoria scritta: TALOS la legge da sé.",
+    "modelMemory.card.invalid": "Scrivi un numero intero di token fra 4.096 e 10.000.000.",
+    "modelMemory.card.inUseReadOne": "Adesso TALOS usa {n} token, letto dal catalogo.",
+    "modelMemory.card.inUseReadMany": "Adesso TALOS usa {n} token, letti dal catalogo.",
+    "modelMemory.card.inUsePrudentOne": "Adesso TALOS usa {n} token: la memoria di questo modello non è nota, ed è una misura prudente.",
+    "modelMemory.card.inUsePrudentMany": "Adesso TALOS usa {n} token: la memoria di questo modello non è nota, ed è una misura prudente.",
+    "modelMemory.card.inUseWrittenOne": "Adesso TALOS usa {n} token, scritto da te.",
+    "modelMemory.card.inUseWrittenMany": "Adesso TALOS usa {n} token, scritti da te.",
+    "modelMemory.card.inUseWrittenAboveOne": "Adesso TALOS usa {n} token, scritto da te: più grande del catalogo ({catalogo}).",
+    "modelMemory.card.inUseWrittenAboveMany": "Adesso TALOS usa {n} token, scritti da te: più grande del catalogo ({catalogo})."
+  },
+  "en": {
+    "contextEngine.card.unavailable": "This setting is not available in this instance.",
+    "modelMemory.card.title": "Model memory",
+    "modelMemory.card.description": "How much a model can hold in one conversation, in tokens. When TALOS cannot read it, it uses a careful measure: here you can write the right one.",
+    "modelMemory.card.modelLabel": "Model",
+    "modelMemory.card.valueLabel": "Memory (tokens)",
+    "modelMemory.card.valueHelp": "Leave it empty to go back to automatic.",
+    "modelMemory.card.save": "Save",
+    "modelMemory.card.remove": "Remove",
+    "modelMemory.card.rowOne": "{modello}: memory of {n} token",
+    "modelMemory.card.rowMany": "{modello}: memory of {n} tokens",
+    "modelMemory.card.saved": "Saved.",
+    "modelMemory.card.notSaved": "Not saved: try again.",
+    "modelMemory.card.none": "No model has a written memory: TALOS reads it by itself.",
+    "modelMemory.card.invalid": "Write a whole number of tokens between 4,096 and 10,000,000.",
+    "modelMemory.card.inUseReadOne": "TALOS now uses {n} token, read from the catalog.",
+    "modelMemory.card.inUseReadMany": "TALOS now uses {n} tokens, read from the catalog.",
+    "modelMemory.card.inUsePrudentOne": "TALOS now uses {n} token: this model's memory is not known, so this is a careful measure.",
+    "modelMemory.card.inUsePrudentMany": "TALOS now uses {n} tokens: this model's memory is not known, so this is a careful measure.",
+    "modelMemory.card.inUseWrittenOne": "TALOS now uses {n} token, written by you.",
+    "modelMemory.card.inUseWrittenMany": "TALOS now uses {n} tokens, written by you.",
+    "modelMemory.card.inUseWrittenAboveOne": "TALOS now uses {n} token, written by you: larger than the catalog ({catalogo}).",
+    "modelMemory.card.inUseWrittenAboveMany": "TALOS now uses {n} tokens, written by you: larger than the catalog ({catalogo})."
+  }
+}

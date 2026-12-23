@@ -921,6 +921,10 @@ class TalosDevicePlugin : Plugin() {
      * `file_paths.xml` non coprivano. Senza `<files-path>`, `getUriForFile`
      * lancia `Failed to find configured root`.
      *
+     * ⛔⛔ F-18 — ma la cartella dichiarata e' SOLO quella della Libreria
+     * (`talos-vault/files/`), non tutta `filesDir`: li' accanto c'e' la chiave
+     * del ponte adb. Il confine nativo e' lo stesso, in `TalosFileCondivisibile.kt`.
+     *
      * ## 2. `ClipData`, o l'anteprima e il permesso saltano
      *
      * Da Android 10 il foglio di condivisione copia la `ClipData` e NON
@@ -991,15 +995,13 @@ class TalosDevicePlugin : Plugin() {
             call.resolve(esito.put("done", false).put("reason", "no-percorso"))
             return
         }
-        val radice = context.filesDir
-        val file = java.io.File(radice, percorso)
-        val dentro = try {
-            file.canonicalPath.startsWith(radice.canonicalPath + java.io.File.separator)
-        } catch (_: java.io.IOException) {
-            false
-        }
-        if (!dentro) {
-            android.util.Log.i("TalosDevice", "condividiFile: percorso fuori dalla libreria, rifiuto")
+        // ⛔⛔ F-18 — il confine è la Libreria vera (`talos-vault/files/`), non
+        // tutta `filesDir`: `ponte-adb/.android/adbkey` sta sotto `filesDir` ma
+        // NON è un file della Libreria, e non deve diventare un `content://`.
+        // La regola, pura e provata su JVM, sta in `TalosFileCondivisibile.kt`.
+        val file = fileDellaLibreria(context.filesDir, percorso)
+        if (file == null) {
+            android.util.Log.i("TalosDevice", "condividiFile: percorso fuori dalla Libreria, rifiuto")
             call.resolve(esito.put("done", false).put("reason", "percorso-fuori"))
             return
         }
@@ -1016,7 +1018,7 @@ class TalosDevicePlugin : Plugin() {
          * (`talos-vault/files/<id>.<est>`). Chi riceve vedeva un UUID.
          *
          * ⇒ Si copia in cache col nome vero e si condivide quella. La cartella
-         * di cache e' gia' dichiarata in `file_paths.xml` (`cache-path`), quindi
+         * di cache (`talos-condivisi/`) e' dichiarata in `file_paths.xml` (`cache-path`), quindi
          * non serve nient'altro, e il sistema la svuota da se'.
          *
          * ⛔ Il nome viene SANIFICATO: arriva dal nome che la persona ha dato al
@@ -1029,7 +1031,7 @@ class TalosDevicePlugin : Plugin() {
             .take(120)
             .trim()
         val daMandare = if (nomeVero.isEmpty() || nomeVero == file.name) file else {
-            val cartella = java.io.File(context.cacheDir, "talos-condivisi")
+            val cartella = java.io.File(context.cacheDir, CARTELLA_COPIE_CONDIVISE)
             cartella.mkdirs()
             val copia = java.io.File(cartella, nomeVero)
             try {
@@ -1041,6 +1043,15 @@ class TalosDevicePlugin : Plugin() {
                 android.util.Log.i("TalosDevice", "condividiFile: copia col nome fallita — ${errore.message}")
                 file
             }
+        }
+        // ⛔⛔ F-18 — l'ultima guardia prima del `content://`: ciò che sta per
+        // uscire è nella Libreria o fra le copie col nome vero, dopo il
+        // confronto canonico (un collegamento piantato al posto della copia
+        // si risolve altrove e qui si ferma).
+        if (!condivisibile(context.filesDir, context.cacheDir, daMandare)) {
+            android.util.Log.i("TalosDevice", "condividiFile: file da mandare fuori dalle radici condivisibili, rifiuto")
+            call.resolve(esito.put("done", false).put("reason", "percorso-fuori"))
+            return
         }
         val uri = try {
             androidx.core.content.FileProvider.getUriForFile(
@@ -1123,6 +1134,16 @@ class TalosDevicePlugin : Plugin() {
         if (uri.scheme != "content") {
             android.util.Log.i("TalosDevice", "condividiUri: schema ${uri.scheme}, rifiuto")
             call.resolve(esito.put("done", false).put("reason", "non-e-content"))
+            return
+        }
+        /*
+         * ⛔ Phone 0.1.56: mai un URI del NOSTRO FileProvider. Il permesso che
+         * rigiriamo e' il nostro, quindi passerebbe un file privato senza il
+         * controllo di `condivisibile`; i file nostri escono da `condividiFile`.
+         */
+        if (uriDelNostroProvider(uri.authority, context.packageName)) {
+            android.util.Log.i("TalosDevice", "condividiUri: uri del nostro FileProvider, rifiuto")
+            call.resolve(esito.put("done", false).put("reason", "uri-nostro"))
             return
         }
         val intent = android.content.Intent(android.content.Intent.ACTION_SEND)
@@ -1573,6 +1594,26 @@ class TalosDevicePlugin : Plugin() {
             val stat = StatFs(Environment.getDataDirectory().path)
             result.put("freeStorageBytes", stat.availableBytes)
             result.put("totalStorageBytes", stat.totalBytes)
+        }
+
+        /*
+         * ⛔ Pilota sul Pad 19/12/2026 (r32): dopo il ripiego sul pannello l'esito deve dire lo stato VERO degli
+         * interruttori, e senza il ponte non c'è altro modo di leggerlo. `Settings.Global` si legge senza permessi
+         * (API pubblica): 1 acceso, 2 acceso con l'aereo; per Wi-Fi 3 è «spento dall'aereo». Valore che manca = chiave
+         * assente, e il lato TypeScript dice «non si è potuto leggere». NON PROVATO senza Gradle.
+         */
+        runCatching {
+            val cr = context.contentResolver
+            val bt = Settings.Global.getInt(cr, Settings.Global.BLUETOOTH_ON, -1)
+            if (bt >= 0) result.put("bluetoothOn", bt == 1 || bt == 2)
+            val wifi = Settings.Global.getInt(cr, Settings.Global.WIFI_ON, -1)
+            if (wifi >= 0) result.put("wifiOn", wifi == 1 || wifi == 2)
+            val aereo = Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, -1)
+            if (aereo >= 0) result.put("airplaneOn", aereo == 1)
+        }
+        runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            result.put("powerSavingOn", pm.isPowerSaveMode)
         }
 
         runCatching {

@@ -15,7 +15,7 @@ import { talosNomeBreveDelProfilo } from '@/lib/models/nomeModelloUmano'
 import { talosBrowseCapacitySize, type TalosBrowsableModel } from '@/lib/models/browseFilters'
 import { talosParametersFromName, type TalosBrowseSibling } from '@/lib/models/browseVariant'
 import { talosGroupGgufFiles } from '@/lib/models/ggufSet'
-import { talosBitsPerWeight } from '@/lib/models/sizeFromName'
+import { talosBitsPerWeight, talosQuantisationInName } from '@/lib/models/sizeFromName'
 
 /** Quanto costa USARE un file rispetto a tenerlo: lo stesso 1,25 della pagina del repository di prima. */
 export const TALOS_WORKING_FACTOR = 1.25
@@ -61,6 +61,10 @@ export type TalosBrowseRow = TalosBrowsableModel & {
  * `talosPickVersion`), coi byte del Hub o, se mancano, stimati dai parametri; più la misura del filtro «ci sta»
  * (`talosBrowseCapacitySize`, anche per le righe salvate prima di `browseVariant`). «Non entra» solo se nessuna
  * versione di misura nota entra; nessuna misura è `unsized`. Il dispositivo non ancora misurato non sposta la riga.
+ *
+ * 0.1.54: un formato che il nome del file dice ma il parser no (`…-NVFP4-MTP.gguf`) si cerca nella tabella dei bit; e
+ * se nemmeno quella lo conosce ma i parametri ci sono, 2 bit per peso fanno da limite basso: se neanche così entra, la
+ * riga «non entra» invece di restare senza misura. Ogni versione dice se i suoi byte sono veri o stimati.
  */
 export function talosBrowseRowJudgement(
     model: TalosBrowseRow,
@@ -73,13 +77,17 @@ export function talosBrowseRowJudgement(
     }
     const files = (model.siblings ?? []).map((s) => ({ ...s, sizeBytes: s.sizeBytes ?? Number.NaN, xetHash: null, security: null }))
     const inputs: TalosVersionInput[] = talosGroupGgufFiles(files).flatMap((set) => {
-        const totalBytes = Number.isFinite(set.totalBytes) ? set.totalBytes : estimate(set.quantisation)
-        return totalBytes ? [{ key: set.paths[0]!, label: set.label, totalBytes, incomplete: set.incomplete }] : []
+        const estimated = !Number.isFinite(set.totalBytes)
+        const totalBytes = estimated ? estimate(set.quantisation ?? talosQuantisationInName(set.paths[0]!)) : set.totalBytes
+        return totalBytes ? [{ key: set.paths[0]!, label: set.label, totalBytes, incomplete: set.incomplete, estimated }] : []
     })
     const size = talosBrowseCapacitySize(model)
     const q4 = size?.fileBytes ?? (files.length ? null : estimate('Q4_K_M'))
-    if (q4) inputs.push({ key: '', label: model.browseVariant?.quantisation ?? 'Q4_K_M', totalBytes: q4, incomplete: false })
-    if (!inputs.length) return { verdict: 'unsized', version: null }
+    if (q4) inputs.push({ key: '', label: model.browseVariant?.quantisation ?? 'Q4_K_M', totalBytes: q4, incomplete: false, estimated: size?.estimated ?? true })
+    if (!inputs.length) {
+        const floor = parameters ? talosMemoryFit(Math.ceil((parameters * 2) / 8), device).tone : null
+        return { verdict: floor === 'over' ? 'over' : 'unsized', version: null }
+    }
     const versions = talosRepoVersions(inputs, device)
     if (versions.some((v) => v.fit.tone === 'unknown')) return { verdict: 'fits', version: null }
     const version = talosPickVersion(versions)
@@ -105,6 +113,8 @@ export interface TalosVersionInput {
     incomplete: boolean
     /** Token al secondo misurati dall'esame dell'header, quando c'è. */
     tokensPerSecond?: number | null
+    /** `true` quando i byte sono stimati dai parametri, non letti dal Hub: chi li mostra lo dice («~604 MB»). */
+    estimated?: boolean
 }
 
 export interface TalosVersion extends TalosVersionInput {

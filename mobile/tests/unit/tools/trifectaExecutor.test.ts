@@ -16,9 +16,9 @@ import { TALOS_EMPTY_CHAIN, type TalosToolChainState } from '@/lib/tools/securit
  * scritta da qualcun altro, il modello la legge, e poi vuole cercare sul web.
  */
 
-/** `notes_list` esiste nel catalogo: legge roba tua ed è marcata non attendibile. */
+/** `notes_find` esiste nel catalogo: legge roba tua ed è marcata non attendibile. */
 const leggiNote = defineTalosTool({
-    name: 'notes_list',
+    name: 'notes_find',
     title: 'List notes',
     description: 'x',
     action: 'read',
@@ -123,7 +123,7 @@ describe('la trifecta, dentro l\'esecutore', () => {
      */
     it('la catena non avanza su un tool fallito', async () => {
         const rotto = defineTalosTool({
-            name: 'notes_list', title: 'x', description: 'x', action: 'read',
+            name: 'notes_find', title: 'x', description: 'x', action: 'read',
             input: z.object({}),
             run: async () => ({ ok: false, content: 'non è andata' }),
         })

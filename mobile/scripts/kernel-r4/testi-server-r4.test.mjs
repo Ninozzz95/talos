@@ -2,14 +2,57 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
     PERCORSO_REGISTRO_FORNITORI, PERCORSO_REGOLE_ERRORI, PERCORSO_TESTI_SERVER, PERCORSO_TESTI_VARIE, SCHEMA_FORNITORI_R4,
-    estraiFornitoriR4, estraiRegoleR4, estraiTestiR4, estraiTestiServerR4, fornitoriDalRegistro,
+    estraiFornitoriR4, estraiPercorsiSegretiR4, estraiRegoleR4, estraiTestiR4, estraiTestiServerR4, fornitoriDalRegistro,
 } from './testi-server-r4.mjs'
+
+/* il nucleo vuole le sue dipendenze (`eventsource-parser`): senza `npm ci` in harness-ui TSR4-14 non può girare, e lo dice */
+const senzaDipendenze = !existsSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'harness-ui', 'node_modules', 'eventsource-parser'))
+
+/* TSR4-14: gira in un processo a parte, perché finge l'ambiente del telefono (Android, cartelle dell'app). Chiede al cancello VERO del
+   nucleo che cosa fa di ogni azione, per livello e per «sempre»; niente viene eseguito. 'C' carta, 'passa', 'no'. */
+async function sondaDelCancello(modulo) {
+    const pacchetto = '/data/user/0/ai.talos.dev', casa = `${pacchetto}/files/codice-r4`, cache = `${pacchetto}/cache`
+    Object.defineProperty(process, 'platform', { ...Object.getOwnPropertyDescriptor(process, 'platform'), value: 'android' })
+    Object.assign(process.env, { HOME: casa, USERPROFILE: casa, TMPDIR: cache, TEMP: cache, TMP: cache })
+    const K = await import(modulo)
+    const cartella = `${pacchetto}/files/codice/workspace/progetto`, fuori = '/sdcard/Documents/altro/a.txt'
+    const innocue = {
+        scrivi: { tipo: 'scrivi', percorso: 'note.txt', contenuto: 'x' }, file_edit: { tipo: 'file_edit', percorso: 'note.txt' },
+        shell: { tipo: 'shell', comando: 'ls -la' }, prova: { tipo: 'prova', comando: 'npm test' },
+        document_create: { tipo: 'document_create', formato: 'docx', percorso: 'a.docx' }, generate_image: { tipo: 'generate_image', prompt: 'x' },
+    }
+    const ATTREZZI = Object.keys(innocue), casi = {}
+    for (const a of ATTREZZI) {
+        casi[`innocua ${a}`] = [innocue[a]]
+        casi[`suspicious ${a}`] = [innocue[a], { sospetto: { fonte: 'web_read', motivo: 'x' } }]
+        casi[`trifecta ${a}`] = [innocue[a], { catena: { privateDataSeen: true, untrustedSeen: true } }]
+    }
+    Object.assign(casi, {
+        'criticalDelete shell': [{ tipo: 'shell', comando: 'rm -rf ~' }], 'criticalDelete progetto': [{ tipo: 'shell', comando: `rm -rf ${cartella}` }],
+        'outside scrivi': [{ ...innocue.scrivi, percorso: fuori }], 'outside file_edit': [{ ...innocue.file_edit, percorso: fuori }], 'outside shell': [{ tipo: 'shell', comando: `echo ciao > ${fuori}` }],
+        segreto: [{ tipo: 'leggi', percorso: '.env' }], chiavi: [{ tipo: 'leggi', percorso: `${casa}/.ssh/id_rsa` }], ricerca: [K.azioneCartaRicerca('t', { question: 'x', depth: 'quick' })],
+    })
+    const uscita = []
+    for (const livelloAccesso of ['lettura', 'scrittura-progetto', 'su-richiesta', 'accesso-pieno']) for (const sempre of [null, ...ATTREZZI]) {
+        const mappa = sempre ? { [sempre]: 'sempre' } : {}, esiti = {}
+        for (const [nome, [azione, extra]] of Object.entries(casi)) {
+            let carte = 0
+            const chiediApprovazioneFn = async () => { carte++; return false }
+            let esito = await K.verificaPermessoScrittura({ toolCallId: 't', ...azione }, { livelloAccesso, cartella, consensiSessione: {}, permessiPerAttrezzo: mappa, chiediApprovazioneFn, ...extra })
+            // la ricerca a pagamento, lasciata passare dal livello, ha poi la sua carta (`talosHarness.mjs`, ramo `conferma`)
+            if (nome === 'ricerca' && esito.consentito) esito = await K.verificaAzioneAutomazione(azione, { chiediApprovazioneFn })
+            esiti[nome] = carte ? 'C' : esito.consentito ? 'passa' : 'no'
+        }
+        uscita.push({ livelloAccesso, mappa, esiti })
+    }
+    process.stdout.write(`\n@@${JSON.stringify(uscita)}`, () => process.exit(0))
+}
 
 /* K3-C3a2: il dizionario si prende dal COMMIT, non dall'albero di lavoro, e porta la sua provenienza. */
 function git(radice, ...argomenti) {
@@ -205,6 +248,17 @@ describe('testi del server r4 (K3-C3a2)', () => {
         }
     })
 
+    it('TSR4-11 percorsi-segreti-r4.json è l’elenco del nucleo al commit dichiarato, e quello di OGGI (HEAD) è ancora lo stesso', async () => {
+        const json = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'lib', 'harness', 'r4', 'testi', 'percorsi-segreti-r4.json'), 'utf8'))
+        const radice = git(dirname(fileURLToPath(import.meta.url)), 'rev-parse', '--show-toplevel')
+        const { origine: origineDiOggi, ...oggi } = await estraiPercorsiSegretiR4({ r4: radice, commit: 'HEAD' })
+        const { origine, ...dati } = json
+        assert.deepEqual(oggi, dati)
+        assert.equal(origineDiOggi.percorso, origine.percorso)
+        assert.ok(dati.elenco.cartelle.includes('.ssh') && dati.elenco.nomiFile.length > 10 && dati.elenco.estensioni.includes('.pem'))
+        assert.match('my-service_account-1.json', new RegExp(dati.accountDiServizio.sorgente, dati.accountDiServizio.segni))
+    })
+
     /* Nucleo 0.2.9: il registro importa altri file di `harness-ui/src`; l'estrattore li prende dallo stesso commit, anche annidati. */
     it('TSR4-10 gli import relativi del registro, annidati e a cerchio, vengono dallo stesso commit; uno che esce da harness-ui/src si ferma', async () => {
         const radice = repoDiProva()
@@ -247,5 +301,159 @@ describe('testi del server r4 (K3-C3a2)', () => {
         } finally {
             rmSync(radice, { recursive: true, force: true })
         }
+    })
+
+    /*
+     * CURA-029 (riga 84, allineamento del 16/12): il telefono riconosce la frase nuova del credito basso, IT ed EN, e non la confonde
+     * con quella del budget occupato (che resta per le richieste davvero in volo).
+     */
+    it('TSR4-09 riga 84: la regola errori.kernel.creditoBasso riconosce le due frasi del credito e non quella del budget occupato', () => {
+        const qui = dirname(fileURLToPath(import.meta.url))
+        const json = JSON.parse(readFileSync(join(qui, '..', '..', 'src', 'lib', 'harness', 'r4', 'testi', 'errori-kernel-r4.json'), 'utf8'))
+        const regola = json.regole.find((r) => r.chiave === 'errori.kernel.creditoBasso')
+        assert.ok(regola, 'manca la regola del credito basso nella copia del telefono')
+        const re = new RegExp(regola.sorgente, regola.flag)
+        for (const lingua of ['it', 'en']) {
+            assert.match(json[lingua]['kernel.creditoBasso'], re)
+            assert.doesNotMatch(json[lingua]['kernel.budgetOccupato'], re)
+        }
+    })
+
+    const cartellaTesti = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'lib', 'harness', 'r4', 'testi')
+    const leggiTesti = (nome) => JSON.parse(readFileSync(join(cartellaTesti, nome), 'utf8'))
+
+    /*
+     * ⛔ AGGANCIO (nucleo 0.2.9, pezzo 6): `fraseErroreR4.ts` traduce un rifiuto solo se l'inglese del nucleo è IDENTICO alla voce inglese
+     * del telefono. Se il nucleo ritocca una frase e il dizionario no, l'errore resta in inglese e nessuno se ne accorge. Le frasi si
+     * leggono dal sorgente del nucleo (HEAD), mai da un elenco a mano. Forme lette: `'CODICE','motivo','Frase'`,
+     * `'CODICE','Frase',{ reason: 'motivo' }` e le tabelle `CODICE: 'Frase'`. Una frase composta con un modello `${…}` non si vede da qui.
+     */
+    it('TSR4-12 ogni frase inglese che il nucleo di OGGI manda e il telefono conosce trova la sua voce, in inglese e in italiano', () => {
+        const radice = git(cartellaTesti, 'rev-parse', '--show-toplevel')
+        const percorsi = git(radice, 'ls-tree', '-r', '--name-only', 'HEAD', 'harness-ui/src').split('\n').filter((p) => p.endsWith('.mjs') && !p.includes('.test.'))
+        const sorgente = execFileSync('git', ['-C', radice, 'cat-file', '--batch'], { input: percorsi.map((p) => `HEAD:${p}\n`).join(''), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+        const S = String.raw`(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)")`
+        const forme = [
+            [String.raw`['"]([A-Z][A-Z0-9_]+)['"],\s*['"]([a-z0-9-]+)['"],\s*${S}`, (m) => [m[1], m[2], m[3] ?? m[4]], 60],
+            [String.raw`['"]([A-Z][A-Z0-9_]+)['"],\s*${S},\s*\{[^{}]{0,120}?reason:\s*['"]([a-z0-9-]+)['"]`, (m) => [m[1], m[4], m[2] ?? m[3]], 3],
+            [String.raw`^\s*([A-Z][A-Z0-9_]+):\s*${S}`, (m) => [m[1], 'message', m[2] ?? m[3]], 40],
+        ]
+        const tabelle = [...readFileSync(join(cartellaTesti, '..', 'fraseErroreR4.ts'), 'utf8').matchAll(/from '\.\/testi\/([\w-]+\.json)'/gu)].map((m) => leggiTesti(m[1]))
+        assert.ok(tabelle.length >= 11, 'non trovo più le tabelle di fraseErroreR4.ts')
+        const staccate = []
+        for (const [forma, campi, minimo] of forme) {
+            const frasi = new Map()
+            for (const m of sorgente.matchAll(new RegExp(forma, 'gmu'))) {
+                const [codice, motivo, grezza] = campi(m)
+                if (!grezza.includes(' ')) continue
+                const chiave = `${codice}.${motivo.replace(/-/gu, '_')}`
+                if (tabelle.some((t) => Object.hasOwn(t.en, chiave))) frasi.set(chiave, [...(frasi.get(chiave) ?? []), grezza.replace(/\\(['"\\])/gu, '$1')])
+            }
+            // La prova non deve passare a vuoto: se il nucleo cambia forma, qui si vede.
+            assert.ok(frasi.size >= minimo, `solo ${frasi.size} frasi lette dal nucleo con la forma ${forma.slice(0, 40)}`)
+            for (const [chiave, dette] of frasi) {
+                const tabella = tabelle.find((t) => Object.hasOwn(t.en, chiave))
+                if (!dette.includes(tabella.en[chiave]) || !tabella.it[chiave]) staccate.push(chiave)
+            }
+        }
+        assert.deepEqual(staccate, [])
+    })
+
+    /*
+     * ⛔ PROVENIENZA voce per voce: una voce viene dal commit di `origine`, oppure da quello di `origineVoci` che la nomina, oppure è del
+     * telefono e `vociDelTelefono` dice il perché. Niente voci ritoccate a mano sotto un'impronta che non è la loro.
+     */
+    it('TSR4-13 ogni voce dei dizionari è quella del commit che dichiara, oppure è dichiarata del telefono col motivo', async (t) => {
+        const radice = git(cartellaTesti, 'rev-parse', '--show-toplevel')
+        const assenti = new Set()
+        const presente = (commit) => {
+            try {
+                execFileSync('git', ['-C', radice, 'cat-file', '-e', `${commit}^{commit}`], { stdio: 'ignore' })
+                return true
+            } catch {
+                assenti.add(commit.slice(0, 9))
+                return false
+            }
+        }
+        const fuori = []
+        let controllati = 0
+        for (const nome of readdirSync(cartellaTesti).filter((n) => n.endsWith('-r4.json'))) {
+            const json = leggiTesti(nome)
+            if (!json.it || !json.en || !json.origine?.percorso?.includes('/i18n/testi/')) continue
+            const fonti = [json.origine, ...(json.origineVoci ?? [])]
+            if (!fonti.map((f) => presente(f.commit)).every(Boolean)) continue
+            controllati += 1
+            const delTelefono = json.vociDelTelefono ?? {}
+            const attese = []
+            for (const f of fonti) {
+                const { origine, it: ita, en } = await estraiTestiR4({ r4: radice, commit: f.commit, percorso: f.percorso, prefisso: json.origine.prefisso || null })
+                if (origine.sha256 !== f.sha256) fuori.push(`${nome}: impronta di ${f.commit.slice(0, 9)}`)
+                attese.push({ it: ita, en })
+            }
+            for (const chiave of Object.keys(json.en)) {
+                const i = (json.origineVoci ?? []).findIndex((f) => f.voci.includes(chiave))
+                const uguale = ['it', 'en'].every((l) => json[l][chiave] === attese[i + 1][l][chiave])
+                if (Object.hasOwn(delTelefono, chiave)) {
+                    if (!delTelefono[chiave] || uguale) fuori.push(`${nome}: ${chiave} dichiarata del telefono senza motivo o senza differenza`)
+                } else if (!uguale) fuori.push(`${nome}: ${chiave}`)
+            }
+            for (const chiave of [...Object.keys(delTelefono), ...(json.origineVoci ?? []).flatMap((f) => f.voci)]) if (!Object.hasOwn(json.en, chiave)) fuori.push(`${nome}: ${chiave} dichiarata ma assente`)
+        }
+        if (assenti.size) t.diagnostic(`commit non in questo clone: ${[...assenti].join(', ')}`)
+        else assert.ok(controllati >= 30, `controllati solo ${controllati} dizionari`)
+        assert.deepEqual(fuori, [])
+    })
+
+    /* Nucleo 0.2.9: i nomi dei flussi stanno in un file piccolo a parte. L'estrattore li unisce e scrive da dove vengono, senza coprire una chiave. */
+    it('TSR4-15 le voci di un secondo file si uniscono con la loro provenienza; una chiave in tutti e due è un errore', async (t) => {
+        const r4 = git(cartellaTesti, 'rev-parse', '--show-toplevel')
+        for (const [nome, chiave] of [['varie-attrezzi', 'tools.name.workflowRun'], ['app-attivita', 'activity.arg.programma']]) {
+            const json = JSON.parse(readFileSync(join(cartellaTesti, `${nome}-r4.json`), 'utf8'))
+            const { commit, percorso, prefisso } = json.origine
+            try { git(r4, 'cat-file', '-e', `${commit}^{commit}`) } catch { t.skip(`commit ${commit.slice(0, 9)} non in questo clone`); return }
+            const anche = 'harness-ui/frontend/src/i18n/testi/attrezzi-flussi.js'
+            assert.deepEqual(await estraiTestiR4({ r4, commit, percorso, prefisso, anche }), json)
+            assert.ok(json.origineVoci[0].voci.includes(chiave) && json.origineVoci[0].percorso === anche)
+            await assert.rejects(estraiTestiR4({ r4, commit, percorso, prefisso, anche: percorso }), /chiavi già in/u)
+        }
+    })
+
+    /* ⛔ Nucleo 0.2.9: «Chiede sempre» sulla pillola del permesso è una promessa. Con Accesso pieno il telefono diceva di chiedere per i
+       file con segreti e dopo un contenuto sospetto, e il nucleo non chiedeva. La scritta vale solo se il cancello vero dà quella carta. */
+    it('TSR4-14 ciò che la pillola promette è ciò che il cancello del nucleo fa, ai quattro livelli', { skip: senzaDipendenze && 'manca eventsource-parser: serve `npm ci` in harness-ui' }, async () => {
+        const mobile = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+        const nucleo = pathToFileURL(join(mobile, '..', 'harness-ui', 'src', 'kernel', 'talosHarness.mjs')).href
+        const uscita = execFileSync(process.execPath, ['--input-type=module', '-e', `await (${sondaDelCancello})(${JSON.stringify(nucleo)})`], { encoding: 'utf8' })
+        const righe = JSON.parse(uscita.slice(uscita.lastIndexOf('\n@@') + 3))
+        const { build } = await import('esbuild')
+        const pacco = await build({ entryPoints: [join(mobile, 'src/lib/harness/r4/permessiR4.ts')], bundle: true, write: false, format: 'esm', platform: 'node', alias: { '@': join(mobile, 'src') }, logLevel: 'silent' })
+        const { riassuntoSenzaChiedereR4, LIVELLO_DELLA_POLITICA_R4, GRUPPI_SENZA_CHIEDERE_R4 } = await import(`data:text/javascript;base64,${Buffer.from(pacco.outputFiles[0].text).toString('base64')}`)
+        const testi = JSON.parse(readFileSync(join(mobile, 'src/lib/harness/r4/testi/chat-permessi-r4.json'), 'utf8')).it
+        const voci = Object.keys(testi).filter((k) => k.startsWith('foot.permission.always.'))
+        assert.equal(righe.length, 28)
+        const fuori = []
+        let confrontate = 0
+        for (const { livelloAccesso, mappa, esiti } of righe) {
+            const politica = Object.keys(LIVELLO_DELLA_POLITICA_R4).find((p) => LIVELLO_DELLA_POLITICA_R4[p] === livelloAccesso)
+            const r = riassuntoSenzaChiedereR4(politica, mappa, {}, 'it'), dove = `${politica} ${JSON.stringify(mappa)}`
+            const passano = GRUPPI_SENZA_CHIEDERE_R4.filter((g) => g.attrezzi.some((a) => esiti[`innocua ${a}`] === 'passa')).map((g) => g.chiave)
+            if (passano.join() !== r.gruppi.join()) fuori.push(`${dove}: la pillola dice che passano [${r.gruppi}], il nucleo [${passano}]`)
+            const riga = r.suggerimento.split('\n').find((x) => x.startsWith('Chiede sempre: '))
+            if (!passano.length) { if (riga) fuori.push(`${dove}: promette «${riga}» dove niente passa`); continue }
+            confrontate++
+            // una voce vale se esiste un attrezzo che di solito passa e che in quel caso fa nascere la carta
+            const chiede = (voce) => ['scrivi', 'file_edit', 'shell', 'prova', 'document_create', 'generate_image'].some((a) => esiti[`innocua ${a}`] === 'passa' && esiti[`${voce} ${a}`] === 'C')
+            const vere = {
+                criticalDelete: chiede('criticalDelete') && esiti['criticalDelete progetto'] === 'C', outside: chiede('outside'), suspicious: chiede('suspicious'), trifecta: chiede('trifecta'),
+                secrets: esiti.segreto === 'C', savedKeys: esiti.segreto === 'passa' && esiti.chiavi === 'C', paidResearch: esiti.segreto === 'passa' && esiti.ricerca === 'C',
+            }
+            for (const k of voci) {
+                const voce = k.slice('foot.permission.always.'.length)
+                if (!Object.hasOwn(vere, voce)) { if (riga?.includes(testi[k])) fuori.push(`${dove}: «${voce}» scritta e non provata sul cancello`); continue }
+                if (Boolean(riga?.includes(testi[k])) !== vere[voce]) fuori.push(`${dove}: «${voce}» ${vere[voce] ? 'manca, e il nucleo chiede' : 'promessa, e il nucleo non chiede'}`)
+            }
+        }
+        assert.ok(confrontate >= 18, `confrontate solo ${confrontate} righe`)
+        assert.deepEqual(fuori, [])
     })
 })

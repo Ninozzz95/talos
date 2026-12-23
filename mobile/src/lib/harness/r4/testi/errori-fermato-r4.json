@@ -8,11 +8,21 @@
       "turno.vestizione.fermato."
     ]
   },
+  "origineVoci": [
+    {
+      "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
+      "percorso": "harness-ui/frontend/src/i18n/testi/errori.js",
+      "sha256": "47c2933b441eaac384b9f5262d4079bc9915b66122d71d90430ed79c5223afee",
+      "voci": [
+        "turno.fermato.rimedio1"
+      ]
+    }
+  ],
   "it": {
     "turno.fermato.cosa": "Hai fermato il giro.",
     "turno.fermato.perche": "Il lavoro si è chiuso al primo punto sicuro, come chiesto. Quello che era già fatto resta: i file scritti restano scritti.",
     "turno.fermato.perchePunto": "Il lavoro si è chiuso al primo punto sicuro ({punto}), come chiesto. Quello che era già fatto resta: i file scritti restano scritti.",
-    "turno.fermato.rimedio1": "Scrivi un altro messaggio per continuare da qui, nella stessa sessione.",
+    "turno.fermato.rimedio1": "Un messaggio nuovo è una richiesta nuova.",
     "turno.vestizione.fermato.badge": "Fermato",
     "turno.vestizione.fermato.titolo": "TALOS · fermato"
   },
@@ -20,7 +30,7 @@
     "turno.fermato.cosa": "You stopped the turn.",
     "turno.fermato.perche": "The work closed at the first safe point, as requested. What was already done stays: the files written stay written.",
     "turno.fermato.perchePunto": "The work closed at the first safe point ({punto}), as requested. What was already done stays: the files written stay written.",
-    "turno.fermato.rimedio1": "Write another message to continue from here, in the same session.",
+    "turno.fermato.rimedio1": "A new message is a new request.",
     "turno.vestizione.fermato.badge": "Stopped",
     "turno.vestizione.fermato.titolo": "TALOS · stopped"
   }

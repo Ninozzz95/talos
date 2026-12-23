@@ -283,4 +283,143 @@ describe('N15 — il token di accesso e il rinnovo uno alla volta', () => {
         const rifiutato = await pronto(sessione(), [() => { throw new TypeError('fetch failed') }])
         expect(await codice(() => rifiutato.sess.accessoValido({ almenoMs: DIECI_MINUTI, forzaRinnovo: true }))).toBe('CHATGPT_RINNOVO_FALLITO')
     })
+
+    /**
+     * ⛔ N15-SESS-16 — revisione avversaria 0.1.54 (F6). «Esci» arriva quando il rinnovo ha già passato il controllo dell'epoca e sta
+     * salvando: il rinnovo tornava `fresco` e il Codice spingeva a r4 il token nuovo, così un giro partiva dopo l'uscita. Ora chi
+     * aspettava quel rinnovo riceve «non collegato» (il Codice spinge `null`), e l'uscita revoca comunque il refresh nato.
+     */
+    it('N15-SESS-16: uscire mentre il rinnovo salva ⇒ il Codice non riceve il token nuovo, e niente resta salvato', async () => {
+        const d = deposito()
+        let tieni: Promise<void> | null = null
+        let libera: () => void = () => {}
+        let inSalvataggio = false
+        const backend = { ...d.backend, set: async (k: string, v: string) => {
+            if (tieni && k.includes('sessione')) { inSalvataggio = true; await tieni }
+            return d.backend.set(k, v)
+        } }
+        const custodia = creaCustodiaChatgpt({ backend })
+        const s = sessione({ scadeAlle: ORA - 1 })
+        await custodia.scrivi('registrazione', { clientId: s.clientId, idDellHost: 'urn:uuid:1' })
+        await custodia.scrivi('sessione', s)
+        const r = rete([nuovi(2)])
+        const sess = creaSessioneChatgpt({ custodia, fetchFn: r.fetchFn, clock: () => ORA })
+        tieni = new Promise<void>((ok) => { libera = ok })
+        const inViaggio = sess.accessoValido({ almenoMs: DIECI_MINUTI }).then((a) => a.accessToken, (e: { code?: string }) => e.code)
+        await vi.waitFor(() => expect(inSalvataggio).toBe(true))
+        const uscita = sess.esci()
+        await new Promise((ok) => setTimeout(ok, 0))
+        tieni = null
+        libera()
+        expect(await inViaggio).toBe('CHATGPT_NON_COLLEGATO')
+        await uscita
+        expect(r.chiamate.some((c) => c.url === SCOPERTA.revocation_endpoint && c.body.includes('token=REFRESH-2'))).toBe(true)
+                expect(await custodia.leggi('sessione')).toBeNull()
+    })
+
+    /**
+     * ⛔ N15-SESS-17 — seconda revisione avversaria 0.1.54 (F6b). «Esci» toccato mentre chi chiede il token sta ancora LEGGENDO la sessione
+     * dal Keystore: l'epoca si prendeva dopo la lettura, cioè quella nuova, e il token rinnovato usciva dopo il tocco con un refresh nuovo
+     * mai revocato. Ora l'epoca si prende prima della lettura: «non collegato», e nessun refresh vivo resta presso OpenAI.
+     */
+    for (const via of ['tokenDiAccesso', 'accessoValido'] as const) {
+        it(`N15-SESS-17 (${via}): uscire durante la lettura della sessione ⇒ niente token nuovo, niente refresh nuovo vivo`, async () => {
+            const d = deposito()
+            let tieni: Promise<void> | null = null
+            let libera: () => void = () => {}
+            let inLettura = false
+            const backend = { ...d.backend, get: async (k: string) => {
+                const valore = await d.backend.get(k)
+                if (tieni && k.includes('sessione')) { const attesa = tieni; tieni = null; inLettura = true; await attesa }
+                return valore
+            } }
+            const custodia = creaCustodiaChatgpt({ backend })
+            const s = sessione({ scadeAlle: ORA - 1 })
+            await custodia.scrivi('registrazione', { clientId: s.clientId, idDellHost: 'urn:uuid:1' })
+            await custodia.scrivi('sessione', s)
+            const r = rete([nuovi(2)])
+            let liberaRevoca: () => void = () => {}
+            const revocaTenuta = new Promise<void>((ok) => { liberaRevoca = ok })
+            r.revoca.prima = () => revocaTenuta
+            const sess = creaSessioneChatgpt({ custodia, fetchFn: r.fetchFn, clock: () => ORA })
+            tieni = new Promise<void>((ok) => { libera = ok })
+            const chiedi = via === 'tokenDiAccesso' ? sess.tokenDiAccesso() : sess.accessoValido({ almenoMs: DIECI_MINUTI }).then((a) => a.accessToken)
+            const inViaggio = chiedi.then((t) => t, (e: { code?: string }) => e.code)
+            await vi.waitFor(() => expect(inLettura).toBe(true))
+            const uscita = sess.esci()
+            await vi.waitFor(() => expect(r.chiamate.some((c) => c.url === SCOPERTA.revocation_endpoint)).toBe(true))
+            libera()
+            await new Promise((ok) => setTimeout(ok, 0))
+            liberaRevoca()
+            expect(await inViaggio).toBe('CHATGPT_NON_COLLEGATO')
+            await uscita
+            // la sessione letta dopo il tocco non si rinnova nemmeno: nessun refresh nuovo nasce, quindi nessuno resta vivo presso OpenAI
+            expect(r.chiamate.some((c) => c.url === SCOPERTA.token_endpoint), 'un rinnovo partito dopo «Esci»').toBe(false)
+            expect(await custodia.leggi('sessione')).toBeNull()
+        })
+    }
+
+    /**
+     * ⛔ N15-SESS-18 — terza revisione privacy 0.1.54 (M1, F6c). Chi chiede il token DOPO il tocco di «Esci», mentre la revoca di rete è
+     * ancora in viaggio, prendeva l'epoca nuova: riceveva ACCESSO-2 e REFRESH-2 restava vivo presso OpenAI. Ora l'uscita in corso
+     * rifiuta («non collegato»), nessun rinnovo parte e niente resta salvato. Anche con la sessione non scaduta: nessun token vecchio.
+     */
+    for (const via of ['tokenDiAccesso', 'accessoValido'] as const) {
+        for (const scaduta of [true, false]) {
+            it(`N15-SESS-18 (${via}, ${scaduta ? 'scaduta' : 'valida'}): chiedere il token mentre «Esci» revoca ⇒ rifiuto, niente rinnovo`, async () => {
+                const d = deposito()
+                const custodia = creaCustodiaChatgpt({ backend: d.backend })
+                const s = sessione({ scadeAlle: scaduta ? ORA - 1 : ORA + 60 * 60_000, rinnovaNonPrimaDi: scaduta ? ORA - 1 : ORA + 30 * 60_000 })
+                await custodia.scrivi('registrazione', { clientId: s.clientId, idDellHost: 'urn:uuid:1' })
+                await custodia.scrivi('sessione', s)
+                const r = rete([nuovi(2)])
+                let liberaRevoca: () => void = () => {}
+                const revocaTenuta = new Promise<void>((ok) => { liberaRevoca = ok })
+                r.revoca.prima = () => revocaTenuta
+                const sess = creaSessioneChatgpt({ custodia, fetchFn: r.fetchFn, clock: () => ORA })
+                const uscita = sess.esci()
+                await vi.waitFor(() => expect(r.chiamate.some((c) => c.url === SCOPERTA.revocation_endpoint)).toBe(true))
+                const chiedi = via === 'tokenDiAccesso' ? sess.tokenDiAccesso() : sess.accessoValido({ almenoMs: 60_000 }).then((a) => a.accessToken)
+                const esito = await chiedi.then((t) => t, (e: { code?: string }) => e.code)
+                liberaRevoca()
+                await uscita
+                expect(esito, 'un token è uscito dopo «Esci»').toBe('CHATGPT_NON_COLLEGATO')
+                expect(r.chiamate.some((c) => c.url === SCOPERTA.token_endpoint), 'un rinnovo partito dopo «Esci»').toBe(false)
+                expect(await custodia.leggi('sessione')).toBeNull()
+            })
+        }
+    }
+
+    /**
+     * ⛔ N15-SESS-19 — quarta revisione privacy 0.1.54 (mutante sopravvissuto): l'uscita resta «in corso» fino a quando la sessione
+     * NON è tolta dal deposito. Chi chiede il token mentre il Keystore sta ancora togliendo la voce riceveva ACCESSO-1 se il conto
+     * delle uscite scendeva prima di `togli`. Qui la rimozione è tenuta ferma: il token non esce.
+     */
+    for (const via of ['tokenDiAccesso', 'accessoValido'] as const) {
+        it(`N15-SESS-19 (${via}): chiedere il token mentre «Esci» toglie la sessione dal deposito ⇒ rifiuto`, async () => {
+            const d = deposito()
+            let liberaTogli: () => void = () => {}
+            const togliTenuto = new Promise<void>((ok) => { liberaTogli = ok })
+            let togliPartito = false
+            const remove = d.backend.remove
+            d.backend.remove = async (k: string) => {
+                if (k.endsWith('sessione')) { togliPartito = true; await togliTenuto }
+                return remove(k)
+            }
+            const custodia = creaCustodiaChatgpt({ backend: d.backend })
+            const s = sessione()
+            await custodia.scrivi('registrazione', { clientId: s.clientId, idDellHost: 'urn:uuid:1' })
+            await custodia.scrivi('sessione', s)
+            const r = rete([])
+            const sess = creaSessioneChatgpt({ custodia, fetchFn: r.fetchFn, clock: () => ORA })
+            const uscita = sess.esci()
+            await vi.waitFor(() => expect(togliPartito).toBe(true))
+            const chiedi = via === 'tokenDiAccesso' ? sess.tokenDiAccesso() : sess.accessoValido({ almenoMs: 60_000 }).then((a) => a.accessToken)
+            const esito = await chiedi.then((t) => t, (e: { code?: string }) => e.code)
+            liberaTogli()
+            await uscita
+            expect(esito, 'il token è uscito mentre «Esci» toglieva la sessione').toBe('CHATGPT_NON_COLLEGATO')
+            expect(await custodia.leggi('sessione')).toBeNull()
+        })
+    }
 })

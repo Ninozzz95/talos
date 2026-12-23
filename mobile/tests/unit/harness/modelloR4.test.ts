@@ -159,7 +159,7 @@ describe('il modello del Codice su r4 (K3-C Scelta del modello)', () => {
      */
     it('MOD-ERR-02 il rifiuto del motore locale si dice nella lingua dell\'app', () => {
         const rifiuto = { code: 'LOCAL_ENGINE_REJECTED_REQUEST', message: 'The local engine did not accept this request, not even as a plain chat.' }
-        expect(messaggioErroreModelloR4(rifiuto, 'it')).toBe('Il motore locale non ha accettato questa richiesta, nemmeno senza gli attrezzi.')
+        expect(messaggioErroreModelloR4(rifiuto, 'it')).toBe('Il motore locale non ha accettato questa richiesta, nemmeno senza gli strumenti.')
         expect(messaggioErroreModelloR4(rifiuto, 'en')).toBe('The local engine did not accept this request, not even as a plain chat.')
     })
 
@@ -278,7 +278,7 @@ describe('il modello del Codice su r4 (K3-C Scelta del modello)', () => {
 
     // 21/10: «sta rispondendo nella chat» era falso quando il motore lo teneva il riassunto del contesto (giro 16 sul Pad) ⇒ frase neutra del desktop @ 2f6c5d990
     it('MOD-13 i rifiuti del motore dell’app con le parole del desktop (`errori.js` @ 2f6c5d990), nelle due lingue', () => {
-        expect(messaggioErroreModelloR4({ code: 'LOCAL_ENGINE_BUSY', message: 'x' }, 'it')).toBe('Il modello sul dispositivo è occupato con un altro lavoro (una risposta nella chat o un riassunto del contesto); riprova quando ha finito.')
+        expect(messaggioErroreModelloR4({ code: 'LOCAL_ENGINE_BUSY', message: 'x' }, 'it')).toBe('Il modello sul dispositivo è occupato con un altro lavoro (una risposta nella chat o una compattazione del contesto); riprova quando ha finito.')
         expect(messaggioErroreModelloR4({ code: 'LOCAL_ENGINE_BUSY', message: 'x' }, 'en')).toBe('The on-device model is busy with another job (a chat reply or a context summary); try again when it has finished.')
         expect(messaggioErroreModelloR4({ code: 'LOCAL_RUNTIME_NOT_READY', message: 'x' }, 'en')).toBe('No local model is open in the app: open one from the model picker.')
         expect(messaggioErroreModelloR4({ code: 'LOCAL_MODEL_CHANGED', message: 'x' }, 'it')).toBe('Ora sul dispositivo è aperto un altro modello: sceglilo di nuovo nel Codice.')

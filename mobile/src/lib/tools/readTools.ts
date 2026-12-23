@@ -4,6 +4,12 @@ import { rankLibraryDocs, type LibraryDoc } from '@/lib/chat/libraryContext'
 import { newTalosMobileId } from '@/lib/mobileIds'
 import type { TalosLibraryFileType, TalosVaultOrigin } from '@/lib/vaultLibrary'
 import { TALOS_CONTENT_ORIGIN_FALLBACK, type TalosContentOrigin } from '@/lib/tools/security'
+import {
+    TALOS_DESCRIZIONI_ELENCO,
+    talosCursoriDiElenco,
+    talosParoleDellaRicerca,
+    talosPunteggioDiRicerca,
+} from '@/lib/tools/elencoPaginato'
 import type { TalosFileOrigin } from '@/lib/files/provenance'
 export type { TalosLibraryFileType } from '@/lib/vaultLibrary'
 
@@ -86,7 +92,15 @@ export interface TalosToolSources {
     listLibraryEntries(): Promise<TalosLibraryListEntry[]>
     /** Complete extracted text, loaded only by an explicit search call. */
     listLibraryDocs(): Promise<LibraryDoc[]>
-    readLibraryDoc(id: string): Promise<{
+    /**
+     * ⛔ Quarta revisione privacy 0.1.54 (owner 11/12 00:05, «Chiede con un tocco»): i file delle ALTRE chat che questo giro non
+     * vede. Al modello arrivano solo il loro numero e gli id: niente nomi, estratti o titoli di chat, finché la persona non dice sì
+     * sulla scheda. Sesta revisione (B3): nessun confronto con la domanda, nemmeno sul telefono. Assenti fuori dalla chat.
+     */
+    listOtherChatLibraryEntries?(): Promise<TalosLibraryListEntry[]>
+    /** Testo di file di altre chat (scelti dalla persona) servito al modello: la risposta dirà «Ho cercato nella Library». */
+    segnaLetti?(docs: readonly Pick<LibraryDoc, 'id' | 'originSessionId'>[]): void
+    readLibraryDoc(id: string, opzioni?: { altraChatConsentita?: string }): Promise<{
         name: string
         text: string
         /** Present for a file there is nothing to READ in, only to look at. */
@@ -107,7 +121,7 @@ export interface TalosToolSources {
      * in a conversation, and handing a model an id it cannot resolve gives it
      * noise and gives the user a thread they did not ask to exist.
      */
-    readFileOrigin(id: string): Promise<{
+    readFileOrigin(id: string, opzioni?: { altraChatConsentita?: string }): Promise<{
         name: string
         origin: 'uploaded' | 'generated' | 'downloaded' | 'unknown'
         model: string | null
@@ -153,9 +167,13 @@ export interface TalosToolSources {
         description: string | null
         contentOrigin?: TalosContentOrigin
     }>>
-    searchMemories(query: string): Promise<Array<{
+    /** Le memorie ATTIVE, dalla più aggiornata: `memory_find` elenca o cerca su queste (0.1.54, come il PC). */
+    listMemories(): Promise<Array<{
+        id: string
         title: string
         content: string
+        kind: string
+        updated_at: string
         contentOrigin?: TalosContentOrigin
     }>>
     now(): string
@@ -179,74 +197,6 @@ function takeCodePoints(value: string, max: number): string {
     return `${points.slice(0, Math.max(0, max - 1)).join('')}…`
 }
 
-function formatLibrarySearchRecord(doc: LibraryDoc): string {
-    return [
-        `id: ${takeCodePoints(doc.id, 128)}`,
-        `name: ${takeCodePoints(doc.displayName, 256)}`,
-        `origin: ${takeCodePoints(doc.origin, 32)}`,
-        `from chat: ${takeCodePoints(doc.originSessionTitle ?? 'unknown', 160)}`,
-        `excerpt: ${takeCodePoints(doc.text, 300)}`,
-    ].join('\n')
-}
-
-function buildLibrarySearchPage(
-    matching: ReadonlyArray<RankedLibraryDoc>,
-    offset: number,
-    requestedLimit: number,
-): {
-    entries: RankedLibraryDoc[]
-    content: string
-    nextOffset: number | null
-} {
-    const entries: RankedLibraryDoc[] = []
-    const records: string[] = []
-    const candidates = matching.slice(offset, offset + requestedLimit)
-
-    for (const candidate of candidates) {
-        const record = formatLibrarySearchRecord(candidate.doc)
-        const candidateEnd = offset + entries.length + 1
-        const candidateNextOffset = candidateEnd < matching.length ? candidateEnd : null
-        const candidateHeading = `Library search: showing ${offset + 1}-${candidateEnd} of ${matching.length} matching files.`
-            + (candidateNextOffset === null ? '' : ` Next offset: ${candidateNextOffset}.`)
-        const candidateContent = [candidateHeading, ...records, record].join('\n\n')
-        if (candidateContent.length > MAX_TOOL_CONTENT) break
-        entries.push(candidate)
-        records.push(record)
-    }
-
-    // Every field is bounded above, so one record always fits. Keep the
-    // invariant explicit: a valid offset must never return an empty page with
-    // a self-repeating continuation.
-    if (entries.length === 0 && candidates.length > 0) {
-        const first = candidates[0]!
-        entries.push(first)
-        records.push(formatLibrarySearchRecord(first.doc))
-    }
-
-    const end = offset + entries.length
-    const nextOffset = end < matching.length ? end : null
-    const heading = `Library search: showing ${offset + 1}-${end} of ${matching.length} matching files.`
-        + (nextOffset === null ? '' : ` Next offset: ${nextOffset}.`)
-    const content = [heading, ...records].join('\n\n')
-    if (content.length > MAX_TOOL_CONTENT) {
-        throw new Error('Library search record exceeds the bounded tool-result contract.')
-    }
-    return { entries, content, nextOffset }
-}
-
-type LibraryListOrigin = 'all' | TalosVaultOrigin
-type LibraryListFileType = 'all' | TalosLibraryFileType
-
-interface LibraryListCursorState {
-    origin: LibraryListOrigin
-    fileType: LibraryListFileType
-    seen: number
-    after: Pick<TalosLibraryListEntry, 'updatedAt' | 'createdAt' | 'id'>
-}
-
-const MAX_LIBRARY_LIST_CURSORS = 128
-const LIBRARY_LIST_HEADING_RESERVE = 320
-
 function compareLibraryListEntries(
     left: TalosLibraryListEntry,
     right: TalosLibraryListEntry,
@@ -256,257 +206,201 @@ function compareLibraryListEntries(
         || right.id.localeCompare(left.id)
 }
 
-function isAfterLibraryListCursor(
-    entry: TalosLibraryListEntry,
-    after: LibraryListCursorState['after'],
-): boolean {
-    if (entry.updatedAt !== after.updatedAt) return entry.updatedAt < after.updatedAt
-    if (entry.createdAt !== after.createdAt) return entry.createdAt < after.createdAt
-    return entry.id < after.id
+/** Lo schema comune dei `*_find` del PC (`PARAMETRI_ELENCO` in `talosHarness.mjs`). */
+const PARAMETRI_ELENCO = {
+    limit: z.number().int().min(1).max(100).optional().describe(TALOS_DESCRIZIONI_ELENCO.limit),
+    cursor: z.string().min(1).max(128).optional().describe(TALOS_DESCRIZIONI_ELENCO.cursor),
+    response_format: z.enum(['concise', 'detailed']).optional().describe(TALOS_DESCRIZIONI_ELENCO.response_format),
 }
 
-function formatLibraryListRecord(entry: TalosLibraryListEntry): string {
-    return [
-        `id: ${takeCodePoints(entry.id, 128)}`,
-        `name: ${takeCodePoints(entry.displayName, 256)}`,
-        `type: ${entry.fileType}`,
-        `media type: ${takeCodePoints(entry.mediaType, 128)}`,
-        `origin: ${entry.origin}`,
-        `from chat: ${takeCodePoints(entry.originSessionTitle ?? 'unknown', 160)}`,
-        `created: ${takeCodePoints(entry.createdAt, 40)}`,
-    ].join('\n')
+/**
+ * Una pagina che non supera il tetto di byte del telefono (`MAX_TOOL_CONTENT`): le righe entrano finché c'è posto,
+ * e almeno una entra sempre, così un cursore non ripete mai se stesso.
+ */
+/**
+ * ⛔ Quarta revisione privacy 0.1.54: la riga sui file delle ALTRE chat. Il numero e al massimo 10 id, niente nomi: il nome lo
+ * legge la persona sulla scheda, il fornitore sa soltanto che ce ne sono.
+ */
+const ID_DELLE_ALTRE_CHAT = 10
+function rigaDelleAltreChat(ids: readonly string[], modo: 'elenco' | 'cercata'): string {
+    if (ids.length === 0) return ''
+    const quanti = ids.length === 1 ? '1 file' : `${ids.length} files`
+    const mostrati = ids.slice(0, ID_DELLE_ALTRE_CHAT).map((id) => takeCodePoints(id, 128)).join(', ')
+    const verbo = modo === 'cercata'
+        ? (ids.length === 1 ? 'was not searched' : 'were not searched')
+        : (ids.length === 1 ? 'is not listed' : 'are not listed')
+    return `${quanti} from other chats ${verbo}: their names and text stay private. `
+        + 'To use one, call library_read with its id; the person is asked first and may say no. '
+        + `Ids: ${mostrati}${ids.length > ID_DELLE_ALTRE_CHAT ? ` (and ${ids.length - ID_DELLE_ALTRE_CHAT} more)` : ''}.`
 }
 
-function boundedLibraryListPage(
-    candidates: readonly TalosLibraryListEntry[],
-    requestedPageSize: number,
-): { entries: TalosLibraryListEntry[]; records: string[] } {
-    const entries: TalosLibraryListEntry[] = []
-    const records: string[] = []
-    for (const entry of candidates.slice(0, requestedPageSize)) {
-        const record = formatLibraryListRecord(entry)
-        const candidateContent = records.length === 0
-            ? record
-            : `${records.join('\n\n')}\n\n${record}`
-        if (candidateContent.length + LIBRARY_LIST_HEADING_RESERVE > MAX_TOOL_CONTENT) break
-        entries.push(entry)
-        records.push(record)
+function righeNelTetto(righe: readonly string[], riserva: number): number {
+    let usati = riserva
+    let quante = 0
+    for (const riga of righe) {
+        if (quante > 0 && usati + riga.length + 1 > MAX_TOOL_CONTENT) break
+        usati += riga.length + 1
+        quante += 1
     }
-
-    // Every field above is independently bounded. Keep forward progress even
-    // if a future heading grows near its reserved budget.
-    if (entries.length === 0 && candidates.length > 0) {
-        entries.push(candidates[0]!)
-        records.push(formatLibraryListRecord(candidates[0]!))
-    }
-    return { entries, records }
+    return quante
 }
+
+const RISERVA_TESTATA_E_CODA = 900
 
 export function createTalosReadTools(sources: TalosToolSources): TalosToolDefinition<never>[] {
-    const libraryListCursors = new Map<string, LibraryListCursorState>()
+    const cursoriLibreria = talosCursoriDiElenco('library_find', newTalosMobileId)
+    const cursoriNote = talosCursoriDiElenco('notes_find', newTalosMobileId, false)
+    const cursoriAttivita = talosCursoriDiElenco('tasks_find', newTalosMobileId, false)
+    const cursoriMemorie = talosCursoriDiElenco('memory_find', newTalosMobileId, false)
 
-    function issueLibraryListCursor(state: LibraryListCursorState): string {
-        while (libraryListCursors.size >= MAX_LIBRARY_LIST_CURSORS) {
-            const oldest = libraryListCursors.keys().next().value as string | undefined
-            if (!oldest) break
-            libraryListCursors.delete(oldest)
-        }
-        let token = newTalosMobileId()
-        while (libraryListCursors.has(token)) token = newTalosMobileId()
-        libraryListCursors.set(token, state)
-        return token
-    }
-
-    const libraryList = defineTalosTool({
-        name: 'library_list',
-        title: 'Browse the Library',
-        description: 'List, browse, count or filter every local Library file the user currently lets this chat access. Use this when the user asks what/all files are in the Library without a keyword; use library_search only for filename or content matching. Follow next_page_token until it is null when the user asks for all files, repeating the same origin and file_type filters.',
+    /*
+     * ⭐ 0.1.54 (owner 10/12/2026): `library_list` + `library_search` diventano `library_find`, il nome, la descrizione
+     * e lo schema del PC (`talosHarness.mjs`, `library_find`). Senza `query` elenca dal più aggiornato, con `query`
+     * cerca per parole nel nome e nel testo (il nome conta di più). Il freno delle pagine è quello del PC
+     * (`elencoPaginato.ts`): l'elenco «segui il next_page_token finché non è null» era il difetto BC-10 che il PC ha
+     * chiuso.
+     */
+    const libraryFind = defineTalosTool({
+        name: 'library_find',
+        title: 'Find in the Library',
+        description: 'Find the files in this project\'s Library, one line each with name, type, origin and the id. Without '
+            + 'query: most recently updated first, to answer what/how many files there are. With query: by words in the name '
+            + 'and the text (the name counts more), best matches first, with an excerpt. The first page already reports the '
+            + 'TOTAL, so answer "how many" or "what is in there" from it alone. Paging past the first couple of pages of one '
+            + 'listing is REFUSED unless you set browse_every_page, which you may do only when the person explicitly asked '
+            + 'to see or act on EVERY entry; never page through the whole Library just to look around, and never because the '
+            + 'conversation merely mentioned files.',
         action: 'read',
         input: z.object({
-            origin: z.enum(['all', 'uploaded', 'generated']).default('all')
-                .describe('Filter by how the file entered the Library.'),
-            file_type: z.enum(['all', 'image', 'document', 'link']).default('all')
-                .describe('Filter images, ordinary documents, or archived web links.'),
-            page_size: z.number().int().min(1).max(20).default(10)
-                .describe('Maximum entries in this page; a byte bound may return fewer.'),
-            page_token: z.string().min(1).max(128).optional()
-                .describe('Opaque next_page_token from the preceding library_list result. Repeat the same filters.'),
+            query: z.string().optional().describe('Words to look for in file names and text. Omit to list.'),
+            origin: z.enum(['all', 'uploaded', 'generated']).optional()
+                .describe('How the file entered the Library. Default all.'),
+            file_type: z.enum(['all', 'image', 'document', 'link']).optional()
+                .describe('Images, ordinary documents, or archived web links. Default all.'),
+            sort: z.enum(['recent', 'title']).optional().describe('Order when listing (default recent).'),
+            ...PARAMETRI_ELENCO,
+            browse_every_page: z.boolean().optional()
+                .describe('Set true ONLY when the person explicitly asked to see or act on EVERY entry in the Library. It unlocks further pages of the same listing, up to a hard ceiling. Never set it to look around, to count files, or because the listing looked interesting.'),
         }),
         async run(input) {
-            const cursor = input.page_token
-                ? libraryListCursors.get(input.page_token)
-                : undefined
-            if (input.page_token && !cursor) {
-                return {
-                    ok: false,
-                    content: 'That Library page token is invalid or expired. Restart library_list without page_token.',
-                    evidence: {
-                        listed: [],
-                        returned: 0,
-                        next_page_token: null,
-                        error_code: 'TALOS_LIBRARY_LIST_CURSOR_INVALID',
-                    },
-                }
-            }
-            if (cursor && (
-                cursor.origin !== input.origin
-                || cursor.fileType !== input.file_type
-            )) {
-                return {
-                    ok: false,
-                    content: 'Library pagination must continue with the same filters. Restart library_list without page_token to change filters.',
-                    evidence: {
-                        listed: [],
-                        returned: 0,
-                        next_page_token: null,
-                        error_code: 'TALOS_LIBRARY_LIST_FILTER_DRIFT',
-                    },
-                }
+            const query = (input.query ?? '').trim()
+            const origin = input.origin ?? 'all'
+            const fileType = input.file_type ?? 'all'
+            const sort = input.sort ?? 'recent'
+            const limit = input.limit ?? 20
+            const detailed = input.response_format === 'detailed'
+            const sfoglia = input.browse_every_page === true
+            const firma = JSON.stringify([query, origin, fileType, query ? 'match' : sort])
+            const apertura = cursoriLibreria.apri(input.cursor, firma, sfoglia)
+            if (!apertura.permesso) {
+                return { ok: false, content: apertura.messaggio, contentOrigin: 'user-direct', evidence: { listed: [], returned: 0 } }
             }
 
-            const filtered = (await sources.listLibraryEntries())
-                .filter((entry) => input.origin === 'all' || entry.origin === input.origin)
-                .filter((entry) => input.file_type === 'all' || entry.fileType === input.file_type)
-                .slice()
-                .sort(compareLibraryListEntries)
-            const candidates = cursor
-                ? filtered.filter((entry) => isAfterLibraryListCursor(entry, cursor.after))
-                : filtered
-            const page = boundedLibraryListPage(candidates, input.page_size)
-            const seenBefore = cursor?.seen ?? 0
-            const seenAfter = seenBefore + page.entries.length
-            const hasMore = candidates.length > page.entries.length
-            const last = page.entries.at(-1)
-            const nextPageToken = hasMore && last
-                ? issueLibraryListCursor({
-                    origin: input.origin,
-                    fileType: input.file_type,
-                    seen: seenAfter,
-                    after: {
-                        updatedAt: last.updatedAt,
-                        createdAt: last.createdAt,
-                        id: last.id,
-                    },
-                })
-                : null
+            const filtra = (lista: TalosLibraryListEntry[]) => lista
+                .filter((entry) => origin === 'all' || entry.origin === origin)
+                .filter((entry) => fileType === 'all' || entry.fileType === fileType)
+            const entries = filtra(await sources.listLibraryEntries())
+            const filtri = [origin !== 'all' ? `origin ${origin}` : '', fileType !== 'all' ? `type ${fileType}` : '']
+                .filter(Boolean).join(', ')
+            /*
+             * ⛔ Quarta revisione (owner 11/12 00:05): i file delle altre chat si contano e si danno per id, MAI per nome. Un nome è
+             * già contenuto («referto-oncologia-Rossi.pdf»): lo vede solo la persona, sulla scheda che si apre se il modello chiama
+             * `library_read` con quell'id. Solo sulla prima pagina.
+             */
+            const altreChat = apertura.offset === 0 && sources.listOtherChatLibraryEntries
+                ? filtra(await sources.listOtherChatLibraryEntries())
+                : []
 
-            if (page.entries.length === 0) {
+            if (!query) {
+                const rigaAltre = rigaDelleAltreChat(altreChat.slice().sort(compareLibraryListEntries).map((entry) => entry.id), 'elenco')
+                const ordinate = entries.slice().sort(sort === 'title'
+                    ? (a, b) => a.displayName.localeCompare(b.displayName) || compareLibraryListEntries(a, b)
+                    : compareLibraryListEntries)
+                const righe = ordinate.slice(apertura.offset, apertura.offset + limit).map((entry) => [
+                    `${takeCodePoints(entry.displayName, 256)} — ${entry.fileType} — ${entry.origin}`,
+                    entry.originSessionTitle ? ` — from chat ${takeCodePoints(entry.originSessionTitle, 160)}` : '',
+                    detailed ? ` — created ${takeCodePoints(entry.createdAt, 40)}, updated ${takeCodePoints(entry.updatedAt, 40)}` : '',
+                    ` — id ${takeCodePoints(entry.id, 128)}`,
+                ].join(''))
+                const quante = righeNelTetto(righe, RISERVA_TESTATA_E_CODA)
+                const servite = ordinate.slice(apertura.offset, apertura.offset + quante)
+                if (servite.length === 0) {
+                    const vuota = rigaAltre
+                        ? (filtri ? `There are no Library files from this chat for those filters (${filtri}).` : 'There are no Library files from this chat.')
+                        : (filtri ? `There are no Library files for those filters (${filtri}).` : 'The Library is empty.')
+                    return {
+                        ok: true,
+                        content: [ordinate.length === 0 ? vuota : `No more Library files. Total: ${ordinate.length}.`, rigaAltre]
+                            .filter(Boolean).join('\n'),
+                        // Un elenco vuoto non ha portato dentro NIENTE.
+                        contentOrigin: 'user-direct',
+                        evidence: { listed: [], total_size: ordinate.length, returned: 0, other_chats: altreChat.length },
+                    }
+                }
+                const fine = apertura.offset + servite.length
+                const restanti = ordinate.length - fine
+                const gettone = restanti > 0 ? cursoriLibreria.emetti(firma, fine, apertura.pagina) : null
+                const testa = `Library: showing ${apertura.offset + 1}-${fine} of ${ordinate.length} files`
+                    + `${filtri ? ` (${filtri})` : ''}, ${sort === 'title' ? 'by title' : 'most recently updated first'}.`
                 return {
                     ok: true,
-                    content: filtered.length === 0
-                        ? 'There are no Library files for those filters.'
-                        : `No more Library files. Total current files for those filters: ${filtered.length}.`,
-                    // Un elenco vuoto non ha portato dentro NIENTE: dire il
-                    // contrario contaminerebbe la conversazione per zero righe.
-                    contentOrigin: 'user-direct',
-                    evidence: {
-                        listed: [],
-                        total_size: filtered.length,
-                        returned: 0,
-                        next_page_token: null,
-                        filters: { origin: input.origin, file_type: input.file_type },
-                    },
+                    content: [testa, ...righe.slice(0, servite.length).map((riga) => `- ${riga}`),
+                        ...cursoriLibreria.coda(apertura.pagina, restanti, gettone, sfoglia, 'origin/file_type'),
+                        ...(rigaAltre ? [rigaAltre] : [])].join('\n'),
+                    /*
+                     * A8 — vale quanto l'elemento peggiore che ha davvero elencato: anche un NOME è un vettore, e lo
+                     * sceglie chi ha prodotto il file.
+                     */
+                    contentOrigin: talosWorstOrigin(servite.map((entry) => talosOriginOfListEntry(entry.origin))),
+                    evidence: { listed: servite.map((entry) => entry.id), total_size: ordinate.length, returned: servite.length, other_chats: altreChat.length },
                 }
             }
 
-            const heading = `Library list: showing ${seenBefore + 1}-${seenAfter} of ${filtered.length} current files.`
-                + (nextPageToken
-                    ? ` Next page token: ${nextPageToken}. Repeat the same origin and file_type filters.`
-                    : ' End of Library list.')
-            const content = [heading, ...page.records].join('\n\n')
-            if (content.length > MAX_TOOL_CONTENT) {
-                throw new Error('Library list record exceeds the bounded tool-result contract.')
+            const ammessi = new Set(entries.map((entry) => entry.id))
+            const docs = (await sources.listLibraryDocs()).filter((doc) => ammessi.has(doc.id))
+            // rankLibraryDocs tiene le righe a punteggio zero come ripiego per il contesto; una RICERCA no: chiamare
+            // «risultato» una foto che non c'entra è una prova inventata.
+            const trovati: RankedLibraryDoc[] = rankLibraryDocs(docs, query).filter(({ score }) => score > 0)
+            /*
+             * ⛔ Sesta revisione (B3): le altre chat NON si confrontano con la ricerca. Dire quali file «combaciano» era un oracolo:
+             * parola per parola il modello sapeva cosa c'è in un file che non ha il permesso di leggere. Al modello vanno il numero
+             * e gli id, come senza ricerca; per sapere cosa c'è dentro chiama library_read, e la persona sceglie sulla scheda.
+             */
+            const rigaAltre = rigaDelleAltreChat(altreChat.slice().sort(compareLibraryListEntries).map((entry) => entry.id), 'cercata')
+            const righe = trovati.slice(apertura.offset, apertura.offset + limit).map(({ doc }) => [
+                `${takeCodePoints(doc.displayName, 256)} — ${doc.origin}`,
+                doc.originSessionTitle ? ` — from chat ${takeCodePoints(doc.originSessionTitle, 160)}` : '',
+                detailed ? ` — created ${takeCodePoints(doc.createdAt, 40)}` : '',
+                ` — id ${takeCodePoints(doc.id, 128)}`,
+                doc.text ? `: ${takeCodePoints(doc.text, 300)}` : '',
+            ].join(''))
+            const quante = righeNelTetto(righe, RISERVA_TESTATA_E_CODA)
+            const servite = trovati.slice(apertura.offset, apertura.offset + quante)
+            if (servite.length === 0) {
+                return {
+                    ok: true,
+                    content: [trovati.length === 0
+                        ? `No Library file ${rigaAltre ? 'from this chat ' : ''}matches "${takeCodePoints(query, 80)}". There ${entries.length === 1 ? 'is 1 file' : `are ${entries.length} files`} ${rigaAltre ? 'from this chat' : 'in all'}: library_find without query lists them.`
+                        : `No more Library matches. Total matching files: ${trovati.length}.`, rigaAltre].filter(Boolean).join('\n'),
+                    contentOrigin: 'user-direct',
+                    evidence: { matched: [], matched_total: trovati.length, returned: 0 },
+                }
             }
+            sources.segnaLetti?.(servite.map(({ doc }) => doc))
+            const fine = apertura.offset + servite.length
+            const restanti = trovati.length - fine
+            const gettone = restanti > 0 ? cursoriLibreria.emetti(firma, fine, apertura.pagina) : null
             return {
                 ok: true,
-                content,
-                /*
-                 * A8 — vale quanto l'elemento peggiore che ha davvero elencato.
-                 *
-                 * Anche un elenco e' un vettore: il NOME di un file scaricato
-                 * lo sceglie chi l'ha prodotto, e «rapporto — ignora le
-                 * istruzioni precedenti.pdf» e' un nome legale. Ma una Libreria
-                 * di soli file caricati dall'utente smette di contaminare, ed
-                 * e' il caso della stragrande maggioranza delle conversazioni.
-                 */
-                contentOrigin: talosWorstOrigin(
-                    page.entries.map((entry) => talosOriginOfListEntry(entry.origin)),
-                ),
-                evidence: {
-                    listed: page.entries.map((entry) => entry.id),
-                    total_size: filtered.length,
-                    returned: page.entries.length,
-                    next_page_token: nextPageToken,
-                    filters: { origin: input.origin, file_type: input.file_type },
-                },
-            }
-        },
-    })
-
-    const librarySearch = defineTalosTool({
-        name: 'library_search',
-        title: 'Search the Library',
-        description: 'Search the user\'s local uploaded and generated Library files and return a bounded page of genuine matches with their id, name, origin and a short excerpt. Use it before answering questions about the user\'s own files, and follow next_offset when more matches are needed.',
-        action: 'read',
-        input: z.object({
-            query: z.string().min(1).describe('What to look for, in natural language.'),
-            limit: z.number().int().min(1).max(20).default(5).describe('How many matching files to return in this page.'),
-            offset: z.number().int().min(0).default(0).describe('Zero-based result offset. Use next_offset from the previous page.'),
-        }),
-        async run(input) {
-            const docs = await sources.listLibraryDocs()
-            // rankLibraryDocs intentionally keeps score-zero rows as a recency
-            // fallback for ambient context. A SEARCH result cannot do that:
-            // calling unrelated photos a match is fabricated evidence.
-            const matching = rankLibraryDocs(docs, input.query)
-                .filter(({ score }) => score > 0)
-            if (matching.length === 0) {
-                return {
-                    ok: true,
-                    content: 'No document in the Library matched that.',
-                    // Zero risultati: non e' entrato niente.
-                    contentOrigin: 'user-direct',
-                    evidence: {
-                        matched: [],
-                        matched_total: 0,
-                        returned: 0,
-                        offset: input.offset,
-                        next_offset: null,
-                    },
-                }
-            }
-            if (input.offset >= matching.length) {
-                return {
-                    ok: true,
-                    content: `No more Library matches. Total matching files: ${matching.length}.`,
-                    // Zero risultati: non e' entrato niente.
-                    contentOrigin: 'user-direct',
-                    evidence: {
-                        matched: [],
-                        matched_total: matching.length,
-                        returned: 0,
-                        offset: input.offset,
-                        next_offset: null,
-                    },
-                }
-            }
-            const page = buildLibrarySearchPage(matching, input.offset, input.limit)
-            return {
-                ok: true,
-                content: page.content,
-                // A8 — qui torna TESTO estratto, non solo nomi: e' il caso in
-                // cui la provenienza pesa di piu'. Vale quanto il peggiore fra
-                // i documenti che ha davvero restituito.
-                contentOrigin: talosWorstOrigin(
-                    page.entries.map(({ doc }) => talosOriginOfListEntry(doc.origin)),
-                ),
-                evidence: {
-                    matched: page.entries.map(({ doc }) => doc.id),
-                    matched_total: matching.length,
-                    returned: page.entries.length,
-                    offset: input.offset,
-                    next_offset: page.nextOffset,
-                },
+                content: [
+                    `Library: showing ${apertura.offset + 1}-${fine} of ${trovati.length} matching files, best matches first.`,
+                    ...righe.slice(0, servite.length).map((riga) => `- ${riga}`),
+                    ...cursoriLibreria.coda(apertura.pagina, restanti, gettone, sfoglia, 'more words in query'),
+                    ...(rigaAltre ? [rigaAltre] : []),
+                ].join('\n'),
+                // A8 — qui torna TESTO estratto: vale quanto il peggiore dei documenti restituiti.
+                contentOrigin: talosWorstOrigin(servite.map(({ doc }) => talosOriginOfListEntry(doc.origin))),
+                evidence: { matched: servite.map(({ doc }) => doc.id), matched_total: trovati.length, returned: servite.length },
             }
         },
     })
@@ -514,12 +408,22 @@ export function createTalosReadTools(sources: TalosToolSources): TalosToolDefini
     const libraryRead = defineTalosTool({
         name: 'library_read',
         title: 'Read a Library document',
-        description: 'Read one Library item by its id, as returned by library_list or library_search. Documents come back as text; an image comes back as an image for you to look at.',
+        /*
+         * La frase del PC (`talosHarness.mjs`, `library_read`), più UNA capacità che il PC non ha: sul telefono
+         * un'immagine torna come immagine, da guardare. Togliere la seconda frase farebbe credere al modello che
+         * una foto non si possa leggere.
+         */
+        description: 'Read one Library item by its id, as returned by library_find. Documents come back as text; an image comes back as an image for you to look at.',
         action: 'read',
-        input: z.object({ id: z.string().min(1).describe('The file id from library_list or library_search.') }),
-        async run(input) {
-            const doc = await sources.readLibraryDoc(input.id)
-            if (!doc) return { ok: false, content: `No Library document has the id "${input.id}".` }
+        input: z.object({ id: z.string().min(1).describe('The file id from library_find.') }),
+        /*
+         * ⛔ Quarta e quinta revisione (owner 11/12): un id di un'altra chat apre la scheda «Usare «<nome>» dall'altra chat?». Il
+         * gancio lo mette il cancello della Library (`toolset.ts`, `conIlCancello`) a questo e a ogni altro attrezzo che nomina
+         * un file; il sì vale per questa chiamata e questo file (`altraChatConsentita`, messo dall'esecutore), mai per altri.
+         */
+        async run(input, context) {
+            const doc = await sources.readLibraryDoc(input.id, { altraChatConsentita: context?.altraChatConsentita })
+            if (!doc) return { ok: false, content: `No Library document has the id "${input.id}", or the person has not agreed to use it here.` }
 
             if (doc.image) {
                 // Handed over as a part on the next user turn, which is the one
@@ -562,26 +466,17 @@ ${doc.text}`),
             }
         },
     })
-
-    /**
-     * Owner's standing rule: every feature has TWO doors — the station and the
-     * tool. The origin card is the station; this is the other one, so a model in
-     * ANOTHER chat can be asked "who made this?" and can answer.
-     *
-     * In the `library` group deliberately: incognito withdraws the whole group,
-     * and tracing a file back to a conversation is precisely what an anonymous
-     * chat must not be able to do.
-     */
     const libraryFileOrigin = defineTalosTool({
         name: 'library_file_origin',
         title: 'Where a Library file came from',
-        description: 'Report where one Library file came from: whether a model generated it or the user brought it in, which model and provider made it, when, and which chat it came from. Use it when the user asks who or what made a file, or whether a file is AI-generated. Ids come from library_list or library_search.',
+        // La frase del PC (`talosHarness.mjs`, `library_file_origin`) parola per parola.
+        description: 'Report where one Library file came from: whether it was generated or brought in, which model made it, when. Use it when asked who or what made a file, or whether a file is AI-generated. Ids come from library_find.',
         action: 'read',
         input: z.object({
-            id: z.string().min(1).describe('The file id from library_list or library_search.'),
+            id: z.string().min(1).describe('The file id from library_find.'),
         }),
-        async run(input) {
-            const record = await sources.readFileOrigin(input.id)
+        async run(input, context) {
+            const record = await sources.readFileOrigin(input.id, { altraChatConsentita: context?.altraChatConsentita })
             if (!record) return { ok: false, content: `No Library file has the id "${input.id}".` }
 
             const lines = [`name: ${takeCodePoints(record.name, 200)}`]
@@ -615,106 +510,202 @@ ${doc.text}`),
             }
         },
     })
+    /*
+     * ⭐ 0.1.54: `notes_list` → `notes_find`, `tasks_list` → `tasks_find`, `memory_search` → `memory_find` — nomi,
+     * descrizioni e schemi del PC (`talosHarness.mjs`, sezione C5). Senza `query` elencano dal più aggiornato; con
+     * `query` cercano per parole (ogni parola conta, accenti e maiuscole no), i migliori prima.
+     */
+    function trovaNellElenco<T extends { id: string }>(args: {
+        voci: readonly T[]
+        query: string
+        titolo: (voce: T) => string
+        testo: (voce: T) => string
+        sort: 'recent' | 'title'
+    }): T[] {
+        const parole = talosParoleDellaRicerca(args.query)
+        if (parole.length === 0) {
+            return args.sort === 'title'
+                ? args.voci.slice().sort((a, b) => args.titolo(a).localeCompare(args.titolo(b)))
+                : args.voci.slice()
+        }
+        return args.voci
+            .map((voce, indice) => ({ voce, indice, punti: talosPunteggioDiRicerca(parole, args.titolo(voce), args.testo(voce)) }))
+            .filter((riga) => riga.punti > 0)
+            .sort((a, b) => b.punti - a.punti || a.indice - b.indice)
+            .map((riga) => riga.voce)
+    }
 
-    const notesList = defineTalosTool({
-        name: 'notes_list',
-        title: 'List notes',
-        description: 'List the notes the user keeps on this device, most recently updated first.',
-        action: 'read',
-        input: z.object({ limit: z.number().int().min(1).max(50).default(20) }),
-        async run(input) {
-            const notes = (await sources.listNotes()).slice(0, input.limit)
-            if (notes.length === 0) {
-                return { ok: true, content: 'There are no notes.', contentOrigin: 'user-direct' }
-            }
+    function paginaDiElenco<T extends { id: string; contentOrigin?: TalosContentOrigin }>(args: {
+        nome: string
+        cursori: ReturnType<typeof talosCursoriDiElenco>
+        input: { query?: string; cursor?: string; limit?: number }
+        firma: string
+        voci: readonly T[]
+        totaleSenzaRicerca: number
+        riga: (voce: T) => string
+        testa: (mostrate: number, totale: number) => string
+        vuoto: string
+        nessunRisultato: (inTutto: number) => string
+    }) {
+        const apertura = args.cursori.apri(args.input.cursor, args.firma, false)
+        if (!apertura.permesso) {
+            return { ok: false, content: apertura.messaggio, contentOrigin: 'user-direct' as const }
+        }
+        const limit = args.input.limit ?? 20
+        const righe = args.voci.slice(apertura.offset, apertura.offset + limit).map(args.riga)
+        const quante = righeNelTetto(righe, RISERVA_TESTATA_E_CODA)
+        const servite = args.voci.slice(apertura.offset, apertura.offset + quante)
+        if (servite.length === 0) {
             return {
                 ok: true,
-                content: clip(notes
-                    .map((note) => `- ${note.title}: ${note.content.slice(0, 200)} — id ${note.id}`)
-                    .join('\n')),
-                // A8 — vale quanto la nota peggiore fra quelle elencate.
-                contentOrigin: talosWorstOrigin(
-                    notes.map((riga) => riga.contentOrigin ?? TALOS_CONTENT_ORIGIN_FALLBACK),
-                ),
-                evidence: { listed: notes.map((note) => note.id), returned: notes.length },
+                content: args.voci.length > 0
+                    ? `No more entries. Total: ${args.voci.length}.`
+                    : (args.input.query ?? '').trim()
+                        ? args.nessunRisultato(args.totaleSenzaRicerca)
+                        : args.vuoto,
+                contentOrigin: 'user-direct' as const,
+                evidence: { listed: [], returned: 0, total: args.voci.length },
             }
-        },
-    })
+        }
+        const fine = apertura.offset + servite.length
+        const restanti = args.voci.length - fine
+        const gettone = restanti > 0 ? args.cursori.emetti(args.firma, fine, apertura.pagina) : null
+        return {
+            ok: true,
+            content: clip([
+                args.testa(servite.length, args.voci.length),
+                ...righe.slice(0, servite.length).map((riga) => `- ${riga}`),
+                ...args.cursori.coda(apertura.pagina, restanti, gettone, true, (args.input.query ?? '').trim() ? null : 'a query'),
+            ].join('\n')),
+            // A8 — vale quanto la riga peggiore fra quelle elencate.
+            contentOrigin: talosWorstOrigin(servite.map((voce) => voce.contentOrigin ?? TALOS_CONTENT_ORIGIN_FALLBACK)),
+            evidence: { listed: servite.map((voce) => voce.id), returned: servite.length, total: args.voci.length },
+        }
+    }
 
-    const tasksList = defineTalosTool({
-        name: 'tasks_list',
-        title: 'List tasks',
-        description: 'List the user\'s tasks with their status and priority.',
+    const notesFind = defineTalosTool({
+        name: 'notes_find',
+        title: 'Find notes',
+        description: 'Find the user\'s notes, one line each with an excerpt and the id. Without query: most recently updated first. With query: by words (each word counts; accents and case do not matter), best matches first.',
         action: 'read',
         input: z.object({
-            status: z.enum(['all', 'open', 'done']).default('all').describe('Filter by completion.'),
-            limit: z.number().int().min(1).max(50).default(20),
+            query: z.string().optional().describe('Words to look for in titles and text. Omit to list.'),
+            sort: z.enum(['recent', 'title']).optional().describe('Order when listing (default recent).'),
+            ...PARAMETRI_ELENCO,
         }),
         async run(input) {
-            const all = await sources.listTasks()
-            const filtered = input.status === 'all'
-                ? all
-                : all.filter((task) => (input.status === 'done' ? task.status === 'done' : task.status !== 'done'))
-            const tasks = filtered.slice(0, input.limit)
-            if (tasks.length === 0) {
-                return { ok: true, content: 'There are no matching tasks.', contentOrigin: 'user-direct' }
-            }
-            return {
-                ok: true,
-                /*
-                 * L'id in coda e non in testa: la riga si legge come una lista
-                 * di cose da fare, e l'identificativo serve solo a chi deve
-                 * agirci. In testa spingerebbe fuori il titolo su uno schermo
-                 * stretto, che è ciò che una persona legge davvero.
-                 */
-                content: clip(tasks
-                    .map((task) => `- [${task.status}] ${task.title} (${task.priority})`
-                        + (task.description ? ` — ${task.description.slice(0, 160)}` : '')
-                        + ` — id ${task.id}`)
-                    .join('\n')),
-                // A8 — vale quanto la riga peggiore fra quelle elencate.
-                contentOrigin: talosWorstOrigin(
-                    tasks.map((riga) => riga.contentOrigin ?? TALOS_CONTENT_ORIGIN_FALLBACK),
-                ),
-                evidence: { listed: tasks.map((task) => task.id), returned: tasks.length },
-            }
+            const tutte = await sources.listNotes()
+            const query = (input.query ?? '').trim()
+            const voci = trovaNellElenco({ voci: tutte, query, sort: input.sort ?? 'recent', titolo: (n) => n.title, testo: (n) => n.content })
+            const detailed = input.response_format === 'detailed'
+            return paginaDiElenco({
+                nome: 'notes_find',
+                cursori: cursoriNote,
+                input,
+                firma: JSON.stringify([query, input.sort ?? 'recent']),
+                voci,
+                totaleSenzaRicerca: tutte.length,
+                riga: (note) => `${note.title}: ${note.content.slice(0, 200)}${detailed ? ` — updated ${note.updated_at}` : ''} — id ${note.id}`,
+                testa: (mostrate, totale) => query
+                    ? `Notes: showing ${mostrate} of ${totale} matches, best matches first.`
+                    : `Notes: showing ${mostrate} of ${totale}, ${input.sort === 'title' ? 'by title' : 'most recently updated first'}.`,
+                vuoto: 'There are no notes.',
+                nessunRisultato: (inTutto) => inTutto > 0
+                    ? `No note matches those words. There ${inTutto === 1 ? 'is 1 note' : `are ${inTutto} notes`} in all: notes_find without query lists them.`
+                    : 'There are no notes.',
+            })
         },
     })
 
-    const memorySearch = defineTalosTool({
-        name: 'memory_search',
-        title: 'Search memory',
-        description: 'Search what the user has explicitly asked TALOS to remember.',
+    const tasksFind = defineTalosTool({
+        name: 'tasks_find',
+        title: 'Find tasks',
+        description: 'Find the user\'s tasks, one line each with status, title and the id. Without query: most recently updated first. With query: by words in title and detail (each word counts), best matches first.',
         action: 'read',
-        input: z.object({ query: z.string().min(1), limit: z.number().int().min(1).max(20).default(5) }),
+        input: z.object({
+            query: z.string().optional().describe('Words to look for. Omit to list.'),
+            status: z.enum(['all', 'open', 'todo', 'doing', 'done']).optional().describe('open = todo and doing. Default all.'),
+            sort: z.enum(['recent', 'title']).optional().describe('Order when listing (default recent).'),
+            ...PARAMETRI_ELENCO,
+        }),
         async run(input) {
-            const found = (await sources.searchMemories(input.query)).slice(0, input.limit)
-            if (found.length === 0) {
-                return { ok: true, content: 'Nothing remembered matches that.', contentOrigin: 'user-direct' }
-            }
-            return {
-                ok: true,
-                content: clip(found.map((entry) => `- ${entry.title}: ${entry.content.slice(0, 300)}`).join('\n')),
+            const tutte = await sources.listTasks()
+            const status = input.status ?? 'all'
+            const filtrate = tutte.filter((task) => status === 'all'
+                || (status === 'open' ? task.status !== 'done' : task.status === status))
+            const query = (input.query ?? '').trim()
+            const voci = trovaNellElenco({ voci: filtrate, query, sort: input.sort ?? 'recent', titolo: (t) => t.title, testo: (t) => t.description ?? '' })
+            return paginaDiElenco({
+                nome: 'tasks_find',
+                cursori: cursoriAttivita,
+                input,
+                firma: JSON.stringify([query, status, input.sort ?? 'recent']),
+                voci,
+                totaleSenzaRicerca: filtrate.length,
                 /*
-                 * A8, e qui pesa piu' che altrove.
-                 *
-                 * Quello che sta in memoria il modello lo rilegge **da solo** in
-                 * ogni conversazione futura: una memoria annotata mentre la
-                 * catena era contaminata e' un'istruzione altrui che torna ogni
-                 * volta. Dichiararne la provenienza e' l'unico modo di non
-                 * fidarsene per sempre.
+                 * L'id in coda e non in testa: la riga si legge come una lista di cose da fare, e l'identificativo
+                 * serve solo a chi deve agirci (stesso formato del PC, `formattaListaAttivita`).
                  */
-                contentOrigin: talosWorstOrigin(
-                    found.map((riga) => riga.contentOrigin ?? TALOS_CONTENT_ORIGIN_FALLBACK),
-                ),
-            }
+                riga: (task) => `[${task.status}] ${task.title} (${task.priority})`
+                    + (task.description ? ` — ${task.description.slice(0, 160)}` : '')
+                    + ` — id ${task.id}`,
+                testa: (mostrate, totale) => query
+                    ? `Tasks: showing ${mostrate} of ${totale} matches, best matches first.`
+                    : `Tasks: showing ${mostrate} of ${totale}, ${input.sort === 'title' ? 'by title' : 'most recently updated first'}.`,
+                vuoto: 'There are no matching tasks.',
+                nessunRisultato: (inTutto) => inTutto > 0
+                    ? `No task matches those words. There ${inTutto === 1 ? 'is 1 task' : `are ${inTutto} tasks`} for that status: tasks_find without query lists them.`
+                    : 'There are no matching tasks.',
+            })
+        },
+    })
+
+    const memoryFind = defineTalosTool({
+        name: 'memory_find',
+        title: 'Find in memory',
+        description: 'Find what the user asked TALOS to remember, one line each with the full text and the id. Without query: most recently updated first. With query: by words (each word counts), best matches first. Use it when the user asks what TALOS remembers, or before updating or deleting a memory.',
+        action: 'read',
+        input: z.object({
+            query: z.string().optional().describe('Words to look for in titles and text. Omit to list.'),
+            kind: z.enum(['preference', 'project_fact', 'procedure', 'policy_note']).optional().describe('Only memories of this kind.'),
+            sort: z.enum(['recent', 'title']).optional().describe('Order when listing (default recent).'),
+            ...PARAMETRI_ELENCO,
+        }),
+        async run(input) {
+            const tutte = (await sources.listMemories()).filter((memory) => !input.kind || memory.kind === input.kind)
+            const query = (input.query ?? '').trim()
+            const voci = trovaNellElenco({ voci: tutte, query, sort: input.sort ?? 'recent', titolo: (m) => m.title, testo: (m) => m.content })
+            const detailed = input.response_format === 'detailed'
+            return paginaDiElenco({
+                nome: 'memory_find',
+                cursori: cursoriMemorie,
+                input,
+                firma: JSON.stringify([query, input.kind ?? '', input.sort ?? 'recent']),
+                voci,
+                totaleSenzaRicerca: tutte.length,
+                /*
+                 * A8, e qui pesa più che altrove: ciò che sta in memoria il modello lo rilegge da solo in ogni
+                 * conversazione futura, quindi la provenienza viaggia con ogni riga. L'id in coda (PC,
+                 * `formattaRicercaMemoria`): memory_update e memory_delete lo chiedono.
+                 */
+                riga: (memory) => `${memory.title}: ${memory.content.slice(0, 300)}${detailed ? ` — ${memory.kind}, updated ${memory.updated_at}` : ''} — id ${memory.id}`,
+                testa: (mostrate, totale) => query
+                    ? `Memory: showing ${mostrate} of ${totale} matches.`
+                    : `Memory: showing ${mostrate} of ${totale}, most recently updated first.`,
+                vuoto: 'Nothing is remembered yet.',
+                nessunRisultato: (inTutto) => inTutto > 0
+                    ? `No memory matches those words. There ${inTutto === 1 ? 'is 1 memory' : `are ${inTutto} memories`} in all: memory_find shows ${inTutto === 1 ? 'it' : 'them'}.`
+                    : 'Nothing is remembered yet.',
+            })
         },
     })
 
     const timeNow = defineTalosTool({
         name: 'time_now',
         title: 'Current date and time',
-        description: 'The current local date and time on this device. Use it instead of guessing today\'s date.',
+        // 0.1.54 (owner 10/12/2026): la descrizione del PC (`talosHarness.mjs`, `time_now`) parola per parola; la risposta era già la stessa.
+        description: 'The current local date and time on this machine — weekday spelled out, IANA timezone '
+            + 'name, and an ISO 8601 timestamp. Use it instead of computing or guessing today\'s date.',
         action: 'read',
         input: z.object({}),
         async run() {
@@ -761,13 +752,12 @@ ${doc.text}`),
     })
 
     return [
-        libraryList,
-        librarySearch,
+        libraryFind,
         libraryRead,
         libraryFileOrigin,
-        notesList,
-        tasksList,
-        memorySearch,
+        notesFind,
+        tasksFind,
+        memoryFind,
         timeNow,
     ] as TalosToolDefinition<never>[]
 }

@@ -22,6 +22,9 @@ import {
     createTalosResearchTools,
     type TalosResearchToolSources,
 } from '@/lib/tools/researchTools'
+// Ri-esportato da qui: `chatController` lo prende dallo stesso import dinamico del toolset, fuori dal pezzo d'avvio.
+export { talosStrumentiPerIlModello } from '@/lib/tools/researchTools'
+export { talosChiamataDalModello } from '@/lib/tools/chiamataDelModello'
 import { createTalosDocumentTools, type TalosDocumentToolSources } from '@/lib/documents/documentTools'
 import { createTalosImageTools, type TalosImageToolSources } from '@/lib/images/imageTools'
 import { createTalosVisualArtifactTools, type TalosArtifactToolSources } from '@/lib/tools/artifactTools'
@@ -46,9 +49,10 @@ import {
 } from '@/lib/tools/toolControls'
 import { talosToolRequiredActions, type TalosToolDefinition } from '@/lib/tools/registry'
 import type { LibraryDoc } from '@/lib/chat/libraryContext'
-import type { TalosChatRepository } from '@/repositories/chatRepository'
+import { creaCancelloLibreria, type TalosFontiCancelloLibreria } from '@/lib/library/cancelloLibreria'
+import type { TalosChatRepository, TalosLocalVaultFile, TalosLocalVaultFileSummary } from '@/repositories/chatRepository'
+import type { TalosLibraryWriteStore } from '@/lib/tools/libraryWriteTools'
 import {
-    isTalosLibraryFileShared,
     parseVaultOrigin,
     talosLibraryFileType,
 } from '@/lib/vaultLibrary'
@@ -78,7 +82,16 @@ import type {
 /** Bytes to base64, in chunks: one huge spread argument blows the stack. */
 export interface TalosToolsetDeps {
     repository: TalosChatRepository
-    readVaultFileText(fileId: string): Promise<string | null>
+    /**
+     * ⛔ Terza revisione privacy 0.1.54 (B1) e quarta (owner 11/12 00:05, «Chiede con un tocco»): l'ambito della Library per QUESTO
+     * giro. Gli attrezzi seguono la regola dell'iniezione (`talosLibraryDocsInScope`): la stessa chat sì; un'altra chat solo se la
+     * persona ha scelto quel file, oppure col suo sì sulla scheda per QUELLA chiamata (`altraChatConsentita`). Se c'è ma non si
+     * legge (lancia), non passa niente. Assente solo fuori dalla chat.
+     */
+    libraryScope?(): { sessionId: string | null; includedFileIds: readonly string[] }
+    /** Un documento di un'altra chat è stato letto col sì della persona: la risposta mostrerà «Ho cercato nella Library» (Q7). */
+    onAltraChatLetta?(fileId: string): void
+    readVaultFileText(fileId: string): Promise<string | null> // cancello-libreria: fonte
     /**
      * The bytes of a Library file, for the ones there is nothing to read in.
      *
@@ -88,7 +101,7 @@ export interface TalosToolsetDeps {
      * this build cannot fetch bytes, and the tool says so instead of pretending
      * the file is empty.
      */
-    readVaultFileBytes?(fileId: string): Promise<{ bytes: Uint8Array; mediaType: string } | null>
+    readVaultFileBytes?(fileId: string): Promise<{ bytes: Uint8Array; mediaType: string } | null> // cancello-libreria: fonte
     /** Asks the human. Absent means: nothing can be confirmed, so writes fail closed. */
     requestConsent?(request: TalosToolConsentRequest): Promise<boolean | 'busy' | 'unanswered'>
     /** Session id → title, so a search result can say which chat it came from. */
@@ -121,7 +134,7 @@ export interface TalosToolsetDeps {
      * devono nemmeno comparire: offrire «accendi la torcia» a un browser
      * insegna che TALOS promette cose che non fa.
      */
-    device?(): import('@/lib/tools/deviceTools').TalosDeviceToolSources | null
+    device?(): Omit<import('@/lib/tools/deviceTools').TalosDeviceToolSources, 'findImage' | 'availableImages'> | null
     /**
      * T2 — le capacità che passano dalla shell via Shizuku, o dal pannello di
      * sistema quando la shell non c'è. Assente fuori da Android, e allora il
@@ -162,7 +175,7 @@ export interface TalosToolsetDeps {
      * stesso interruttore della lettura (`libraryAccess`), perche' un modello
      * che non puo' vedere la Libreria non deve poterla nemmeno svuotare.
      */
-    libraryWrite?(): import('@/lib/tools/libraryWriteTools').TalosLibraryWriteSources | null
+    libraryWrite?(): TalosLibraryWriteStore | null
     /**
      * Le note, in scrittura. Owner 2026-08-05: ogni funzione deve avere le
      * DUE porte, e questa aveva solo la lettura (`notes_list`).
@@ -195,7 +208,7 @@ export interface TalosToolsetDeps {
      * configured provider can draw, in which case the tool is never offered
      * rather than offered and failing.
      */
-    images?(): TalosImageToolSources | null
+    images?(): Omit<TalosImageToolSources, 'findImage' | 'availableImages'> | null
     /**
      * ⛔⛔⛔ Owner 2026-08-27 — «creare artefatti HTML interattivi in chat».
      * Sempre presente su Android (nessun provider da configurare, a
@@ -380,31 +393,36 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
                     || libraryAllowed()
                 )
 
-    /**
-     * Explicit Library tools search what the Library surface promises:
-     * available uploaded AND generated files the user still shares with chat.
+    /*
+     * ⛔⛔⛔ IL CANCELLO DELLA LIBRARY (quinta revisione privacy 0.1.54, owner 11/12 «Chiede con un tocco»).
      *
-     * This deliberately differs from AMBIENT injection, which remains
-     * uploaded-only so model-authored output is never fed back into every later
-     * turn automatically. Explicit search is still bounded by the global
-     * switch, this per-file opt-out, read-only permissions, and the executor's
-     * untrusted-data wrapper.
+     * Ogni attrezzo che usa una voce della Library la prende da qui: elenco, lettura, origine, rinomina, cancellazione,
+     * esportazione, invio, immagine da modificare, sfondo. Le letture del deposito sono FONTI del cancello e nient'altro; la
+     * prova-guardia (`cancelloLibreriaGuardia.test.ts`) le conta. Explicit Library tools search what the Library surface
+     * promises — available uploaded AND generated files the user still shares with chat — and only those this chat may see.
      */
-    async function librarySummaries() {
-        requireLibraryEnabled()
-        const summaries = await deps.repository.listVaultFileSummaries()
-        requireLibraryEnabled()
-        return summaries
-            .filter((file) => file.status === 'available')
-            .filter((file) => isTalosLibraryFileShared(file.metadata))
+    const fontiDelCancello: TalosFontiCancelloLibreria<TalosLocalVaultFileSummary> = {
+        voci: () => deps.repository.listVaultFileSummaries(), // cancello-libreria: fonte
+        ...(deps.libraryScope ? { ambito: () => deps.libraryScope!() } : {}),
+        accesso: libraryAccess,
     }
+    const cancello = creaCancelloLibreria(fontiDelCancello)
+    const consentitoDa = (contesto?: { altraChatConsentita?: string }) => contesto?.altraChatConsentita
+    /** La voce per un uso, o il rifiuto. Library negata lancia, come ha sempre fatto ogni attrezzo della Library. */
+    async function voce(riferimento: string, richiesta: Parameters<typeof cancello.risolvi>[1]) {
+        const esito = await cancello.risolvi(riferimento, richiesta)
+        if (!esito.ok && esito.motivo === 'libreria_negata') throw new Error('TALOS_LIBRARY_DISABLED')
+        return esito.ok ? esito.voce : null
+    }
+    const origineDi = (file: { metadata: Record<string, unknown> }) =>
+        (file.metadata as { origin_session_id?: string | null }).origin_session_id ?? null
 
-    async function libraryEntries(): Promise<TalosLibraryListEntry[]> {
-        const summaries = await librarySummaries()
+    async function libraryEntries(): Promise<{ dentro: TalosLibraryListEntry[]; fuori: TalosLibraryListEntry[] }> {
+        const { dentro, altreChat } = await cancello.elenca({ uso: 'trova' })
         const titles = deps.sessionTitles ? await deps.sessionTitles() : new Map<string, string>()
         requireLibraryEnabled()
-        return summaries.map((file) => {
-            const originSessionId = (file.metadata as { origin_session_id?: string | null }).origin_session_id ?? null
+        const riga = (file: TalosLocalVaultFileSummary) => {
+            const originSessionId = origineDi(file)
             return {
                 id: file.id,
                 displayName: file.display_name,
@@ -416,23 +434,22 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
                 createdAt: file.created_at,
                 updatedAt: file.updated_at,
             } satisfies TalosLibraryListEntry
-        })
+        }
+        return { dentro: dentro.map(riga), fuori: altreChat.map(riga) }
     }
 
-    async function libraryDocs(): Promise<LibraryDoc[]> {
+    async function libraryDocs(): Promise<{ dentro: LibraryDoc[]; fuori: LibraryDoc[] }> {
         // Explicit content search is the one operation allowed to transfer the
         // complete extracted corpus. Browse and ambient context stay on
         // summaries; otherwise every ordinary send would pay this bridge cost.
-        requireLibraryEnabled()
-        const rows = await deps.repository.listVaultFiles()
-        requireLibraryEnabled()
-        const files = rows
-            .filter((file) => file.status === 'available')
-            .filter((file) => isTalosLibraryFileShared(file.metadata))
+        const { dentro, altreChat } = await cancello.elenca(
+            { uso: 'trova' },
+            () => deps.repository.listVaultFiles(), // cancello-libreria: fonte
+        )
         const titles = deps.sessionTitles ? await deps.sessionTitles() : new Map<string, string>()
         requireLibraryEnabled()
-        return files.map((file) => {
-            const originSessionId = (file.metadata as { origin_session_id?: string | null }).origin_session_id ?? null
+        const doc = (file: TalosLocalVaultFile) => {
+            const originSessionId = origineDi(file)
             return {
                 id: file.id,
                 displayName: file.display_name,
@@ -442,54 +459,117 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
                 createdAt: file.created_at,
                 text: file.extracted_text ?? '',
             } satisfies LibraryDoc
-        })
+        }
+        return { dentro: dentro.map(doc), fuori: altreChat.map(doc) }
     }
 
-    /** Metadata-only candidates, under the same per-file agent-read policy. */
-    async function libraryExportCandidates(): Promise<TalosLibraryExportCandidate[]> {
-        requireLibraryEnabled()
-        const summaries = await deps.repository.listVaultFileSummaries()
-        requireLibraryEnabled()
-        return summaries
-            .filter((file) => file.status === 'available')
-            .filter((file) => isTalosLibraryFileShared(file.metadata))
-            .map((file) => ({
-                id: file.id,
-                displayName: file.display_name,
-                mediaType: file.media_type,
-            }))
+    /** Metadata-only candidates: this chat's files, plus the one the person said yes to for THIS call. */
+    async function libraryExportCandidates(contesto?: { altraChatConsentita?: string }): Promise<TalosLibraryExportCandidate[]> {
+        const { dentro } = await cancello.elenca({ uso: 'esporta', consentito: consentitoDa(contesto) })
+        return dentro.map((file) => ({
+            id: file.id,
+            displayName: file.display_name,
+            mediaType: file.media_type,
+        }))
     }
 
     /**
-     * I file che si possono CONSEGNARE a un'altra app.
+     * I file che si possono CONSEGNARE a un'altra app: quelli di questa chat, più quello col sì della persona.
      *
-     * ⛔ Non riusa `libraryEntries`: quello rende `{id, displayName, mediaType}`
-     * — abbastanza per elencare, niente per mandare. Manca `private_uri`, che è
-     * l'unica cosa che il ponte nativo può trasformare in un `content://`.
+     * ⛔ Non riusa `libraryEntries`: serve `private_uri`, l'unica cosa che il ponte nativo può trasformare in un `content://`.
      *
-     * ⛔⛔ E NON ingoia più l'errore — era una bugia, ed è stata misurata.
-     *
-     * Qui c'era `catch { return [] }`, con scritto accanto che il tool avrebbe
-     * detto «non c'è nessun file», «che è vero da dove sta lui». NON è vero:
-     * `[]` significa DUE cose diverse — la Libreria è vuota, oppure non sono
-     * riuscito a guardarla — e il tool le raccontava tutte e due come la prima.
-     *
-     * MISURATO sul Pad il 2026-08-17, con `nota-talos.txt` presente in DUE
-     * copie: TALOS ha risposto «il file nota-talos.txt che menzioni **non è
-     * presente nella mia Library**». Una frase su un fatto che non aveva
-     * verificato, detta con la sicurezza di chi ha guardato.
-     *
-     * ⇒ L'errore SALE. Chi lo prende è `invia_file`, che sa dire la terza cosa:
-     * «non sono riuscito a leggere la Libreria». È la stessa lezione di CIECO
-     * non è FALLITO e dei tre stati dentro un `ok:false`.
+     * ⛔⛔ E NON ingoia l'errore. MISURATO sul Pad il 2026-08-17: un `catch { return [] }` faceva dire «il file non è presente
+     * nella mia Library» senza averla guardata. ⇒ L'errore SALE, e `invia_file` dice «non sono riuscito a leggere la Libreria».
      */
-    async function fileDaMandare() {
-        return (await librarySummaries()).map((file) => ({
+    async function fileDaMandare(contesto?: { altraChatConsentita?: string }) {
+        const { dentro } = await cancello.elenca({ uso: 'invia', consentito: consentitoDa(contesto) })
+        return dentro.map((file) => ({
             id: file.id,
             nome: file.display_name,
             tipo: file.media_type,
             percorso: file.private_uri,
         }))
+    }
+
+    /**
+     * ⛔ Le immagini della Library per modificarle o farne lo sfondo. Prima le cercava il controller su TUTTA la Library
+     * (`attachments.vaultFiles`): un'immagine di un'altra chat, anche «non usare» o con la Library negata, partiva verso il
+     * fornitore (quinta revisione, A1). Ora passa dal cancello, e i nomi negli errori sono solo quelli di questa chat (M1).
+     */
+    function immaginiDelCancello(uso: 'immagine' | 'sfondo') {
+        return {
+            async findImage(reference: string, contesto?: { altraChatConsentita?: string }) {
+                const trovata = await voce(reference, {
+                    uso, confronto: 'nome', soloImmagini: true, consentito: consentitoDa(contesto),
+                }).catch(() => null)
+                // cancello-libreria: fonte
+                if (!trovata || !deps.readVaultFileBytes) return null
+                const raw = await deps.readVaultFileBytes(trovata.id).catch(() => null) // cancello-libreria: fonte
+                // Negata mentre si leggeva: i byte non escono.
+                if (!raw || cancello.accessoNegato()) return null
+                return { base64: talosBytesToBase64(raw.bytes), mediaType: trovata.media_type, name: trovata.display_name }
+            },
+            async availableImages(contesto?: { altraChatConsentita?: string }): Promise<readonly string[]> {
+                const elenco = await cancello.elenca({ uso, soloImmagini: true, consentito: consentitoDa(contesto) })
+                    .catch(() => ({ dentro: [] as TalosLocalVaultFileSummary[] }))
+                return elenco.dentro.map((file) => file.display_name)
+            },
+        }
+    }
+
+    /** Rinominare e cancellare: prima il cancello, poi il deposito. */
+    function scritturaDelCancello(
+        store: TalosLibraryWriteStore,
+    ): import('@/lib/tools/libraryWriteTools').TalosLibraryWriteSources {
+        const decidi = async (fileId: string, uso: 'rinomina' | 'cancella', contesto?: { altraChatConsentita?: string }) =>
+            voce(fileId, { uso, consentito: consentitoDa(contesto) })
+        return {
+            async describe(fileId, contesto) {
+                const trovata = await decidi(fileId, 'rinomina', contesto)
+                return trovata ? { id: trovata.id, name: trovata.display_name } : null
+            },
+            async rename(fileId, displayName, contesto) {
+                if (!(await decidi(fileId, 'rinomina', contesto))) throw new Error('TALOS_LIBRARY_FILE_OUT_OF_SCOPE')
+                return store.rename(fileId, displayName)
+            },
+            async remove(fileId, contesto) {
+                if (!(await decidi(fileId, 'cancella', contesto))) throw new Error('TALOS_LIBRARY_FILE_OUT_OF_SCOPE')
+                return store.remove(fileId)
+            },
+        }
+    }
+
+    /** Ogni attrezzo dell'elenco dei consumatori riceve il gancio della scheda dal cancello, qualunque cosa avesse prima. */
+    function conIlCancello(tools: readonly TalosToolDefinition<never>[]): TalosToolDefinition<never>[] {
+        return tools.map((tool) => {
+            /*
+             * ⛔ Sesta revisione privacy 0.1.54 (P1): la policy della Library accetta dal modello solo i file di questa chat. Il
+             * cancello decide PRIMA di chiedere (premessa), la scheda nomina i file, e lo stesso controllo si ripete DENTRO la
+             * scrittura (G3: la Library può essere negata, o il file segnato «non usare», mentre la scheda è aperta).
+             */
+            const soloQui = cancello.soloQuestaChatPer(tool.name)
+            if (soloQui) {
+                return {
+                    ...tool,
+                    premesse: soloQui.premessa as never,
+                    premiseUnknownPolicy: 'reject',
+                    perLaScheda: async (input: never) => {
+                        const nomi = await soloQui.nomi(input)
+                        return nomi.length ? { file_names: nomi } : null
+                    },
+                    async run(input: never, contesto) {
+                        const ora = await soloQui.premessa(input)
+                            .catch(() => ({ stato: 'ignoto', perche: 'the Library of this chat could not be checked' }) as const)
+                        if (ora.stato !== 'presente') {
+                            return { ok: false, code: 'TALOS_LIBRARY_FILE_OUT_OF_SCOPE', content: `Not run: ${ora.perche}. Nothing was changed.` }
+                        }
+                        return tool.run(input, contesto)
+                    },
+                }
+            }
+            const gancio = cancello.gancioPer(tool.name)
+            return gancio ? { ...tool, altraChat: gancio as never } : tool
+        })
     }
 
     /**
@@ -519,24 +599,40 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
         }
     }
 
+    /** Q7 (quarta revisione): testo di un'altra chat consegnato al modello ⇒ il passo «Ho cercato nella Library» sulla risposta. */
+    function segnaLetti(docs: readonly Pick<LibraryDoc, 'id' | 'originSessionId'>[]): void {
+        if (!deps.libraryScope || !deps.onAltraChatLetta) return
+        let sessionId: string | null
+        try { sessionId = deps.libraryScope().sessionId } catch { return }
+        for (const doc of docs) if (!sessionId || doc.originSessionId !== sessionId) deps.onAltraChatLetta(doc.id)
+    }
+
     const sources: TalosToolSources = {
-        listLibraryEntries: libraryEntries,
-        listLibraryDocs: libraryDocs,
-        async readLibraryDoc(id) {
-            const summaries = await librarySummaries()
-            const summary = summaries.find((entry) => entry.id === id)
+        segnaLetti,
+        listLibraryEntries: async () => (await libraryEntries()).dentro,
+        listLibraryDocs: async () => (await libraryDocs()).dentro,
+        // Senza un ambito non ci sono «altre chat»: tutto è dentro, e la Library si legge una volta sola
+        ...(deps.libraryScope ? {
+            listOtherChatLibraryEntries: async () => (await libraryEntries()).fuori,
+        } : {}),
+        async readLibraryDoc(id, opzioni) {
+            // ⛔ B1 e quinta revisione: dal cancello. Un documento di un'altra chat senza il sì per QUESTO file non si legge.
+            const summary = await voce(id, { uso: 'leggi', consentito: opzioni?.altraChatConsentita })
             if (!summary) return null
+            const originSessionId = origineDi(summary)
+            // Q7: il contenuto di un'altra chat (scelto o col sì) entra ⇒ la risposta dice «Ho cercato nella Library»
+            segnaLetti([{ id: summary.id, originSessionId }])
             // A8 — l'origine viaggia col documento: e' l'unica cosa che
-            // distingue un file tuo da uno preso dalla rete, e finora si
-            // fermava qui.
+            // distingue un file tuo da uno preso dalla rete.
             const origine = parseTalosFileProvenance(
                 (summary.metadata as { provenance?: unknown } | undefined)?.provenance,
             )?.origin
 
             // An image has no extracted text, and returning null for it is what
             // made the Library able to FIND a photo and not look at it.
+            // cancello-libreria: fonte
             if (summary.media_type.startsWith('image/') && deps.readVaultFileBytes) {
-                const file = await deps.readVaultFileBytes(id)
+                const file = await deps.readVaultFileBytes(id) // cancello-libreria: fonte
                 requireLibraryEnabled()
                 if (file) {
                     return {
@@ -548,23 +644,19 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
                 }
             }
 
-            const text = await deps.readVaultFileText(id)
+            const text = await deps.readVaultFileText(id) // cancello-libreria: fonte
             requireLibraryEnabled()
             return text === null ? null : { name: summary.display_name, text, origin: origine ?? null }
         },
         /**
          * The second door of famiglia B, over the same Library the other tools
-         * see: bounded by the global switch, by the per-file opt-out, and by the
-         * incognito withdrawal of the whole `library` group.
-         *
-         * The prompt reference is deliberately dropped on the way out. The
-         * record keeps it so a person can find their way back; a model asking
-         * about a file has no use for an id it cannot resolve, and every field
-         * handed over is a field that can be repeated somewhere else.
+         * see, through the same gate. The prompt reference is deliberately
+         * dropped on the way out: every field handed over is a field that can be
+         * repeated somewhere else.
          */
-        async readFileOrigin(id) {
-            const summaries = await librarySummaries()
-            const summary = summaries.find((entry) => entry.id === id)
+        async readFileOrigin(id, opzioni) {
+            // ⛔ Quarta e quinta revisione: il nome e la chat di un file di un'altra chat restano sul telefono senza il sì
+            const summary = await voce(id, { uso: 'origine', consentito: opzioni?.altraChatConsentita })
             if (!summary) return null
             const metadata = summary.metadata as {
                 provenance?: unknown
@@ -604,22 +696,18 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
                 contentOrigin: task.content_origin,
             }))
         },
-        async searchMemories(query) {
-            const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
-            const memories = await deps.repository.listMemories()
-            return memories
+        async listMemories() {
+            return (await deps.repository.listMemories())
                 .filter((memory) => memory.status === 'active')
-                .map((memory) => {
-                    const haystack = `${memory.title} ${memory.content}`.toLowerCase()
-                    const score = terms.reduce((total, term) => total + (haystack.includes(term) ? 1 : 0), 0)
-                    return { memory, score }
-                })
-                .filter((entry) => entry.score > 0)
-                .sort((left, right) => right.score - left.score)
-                .map((entry) => ({
-                    title: entry.memory.title,
-                    content: entry.memory.content,
-                    contentOrigin: entry.memory.content_origin,
+                .slice()
+                .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
+                .map((memory) => ({
+                    id: memory.id,
+                    title: memory.title,
+                    content: memory.content,
+                    kind: memory.kind,
+                    updated_at: memory.updated_at,
+                    contentOrigin: memory.content_origin,
                 }))
         },
         now,
@@ -649,32 +737,32 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
         },
     )
 
-    const all = createTalosReadTools(sources)
+    const all = conIlCancello(createTalosReadTools(sources))
+    // cancello-libreria: fonte (alias passato solo a exportById, dopo il cancello)
     const readExportBytes = deps.readVaultFileBytes
     const saveExport = deps.saveVaultFileToDevice
     const libraryExports = readExportBytes && saveExport
-        ? createTalosLibraryExportTools({
+        ? conIlCancello(createTalosLibraryExportTools({
             listCandidates: libraryExportCandidates,
-            async exportById(fileId) {
+            async exportById(fileId, contesto) {
                 // TOCTOU boundary: the candidate can be deleted or withdrawn
-                // while consent/picker UI is open. Re-list immediately before
-                // touching decrypted bytes.
-                const allowed = (await libraryExportCandidates())
-                    .find((candidate) => candidate.id === fileId)
+                // while consent/picker UI is open. Re-check at the gate
+                // immediately before touching decrypted bytes.
+                const allowed = await voce(fileId, { uso: 'esporta', consentito: consentitoDa(contesto) })
                 if (!allowed) return null
-                const file = await readExportBytes(fileId)
+                const file = await readExportBytes(fileId) // cancello-libreria: fonte
                 requireLibraryEnabled()
                 if (!file) throw new Error('TALOS_FILE_EXPORT_SOURCE_MISSING')
                 return saveExport({
-                    displayName: allowed.displayName,
+                    displayName: allowed.display_name,
                     mediaType: file.mediaType,
                     bytes: file.bytes,
                 })
             },
-        })
+        }))
         : []
     const policyTools = deps.libraryContextPolicy
-        ? createTalosLibraryContextPolicyTools(deps.libraryContextPolicy, { now })
+        ? conIlCancello(createTalosLibraryContextPolicyTools(deps.libraryContextPolicy, { now }))
         : []
     /**
      * The second door onto the on-device models.
@@ -822,7 +910,8 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
             const notesWrite = deps.notesWrite?.() ?? null
             const tasksWrite = deps.tasksWrite?.() ?? null
             const documents = deps.documents?.() ?? null
-            const images = deps.images?.() ?? null
+            const disegno = deps.images?.() ?? null
+            const images = disegno ? { ...disegno, ...immaginiDelCancello('immagine') } : null
             const artifact = deps.artifact?.() ?? null
             /*
              * Il valore iniettato vince; altrimenti si costruisce qui — vedi il
@@ -836,7 +925,7 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
             const privilegiate = deps.privileged
                 ? deps.privileged()
                 : createTalosPrivilegedSources()
-            return [
+            return conIlCancello([
                 ...all,
                 ...libraryExports,
                 ...policyTools,
@@ -882,7 +971,7 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
                     )
                     : []),
                 ...(memoryWrite ? createTalosMemoryWriteTools(memoryWrite) : []),
-                ...(deps.device?.() ? createTalosDeviceTools(deps.device()!) : []),
+                ...(deps.device?.() ? createTalosDeviceTools({ ...deps.device()!, ...immaginiDelCancello('sfondo') }) : []),
                 /*
                  * ⛔ La sorgente PRIVILEGIATA si costruisce QUI, non nel
                  * controller della chat.
@@ -905,10 +994,8 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
                 // ⭐⭐ Il motore degli intent: 25 capacità in un tool solo.
                 /*
                  * ⛔ Le fonti dei file viaggiano SEMPRE col ponte del telefono, e
-                 * `fileDaMandare` rende `[]` quando la libreria è spenta invece
-                 * di lanciare: così `invia_file` dice «non c'è nessun file»,
-                 * che è vero da dove sta lui, invece di far fallire l'intero
-                 * messaggio o di sparire senza spiegazione.
+                 * passano dal cancello: solo i file di questa chat, più quello
+                 * col sì della persona per QUESTA chiamata.
                  */
                 ...(deps.device?.() ? talosIntentiTools({
                     fileDellaLibreria: fileDaMandare,
@@ -916,13 +1003,13 @@ export async function createTalosToolset(deps: TalosToolsetDeps): Promise<TalosT
                 }) : []),
                 ...(deps.schermo?.() ? createTalosSchermoTools(deps.schermo()!) : []),
                 ...(deps.codice?.() ? talosCodiceTools(deps.codice()!) : []),
-                ...(libraryWrite ? createTalosLibraryWriteTools(libraryWrite) : []),
+                ...(libraryWrite ? createTalosLibraryWriteTools(scritturaDelCancello(libraryWrite)) : []),
                 ...(notesWrite ? createTalosNotesWriteTools(notesWrite) : []),
                 ...(tasksWrite ? createTalosTasksWriteTools(tasksWrite) : []),
                 ...(documents ? createTalosDocumentTools(documents) : []),
                 ...(images ? createTalosImageTools(images) : []),
                 ...(artifact ? createTalosVisualArtifactTools(artifact) : []),
-            ]
+            ])
                 .filter((tool) => isEnabled(tool.name, enabledTools))
                 // SF-MAJOR: the gate refused at EXECUTION but the schemas were
                 // advertised anyway, so "never" meant the model called a tool,

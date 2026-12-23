@@ -31,7 +31,7 @@ export function percorsoApribileR4(percorso: string | undefined, radice: string 
     if (assoluto || base === null || radice === null) return segmenti.join('/')
     const r = normale(radice)
     const b = normale(base)
-    if (b.toLowerCase() === r.toLowerCase()) return segmenti.join('/')
+    if (piegaAscii(b) === piegaAscii(r)) return segmenti.join('/')
     if (!r || !dentro(b, r)) return null
     return [...b.slice(r.length + 1).split('/'), ...segmenti].join('/')
 }
@@ -42,5 +42,14 @@ function normale(cartella: string): string {
 
 /** `percorso` sta sotto `cartella`, seguita dal separatore («/wxy» non sta sotto «/w»). */
 function dentro(percorso: string, cartella: string): boolean {
-    return percorso.toLowerCase().startsWith(`${cartella.toLowerCase()}/`)
+    return piegaAscii(percorso).startsWith(`${piegaAscii(cartella)}/`)
+}
+
+/**
+ * Maiuscole indifferenti solo per A-Z, come `piegaAscii` del PC (`harness-ui/src/path-policy.mjs`): `toLowerCase` porta K Kelvin
+ * (U+212A) a «k», Å angstrom (U+212B) a «å», Ω ohm (U+2126) a «ω», mentre NTFS tiene «wsK» SORELLA di «wsk». Questo è un controllo
+ * che APRE, quindi piega stretta. La lunghezza non cambia, perciò `slice(r.length + 1)` taglia sempre la radice giusta.
+ */
+function piegaAscii(s: string): string {
+    return String(s).replace(/[A-Z]+/gu, (m) => m.toLowerCase())
 }

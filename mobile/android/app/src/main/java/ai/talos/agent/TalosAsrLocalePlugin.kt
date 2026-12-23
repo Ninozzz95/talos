@@ -29,6 +29,8 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
+import com.k2fsa.sherpa.onnx.OnlineRecognizer
+import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.WaveReader
 import java.io.File
 import java.io.OutputStream
@@ -252,9 +254,11 @@ class TalosAsrLocalePlugin : Plugin() {
                 val prima = SystemClock.elapsedRealtime()
                 // N12-ANTICIPO: se la pagina dice che dopo l'ultima rilettura non si è più parlato, quel testo È il testo.
                 // Questo lavoro gira sullo stesso filo della rilettura, quindi qui lei è già finita (o non è mai partita).
-                val gia = anticipato.takeIf { usaAnticipo && it?.di === presa }
+                val gia = anticipoUsabile(anticipato.takeIf { usaAnticipo && it?.di === presa }?.testo)
                 anticipato = null
-                val testo = gia?.testo ?: decodifica(riconoscitorePer(cartella, fili), campioni)
+                val testo = gia ?: decodifica(riconoscitorePer(cartella, fili), campioni)
+                // Pad 18/12: il finale vuoto ripiegava sul sistema senza dire perché. Mai il testo, solo le misure.
+                if (testo.isBlank()) android.util.Log.w("TalosAsrLocale", "finale vuoto: picco=$forte audioMs=$audioMs anticipoChiesto=$usaAnticipo")
                 call.resolve(JSObject().apply {
                     put("testo", testo.trim())
                     put("audioMs", audioMs)
@@ -321,6 +325,222 @@ class TalosAsrLocalePlugin : Plugin() {
         anticipato = null
         rendiIlMicrofono()
         call.resolve()
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // LIVE TEXT (feature 029, owner 18/12/2026): Nemotron 3.5 streaming on the sherpa-onnx OnlineRecognizer, behind a
+    // switch that is off by default. Same microphone, same `Cattura`, same level events as Parakeet; the partial text
+    // arrives as `talosAsrDalVivo`, the final at `fermaDalVivo`. Download, checks and constants: `TalosAsrDalVivo`.
+    // Everything that touches the recognizer and its stream runs on `vivo`, one task at a time, in arrival order.
+    // ---------------------------------------------------------------------------------------------------------------
+    private val vivo = Executors.newSingleThreadExecutor { r -> Thread(r, "talos-asr-dal-vivo").apply { isDaemon = true } }
+    private val scaricoVivo = Executors.newSingleThreadExecutor { r -> Thread(r, "talos-asr-dal-vivo-scarico").apply { isDaemon = true } }
+    @Volatile private var riconoscitoreVivo: OnlineRecognizer? = null
+    private var flussoVivo: OnlineStream? = null
+    private var testoVivo = ""
+    private var campioniVivi = 0L
+    @Volatile private var guastoVivo: String? = null
+    @Volatile private var installazioneVivo = false
+
+    /** Sizes and seals of the live-text model files (never a verdict: the page compares with the fixed sha256). */
+    @PluginMethod
+    fun statoDalVivo(call: PluginCall) {
+        val qui = TalosAsrDalVivo.cartella(context)
+        val trovati = JSObject()
+        val sigilli = JSObject()
+        for (f in TalosAsrDalVivo.FILE) {
+            val file = File(qui, f.nome)
+            trovati.put(f.nome, if (file.isFile) file.length() else -1L)
+            sigilli.put(f.nome, if (file.isFile) (TalosModelSeal.sealedSha256(context, file) ?: "") else "")
+        }
+        call.resolve(JSObject().apply {
+            put("file", trovati)
+            put("sigilli", sigilli)
+            put("caricato", riconoscitoreVivo != null)
+        })
+    }
+
+    /** Downloads the fixed archive, checks it, extracts the four files, checks and seals them. Progress: `talosAsrDalVivoScarico`. */
+    @PluginMethod
+    fun installaDalVivo(call: PluginCall) {
+        val elenco = call.getArray("file", JSArray()) ?: JSArray()
+        val chiesti = (0 until elenco.length()).map { i ->
+            val o = elenco.getJSONObject(i)
+            TalosAsrDalVivo.FileAtteso(o.optString("nome"), o.optLong("byte", -1L), o.optString("sha256"))
+        }
+        if (!TalosAsrDalVivo.stessaFonte(call.getString("indirizzo"), call.data.optLong("byte", -1L), call.getString("sha256"), chiesti)) {
+            call.reject(TalosAsrDalVivo.CODICE_FONTE, TalosAsrDalVivo.CODICE_FONTE)
+            return
+        }
+        if (installazioneVivo) {
+            call.reject("TALOS_ASR_DAL_VIVO_IN_CORSO", "TALOS_ASR_DAL_VIVO_IN_CORSO")
+            return
+        }
+        installazioneVivo = true
+        scaricoVivo.execute {
+            try {
+                // the files about to be replaced must not be open in a recognizer
+                vivo.submit { rilasciaVivo() }.get()
+                val fatti = TalosAsrDalVivo.installa(context, TalosAsrDalVivo.cliente()) { fase, quanti, totali ->
+                    notifyListeners("talosAsrDalVivoScarico", JSObject().apply {
+                        put("fase", fase)
+                        if (fase == "scarico") { put("fatti", quanti); put("totali", totali) }
+                    })
+                }
+                val file = JSObject()
+                for ((nome, byte) in fatti) file.put(nome, byte)
+                call.resolve(JSObject().put("file", file))
+            } catch (rifiuto: TalosAsrDalVivo.Rifiuto) {
+                call.reject((rifiuto.message ?: rifiuto.codice).take(200), rifiuto.codice)
+            } catch (guasto: Throwable) {
+                call.reject("TALOS_ASR_DAL_VIVO_FALLITO:${guasto.javaClass.simpleName}".take(200), "TALOS_ASR_DAL_VIVO_FALLITO")
+            } finally {
+                installazioneVivo = false
+            }
+        }
+    }
+
+    /** Opens the microphone and feeds the OnlineRecognizer every 100 ms; the language is forced to Italian. */
+    @SuppressLint("MissingPermission") // checked by hand below
+    @PluginMethod
+    fun ascoltaDalVivo(call: PluginCall) {
+        if (call.getString("lingua") != TalosAsrDalVivo.LINGUA) {
+            call.reject(TalosAsrDalVivo.CODICE_FONTE, TalosAsrDalVivo.CODICE_FONTE)
+            return
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            call.reject("TALOS_ASR_NO_MIC", "TALOS_ASR_NO_MIC")
+            return
+        }
+        val qui = TalosAsrDalVivo.cartella(context)
+        if (installazioneVivo || TalosAsrDalVivo.primoFileMancante(qui) != null) {
+            call.reject(TalosAsrDalVivo.CODICE_ASSENTE, TalosAsrDalVivo.CODICE_ASSENTE)
+            return
+        }
+        cattura?.ferma()
+        prendiIlMicrofono()
+        try {
+            val minimo = AudioRecord.getMinBufferSize(CAMPIONAMENTO, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val registratore = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION, CAMPIONAMENTO,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimo, CAMPIONAMENTO),
+            )
+            if (registratore.state != AudioRecord.STATE_INITIALIZED) {
+                registratore.release()
+                cattura = null
+                rendiIlMicrofono()
+                call.reject("TALOS_ASR_MIC_BUSY", "TALOS_ASR_MIC_BUSY")
+                return
+            }
+            val nuova = Cattura(registratore, SECONDI_MASSIMI)
+            cattura = nuova
+            anticipato = null
+            guastoVivo = null
+            nuova.sulLivello = { rms -> notifyListeners("talosAsrLivello", JSObject().apply { put("rms", rms.toDouble()) }) }
+            // the stream opens BEFORE the first block: tasks on `vivo` run in the order they were queued
+            vivo.execute { apriFlussoVivo(qui) }
+            nuova.aOgniBlocco = { blocco -> vivo.execute { nutriVivo(blocco) } }
+            nuova.parti()
+            call.resolve(JSObject().put("campionamento", CAMPIONAMENTO))
+        } catch (guasto: Throwable) {
+            cattura?.ferma()
+            cattura = null
+            rendiIlMicrofono()
+            call.reject("TALOS_ASR_MIC_FAILED:${guasto.javaClass.simpleName}".take(200), "TALOS_ASR_MIC_FAILED")
+        }
+    }
+
+    /** Closes the microphone, gives the model half a second of silence, and returns the final text. */
+    @PluginMethod
+    fun fermaDalVivo(call: PluginCall) {
+        val aperta = cattura
+        if (aperta == null) {
+            call.reject("TALOS_ASR_NO_CAPTURE", "TALOS_ASR_NO_CAPTURE")
+            return
+        }
+        val inizio = SystemClock.elapsedRealtime()
+        // `ferma` joins the capture thread: every block it read is already queued on `vivo`, before the tail below
+        aperta.ferma()
+        cattura = null
+        rendiIlMicrofono()
+        vivo.execute {
+            try {
+                guastoVivo?.let { throw IllegalStateException(it) }
+                val riconoscitore = riconoscitoreVivo ?: throw IllegalStateException(TalosAsrDalVivo.CODICE_ASSENTE)
+                val flusso = flussoVivo ?: throw IllegalStateException(TalosAsrDalVivo.CODICE_ASSENTE)
+                flusso.acceptWaveform(FloatArray(TalosAsrDalVivo.CODA_DI_SILENZIO), CAMPIONAMENTO)
+                flusso.inputFinished()
+                while (riconoscitore.isReady(flusso)) riconoscitore.decode(flusso)
+                val testo = riconoscitore.getResult(flusso).text.trim()
+                flusso.release()
+                flussoVivo = null
+                call.resolve(JSObject().apply {
+                    put("testo", testo)
+                    put("audioMs", campioniVivi * 1000L / CAMPIONAMENTO)
+                    put("attesaMs", SystemClock.elapsedRealtime() - inizio)
+                })
+            } catch (guasto: Throwable) {
+                runCatching { flussoVivo?.release() }
+                flussoVivo = null
+                call.reject("TALOS_ASR_DAL_VIVO_GUASTO:${guasto.message ?: guasto.javaClass.simpleName}".take(200), "TALOS_ASR_DAL_VIVO_GUASTO")
+            }
+        }
+    }
+
+    /** Removes the live-text model (about 680 MB): first out of memory, then off the disk. */
+    @PluginMethod
+    fun rimuoviDalVivo(call: PluginCall) {
+        if (installazioneVivo) {
+            call.reject("TALOS_ASR_DAL_VIVO_IN_CORSO", "TALOS_ASR_DAL_VIVO_IN_CORSO")
+            return
+        }
+        vivo.execute {
+            rilasciaVivo()
+            call.resolve(JSObject().put("tolti", TalosAsrDalVivo.rimuovi(context)))
+        }
+    }
+
+    /** On `vivo`: one recognizer kept loaded between dictations (it weighs ~680 MB), one fresh stream per dictation. */
+    private fun apriFlussoVivo(qui: File) {
+        try {
+            val riconoscitore = riconoscitoreVivo
+                ?: OnlineRecognizer(config = TalosAsrDalVivo.configurazione(qui, FILI_DI_SERIE)).also { riconoscitoreVivo = it }
+            flussoVivo?.release()
+            flussoVivo = riconoscitore.createStream().apply { setOption("language", TalosAsrDalVivo.LINGUA) }
+            testoVivo = ""
+            campioniVivi = 0L
+        } catch (guasto: Throwable) {
+            flussoVivo = null
+            guastoVivo = "TALOS_ASR_DAL_VIVO_CARICA:${guasto.javaClass.simpleName}"
+        }
+    }
+
+    /** On `vivo`: one 100 ms block in, decode while ready, and tell the page only when the text changed. */
+    private fun nutriVivo(blocco: ShortArray) {
+        val riconoscitore = riconoscitoreVivo ?: return
+        val flusso = flussoVivo ?: return
+        try {
+            flusso.acceptWaveform(FloatArray(blocco.size) { blocco[it] / 32768f }, CAMPIONAMENTO)
+            campioniVivi += blocco.size
+            while (riconoscitore.isReady(flusso)) riconoscitore.decode(flusso)
+            val testo = riconoscitore.getResult(flusso).text.trim()
+            if (testo != testoVivo) {
+                testoVivo = testo
+                notifyListeners("talosAsrDalVivo", JSObject().put("text", testo))
+            }
+        } catch (guasto: Throwable) {
+            runCatching { flusso.release() }
+            flussoVivo = null
+            guastoVivo = "TALOS_ASR_DAL_VIVO_GUASTO:${guasto.javaClass.simpleName}"
+        }
+    }
+
+    /** On `vivo` (or before it is used): lets the online recognizer and its stream go. */
+    private fun rilasciaVivo() {
+        runCatching { flussoVivo?.release() }
+        flussoVivo = null
+        runCatching { riconoscitoreVivo?.release() }
+        riconoscitoreVivo = null
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -479,12 +699,15 @@ class TalosAsrLocalePlugin : Plugin() {
         @Volatile var allaFine: Runnable? = null
         /** A chi dire il livello di ogni blocco (0-1): serve a decidere la fine del turno dal silenzio (N12-TURNO). */
         @Volatile var sulLivello: ((Float) -> Unit)? = null
+        /** Live text (029): each 100 ms block, copied, for the OnlineRecognizer. */
+        @Volatile var aOgniBlocco: ((ShortArray) -> Unit)? = null
         private val filo = Thread({
             val tampone = ShortArray(CAMPIONAMENTO / 10)
             while (viva) {
                 val letti = registratore.read(tampone, 0, tampone.size)
                 if (letti <= 0) break
                 verso?.let { if (!it.scrivi(tampone, letti)) verso = null }
+                aOgniBlocco?.invoke(tampone.copyOf(letti))
                 sulLivello?.invoke(livello(tampone, letti))
                 synchronized(pezzi) {
                     val spazio = tetto - presi
@@ -522,6 +745,7 @@ class TalosAsrLocalePlugin : Plugin() {
     /** Lascia andare il modello (650 MB di memoria): quando la dettatura è spenta non deve restare caricato. */
     @PluginMethod
     fun scarica(call: PluginCall) {
+        vivo.execute { rilasciaVivo() }
         lavoro.execute {
             riconoscitore?.release()
             riconoscitore = null
@@ -535,6 +759,7 @@ class TalosAsrLocalePlugin : Plugin() {
         cattura?.ferma()
         cattura = null
         rendiIlMicrofono()
+        vivo.execute { rilasciaVivo() }
         lavoro.execute {
             riconoscitore?.release()
             riconoscitore = null
@@ -694,6 +919,9 @@ class TalosAsrLocalePlugin : Plugin() {
             }
             return uscita
         }
+
+        /** La rilettura alla pausa vale come finale solo se ha parole: una VUOTA (voce bassa alla prima pausa) si rilegge intera. */
+        fun anticipoUsabile(testo: String?): String? = testo?.takeIf { it.isNotBlank() }
 
         /** Il campione più forte, fra 0 e 1: vicino a zero vuol dire che il microfono non ha sentito niente. */
         fun picco(campioni: FloatArray): Float {

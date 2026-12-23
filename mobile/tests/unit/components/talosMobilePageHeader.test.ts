@@ -61,9 +61,15 @@ describe('TalosMobilePageHeader (G1)', () => {
     })
 
     it('G1-CANCELLO-01 le sei stazioni usano l\'intestazione comune, non un blocco copiato', () => {
+        // UI-161 (row 23, decision 250): the Chats reach the common header through the shared list header, which wraps it (its
+        // own compact title exists only in the sideways two-row form, covered by elencoTestaDiLato.test.ts).
+        const testaElenco = readFileSync(resolve(process.cwd(), 'src', 'components', 'talos', 'ui', 'TalosMobileElencoTesta.vue'), 'utf8')
+        expect(testaElenco, 'TalosMobileElencoTesta').toContain('<TalosMobilePageHeader')
+        const viaTestaElenco = new Set(['ChatsScreen'])
         for (const stazione of ['ContextScreen', 'NotesScreen', 'MemoryScreen', 'TasksScreen', 'ResearchScreen', 'ChatsScreen']) {
             const sorgente = readFileSync(resolve(process.cwd(), 'src', 'screens', `${stazione}.vue`), 'utf8')
-            expect(sorgente, stazione).toContain('<TalosMobilePageHeader')
+            expect(sorgente, stazione).toContain(viaTestaElenco.has(stazione) ? '<TalosMobileElencoTesta' : '<TalosMobilePageHeader')
+            expect(sorgente, stazione).not.toMatch(/<h1[\s>]/)
             expect(sorgente, stazione).not.toMatch(/tracking-\[-0\.03em\]/)
         }
     })

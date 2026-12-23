@@ -216,4 +216,23 @@ describe('l\'header del Codice su r4 (K3-C1)', () => {
         expect(riga).not.toContain('codice-r4')
         vi.restoreAllMocks()
     })
+    // Row 19 (198-199): off is not hidden; the title says when the ▶ lights up, as on the PC
+    it('HDR-RIP with nothing to resume ▷ and the menu item are off, and the title says why; without the prop nothing changes', async () => {
+        const w = testata({ nienteDaRiprendere: true })
+        const inVista = w.get('[data-testid="talos-codice-r4-riprendi-in-vista"]')
+        expect(inVista.attributes('disabled')).toBeDefined()
+        expect(inVista.attributes('title')).toBe('Nothing to resume: it lights up after a Stop, an error or an interruption')
+        expect(inVista.attributes('aria-label')).toBe('Resume the session')
+        expect(w.get('[data-testid="talos-codice-r4-compatta-in-vista"]').attributes('disabled')).toBeUndefined()
+        await w.get('[data-testid="talos-codice-r4-altro"]').trigger('click')
+        await flushPromises()
+        expect(document.body.querySelector('[data-testid="talos-codice-r4-riprendi"]')!.hasAttribute('disabled')).toBe(true)
+        expect(document.body.querySelector('[data-testid="talos-codice-r4-compatta"]')!.hasAttribute('disabled')).toBe(false)
+        w.unmount()
+        document.body.innerHTML = ''
+        const prima = testata()
+        expect(prima.get('[data-testid="talos-codice-r4-riprendi-in-vista"]').attributes('disabled')).toBeUndefined()
+        expect(prima.get('[data-testid="talos-codice-r4-riprendi-in-vista"]').attributes('title')).toBe('Resume the session')
+        prima.unmount()
+    })
 })

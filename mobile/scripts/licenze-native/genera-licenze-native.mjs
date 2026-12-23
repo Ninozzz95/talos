@@ -163,6 +163,9 @@ async function main() {
             }
         }
     }
+    // Giudice 18/12 (c): il NOTICE delle librerie Apache-2.0 che ne hanno uno (commons-*), dato con la licenza (sezione 4d).
+    android.avvisi = {}
+    for (const [chiave, fonte] of Object.entries(fonti.android.avvisi ?? {})) android.avvisi[chiave] = await voce(fonte, `android ${chiave} NOTICE`, opzioni, nuove)
     const rust = crateRust(fonti.rust, opzioni.cloneIroh, opzioni, nuove)
 
     writeFileSync(USCITA, `${JSON.stringify({ schema: 'talos.mobile.licenze-native.v1', componenti, rust, android })}\n`)

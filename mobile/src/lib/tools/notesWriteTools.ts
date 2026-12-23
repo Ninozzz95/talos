@@ -7,7 +7,7 @@ import { talosStripPromptEnvelope } from '@/lib/chat/promptEnvelope'
  *
  * ## Il buco, e perché era invisibile
  *
- * Esisteva `notes_list` e basta. «Prendi nota che il codice del cancello è
+ * Esisteva `notes_find` e basta. «Prendi nota che il codice del cancello è
  * 4471» produceva una risposta cortese e **nessuna nota**: il modello poteva
  * elencare gli appunti dell'utente ma non aggiungerne uno. È lo stesso difetto
  * già trovato sulla memoria — letta e non scritta — ripetuto su un'altra
@@ -31,7 +31,7 @@ import { talosStripPromptEnvelope } from '@/lib/chat/promptEnvelope'
  *
  * Cercare la nota per titolo sarebbe più comodo da chiamare e sbagliato: due
  * note possono chiamarsi uguale, e la scelta ricadrebbe sul modello senza che
- * l'utente lo sappia. `notes_list` restituisce già gli identificativi; leggere
+ * l'utente lo sappia. `notes_find` restituisce già gli identificativi; leggere
  * prima e poi scrivere è un giro in più che rende la modifica **deliberata**.
  */
 
@@ -128,13 +128,13 @@ export function createTalosNotesWriteTools(
             title: 'Edit a note',
             description: [
                 'Change the title or the body of a note that already exists.',
-                'Call notes_list first to get the note id — do not guess it from the title, because two notes can share a name.',
+                'Call notes_find first to get the note id — do not guess it from the title, because two notes can share a name.',
                 'Send ONLY the fields you are changing: an omitted field is left untouched, it is not cleared.',
                 'Prefer this over deleting and re-creating: the note keeps its identity and its creation date.',
             ].join(' '),
             action: 'write',
             input: z.object({
-                id: z.string().min(1).describe('The note id, from notes_list.'),
+                id: z.string().min(1).describe('The note id, from notes_find.'),
                 title: z.string().min(1).max(120).optional()
                     .describe('The new title. Omit to leave the title alone.'),
                 content: z.string().min(1).max(8000).optional()
@@ -187,7 +187,7 @@ export function createTalosNotesWriteTools(
                     return missing
                         ? {
                             ok: false,
-                            content: 'There is no note with that id. Call notes_list to see the current ones.',
+                            content: 'There is no note with that id. Call notes_find to see the current ones.',
                             evidence: { error_code: 'TALOS_NOTE_NOT_FOUND', id: input.id },
                         }
                         : failed('TALOS_NOTE_UPDATE_FAILED', 'That note could not be updated on this device.', failure)
@@ -201,7 +201,7 @@ export function createTalosNotesWriteTools(
             description: [
                 'Delete one of the user\'s notes, permanently.',
                 'Call this ONLY when the user has clearly asked for that note to be removed. There is no undo.',
-                'Call notes_list first to get the id, and say which note you are about to delete before doing it.',
+                'Call notes_find first to get the id, and say which note you are about to delete before doing it.',
             ].join(' '),
             /*
              * `write`, e la scelta merita di essere spiegata perché la tentazione
@@ -229,7 +229,7 @@ export function createTalosNotesWriteTools(
              */
             action: 'write',
             input: z.object({
-                id: z.string().min(1).describe('The note id, from notes_list.'),
+                id: z.string().min(1).describe('The note id, from notes_find.'),
             }),
             /**
              * A5 — la postcondizione di una cancellazione: **non c'e' piu'**.

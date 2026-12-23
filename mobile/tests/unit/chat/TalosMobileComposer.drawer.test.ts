@@ -601,6 +601,15 @@ describe('foglio «+» sul mockup (categorie, ricerca, voci)', () => {
         expect(wrapper.find('[data-testid="talos-drawer-attach"]').exists()).toBe(false)
     })
 
+    // ⭐⭐ prova dell owner 10/12: «Cerca azioni…» aveva lo spazio dell icona ma nessuna icona (`Search` non importata:
+    // Vue rendeva un elemento <search> vuoto).
+    it('DRAWER-SEARCH-ICON-01 il campo di ricerca mostra la lente', async () => {
+        const wrapper = await apri()
+        const campo = wrapper.get('label.talos-action-search')
+        expect(campo.find('search').exists()).toBe(false)
+        expect(campo.find('svg').exists()).toBe(true)
+    })
+
     it('«Crea presentazione» precompila (preset) e chiude il foglio', async () => {
         const wrapper = await apri()
         await wrapper.get('[data-testid="talos-drawer-tab-create"]').trigger('click')

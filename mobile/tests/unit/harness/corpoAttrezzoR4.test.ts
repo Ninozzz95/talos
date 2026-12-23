@@ -20,6 +20,19 @@ describe('T8 — il corpo della riga d’attrezzo, come il PC', () => {
         expect(nf[0]!.tipo).toBe('no')
     })
 
+    /* Nucleo 0.2.9, testi copiati da `talosHarness.mjs:770` e `:18853`: il resto della frase è per il modello, la persona non lo legge. */
+    it('CORPO-01b il «No» della persona e il no già detto: la frase del PC, senza le istruzioni al modello', () => {
+        const declinato = 'DECLINED. The person said no to this. Do not ask again for it, by a card or a question, unless the person brings it up. Go on without it, or say in one line what you can do instead.'
+        const ripetuto = 'REFUSED. the person already said no to this same call in this turn: it was not asked again. Do not retry it: tell the person what you need.'
+        const pezzi = (contenuto: string, lingua: string) => corpoAttrezzoR4({ nome: 'shell', argomenti: '', risultato: { contenuto } }, lingua)
+        expect(pezzi(declinato, 'it')).toEqual([{ tipo: 'no', frase: 'Hai detto di no: non è stato fatto niente.' }])
+        expect(pezzi(declinato, 'en')).toEqual([{ tipo: 'no', frase: 'You said no: nothing was done.' }])
+        expect(pezzi(ripetuto, 'it')).toEqual([{ tipo: 'no', frase: 'In questo giro avevi già detto di no a questa stessa richiesta, quindi non ti è stato chiesto di nuovo.' }])
+        expect(pezzi(ripetuto, 'en')).toEqual([{ tipo: 'no', frase: 'You had already said no to this same request in this turn, so you were not asked again.' }])
+        // AL CONTRARIO: un file che parla di DECLINED a metà testo non è un no
+        expect(pezzi('exit 0\nthe card was DECLINED. by the bank', 'it').some((p) => p.tipo === 'no')).toBe(false)
+    })
+
     it('CORPO-02 un comando fallito: la riga d’esito nelle parole di casa, poi l’output senza l’intestazione del kernel', () => {
         const pezzi = corpoAttrezzoR4({ nome: 'shell', argomenti: '', risultato: { contenuto: 'exit 1 [sandbox: none (cmd.exe nativo)]\nnpm ERR! missing script' } }, 'en')
         expect(pezzi).toEqual([
@@ -117,5 +130,24 @@ describe('T8 — il corpo della riga d’attrezzo, come il PC', () => {
         expect(riga('130')).toEqual({ tipo: 'esito', riga: 'Cancelled · code 130' })
         expect(riga('137')).toEqual({ tipo: 'esito', riga: 'Force-stopped · code 137' })
         expect(riga('null')).toEqual({ tipo: 'esito', riga: 'Stopped: the command did not return an exit code' })
+    })
+
+    /* Kernel 0.2.7 (`motivoDellaPubblicazioneSenzaPersona`, via `pubblica-senza-persona`): con nessuno davanti un comando che pubblica
+       è rifiutato; la riga lo dice con parole sue, non con «L’attrezzo ha rifiutato la richiesta», e il testo del kernel resta sotto */
+    it('CORPO-13 il no del kernel a una pubblicazione senza persona: la sua frase nelle due lingue, poi il testo del kernel com’è', () => {
+        const kernel = 'REFUSED. this command publishes outside this computer (a git push, a pull request created or merged, a release, a package '
+            + 'publish, a workflow run or a change through the GitHub API), and nobody is here to see it: in a run with no person in front (an '
+            + 'automation or a scheduled task) it is refused in every permission mode, Full access included. Leave the publishing step to the '
+            + 'person and say what is ready. The command was not run.'
+        const chiamata = { nome: 'shell', argomenti: '{"comando":"git push origin main"}', risultato: { contenuto: kernel } }
+        const en = corpoAttrezzoR4(chiamata, 'en')
+        expect(en.find((p) => p.tipo === 'no')).toEqual({ tipo: 'no',
+            frase: 'TALOS does not publish (push, publish, pull request) without a person here to confirm it: the command was not run.' })
+        expect(en.at(-1)).toEqual({ tipo: 'blocco', testo: kernel })
+        expect(corpoAttrezzoR4(chiamata, 'it').find((p) => p.tipo === 'no')).toEqual({ tipo: 'no',
+            frase: 'TALOS non pubblica (push, publish, pull request) se non c’è una persona davanti a confermarlo: il comando non è partito.' })
+        // un altro no del kernel resta generico
+        expect(corpoAttrezzoR4({ nome: 'shell', argomenti: '', risultato: { contenuto: 'REFUSED. the person blocked this. The command was not run.' } }, 'en')
+            .find((p) => p.tipo === 'no')).toEqual({ tipo: 'no', frase: 'The tool rejected the request.' })
     })
 })

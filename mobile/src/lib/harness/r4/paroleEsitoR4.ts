@@ -12,6 +12,8 @@
 import type { TalosAttrezzoDelGiro } from '@/lib/chat/sequenzaDelTurno'
 import varie from './testi/varie-esiti-r4.json'
 import app from './testi/app-esiti-r4.json'
+import { esitoNegatoR4 } from './esitoAttrezzoR4'
+import { testoProcessiR4 } from './processiR4'
 
 /** `specieAttrezzo` ristretta alle sei che `riassuntoAttrezzoConcluso` dice in riga, col nome della chiave inglese. */
 const SPECIE: Readonly<Record<string, string>> = {
@@ -28,6 +30,11 @@ function frase(tabella: { it: Record<string, string>; en: Record<string, string>
 /** La parola che prende il posto di quella dell'attrezzo, o `undefined` quando resta la sua (riuscita, interrotta, non eseguita). */
 export function parolaDellEsitoR4(attrezzo: TalosAttrezzoDelGiro, nome: string, lingua: string): string | undefined {
     if (attrezzo.esito === 'doppione') return frase(app, 'activity.duplicateSkipped', lingua, { nome })
+    // Cura 0.2.9 (Pad 18/12): a row the person denied says so, with the Processes words («denied by you»), shaped as the desktop's
+    // «{nome}: not allowed» (`legacy/app.js:26752`)
+    if (attrezzo.esito === 'non-eseguita' && esitoNegatoR4(attrezzo.risultato?.contenuto)) {
+        return `${nome}: ${testoProcessiR4('processi.process.deniedByYou', lingua)}`
+    }
     if (attrezzo.esito !== 'errore') return undefined
     const specie = Object.hasOwn(SPECIE, attrezzo.name) ? SPECIE[attrezzo.name] : undefined
     return specie ? frase(varie, `tools.kind.${specie}.failedOne`, lingua, { n: '1' }) : frase(app, 'activity.stepFailed', lingua, {})

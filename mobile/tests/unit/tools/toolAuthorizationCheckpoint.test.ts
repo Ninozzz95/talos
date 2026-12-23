@@ -294,6 +294,38 @@ describe('talos.tool.authorization-checkpoint/1', () => {
         expect(gate.pending()).toEqual([])
     })
 
+    /**
+     * ⛔ Quarta revisione privacy 0.1.54 (owner 11/12 00:05, «Chiede con un tocco»): la richiesta di un file di un'altra chat.
+     * Il sì vale solo per questa richiesta: «per il turno» e «sempre» diventano «una volta»; un record che dichiari il
+     * contrario (persistente, o già deciso «sempre») non si carica.
+     */
+    it('TOOL-AUTH-XCHAT il file di un altra chat: il sì è sempre «una volta», e un record persistente si scarta', async () => {
+        const input = { id: 'file-altra' }
+        const altra = await makeRequest({
+            tool: 'library_read',
+            actions: ['read'],
+            input,
+            input_digest: await digestTalosToolAuthorizationInput(input),
+            allow_persistent: false,
+            altra_chat: { file_id: 'file-altra', file_name: 'referto.pdf' },
+        })
+        const onReady = vi.fn(async () => {})
+        const gate = coordinator(onReady)
+        await gate.suspend(await makeCheckpoint([altra]))
+        expect(gate.pending()[0]).toMatchObject({ altra_chat: { file_id: 'file-altra', file_name: 'referto.pdf' } })
+        await gate.decide('request-1', 'allow_turn')
+        expect(onReady).toHaveBeenCalledWith(expect.objectContaining({
+            requests: [expect.objectContaining({ decision: 'allow_once' })],
+        }))
+        expect(grants.grants.library_read).toBeUndefined()
+
+        const base = await makeCheckpoint([altra])
+        expect(parseTalosToolAuthorizationCheckpoint(base)).not.toBeNull()
+        expect(parseTalosToolAuthorizationCheckpoint({ ...base, requests: [{ ...altra, allow_persistent: true }] })).toBeNull()
+        expect(parseTalosToolAuthorizationCheckpoint({ ...base, requests: [{ ...altra, decision: 'always_allow' }] })).toBeNull()
+        expect(parseTalosToolAuthorizationCheckpoint({ ...base, requests: [{ ...altra, altra_chat: { file_id: 'file-altra', file_name: '' } }] })).toBeNull()
+    })
+
     it('TOOL-AUTH-04 persists the exact permanent grant before making the checkpoint runnable', async () => {
         const operations: string[] = []
         const gate = coordinator(vi.fn(async () => {}), operations)

@@ -103,6 +103,15 @@
 # (`src/main/jniLibs/PROVENIENZA-ASR.md`).
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 
+# Feature 029 (live text): commons-compress 1.27.1 refers to OPTIONAL libraries
+# (xz, zstd, brotli, asm for pack200, OSGi) that the app does not ship. Only
+# bzip2 and tar are used (`TalosAsrDalVivo.kt`): the rest is never reached.
+-dontwarn org.tukaani.xz.**
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.brotli.dec.**
+-dontwarn org.objectweb.asm.**
+-dontwarn org.osgi.**
+
 # ⛔⛔⛔ CODICE (harness UI + terminale), 3/9 — appena arrivate in `main`.
 #
 # Le altre 26 registrazioni di MainActivity chiamano `registerPlugin(X.class)`

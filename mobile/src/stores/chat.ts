@@ -451,6 +451,8 @@ export interface ChatStoreOptions<Runtime = undefined> {
     /** ⭐⭐ Owner 02/10 «Token veri»: i token veri della richiesta con questi turni; `null` = non si sa (si ripiega sulla stima). */
     misuraRichiesta?: (input: { sessionId: string, modelProfileId: string | null, turni: readonly ChatTurn[] }) => Promise<TalosMisuraRichiesta | null>
     finestraPerCompattazione?: (modelProfileId: string | null, sessionId: string) => TalosFinestraCompattazione | null | Promise<TalosFinestraCompattazione | null>
+    /** 10/12 (revisione 0.1.54, MEDIO 2): il tetto che il dispositivo ha appena detto, PRIMA del riassunto (`finestraPiccola.ts`). */
+    tettoDelDispositivo?: (sessionId: string, tetto: number) => Promise<void>
     /**
      * La lingua delle risposte (owner 28/10/2026, «come scrivi o parli»): `'auto'` o un codice scelto, l'impostazione «Lingua». In
      * Automatica la lingua di ogni messaggio della persona entra nella storia come nota (`storiaConLeChiamate.ts`). Assente = niente note.
@@ -505,6 +507,8 @@ export interface ChatStore<Runtime = undefined> {
         sessionId: string,
         patch: TalosSessionLibraryContextPolicyPatch,
         expectedRevision: number,
+        /** N1 (0.1.55): un segno scritto nei metadati della chat nella STESSA scrittura della policy. */
+        segno?: Readonly<Record<string, string>>,
     ): Promise<TalosSessionLibraryContextPolicyV1>
     setSessionOrder(orderedIds: string[]): Promise<void>
     exportSnapshot(sessionId?: string): Promise<{
@@ -666,15 +670,21 @@ function rifiutoDelDispositivo(error: unknown): { tetto: number | null, servono:
 /**
  * Il rifiuto del dispositivo detto con le frasi del telefono; `null` se non è quel rifiuto. Mai la frase del rifiuto a schermo
  * (giudice v1630, revisore A): senza misura una frase senza cifre; con la misura, «col riassunto più breve» solo se un riassunto
- * c'è stato (`dopoIlRiassunto`), altrimenti i numeri della richiesta rifiutata e basta.
+ * c'è stato (`dopoIlRiassunto`), altrimenti i numeri della richiesta rifiutata e basta. Da un fornitore: cosa fare, mai il suo codice.
  */
-function senzaPostoDopoIlRifiuto(error: unknown, signal: AbortSignal, dopoIlRiassunto: boolean): TalosUiError | null {
+function senzaPostoDopoIlRifiuto(error: unknown, signal: AbortSignal, dopoIlRiassunto: boolean, classe: string | null): TalosUiError | null {
     const dispositivo = signal.aborted ? null : rifiutoDelDispositivo(error)
-    if (!dispositivo) return null
+    if (!dispositivo) return !signal.aborted && classe === 'contesto-pieno' ? new TalosUiError('PROVIDER_CONTEXT_TOO_LONG', 'chat.compaction.modelTooLong') : null
     if (dispositivo.tetto === null || dispositivo.servono === null) return new TalosUiError('TALOS_LOCAL_PROMPT_TOO_LONG', 'chat.compaction.deviceTooLong')
     return new TalosUiError('TALOS_LOCAL_PROMPT_TOO_LONG', dopoIlRiassunto ? 'chat.compaction.noRoomForSummary' : 'chat.compaction.deviceTooLongMeasured', {
         required: String(dispositivo.servono), available: String(dispositivo.tetto),
     })
+}
+
+/** «Non entra» detto a chi usa Ollama: la finestra si aumenta lì, e il modello non gira sul telefono. I numeri solo se ci sono. */
+function fraseDiOllama(error: unknown, modelProfileId: string | null): unknown {
+    if (modelIdentity(modelProfileId).provider !== 'ollama' || !(error instanceof TalosUiError) || !error.uiMessageKey.startsWith('chat.compaction.')) return error
+    return new TalosUiError(error.message, `chat.compaction.${error.uiMessageParameters ? 'ollamaTooLongMeasured' : 'ollamaTooLong'}`, error.uiMessageParameters)
 }
 
 function providerFault(
@@ -1567,6 +1577,7 @@ export function createChatStore<Runtime = undefined>(
         const attachments = []
         for (const message of exportMessages) {
             for (const binding of await repository.listMessageAttachments(message.id)) {
+                // cancello-libreria: fuori (allegati già legati ai messaggi di questa chat)
                 const vaultFile = await repository.getVaultFile(binding.vault_file_id).catch(() => null)
                 attachments.push({ ...binding, sha256: vaultFile?.sha256 ?? null })
             }
@@ -1596,6 +1607,7 @@ export function createChatStore<Runtime = undefined>(
         sessionId: string,
         patch: TalosSessionLibraryContextPolicyPatch,
         expectedRevision: number,
+        segno: Readonly<Record<string, string>> = {},
     ): Promise<TalosSessionLibraryContextPolicyV1> {
         requirePersistence()
         return enqueueSessionMutation(sessionId, async () => {
@@ -1621,6 +1633,7 @@ export function createChatStore<Runtime = undefined>(
             try {
                 const updated = await repository.updateSessionMetadata(sessionId, {
                     ...current.metadata,
+                    ...segno,
                     library_context_policy: candidate,
                 })
                 replaceListedSession(sessionId, updated)
@@ -2372,7 +2385,7 @@ export function createChatStore<Runtime = undefined>(
             } catch (error) {
                 /*
                  * ⭐⭐ P4-ter passo 2 — «contesto pieno» (fornitore o motore locale, `TALOS_LOCAL_PROMPT_TOO_LONG`): UNA
-                 * compattazione e UN ritentativo, come il Codice. Niente da riassumere o riassunto fallito ⇒ l'errore vero.
+                 * compattazione e UN ritentativo, come il Codice. Niente da riassumere o riassunto fallito ⇒ la frase con cosa fare.
                  */
                 /*
                  * ⛔ Giudice v1623 (ROSSO del Tester sulla 382): il rifiuto del dispositivo arriva dal controller con la frase GIÀ
@@ -2384,9 +2397,10 @@ export function createChatStore<Runtime = undefined>(
                 const dispositivo = rifiutoDelDispositivo(error)
                 const { classificaErroreFornitore } = await import('@/lib/kernel/compattazione')
                 if (abort.signal.aborted) throw error
-                if (!options.riassumiConversazione || (!dispositivo && classificaErroreFornitore(error) !== 'contesto-pieno')) throw senzaPostoDopoIlRifiuto(error, abort.signal, false) ?? error
+                if (!options.riassumiConversazione || (!dispositivo && classificaErroreFornitore(error) !== 'contesto-pieno')) throw senzaPostoDopoIlRifiuto(error, abort.signal, false, classificaErroreFornitore(error)) ?? error
+                if (dispositivo?.tetto) await options.tettoDelDispositivo?.(session.id, dispositivo.tetto)
                 const compattata = await eseguiCompattazione(session.id, modelProfileId, 'overflow', abort.signal, dispositivo?.tetto)
-                if (!(compattata.ok && compattata.compattato)) throw senzaPostoDopoIlRifiuto(error, abort.signal, false) ?? error
+                if (!(compattata.ok && compattata.compattato)) throw senzaPostoDopoIlRifiuto(error, abort.signal, false, classificaErroreFornitore(error)) ?? error
                 streamed = ''
                 reasoned = ''
                 confini.length = 0
@@ -2399,7 +2413,7 @@ export function createChatStore<Runtime = undefined>(
                     reply = await chiama(turns)
                 } catch (ancora) {
                     // UN ritentativo solo: un secondo rifiuto del dispositivo si dice coi suoi numeri, e la chat si ferma lì.
-                    throw senzaPostoDopoIlRifiuto(ancora, abort.signal, true) ?? ancora
+                    throw senzaPostoDopoIlRifiuto(ancora, abort.signal, true, classificaErroreFornitore(ancora)) ?? ancora
                 }
             }
             // Debt A1: the loop dispatches on finishReason. No tool is registered
@@ -2456,6 +2470,7 @@ export function createChatStore<Runtime = undefined>(
                 }
             }
             if (!aborted) {
+                error = fraseDiOllama(error, modelProfileId)
                 const providerError = talosTranslatableErrorMessage(error, translate)
                     ?? errorMessage(error, translate)
                 state.lastError = providerError

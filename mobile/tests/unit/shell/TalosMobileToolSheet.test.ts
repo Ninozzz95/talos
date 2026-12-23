@@ -8,6 +8,8 @@ import { resolve } from 'node:path'
 import TalosMobileToolSheet from '@/components/shell/TalosMobileToolSheet.vue'
 import { defineComponent, h, nextTick } from 'vue'
 import { useTalosSheetTitle } from '@/lib/sheetTitle'
+import { TALOS_SHEET_MENU_KEY } from '@/lib/sheetMenu'
+import { inject } from 'vue'
 
 /*
  * Le due icone della barra sono componenti ASINCRONI, e questi casi non le
@@ -298,5 +300,101 @@ describe('presentation modes (F3-T2)', () => {
         const source = readFileSync(resolve(process.cwd(), 'src', 'components', 'shell', 'TalosMobileToolSheet.vue'), 'utf8')
         expect(source).toContain('body.keyboard-open .talos-sheet-chrome')
         expect(source).toContain('padding-top: env(safe-area-inset-top)')
+    })
+})
+
+/*
+ * Decisione 253 (owner 05/11 17:45, opzione A): su un telefono di lato la testata dell'elenco
+ * ospita il tondo del menu nella sua prima riga; il foglio allora non disegna piu' la sua riga
+ * dei comandi ne' la barra del titolo, solo la fascia della barra di sistema.
+ */
+function paginaCheChiede(dentro: boolean) {
+    return defineComponent({
+        setup() {
+            const ospite = inject(TALOS_SHEET_MENU_KEY, null)
+            const id = Symbol('pagina')
+            if (ospite?.ospitabile.value) ospite.ospita(id, dentro)
+            return () => h('button', {
+                'data-testid': 'pagina-menu',
+                'data-ospitabile': String(ospite?.ospitabile.value ?? 'assente'),
+                'aria-label': ospite?.etichetta() ?? '',
+                onClick: () => ospite?.apriMenu(),
+            })
+        },
+    })
+}
+
+describe('TalosMobileToolSheet hands its menu to the page (decision 253)', () => {
+    it('SHEET-MENU-01 a page that takes the menu removes the controls row and the title bar, keeping the system band', async () => {
+        const w = mount(TalosMobileToolSheet, {
+            props: { title: 'Chat', presentation: 'fullscreen' },
+            slots: { default: () => h(paginaCheChiede(true)) },
+        })
+        await nextTick()
+        expect(w.find('[data-testid="talos-sheet-chrome"]').exists()).toBe(false)
+        expect(w.find('[data-testid="talos-sheet-bar"]').exists()).toBe(false)
+        expect(w.findAll('[data-testid="talos-sheet-menu"]')).toHaveLength(0)
+        expect(w.find('[data-testid="talos-sheet-fascia"]').exists()).toBe(true)
+        const body = w.get('[data-testid="talos-mobile-sheet-body"]')
+        expect(body.attributes('data-under-controls')).toBe('false')
+        expect(body.attributes('data-menu-ospitato')).toBe('true')
+        expect(w.get('[data-testid="pagina-menu"]').attributes('aria-label')).toBe('Open menu')
+    })
+
+    it('SHEET-MENU-02 the page button opens the menu through the sheet', async () => {
+        const w = mount(TalosMobileToolSheet, {
+            props: { title: 'Chat', presentation: 'fullscreen' },
+            slots: { default: () => h(paginaCheChiede(true)) },
+        })
+        await w.get('[data-testid="pagina-menu"]').trigger('click')
+        expect(w.emitted('openMenu')).toHaveLength(1)
+    })
+
+    it('SHEET-MENU-03 a page that does not ask, or a sheet with a back arrow, drawer or no menu, keeps the sheet row', async () => {
+        const nessuna = mount(TalosMobileToolSheet, {
+            props: { title: 'Chat', presentation: 'fullscreen' },
+            slots: { default: () => h(paginaCheChiede(false)) },
+        })
+        await nextTick()
+        expect(nessuna.find('[data-testid="talos-sheet-chrome"]').exists()).toBe(true)
+        expect(nessuna.find('[data-testid="talos-sheet-fascia"]').exists()).toBe(false)
+        expect(nessuna.get('[data-testid="talos-mobile-sheet-body"]').attributes('data-menu-ospitato')).toBe('false')
+
+        for (const props of [
+            { title: 'Nota', presentation: 'fullscreen', parentBack: true },
+            { title: 'Chat', presentation: 'drawer' },
+            { title: 'Chat', presentation: 'fullscreen', hideMenu: true },
+            { title: 'Chat', presentation: 'fullscreen', hideMenu: true, rootBack: true },
+        ]) {
+            const w = mount(TalosMobileToolSheet, { props: props as never, slots: { default: () => h(paginaCheChiede(true)) } })
+            await nextTick()
+            expect(w.get('[data-testid="pagina-menu"]').attributes('data-ospitabile'), JSON.stringify(props)).toBe('false')
+            expect(w.find('[data-testid="talos-sheet-chrome"]').exists(), JSON.stringify(props)).toBe(true)
+            expect(w.get('[data-testid="talos-mobile-sheet-body"]').attributes('data-menu-ospitato')).toBe('false')
+        }
+    })
+})
+
+/*
+ * Row 23 (telefono di lato): lying sideways the camera cutout and the three-button navigation bar sit on the LONG sides, so
+ * the station content (Chat list, Code, Settings) and the round button must clear `safe-area-inset-left/right`. Portrait has
+ * no side insets, so nothing moves there; on the tablet the fixed side panel already clears the left inset
+ * (`TalosTabletSidebar.vue`), so the sheet subtracts `--talos-tablet-rail` instead of padding twice.
+ */
+describe('TalosMobileToolSheet clears the side insets when lying sideways (row 23)', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src', 'components', 'shell', 'TalosMobileToolSheet.vue'), 'utf8')
+
+    it('SHEET-LATO-01 the body pads by the side insets, the left one minus the tablet panel', () => {
+        expect(source).toMatch(/\.talos-sheet-body\s*\{[^}]*padding-left:\s*max\(0px, calc\(env\(safe-area-inset-left, 0px\) - var\(--talos-tablet-rail, 0px\)\)\)/u)
+        expect(source).toMatch(/\.talos-sheet-body\s*\{[^}]*padding-right:\s*env\(safe-area-inset-right, 0px\)/u)
+    })
+
+    it('SHEET-LATO-02 the row of round buttons keeps its 0.75rem margin and grows past the side insets', () => {
+        const w = mount(TalosMobileToolSheet, { props: { title: 'Chat', presentation: 'drawer' } })
+        const riga = w.get('[data-testid="talos-sheet-chrome"]').get('.talos-sheet-comandi')
+        expect(riga.classes()).not.toContain('px-3')
+        expect(riga.find('[data-testid="talos-sheet-menu"]').exists()).toBe(true)
+        expect(source).toMatch(/\.talos-sheet-comandi\s*\{[^}]*padding-left:\s*max\(0\.75rem, calc\(env\(safe-area-inset-left, 0px\) - var\(--talos-tablet-rail, 0px\)\)\)/u)
+        expect(source).toMatch(/\.talos-sheet-comandi\s*\{[^}]*padding-right:\s*max\(0\.75rem, env\(safe-area-inset-right, 0px\)\)/u)
     })
 })

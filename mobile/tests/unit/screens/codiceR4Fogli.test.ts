@@ -348,7 +348,7 @@ describe('la scheda Processi (K3-C3b-2a)', () => {
         const w = await monta([...vivo('c1', 'sleep 30'), ...vivo('c2', 'sleep 40').slice(1)], azione)
         await w.get('[data-testid="talos-codice-r4-processi-ferma-tutti"]').trigger('click')
         await flushPromises()
-        expect(document.body.querySelector('[data-testid="talos-confirm-dialog"]')!.textContent).toContain('Stop the 2 commands that are running now?')
+        expect(document.body.querySelector('[data-testid="talos-confirm-dialog"]')!.textContent).toContain('Stop the 2 commands in progress now?')
         document.body.querySelector<HTMLElement>('[data-testid="talos-codice-r4-processi-ferma-tutti-conferma"]')!.click()
         await flushPromises()
         expect(azione.mock.calls.map((c) => c[1]).sort()).toEqual(['c1', 'c2'])
@@ -514,7 +514,7 @@ describe('la scheda Agenti (K3-C3b-2b)', () => {
     it('FOG-14 due gruppi per richiesta: la più recente in cima e aperta, l\'altra ripiegata; il tocco apre la delega', async () => {
         const { w } = await monta()
         const ordine = w.findAll('[data-scheda]').map((b) => b.attributes('data-scheda'))
-        expect(ordine).toEqual(['contesto', 'file', 'agenti', 'processi'])
+        expect(ordine).toEqual(['contesto', 'file', 'agenti', 'processi', 'consumo']) // 029: la scheda Consumo in coda (16/12)
         expect(w.get('[data-scheda="agenti"]').text()).toBe('Agents')
         const teste = w.findAll('[data-richiesta-id]')
         expect(teste).toHaveLength(2)

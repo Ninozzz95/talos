@@ -313,6 +313,20 @@ describe('first-bubble memory disclosure (MEMORY-PILL)', () => {
         expect(thread[2]!.metadata.used_memories).toBe(laterUsedMemories)
     })
 
+    // ⭐⭐ owner 10/12 21:40: la Library di altre chat entrata su richiesta si vede come un passo.
+    it('LIB-XCHAT-11 «Searched the Library» compare solo sul turno che l ha chiesta', async () => {
+        const wrapper = mount(TalosMobileMessageList, {
+            props: {
+                messages: [userMessage('senza', {}), userMessage('cercata', { library_searched: true })],
+                sending: false,
+            },
+        })
+        await flushPromises()
+        expect(wrapper.findAll('[data-testid="talos-library-searched"]')).toHaveLength(1)
+        expect(wrapper.get('[data-message-id="cercata"] [data-testid="talos-library-searched"]').text())
+            .toContain('Searched the Library')
+    })
+
     it('MEMORY-PILL-02 keeps one pill and relocates it when an older relevant page is prepended', async () => {
         const later = userMessage('later-memory-turn', {
             used_memories: [disclosure('memory-tone', 'Tone')],

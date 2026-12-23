@@ -236,6 +236,34 @@ describe('compattazione — divisione, indice, richiesta, proiezione', () => {
         expect(conPrecedente.find((m) => typeof m.content === 'string' && m.content.startsWith(MARCATORE_RIASSUNTO))!.content).toBe(`${MARCATORE_RIASSUNTO}\n\nvecchio riassunto`)
     })
 
+    /*
+     * 0.1.54 (owner 10/12/2026, «Tutto nella 0.1.54»: ciò che riceve il modello del telefono è quello del PC). La richiesta di
+     * riassunto del PC (`compattazione-desktop.mjs`, `testoRichiestaDiRiassunto`) ha dal 06/10 due righe in più: le domande
+     * rimaste senza risposta e le azioni irreversibili si conservano ALLA LETTERA. Qui il testo intero, riga per riga.
+     */
+    it('ALLINEA-0154-COMP richiesta di riassunto identica a quella del PC, anche le righe sulle domande aperte e le azioni irreversibili', () => {
+        const atteso = (unione: boolean) => [
+            'CONTEXT COMPACTION. The conversation above is about to be replaced by your summary: everything you do not',
+            'mention is lost. The system messages, the last user requests, the last two exchanges and a mechanical index',
+            'of file paths/hashes/errors are kept verbatim by the code — do NOT repeat them, spend your budget on the rest.',
+            ...(unione ? ['A previous summary is already in the conversation: MERGE it with what happened after it into one summary.'] : []),
+            'Write exactly these five sections, keep every heading even when empty:',
+            '## Objective — what the person asked for, in their words when possible',
+            '## Decisions — choices made and why (including what was tried and rejected)',
+            '## Constraints — rules, limits and preferences stated by the person or found in the project',
+            '## Done — what is verifiably done, with the real state of the files as you last saw it',
+            '## Open — what is still to do, the next single step, and anything unverified',
+            'Preserve VERBATIM any question to the person left unanswered, and every irreversible action taken',
+            '(commit, push, publish, delete) with its identifier — the full commit hash, never a shorthand.',
+            'Budget: at most 1200 words in total. Preserve exact file paths, identifiers, error strings and',
+            'numbers. Reply with ONLY the summary. Do not call any tool in this turn.',
+        ].join('\n')
+        const parti = dividiPerCompattazione(storiaDiEsempio())
+        expect(costruisciRichiestaDiRiassunto(parti).at(-1)!.content).toBe(atteso(false))
+        const precedente = user(`${MARCATORE_RIASSUNTO}\n\nvecchio riassunto`)
+        expect(costruisciRichiestaDiRiassunto({ testa: parti.testa, mezzo: [precedente, ...parti.mezzo] }).at(-1)!.content).toBe(atteso(true))
+    })
+
     it('CTX-PURE-EVALUATE testo finito sì; attrezzo, troncato, vuoto no', () => {
         expect(valutaRispostaDiRiassunto({ scelta: { content: ' ok ' }, finishReason: 'stop' })).toEqual({ ok: true, riassunto: 'ok', motivo: null })
         expect(valutaRispostaDiRiassunto({ scelta: { content: 'ok' } })).toEqual({ ok: true, riassunto: 'ok', motivo: null })

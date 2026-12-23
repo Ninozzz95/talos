@@ -1,21 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
-    <cache-path name="my_cache_images" path="." />
+    <!--
+        ⛔⛔ Telefono 0.1.56 — OGNI VOCE È UNA SOTTOCARTELLA VERA, MAI `.`.
+        Fino alla 0.1.55 Capacitor aveva lasciato qui `external-path "."` (la
+        memoria condivisa intera) e `cache-path "."` (tutta la cache privata:
+        miniature, copie dei backup, il testo in chiaro della sessione
+        esportata…). Ogni file sotto una voce diventa concedibile con un
+        `content://`, quindi si espone solo dove TALOS scrive ciò che manda
+        davvero a un'altra app. Guida Android:
+        https://developer.android.com/privacy-and-security/risks/file-providers
+
+        La prova che l'elenco qui sotto coincida con gli scrittori (né una
+        cartella in meno, né una in più) è
+        `src/test/java/ai/talos/agent/TalosFileProviderRadiciTest.kt`:
+        spostare uno scrittore senza toccare questo file la fa diventare rossa,
+        e cosi' un file nuovo, in tutto `src` e `android/app/src/main/java`,
+        che condivide file senza stare nel suo elenco APPROVATI.
+
+        - `external-files-path Pictures/`: la fotocamera (plugin Camera,
+          `CameraUtils.createImageFile`) e il selettore della WebView
+          (`BridgeWebChromeClient.createImageFile`) scattano in
+          `getExternalFilesDir(Pictures)` e passano quel file all'app della
+          fotocamera con un `content://` di questo provider.
+        - `cache-path talos-condivisi/`: la copia col nome vero di
+          `condividiFile` (`TalosFileCondivisibile.CARTELLA_COPIE_CONDIVISE`).
+        - `cache-path talos-open/`: l'«apri con» della Libreria
+          (`openVaultFile.ts`, poi `Share.share`), una sottocartella per
+          apertura, tolte all'apertura dopo.
+        - `cache-path remoto-file/`: i file arrivati dal PC, aperti o
+          condivisi da `TalosRemotoFilePlugin`.
+        - `cache-path talos-sessione/`: la sessione esportata
+          (`sessionExportDelivery.ts`, poi `Share.share`), una sottocartella
+          per esportazione, cancellata dopo.
+        NON esposte, apposta: `talos-export/` (il «Salva in…» passa dal
+        selettore di sistema, SAF, senza `content://` nostro), le miniature e
+        il resto della cache.
+    -->
+    <external-files-path name="my_images" path="Pictures/" />
+    <cache-path name="talos_condivisi" path="talos-condivisi/" />
+    <cache-path name="talos_apri" path="talos-open/" />
+    <cache-path name="talos_remoto" path="remoto-file/" />
+    <cache-path name="talos_sessione" path="talos-sessione/" />
     <!--
         ⛔⛔ LA LIBRERIA DI TALOS, che senza questa riga non si può mandare a
         nessuno — owner 2026-08-13: «si possa dire alla chat di inviare un file
         della libreria via social media o app di messaggistica».
 
         I file della libreria stanno in `Directory.Data`, cioè `getFilesDir()`,
-        e le due righe qui sopra sono quelle che Capacitor scrive di suo:
-        coprono la memoria esterna e la cache, NON la cartella privata. Senza
-        `files-path`, `FileProvider.getUriForFile` non fallisce piano — lancia
-        `IllegalArgumentException: Failed to find configured root that contains
-        …`, cioè l'invio si rompe prima ancora di aprire l'app di destinazione.
+        e le righe qui sopra coprono solo cartelle della cache e delle foto, NON la
+        cartella privata. Senza `files-path`, `FileProvider.getUriForFile` non
+        fallisce piano — lancia `IllegalArgumentException: Failed to find
+        configured root that contains …`, cioè l'invio si rompe prima ancora di
+        aprire l'app di destinazione.
 
         `name` è il segmento che comparirà nell'URI `content://`, quindi dice
         di chi è la roba a chi la riceve.
+
+        ⛔⛔ F-18 — `path` È LA SOTTOCARTELLA VERA DELLA LIBRERIA, MAI `.`.
+        Con `path="."` la radice era tutta `filesDir`: ogni file che l'app vi
+        avesse scritto diventava concedibile con un `content://`, compresa la
+        chiave del ponte adb in `ponte-adb/.android/`. I file della Libreria
+        stanno in `talos-vault/files/` (`attachmentFileStore.ts`,
+        `PRIVATE_PREFIX`), e quella è la sola cartella di `filesDir` esposta.
+        Il confine nativo di `condividiFile` usa lo stesso sottoalbero
+        (`TalosFileCondivisibile.kt`); la prova che i due non divergano è
+        `tests/unit/android/condivisioneSoloLibreria.test.ts`.
     -->
-    <files-path name="talos_libreria" path="." />
+    <files-path name="talos_libreria" path="talos-vault/files/" />
 </paths>

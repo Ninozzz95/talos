@@ -1,0 +1,1003 @@
+{
+  "origine": {
+    "commit": "5b8a402e0",
+    "rotta": "GET /api/v1/sessions/:id/consumo",
+    "file": [
+      "harness-ui/src/rapporto-consumo.mjs",
+      "harness-ui/src/http-app.mjs",
+      "harness-ui/src/session-registry.mjs"
+    ],
+    "nota": "Calcolato col motore vero della candidata (rapportoConsumo + righeRapportoConsumo, busta successEnvelope/errorEnvelope)."
+  },
+  "casi": {
+    "tuttoBene": {
+      "stato": 200,
+      "corpo": {
+        "ok": true,
+        "data": {
+          "versione": 1,
+          "chiamate": 9,
+          "chiamateLocali": 0,
+          "eventiScartati": 0,
+          "fermati": 0,
+          "totali": {
+            "nonInCache": 5300,
+            "cacheLetta": 179200,
+            "cacheScritta": 27900,
+            "usciti": 7140,
+            "ingresso": 212400
+          },
+          "totaliLocali": {
+            "nonInCache": 0,
+            "cacheLetta": 0,
+            "cacheScritta": 0,
+            "usciti": 0,
+            "ingresso": 0
+          },
+          "tassoCache": 0.8436911487758946,
+          "peso": {
+            "totale": 93795,
+            "fonte": "stima",
+            "pesiStimati": {
+              "ingresso": 1,
+              "cacheLetta": 0.1,
+              "cacheScritta": 1.25,
+              "uscita": 5
+            },
+            "quote": {
+              "nonInCache": 0.0565062103523642,
+              "cacheLetta": 0.19105496028572952,
+              "cacheScritta": 0.3718215256676795,
+              "usciti": 0.38061730369422675
+            },
+            "risparmioCache": 0.6219467956469166
+          },
+          "costoDichiarato": null,
+          "piuCare": [
+            {
+              "sequenza": 1,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "peso": 26875,
+              "quota": 0.28652913268297886,
+              "alle": 1797409800000,
+              "nonInCache": 500,
+              "cacheLetta": 0,
+              "cacheScritta": 17500,
+              "usciti": 900,
+              "ingresso": 18000
+            },
+            {
+              "sequenza": 9,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "peso": 9555,
+              "quota": 0.10187110187110188,
+              "alle": 1797411240000,
+              "nonInCache": 600,
+              "cacheLetta": 27300,
+              "cacheScritta": 1300,
+              "usciti": 920,
+              "ingresso": 29200
+            },
+            {
+              "sequenza": 8,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "peso": 9215,
+              "quota": 0.09824617516925209,
+              "alle": 1797411060000,
+              "nonInCache": 600,
+              "cacheLetta": 25900,
+              "cacheScritta": 1300,
+              "usciti": 880,
+              "ingresso": 27800
+            },
+            {
+              "sequenza": 7,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "peso": 8875,
+              "quota": 0.09462124846740232,
+              "alle": 1797410880000,
+              "nonInCache": 600,
+              "cacheLetta": 24500,
+              "cacheScritta": 1300,
+              "usciti": 840,
+              "ingresso": 26400
+            },
+            {
+              "sequenza": 6,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "peso": 8535,
+              "quota": 0.09099632176555253,
+              "alle": 1797410700000,
+              "nonInCache": 600,
+              "cacheLetta": 23100,
+              "cacheScritta": 1300,
+              "usciti": 800,
+              "ingresso": 25000
+            },
+            {
+              "sequenza": 5,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "peso": 8195,
+              "quota": 0.08737139506370276,
+              "alle": 1797410520000,
+              "nonInCache": 600,
+              "cacheLetta": 21700,
+              "cacheScritta": 1300,
+              "usciti": 760,
+              "ingresso": 23600
+            },
+            {
+              "sequenza": 4,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "peso": 7855,
+              "quota": 0.08374646836185298,
+              "alle": 1797410340000,
+              "nonInCache": 600,
+              "cacheLetta": 20300,
+              "cacheScritta": 1300,
+              "usciti": 720,
+              "ingresso": 22200
+            },
+            {
+              "sequenza": 3,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "peso": 7515,
+              "quota": 0.0801215416600032,
+              "alle": 1797410160000,
+              "nonInCache": 600,
+              "cacheLetta": 18900,
+              "cacheScritta": 1300,
+              "usciti": 680,
+              "ingresso": 20800
+            },
+            {
+              "sequenza": 2,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "peso": 7175,
+              "quota": 0.07649661495815342,
+              "alle": 1797409980000,
+              "nonInCache": 600,
+              "cacheLetta": 17500,
+              "cacheScritta": 1300,
+              "usciti": 640,
+              "ingresso": 19400
+            }
+          ],
+          "rotture": [],
+          "sottoAgenti": {
+            "numero": 0,
+            "chiamate": 0,
+            "peso": 0,
+            "quota": 0,
+            "elenco": []
+          },
+          "contesto": {
+            "medioPerChiamata": 23600,
+            "massimo": 29200,
+            "finestraToken": 200000,
+            "quotaFinestra": 0.118
+          },
+          "attrezzi": {
+            "chiamate": 0,
+            "ripetizioni": 0,
+            "caratteriRipetuti": 0,
+            "ripetute": [],
+            "risultati": 0,
+            "risultatiEnormi": 0,
+            "caratteriEnormi": 0
+          },
+          "serie": {
+            "intervalloMs": 300000,
+            "senzaIstante": 0,
+            "punti": [
+              {
+                "inizio": 1797409800000,
+                "chiamate": 2,
+                "peso": 34050,
+                "pesoSottoAgenti": 0,
+                "rotture": 0,
+                "nonInCache": 1100,
+                "cacheLetta": 17500,
+                "cacheScritta": 18800,
+                "usciti": 1540,
+                "ingresso": 37400
+              },
+              {
+                "inizio": 1797410100000,
+                "chiamate": 2,
+                "peso": 15370,
+                "pesoSottoAgenti": 0,
+                "rotture": 0,
+                "nonInCache": 1200,
+                "cacheLetta": 39200,
+                "cacheScritta": 2600,
+                "usciti": 1400,
+                "ingresso": 43000
+              },
+              {
+                "inizio": 1797410400000,
+                "chiamate": 1,
+                "peso": 8195,
+                "pesoSottoAgenti": 0,
+                "rotture": 0,
+                "nonInCache": 600,
+                "cacheLetta": 21700,
+                "cacheScritta": 1300,
+                "usciti": 760,
+                "ingresso": 23600
+              },
+              {
+                "inizio": 1797410700000,
+                "chiamate": 2,
+                "peso": 17410,
+                "pesoSottoAgenti": 0,
+                "rotture": 0,
+                "nonInCache": 1200,
+                "cacheLetta": 47600,
+                "cacheScritta": 2600,
+                "usciti": 1640,
+                "ingresso": 51400
+              },
+              {
+                "inizio": 1797411000000,
+                "chiamate": 2,
+                "peso": 18770,
+                "pesoSottoAgenti": 0,
+                "rotture": 0,
+                "nonInCache": 1200,
+                "cacheLetta": 53200,
+                "cacheScritta": 2600,
+                "usciti": 1800,
+                "ingresso": 57000
+              }
+            ]
+          },
+          "servizio": {
+            "chiamate": 0,
+            "chiamateLocali": 0,
+            "eventiScartati": 0,
+            "totali": {
+              "nonInCache": 0,
+              "cacheLetta": 0,
+              "cacheScritta": 0,
+              "usciti": 0,
+              "ingresso": 0
+            },
+            "totaliLocali": {
+              "nonInCache": 0,
+              "cacheLetta": 0,
+              "cacheScritta": 0,
+              "usciti": 0,
+              "ingresso": 0
+            },
+            "tassoCache": null,
+            "peso": {
+              "totale": 0,
+              "fonte": null
+            },
+            "costoDichiarato": null,
+            "perScopo": [],
+            "quota": 0
+          },
+          "soglie": {
+            "rotturaToken": 2000,
+            "rotturaFrazione": 0.05,
+            "risultatoEnormeCaratteri": 20000,
+            "ripetizioniMinime": 3,
+            "contestoAltoQuota": 0.5,
+            "sottoAgentiQuota": 0.5,
+            "rottureRipetute": 2,
+            "intervalloSerieMs": 300000,
+            "piuCare": 10,
+            "cacheBassaQuota": 0.2
+          },
+          "consigli": [],
+          "modelli": [
+            {
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "chiamate": 9,
+              "primaAlle": 1797409800000,
+              "ultimaAlle": 1797411240000
+            }
+          ],
+          "riassunto": {
+            "chiamate": 9,
+            "tassoCache": 0.8436911487758946,
+            "peso": 93795,
+            "pesoFonte": "stima",
+            "primaAlle": 1797409800000,
+            "ultimaAlle": 1797411240000,
+            "costoDichiarato": null,
+            "rotture": 0,
+            "consigli": 0,
+            "quotaSottoAgenti": 0,
+            "pesoServizio": 0
+          },
+          "righe": [
+            "Calls: 9 (0 local, 0 stopped, 0 unreadable)",
+            "Input: 5300 uncached · 179200 cache read · 27900 cache write · Output: 7140",
+            "Cache rate: 84.4%",
+            "Price weight: 93795 units (estimate: read 0.1, write 1.25, output 5)",
+            "Cache breaks: 0"
+          ]
+        },
+        "meta": {
+          "schema": "talos.harness-ui.api.v1",
+          "generatedAt": "2026-12-16T10:00:00.000Z"
+        }
+      }
+    },
+    "rotture": {
+      "stato": 200,
+      "corpo": {
+        "ok": true,
+        "data": {
+          "versione": 1,
+          "chiamate": 11,
+          "chiamateLocali": 0,
+          "eventiScartati": 0,
+          "fermati": 0,
+          "totali": {
+            "nonInCache": 3300,
+            "cacheLetta": 105100,
+            "cacheScritta": 144600,
+            "usciti": 8200,
+            "ingresso": 253000
+          },
+          "totaliLocali": {
+            "nonInCache": 0,
+            "cacheLetta": 0,
+            "cacheScritta": 0,
+            "usciti": 0,
+            "ingresso": 0
+          },
+          "tassoCache": 0.41541501976284584,
+          "peso": {
+            "totale": 235560,
+            "fonte": "stima",
+            "pesiStimati": {
+              "ingresso": 1,
+              "cacheLetta": 0.1,
+              "cacheScritta": 1.25,
+              "uscita": 5
+            },
+            "quote": {
+              "nonInCache": 0.014009169638308712,
+              "cacheLetta": 0.044617082696552894,
+              "cacheScritta": 0.7673204279164544,
+              "usciti": 0.174053319748684
+            },
+            "risparmioCache": 0.19877551020408163
+          },
+          "costoDichiarato": null,
+          "piuCare": [
+            {
+              "sequenza": 18,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-opus-4-1",
+              "peso": 43400,
+              "quota": 0.18424180675836305,
+              "alle": 1797411960000,
+              "nonInCache": 400,
+              "cacheLetta": 0,
+              "cacheScritta": 31600,
+              "usciti": 700,
+              "ingresso": 32000
+            },
+            {
+              "sequenza": 16,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-opus-4-1",
+              "peso": 41150,
+              "quota": 0.17469010018678893,
+              "alle": 1797411660000,
+              "nonInCache": 400,
+              "cacheLetta": 0,
+              "cacheScritta": 28600,
+              "usciti": 1000,
+              "ingresso": 29000
+            },
+            {
+              "sequenza": 14,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-opus-4-1",
+              "peso": 38400,
+              "quota": 0.163015792154865,
+              "alle": 1797410460000,
+              "nonInCache": 400,
+              "cacheLetta": 0,
+              "cacheScritta": 25600,
+              "usciti": 1200,
+              "ingresso": 26000
+            },
+            {
+              "sequenza": 12,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "peso": 33150,
+              "quota": 0.14072847682119205,
+              "alle": 1797410100000,
+              "nonInCache": 400,
+              "cacheLetta": 0,
+              "cacheScritta": 22600,
+              "usciti": 900,
+              "ingresso": 23000
+            },
+            {
+              "sequenza": 10,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "peso": 28875,
+              "quota": 0.12258023433520122,
+              "alle": 1797409800000,
+              "nonInCache": 500,
+              "cacheLetta": 0,
+              "cacheScritta": 19500,
+              "usciti": 800,
+              "ingresso": 20000
+            },
+            {
+              "sequenza": 19,
+              "origine": "figlia-7c3e91aa",
+              "provider": "anthropic",
+              "model": "claude-haiku-4-5",
+              "peso": 13200,
+              "quota": 0.056036678553234846,
+              "alle": 1797410700000,
+              "nonInCache": 200,
+              "cacheLetta": 0,
+              "cacheScritta": 8800,
+              "usciti": 400,
+              "ingresso": 9000
+            },
+            {
+              "sequenza": 15,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-opus-4-1",
+              "peso": 9385,
+              "quota": 0.03984122941076584,
+              "alle": 1797410580000,
+              "nonInCache": 200,
+              "cacheLetta": 25600,
+              "cacheScritta": 1700,
+              "usciti": 900,
+              "ingresso": 27500
+            },
+            {
+              "sequenza": 17,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-opus-4-1",
+              "peso": 9185,
+              "quota": 0.03899218882662591,
+              "alle": 1797411780000,
+              "nonInCache": 200,
+              "cacheLetta": 28600,
+              "cacheScritta": 1700,
+              "usciti": 800,
+              "ingresso": 30500
+            },
+            {
+              "sequenza": 11,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "peso": 7900,
+              "quota": 0.03353710307352691,
+              "alle": 1797409920000,
+              "nonInCache": 200,
+              "cacheLetta": 19500,
+              "cacheScritta": 1800,
+              "usciti": 700,
+              "ingresso": 21500
+            },
+            {
+              "sequenza": 13,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "peso": 7085,
+              "quota": 0.030077262693156734,
+              "alle": 1797410220000,
+              "nonInCache": 200,
+              "cacheLetta": 22600,
+              "cacheScritta": 1700,
+              "usciti": 500,
+              "ingresso": 24500
+            }
+          ],
+          "rotture": [
+            {
+              "indice": 2,
+              "sequenza": 12,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "tokenPersi": 21300,
+              "pesoEvitabile": 24494.999999999996,
+              "cacheScritta": 22600,
+              "cacheLettaPrima": 19500,
+              "causa": [
+                "istruzioni"
+              ],
+              "alle": 1797410100000
+            },
+            {
+              "indice": 4,
+              "sequenza": 14,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-opus-4-1",
+              "tokenPersi": 24300,
+              "pesoEvitabile": 27944.999999999996,
+              "cacheScritta": 25600,
+              "cacheLettaPrima": 22600,
+              "causa": [
+                "modello"
+              ],
+              "alle": 1797410460000
+            },
+            {
+              "indice": 6,
+              "sequenza": 16,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-opus-4-1",
+              "tokenPersi": 27300,
+              "pesoEvitabile": 31394.999999999996,
+              "cacheScritta": 28600,
+              "cacheLettaPrima": 25600,
+              "causa": [
+                "scadenza"
+              ],
+              "alle": 1797411660000
+            },
+            {
+              "indice": 8,
+              "sequenza": 18,
+              "origine": "sessione",
+              "provider": "anthropic",
+              "model": "claude-opus-4-1",
+              "tokenPersi": 30300,
+              "pesoEvitabile": 34845,
+              "cacheScritta": 31600,
+              "cacheLettaPrima": 28600,
+              "causa": [
+                "istruzioni",
+                "strumenti"
+              ],
+              "alle": 1797411960000
+            }
+          ],
+          "sottoAgenti": {
+            "numero": 1,
+            "chiamate": 2,
+            "peso": 17030,
+            "quota": 0.07229580573951434,
+            "elenco": [
+              {
+                "id": "figlia-7c3e91aa",
+                "chiamate": 2,
+                "peso": 17030,
+                "quota": 0.07229580573951434,
+                "nonInCache": 400,
+                "cacheLetta": 8800,
+                "cacheScritta": 9800,
+                "usciti": 700,
+                "ingresso": 19000
+              }
+            ]
+          },
+          "contesto": {
+            "medioPerChiamata": 26000,
+            "massimo": 32000,
+            "finestraToken": 200000,
+            "quotaFinestra": 0.13
+          },
+          "attrezzi": {
+            "chiamate": 0,
+            "ripetizioni": 0,
+            "caratteriRipetuti": 0,
+            "ripetute": [],
+            "risultati": 0,
+            "risultatiEnormi": 0,
+            "caratteriEnormi": 0
+          },
+          "serie": {
+            "intervalloMs": 300000,
+            "senzaIstante": 0,
+            "punti": [
+              {
+                "inizio": 1797409800000,
+                "chiamate": 2,
+                "peso": 36775,
+                "pesoSottoAgenti": 0,
+                "rotture": 0,
+                "nonInCache": 700,
+                "cacheLetta": 19500,
+                "cacheScritta": 21300,
+                "usciti": 1500,
+                "ingresso": 41500
+              },
+              {
+                "inizio": 1797410100000,
+                "chiamate": 2,
+                "peso": 40235,
+                "pesoSottoAgenti": 0,
+                "rotture": 1,
+                "nonInCache": 600,
+                "cacheLetta": 22600,
+                "cacheScritta": 24300,
+                "usciti": 1400,
+                "ingresso": 47500
+              },
+              {
+                "inizio": 1797410400000,
+                "chiamate": 2,
+                "peso": 47785,
+                "pesoSottoAgenti": 0,
+                "rotture": 1,
+                "nonInCache": 600,
+                "cacheLetta": 25600,
+                "cacheScritta": 27300,
+                "usciti": 2100,
+                "ingresso": 53500
+              },
+              {
+                "inizio": 1797410700000,
+                "chiamate": 2,
+                "peso": 17030,
+                "pesoSottoAgenti": 17030,
+                "rotture": 0,
+                "nonInCache": 400,
+                "cacheLetta": 8800,
+                "cacheScritta": 9800,
+                "usciti": 700,
+                "ingresso": 19000
+              },
+              {
+                "inizio": 1797411600000,
+                "chiamate": 2,
+                "peso": 50335,
+                "pesoSottoAgenti": 0,
+                "rotture": 1,
+                "nonInCache": 600,
+                "cacheLetta": 28600,
+                "cacheScritta": 30300,
+                "usciti": 1800,
+                "ingresso": 59500
+              },
+              {
+                "inizio": 1797411900000,
+                "chiamate": 1,
+                "peso": 43400,
+                "pesoSottoAgenti": 0,
+                "rotture": 1,
+                "nonInCache": 400,
+                "cacheLetta": 0,
+                "cacheScritta": 31600,
+                "usciti": 700,
+                "ingresso": 32000
+              }
+            ]
+          },
+          "servizio": {
+            "chiamate": 0,
+            "chiamateLocali": 0,
+            "eventiScartati": 0,
+            "totali": {
+              "nonInCache": 0,
+              "cacheLetta": 0,
+              "cacheScritta": 0,
+              "usciti": 0,
+              "ingresso": 0
+            },
+            "totaliLocali": {
+              "nonInCache": 0,
+              "cacheLetta": 0,
+              "cacheScritta": 0,
+              "usciti": 0,
+              "ingresso": 0
+            },
+            "tassoCache": null,
+            "peso": {
+              "totale": 0,
+              "fonte": null
+            },
+            "costoDichiarato": null,
+            "perScopo": [],
+            "quota": 0
+          },
+          "soglie": {
+            "rotturaToken": 2000,
+            "rotturaFrazione": 0.05,
+            "risultatoEnormeCaratteri": 20000,
+            "ripetizioniMinime": 3,
+            "contestoAltoQuota": 0.5,
+            "sottoAgentiQuota": 0.5,
+            "rottureRipetute": 2,
+            "intervalloSerieMs": 300000,
+            "piuCare": 10,
+            "cacheBassaQuota": 0.2
+          },
+          "consigli": [
+            {
+              "codice": "rotture-ripetute",
+              "causa": "istruzioni",
+              "cause": [
+                "istruzioni",
+                "strumenti"
+              ],
+              "numero": 2,
+              "tokenPersi": 51600,
+              "guadagno": {
+                "quota": 0.25191034131431483
+              },
+              "testo": "The cache broke 2 times because the instructions and tools changed (about −25% of the spend): keep them stable during the session."
+            }
+          ],
+          "modelli": [
+            {
+              "provider": "anthropic",
+              "model": "claude-sonnet-4-5",
+              "chiamate": 4,
+              "primaAlle": 1797409800000,
+              "ultimaAlle": 1797410220000
+            },
+            {
+              "provider": "anthropic",
+              "model": "claude-opus-4-1",
+              "chiamate": 5,
+              "primaAlle": 1797410460000,
+              "ultimaAlle": 1797411960000
+            },
+            {
+              "provider": "anthropic",
+              "model": "claude-haiku-4-5",
+              "chiamate": 2,
+              "primaAlle": 1797410700000,
+              "ultimaAlle": 1797410760000
+            }
+          ],
+          "riassunto": {
+            "chiamate": 11,
+            "tassoCache": 0.41541501976284584,
+            "peso": 235560,
+            "pesoFonte": "stima",
+            "primaAlle": 1797409800000,
+            "ultimaAlle": 1797411960000,
+            "costoDichiarato": null,
+            "rotture": 4,
+            "consigli": 1,
+            "quotaSottoAgenti": 0.07229580573951434,
+            "pesoServizio": 0
+          },
+          "righe": [
+            "Calls: 11 (0 local, 0 stopped, 0 unreadable)",
+            "Input: 3300 uncached · 105100 cache read · 144600 cache write · Output: 8200",
+            "Cache rate: 41.5%",
+            "Price weight: 235560 units (estimate: read 0.1, write 1.25, output 5)",
+            "Cache breaks: 4 (instructions, model, expired, tools)",
+            "Subagents: 1, 2 calls, 7.2% of the weight",
+            "Tip: The cache broke 2 times because the instructions and tools changed (about −25% of the spend): keep them stable during the session."
+          ]
+        },
+        "meta": {
+          "schema": "talos.harness-ui.api.v1",
+          "generatedAt": "2026-12-16T10:00:00.000Z"
+        }
+      }
+    },
+    "vuoto": {
+      "stato": 200,
+      "corpo": {
+        "ok": true,
+        "data": {
+          "versione": 1,
+          "chiamate": 0,
+          "chiamateLocali": 0,
+          "eventiScartati": 0,
+          "fermati": 0,
+          "totali": {
+            "nonInCache": 0,
+            "cacheLetta": 0,
+            "cacheScritta": 0,
+            "usciti": 0,
+            "ingresso": 0
+          },
+          "totaliLocali": {
+            "nonInCache": 0,
+            "cacheLetta": 0,
+            "cacheScritta": 0,
+            "usciti": 0,
+            "ingresso": 0
+          },
+          "tassoCache": null,
+          "peso": {
+            "totale": 0,
+            "fonte": null,
+            "pesiStimati": {
+              "ingresso": 1,
+              "cacheLetta": 0.1,
+              "cacheScritta": 1.25,
+              "uscita": 5
+            },
+            "quote": {
+              "nonInCache": 0,
+              "cacheLetta": 0,
+              "cacheScritta": 0,
+              "usciti": 0
+            },
+            "risparmioCache": null
+          },
+          "costoDichiarato": null,
+          "piuCare": [],
+          "rotture": [],
+          "sottoAgenti": {
+            "numero": 0,
+            "chiamate": 0,
+            "peso": 0,
+            "quota": 0,
+            "elenco": []
+          },
+          "contesto": {
+            "medioPerChiamata": null,
+            "massimo": null,
+            "finestraToken": 200000,
+            "quotaFinestra": null
+          },
+          "attrezzi": {
+            "chiamate": 0,
+            "ripetizioni": 0,
+            "caratteriRipetuti": 0,
+            "ripetute": [],
+            "risultati": 0,
+            "risultatiEnormi": 0,
+            "caratteriEnormi": 0
+          },
+          "serie": {
+            "intervalloMs": 300000,
+            "senzaIstante": 0,
+            "punti": []
+          },
+          "servizio": {
+            "chiamate": 0,
+            "chiamateLocali": 0,
+            "eventiScartati": 0,
+            "totali": {
+              "nonInCache": 0,
+              "cacheLetta": 0,
+              "cacheScritta": 0,
+              "usciti": 0,
+              "ingresso": 0
+            },
+            "totaliLocali": {
+              "nonInCache": 0,
+              "cacheLetta": 0,
+              "cacheScritta": 0,
+              "usciti": 0,
+              "ingresso": 0
+            },
+            "tassoCache": null,
+            "peso": {
+              "totale": 0,
+              "fonte": null
+            },
+            "costoDichiarato": null,
+            "perScopo": [],
+            "quota": 0
+          },
+          "soglie": {
+            "rotturaToken": 2000,
+            "rotturaFrazione": 0.05,
+            "risultatoEnormeCaratteri": 20000,
+            "ripetizioniMinime": 3,
+            "contestoAltoQuota": 0.5,
+            "sottoAgentiQuota": 0.5,
+            "rottureRipetute": 2,
+            "intervalloSerieMs": 300000,
+            "piuCare": 10,
+            "cacheBassaQuota": 0.2
+          },
+          "consigli": [],
+          "modelli": [],
+          "riassunto": {
+            "chiamate": 0,
+            "tassoCache": null,
+            "peso": 0,
+            "pesoFonte": null,
+            "primaAlle": null,
+            "ultimaAlle": null,
+            "costoDichiarato": null,
+            "rotture": 0,
+            "consigli": 0,
+            "quotaSottoAgenti": 0,
+            "pesoServizio": 0
+          },
+          "righe": [
+            "Calls: 0 (0 local, 0 stopped, 0 unreadable)",
+            "Input: 0 uncached · 0 cache read · 0 cache write · Output: 0",
+            "Cache rate: not declared",
+            "Price weight: 0 units (none)",
+            "Cache breaks: 0"
+          ]
+        },
+        "meta": {
+          "schema": "talos.harness-ui.api.v1",
+          "generatedAt": "2026-12-16T10:00:00.000Z"
+        }
+      }
+    },
+    "errore": {
+      "stato": 500,
+      "corpo": {
+        "ok": false,
+        "error": {
+          "code": "INTERNAL_ERROR",
+          "message": "Internal error",
+          "status": 500
+        },
+        "meta": {
+          "schema": "talos.harness-ui.api.v1",
+          "generatedAt": "2026-12-16T10:00:00.000Z"
+        }
+      }
+    },
+    "pcVecchio": {
+      "stato": 404,
+      "corpo": {
+        "ok": false,
+        "error": {
+          "code": "NOT_FOUND",
+          "message": "Resource not found",
+          "status": 404
+        },
+        "meta": {
+          "schema": "talos.harness-ui.api.v1",
+          "generatedAt": "2026-12-16T10:00:00.000Z"
+        }
+      }
+    },
+    "sessioneSparita": {
+      "stato": 404,
+      "corpo": {
+        "ok": false,
+        "error": {
+          "code": "NOT_FOUND",
+          "message": "Session not found",
+          "status": 404,
+          "reason": "session-not-found"
+        },
+        "meta": {
+          "schema": "talos.harness-ui.api.v1",
+          "generatedAt": "2026-12-16T10:00:00.000Z"
+        }
+      }
+    }
+  }
+}

@@ -3,4 +3,6 @@
     <exclude domain="database" path="." />
     <exclude domain="sharedpref" path="." />
     <exclude domain="file" path="talos-vault/" />
+    <!-- M8: long tool outputs saved by the r4 kernel stay on this device (they can hold private text). -->
+    <exclude domain="file" path="codice-r4/state/sessions-store/uscite/" />
 </full-backup-content>

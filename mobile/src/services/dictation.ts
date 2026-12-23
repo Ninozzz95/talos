@@ -464,8 +464,8 @@ function conIlLocale(sistema: TalosDictationEngine): TalosDictationEngine {
         requestPermission: () => sistema.requestPermission(),
         start: async (eventi, opzioni) => {
             try {
-                const modulo = await import('@/services/dictationLocale')
-                inUso = await modulo.motorePerQuestaDettatura(sistema, modulo.talosMotoreLocale())
+                // 029: the «live text» choice lives in the lazy chunk, so the first chunk never names its modules.
+                inUso = await (await import('@/services/dictationLocale')).motoreConIlVivo(sistema)
             } catch {
                 inUso = sistema
             }

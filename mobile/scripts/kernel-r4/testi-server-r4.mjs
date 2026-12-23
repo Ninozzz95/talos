@@ -11,6 +11,9 @@
  * ⛔ Riga 281 (owner v3058, giudice v3059): `--area fornitori` scrive `fornitori-r4.json`, i fornitori del telefono dal registro di r4
  * (`provider-registry.mjs` al commit: il segno `telefono` di ogni record e `ID_DESTINAZIONE_CHAT`), coi nomi tradotti del dizionario
  * `server`. Sta qui e non in un file suo perché l'eccezione di `scripts/kernel-r4` resta di questi file (LANE-01b).
+ *
+ * `--area percorsi-segreti` scrive `percorsi-segreti-r4.json`: l'elenco dei percorsi segreti del nucleo (`path-policy.mjs`), che nel
+ * WebView non si carica perché usa `node:fs`. Lo legge `src/lib/harness/r4/percorsoSegretoR4.ts`.
  */
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -29,12 +32,16 @@ export const PERCORSO_TESTI_ERRORI = 'harness-ui/frontend/src/i18n/testi/errori.
 export const PERCORSO_TESTI_AGENTI = 'harness-ui/frontend/src/i18n/testi/agenti.js'
 export const PERCORSO_TESTI_APP = 'harness-ui/frontend/src/i18n/testi/app.js'
 export const PERCORSO_TESTI_CHAT = 'harness-ui/frontend/src/i18n/testi/chat.js'
+/** I nomi e i campi di `workflow_run` e `workflow_guide`: un file piccolo che `testi/index.js` del PC unisce alle aree app e varie. */
+export const PERCORSO_TESTI_FLUSSI = 'harness-ui/frontend/src/i18n/testi/attrezzi-flussi.js'
 export const PERCORSO_TESTI_SEZIONI = 'harness-ui/frontend/src/i18n/testi/sezioni.js'
 /** Le regole che riconoscono i messaggi del kernel (`MESSAGGI_DEL_KERNEL`): codice, non dizionario. */
 export const PERCORSO_REGOLE_ERRORI = 'harness-ui/frontend/src/components/errori.js'
 /** Il registro dei fornitori di r4: il telefono ne legge il segno `telefono` (riga 281). */
 export const PERCORSO_REGISTRO_FORNITORI = 'harness-ui/src/provider-registry.mjs'
 export const SCHEMA_FORNITORI_R4 = 'talos.mobile.fornitori-r4.v1'
+export const PERCORSO_PERCORSI_SEGRETI = 'harness-ui/src/path-policy.mjs'
+export const SCHEMA_PERCORSI_SEGRETI_R4 = 'talos.mobile.percorsi-segreti-r4.v1'
 
 const AREE = {
     server: { percorso: PERCORSO_TESTI_SERVER, prefisso: null },
@@ -50,7 +57,7 @@ const AREE = {
     'errori-processi': { percorso: PERCORSO_TESTI_ERRORI, prefisso: ['PROCESS_NOT_RUNNING.', 'PROCESS_STILL_RUNNING.', 'NOT_FOUND.message'] },
     // K3-C3b-2b, la scheda Agenti: i gruppi per richiesta, i conti, le pagine (`agenti.js`), e i nomi umani degli attrezzi
     'agenti-scheda': { percorso: PERCORSO_TESTI_AGENTI, prefisso: ['workflow.request', 'graph.agent', 'graph.finishedOf', 'graph.toCheck', 'delegations.', 'agent.noTaskRecorded', 'rail.agentsTitle'] },
-    'varie-attrezzi': { percorso: PERCORSO_TESTI_VARIE, prefisso: 'tools.name.' },
+    'varie-attrezzi': { percorso: PERCORSO_TESTI_VARIE, prefisso: 'tools.name.', anche: PERCORSO_TESTI_FLUSSI },
     // K3-RISDEL, il riquadro del risultato di un sotto-agente nella conversazione (`appendRisultatoDelega`, `descriviRisultatoDelega`)
     'app-risultato-delega': { percorso: PERCORSO_TESTI_APP, prefisso: ['delegations.result', 'common.showAll', 'common.showLess'] },
     'chat-risultato-delega': { percorso: PERCORSO_TESTI_CHAT, prefisso: ['queue.subAgent', 'child.stoppedOnRequest', 'child.pausedOnRequest'] },
@@ -150,7 +157,7 @@ const AREE = {
     'chat-comando': { percorso: PERCORSO_TESTI_CHAT, prefisso: ['command.where.', 'command.outcome.'] },
     'app-attivita': { percorso: PERCORSO_TESTI_APP, prefisso: ['activity.noOutput', 'activity.outputLabel', 'activity.diagnosticsLabel', 'activity.moreLinesOne',
         'activity.moreLinesMany', 'activity.characters', 'activity.failedOne', 'activity.failedMany', 'activity.interruptedOne', 'activity.interruptedMany',
-        'activity.arg.'] },
+        'activity.arg.'], anche: PERCORSO_TESTI_FLUSSI },
     // ⛔ Telefono 0.1.49 (decisione dell'owner 18/11/2026: il nucleo di oggi, quello del PC): le carte che quel nucleo manda e che il
     // telefono non sapeva dire (P018: lo strumento di un connettore, di un plugin, di Tool Forge; le cancellazioni critiche). SOLO le
     // chiavi nuove, dal commit del nucleo: ciò che sta già negli altri dizionari resta del suo commit (niente aggiornamento in massa).
@@ -159,8 +166,20 @@ const AREE = {
         'approval.badgeConnector', 'approval.badgePlugin', 'approval.badgeForge'] },
 }
 
-/** Un dizionario d'area di r4 a quel commit (`export default { it: {…}, en: {…} }`), letto come modulo; con `prefisso` (uno o più), solo quelle chiavi. */
-export async function estraiTestiR4({ r4, commit, percorso, prefisso = null }) {
+/** Un dizionario d'area di r4 a quel commit (`export default { it: {…}, en: {…} }`), letto come modulo; con `prefisso` (uno o più), solo quelle chiavi.
+ *  Con `anche`, le voci di un secondo file con gli stessi prefissi: la loro provenienza va in `origineVoci`. Una chiave in tutti e due è un errore. */
+export async function estraiTestiR4({ r4, commit, percorso, prefisso = null, anche = null }) {
+    if (anche) {
+        const base = await estraiTestiR4({ r4, commit, percorso, prefisso })
+        const { origine, it, en } = await estraiTestiR4({ r4, commit, percorso: anche, prefisso })
+        const { commit: completo, percorso: file, sha256 } = origine
+        const doppie = Object.keys(it).filter((k) => Object.hasOwn(base.it, k))
+        if (doppie.length) throw new Error(`${anche}: chiavi già in ${percorso}: ${doppie.join(', ')}`)
+        return {
+            origine: base.origine, origineVoci: [{ commit: completo, percorso: file, sha256, voci: Object.keys(it) }],
+            it: { ...base.it, ...it }, en: { ...base.en, ...en },
+        }
+    }
     const completo = execFileSync('git', ['-C', r4, 'rev-parse', '--verify', `${commit}^{commit}`], { encoding: 'utf8' }).trim()
     const sorgente = execFileSync('git', ['-C', r4, 'show', `${completo}:${percorso}`])
     const cartella = mkdtempSync(join(tmpdir(), 'testi-r4-'))
@@ -296,6 +315,42 @@ export async function estraiFornitoriR4({ r4, commit }) {
     }
 }
 
+/** Una costante NON esportata di un sorgente: il suo valore scritto, letto da solo in una VM. Se non c'è, o c'è due volte, ci si ferma. */
+function costanteDelSorgente(sorgente, nome) {
+    const trovate = [...sorgente.matchAll(new RegExp(`^const ${nome} = (.+);$`, 'gmu'))]
+    if (trovate.length !== 1) throw new Error(`${PERCORSO_PERCORSI_SEGRETI}: attesa una sola costante ${nome}, trovate ${trovate.length}`)
+    return runInNewContext(trovate[0][1])
+}
+
+/**
+ * `percorsi-segreti-r4.json`: `PERCORSI_SEGRETI` letto come modulo dal commit, e le tre costanti che il nucleo non esporta. Le
+ * `frasiPortachiavi` restano fuori: sono comandi, non percorsi.
+ */
+export async function estraiPercorsiSegretiR4({ r4, commit }) {
+    const completo = execFileSync('git', ['-C', r4, 'rev-parse', '--verify', `${commit}^{commit}`], { encoding: 'utf8' }).trim()
+    const cartella = mkdtempSync(join(tmpdir(), 'percorsi-segreti-r4-'))
+    try {
+        const sorgente = copiaModuloConImport({ r4, commit: completo, percorso: PERCORSO_PERCORSI_SEGRETI, cartella })
+        const { PERCORSI_SEGRETI } = await import(pathToFileURL(join(cartella, PERCORSO_PERCORSI_SEGRETI)).href)
+        const { frasiPortachiavi: _comandi, ...elenco } = PERCORSI_SEGRETI
+        const testo = sorgente.toString('utf8').replaceAll('\r\n', '\n')
+        const espressione = (nome) => {
+            const { source, flags } = costanteDelSorgente(testo, nome)
+            return { sorgente: source, segni: flags }
+        }
+        return JSON.parse(JSON.stringify({
+            schema: SCHEMA_PERCORSI_SEGRETI_R4,
+            origine: { commit: completo, percorso: PERCORSO_PERCORSI_SEGRETI, sha256: createHash('sha256').update(sorgente).digest('hex') },
+            elenco,
+            esenzioniDiEsempio: costanteDelSorgente(testo, 'ESENZIONI_DI_ESEMPIO'),
+            formatiDiDati: espressione('FORMATI_DI_DATI'),
+            accountDiServizio: espressione('SERVICE_ACCOUNT'),
+        }))
+    } finally {
+        rmSync(cartella, { recursive: true, force: true })
+    }
+}
+
 function argomento(nome, riserva) {
     const i = process.argv.indexOf(`--${nome}`)
     if (i < 0 || !process.argv[i + 1]) {
@@ -310,6 +365,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         const dati = await estraiFornitoriR4({ r4: argomento('r4'), commit: argomento('commit') })
         writeFileSync(argomento('uscita'), `${JSON.stringify(dati, null, 2)}\n`)
         console.log(`${dati.telefono.length} fornitori del telefono, ${dati.fonti.length} fonti, da ${dati.origine.commit.slice(0, 9)}`)
+        process.exit(0)
+    }
+    if (argomento('area', 'server') === 'percorsi-segreti') {
+        const dati = await estraiPercorsiSegretiR4({ r4: argomento('r4'), commit: argomento('commit') })
+        writeFileSync(argomento('uscita'), `${JSON.stringify(dati, null, 2)}\n`)
+        console.log(`${Object.values(dati.elenco).flat().length} voci dell'elenco segreto, da ${dati.origine.commit.slice(0, 9)}`)
         process.exit(0)
     }
     const area = AREE[argomento('area', 'server')]

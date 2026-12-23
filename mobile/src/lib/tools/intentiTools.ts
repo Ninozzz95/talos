@@ -788,7 +788,11 @@ async function talosUltimoCentimetro(
 
 /** Da dove il tool prende i file che si possono mandare. */
 export interface TalosFontiFile {
-    fileDellaLibreria(): Promise<readonly TalosFileMandabile[]>
+    /**
+     * ⛔ Quinta revisione privacy 0.1.54: dal cancello della Library (`toolset.ts`). Solo i file di questa chat, più quello col
+     * sì della persona per QUESTA chiamata: gli altri non si mandano e i loro nomi non escono negli errori.
+     */
+    fileDellaLibreria(contesto?: { altraChatConsentita?: string }): Promise<readonly TalosFileMandabile[]>
     /**
      * ⭐⭐ La SECONDA sorgente — owner 2026-08-13: «inviare un file che abbiamo
      * nella memoria, salvato nel dispositivo, e inviarlo dove voglio noi».
@@ -1146,7 +1150,7 @@ function talosToolInviaFile(fonti: TalosFontiFile): TalosToolDefinition<never> {
          * insegna a toccare «Consenti» senza leggere.
          */
         premesse: (input) => talosPremessaContatto((input as { contatto?: string }).contatto),
-        async run(input): Promise<TalosToolResult> {
+        async run(input, contesto): Promise<TalosToolResult> {
             /*
              * ⛔⛔ LA SECONDA SORGENTE, e passa PRIMA della libreria.
              *
@@ -1246,7 +1250,7 @@ function talosToolInviaFile(fonti: TalosFontiFile): TalosToolDefinition<never> {
              * sentirsi dire il contrario insegna a non fidarsi delle volte in
              * cui è vero.
              */
-            const file = await fonti.fileDellaLibreria().catch(() => null)
+            const file = await fonti.fileDellaLibreria(contesto).catch(() => null)
             if (file === null) {
                 return {
                     ok: false,
@@ -1265,7 +1269,7 @@ function talosToolInviaFile(fonti: TalosFontiFile): TalosToolDefinition<never> {
                     ok: true,
                     content: scelta.cePero.length === 0
                         ? 'The Library is empty: there is no file to send. Tell the user, and do not invent one.'
-                        : `No Library file matches that. These are the only files that exist: ${
+                        : `No Library file matches that. These are the only files this chat can use: ${
                             scelta.cePero.map((f) => f.nome).join(', ')
                         }. Ask the user which one they meant, naming ONLY these. Do not invent a file name.`,
                     contentOrigin: 'user-direct',

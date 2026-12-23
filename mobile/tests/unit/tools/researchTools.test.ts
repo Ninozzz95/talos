@@ -32,19 +32,19 @@ function tool(runs: unknown[], running: string[] = []) {
     })[0]!
 }
 
-describe('research_list', () => {
-    it('si distingue da library_list NELLA DESCRIZIONE, che e dove serve', () => {
+describe('research_find', () => {
+    it('si distingue da library_find NELLA DESCRIZIONE, che e dove serve', () => {
         /**
-         * I rapporti di ricerca SONO file di Libreria: `library_list` li elenca
+         * I rapporti di ricerca SONO file di Libreria: `library_find` li elenca
          * come documenti qualsiasi. Senza questa riga il modello risponderebbe
          * a «che ricerche ho fatto» sfogliando la Libreria — e sembrerebbe pure
          * che funzioni, mentre restituisce anche la lista della spesa e non sa
          * dire se una ricerca e' finita, in pausa o fallita.
          */
         const definizione = tool([])
-        expect(definizione.name).toBe('research_list')
-        expect(definizione.description).toContain('library_list')
-        expect(definizione.description.toLowerCase()).toContain('do not use library_list')
+        expect(definizione.name).toBe('research_find')
+        // 0.1.54: il testo è quello del PC, che dice «la Libreria» senza nominare l'attrezzo.
+        expect(definizione.description).toContain('Do NOT use the Library for that')
     })
 
     it('e una LETTURA, quindi passa dal permesso read come gli altri', () => {
@@ -67,7 +67,27 @@ describe('research_list', () => {
         expect(vuota.content).toMatch(/no deep research has been run/i)
 
         const filtrata = await tool([run()]).run({ status: 'failed', page_size: 10, offset: 0 } as never, {} as never)
-        expect(filtrata.content).toMatch(/though others exist/i)
+        expect(filtrata.content).toMatch(/though 1 exists: research_find without filters/i)
+    })
+
+    // 0.1.54: lo stato `no_report` del PC è la linguetta «unfinished» del telefono, e la riga dice che si può riprendere.
+    it('RF-01 status no_report trova le ricerche interrotte, e la riga dice «can be resumed»', async () => {
+        const interrotta = run({ id: 'r-int', question: 'interrotta', status: 'collecting' })
+        const finita = run({ id: 'r-fin', question: 'finita' })
+        const esito = await tool([interrotta, finita]).run({ status: 'no_report' } as never, {} as never)
+        expect(esito.ok).toBe(true)
+        expect(esito.content).toContain('no_report, can be resumed')
+        expect(esito.content).toContain('r-int')
+        expect(esito.content).not.toContain('r-fin')
+    })
+
+    it('RF-02 con query cerca nel titolo e nella domanda', async () => {
+        const esito = await tool([
+            run({ id: 'r-a', question: 'abitanti di Palermo' }),
+            run({ id: 'r-b', question: 'prezzo del grano' }),
+        ]).run({ query: 'grano' } as never, {} as never)
+        expect(esito.content).toContain('r-b')
+        expect(esito.content).not.toContain('r-a')
     })
 
     it('non fa sparire la lista quando il giornale non si legge', async () => {

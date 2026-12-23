@@ -101,6 +101,16 @@ const emit = defineEmits<{ close: []; open: [file: TalosLocalVaultFile] }>()
 const root = ref<HTMLElement | null>(null)
 const entered = ref(false)
 const failure = ref<string | null>(null)
+// Phone 0.1.56: set only when no app opens a Library file; the «Share…»
+// button lives inside that message and goes with it.
+const shareInstead = ref<{ message: string, share: () => Promise<void> } | null>(null)
+
+async function shareInsteadOfOpening(): Promise<void> {
+    const offer = shareInstead.value
+    shareInstead.value = null
+    if (!offer) return
+    await offer.share().catch(() => undefined)
+}
 const savingFileId = ref<string | null>(null)
 // Owner 2026-07-30: the same four controls as the Library, which means the two
 // capabilities this panel never had. Delete asks first, with the same dialog
@@ -482,21 +492,30 @@ async function openFile(file: TalosLocalVaultFile): Promise<void> {
     // An Office file or a PDF has nothing to show in a text viewer; hand it to
     // the app that owns that format rather than previewing it wrongly.
     if (talosNeedsExternalOpen(file.media_type)) {
-        const { openTalosVaultFileExternally } = await import('@/services/openVaultFile')
+        const { openTalosVaultFileExternally, isTalosPackageRefused } = await import('@/services/openVaultFile')
         failure.value = null
+        shareInstead.value = null
         const bytes = await props.readBytes(file.id).catch(() => null)
         if (!bytes) {
             failure.value = t('library.deviceReadFailed', { name: file.display_name })
             return
         }
         try {
-            await openTalosVaultFileExternally({
+            const outcome = await openTalosVaultFileExternally({
                 displayName: file.display_name,
                 mediaType: file.media_type,
                 bytes,
             })
-        } catch {
-            failure.value = t('library.noOpenApp', { name: file.display_name })
+            if (!outcome.opened) {
+                // Phone 0.1.56: no app opens it. The share sheet only behind
+                // an explicit tap, never on its own (Direct Share contacts).
+                const message = t('library.noOpenApp', { name: file.display_name })
+                failure.value = message
+                shareInstead.value = { message, share: outcome.share }
+            }
+        } catch (error) {
+            // A package has its own message; any other error is a failure, not «no app». Never Share.
+            failure.value = t(isTalosPackageRefused(error) ? 'library.packageRefused' : 'library.openFailed', { name: file.display_name })
         }
         return
     }
@@ -690,7 +709,16 @@ const mediaScope = computed(() => {
                 role="alert"
                 data-testid="talos-chat-media-error"
                 class="mx-3 mt-2 rounded-lg bg-[var(--talos-panel)] px-3 py-2 text-2xs text-[var(--talos-text)]"
-            >{{ failure }}</p>
+            >
+                {{ failure }}
+                <button
+                    v-if="shareInstead && shareInstead.message === failure"
+                    type="button"
+                    data-testid="talos-chat-media-share-instead"
+                    class="talos-pressable ml-1 min-h-touch font-semibold text-[var(--talos-accent)]"
+                    @click="shareInsteadOfOpening"
+                >{{ t('library.shareInstead') }}</button>
+            </p>
 
             <p
                 v-if="!libraryContextEnabled && mine.length"

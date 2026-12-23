@@ -7,7 +7,8 @@ import android.net.Network
 import android.os.SystemClock
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
+import java.net.InetAddress
+import javax.net.SocketFactory
 
 /**
  * Lo scaricamento dell'APK di un aggiornamento: 193 MB (v0.1.43), quindi deve riprendere da dove si è fermato. Non si scrive un
@@ -31,7 +32,7 @@ object TalosScaricamentoAggiornamento {
 
     /**
      * Bloccante. Torna null se l'APK è intero, altrimenti il motivo del runner ("stopped", "io", "no-space"…) o del rinvio
-     * rifiutato ("rinvio-senza-indirizzo", "rinvio-non-sicuro", "troppi-rinvii": definitivi).
+     * rifiutato ("rinvio-senza-indirizzo", "rinvio-non-sicuro", "troppi-rinvii", "TALOS_WEB_URL_BLOCKED:*": definitivi).
      */
     fun scarica(
         context: Context,
@@ -56,8 +57,8 @@ object TalosScaricamentoAggiornamento {
             // ⛔ D-UPD-1: GitHub dà l'APK solo dopo un 302 verso un host firmato, e il runner i rinvii non li segue. Si risolve
             // qui, a ogni RESOLVE del runner (anche quando la firma scade). Un rinvio rifiutato è definitivo: si ferma il runner.
             override fun resolve(): TalosTransferRunner.Resolved = try {
-                TalosRinvioAggiornamento.risolvi(indirizzo, { url -> (rete?.openConnection(url) ?: url.openConnection()) as HttpURLConnection },
-                    SystemClock::elapsedRealtime)
+                rinvio(indirizzo, rete?.let { r -> { nome: String -> r.getAllByName(nome) } } ?: { nome -> InetAddress.getAllByName(nome) },
+                    rete?.socketFactory, SystemClock::elapsedRealtime)
             } catch (rifiutato: TalosRinvioRifiutato) {
                 rifiuto = rifiutato.motivo
                 throw IOException(rifiutato.motivo)
@@ -67,5 +68,22 @@ object TalosScaricamentoAggiornamento {
             override fun stopRequested() = fermati() || rifiuto != null
         }).run()
         return rifiuto ?: motivo
+    }
+
+    /**
+     * ⛔ 0.1.56 (11/12/2026), DNS rebinding: il passo dei rinvii usa lo stesso client protetto del download dei modelli
+     * (`TalosTransferDns`, ec70bb99a): ogni risposta di `risolutore` (il resolver della rete del lavoro) passa da
+     * `TalosTransferRedirectPolicy.connectAddresses` e OkHttp compone esattamente quegli indirizzi, con `prese` (le prese della
+     * stessa rete), senza proxy e senza rinvii automatici. Un rifiuto esce col suo codice `TALOS_WEB_URL_BLOCKED:*`.
+     */
+    internal fun rinvio(
+        indirizzo: String,
+        risolutore: (String) -> Array<InetAddress>,
+        prese: SocketFactory?,
+        adesso: () -> Long,
+    ): TalosTransferRunner.Resolved {
+        val dns = TalosTransferDns(TalosTransferRedirectPolicy.Resolver { nome -> risolutore(nome) })
+        val client = TalosTransferDns.client(prese, dns, TalosRinvioAggiornamento.ATTESA_MS, TalosRinvioAggiornamento.ATTESA_MS)
+        return TalosRinvioAggiornamento.risolvi(indirizzo, client, { dns.refusal() }, adesso)
     }
 }

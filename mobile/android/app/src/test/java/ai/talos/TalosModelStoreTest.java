@@ -308,6 +308,40 @@ public class TalosModelStoreTest {
     }
 
     /**
+     * Telefono 0.1.54: the pieces of a download the queue still knows (paused, running, waiting) are not abandoned.
+     * They were counted in «Abandoned downloads are holding …», and «Free it» deleted them: that download could no
+     * longer resume where it stopped. Already in 0.1.52. The queue is the durable journal, so this holds after a restart.
+     */
+    @Test
+    public void aDownloadTheQueueStillKnowsIsNotAbandonedAndCannotBeFreed() throws Exception {
+        TalosModelStore.Slot paused = slot();
+        paused.prepare(128_000L, reservation);
+        paused.checkpoint(128_000L, 64_000L, "state");
+        TalosModelStore.Slot orphan = store.slot(REPO, REVISION, "orphan.gguf");
+        orphan.prepare(64_000L, reservation);
+
+        final String[] disk = { null };
+        TalosTransferJournal.Storage storage = new TalosTransferJournal.Storage() {
+            @Override public String read() { return disk[0]; }
+            @Override public void write(String body) { disk[0] = body; }
+            @Override public void clear() { disk[0] = null; }
+        };
+        new TalosTransferJournal(storage).begin(new TalosTransferSession.Request(
+                REPO, REVISION, new String[] { PATH }, new long[] { 128_000L }, new String[] { "a".repeat(64) }, "Qwen3 4B"),
+                TalosTransferPlan.Runner.USER_INITIATED_JOB, true);
+        // after a restart: a new journal over the same storage
+        java.util.List<TalosTransferJournal.Snapshot> queue = new TalosTransferJournal(storage).list();
+
+        java.util.List<TalosModelStore.Leftover> abandoned = store.abandoned(queue).entries;
+        assertEquals(1, abandoned.size());
+        assertTrue(abandoned.get(0).path.endsWith("orphan.gguf" + TalosModelStore.PARTIAL_SUFFIX));
+        assertTrue("a paused download is not freed", store.ownedByQueue(paused.partial, queue));
+        assertFalse(store.ownedByQueue(orphan.partial, queue));
+        assertEquals("with an empty queue every partial is abandoned again",
+                2, store.abandoned(java.util.Collections.emptyList()).entries.size());
+    }
+
+    /**
      * A store nobody has downloaded into is EMPTY, and must not look broken.
      *
      * The other half of the pair below. If "I have not looked yet" were

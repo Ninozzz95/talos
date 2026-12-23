@@ -28,7 +28,8 @@ export const GRUPPI_SENZA_CHIEDERE_R4: readonly { chiave: string; attrezzi: read
 
 /** Se `attrezzo` passa senza chiedere, con questo livello e questa scelta per attrezzo. */
 export function attrezzoPassaSenzaChiedereR4(livello: string | undefined, scelta: unknown, attrezzo: string): boolean {
-    if (scelta === 'sempre') return true
+    // misurato sul cancello del nucleo: in Solo lettura un «sempre» vale solo per i comandi che leggono, il resto è negato
+    if (scelta === 'sempre') return livello !== 'lettura' || attrezzo === 'shell'
     if (scelta === 'chiedi' || scelta === 'nega') return false
     const concessi = Object.hasOwn(CONCESSI_DAL_LIVELLO_R4, livello ?? '') ? CONCESSI_DAL_LIVELLO_R4[livello as string] : null
     return concessi === TUTTI || Boolean(concessi && typeof concessi !== 'string' && concessi.has(attrezzo))
@@ -73,12 +74,18 @@ export function riassuntoSenzaChiedereR4(permesso: unknown, permessiPerAttrezzo:
     else if (gruppi.length === 0) testo = livello === 'lettura' || livello === 'ricerca' ? etichetta(permesso) : t('chat.foot.permission.asksEverything')
     else if (tuttoPassa && livello === 'accesso-pieno') testo = t('chat.foot.permission.withoutAskingAll')
     else testo = t('chat.foot.permission.withoutAsking', { cosa: gruppi.map(nome).join(', ') })
-    // ciò che chiede comunque, anche con un `sempre` (la trifecta solo con un `sempre`, mai con Accesso pieno)
-    const conUnSempre = GRUPPI_SENZA_CHIEDERE_R4.some((g) => g.attrezzi.some((a) => scelte[a] === 'sempre'))
+    /* Nucleo 0.2.9 (`chat-foot.js:172-180`): ciò che chiede comunque. Una voce c'è solo se quella carta nasce davvero sul telefono: lo
+       prova TSR4-14 sul cancello vero. Due differenze dal PC: la trifecta chiede solo coi `sempre` che possono mandare fuori dati, e in
+       Solo lettura una cancellazione critica è negata, non chiesta. */
+    const sempre = (...attrezzi: readonly string[]) => attrezzi.some((a) => scelte[a] === 'sempre' && passa(a))
+    const progettoOSempre = (...attrezzi: readonly string[]) => livello === 'scrittura-progetto' || sempre(...attrezzi)
     const chiedeSempre = [
-        ...(livello === 'scrittura-progetto' ? ['outside'] : []),
-        ...(livello === 'scrittura-progetto' || livello === 'accesso-pieno' || conUnSempre ? ['secrets', 'suspicious'] : []),
-        ...(conUnSempre && livello !== 'accesso-pieno' ? ['trifecta'] : []),
+        ...(passa('shell') && livello !== 'lettura' ? ['criticalDelete'] : []),
+        ...(livello === 'accesso-pieno' ? ['savedKeys', 'paidResearch'] : [
+            ...(livello !== 'lettura' && progettoOSempre('scrivi', 'file_edit', 'shell') ? ['outside'] : []),
+            ...(progettoOSempre(...GRUPPI_SENZA_CHIEDERE_R4.flatMap((g) => g.attrezzi)) ? ['secrets', 'suspicious'] : []),
+            ...(sempre('shell', 'generate_image') ? ['trifecta'] : []),
+        ]),
     ]
     const righe = [t('chat.foot.permission.policyLine', { politica: etichetta(permesso) })]
     if (chiedeSempre.length && gruppi.length) righe.push(t('chat.foot.permission.alwaysAsks', { cosa: chiedeSempre.map((c) => t(`chat.foot.permission.always.${c}`)).join(', ') }))
@@ -92,7 +99,7 @@ export function riassuntoSenzaChiedereR4(permesso: unknown, permessiPerAttrezzo:
  * (`chat-foot.js` @ c6d1cbff2): con la pillola del ragionamento la frase di C1 («Senza chiedere: …») non ci sta più; la pillola dice il
  * nome del livello e la frase APRE il suggerimento, seguita da quello che c'era già.
  * ⛔ Le eccezioni per attrezzo restano a schermo («Accesso pieno · 1 eccezione», `etichettaPermessoConEccezioni` del desktop): un
- *   `sempre` su «Solo lettura» lascia passare scritture, e il nome da solo lo nasconderebbe. La Coordinazione non è un'eccezione.
+ *   `sempre` su «Solo lettura» lascia passare i comandi che leggono, e il nome da solo lo nasconderebbe. La Coordinazione non è un'eccezione.
  * ⛔ Il Piano resta «Piano: solo lettura».
  */
 export function chipDelPermessoR4(permesso: unknown, permessiPerAttrezzo: unknown, opzioni: { modalitaOperativa?: string } = {}, lingua = 'it'): { testo: string; suggerimento: string } {

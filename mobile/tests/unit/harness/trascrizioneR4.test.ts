@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { conLeParoleNuove } from './paroleNuoveNelGolden'
 import { artefattoEsportazioneR4, trascrizioneMarkdownR4 } from '@/lib/harness/r4/trascrizioneR4'
 
 /**
@@ -20,7 +21,11 @@ describe('la trascrizione Markdown del Codice su r4 (K3-C Esporta)', () => {
     })
 
     it('TRS-02 tutti i rami: ordine di comparsa, esito mai troncato, nessun evento scartato', () => {
-        expect(trascrizioneMarkdownR4(golden.sintetico, 'it').split('\n')).toEqual(golden.uscite.it.sintetica.split('\n'))
+        // `transcript.workspaceChanged` e `queuedFollowUp`: parole nuove della 0.2.9, solo in italiano
+        const attesa = conLeParoleNuove(golden.uscite.it.sintetica as string, [
+            ['Cambiamento esterno nel workspace', 'Cambiamento esterno nello spazio di lavoro'], ['**Follow-up dalla coda:**', '**Seguito dalla coda:**'],
+        ])
+        expect(trascrizioneMarkdownR4(golden.sintetico, 'it').split('\n')).toEqual(attesa.split('\n'))
         expect(trascrizioneMarkdownR4(golden.sintetico, 'en').split('\n')).toEqual(golden.uscite.en.sintetica.split('\n'))
     })
 

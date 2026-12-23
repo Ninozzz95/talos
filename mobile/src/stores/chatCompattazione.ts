@@ -96,6 +96,8 @@ export interface TalosDipendenzeCompattazioneStore {
  * ⭐⭐ Owner 02/10/2026: «la compattazione deve essere automatica ed estremamente precisa» ⇒ «Almeno il 30%»: si compatta
  * solo se la richiesta dopo è almeno del 30% più leggera, misurata coi token VERI («Token veri»).
  */
+// ⛔ R84V-04 (20/12/2026): non vale su «contesto pieno». Il fornitore può rifiutare col nostro conto sotto la finestra, e lì il riassunto è
+// NECESSARIO: basta che alleggerisca (`massimo` in `eseguiCompattazione`).
 export const GUADAGNO_MINIMO = 0.3
 
 /**
@@ -244,7 +246,7 @@ export function creaCompattazioneDelloStore(d: TalosDipendenzeCompattazioneStore
          * 2.040-2.290, il modello ne riceve 2.304»). La soglia, l'emergenza e «Compatta ora» tengono il 70%, identiche.
          */
         const bersaglio = limite !== null && prima.token > limite ? (motivo === 'overflow' ? limite : Math.min(limite, Math.floor(tetto))) : null
-        const massimo = bersaglio ?? tetto
+        const massimo = bersaglio ?? (motivo === 'overflow' ? prima.token - 1 : tetto)
         const proiezioneCon = (testo: string, entro: number | null = bersaglio) => proiezioneNelBersaglio(sessionId, modelProfileId, costruisciProiezione({
             testa: parti.testa, richiesteLetterali: parti.richiesteLetterali, riassunto: testo, indice: indice.testo, coda: parti.coda,
         }), entro)

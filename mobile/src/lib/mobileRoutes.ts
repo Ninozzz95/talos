@@ -264,6 +264,17 @@ export function talosMobileStationOf(name: string): string | null {
 }
 
 /**
+ * Riga 22 (241, COD-257): la rotta da ricordare per la riapertura quando ci si arriva SENZA il menu (il + della chat, Computer,
+ * una sessione dell'elenco, Indietro). Solo la Chat e il Codice, come il PC che ricorda solo la sessione aperta
+ * (`rememberOpenSession`); ogni pagina del Codice vale «harness», la rotta senza parametri che si riapre e poi apre da sé
+ * l'ultima sessione (`ultimaSessioneAperta.ts`). Le altre stazioni si ricordano come prima, dal menu.
+ */
+export function talosMobileRouteToRemember(name: unknown): 'chat' | 'harness' | null {
+    if (name === 'chat') return 'chat'
+    return typeof name === 'string' && talosMobileStationOf(name) === 'harness' ? 'harness' : null
+}
+
+/**
  * Where "up" goes from a page inside a station, params and all.
  *
  * The parameters are read off the PARENT'S OWN path rather than copied wholesale

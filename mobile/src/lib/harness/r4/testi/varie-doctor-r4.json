@@ -5,6 +5,17 @@
     "sha256": "fa3fe6c41ebce3215ae837542d5742d86893fd3786a30eabe60ffc0fd9885e1e",
     "prefisso": "doctor."
   },
+  "origineVoci": [
+    {
+      "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
+      "percorso": "harness-ui/frontend/src/i18n/testi/varie.js",
+      "sha256": "21fe280a654f0b37a4f04e25865a61bc52bfa6cbfa2a1f985cf49bcb5282ced5",
+      "voci": [
+        "doctor.check.browser.ok",
+        "doctor.check.browser.bad"
+      ]
+    }
+  ],
   "it": {
     "doctor.refresh.checking": "Controllo…",
     "doctor.refresh.checkAgain": "Ricontrolla",
@@ -27,8 +38,8 @@
     "doctor.check.git.ok": "Il comando git --version è terminato correttamente.",
     "doctor.check.git.bad": "Git non trovato o controllo del comando fallito.",
     "doctor.check.browser.title": "Navigazione web",
-    "doctor.check.browser.ok": "Attrezzo disponibile. Questo controllo non apre una pagina e non verifica la connessione.",
-    "doctor.check.browser.bad": "Attrezzo di navigazione non disponibile.",
+    "doctor.check.browser.ok": "Strumento disponibile. Questo controllo non apre una pagina e non verifica la connessione.",
+    "doctor.check.browser.bad": "Strumento di navigazione non disponibile.",
     "doctor.check.runtime.title": "Servizio agente",
     "doctor.check.runtime.configured": "Configurato.",
     "doctor.check.runtime.notConfigured": "Non configurato.",

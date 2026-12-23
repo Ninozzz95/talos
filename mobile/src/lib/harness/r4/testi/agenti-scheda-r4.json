@@ -1,8 +1,8 @@
 {
   "origine": {
-    "commit": "701c6c0d2d711879b53aa21bddad5a06d33538e7",
+    "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
     "percorso": "harness-ui/frontend/src/i18n/testi/agenti.js",
-    "sha256": "c2701df3e85991e4c685e34d27622fb1ec9f68d066db5b7449f4fcee423972c1",
+    "sha256": "e3e7acfcc98d05e580c7074d480ab55fb048d3ad84dc4b672207c5b2b2eb4021",
     "prefisso": [
       "workflow.request",
       "graph.agent",
@@ -44,7 +44,7 @@
     "delegations.mainSession": "Sessione principale",
     "delegations.startedOnItsOwn": "da solo",
     "delegations.startedAllowed": "consentito da te",
-    "delegations.noToolsYet": "Nessun attrezzo usato finora.",
+    "delegations.noToolsYet": "Nessuno strumento usato finora.",
     "delegations.betweenOperations": "Tra due operazioni",
     "delegations.noAgentForFilters": "Nessun agente per questi filtri.",
     "delegations.previous": "Precedente",

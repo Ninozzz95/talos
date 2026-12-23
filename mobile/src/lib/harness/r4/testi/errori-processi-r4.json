@@ -1,8 +1,8 @@
 {
   "origine": {
-    "commit": "b000e725325cf4d9d1fa1266a43805e86029e7bc",
+    "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
     "percorso": "harness-ui/frontend/src/i18n/testi/errori.js",
-    "sha256": "33c13319b8ed7522ef4345804ce6429d38e2af89df7b89b398b7e3fb5ab82200",
+    "sha256": "47c2933b441eaac384b9f5262d4079bc9915b66122d71d90430ed79c5223afee",
     "prefisso": [
       "PROCESS_NOT_RUNNING.",
       "PROCESS_STILL_RUNNING.",
@@ -28,7 +28,7 @@
     "PROCESS_NOT_RUNNING.title": "Command already finished",
     "PROCESS_NOT_RUNNING.explanation": "This command is no longer running: it finished on its own, or someone already stopped it.",
     "PROCESS_NOT_RUNNING.action": "Look at the row in the Processes tab: it says how it ended.",
-    "PROCESS_STILL_RUNNING.title": "Command still running",
+    "PROCESS_STILL_RUNNING.title": "Command still in progress",
     "PROCESS_STILL_RUNNING.explanation": "Only a finished command can be removed from the list.",
     "PROCESS_STILL_RUNNING.action": "Stop it first, then remove it.",
     "NOT_FOUND.message_not_found": "Message not found in this session"

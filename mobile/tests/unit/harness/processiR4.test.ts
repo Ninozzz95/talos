@@ -38,6 +38,7 @@ describe('i Processi su r4, contro il desktop (K3-C3b-2a)', () => {
     })
 
     it('PRC-02 righe grezze, righe pronte e numero dei vivi uguali al desktop, in italiano e in inglese, in ogni caso', () => {
+        let consensiMuti = 0
         for (const esito of golden.esiti) {
             golden.casi.forEach((caso: { nome: string; voci: VoceAttrezzoR4[]; opzioni: Record<string, unknown> }, i: number) => {
                 const atteso = esito.casi[i]
@@ -48,12 +49,16 @@ describe('i Processi su r4, contro il desktop (K3-C3b-2a)', () => {
                 const delDesktop = atteso.pronti.map(({ preparato, icona, ...resto }: Record<string, unknown>) => {
                     expect(preparato).toBe(true)
                     expect(typeof icona).toBe('string')
+                    // Pad 19/12/2026, divergenza voluta: il desktop dice «Nessuna uscita da N secondi» anche su un comando fermo sulla
+                    // carta del consenso; il telefono no (sulla carta non gira niente). Solo il campo `fermo` di quelle righe cambia.
+                    if (resto.stato === 'in-consenso' && resto.fermo !== null) { consensiMuti += 1; return { ...resto, fermo: null } }
                     return resto
                 })
                 expect(pronti, `${esito.lingua} · ${caso.nome}`).toEqual(delDesktop)
                 expect(contaProcessiAttiviR4(grezzi.filter((p) => !p.tolto)), caso.nome).toBe(atteso.attivi)
             })
         }
+        expect(consensiMuti, 'the golden still has the desktop\'s «silent» card wait the phone drops').toBeGreaterThan(0)
     })
 
     it('PRC-03 il comando letto a segmenti, con la famiglia: come comando-shell.js', () => {

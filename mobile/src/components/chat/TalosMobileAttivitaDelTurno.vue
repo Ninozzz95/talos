@@ -23,7 +23,7 @@ import { talosElapsedLabel } from '@/composables/useTalosElapsed'
 import { parolaDellEsitoR4, STATO_DELLA_RIGA_R4 } from '@/lib/harness/r4/paroleEsitoR4'
 import { corpoApribileR4 } from '@/lib/harness/r4/corpoApribileR4'
 import { fallimentiDelGruppoR4 } from '@/lib/harness/r4/corpoAttrezzoR4'
-import { talosPassiDelRiepilogo, talosPianiApprovati } from '@/lib/chat/riepilogoDeiPassi'
+import { talosApprovazioneInAttesa, talosPassiDelRiepilogo, talosPianiApprovati } from '@/lib/chat/riepilogoDeiPassi'
 
 /**
  * ⭐⭐⭐ N13 — il turno dell'assistente nell'ordine in cui è successo: ragionamento, righe degli attrezzi, testo, giro dopo giro.
@@ -166,6 +166,8 @@ const blocchi = computed(() => talosBlocchiDelTurno(segmenti.value, inCorso))
 const passiDelRiepilogo = computed(() => talosPassiDelRiepilogo(
     blocchi.value.flatMap((blocco) => (blocco.tipo === 'attrezzi' ? blocco.voci : [])),
     talosPianiApprovati(props.carte ?? []),
+    // giudice 19/12/2026: the permission card under this part still waits, its call has not run (never «Ran a command»)
+    talosApprovazioneInAttesa(props.carte ?? []),
 ))
 /** I gruppi aperti, per posizione del blocco: chiusi di serie. */
 const aperti = reactive(new Set<number>())

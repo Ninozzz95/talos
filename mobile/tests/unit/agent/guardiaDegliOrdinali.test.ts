@@ -49,6 +49,8 @@ function porte(obiettivo: string, risposte: readonly string[]): TalosPortePilota
         chiedi: vi.fn(async () => risposte[Math.min(giro++, risposte.length - 1)]!),
         racconta: vi.fn(),
         adesso: vi.fn(() => (orologio += 1_000)),
+        // Riga 18: qui si provano i tetti e gli ordinali; le protezioni hanno le loro prove (`protezioniDelTelefono.test.ts`).
+        protezioni: () => ({ decisione: 'procedi', protezione: null, motivo: null }),
     }
 }
 
@@ -119,6 +121,8 @@ describe('⭐ la guardia degli ordinali', () => {
             chiedi: vi.fn(async () => risposte[Math.min(giro++, risposte.length - 1)]!),
             racconta: vi.fn(),
             adesso: vi.fn(() => (orologio += 1_000)),
+            // Riga 18: qui si provano i tetti e gli ordinali; le protezioni hanno le loro prove (`protezioniDelTelefono.test.ts`).
+            protezioni: () => ({ decisione: 'procedi', protezione: null, motivo: null }),
         }
         await talosGuidaLoSchermo(p)
         expect(p.agisci).toHaveBeenCalledTimes(1)

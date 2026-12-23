@@ -260,3 +260,42 @@ describe('which model draws', () => {
         expect(pickTalosImageModel('gemini', [])).toBe('gemini-3.1-flash-image')
     })
 })
+
+/**
+ * ⛔ 0.1.56 (11/12/2026): the endpoint the person typed went into the image request as it was, while every chat provider
+ * passes it through `normalizeHttpEndpoint`. So an http endpoint to a public host, saved before the cleartext rule or by
+ * another road, carried the key in clear to the internet when drawing, and only when drawing.
+ */
+describe('IMAGE-ENDPOINT the person\'s endpoint passes the same check as every provider', () => {
+    const catalog = (endpoint: string) => (imageGatewayModule as unknown as {
+        planTalosImageCatalogRequest(provider: 'openrouter', config: { apiKey: string; endpoint?: string | null }): { url: string }
+    }).planTalosImageCatalogRequest('openrouter', { apiKey: 'or-secret', endpoint })
+    const draw = (provider: 'openai' | 'gemini' | 'openrouter', endpoint: string) =>
+        planTalosImageRequest(provider, { prompt: 'x', shape: 'square' }, { ...KEY, endpoint })
+
+    it('refuses plain http to a public host for every image provider and the catalogue', () => {
+        for (const provider of ['openai', 'gemini', 'openrouter'] as const) {
+            expect(() => draw(provider, 'http://proxy.example/v1')).toThrow('TALOS_PROVIDER_ENDPOINT_CLEARTEXT')
+        }
+        expect(() => catalog('http://proxy.example/api/v1')).toThrow('TALOS_PROVIDER_ENDPOINT_CLEARTEXT')
+    })
+
+    it('refuses credentials in the URL and schemes other than http and https', () => {
+        expect(() => draw('openai', 'https://user:pw@proxy.example/v1')).toThrow('TALOS_PROVIDER_ENDPOINT_CREDENTIALS')
+        expect(() => draw('gemini', 'file:///data/local/tmp/x')).toThrow('TALOS_PROVIDER_ENDPOINT_PROTOCOL')
+        expect(() => catalog('ftp://proxy.example/v1')).toThrow('TALOS_PROVIDER_ENDPOINT_PROTOCOL')
+        expect(() => draw('openrouter', 'not a url')).toThrow('TALOS_PROVIDER_ENDPOINT_INVALID')
+    })
+
+    it('keeps a machine on the person\'s own network and https anywhere, with one slash', () => {
+        expect(draw('openai', 'http://192.168.1.20:8080/v1/').url).toBe('http://192.168.1.20:8080/v1/images/generations')
+        expect(draw('gemini', 'https://proxy.example/v1beta//').url).toBe('https://proxy.example/v1beta/interactions')
+        expect(draw('openrouter', 'https://proxy.example/api/v1').url).toBe('https://proxy.example/api/v1/images')
+        expect(catalog('https://proxy.example/api/v1/').url).toBe('https://proxy.example/api/v1/images/models')
+    })
+
+    it('an empty endpoint means the provider\'s own address, as for chat', () => {
+        expect(draw('openai', '').url).toBe('https://api.openai.com/v1/images/generations')
+        expect(catalog('').url).toBe('https://openrouter.ai/api/v1/images/models')
+    })
+})

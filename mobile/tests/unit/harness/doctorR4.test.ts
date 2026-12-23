@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { conLeParoleNuove } from './paroleNuoveNelGolden'
 import { ErroreDoctorR4, TESTI_DOCTOR_R4, contaGravitaDoctorR4, controlliDoctorR4, esitoDoctorR4, gravitaDoctorR4 } from '@/lib/harness/r4/doctorR4'
 
 /**
@@ -27,7 +28,9 @@ describe('il Doctor del Codice su r4 (K3-C2b)', () => {
     it('DOC-01 stesse voci, gravità, ordine e frasi del vero doctor.js, in italiano e in inglese', () => {
         const valide = golden.esiti.filter((e) => e.voci)
         expect(valide.length).toBeGreaterThanOrEqual(6)
-        for (const e of valide) expect(controlliDoctorR4(golden.casi[e.nome], e.lingua), `${e.lingua} ${e.nome}`).toEqual(attese(e))
+        // le due voci dello strumento di navigazione: «Attrezzo» → «Strumento» nella 0.2.9
+        const aggiornate = conLeParoleNuove(valide, [['Attrezzo disponibile. Questo controllo', 'Strumento disponibile. Questo controllo'], ['Attrezzo di navigazione', 'Strumento di navigazione']])
+        for (const e of aggiornate) expect(controlliDoctorR4(golden.casi[e.nome], e.lingua), `${e.lingua} ${e.nome}`).toEqual(attese(e))
     })
 
     it('DOC-02 sul telefono «desktop» è il dispositivo: la frase del dispositivo, gravità «info» come il desktop', () => {

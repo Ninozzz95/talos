@@ -47,7 +47,7 @@ const finto = (nome: string, descrizione: string) => defineTalosTool({
 
 const torcia = finto('device_torch', 'Turn the phone torch on or off.')
 const ora = finto('time_now', 'Give the current date and time on this phone.')
-const memoria = finto('memory_search', 'Search what the user has told TALOS before.')
+const memoria = finto('memory_find', 'Search what the user has told TALOS before.')
 
 describe('⛔ D-3 — i sempre-in-vista NON stanno nell\'indice, perché hanno già lo schema', () => {
     it('un attrezzo sempre-in-vista non compare nell\'indice: NEMMENO il nome', () => {
@@ -101,10 +101,10 @@ describe('⛔ D-3 — i sempre-in-vista NON stanno nell\'indice, perché hanno g
 describe('⛔ D-5 — il setaccio: entra la frase che fa SCEGLIERE, non quella che dice COME', () => {
     const aggiorna = finto('tasks_update', [
         'Change the title, the detail or the priority of a task that already exists.',
-        'Call tasks_list first to get the task id — do not guess it from the title, because two tasks can share a name.',
+        'Call tasks_find first to get the task id — do not guess it from the title, because two tasks can share a name.',
         'Do NOT use this to mark something done or started: that is tasks_complete.',
     ].join(' '))
-    const elenca = finto('tasks_list', 'List the tasks.')
+    const elenca = finto('tasks_find', 'List the tasks.')
     const completa = finto('tasks_complete', 'Mark a task as done.')
 
     it('tiene la frase che distingue due gemelli — LOCAL-CATALOGO-DISAMBIGUA-01 non si tocca', () => {
@@ -116,7 +116,7 @@ describe('⛔ D-5 — il setaccio: entra la frase che fa SCEGLIERE, non quella c
         // ⛔ Il verso contrario del caso qui sopra: se il setaccio non filtrasse
         // niente, questa frase ci sarebbe e il caso cadrebbe.
         const indice = talosIndiceCompatto([aggiorna, elenca, completa])
-        expect(indice).not.toContain('Call tasks_list first')
+        expect(indice).not.toContain('Call tasks_find first')
     })
 
     it('l\'avviso di COSTO resta anche senza nominare nessuno: decide SE chiamare', () => {
@@ -130,9 +130,9 @@ describe('⛔ D-5 — il setaccio: entra la frase che fa SCEGLIERE, non quella c
     it('⛔ una frase che nomina un altro attrezzo SENZA contrapporlo non entra', () => {
         const origine = finto('library_file_origin', [
             'Report where one Library file came from.',
-            'Ids come from library_list or library_search.',
+            'Ids come from library_find or memory_find.',
         ].join(' '))
-        const elencoLib = finto('library_list', 'List Library files.')
+        const elencoLib = finto('library_find', 'List Library files.')
         const indice = talosIndiceCompatto([origine, elencoLib])
         expect(indice).toContain('Report where one Library file came from.')
         expect(indice).not.toContain('Ids come from')
@@ -159,12 +159,12 @@ describe('⛔ il taglio è per FRASI INTERE — mai in mezzo a una parola', () =
 
     it('⛔ una frase che NON ci sta viene saltata intera, non troncata', () => {
         const riempitivo = 'x'.repeat(TALOS_INDICE_MAX_CARATTERI)
-        const enorme = finto('web_read', [
+        const enorme = finto('naviga', [
             'Download ONE web page.',
             `It takes seconds. ${riempitivo}.`,
         ].join(' '))
         const riga = talosIndiceCompatto([enorme])
-        expect(riga.length).toBeLessThanOrEqual(TALOS_INDICE_MAX_CARATTERI + 'web_read: '.length)
+        expect(riga.length).toBeLessThanOrEqual(TALOS_INDICE_MAX_CARATTERI + 'naviga: '.length)
         expect(riga).not.toContain('xxx')
     })
 

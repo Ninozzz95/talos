@@ -244,6 +244,26 @@ describe('la riga del Hub', () => {
         expect(row.get('a').classes()).toContain('lmp-out')
         expect(row.get('[data-testid="talos-lmp-why"]').text()).toMatch(/Q4_K_M/)
     })
+
+    it('⛔ 0.1.54: una taglia stimata si legge «~604 MB»; coi byte veri del Hub niente «~» (610 MB come la pagina)', () => {
+        const qwen = (sizeBytes: number | null) => mount(TalosMobileLocalModelRow, {
+            props: {
+                model: hfModel('Qwen/Qwen3-0.6B-GGUF', null, {
+                    gguf: { parameters: 596_049_920 }, siblings: [{ path: 'Qwen3-0.6B-Q8_0.gguf', sizeBytes, sha256: null }],
+                }),
+                device: device(),
+            },
+            global: { stubs: { RouterLink } },
+        })
+        expect(qwen(null).get('.lmp-fitl').text()).toMatch(/^Q8_0 · ~604 MB · /)
+        expect(qwen(639_446_688).get('.lmp-fitl').text()).toMatch(/^Q8_0 · 610 MB · /)
+        // La Q4 della ricerca porta il suo «estimated».
+        const stimata = mount(TalosMobileLocalModelRow, {
+            props: { model: hfModel('unsloth/Qwen3.5-2B-GGUF', 1.3, { browseVariant: { ...hfModel('a/b', 1.3).browseVariant!, estimated: true } }), device: device() },
+            global: { stubs: { RouterLink } },
+        })
+        expect(stimata.get('.lmp-fitl').text()).toMatch(/^Q4_K_M · ~1[.,]3 GB · /)
+    })
 })
 
 describe('I miei modelli', () => {
@@ -423,6 +443,41 @@ describe('I miei modelli', () => {
         const w = await page()
         expect(w.get('[data-testid="talos-models-leftovers"]').text()).toContain('Download abbandonati occupano')
         expect(w.find('[data-testid="talos-models-reclaim"]').exists()).toBe(true)
+    })
+
+    // ⛔ Telefono 0.1.54: annullato un download, «Download abbandonati occupano 138 MB» restava col numero di prima finché
+    // non si riapriva la pagina. Annullare cancella i pezzi scaricati (TalosTransferSession.cancel → discardRequest).
+    it('⛔ dopo un annullo la riga dei download abbandonati dice lo spazio di adesso, senza riaprire la pagina', async () => {
+        const { talosRefreshLeftovers } = await import('@/stores/localModels')
+        const MB138 = 138 * 1024 ** 2
+        engine.installed = [{ path: G1B, name: 'gemma-3-1b-it-q4_0.gguf', bytes: 0.72 * GB, modifiedAt: 1 }]
+        const disco = { leftovers: { items: [{ path: '/q.gguf.part', bytes: MB138 }], totalBytes: MB138 } }
+        vi.mocked(talosRefreshLeftovers).mockImplementation(async () => {
+            (store.state as { leftovers: unknown }).leftovers = disco.leftovers
+        })
+        store.state = baseState({ transfer: { items: [{
+            id: 't9', phase: 'paused', active: false, repo: 'unsloth/Qwen3.5-4B-GGUF', revision: 'main',
+            paths: ['m-Q4_K_M.gguf'], modelName: 'm-Q4_K_M.gguf', haveBytes: MB138, totalBytes: 2.5 * GB,
+            failure: null, resumable: true, networkBound: true,
+        }] } }) as never
+        transfers.cancel.mockImplementationOnce(async (id?: string) => {
+            disco.leftovers = { items: [], totalBytes: 0 }
+            const s = store.state as { transfer: { items: { id: string }[] } }
+            s.transfer.items = s.transfer.items.filter((item) => item.id !== id)
+            return { ok: true }
+        })
+        try {
+            const w = await page()
+            expect(w.get('[data-testid="talos-models-leftovers"]').text()).toContain('138')
+            await w.get('[data-testid="talos-lmp-dl-cancel"]').trigger('click')
+            await flushPromises()
+            ;(sheet()!.querySelector('[data-testid="talos-lmp-dl-confirm-cancel"]') as HTMLElement).click()
+            await flushPromises()
+            expect(transfers.cancel).toHaveBeenCalledWith('t9')
+            expect(w.find('[data-testid="talos-models-leftovers"]').exists()).toBe(false)
+        } finally {
+            vi.mocked(talosRefreshLeftovers).mockReset().mockImplementation(async () => undefined)
+        }
     })
 })
 

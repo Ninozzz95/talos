@@ -12,7 +12,20 @@
  * viste, e al passo dopo si accenderebbero come nuove.
  */
 import { computed, onBeforeUnmount, watch, type Ref } from 'vue'
-import { talosGuardaChat } from '@/stores/chatNovita'
+
+/*
+ * Peso d'avvio (giudice 0.1.54): il registro delle chat «nuove» si carica pigro.
+ * UNA sola promessa per tutte le chiamate, così «guardo A» e «smetto» arrivano
+ * al registro nell'ordine in cui sono partite. Se il file non si apre, la chat
+ * resta «nuova» fino alla prossima volta: niente permessi né sicurezza qui.
+ */
+let registroNovita: Promise<typeof import('@/stores/chatNovita')> | null = null
+function talosGuardaChatPigra(id: string | null, vive?: ReadonlySet<string>): Promise<void> {
+    registroNovita ??= import('@/stores/chatNovita')
+    return registroNovita
+        .then((modulo) => modulo.talosGuardaChat(id, vive))
+        .catch(() => { registroNovita = null })
+}
 
 export interface TalosFontiGuardaChat {
     readonly chat: {
@@ -33,7 +46,7 @@ export function useTalosGuardaChat(fonti: TalosFontiGuardaChat, visibile: Readon
         return fonti.chat.history.length > 0 ? new Set(fonti.chat.history.map((sessione) => sessione.id)) : undefined
     }
     watch(chiave, () => {
-        void talosGuardaChat(visibile.value ? fonti.chat.activeSession.value?.id ?? null : null, vive())
+        void talosGuardaChatPigra(visibile.value ? fonti.chat.activeSession.value?.id ?? null : null, vive())
     }, { immediate: true })
-    onBeforeUnmount(() => { void talosGuardaChat(null) })
+    onBeforeUnmount(() => { void talosGuardaChatPigra(null) })
 }

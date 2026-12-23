@@ -436,6 +436,10 @@ const personalVoiceModelInstalled = ref(false)
 const TalosMobileRiconoscimentoVocale = defineAsyncComponent(
     () => import('@/components/talos/settings/TalosMobileRiconoscimentoVocale.vue'),
 )
+/** 029 (owner 18/12/2026) — «Live text»: OFF by default, loaded on demand, shown where the local engine is. */
+const TalosMobileTestoDalVivo = defineAsyncComponent(
+    () => import('@/components/talos/settings/TalosMobileTestoDalVivo.vue'),
+)
 const riconoscimentoLocale = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('TalosAsrLocale')
 const installProgress = ref<TalosVoiceModelInstallProgress | null>(null)
 const installing = computed(() => {
@@ -554,6 +558,7 @@ function onEnrollmentCommitted(): void {
 
         <!-- N12: il modello che dà alla dettatura il testo finale. Solo dove il motore locale esiste (Android, col plugin). -->
         <TalosMobileRiconoscimentoVocale v-if="riconoscimentoLocale" />
+        <TalosMobileTestoDalVivo v-if="riconoscimentoLocale" />
 
         <div v-if="supported" data-testid="talos-tts-controls" class="mt-4 border-t border-[var(--talos-border)] pt-3">
             <h5 class="text-xs font-semibold text-[var(--talos-text)]">{{ t('voice.readAloudTitle') }}</h5>

@@ -93,10 +93,31 @@ function messagePayload(message: TalosLocalChatMessage) {
     }
 }
 
-function activityPayload(activity: TalosLocalToolActivity) {
+/*
+ * ⭐⭐ Prova dell owner 10/12: il telefono salva le attività con `message_id: null` (toolset.ts, `audit`), quindi l export
+ * le staccava tutte dai messaggi. Qui ognuna senza legame prende la risposta del SUO turno — l ultima risposta fra la
+ * domanda che la precede e la domanda dopo, la stessa finestra di `talosTurnToolActivities` — e `message_link` dice se il
+ * legame era salvato ('stored') o ricavato dal turno ('turn'); null se il turno non ha ancora risposta.
+ */
+function rispostaDelTurno(messages: readonly TalosLocalChatMessage[], at: string): string | null {
+    let risposta: string | null = null
+    let dentro = false
+    for (const message of messages) {
+        if (message.role === 'user') {
+            if (message.created_at > at) break
+            dentro = true
+            risposta = null
+        } else if (dentro && message.role === 'assistant') risposta = message.id
+    }
+    return risposta
+}
+
+function activityPayload(activity: TalosLocalToolActivity, messages: readonly TalosLocalChatMessage[]) {
+    const ricavato = activity.message_id === null ? rispostaDelTurno(messages, activity.created_at) : null
     return {
         id: activity.id,
-        message_id: activity.message_id,
+        message_id: activity.message_id ?? ricavato,
+        message_link: activity.message_id !== null ? 'stored' as const : ricavato ? 'turn' as const : null,
         operation: activity.operation,
         status: activity.status,
         evidence: activity.evidence,
@@ -204,7 +225,7 @@ export function buildTalosMobileEvidencePack(input: TalosMobileSessionExportInpu
         available_formats: [...TALOS_MOBILE_EXPORT_FORMATS],
         session: sessionPayload(input.session),
         messages: input.messages.map(messagePayload),
-        tool_activities: input.activities.map(activityPayload),
+        tool_activities: input.activities.map((activity) => activityPayload(activity, input.messages)),
         context_manifest: contextManifest(input),
         benchmark_readiness: buildTalosMobileBenchmarkReadiness(input),
         markdown_transcript: markdownTranscript(input),

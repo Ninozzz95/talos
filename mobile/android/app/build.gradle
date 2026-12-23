@@ -886,6 +886,10 @@ dependencies {
     // P0 web-read SSRF boundary: maintained TLS/HTTP client with injectable
     // DNS so the exact validated A/AAAA set is used for the connection.
     implementation "com.squareup.okhttp3:okhttp:5.4.0"
+    // Feature 029 (live text): the Nemotron model ships as .tar.bz2 and Android has no bzip2. Only
+    // BZip2CompressorInputStream and TarArchiveInputStream are used (`TalosAsrDalVivo.kt`); Apache-2.0,
+    // brings commons-io, commons-codec and commons-lang3 (Apache-2.0) along. R8 keeps only what is reached.
+    implementation "org.apache.commons:commons-compress:1.27.1"
     /*
      * ⛔ CLIENT DEL CONTROLLO REMOTO: iroh-ffi 1.1.0 (le classi uniffi; la .so è la nostra, vedi packaging) con JNA per Android
      * (5.15.0 @aar, la versione del pom di iroh) e le coroutine (le chiamate di iroh sono `suspend`). NON l'AAR

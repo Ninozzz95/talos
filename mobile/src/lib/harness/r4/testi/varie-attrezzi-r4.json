@@ -1,10 +1,21 @@
 {
   "origine": {
-    "commit": "4cee78f3349c5d34b4f44303a157b93542656aef",
+    "commit": "a73a6a75fa92e8b7291db3ba54c52bc9815813ca",
     "percorso": "harness-ui/frontend/src/i18n/testi/varie.js",
-    "sha256": "fa3fe6c41ebce3215ae837542d5742d86893fd3786a30eabe60ffc0fd9885e1e",
+    "sha256": "21fe280a654f0b37a4f04e25865a61bc52bfa6cbfa2a1f985cf49bcb5282ced5",
     "prefisso": "tools.name."
   },
+  "origineVoci": [
+    {
+      "commit": "a73a6a75fa92e8b7291db3ba54c52bc9815813ca",
+      "percorso": "harness-ui/frontend/src/i18n/testi/attrezzi-flussi.js",
+      "sha256": "406e38ba6efbbd6da8ddd8b3e6a6b0caac40f623c77ca6f7e1ceedc2475e6064",
+      "voci": [
+        "tools.name.workflowRun",
+        "tools.name.workflowGuide"
+      ]
+    }
+  ],
   "it": {
     "tools.name.list": "elenco della cartella",
     "tools.name.search": "ricerca nei file",
@@ -17,10 +28,16 @@
     "tools.name.webSearch": "ricerca sul web",
     "tools.name.artifactCreate": "creazione di un artefatto",
     "tools.name.artifactUpdate": "aggiornamento di un artefatto",
+    "tools.name.bloccoAggiorna": "modifica di un blocco della chat",
     "tools.name.documentCreate": "creazione di un documento",
     "tools.name.generateImage": "generazione di un’immagine",
     "tools.name.viewImage": "visione di un’immagine",
     "tools.name.localPage": "pagina del server locale",
+    "tools.name.browserPage": "Pagina del Browser letta",
+    "tools.name.computerUse": "uso del computer",
+    "tools.name.runScript": "piccolo programma",
+    "tools.name.computerUsePlacesList": "elenco dei luoghi ricordati",
+    "tools.name.computerUsePlacesRemove": "rimozione di un luogo ricordato",
     "tools.name.delegateSubtask": "delega a un sotto-agente",
     "tools.name.timeNow": "data e ora",
     "tools.name.askUserQuestion": "domanda alla persona",
@@ -52,7 +69,7 @@
     "tools.name.resumeChild": "ripresa di un sotto-agente",
     "tools.name.childControl": "guida di un sotto-agente",
     "tools.name.answerChildQuestion": "risposta a un sotto-agente",
-    "tools.name.toolCreate": "creazione di un attrezzo nuovo",
+    "tools.name.toolCreate": "creazione di uno strumento nuovo",
     "tools.name.libraryList": "elenco della Libreria",
     "tools.name.librarySearch": "ricerca in Libreria",
     "tools.name.libraryFind": "ricerca dei file della Libreria",
@@ -60,7 +77,7 @@
     "tools.name.libraryFileOrigin": "origine di un file di Libreria",
     "tools.name.libraryRename": "rinomina di un file di Libreria",
     "tools.name.libraryDelete": "eliminazione di un file di Libreria",
-    "tools.name.libraryExport": "copia di un file di Libreria nel workspace",
+    "tools.name.libraryExport": "copia di un file di Libreria nello spazio di lavoro",
     "tools.name.libraryContextPolicyUpdate": "regole d’uso della Libreria",
     "tools.name.notesList": "elenco delle note",
     "tools.name.notesSearch": "ricerca fra le note",
@@ -86,9 +103,9 @@
     "tools.name.researchSearch": "ricerca fra le ricerche",
     "tools.name.researchFind": "ricerca delle ricerche",
     "tools.name.conversationSearch": "ricerca nelle conversazioni",
-    "tools.name.toolSearch": "ricerca dell’attrezzo giusto",
-    "tools.name.toolDescribe": "lettura di come funziona un attrezzo",
-    "tools.name.toolCall": "uso di un attrezzo",
+    "tools.name.toolSearch": "ricerca dello strumento giusto",
+    "tools.name.toolDescribe": "lettura di come funziona uno strumento",
+    "tools.name.toolCall": "uso di uno strumento",
     "tools.name.researchStart": "avvio di una ricerca approfondita",
     "tools.name.researchRead": "lettura del rapporto di ricerca",
     "tools.name.researchRename": "rinomina di una ricerca",
@@ -103,6 +120,8 @@
     "tools.name.goalCreate": "imposta l’obiettivo",
     "tools.name.fileChangesUndo": "annulla le modifiche ai file",
     "tools.name.reportProblem": "prepara una segnalazione",
+    "tools.name.appSettings": "impostazioni",
+    "tools.name.attachmentSpace": "spazio allegati",
     "tools.name.remotePhones": "dispositivi collegati",
     "tools.name.remotePhonePair": "collega un dispositivo",
     "tools.name.remotePhoneRevoke": "revoca un dispositivo",
@@ -113,7 +132,10 @@
     "tools.name.remotePhoneFolderUnblock": "sblocca una cartella per un dispositivo",
     "tools.name.remoteDeviceSendFile": "Invio di un file a un dispositivo",
     "tools.name.goalUpdate": "aggiorna l’obiettivo",
-    "tools.name.localModelWindow": "finestra del modello locale"
+    "tools.name.localModel": "modelli locali",
+    "tools.name.localModelWindow": "finestra del modello locale",
+    "tools.name.workflowRun": "avvio di un workflow",
+    "tools.name.workflowGuide": "guida ai workflow"
   },
   "en": {
     "tools.name.list": "listing the folder",
@@ -127,10 +149,16 @@
     "tools.name.webSearch": "web search",
     "tools.name.artifactCreate": "creating an artifact",
     "tools.name.artifactUpdate": "updating an artifact",
+    "tools.name.bloccoAggiorna": "changing a block in this chat",
     "tools.name.documentCreate": "creating a document",
     "tools.name.generateImage": "generating an image",
     "tools.name.viewImage": "viewing an image",
     "tools.name.localPage": "local server page",
+    "tools.name.browserPage": "Read the Browser page",
+    "tools.name.computerUse": "using the computer",
+    "tools.name.runScript": "small program",
+    "tools.name.computerUsePlacesList": "listing the remembered places",
+    "tools.name.computerUsePlacesRemove": "removing a remembered place",
     "tools.name.delegateSubtask": "delegating to a sub-agent",
     "tools.name.timeNow": "date and time",
     "tools.name.askUserQuestion": "asking the user a question",
@@ -213,6 +241,8 @@
     "tools.name.goalCreate": "set the goal",
     "tools.name.fileChangesUndo": "undo file changes",
     "tools.name.reportProblem": "prepare a report",
+    "tools.name.appSettings": "settings",
+    "tools.name.attachmentSpace": "attachment space",
     "tools.name.remotePhones": "connected devices",
     "tools.name.remotePhonePair": "connect a device",
     "tools.name.remotePhoneRevoke": "revoke a device",
@@ -223,6 +253,9 @@
     "tools.name.remotePhoneFolderUnblock": "unblock a folder for a device",
     "tools.name.remoteDeviceSendFile": "Sending a file to a device",
     "tools.name.goalUpdate": "update the goal",
-    "tools.name.localModelWindow": "local model window"
+    "tools.name.localModel": "local models",
+    "tools.name.localModelWindow": "local model window",
+    "tools.name.workflowRun": "starting a workflow",
+    "tools.name.workflowGuide": "workflow guide"
   }
 }

@@ -172,25 +172,23 @@ export async function talosApriPaginaAssistente(): Promise<boolean> {
  * stessa regola del resto del progetto: «l'ho fatto io» e «te l'ho aperto» non
  * sono la stessa cosa per chi legge.
  */
-export async function talosNominaAssistenteColPonte(pacchetto: string): Promise<boolean> {
-    const { TalosPrivilegeBridge } = await import('@/lib/device/privilegedShell')
-    const servizio = `${pacchetto}/ai.talos.agent.TalosAssistente`
+export async function talosNominaAssistenteColPonte(_pacchetto: string): Promise<boolean> {
+    /*
+     * ⛔⛔ Il pacchetto NON viaggia più da qui (audit 11/12, riga 42): il ruolo assistente si dà solo a sé stessi, e il
+     * nativo lo ricava da `context.packageName` — lo stesso valore di `App.getInfo().id`, suffisso `.dev` compreso.
+     * Il parametro resta per i chiamanti, ma non decide più niente.
+     */
+    const { talosExecutePrivileged } = await import('@/lib/device/privilegedShell')
     try {
-        const ruolo = await TalosPrivilegeBridge.exec({
-            command: ['cmd', 'role', 'add-role-holder', 'android.app.role.ASSISTANT', pacchetto],
-        })
+        const ruolo = await talosExecutePrivileged({ op: 'assistant.setRole' })
         if (!ruolo.ok) return false
         /*
          * ⛔ Le due impostazioni vanno scritte ANCHE dopo il ruolo: sul Pad il
          * ruolo da solo non bastava a far partire il gesto, e sono i due valori
          * che il sistema legge per sapere CHI chiamare.
          */
-        await TalosPrivilegeBridge.exec({
-            command: ['settings', 'put', 'secure', 'voice_interaction_service', servizio],
-        })
-        await TalosPrivilegeBridge.exec({
-            command: ['settings', 'put', 'secure', 'assistant', servizio],
-        })
+        await talosExecutePrivileged({ op: 'assistant.setVoiceInteraction' })
+        await talosExecutePrivileged({ op: 'assistant.setAssistant' })
         // ⛔ Non si dichiara vittoria sull'esito dei comandi: si RILEGGE dal
         // sistema. Un `cmd` che torna 0 e non ha fatto niente è esattamente il
         // difetto che ci è costato «Fatto ✅» su una notifica mai rimossa.

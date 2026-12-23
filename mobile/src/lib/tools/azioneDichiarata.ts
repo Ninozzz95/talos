@@ -16,6 +16,10 @@
 export const TALOS_SOLLECITO_AZIONE_DICHIARATA =
     'You said the action is done, but no tool was called in this turn, so nothing happened. '
     + 'Call the tool now to actually do it, or say plainly that it was not done.'
+    + ' If your reply did not claim to have done anything in this turn, reply with exactly TALOS_NO_ACTION_CLAIMED.'
+
+/** La risposta del modello al sollecito quando non aveva dichiarato niente: il ciclo la riconosce e non la mostra. */
+export const TALOS_NESSUNA_AZIONE_DICHIARATA = 'TALOS_NO_ACTION_CLAIMED'
 
 /*
  * ⛔⛔ «Nessuno strumento è partito» vuol dire nessuno strumento che FA qualcosa. Trovato sul Pad (02/10/2026, Spark): il
@@ -55,6 +59,13 @@ const OGGETTI = [
 const parola = (alternative: readonly string[]) =>
     new RegExp(`(?<!${LETTERA})(?:${alternative.join('|')})(?!${LETTERA})`, 'iu')
 const PARTICIPIO = parola(PARTICIPI)
+/*
+ * ⭐⭐ Prova dell'owner 10/12 (Chat, Gemini): «Come sai il mio nome?» ⇒ «il nome è salvato nella tua memoria» è uno STATO
+ * (è/sono/is/are + participio, senza «stato»/«been»), non un'azione di questo turno. Conta solo se la persona, nel turno,
+ * ha chiesto di fare qualcosa (`RICHIESTA_DI_AZIONE`).
+ */
+const STATIVO = new RegExp(`(?<!${LETTERA})(?:è|sono|is|are)\\s+(?:già\\s+|already\\s+)?(?:${PARTICIPI.join('|')})(?!${LETTERA})`, 'giu')
+const RICHIESTA_DI_AZIONE = new RegExp(`(?<!${LETTERA})(?:salv(?!e(?!${LETTERA}))|cre[ai]|aggiung|annot|registr|impost|programm|invi|mand|elimin|cancell|aggiorn|spost|fiss|segn|inser|memorizz|ricord|mett|save|create|add|note|set(?!t)|schedul|send|delet|remov|updat|move|mark|store|book|remind)`, 'iu')
 const OGGETTO = parola(OGGETTI)
 
 /** Domande, offerte, futuri e condizionali: chi le scrive non dice che è fatto. */
@@ -93,10 +104,12 @@ export interface TalosAzioneDichiarata {
  */
 const ETICHETTA = /^(?:nota|note|n\.\s?b\.|attenzione|importante)\s*:\s*/iu
 
-export function talosAzioneDichiarata(testo: string): TalosAzioneDichiarata {
+/** `richiesta`: il messaggio della persona in questo turno; senza, ogni stato conta come prima. */
+export function talosAzioneDichiarata(testo: string, richiesta?: string): TalosAzioneDichiarata {
+    const statiContano = richiesta === undefined || RICHIESTA_DI_AZIONE.test(richiesta)
     for (const intera of frasiDi(testo)) {
         const frase = intera.replace(ETICHETTA, '')
-        if (!PARTICIPIO.test(frase) || !OGGETTO.test(frase)) continue
+        if (!PARTICIPIO.test(statiContano ? frase : frase.replace(STATIVO, ' ')) || !OGGETTO.test(frase)) continue
         if (NON_ANCORA.test(frase) || NEGATO.test(frase)) continue
         return { dichiarata: true, frase: intera }
     }

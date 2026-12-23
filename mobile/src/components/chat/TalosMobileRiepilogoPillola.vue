@@ -45,7 +45,7 @@ export interface TalosPillolaDelCodice {
  */
 export function talosPillolaDelCodice(voci: readonly TalosVoceDelCodice[], t: Traduci, lingua: string): TalosPillolaDelCodice {
     const passi = talosPassiDelCodice(voci)
-    const frase = talosFraseDellaPillola(passi, t, parolaDelPasso(t, lingua))
+    const frase = talosFraseDellaPillola(passi, t, parolaDelPasso(t, lingua), lingua)
     return {
         forte: frase.forte,
         resto: frase.resto,
@@ -91,7 +91,7 @@ const TalosMobileRiepilogoPassi = defineAsyncComponent(() => import('@/component
 // template escapes them again; every word of the pill is drawn as text (or an attribute), so the pill takes `tTesto`.
 const { tTesto: t, locale } = useTalosI18n()
 
-const frase = computed(() => talosFraseDellaPillola(props.passi, t, parolaDelPasso(t, locale.value)))
+const frase = computed(() => talosFraseDellaPillola(props.passi, t, parolaDelPasso(t, locale.value), locale.value))
 const vivo = computed(() => Boolean(props.lavora) || props.passi.some((passo) => passo.inCorso))
 const aperto = ref(false)
 

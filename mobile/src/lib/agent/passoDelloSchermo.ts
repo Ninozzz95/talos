@@ -64,6 +64,43 @@ export interface TalosElementoSchermo {
     posizione?: number
     /** «Il primo» ha senso solo dentro un contenitore che scorre. */
     inLista?: boolean
+
+    /**
+     * ⛔ Riga 18 (ASS-151, decisione 133): il campo è SEGRETO (`AccessibilityNodeInfo.isPassword()` o un `inputType` da password,
+     * letti da `TalosOcchio`). Come `posizione`, si ferma alle protezioni (`protezioniDelTelefono.ts`) e non entra in
+     * [talosOsservazione]: zero token. Per un campo segreto l'occhio manda solo il suggerimento o la descrizione, mai il testo.
+     * Un APK vecchio non li manda: il campo «Password» si riconosce comunque dal nome.
+     */
+    segreto?: boolean
+    tipoInput?: number
+    /**
+     * ⛔ Riga 18, cura del revisore (punto 1): SOLO per i campi, e solo per le protezioni (come `segreto`, zero token).
+     *
+     * [etichetta] di un campo pieno è il suo CONTENUTO (Android dà `getText()`): il campo «Importo» con dentro «10» si chiamava
+     * «10», e «Conferma» accanto passava senza fermarsi. `nomeCampo` è il nome vero — il suggerimento (`getHintText`), l'etichetta
+     * collegata (`getLabeledBy`) o la descrizione —, `contenuto` ciò che c'è scritto dentro, e diventa il `valore` del campo per il
+     * nucleo. Per un campo segreto l'occhio non manda mai `contenuto`, e le protezioni non lo leggerebbero comunque.
+     * Un APK vecchio non li manda: il nome resta [etichetta], com'era.
+     */
+    nomeCampo?: string
+    contenuto?: string
+}
+
+/**
+ * ⛔ Riga 18, cura del revisore (punto 2): la FINESTRA attiva, per le protezioni e MAI per il modello (non entra in
+ * [talosOsservazione], zero token). Il pilota vede solo gli elementi che si toccano; il testo di un dialogo («Eliminare
+ * definitivamente 1 file?») e i prezzi a schermo («Totale 23,50 €») non sono toccabili, e senza di loro il nucleo non riconosce
+ * né la domanda di cancellazione né la cassa. La manda `TalosOcchio.finestra()`; un APK vecchio non la manda.
+ */
+export interface TalosFinestraSchermo {
+    /** Il pacchetto dell'app in primo piano: entra nell'impronta del passo consentito (punto 5). */
+    pacchetto?: string
+    /** Il titolo del dialogo (`alertTitle`) o del riquadro (`paneTitle`). */
+    titolo?: string
+    /** Un dialogo: `alertTitle`/`message` di Android, o una finestra che galleggia sopra l'app. */
+    modale?: boolean
+    /** Il messaggio del dialogo e, nella finestra, i testi con un prezzo. Mai i campi, mai i segreti. */
+    testi?: string[]
 }
 
 /**

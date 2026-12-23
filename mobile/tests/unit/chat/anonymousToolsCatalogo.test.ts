@@ -44,7 +44,7 @@ describe('⛔ la lista degli anonimi resta D\'ACCORDO col catalogo', () => {
     it('⛔ non è vuota, e contiene le cose che rivelano davvero', () => {
         expect(TALOS_TOOLS_HIDDEN_WHEN_ANONYMOUS.length).toBeGreaterThan(20)
         expect(TALOS_TOOLS_HIDDEN_WHEN_ANONYMOUS).toContain('library_read')
-        expect(TALOS_TOOLS_HIDDEN_WHEN_ANONYMOUS).toContain('memory_search')
+        expect(TALOS_TOOLS_HIDDEN_WHEN_ANONYMOUS).toContain('memory_find')
         expect(TALOS_TOOLS_HIDDEN_WHEN_ANONYMOUS).toContain('calendar_read')
         // ⛔ E `time_now` resta: non rivela niente e serve a rispondere.
         expect(TALOS_TOOLS_HIDDEN_WHEN_ANONYMOUS).not.toContain('time_now')

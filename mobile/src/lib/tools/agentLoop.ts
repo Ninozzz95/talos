@@ -1,4 +1,4 @@
-import { TALOS_SOLLECITO_AZIONE_DICHIARATA, talosAzioneDichiarata, talosHaAgito } from '@/lib/tools/azioneDichiarata'
+import { TALOS_NESSUNA_AZIONE_DICHIARATA, TALOS_SOLLECITO_AZIONE_DICHIARATA, talosAzioneDichiarata, talosHaAgito } from '@/lib/tools/azioneDichiarata'
 import type { ChatTurn, TalosToolCall } from '@/stores/chat'
 import { chiaveDiChiamata } from '@/lib/tools/chiaveDiChiamata'
 import { talosFermataDallaLunghezza } from '@/lib/tools/tracciaAzione'
@@ -133,7 +133,7 @@ export interface TalosAgentLoopDeps {
      * può dipendere da quale modello si è scelto: è la stessa regola della rete
      * anti-ripetizione qui sopra.
      */
-    complete(turns: ChatTurn[], opzioni?: { senzaStrumenti?: boolean }): Promise<TalosAgentCompletion>
+    complete(turns: ChatTurn[], opzioni?: { senzaStrumenti?: boolean; inSilenzio?: boolean }): Promise<TalosAgentCompletion>
     /**
      * Resolves every call in a round before any call is allowed to execute.
      * Omit only for legacy callers whose executor owns the complete gate.
@@ -703,6 +703,13 @@ function risultatoDellaChiamataTroncata(call: TalosToolCall): string {
         + 'make it shorter or split it into smaller steps.'
 }
 
+/** Il messaggio della persona in questo turno (senza i blocchi di contesto e senza le note del ciclo). */
+function richiestaDelTurno(turns: readonly ChatTurn[]): string | undefined {
+    const turno = [...turns].reverse().find((t) => t.role === 'user'
+        && t.content !== TALOS_SOLLECITO_AZIONE_DICHIARATA && t.content !== TALOS_NOTA_CHIAMATA_NEL_TESTO)
+    return turno?.content.split('USER_TASK:\n').at(-1)
+}
+
 async function continueTalosAgentLoop(
     state: MutableAgentLoopState,
     deps: TalosAgentLoopDeps,
@@ -715,8 +722,18 @@ async function continueTalosAgentLoop(
     const say = (text: string) => { if (text) state.spoken.push(text) }
 
     for (;;) {
-        const completion = state.completion
-        if (!completion) throw new Error('TALOS_AGENT_LOOP_CHECKPOINT_INVALID')
+        if (!state.completion) throw new Error('TALOS_AGENT_LOOP_CHECKPOINT_INVALID')
+        /*
+         * ⭐⭐ Prova dell'owner 10/12: la risposta AL SOLLECITO è per il ciclo, non per la persona — né il testo né il
+         * ragionamento di quel giro arrivano a schermo. Senza una chiamata: se il modello dice di non aver dichiarato
+         * niente si tiene la prima risposta, altrimenti vale la riga onesta «nulla è stato fatto».
+         */
+        const rispostaAlSollecito = state.turns.at(-1)?.content === TALOS_SOLLECITO_AZIONE_DICHIARATA
+        const completion = rispostaAlSollecito ? { ...state.completion, text: '', reasoning: undefined } : state.completion
+        if (rispostaAlSollecito && !completion.toolCalls?.length) {
+            if (!state.completion.text.includes(TALOS_NESSUNA_AZIONE_DICHIARATA)) state.azioneNonEseguita = true
+            return outcomeOf(state, completion)
+        }
 
         /*
          * ⭐⭐ IL CORPO DELL'ARTEFATTO DAL BLOCCO ```html (owner 2026-10-23, «Sì, solo per i locali»).
@@ -818,7 +835,7 @@ async function continueTalosAgentLoop(
              * NESSUNO strumento che agisce (`talosHaAgito`): un turno che ha fatto qualcosa può raccontarlo. Il testo già
              * visto resta (regola qui sotto: «il preambolo si tiene»); l'esito vero segue.
              */
-            if (!talosHaAgito(state.executed) && talosAzioneDichiarata(completion.text).dichiarata) {
+            if (!talosHaAgito(state.executed) && talosAzioneDichiarata(completion.text, richiestaDelTurno(state.turns)).dichiarata) {
                 if (!state.riprovaAzioneDichiarata) {
                     state.riprovaAzioneDichiarata = true
                     state.turns = [
@@ -829,7 +846,8 @@ async function continueTalosAgentLoop(
                     state.completion = null
                     await persistBeforeModel(state, deps)
                     // CON gli strumenti: il secondo giro deve poter FARE l'azione (per i locali passando dalla ricerca).
-                    state.completion = await deps.complete(state.turns)
+                    // In silenzio: lo schermo non vede in diretta la risposta al sollecito.
+                    state.completion = await deps.complete(state.turns, { inSilenzio: true })
                     raccogliIBlocchi(state)
                     continue
                 }

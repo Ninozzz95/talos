@@ -679,6 +679,12 @@ class TalosAssistenteSessione(private val servizio: TalosAssistenteSessioneServi
      */
     private fun raccogliTesto(nodo: AssistStructure.ViewNode?, dentro: StringBuilder) {
         if (nodo == null || dentro.length >= TETTO_TESTO) return
+        // ⛔ Riga 18 (ASS-163): un campo segreto dà il suo suggerimento o la descrizione, mai ciò che vi è scritto.
+        if (talosTipoSegreto(nodo.inputType)) {
+            val nome = talosEtichettaDelCampoSegreto(nodo.hint, nodo.contentDescription)
+            if (nome.isNotEmpty()) dentro.append(nome).append(A_CAPO)
+            return
+        }
         val scritto = nodo.text?.toString()?.trim()
         val descritto = nodo.contentDescription?.toString()?.trim()
         if (!scritto.isNullOrEmpty()) dentro.append(scritto).append(A_CAPO)

@@ -56,4 +56,22 @@ describe('percorsoApribileR4', () => {
         }
         expect(percorsoApribileR4(undefined, '/w')).toBeNull()
     })
+
+    it('ALL-APRI-M07 maiuscole indifferenti solo per A-Z: Kelvin, angstrom e ohm restano cartelle sorelle (come piegaAscii del PC)', () => {
+        // toLowerCase porta K Kelvin (U+212A) a «k», Å angstrom (U+212B) a «å», Ω ohm (U+2126) a «ω»; NTFS tiene «wsK» SORELLA di «wsk»
+        const kelvin = '\u212A'
+        const angstrom = '\u212B'
+        const ohm = '\u2126'
+        expect(percorsoApribileR4(`C:/ws${kelvin}/a.txt`, 'C:/wsk')).toBeNull()
+        expect(percorsoApribileR4('C:/wsk/a.txt', `C:/ws${kelvin}`)).toBeNull()
+        expect(percorsoApribileR4(`/w${angstrom}/a.txt`, '/w\u00E5')).toBeNull()
+        expect(percorsoApribileR4(`/w${ohm}/a.txt`, '/w\u03C9')).toBeNull()
+        // la base uguale alla radice solo per A-Z: una base «wsK» Kelvin non è la radice «wsk»
+        expect(percorsoApribileR4('a.txt', 'C:/wsk', `C:/ws${kelvin}`)).toBeNull()
+        expect(percorsoApribileR4('a.txt', `/w${ohm}`, '/w\u03C9')).toBeNull()
+        // la piega A-Z resta, e lo stesso carattere non ASCII scritto uguale si apre; il taglio della radice resta giusto
+        expect(percorsoApribileR4('a.txt', 'C:/WSK', 'c:/wsk')).toBe('a.txt')
+        expect(percorsoApribileR4(`C:/WS${kelvin}/Sotto/a.txt`, `c:/ws${kelvin}`)).toBe('Sotto/a.txt')
+        expect(percorsoApribileR4('x/a.txt', `/w${angstrom}`, `/W${angstrom}/sub`)).toBe('sub/x/a.txt')
+    })
 })

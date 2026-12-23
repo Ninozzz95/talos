@@ -37,9 +37,12 @@ const ECCEZIONI: Readonly<Record<string, readonly string[]>> = Object.freeze({})
  */
 const DIZIONARI_DEL_DESKTOP: Readonly<Record<string, string>> = Object.freeze({
     'components/codice/TalosCodiceR4Pannello.vue': 'testoPannelloR4',
+    'components/talos/models/TalosMobileMemoriaModelloR4.vue': 'testoMemoriaR4',
     'lib/harness/r4/doctorR4.ts': 'testoDoctorR4',
     'lib/harness/r4/automazioniR4.ts': 'testoAutomazioniR4',
     'lib/harness/r4/codaR4.ts': 'tabelle della coda',
+    'lib/harness/r4/consumoR4.ts': 'testoConsumoR4',
+    'components/codice/TalosCodiceR4Consumo.vue': 'testoConsumoR4',
     'lib/harness/r4/domandeR4.ts': 'testoDomandaR4',
     'lib/harness/r4/pannelloR4.ts': 'testoPannelloR4',
     'lib/harness/r4/permessiR4.ts': 'testoApprovazioneR4',

@@ -1155,6 +1155,48 @@ export interface SettingsStore {
     setVoicePreferences(patch: Partial<TalosMobileVoicePreferences>): Promise<void>
     setMotionPreferences(patch: TalosMotionPreferencePatch): Promise<void>
     resetMotionPreferences(): Promise<void>
+    /** B3, ottava revisione privacy 0.1.54: vero quando la ripulitura delle inclusioni globali del modello è già stata fatta. */
+    inclusioniGlobaliDelModelloTolte(): boolean
+    /** R3 dal Codice (0.1.55): vero quando l'ultima lettura delle impostazioni è riuscita; con i predefiniti non si scrive la policy. */
+    impostazioniLette(): boolean
+    /**
+     * Toglie UNA volta dalla policy globale gli id che `daTogliere` indica, e segna che è fatto, in UNA sola scrittura: un'app
+     * chiusa a metà non lascia la policy cambiata senza il segno, né il segno senza la policy. La revisione sale di uno solo se
+     * qualcosa cambia. `null` = era già fatta.
+     */
+    togliInclusioniGlobaliDelModelloUnaVolta(
+        daTogliere: (inclusi: readonly string[]) => readonly string[],
+    ): Promise<{ tolti: number; revisione: number } | null>
+    /** Telefono 0.1.55 (R1, R2 della revisione della cura 8): vero quando il secondo passo una tantum è già fatto. */
+    ripulituraPolicyV2Fatta(): boolean
+    /**
+     * Il secondo passo, UNA volta e in UNA scrittura col suo segno, anche dopo la ripulitura della 0.1.54. R1: la revisione della
+     * policy globale sale SEMPRE di uno, così nessuna ricevuta di prima vale più per «undo». R2: gli id di `daRiescludere` che
+     * oggi non sono né inclusi né esclusi tornano fra gli esclusi. `null` = era già fatto.
+     */
+    alzaRevisioneERiescludiUnaVolta(daRiescludere: readonly string[]): Promise<{ riesclusi: number; revisione: number } | null>
+}
+
+/** Il segno della ripulitura B3 nel documento salvato: quanti id tolti e quando, mai i nomi dei file. */
+export const TALOS_RIPULITURA_INCLUSIONI_KEY = 'library_model_global_includes_v1'
+
+/** Il segno del secondo passo (0.1.55, R1 e R2): quanti id tornati fra gli esclusi e quando, mai i nomi. */
+export const TALOS_RIPULITURA_POLICY_V2_KEY = 'library_model_policy_v2'
+
+function leggiSegno(raw: string | null, chiave: string, conto: string): Record<string, number | string> | null {
+    if (raw === null) return null
+    try {
+        const segno = (JSON.parse(raw) as Record<string, unknown> | null)?.[chiave]
+        if (!segno || typeof segno !== 'object') return null
+        const { [conto]: numero, at } = segno as Record<string, unknown>
+        return Number.isSafeInteger(numero) && typeof at === 'string' ? { [conto]: numero as number, at } : null
+    } catch {
+        return null
+    }
+}
+
+function leggiRipulituraInclusioni(raw: string | null): { tolti: number; at: string } | null {
+    return leggiSegno(raw, TALOS_RIPULITURA_INCLUSIONI_KEY, 'tolti') as { tolti: number; at: string } | null
 }
 
 let singleton: SettingsStore | null = null
@@ -1169,6 +1211,10 @@ export function useSettingsStore(): SettingsStore {
      * the other. Separate lanes cannot order writes that share a document.
      */
     let settingsMutationTail: Promise<void> = Promise.resolve()
+    /** B3: fuori da `state` perché non è una preferenza; viaggia nello stesso documento, così la scrittura resta una. */
+    let ripulituraInclusioni: { tolti: number; at: string } | null = null
+    let ripulituraV2: { riesclusi: number; at: string } | null = null
+    let lette = false
 
     async function persist(
         overrides: Partial<TalosMobileSettingsState> = {},
@@ -1206,6 +1252,8 @@ export function useSettingsStore(): SettingsStore {
                 model_lab: next.model_lab,
                 browser: next.browser,
                 voice: next.voice,
+                ...(ripulituraInclusioni ? { [TALOS_RIPULITURA_INCLUSIONI_KEY]: ripulituraInclusioni } : {}),
+                ...(ripulituraV2 ? { [TALOS_RIPULITURA_POLICY_V2_KEY]: ripulituraV2 } : {}),
             }),
         }))
     }
@@ -1295,9 +1343,12 @@ export function useSettingsStore(): SettingsStore {
             })
         },
         async hydrate() {
+            lette = false
             const { value } = await talosBridgeCall('TALOS_SETTINGS_HYDRATE',
                 () => Preferences.get({ key: TALOS_MOBILE_SETTINGS_KEY }))
             const parsed = parseTalosMobileSettings(value ?? null)
+            ripulituraInclusioni = leggiRipulituraInclusioni(value ?? null)
+            ripulituraV2 = leggiSegno(value ?? null, TALOS_RIPULITURA_POLICY_V2_KEY, 'riesclusi') as typeof ripulituraV2
             state.chat_layout = parsed.chat_layout
             state.ai_defaults = parsed.ai_defaults
             state.composer_defaults = parsed.composer_defaults
@@ -1327,6 +1378,7 @@ export function useSettingsStore(): SettingsStore {
             state.search = parsed.search
             state.research_models = parsed.research_models
             state.tone = parsed.tone
+            lette = true
         },
         setShell(patch) {
             // A patch that can widen what leaves the device is never optimistic.
@@ -1364,6 +1416,71 @@ export function useSettingsStore(): SettingsStore {
                     result: candidate,
                 }
             })
+        },
+        inclusioniGlobaliDelModelloTolte() {
+            return ripulituraInclusioni !== null
+        },
+        impostazioniLette() {
+            return lette
+        },
+        togliInclusioniGlobaliDelModelloUnaVolta(daTogliere) {
+            const operation = settingsMutationTail.then(async () => {
+                if (ripulituraInclusioni !== null) return null
+                const current = state.shell.library_context_policy
+                const via = new Set(current ? daTogliere(current.included_file_ids) : [])
+                const restano = current ? current.included_file_ids.filter((id) => !via.has(id)) : []
+                const tolti = current ? current.included_file_ids.length - restano.length : 0
+                const at = new Date().toISOString()
+                const candidate = current && tolti > 0
+                    ? applyTalosLibraryContextPolicyPatch(current, { included_file_ids: restano }, current.revision, at)
+                    : null
+                const overrides: Partial<TalosMobileSettingsState> = candidate
+                    ? { shell: parseShellPreferences({ ...state.shell, library_context_enabled: candidate.enabled, library_context_policy: candidate }) }
+                    : {}
+                const prima = ripulituraInclusioni
+                ripulituraInclusioni = { tolti, at }
+                try {
+                    await persist(overrides)
+                } catch (error) {
+                    ripulituraInclusioni = prima
+                    throw error
+                }
+                Object.assign(state, overrides)
+                return { tolti, revisione: candidate?.revision ?? current?.revision ?? 0 }
+            })
+            settingsMutationTail = operation.then(() => undefined, () => undefined)
+            return operation
+        },
+        ripulituraPolicyV2Fatta() {
+            return ripulituraV2 !== null
+        },
+        alzaRevisioneERiescludiUnaVolta(daRiescludere) {
+            const operation = settingsMutationTail.then(async () => {
+                if (ripulituraV2 !== null) return null
+                const current = state.shell.library_context_policy
+                const presenti = new Set([...(current?.included_file_ids ?? []), ...(current?.excluded_file_ids ?? [])])
+                const tornano = current ? [...new Set(daRiescludere)].filter((id) => !presenti.has(id)) : []
+                const at = new Date().toISOString()
+                const candidate = current
+                    ? applyTalosLibraryContextPolicyPatch(current,
+                        { excluded_file_ids: [...current.excluded_file_ids, ...tornano] }, current.revision, at)
+                    : null
+                const overrides: Partial<TalosMobileSettingsState> = candidate
+                    ? { shell: parseShellPreferences({ ...state.shell, library_context_enabled: candidate.enabled, library_context_policy: candidate }) }
+                    : {}
+                const prima = ripulituraV2
+                ripulituraV2 = { riesclusi: tornano.length, at }
+                try {
+                    await persist(overrides)
+                } catch (error) {
+                    ripulituraV2 = prima
+                    throw error
+                }
+                Object.assign(state, overrides)
+                return { riesclusi: tornano.length, revisione: candidate?.revision ?? 0 }
+            })
+            settingsMutationTail = operation.then(() => undefined, () => undefined)
+            return operation
         },
         setOnboarding(patch) {
             return commit(() => ({

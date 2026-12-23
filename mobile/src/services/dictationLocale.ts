@@ -34,7 +34,24 @@ export interface TalosAsrLocalePonte {
     rimuovi(opzioni?: TalosAsrDove): Promise<{ tolti: number }>
     /** Ricalcola l'impronta dei file che non hanno un sigillo valido e li sigilla. Costa qualche secondo. */
     verifica(opzioni?: TalosAsrDove): Promise<{ sigilli: Record<string, string> }>
-    addListener(evento: string, ascoltatore: (dati: { text?: string, code?: string, language?: string, rms?: number }) => void): Promise<{ remove(): Promise<void> }>
+    /**
+     * 029 (owner 18/12/2026) — the «live text» model (Nemotron streaming, `files/asr/nemotron`). Sizes and seals of the
+     * extracted files, written only after their sha256 matched.
+     */
+    statoDalVivo?(): Promise<{ file: Record<string, number>, sigilli?: Record<string, string>, caricato: boolean }>
+    /**
+     * Downloads the official archive, checks its size and sha256, extracts ONLY the listed files and checks each of them.
+     * Any mismatch deletes what was written and rejects with `TALOS_ASR_DAL_VIVO_IMPRONTA`. Progress: `talosAsrDalVivoScarico`.
+     */
+    installaDalVivo?(opzioni: { indirizzo: string, byte: number, sha256: string, file: Array<{ nome: string, byte: number, sha256: string }> }): Promise<{ file: Record<string, number> }>
+    /** Opens the microphone on the OnlineRecognizer; partial text arrives as `talosAsrDalVivo`, the level as `talosAsrLivello`. */
+    ascoltaDalVivo?(opzioni: { lingua: string }): Promise<{ campionamento: number }>
+    /** Stops the capture, flushes the tail and gives the final text. */
+    fermaDalVivo?(): Promise<{ testo: string, audioMs: number, attesaMs: number }>
+    rimuoviDalVivo?(): Promise<{ tolti: number }>
+    addListener(evento: string, ascoltatore: (dati: {
+        text?: string, code?: string, language?: string, rms?: number, fase?: string, fatti?: number, totali?: number,
+    }) => void): Promise<{ remove(): Promise<void> }>
     removeAllListeners(): Promise<void>
 }
 
@@ -64,7 +81,7 @@ const PAUSA_ANTICIPO_MS = 300
 /** Oltre questa durata di cattura non si rilegge in anticipo: ogni rilettura rifà tutto l'audio da capo. */
 const ANTICIPO_FINO_A_MS = 20_000
 
-const codice = (guasto: unknown): string => {
+export const codice = (guasto: unknown): string => {
     const g = guasto as { code?: unknown, message?: unknown } | null
     const testo = typeof g?.code === 'string' && g.code ? g.code : String(g?.message ?? guasto ?? '')
     return /^[A-Z][A-Z0-9_]{3,63}/u.exec(testo)?.[0] ?? 'TALOS_ASR_FAILED'
@@ -274,38 +291,67 @@ export function creaMotoreLocale({ ponte, tettoFinaleMs = TETTO_FINALE_MS, rilas
 /**
  * Il motore di QUESTA dettatura: il locale se il modello c'è ed è verificato, altrimenti quello di sistema. Se il locale non
  * parte (microfono occupato, libreria che non si carica…), la stessa pressione passa al sistema e lo dice: mai una dettatura muta.
+ *
+ * 029 (owner 18/12/2026) — with the «live text» switch ON and its model verified, the live engine (Nemotron) comes first;
+ * if it does not start, the same press goes to Parakeet, then to the system. With the switch OFF the live model is never
+ * even consulted.
  */
-export async function motorePerQuestaDettatura(sistema: TalosDictationEngine, locale: TalosMotoreLocale): Promise<TalosDictationEngine> {
-    if (!(await locale.disponibile())) {
+/** 029: «live text» only when the user turned it on; with the switch off the live model is never consulted. */
+export async function motoreConIlVivo(sistema: TalosDictationEngine): Promise<TalosDictationEngine> {
+    const vivo = await import('@/services/dettaturaDalVivo')
+    const acceso = vivo.talosTestoDalVivoAcceso()
+    return motorePerQuestaDettatura(sistema, talosMotoreLocale(), acceso ? { acceso, motore: vivo.talosMotoreDalVivo() } : undefined)
+}
+
+export async function motorePerQuestaDettatura(
+    sistema: TalosDictationEngine,
+    locale: TalosMotoreLocale,
+    dalVivo?: { acceso: boolean, motore: TalosMotoreLocale },
+): Promise<TalosDictationEngine> {
+    const catena: TalosDictationEngine[] = []
+    if (dalVivo?.acceso === true && await dalVivo.motore.disponibile()) catena.push(dalVivo.motore)
+    if (await locale.disponibile()) catena.push(locale)
+    if (catena.length === 0) {
         // Riga 285 p3: il modello c'è ma il sigillo no ⇒ si verifica in sottofondo e questa pressione va al sistema DICENDOLO.
+        // 0.1.54: lo si dice col primo testo del sistema, non all'avvio: una pressione senza parole non ha testo da spiegare.
         if (!(await locale.avviaVerificaSeIntero?.())) return sistema
         return {
             supported: () => sistema.supported(),
             requestPermission: () => sistema.requestPermission(),
             async start(eventi, opzioni) {
-                await sistema.start(eventi, opzioni)
-                eventi.onFallback?.('TALOS_ASR_DA_VERIFICARE')
+                let detto = false
+                await sistema.start({
+                    ...eventi,
+                    onPartial: (testo) => {
+                        if (!detto && testo.trim()) { detto = true; eventi.onFallback?.('TALOS_ASR_DA_VERIFICARE') }
+                        eventi.onPartial(testo)
+                    },
+                }, opzioni)
             },
             stop: () => sistema.stop(),
             get attendeIlFinale() { return sistema.attendeIlFinale === true },
         }
     }
-    let inUso: TalosDictationEngine = locale
+    catena.push(sistema)
+    let inUso: TalosDictationEngine = catena[0]!
     return {
         supported: () => sistema.supported(),
         requestPermission: () => sistema.requestPermission(),
         async start(eventi, opzioni) {
-            try {
-                inUso = locale
-                await locale.start(eventi, opzioni)
-            } catch (guasto) {
-                inUso = sistema
-                eventi.onFallback?.(codice(guasto))
-                await sistema.start(eventi, opzioni)
+            for (const [i, motore] of catena.entries()) {
+                inUso = motore
+                if (motore === sistema) return sistema.start(eventi, opzioni)
+                try {
+                    await motore.start(eventi, opzioni)
+                    return
+                } catch (guasto) {
+                    eventi.onFallback?.(codice(guasto))
+                    if (i === catena.length - 1) throw guasto
+                }
             }
         },
         stop: () => inUso.stop(),
-        get attendeIlFinale() { return inUso === locale },
+        get attendeIlFinale() { return inUso !== sistema },
     }
 }
 

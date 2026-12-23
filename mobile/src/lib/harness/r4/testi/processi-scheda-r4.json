@@ -1,8 +1,8 @@
 {
   "origine": {
-    "commit": "4cee78f3349c5d34b4f44303a157b93542656aef",
+    "commit": "ee549a38c4e516ea081c13c614c74a3926ec7435",
     "percorso": "harness-ui/frontend/src/i18n/testi/processi.js",
-    "sha256": "09ef202e4605a0c56dad338af2d45c0fd5a830a8b20a79d70a1726dbf6874559",
+    "sha256": "ad0d2aaff7b922dbdd36bdb81594d5e1b532eea70194c30c1e907bce93737491",
     "prefisso": [
       "process.",
       "agents."
@@ -179,8 +179,8 @@
     "process.didNotRemove": "The list did not confirm the removal: you can try again.",
     "process.stopAll": "Stop all",
     "process.stopAllTitle": "Stop all commands?",
-    "process.stopAllQuestionOne": "Stop the command that is running now?",
-    "process.stopAllQuestionMany": "Stop the {n} commands that are running now?",
+    "process.stopAllQuestionOne": "Stop the command in progress now?",
+    "process.stopAllQuestionMany": "Stop the {n} commands in progress now?",
     "process.stopAllConsequence": "Each one ends as stopped on request, background commands included. The agent keeps working and knows you stopped them.",
     "process.backgroundSection": "In the background",
     "process.otherSection": "Other commands",

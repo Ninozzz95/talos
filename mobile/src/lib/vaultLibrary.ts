@@ -8,7 +8,7 @@
  * testable filter/sort over the file list.
  */
 import type { TalosLocalVaultFile } from '@/repositories/chatRepository'
-import { canonicalTalosWebSourceUrl } from '@/lib/search/webSourceArchive'
+import { canonicalTalosWebSourceUrl } from '@/lib/search/webSourceUrl'
 import { matchesTalosLibrarySearchFields } from '@/lib/librarySearchText'
 
 export type TalosVaultOrigin = 'uploaded' | 'generated'

@@ -198,7 +198,8 @@ public class TalosModelTransferPlugin extends Plugin {
     public void leftovers(PluginCall call) {
         TalosModelStore store = new TalosModelStore(
                 TalosTransferSession.rootFor(getContext()));
-        TalosModelStore.Listing listing = store.leftovers();
+        TalosModelStore.Listing listing = store.abandoned(
+                TalosTransferJournal.forContext(getContext()).list());
 
         JSArray items = new JSArray();
         long total = 0;
@@ -236,6 +237,11 @@ public class TalosModelTransferPlugin extends Plugin {
         if (!target.getAbsolutePath().startsWith(inside)
                 || !target.getName().endsWith(TalosModelStore.PARTIAL_SUFFIX)) {
             call.reject("that is not a download of ours");
+            return;
+        }
+        if (new TalosModelStore(root).ownedByQueue(
+                target, TalosTransferJournal.forContext(getContext()).list())) {
+            call.reject("that download is still in the queue: cancel it to free its space");
             return;
         }
         target.delete();

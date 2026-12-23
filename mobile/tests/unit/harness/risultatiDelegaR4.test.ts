@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { conLeParoleNuove } from './paroleNuoveNelGolden'
 import { applicaEventoR4, conversazioneDaEventi, creaConversazioneR4, leggiFlussoSse } from '@/lib/harness/r4/eventiR4'
 import {
     TALOS_METADATA_RISULTATO_DELEGA,
@@ -46,9 +47,12 @@ describe('i risultati dei sotto-agenti nella conversazione del Codice (K3-RISDEL
     })
 
     it('RDL-02 la descrizione e la fermata sono quelle del desktop, in italiano e in inglese (golden @ fc5)', () => {
+        // la fermata durante gli strumenti: «gli attrezzi del giro» → «gli strumenti del giro» nella 0.2.9
+        const strumenti = [['gli attrezzi del giro', 'gli strumenti del giro']] as const
+        const attese = { it: conLeParoleNuove(golden.it, strumenti), en: golden.en, fermateIt: golden.fermateIt, fermateEn: golden.fermateEn }
         for (const lingua of ['it', 'en'] as const) {
-            expect(golden.casi.map((c: { testo: unknown; childId: unknown }) => descriviRisultatoDelegaR4(c.testo, c.childId, lingua)), lingua).toEqual(golden[lingua])
-            expect(golden.fermate.map((f: string) => fermataNellaLinguaR4(f, lingua)), lingua).toEqual(golden[lingua === 'it' ? 'fermateIt' : 'fermateEn'])
+            expect(golden.casi.map((c: { testo: unknown; childId: unknown }) => descriviRisultatoDelegaR4(c.testo, c.childId, lingua)), lingua).toEqual(attese[lingua])
+            expect(golden.fermate.map((f: string) => fermataNellaLinguaR4(f, lingua)), lingua).toEqual(attese[lingua === 'it' ? 'fermateIt' : 'fermateEn'])
         }
     })
 

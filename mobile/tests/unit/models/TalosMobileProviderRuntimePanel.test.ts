@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 
-const state = vi.hoisted(() => ({ controller: null as unknown, piano: { collegato: false, email: null as string | null, pianoAbilitato: false } }))
+const state = vi.hoisted(() => ({ controller: null as unknown, piano: { collegato: false, email: null as string | null, pianoAbilitato: false }, r4: false, accensioni: 0 }))
+// Pezzo d'avvio 0.1.54: la carta «Memoria del modello» (riga 85) arriva da un pezzo a richiesta; r4 qui c'è solo dove il test lo dice.
+vi.mock('@/lib/harness/terminalePonte', () => ({
+    talosR4Disponibile: async () => state.r4,
+    talosR4Pronto: async () => { state.accensioni += 1; return null },
+}))
 // N15: il pannello chiede lo stato del piano ChatGPT per dirlo nell'intestazione di OpenAI.
 vi.mock('@/services/chatgptAccesso', () => ({
     talosChatgpt: () => ({ stato: async () => ({ ...state.piano, scadeAlle: null, accessoInCorso: false, consumi: 'https://chatgpt.com/settings/usage' }) }),
@@ -50,10 +57,11 @@ function controller() {
         setProviderTimeout: vi.fn().mockResolvedValue(undefined),
         refreshProvider: vi.fn().mockResolvedValue(null),
         refreshSecrets: vi.fn().mockResolvedValue(undefined),
+        profiles: computed(() => []),
     }
 }
 
-beforeEach(() => { state.controller = controller(); state.piano = { collegato: false, email: null, pianoAbilitato: false } })
+beforeEach(() => { state.controller = controller(); state.piano = { collegato: false, email: null, pianoAbilitato: false }; state.r4 = false; state.accensioni = 0 })
 
 describe('TalosMobileProviderRuntimePanel', () => {
     /**
@@ -203,6 +211,41 @@ describe('collapsible provider accordions', () => {
         expect(header.attributes('aria-expanded')).toBe('true')
         await header.trigger('click')
         expect(header.attributes('aria-expanded')).toBe('false')
+        wrapper.unmount()
+    })
+})
+
+/*
+ * ⛔ Pezzo d'avvio 0.1.54 (verify-initial-chunk sopra i 669.000 byte): la carta «Memoria del modello» resta FUORI dal pezzo
+ * d'avvio, dietro `defineAsyncComponent`. Qui la si monta da quella strada, dentro il pannello vero: arriva chiusa, r4 non si
+ * accende finché la persona non la apre, e aperta risponde (r4 che non parte ⇒ la riga «non disponibile», come MMR4-04).
+ */
+describe('PEZZO — la carta Memoria del modello arriva a richiesta', () => {
+    it('PEZZO-01 il pannello la carica col suo import dinamico, chiusa; aperta legge r4', async () => {
+        const pannello = readFileSync(resolve(__dirname, '../../../src/components/talos/models/TalosMobileProviderRuntimePanel.vue'), 'utf8')
+        expect(pannello).toMatch(/defineAsyncComponent\(\(\) => import\('@\/components\/talos\/models\/TalosMobileMemoriaModelloR4\.vue'\)\)/u)
+        expect(pannello).not.toMatch(/^import\s+TalosMobileMemoriaModelloR4\b/mu)
+
+        state.r4 = true
+        const wrapper = mount(TalosMobileProviderRuntimePanel, { attachTo: document.body })
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-model-memory-r4"]').exists()).toBe(true))
+        const bottone = wrapper.get('button[aria-controls="talos-model-memory-r4-body"]')
+        expect(bottone.attributes('aria-expanded')).toBe('false')
+        expect(state.accensioni).toBe(0)
+
+        await bottone.trigger('click')
+        expect(bottone.attributes('aria-expanded')).toBe('true')
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="talos-model-memory-r4-unavailable"]').exists()).toBe(true))
+        expect(state.accensioni).toBe(1)
+        wrapper.unmount()
+    })
+
+    it('PEZZO-02 senza r4 la carta non c è, e il pannello resta com era', async () => {
+        const wrapper = mount(TalosMobileProviderRuntimePanel, { attachTo: document.body })
+        await flushPromises()
+        await flushPromises()
+        expect(wrapper.find('[data-testid="talos-model-memory-r4"]').exists()).toBe(false)
+        expect(wrapper.find('[data-provider="openai"]').exists()).toBe(true)
         wrapper.unmount()
     })
 })

@@ -1,6 +1,8 @@
 import { TalosSchermoBridge, talosArmaIlFreno } from '@/lib/device/ponteSchermo'
 import { creaManoDelloSchermo } from '@/lib/device/manoDelloSchermo'
 import { creaChiediDelPilota } from '@/lib/agent/chiediAlPilota'
+import { talosProtezioniDelTelefono } from '@/lib/agent/protezioniDelTelefono'
+import { talosPrendiIlSi } from '@/lib/agent/passoConsentito'
 import {
     talosFraseDiFine,
     talosGuidaLoSchermo,
@@ -54,6 +56,8 @@ export async function talosCorsaDelloSchermo(
      * ciclo lo rilegge a ogni sguardo e si rifiuta di partire se non è armato.
      * Un secondo controllo qui sarebbe un secondo posto da tenere allineato.
      */
+    // ⛔ Il sì della persona per un passo delicato si prende PRIMA di ogni attesa, e una volta sola: vedi `passoConsentito.ts`.
+    const si = talosPrendiIlSi()
     await talosArmaIlFreno()
     // Una volta sola: dentro la lambda si ricostruirebbe a ogni passo.
     const chiediAlModello = creaChiediDelPilota({
@@ -147,6 +151,12 @@ export async function talosCorsaDelloSchermo(
             montaggio.parla(frase)
         },
         adesso: () => Date.now(),
+        /*
+         * ⛔⛔ Riga 18 — le protezioni del nucleo del PC, politica `telefono`, sulle parole dell'obiettivo. Montate QUI e solo qui:
+         * questo modulo si carica quando la corsa parte, e il nucleo con lui.
+         */
+        protezioni: talosProtezioniDelTelefono(montaggio.obiettivo),
+        ...(si !== undefined ? { siDellaPersona: si } : {}),
     })
     /*
      * ⛔⛔ LA FRASE PER LA PERSONA ESISTEVA E NON LA DICEVA NESSUNO.

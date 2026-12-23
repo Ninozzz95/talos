@@ -609,6 +609,12 @@ class TalosSchermoPlugin : Plugin() {
                      */
                     .put("posizione", e.posizione)
                     .put("inLista", e.inLista)
+                    // ⛔ Riga 18: per le protezioni del pilota; come i due sopra, il modello non li vede.
+                    .also { if (e.segreto) it.put("segreto", true) }
+                    .also { if (e.tipoInput != 0) it.put("tipoInput", e.tipoInput) }
+                    // ⛔ Riga 18 (cura del revisore, punto 1): nome e contenuto del campo, solo per le protezioni. Mai il contenuto di un segreto.
+                    .also { if (e.nomeCampo != null) it.put("nomeCampo", e.nomeCampo) }
+                    .also { if (e.contenuto.isNotEmpty() && !e.segreto) it.put("contenuto", e.contenuto) }
                     // ⛔ Il cursore porta la sua scala, se no `imposta` e' cieca.
                     .also { o ->
                         e.scala?.let { (min, max, ora) ->
@@ -619,9 +625,27 @@ class TalosSchermoPlugin : Plugin() {
                     },
             )
         }
+        // ⛔ Riga 18 (cura del revisore, punto 2): la finestra attiva, per le protezioni e mai per il modello.
+        val finestra = try {
+            occhio.finestra()
+        } catch (_: RuntimeException) {
+            null
+        }
         call.resolve(
             JSObject()
                 .put("elementi", righe)
+                .also { o ->
+                    if (finestra != null) {
+                        o.put(
+                            "finestra",
+                            JSObject()
+                                .put("pacchetto", finestra.pacchetto)
+                                .put("titolo", finestra.titolo)
+                                .put("modale", finestra.modale)
+                                .put("testi", JSArray().also { a -> finestra.testi.forEach { a.put(it) } }),
+                        )
+                    }
+                }
                 .put("millisecondi", SystemClock.uptimeMillis() - t0)
                 // ⛔ Il freno viaggia con lo sguardo: chi decide deve sapere se
                 // nel frattempo una mano VERA ha toccato lo schermo. Misurato nei

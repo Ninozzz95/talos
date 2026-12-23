@@ -3,6 +3,7 @@ import {
     TALOS_EMPTY_TOOL_AUTHORIZATIONS,
     digestTalosToolAuthorizationInput,
     resolveTalosToolAuthorization,
+    resolveTalosAltraChatAuthorization,
     talosPercheRichiestaScartata,
     type TalosToolAuthorizationGrantsV1,
     type TalosToolAuthorizationRequestV1,
@@ -14,6 +15,7 @@ import {
     type TalosToolDefinition,
     type TalosToolResult,
     type TalosPremessaEsito,
+    type TalosToolCardDetail,
 } from '@/lib/tools/registry'
 import {
     TALOS_EMPTY_CHAIN,
@@ -65,9 +67,16 @@ export interface TalosToolConsentRequest {
      * scheda deve DIRLO — una domanda in più senza una ragione in più è solo
      * un'altra finestra da chiudere in fretta.
      */
-    reason?: 'trifecta'
+    reason?: 'trifecta' | 'altra_chat'
     /** Il rischio EFFETTIVO, catena inclusa. Non quello dichiarato dal tool. */
     risk?: 'R0' | 'R1' | 'R2' | 'R3' | 'R4'
+    /**
+     * ⛔ Quarta revisione privacy 0.1.54 (owner 11/12 00:05): con `reason: 'altra_chat'`, il file di un'altra chat che la scheda
+     * nomina («Usare «<nome>» dall'altra chat?»). Il nome resta sul telefono: non va mai al modello.
+     */
+    altraChat?: { fileId: string; fileName: string }
+    /** Sesta revisione privacy 0.1.54 (P1, B4): file, nome nuovo e fornitore da nominare sulla scheda (solo sul telefono). */
+    cardDetail?: TalosToolCardDetail
 }
 
 export interface TalosToolAuditRow {
@@ -206,6 +215,8 @@ export type TalosToolExecutionPreflight =
         input: unknown
         inputDigest: string
         requiredActions: readonly TalosToolAction[]
+        /** Il file di un'altra chat a cui la persona ha detto sì per QUESTA chiamata (quarta revisione privacy 0.1.54). */
+        altraChatConsentita?: string
     }
     | {
         status: 'authorization_required'
@@ -250,6 +261,21 @@ async function record(deps: TalosToolExecutionDeps, row: TalosToolAuditRow): Pro
  * preflight a ogni esecuzione, resume compresi: quindi la premessa viene
  * ricontrollata FRESCA prima del `run`, senza una riga in piu.
  */
+/** Sesta revisione privacy 0.1.54: ciò che la scheda nomina. Un dettaglio che non si legge non ferma la domanda. */
+async function dettaglioDellaScheda(
+    tool: TalosToolDefinition<never>,
+    input: unknown,
+    deps: TalosToolExecutionDeps,
+): Promise<{ cardDetail?: TalosToolCardDetail }> {
+    if (!tool.perLaScheda) return {}
+    try {
+        const dettaglio = await tool.perLaScheda(input as never, deps.context)
+        return dettaglio ? { cardDetail: dettaglio } : {}
+    } catch {
+        return {}
+    }
+}
+
 async function talosValutaPremessa(
     tool: TalosToolDefinition<never>,
     input: unknown,
@@ -358,10 +384,17 @@ export async function preflightTalosToolExecution(
      * Ma la domanda deve dire PERCHÉ, o è solo un'altra finestra da chiudere.
      */
     const chain = deps.chain ?? TALOS_EMPTY_CHAIN
+    let unPassoDelicato = false
+    try {
+        unPassoDelicato = tool.confermaOgniVoltaSe?.(parsed.value as never) === true
+    } catch {
+        // chi non sa dire se il passo è delicato lo tratta come delicato: si chiede
+        unPassoDelicato = true
+    }
     const security = securityOf(tool.name)
     const trifecta = talosTrifectaVerdict(chain, security)
     const effectiveRisk = talosEffectiveRisk(chain, security)
-    const vietaIlSempre = talosForbidsPersistentGrant(
+    const vietaIlSempre = unPassoDelicato || talosForbidsPersistentGrant(
         effectiveRisk,
         requiredActions,
         security.sempreConsentibile,
@@ -375,11 +408,12 @@ export async function preflightTalosToolExecution(
         callId: deps.callId ?? `legacy:${tool.name}`,
         inputDigest,
         request: deps.authorizationRequest,
-        forceConfirmation: tool.confirmation === 'always' || trifecta.closed,
+        forceConfirmation: tool.confirmation === 'always' || trifecta.closed || unPassoDelicato,
         // ⛔ L'eccezione dichiarata viaggia col resto: senza, il risolutore
         // spegne il «sempre» per `confirmation: 'always'` e non sa di doverlo
         // riaccendere. Vedi il commento in `toolAuthorizations.ts`.
-        sempreConsentibile: security.sempreConsentibile === true,
+        // ⛔ Riga 18: il sì a UN passo delicato non si legge da un «sempre» dato alla corsa (`confermaOgniVoltaSe`).
+        sempreConsentibile: security.sempreConsentibile === true && !unPassoDelicato,
     })
     if (resolution.status === 'denied' && resolution.source === 'policy') {
         const message = `Refused: "${tool.title}" requires ${requiredActions.join(' + ')} permission, and your policy denies ${resolution.actions.join(' + ')}. Ask the user to change it in Settings if it is really needed.`
@@ -477,6 +511,69 @@ export async function preflightTalosToolExecution(
         }
     }
 
+    /*
+     * ⛔⛔ Quarta revisione privacy 0.1.54 — decisione dell'owner 11/12 00:05, «Chiede con un tocco».
+     *
+     * Un file di un'ALTRA chat entra solo se la persona tocca «Sì, solo per questa richiesta» sulla scheda che lo nomina. Si chiede
+     * anche con la lettura su «consenti» o con un «sempre» salvato per `library_read` (quelli valgono per la Library di QUESTA
+     * chat), senza il «sempre» e senza piano che la sostituisca (`talosPlanReplacesConsent`). Il sì vale soltanto per la risposta
+     * legata a questa chiamata e a questi argomenti (`exactRequest`), quindi per questo file. Una domanda che non si può fare chiude.
+     * Come Claude Code (permessi per singola azione, «Yes» per questa volta) e Codex (`ask_for_approval`, «Yes, just this once»).
+     */
+    if (tool.altraChat) {
+        let altraChat: { fileId: string; fileName: string } | null
+        try {
+            altraChat = await tool.altraChat(parsed.value as never, deps.context)
+        } catch {
+            const error = 'The Library of this chat could not be checked, so nothing from other chats was read.'
+            return {
+                status: 'terminal',
+                result: { ok: false, content: `Not run: ${error}`, code: 'TALOS_TOOL_LIBRARY_SCOPE_UNAVAILABLE' },
+                audit: { tool: tool.name, action: tool.action, requiredActions, status: 'failed', input: parsed.value, error },
+            }
+        }
+        if (altraChat) {
+            // Sempre la scheda, mai il «sempre»: la regola vive in `resolveTalosAltraChatAuthorization`
+            const domanda = resolveTalosAltraChatAuthorization({
+                tool: tool.name,
+                requiredActions,
+                permissions: deps.permissions,
+                grants: deps.authorizations ?? TALOS_EMPTY_TOOL_AUTHORIZATIONS,
+                callId: deps.callId ?? `legacy:${tool.name}`,
+                inputDigest,
+                request: deps.authorizationRequest,
+            })
+            if (domanda.status === 'denied') {
+                return {
+                    status: 'terminal',
+                    result: { ok: false, content: `Declined by the user: "${tool.title}" was not run.`, code: 'TALOS_TOOL_DECLINED' },
+                    audit: { tool: tool.name, action: tool.action, requiredActions, status: 'denied', input: parsed.value },
+                }
+            }
+            // ⛔ Sesta revisione (B2): il sì vale per il file della SUA scheda. Se lo stesso input oggi porta a un altro file (un
+            // nome rinominato, un omonimo comparso), la scheda torna, col file vero.
+            if (domanda.status === 'allowed' && (domanda.source === 'allow_once' || domanda.source === 'allow_turn')
+                && deps.authorizationRequest?.altra_chat?.file_id === altraChat.fileId) {
+                return { status: 'ready', input: parsed.value, inputDigest, requiredActions, altraChatConsentita: altraChat.fileId }
+            }
+            return {
+                status: 'authorization_required',
+                request: {
+                    tool,
+                    actions: domanda.status === 'ask' ? domanda.actions : requiredActions,
+                    input: parsed.value,
+                    callId: deps.callId ?? `legacy:${tool.name}`,
+                    inputDigest,
+                    allowPersistent: false,
+                    reason: 'altra_chat',
+                    altraChat,
+                    ...(await dettaglioDellaScheda(tool, parsed.value, deps)),
+                    risk: effectiveRisk,
+                },
+            }
+        }
+    }
+
     if (resolution.status === 'ask') {
         return {
             status: 'authorization_required',
@@ -495,6 +592,7 @@ export async function preflightTalosToolExecution(
                 // esteso, col compromesso, sta su `talosForbidsPersistentGrant`.
                 allowPersistent: resolution.allow_persistent && !vietaIlSempre,
                 ...(trifecta.closed ? { reason: 'trifecta' as const } : {}),
+                ...(await dettaglioDellaScheda(tool, parsed.value, deps)),
                 risk: effectiveRisk,
             },
         }
@@ -521,6 +619,8 @@ export async function executeTalosTool(
     const input = preflight.status === 'ready'
         ? preflight.input
         : preflight.request.input
+    // ⛔ Quarta revisione privacy 0.1.54: il sì al file di un'altra chat raggiunge `run` solo per questa chiamata
+    let altraChatConsentita = preflight.status === 'ready' ? preflight.altraChatConsentita : undefined
 
     /*
      * ⛔ Le premesse NON si ricontrollano qui, e non è una dimenticanza:
@@ -612,7 +712,9 @@ export async function executeTalosTool(
             })
             return { ok: false, content: `Declined by the user: "${tool.title}" was not run.`, code: 'TALOS_TOOL_DECLINED' }
         }
+        if (answer === true && preflight.request.reason === 'altra_chat') altraChatConsentita = preflight.request.altraChat?.fileId
     }
+    const contesto = altraChatConsentita ? { ...deps.context, altraChatConsentita } : deps.context
 
     const security = securityOf(tool.name)
     // Lo stesso numero che il preflight ha mostrato nella scheda: l'audit deve
@@ -652,7 +754,7 @@ export async function executeTalosTool(
     ): Promise<TalosPostcondizione> {
         if (!tool.verify) return { esito: 'nessuna' }
         try {
-            const verdetto = await tool.verify(input as never, result, deps.context)
+            const verdetto = await tool.verify(input as never, result, contesto)
             /*
              * ⛔ TRE STATI, e si leggono per NOME.
              *
@@ -685,7 +787,8 @@ export async function executeTalosTool(
     }
 
     try {
-        const result = await tool.run(input as never, deps.context)
+        // Riga 18 (cura del revisore, punto 3): il tool sa QUALE chiamata sta eseguendo, se il fornitore le dà un id.
+        const result = await tool.run(input as never, deps.callId !== undefined ? { ...contesto, callId: deps.callId } : contesto)
         /*
          * ⛔ A5 — la verifica DEGRADA un successo che non regge.
          *

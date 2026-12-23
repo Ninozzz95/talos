@@ -21,8 +21,11 @@
  */
 import { talosRisultatoSenzaInvolucro, type TalosAttrezzoDelGiro, type TalosVoceDelBlocco } from '@/lib/chat/sequenzaDelTurno'
 import { testoPerLoSchermoR4 } from '@/lib/harness/r4/confineDatiR4'
-import { leggiEsitoComandoR4 } from '@/lib/harness/r4/esitoAttrezzoR4'
+import { esitoNegatoR4, leggiEsitoComandoR4 } from '@/lib/harness/r4/esitoAttrezzoR4'
+import { comandoPerLoSchermoR4 } from '@/lib/harness/r4/maschereArgomentiR4'
+import { TALOS_METADATA_APPROVAZIONE, type VoceApprovazioneR4 } from '@/lib/harness/r4/approvazioneChiave'
 import { TALOS_METADATA_PIANO, type VocePianoR4 } from '@/lib/harness/r4/pianoChiave'
+import { testoProcessiR4 } from '@/lib/harness/r4/processiR4'
 import { oscuraFormeDiSegreto, oscuraPerStruttura } from '../../../../harness-ui/src/forme-di-segreto.mjs'
 
 export type TalosSpecieDelPasso = 'web' | 'file' | 'comando' | 'piano' | 'pensiero' | 'altro'
@@ -60,6 +63,10 @@ export interface TalosPassoDelRiepilogo {
     inCorso: boolean
     /** `errore` or `interrotta` (the PC's own split, `fallimentiDelGruppoR4`): the warning triangle and the «Non riusciti» filter. */
     nonRiuscito: boolean
+    /** The person said no on the card (`esitoNegatoR4`, a `non-eseguita`): «denied by you», never «ran» nor «failed». */
+    negato?: true
+    /** Its permission card is still open under the turn (`talosApprovazioneInAttesa`): «waiting for your yes», never «ran». */
+    inAttesa?: true
     esito?: TalosAttrezzoDelGiro['esito']
     /** The row's short detail as the row already had it (query, site, path): masked upstream. */
     dettaglio: string | null
@@ -230,7 +237,7 @@ function linkDelPasso(attrezzo: TalosAttrezzoDelGiro, argomenti: Record<string, 
     return sito && attrezzo.name !== 'web_search' ? { url: null, sito, resto: null } : undefined
 }
 
-function passoDaAttrezzo(attrezzo: TalosAttrezzoDelGiro, inCorso: boolean, chiave: string): TalosPassoDelRiepilogo {
+function passoDaAttrezzo(attrezzo: TalosAttrezzoDelGiro, inCorso: boolean, chiave: string, cartaAperta = false): TalosPassoDelRiepilogo {
     const specie = specieDi(attrezzo.name)
     const argomenti = argomentiMascherati(attrezzo.argomenti)
     // the chat's results carry the boundary written for the model (`talosRisultatoSenzaInvolucro`): the person reads what is inside
@@ -242,6 +249,9 @@ function passoDaAttrezzo(attrezzo: TalosAttrezzoDelGiro, inCorso: boolean, chiav
         inCorso,
         nonRiuscito: !inCorso && (attrezzo.esito === 'errore' || attrezzo.esito === 'interrotta'),
         ...(attrezzo.esito ? { esito: attrezzo.esito } : {}),
+        // the call the open card is about: saved without a result and without an outcome (`eventiR4.ts`, K3-AP1)
+        ...(cartaAperta && !inCorso && !attrezzo.esito && !attrezzo.risultato ? { inAttesa: true as const } : {}),
+        ...(!inCorso && attrezzo.esito === 'non-eseguita' && esitoNegatoR4(talosRisultatoSenzaInvolucro(attrezzo.risultato?.contenuto ?? '')) ? { negato: true as const } : {}),
         dettaglio: attrezzo.detail,
         ...(argomenti ? { argomenti } : {}),
         ...(risultato !== undefined ? { risultato } : {}),
@@ -270,6 +280,7 @@ function passoDaAttrezzo(attrezzo: TalosAttrezzoDelGiro, inCorso: boolean, chiav
 export function talosPassiDelRiepilogo(
     voci: readonly TalosVoceDelBlocco[],
     piani: readonly TalosPianoApprovato[] = [],
+    cartaAperta = false,
 ): TalosPassoDelRiepilogo[] {
     const passi: TalosPassoDelRiepilogo[] = []
     voci.forEach((voce, indice) => {
@@ -279,7 +290,7 @@ export function talosPassiDelRiepilogo(
             if (testo) passi.push({ chiave, specie: 'pensiero', nome: '', inCorso: false, nonRiuscito: false, dettaglio: null, testo })
             return
         }
-        passi.push(passoDaAttrezzo(voce.riga.attrezzo, voce.riga.inCorso, chiave))
+        passi.push(passoDaAttrezzo(voce.riga.attrezzo, voce.riga.inCorso, chiave, cartaAperta))
     })
     piani.forEach((piano, indice) => {
         passi.push({
@@ -325,6 +336,21 @@ export interface TalosVoceDelCodice {
     file: { nuovo: boolean; aggiunte: number; rimozioni: number; righe: TalosRigaDiff[] } | null
 }
 
+/**
+ * ⛔ Porto della cura 0.2.9 (giudice, 19/12/2026 notte): the page computes `bersaglio` from the RAW arguments (`app.js`,
+ * `bersaglioAttrezzo`: a `shell` call's command cut at 60), and it became the step's `detail` unmasked: the sheet's row, the title
+ * of an interrupted step and a command step without arguments (`comandoDelPasso`, the fallback on `attrezzo.detail`) showed its
+ * secrets. It goes through the phone's command mask (`comandoPerLoSchermoR4`, like Processes and the queue strip); a one-line
+ * detail drops the card's doubt line the mask puts in front of a command cut inside a quote, only when the mask added it.
+ * Hermes masks the display copy of tool args (`agent/display.py:327`, `redact_tool_args_for_display`).
+ */
+function bersaglioPerLoSchermo(vero: string | null): string | null {
+    if (!vero) return null
+    const coperto = comandoPerLoSchermoR4(vero)
+    const a = coperto.indexOf('\n')
+    return a > 0 && coperto.startsWith('[') && !vero.startsWith(coperto.slice(0, a)) ? coperto.slice(a + 1) : coperto
+}
+
 /** The steps of a Code group: the same model as the chat and Code on r4, with the page's own diff where it has one. */
 export function talosPassiDelCodice(voci: readonly TalosVoceDelCodice[]): TalosPassoDelRiepilogo[] {
     const blocco: TalosVoceDelBlocco[] = voci.map((voce) => ({
@@ -333,9 +359,12 @@ export function talosPassiDelCodice(voci: readonly TalosVoceDelCodice[]): TalosP
             inCorso: voce.esito === null && voce.interrotta !== true,
             attrezzo: {
                 name: voce.nome,
-                detail: voce.bersaglio || null,
+                detail: bersaglioPerLoSchermo(voce.bersaglio),
                 // the same word r4 gives a call its turn left without a result (`eventiR4.ts`, `esito: 'interrotta'`)
-                ...(voce.esito === null && voce.interrotta === true ? { esito: 'interrotta' as const } : voce.problema ? { esito: 'errore' as const } : {}),
+                // the person's no on the card is decided before the page's problem flag, as `esitoDellaChiamataR4` (a no is not a failure)
+                ...(voce.esito === null && voce.interrotta === true ? { esito: 'interrotta' as const }
+                    : voce.esito !== null && esitoNegatoR4(testoPerLoSchermoR4(voce.esito)) ? { esito: 'non-eseguita' as const }
+                        : voce.problema ? { esito: 'errore' as const } : {}),
                 ...(voce.argomenti ? { argomenti: voce.argomenti } : {}),
                 // the kernel's data boundaries are words for the model (`confineDatiR4.ts`)
                 ...(voce.esito !== null ? { risultato: { contenuto: testoPerLoSchermoR4(voce.esito) } } : {}),
@@ -348,13 +377,25 @@ export function talosPassiDelCodice(voci: readonly TalosVoceDelCodice[]): TalosP
         return {
             ...passo,
             file: {
-                percorso: passo.file?.percorso || voci[indice]!.bersaglio || '',
+                percorso: passo.file?.percorso || passo.dettaglio || '', // the masked bersaglio, never the page's raw one
                 creato: file.nuovo,
                 aggiunte: file.aggiunte,
                 tolte: file.nuovo ? 0 : file.rimozioni,
                 diff: file.righe.map((riga) => ({ segno: riga.segno === '-' ? '-' : '+', numero: typeof riga.numero === 'number' ? riga.numero : null, testo: String(riga.testo ?? '') })),
             },
         }
+    })
+}
+
+/**
+ * ⛔ Giudice 19/12/2026 11:20: a permission card still waiting for the person (`approvazione` with `esito: null`, `eventiR4.ts`)
+ * among the r4 cards right under a reply. On `ApprovalRequested` the part already said becomes a saved message with the call's row
+ * still without a result, and its pill read «Ran a command» while nothing had run.
+ */
+export function talosApprovazioneInAttesa(carte: readonly { metadata?: Record<string, unknown> }[]): boolean {
+    return carte.some((carta) => {
+        const voce = carta.metadata?.[TALOS_METADATA_APPROVAZIONE] as VoceApprovazioneR4 | undefined
+        return Boolean(voce) && voce!.esito === null
     })
 }
 
@@ -407,7 +448,7 @@ export function talosPrimeRighe(testo: string, quante = TALOS_RIGHE_USCITA_COMAN
 type Traduci = (chiave: string, valori?: Record<string, string | number>) => string
 
 /** «Letto github.com», «Cercato sul web», «Eseguendo un comando…»: the step's title, live or done. */
-export function talosTitoloDelPasso(passo: TalosPassoDelRiepilogo, t: Traduci, parola?: string): string {
+export function talosTitoloDelPasso(passo: TalosPassoDelRiepilogo, t: Traduci, parola?: string, lingua = 'en'): string {
     if (passo.specie === 'pensiero') return primaRiga(passo.testo ?? '')
     if (passo.specie === 'piano' && passo.nome === '') return t('riepilogo.pianoApprovato')
     const vivo = passo.inCorso
@@ -420,6 +461,13 @@ export function talosTitoloDelPasso(passo: TalosPassoDelRiepilogo, t: Traduci, p
         const cosa = primaRiga(passo.comando?.testo ?? '') || sito || (passo.file?.percorso ? nomeDelFile(passo.file.percorso) : null) || parola || passo.nome
         return t('riepilogo.interrotto', { cosa })
     }
+    /*
+     * ⛔ Pad 19/12/2026 (porti, 08:48): a command the person denied on the card said «Ran a command». It never ran: the Processes
+     * words, shaped as the chat row's `parolaDellEsitoR4` and the desktop's «{nome}: not allowed» (`legacy/app.js:26752`).
+     */
+    if (passo.negato) return `${parola ?? passo.nome}: ${testoProcessiR4('processi.process.deniedByYou', lingua)}`
+    // giudice 19/12/2026: the card is still open, nothing ran yet (Codex says «Waiting for approval.», agents_overview_details.rs:214)
+    if (passo.inAttesa) return `${parola ?? passo.nome}: ${t('riepilogo.inAttesaDelTuoSi')}`
     if (passo.nonRiuscito && passo.specie !== 'comando') {
         const cosa = sito ?? (passo.file?.percorso ? nomeDelFile(passo.file.percorso) : null) ?? parola ?? passo.nome
         return t('riepilogo.nonRiuscito', { cosa })
@@ -483,12 +531,12 @@ export interface TalosFraseDellaPillola {
  * stays out of the words — and every failed step is counted by the warning (`falliti`), the sheet's «Failed N». When the last
  * step's kind has more steps, the bold part is that kind with its count («Read 2 files»), not one of them.
  */
-export function talosFraseDellaPillola(passi: readonly TalosPassoDelRiepilogo[], t: Traduci, parola: (nome: string) => string | undefined): TalosFraseDellaPillola {
+export function talosFraseDellaPillola(passi: readonly TalosPassoDelRiepilogo[], t: Traduci, parola: (nome: string) => string | undefined, lingua = 'en'): TalosFraseDellaPillola {
     const azioni = passi.filter((passo) => passo.specie !== 'pensiero')
     const vivo = [...azioni].reverse().find((passo) => passo.inCorso)
     const ultimo = vivo ?? azioni.at(-1) ?? passi.at(-1) ?? null
     if (!ultimo) return { forte: '', resto: '', passo: null, falliti: 0 }
-    const titolo = talosTitoloDelPasso(ultimo, t, parola(ultimo.nome))
+    const titolo = talosTitoloDelPasso(ultimo, t, parola(ultimo.nome), lingua)
     if (vivo) return { forte: titolo, resto: '', passo: ultimo, falliti: 0 }
     const nonRiusciti = azioni.filter((passo) => passo.nonRiuscito).length
     // the bold title already says «Failed: …» for its own step: the warning only for the others
@@ -502,8 +550,9 @@ export function talosFraseDellaPillola(passi: readonly TalosPassoDelRiepilogo[],
     }
     const gruppo = gruppoDellaPillola(ultimo)
     const nelGruppo = gruppo ? conte.get(gruppo) ?? 0 : 0
-    const forte = gruppo && !titoloFallito && nelGruppo > 1 ? maiuscola(fraseDelGruppo(gruppo, nelGruppo, t)) : titolo
-    if (gruppo) conte.delete(gruppo)
+    // a denied last step keeps its own title («Command: denied by you»), and the commands that did run stay in the words
+    const forte = gruppo && !titoloFallito && !ultimo.negato && !ultimo.inAttesa && nelGruppo > 1 ? maiuscola(fraseDelGruppo(gruppo, nelGruppo, t)) : titolo
+    if (gruppo && !ultimo.negato && !ultimo.inAttesa) conte.delete(gruppo)
     const parti = ORDINE_DELLA_PILLOLA.filter((chiave) => conte.has(chiave)).map((chiave) => fraseDelGruppo(chiave, conte.get(chiave)!, t))
     if (!parti.length) return { forte, resto: '', passo: ultimo, falliti }
     const ultima = parti.pop()!
@@ -537,9 +586,12 @@ function maiuscola(testo: string): string {
     return testo ? `${testo.charAt(0).toLocaleUpperCase()}${testo.slice(1)}` : testo
 }
 
-/** The words say what was done: a command that failed still ran (exit 127); a page or a file that failed was not read or changed. */
+/**
+ * The words say what was done: a command that failed still ran (exit 127); a page or a file that failed was not read or changed;
+ * a step the person denied was not done at all.
+ */
 function fattoDavvero(passo: TalosPassoDelRiepilogo): boolean {
-    return !passo.nonRiuscito || passo.specie === 'comando'
+    return !passo.negato && !passo.inAttesa && (!passo.nonRiuscito || passo.specie === 'comando')
 }
 
 function gruppoDellaPillola(passo: TalosPassoDelRiepilogo): GruppoDellaPillola | null {

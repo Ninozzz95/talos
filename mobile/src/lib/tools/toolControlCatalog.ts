@@ -66,20 +66,19 @@ export interface TalosAgentToolControl {
 /** Settings-only metadata; executable-factory conformance is test-guarded. */
 export const TALOS_AGENT_TOOL_CONTROLS = Object.freeze([
     // I nomi dei file sono scritti da chi li ha portati: possono contenere istruzioni.
-    { id: 'library_list', group: 'library', actions: ['read'] },
-    { id: 'library_search', group: 'library', actions: ['read'] },
+    { id: 'library_find', group: 'library', actions: ['read'] },
     // Il contenuto di un documento è il vettore classico dell'iniezione indiretta.
     { id: 'library_read', group: 'library', actions: ['read'] },
     // Metadati nostri, non testo di qualcun altro.
     { id: 'library_file_origin', group: 'library', actions: ['read'] },
     // Le note sono già marcate «non attendibili» in tutta l'app.
-    { id: 'notes_list', group: 'personal', actions: ['read'] },
-    { id: 'tasks_list', group: 'personal', actions: ['read'] },
-    { id: 'memory_search', group: 'personal', actions: ['read'] },
+    { id: 'notes_find', group: 'personal', actions: ['read'] },
+    { id: 'tasks_find', group: 'personal', actions: ['read'] },
+    { id: 'memory_find', group: 'personal', actions: ['read'] },
     // L'unico tool che non tocca niente di nessuno.
     { id: 'time_now', group: 'personal', actions: ['read'] },
     // Stessa storia di `memory_write`: esisteva e il catalogo non lo sapeva.
-    { id: 'research_list', group: 'personal', actions: ['read'] },
+    { id: 'research_find', group: 'personal', actions: ['read'] },
     { id: 'research_start', group: 'personal', actions: ['write', 'outbound'] },
     { id: 'research_read', group: 'personal', actions: ['read'] },
     { id: 'research_rename', group: 'personal', actions: ['write'] },
@@ -106,7 +105,7 @@ export const TALOS_AGENT_TOOL_CONTROLS = Object.freeze([
     { id: 'tasks_delete', group: 'personal', actions: ['write'] },
     // Esce dal dispositivo E porta dentro testo di altri: due terzi della trifecta in un tool solo.
     { id: 'web_search', group: 'web', actions: ['outbound','write'], richiede: 'motoreDiRicerca' },
-    { id: 'web_read', group: 'web', actions: ['outbound','write'], richiede: 'motoreDiRicerca' },
+    { id: 'naviga', group: 'web', actions: ['outbound','write'], richiede: 'motoreDiRicerca' },
     { id: 'document_create', group: 'create', actions: ['write'] },
     // Il prompt esce verso il provider: è trasmissione, anche se sembra creazione.
     { id: 'generate_image', group: 'create', actions: ['write','outbound'] },

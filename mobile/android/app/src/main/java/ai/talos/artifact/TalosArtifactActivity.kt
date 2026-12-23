@@ -147,6 +147,26 @@ class TalosArtifactActivity : AppCompatActivity() {
                 view: WebView,
                 request: WebResourceRequest,
             ): Boolean = true
+
+            /**
+             * ⛔ P012 (0.1.54): sotto la lista delle connessioni (`TalosArtifactPathHandler.LISTA_CONNESSIONI`) una cornice
+             * figlia che crea `RTCPeerConnection` fa chiudere a Chromium il processo che la disegna (misurato sul PC,
+             * `harness-ui/desktop/finestra-artefatto.mjs`, giro di sicurezza 3). Senza questo metodo Android fa cadere l'app
+             * intera (`WebViewClient.onRenderProcessGone`, il ritorno di serie è false). La caduta si prende qui: la WebView
+             * morta si stacca e si distrugge, la finestra si chiude. Come Hermes (`challenge-window.ts:293`) e il DeepSeek
+             * harness (`platform-view.ts:169`), che chiudono la vista il cui processo è caduto.
+             */
+            override fun onRenderProcessGone(
+                view: WebView,
+                detail: android.webkit.RenderProcessGoneDetail,
+            ): Boolean {
+                Log.w(TAG, "artifact renderer gone (crash=${detail.didCrash()}), finestra chiusa")
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.destroy()
+                if (this@TalosArtifactActivity.webView === view) this@TalosArtifactActivity.webView = null
+                finish()
+                return true
+            }
         }
 
         webView.webChromeClient = object : WebChromeClient() {
@@ -214,10 +234,12 @@ class TalosArtifactActivity : AppCompatActivity() {
         settings.mediaPlaybackRequiresUserGesture = true
     }
 
+    /** ⛔ P012 (0.1.54): anche una WebView sotto la 152, che ignora la lista delle connessioni, resta chiusa ([TalosArtifactWebView]). */
     private fun isolationAvailable(): Boolean =
         WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
             && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROCESS)
             && WebViewCompat.isMultiProcessEnabled()
+            && TalosArtifactWebView.versioneBasta(WebViewCompat.getCurrentWebViewPackage(this)?.versionName)
 
     /**
      * ⛔ Non è un file di layout XML: un pulsante "riprova" o un testo

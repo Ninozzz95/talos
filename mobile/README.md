@@ -654,4 +654,4 @@ Using AI this heavily to build software is a legitimate point of disagreement. T
 
 [GNU Affero General Public License v3.0 only (AGPL-3.0-only)](../LICENSE), as the whole repository.
 
-Third-party components and shipped-binary provenance are documented in [NOTICE](NOTICE).
+Third-party components and shipped-binary provenance are documented in [NOTICE](../NOTICE).

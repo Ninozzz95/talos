@@ -1,8 +1,10 @@
 package ai.talos.agent
 
 import android.accessibilityservice.AccessibilityService
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.InputType
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -73,7 +75,29 @@ class TalosOcchio : AccessibilityService() {
          * qui, per ordinare prima di assegnare gli indici.
          */
         val riquadro: android.graphics.Rect = android.graphics.Rect(),
+        /**
+         * ⛔ Riga 18 (ASS-151, decisione 133): il campo è segreto — `isPassword()` o un `inputType` da password. Attraversa il
+         * ponte e si ferma alle protezioni del pilota (`protezioniDelTelefono.ts`): il modello non lo vede, zero token. Per un
+         * campo segreto [etichetta] è solo suggerimento o descrizione, MAI il testo (vedi [talosEtichettaDelCampoSegreto]).
+         */
+        val segreto: Boolean = false,
+        val tipoInput: Int = 0,
+        /**
+         * ⛔ Riga 18, cura del revisore (punto 1): SOLO per i campi, e solo per le protezioni (zero token). [etichetta] di un campo
+         * pieno è il suo contenuto: «Importo» con dentro «10» si chiamava «10». [nomeCampo] è il nome vero (suggerimento, etichetta
+         * collegata o descrizione, [talosNomeDelCampo]), [contenuto] ciò che c'è scritto, mai per un campo segreto
+         * ([talosContenutoDelCampo]).
+         */
+        val nomeCampo: String? = null,
+        val contenuto: String = "",
     )
+
+    /**
+     * ⛔ Riga 18, cura del revisore (punto 2): la finestra attiva PER LE PROTEZIONI, mai per il modello. Il pilota vede solo ciò che
+     * si tocca: il testo di un dialogo («Eliminare definitivamente 1 file?») e un prezzo a schermo («Totale 23,50 €») non si toccano,
+     * e senza di loro il nucleo non riconosce né la domanda di cancellazione né la cassa.
+     */
+    data class Finestra(val pacchetto: String, val titolo: String, val modale: Boolean, val testi: List<String>)
 
     override fun onServiceConnected() {
         vivo = this
@@ -262,14 +286,33 @@ class TalosOcchio : AccessibilityService() {
                 n.isClickable || n.isLongClickable -> "tocca"
                 else -> continue
             }
-            val propria = (n.text ?: n.contentDescription ?: "").toString().trim()
+            /*
+             * ⛔⛔ Riga 18 (ASS-163): il testo di un campo SEGRETO non si legge mai — né per il modello, né per la storia, né per la
+             * traccia. Android di solito lo maschera già, ma una password «visibile» o una vista fatta a mano lo consegnano in chiaro.
+             */
+            val segreto = n.isPassword || talosTipoSegreto(n.inputType)
+            /*
+             * ⛔ Cura del revisore (punti 1 e 4): l'etichetta COLLEGATA (`android:labelFor`, `getLabeledBy`) è il nome di un campo o di
+             * un cursore che non ne ha uno suo. Un cursore senza nome non si imposta più (le protezioni non sanno che cosa sposta).
+             */
+            val collegata = if (tipo == "campo" || tipo == "cursore") {
+                n.labeledBy?.let { (it.text ?: it.contentDescription)?.toString()?.trim() }.orEmpty()
+            } else {
+                ""
+            }
+            val propria = if (segreto) {
+                talosEtichettaDelCampoSegreto(n.hintText, n.contentDescription)
+            } else {
+                (n.text ?: n.contentDescription)?.toString()?.trim().orEmpty()
+                    .ifEmpty { if (tipo == "cursore") collegata else "" }
+            }
             /*
              * ⛔ Il recupero NON si fa sui contenitori che scorrono: uno
              * scorrimento non ha bisogno di un nome per essere fatto, e
              * battezzarli sarebbe testo pagato per niente. Misurati: 4 dei 54
              * muti sulle tre schermate di prova.
              */
-            val etichetta = if (propria.isNotEmpty() || tipo == "scorri") {
+            val etichetta = if (propria.isNotEmpty() || tipo == "scorri" || segreto) {
                 propria
             } else {
                 nomeDalSottoalbero(n)
@@ -286,6 +329,14 @@ class TalosOcchio : AccessibilityService() {
                     inLista = inLista,
                     scala = n.rangeInfo?.let { Triple(it.min, it.max, it.current) },
                     riquadro = riquadro,
+                    segreto = segreto,
+                    tipoInput = n.inputType,
+                    nomeCampo = if (tipo == "campo") talosNomeDelCampo(n.hintText, collegata, n.contentDescription) else null,
+                    contenuto = if (tipo == "campo") {
+                        talosContenutoDelCampo(n.text, n.hintText, n.isShowingHintText, segreto)
+                    } else {
+                        ""
+                    },
                 ),
             )
         }
@@ -350,6 +401,50 @@ class TalosOcchio : AccessibilityService() {
                 "ancora ciechi $muti, ${SystemClock.uptimeMillis() - t0} ms",
         )
         return fuori
+    }
+
+    /**
+     * ⛔⛔ Riga 18, cura del revisore (punto 2): la finestra attiva per le protezioni — il pacchetto, il titolo del dialogo
+     * (`alertTitle`) o del riquadro (`paneTitle`), se è un dialogo, e i testi che contano: in un dialogo tutti (il messaggio, la
+     * domanda), fuori solo quelli con un prezzo ([talosHaUnPrezzo]). Mai un campo, mai un segreto. NON va al modello: il ponte la
+     * manda accanto agli elementi, e `talosOsservazione()` non la legge.
+     *
+     * Il dialogo si riconosce dagli id che Android e AppCompat danno a titolo e messaggio (gli stessi che `confermaDialogo` cerca),
+     * o da una finestra che galleggia sopra l'app ([talosFinestraGalleggiante]).
+     */
+    fun finestra(): Finestra? {
+        val radice = rootInActiveWindow ?: return null
+        val pacchetto = radice.packageName?.toString().orEmpty()
+        fun primoTesto(id: String): String? = try {
+            radice.findAccessibilityNodeInfosByViewId(id).orEmpty()
+                .firstNotNullOfOrNull { n -> n.text?.toString()?.trim()?.takeIf { it.isNotEmpty() } }
+        } catch (_: RuntimeException) {
+            null
+        }
+        val titoloDialogo = primoTesto("android:id/alertTitle")
+            ?: if (pacchetto.isNotEmpty()) primoTesto("$pacchetto:id/alertTitle") else null
+        val messaggio = primoTesto("android:id/message")
+        val riquadro = if (Build.VERSION.SDK_INT >= 28) radice.paneTitle?.toString()?.trim().orEmpty() else ""
+        val bordi = android.graphics.Rect().also { radice.getBoundsInScreen(it) }
+        val schermo = resources.displayMetrics
+        val modale = titoloDialogo != null || messaggio != null ||
+            talosFinestraGalleggiante(bordi.left, bordi.top, bordi.right, bordi.bottom, schermo.widthPixels, schermo.heightPixels)
+        val grezzi = mutableListOf<String>()
+        if (messaggio != null) grezzi.add(messaggio)
+        val coda = ArrayDeque<AccessibilityNodeInfo>()
+        coda.addLast(radice)
+        var visti = 0
+        while (coda.isNotEmpty() && visti < MAX_NODI_FINESTRA) {
+            val n = coda.removeFirst()
+            visti += 1
+            // ⛔ Dentro un campo non si scende e non si legge: è ciò che la persona scrive, e può essere un segreto.
+            if (n.isEditable || n.isPassword || talosTipoSegreto(n.inputType)) continue
+            for (i in 0 until n.childCount) n.getChild(i)?.let { coda.addLast(it) }
+            if (!n.isVisibleToUser) continue
+            val testo = (n.text ?: n.contentDescription)?.toString()?.trim().orEmpty()
+            if (testo.isNotEmpty() && (modale || talosHaUnPrezzo(testo))) grezzi.add(testo)
+        }
+        return Finestra(pacchetto, titoloDialogo ?: riquadro, modale, talosTestiDellaFinestra(grezzi))
     }
 
     /** `RecyclerView`, `ListView`, `GridView`, `ViewPager`: liste che non si dichiarano scorribili. */
@@ -419,6 +514,8 @@ class TalosOcchio : AccessibilityService() {
         while (coda.isNotEmpty() && visti < MAX_NODI_SOTTOALBERO) {
             val f = coda.removeFirst()
             visti += 1
+            // ⛔ Riga 18: un campo segreto nel sottoalbero non presta il suo testo al nome del padre (né i suoi figli).
+            if (f.isPassword || talosTipoSegreto(f.inputType)) continue
             val t = (f.text ?: f.contentDescription ?: "").toString().trim()
             if (t.isNotEmpty()) return t
             for (i in 0 until f.childCount) f.getChild(i)?.let { coda.addLast(it) }
@@ -509,7 +606,14 @@ class TalosOcchio : AccessibilityService() {
              * ⇒ Un parametro che il modello produce e nessuno legge è peggio di
              * un parametro assente: l'assente lo vedi, questo no.
              */
-            "scorri" -> e.nodo.performAction(versoDelloScorrimento(direzione))
+            /*
+             * ⛔ Cura del revisore (punto 4): su un cursore `ACTION_SCROLL_FORWARD` è un passo AVANTI del valore. Un cursore si
+             * imposta (`imposta`, che rilegge il valore), non si scorre: lo scorrimento qui aggirava le protezioni di «imposta».
+             */
+            "scorri" -> {
+                if (e.nodo.rangeInfo != null) return "cursoreSiImposta"
+                e.nodo.performAction(versoDelloScorrimento(direzione))
+            }
             /*
              * ⭐⭐ I CURSORI SI IMPOSTANO, NON SI TRASCINANO.
              *
@@ -721,6 +825,9 @@ class TalosOcchio : AccessibilityService() {
          */
         private const val MAX_NODI_SOTTOALBERO = 40
 
+        /** Riga 18 (punto 2): quanti nodi si guardano per i testi della finestra. Un dialogo ne ha una ventina. */
+        private const val MAX_NODI_FINESTRA = 400
+
         /**
          * ⛔ Quanti passi al massimo per portare un cursore dove è stato chiesto.
          *
@@ -825,4 +932,112 @@ class TalosOcchio : AccessibilityService() {
         /** Una mano ha interagito da quando il freno è stato armato? */
         fun manoVistaDagliEventi(): Boolean = manoVista
     }
+}
+
+/**
+ * ⛔⛔ Riga 18 (ASS-163) — UN CAMPO È SEGRETO DAL SUO TIPO.
+ *
+ * Serve all'occhio del pilota (`TalosOcchio.interattivi`, insieme a `isPassword()`) e al testo che l'assistente legge dallo schermo
+ * (`TalosAssistente.raccogliTesto`), dove c'è solo `ViewNode.inputType`. Per i campi normali Android toglie già il testo (AOSP
+ * `TextView.onProvideStructure`: il testo entra solo se `!isPassword || viewFor == AUTOFILL || viewFor == CONTENT_CAPTURE`); restano
+ * le viste fatte a mano e la password VISIBILE, che `isPassword()` non segna. Classe e variante si confrontano insieme:
+ * `TYPE_NUMBER_VARIATION_PASSWORD` ha lo stesso valore di `TYPE_TEXT_VARIATION_URI`.
+ */
+internal fun talosTipoSegreto(tipo: Int): Boolean {
+    val classe = tipo and InputType.TYPE_MASK_CLASS
+    val variante = tipo and InputType.TYPE_MASK_VARIATION
+    return when (classe) {
+        InputType.TYPE_CLASS_TEXT -> variante == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            variante == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+            variante == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+        InputType.TYPE_CLASS_NUMBER -> variante == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        else -> false
+    }
+}
+
+/**
+ * ⛔ Riga 18: il nome di un campo segreto — il suggerimento («Password», «PIN») o la descrizione, MAI il testo scritto dentro. Senza
+ * nessuno dei due resta vuoto: un campo senza nome si vede lo stesso (`campo ""`), un segreto letto no.
+ */
+internal fun talosEtichettaDelCampoSegreto(suggerimento: CharSequence?, descrizione: CharSequence?): String {
+    val dalSuggerimento = suggerimento?.toString()?.trim().orEmpty()
+    if (dalSuggerimento.isNotEmpty()) return dalSuggerimento
+    return descrizione?.toString()?.trim().orEmpty()
+}
+
+/**
+ * ⛔ Riga 18, cura del revisore (punto 1): il NOME di un campo per le protezioni — il suggerimento, l'etichetta collegata o la
+ * descrizione, in quest'ordine. Mai il contenuto: «Importo» con dentro «10» si chiama «Importo».
+ */
+internal fun talosNomeDelCampo(suggerimento: CharSequence?, collegata: CharSequence?, descrizione: CharSequence?): String {
+    for (candidato in listOf(suggerimento, collegata, descrizione)) {
+        val t = candidato?.toString()?.trim().orEmpty()
+        if (t.isNotEmpty()) return t
+    }
+    return ""
+}
+
+/** Quanto contenuto di un campo arriva alle protezioni: un importo, un IBAN, un destinatario ci stanno. */
+internal const val TALOS_MAX_CONTENUTO_CAMPO = 200
+
+/**
+ * ⛔ Riga 18, cura del revisore (punto 1): il CONTENUTO di un campo per le protezioni. Vuoto per un campo segreto, e vuoto quando il
+ * campo mostra il suggerimento (Android dà il suggerimento come testo di un campo vuoto).
+ */
+internal fun talosContenutoDelCampo(
+    testo: CharSequence?,
+    suggerimento: CharSequence?,
+    mostraIlSuggerimento: Boolean,
+    segreto: Boolean,
+): String {
+    if (segreto || mostraIlSuggerimento) return ""
+    val t = testo?.toString()?.trim().orEmpty()
+    if (t.isEmpty() || t == suggerimento?.toString()?.trim()) return ""
+    return t.take(TALOS_MAX_CONTENUTO_CAMPO)
+}
+
+/*
+ * Un prezzo: un simbolo di valuta accanto a una cifra, una sigla prima o dopo l'importo. È la stessa forma del nucleo del PC
+ * (`PREZZO` e `IMPORTO_CON_VALUTA` in `harness-ui/src/computer-use/protezioni.mjs`): qui serve solo a scegliere quali testi mandare,
+ * il riconoscimento resta del nucleo.
+ */
+private val PREZZO = Regex(
+    "(?:[€$£¥₹]\\s?\\d|\\d[\\d.,]*\\s?(?:€|\\$|£|eur|euro|usd|chf|gbp)(?![\\p{L}])|(?<![\\p{L}])(?:eur|usd|chf|gbp)\\s?\\d)",
+    RegexOption.IGNORE_CASE,
+)
+
+/** Riga 18 (punto 2): il testo ha un prezzo? Solo i testi con un prezzo escono da una finestra che non è un dialogo. */
+internal fun talosHaUnPrezzo(testo: String): Boolean = PREZZO.containsMatchIn(testo)
+
+internal const val TALOS_MAX_TESTI_FINESTRA = 12
+internal const val TALOS_MAX_TESTO_FINESTRA = 160
+
+/** Riga 18 (punto 2): i testi della finestra, ripuliti, senza doppioni, tagliati e contati. */
+internal fun talosTestiDellaFinestra(grezzi: List<String>): List<String> = grezzi.asSequence()
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+    .map { it.take(TALOS_MAX_TESTO_FINESTRA) }
+    .distinct()
+    .take(TALOS_MAX_TESTI_FINESTRA)
+    .toList()
+
+/**
+ * ⛔ Riga 18, cura del revisore (punto 2): la finestra GALLEGGIA sopra l'app — al più il 95% dello schermo in larghezza (il dialogo di
+ * Android in verticale è largo proprio il 95%, ricontrollo 2c) E più bassa dello schermo, e
+ * staccata dai bordi. Così si riconosce un dialogo senza gli id di Android (Compose, viste fatte a mano). Lo schermo diviso è alto
+ * come lo schermo, un pannello in fondo tocca i bordi: nessuno dei due è un dialogo.
+ */
+internal fun talosFinestraGalleggiante(
+    sinistra: Int,
+    alto: Int,
+    destra: Int,
+    basso: Int,
+    larghezzaSchermo: Int,
+    altezzaSchermo: Int,
+): Boolean {
+    if (larghezzaSchermo <= 0 || altezzaSchermo <= 0 || destra <= sinistra || basso <= alto) return false
+    val larga = destra - sinistra
+    val alta = basso - alto
+    return larga <= larghezzaSchermo * 0.95 && alta < altezzaSchermo * 0.9 &&
+        sinistra > 0 && alto > 0 && destra < larghezzaSchermo
 }
