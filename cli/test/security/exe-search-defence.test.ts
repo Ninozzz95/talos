@@ -7,12 +7,13 @@
  */
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {copyFileSync,existsSync,mkdtempSync,readdirSync,readFileSync,rmSync} from 'node:fs';
+import {copyFileSync,existsSync,mkdtempSync,readdirSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {MXC_CHILD_ENVIRONMENT_NAMES} from '../../src/security/mxc-execution-backend.ts';
+import {removeTemp,withCleanup} from '../support/remove-temp.ts';
 
 const MAIN=fileURLToPath(new URL('../../src/main.ts',import.meta.url));
 const DIST=fileURLToPath(new URL('../../dist/',import.meta.url));
@@ -60,9 +61,9 @@ test('the sandbox children get the variable too',()=>{
   assert.ok(MXC_CHILD_ENVIRONMENT_NAMES.includes('NoDefaultCurrentDirectoryInExePath'));
 });
 
-test('a bare program name never runs a copy planted in the working folder',{skip:process.platform!=='win32'?'Windows only':false},()=>{
+test('a bare program name never runs a copy planted in the working folder',{skip:process.platform!=='win32'?'Windows only':false},async()=>{
   const folder=mkdtempSync(join(tmpdir(),'talos-exe-search-'));
-  try{
+  await withCleanup(()=>{
     copyFileSync(process.execPath,join(folder,'git.exe'));
     const env={...process.env};delete env.NoDefaultCurrentDirectoryInExePath;
     const launch=(defence:boolean)=>{
@@ -71,5 +72,5 @@ test('a bare program name never runs a copy planted in the working folder',{skip
     };
     assert.match(launch(false),/^v\d+\./u,'without the defence Windows ran the planted copy (the measurement still holds)');
     assert.match(launch(true),/^git version /u,'with the defence the real git ran');
-  }finally{rmSync(folder,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
+  },()=>removeTemp(folder));
 });

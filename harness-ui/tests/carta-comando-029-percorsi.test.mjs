@@ -72,7 +72,8 @@ test('P029-03 CLI dal sorgente carica le maschere del nucleo, forma larga di ser
   assert.equal(kernelArgumentMasksLoaded(), true);
   assert.equal(maskArgumentText(originale), 'echo X_TOKEN=[redacted]');
   for (const [command, atteso] of casi) {
-    assert.equal(maskToolArguments({ command }).command, atteso);
+    // 113: the terminal says the kernel's notice in English; the masks are the same
+    assert.equal(maskToolArguments({ command }).command, atteso.replaceAll('[questo valore viene eseguito]', '[this value is executed]'));
     assert.equal(cleanKernelArguments(argomentiPerLaCarta({ command }).argomenti, (s) => s).command, atteso);
   }
 });

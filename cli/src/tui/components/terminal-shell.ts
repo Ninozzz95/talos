@@ -3,7 +3,7 @@ import {displayWidth,truncateDisplay} from '../text-width.ts';
 import {sanitizeStatus} from './footer.ts';
 import type {BusyKind} from './status-indicator.ts';
 import type {AgentRosterRow} from '../agent-roster.ts';
-import type {UiBusyInput} from '../../config/types.ts';
+import type {BusyEnter} from '../busy-input.ts';
 
 export type TerminalSize={rows:number;columns:number};
 type TerminalSizeStream={rows?:number;columns?:number;on?:(event:string,listener:()=>void)=>unknown;off?:(event:string,listener:()=>void)=>unknown;removeListener?:(event:string,listener:()=>void)=>unknown};
@@ -62,7 +62,7 @@ export function permissionModeLabel(mode:string):string{
  * with what Enter does in that mode ("Enter queues · Alt+S steers · Esc interrupts") — one field, never split — then the
  * mode in its short form, so both fit at 60 columns. Without a mode (callers before R5a) the strip is as it was.
  */
-export function terminalShortcutStrip({mode,running,queueCount,width,busyInput}:{mode:string;running:boolean;queueCount:number;width:number;busyInput?:UiBusyInput}):string{
+export function terminalShortcutStrip({mode,running,queueCount,width,busyInput}:{mode:string;running:boolean;queueCount:number;width:number;busyInput?:BusyEnter}):string{
   if(running&&busyInput)return fitStrip([
     {text:t(`screen.busyLine.${busyInput}`),priority:100},
     {text:t('screen.shortcut.modeShort',{mode:permissionModeLabel(mode)}),priority:95},

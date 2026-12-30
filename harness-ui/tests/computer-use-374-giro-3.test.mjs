@@ -444,7 +444,7 @@ test('374 g4 (A3) il testo «changed without your approval» non esiste più, n�
 
 test('374 g3 A2 (V-A2) rinomina EBUSY al controllo di prima, poi adotta: il file non si adotta e il controllo dopo lo mette da parte', async () => {
   let falli = false;
-  const deps = { rename: async (...a) => { if (falli) throw occupato(); return rinominaVera(...a); } };
+  const deps = { rename: async (...a) => { if (falli) throw occupato(); return rinominaVera(...a); }, attendi: async () => {} };
   const b = await banco({ deps });
   try {
     writeFileSync(b.fi, ACCESA);
@@ -462,7 +462,7 @@ test('374 g3 A2 (V-A2) rinomina EBUSY al controllo di prima, poi adotta: il file
 
 test('374 g4 A2 (N2) Accesso completo con un errore al controllo di prima: non adottato; niente controllo dopo (base), lo mette da parte il comando dopo', { timeout: 10_000 }, async () => {
   let falli = false;
-  const deps = { rename: async (...a) => { if (falli) throw occupato(); return rinominaVera(...a); } };
+  const deps = { rename: async (...a) => { if (falli) throw occupato(); return rinominaVera(...a); }, attendi: async () => {} };
   const b = await banco({ deps });
   const pieno = sessione(b.custode, b.cartella, { permessiScelto: 'Full access' });
   try {
@@ -641,7 +641,7 @@ test('374 g3 S5 S7 file occupato al controllo: resta chiuso al riavvio; un coman
 
 test('374 g3 S4 S6 scrivi con un estraneo che non si mette da parte rifiuta; trenta contenuti: 10 copie, la più recente resta', { timeout: 30_000 }, async () => {
   let falli = false;
-  const deps = { rename: async (...a) => { if (falli) throw occupato(); return rinominaVera(...a); } };
+  const deps = { rename: async (...a) => { if (falli) throw occupato(); return rinominaVera(...a); }, attendi: async () => {} };
   const b = await banco({ deps });
   try {
     writeFileSync(b.fl, LUOGHI_ESTRANEI);
@@ -671,7 +671,7 @@ test('374 g3 N3b togli la voce con un comando, uno scrittore in sottofondo dopo,
 
 test('374 g3 H01 la rotta delle Impostazioni con un cambio estraneo che non si mette da parte: 409 COMPUTER_USE_FILE_NOT_SET_ASIDE', { timeout: 10_000 }, async (t) => {
   let falli = false;
-  const deps = { rename: async (...a) => { if (falli) throw occupato(); return rinominaVera(...a); } };
+  const deps = { rename: async (...a) => { if (falli) throw occupato(); return rinominaVera(...a); }, attendi: async () => {} };
   const b = await banco({ deps });
   t.after(() => b.chiudi());
   const imp = creaImpostazioneComputerUse({ file: b.fi, custode: b.custode, avvisa: () => {} });
@@ -699,7 +699,7 @@ test('374 g3 C5 il blocco vero di app.js con gli eventi veri del registro, dal v
   assert.ok(inizio > 0 && fine > inizio, 'il blocco c è in app.js');
   const blocco = app.slice(inizio, fine + 'return;\n    }'.length);
   // eslint-disable-next-line no-new-func
-  const gestisci = new Function('evento', 'ROOT', 'colonnaConversazione', 'state', 'document', 'inserisciRigaCompattazione', 'leggiAvvisoFileComputerUse', 'aggiornaRigaAvvisoFileComputerUse',
+  const gestisci = new Function('evento', 'ROOT', 'colonnaConversazione', 'state', 'document', 'inserisciRigaCompattazione', 'leggiAvvisoFileComputerUse', 'aggiornaRigaAvvisoFileComputerUse', 'apiAnnullaFile',
     `${blocco}\n    return 'oltre';`);
   const crea = (tag) => ({
     tagName: tag.toUpperCase(), className: '', dataset: {}, children: [], attributi: {}, hidden: false, id: '', _testo: '',
@@ -715,7 +715,8 @@ test('374 g3 C5 il blocco vero di app.js con gli eventi veri del registro, dal v
   const colonna = crea('div');
   let inseriti = 0;
   const chiama = (evento) => gestisci(evento, () => ({}), () => colonna, { realSession: { id: 'sessione-1' } }, doc,
-    (g) => { inseriti += 1; colonna.append(g); }, front.leggiAvvisoFileComputerUse, front.aggiornaRigaAvvisoFileComputerUse);
+    (g) => { inseriti += 1; colonna.append(g); }, front.leggiAvvisoFileComputerUse, front.aggiornaRigaAvvisoFileComputerUse,
+    async () => { throw new Error('nessuno ha premuto «Annulla»'); }); // owner 20/12/2026: lo stesso blocco serve l'avviso con «Annulla»
 
   const b = await banco();
   const s = sessione(b.custode, b.cartella);

@@ -20,7 +20,7 @@ test('the kernel cuts before the turn; the new session and the message come back
   const {runtime,calls}=facade(()=>({sessionId:'s-cut',taglio:{primaDelGiro:'r2',messaggio:'fix the login test',allegati:[{tipo:'immagine',nome:'a.png'}]}}),{forkPrimaDelGiro:true});
   assert.deepEqual(runtime.capabilities!(),{forkBeforeRun:true,modelCheck:false});
   assert.deepEqual(await runtime.forkBeforeRun!('s-1','r2'),{sessionId:'s-cut',message:'fix the login test',attachments:[{tipo:'immagine',nome:'a.png'}]});
-  assert.deepEqual(calls,[['s-1',{primaDelGiro:'r2',senzaInterfacciaNelGiro:false}]],'0.6.8: the per-turn «nobody in front» sign travels with the fork');
+  assert.deepEqual(calls,[['s-1',{primaDelGiro:'r2',dispositivoDelGiro:null,senzaInterfacciaNelGiro:false}]],'0.6.8: the per-turn «nobody in front» sign travels with the fork');
 });
 
 test('a refusal keeps its code; an answer without the cut is not one; a kernel without the capability says so',async()=>{

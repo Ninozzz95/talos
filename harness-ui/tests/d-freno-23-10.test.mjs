@@ -146,7 +146,7 @@ async function giro(t, { messaggiIniziali, rete, ...resto }) {
   const eventi = [];
   const esito = await talosLavora({ cartella, modello: MODELLO, chiave: 'finta', task: { consegna: 'x' }, messaggiIniziali,
     contestoDelProgetto: 'Project files:\n', fetchDiRete: rete.fetchDiRete, permessi: 'Full access',
-    onGiro: (e) => { if (String(e?.tipo).startsWith('compattazione-') && e.tipo !== 'compattazione-progresso') eventi.push(e); }, ...resto });
+    onGiro: (e) => { if (e?.tipo === 'compattazione-preparata' && e.fase !== 'inizio') rete.pronto?.(); if (String(e?.tipo).startsWith('compattazione-') && e.tipo !== 'compattazione-progresso') eventi.push(e); }, ...resto });
   return { esito, eventi };
 }
 /* sopra l'emergenza del tetto di 4.000: il giro deve compattare prima della prima richiesta */
@@ -227,7 +227,6 @@ function reteDelVerdetto(prompt) {
     const corpo = JSON.parse(o.body);
     if (!corpo.tools?.length) {
       conti.riassunti += 1;
-      setTimeout(servito, 300); // il kernel lo prende e lo prepara (cornice, git) prima della risposta alla prima richiesta
       return Response.json({ choices: [{ index: 0, message: { role: 'assistant', content: '## Riassunto\nRIASSUNTO-PAGATO breve.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } });
     }
     conti.corpi.push(corpo);
@@ -237,7 +236,8 @@ function reteDelVerdetto(prompt) {
     }
     return Response.json({ choices: [{ index: 0, message: { role: 'assistant', content: 'fatto' }, finish_reason: 'stop' }], usage: { prompt_tokens: prompt(corpo), completion_tokens: 1 } });
   };
-  return { fetchDiRete, conti };
+  /* The first answer waits for the kernel to say the paid summary is ready: a fixed 300 ms was too short on a busy machine. */
+  return { fetchDiRete, conti, pronto: () => servito() };
 }
 test('D-VERDETTO-02 — una compattazione applicata NEL giro mette in attesa il verdetto: il numero vero dopo, ancora oltre la soglia, è un colpo; AL CONTRARIO sotto no', async (t) => {
   conTetto(t, 4_000);

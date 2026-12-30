@@ -23,6 +23,8 @@ const DISP = 'dispositivo-A1';
 const ATTESE = {
   'session.queue.send': [{ sessionId: 's1', corpo: { id: 'q-1' } }, '/api/v1/sessions/s1/queue/invia', { id: 'q-1' }],
   'session.queue.cancel': [{ sessionId: 's1', corpo: { id: 'q-1' } }, '/api/v1/sessions/s1/queue/annulla', { id: 'q-1' }],
+  'session.queue.edit': [{ sessionId: 's1', corpo: { id: 'q-1', revisione: 4, azione: 'apri' } }, '/api/v1/sessions/s1/queue/modifica', { id: 'q-1', revisione: 4, azione: 'apri' }],
+  'session.queue.reorder': [{ sessionId: 's1', corpo: { revisione: 4, ids: ['q-2', 'q-1'] } }, '/api/v1/sessions/s1/queue/riordina', { revisione: 4, ids: ['q-2', 'q-1'] }],
   'session.compact.skip': [{ sessionId: 's1' }, '/api/v1/sessions/s1/compaction/skip', {}],
   'session.compact.undo': [{ sessionId: 's1', compactionAt: '2026-10-24T09:15:00.000Z' }, '/api/v1/sessions/s1/compaction/2026-10-24T09%3A15%3A00.000Z/undo', {}],
   'session.fork': [{ sessionId: 's1' }, '/api/v1/sessions/s1/fork', {}],
@@ -86,8 +88,10 @@ function banco() {
     elenca: () => [...sessioni.keys()].map((sessionId) => ({ sessionId, titolo: sessionId })),
     esiste: (id) => sessioni.has(id),
     async cartellaPerChatFile(id) { return sessioni.has(id) ? { ok: true, cartella: sessioni.get(id) } : { code: 'NOT_FOUND', reason: 'session-not-found' }; },
-    inviaDallaCoda: async (id, qid) => { fatte.push(['inviaDallaCoda', id, qid]); return { modo: 'correzione', coda: [] }; },
+    inviaDallaCoda: async (id, qid, chi) => { fatte.push(['inviaDallaCoda', id, qid, chi]); return { modo: 'correzione', coda: [] }; },
     svuotaCoda: segna('svuotaCoda', { rimosso: 1, coda: [] }),
+    modificaCoda: segna('modificaCoda', { ok: true, coda: { voci: [], inPausa: false, revisione: 5 }, segno: 'segno-1' }),
+    riordinaCoda: segna('riordinaCoda', { ok: true, coda: { voci: [], inPausa: false, revisione: 6 } }),
     saltaRiassunto: segna('saltaRiassunto', { saltato: true }),
     annullaCompattazione: async (id, at) => { fatte.push(['annullaCompattazione', id, at]); return { ok: true }; },
     forka: segna('forka', { sessionId: 's2' }),
@@ -118,7 +122,7 @@ test('OPP-03 senza il consenso della cartella le scritture sono CONSENT_REQUIRED
   }
   assert.deepEqual(b.fatte, [], '⛔ il PC ha scritto senza consenso');
   // anche saltando l'operazione: la rotta è il cancello vero
-  for (const coda of ['fork', 'delete', 'delegation/resume', 'processes/call_7/remove', 'processes/call_7/sfondo', 'compaction/skip']) {
+  for (const coda of ['fork', 'delete', 'queue/modifica', 'queue/riordina', 'delegation/resume', 'processes/call_7/remove', 'processes/call_7/sfondo', 'compaction/skip']) {
     await assert.rejects(b.chiama({ metodo: 'POST', percorso: `/api/v1/sessions/s1/${coda}`, corpo: {}, origine: 'telefono', origineRemota: { tipo: 'telefono', nome: 'X', dispositivoId: DISP } }),
       (e) => e.code === 'CONSENT_REQUIRED' && e.stato === 403, coda);
   }
@@ -141,19 +145,22 @@ test('OPP-04 l\'eccezione del «fermare» è stretta: solo `processes/<id>/stop`
 
 test('OPP-05 col consenso le scritture arrivano al registro con gli argomenti giusti, e gli esiti tornano al dispositivo', async () => {
   const b = banco();
+  const delDispositivo = { dispositivoDelGiro: b.contesto.dispositivo?.id ?? '' }; // a turn the device starts again is the device's
   await b.pc('POST', `/api/v1/remote/phones/${DISP}/folders`, { percorso: b.avm });
   const esiti = {};
   for (const [op, [args]] of Object.entries(ATTESE)) esiti[op] = await b.operazioni.esegui(op, args, b.contesto);
   assert.deepEqual(b.fatte, [
-    ['inviaDallaCoda', 's1', 'q-1'],
+    ['inviaDallaCoda', 's1', 'q-1', delDispositivo],
     ['svuotaCoda', 's1', { id: 'q-1' }],
+    ['modificaCoda', 's1', { id: 'q-1', revisione: 4, azione: 'apri', segno: null }],
+    ['riordinaCoda', 's1', { revisione: 4, ids: ['q-2', 'q-1'] }],
     ['saltaRiassunto', 's1'],
     ['annullaCompattazione', 's1', '2026-10-24T09:15:00.000Z'],
-    ['forka', 's1'],
+    ['forka', 's1', delDispositivo],
     ['elimina', 's1'],
     ['pausaDelega', 's1'],
-    ['riprendiDelega', 's1', 'resume'],
-    ['riprendiDelega', 's1', 'retry'],
+    ['riprendiDelega', 's1', 'resume', delDispositivo],
+    ['riprendiDelega', 's1', 'retry', delDispositivo],
     ['fermaComando', 's1', 'call_7'],
     ['togliProcesso', 's1', 'call_7'],
     ['sfondaComando', 's1', 'call_7'],

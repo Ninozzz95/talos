@@ -79,9 +79,9 @@ it('CTX-KERNEL-RAW-8000 archives full result and raw provider response before no
     const result = await talosLavora({ cartella, task: { consegna: 'leggi il file e controlla' }, modello: 'x', chiave: 'y', strumentiEstesi: ['document_create'],
         onDocumento: async () => ({ ok: true, esito: text }),
         contextHooks: { capture: async ({ messages }) => captured.push(structuredClone(messages)), captureProviderResponse: async ({ response }) => raw.push(structuredClone(response)), prepare: async ({ messages }) => ({ messages }) },
-        fetchDiRete: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: count++ ? { role: 'assistant', content: 'fatto' } : { role: 'assistant', content: null, tool_calls: [{ id: 'd1', type: 'function', function: { name: 'document_create', arguments: '{' } }] } }] }), text: async () => '' }),
+        fetchDiRete: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: count++ ? { role: 'assistant', content: 'fatto' } : { role: 'assistant', content: null, tool_calls: [{ id: 'd1', type: 'function', function: { name: 'document_create', arguments: '' } }] } }] }), text: async () => '' }),
     })
-    assert.equal(raw[0].tool_calls[0].function.arguments, '{')
+    assert.equal(raw[0].tool_calls[0].function.arguments, '') // raw: the history carries '{}'. A cut '{' no longer runs (21/12/2026)
     assert.equal(result.messaggiFinali.find(m => m.role === 'tool').content, text)
     assert.equal(captured.at(-1).find(m => m.role === 'tool').content, text)
 })
@@ -95,7 +95,7 @@ it('CTX-KERNEL-NO-HOOKS-8000 without Context Engine a long tool result keeps hea
     let count = 0
     const result = await talosLavora({ cartella, task: { consegna: 'leggi il file e controlla' }, modello: 'x', chiave: 'y', strumentiEstesi: ['document_create'],
         onDocumento: async () => ({ ok: true, esito: text }),
-        fetchDiRete: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: count++ ? { role: 'assistant', content: 'fatto' } : { role: 'assistant', content: null, tool_calls: [{ id: 'd1', type: 'function', function: { name: 'document_create', arguments: '{' } }] } }] }), text: async () => '' }),
+        fetchDiRete: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: count++ ? { role: 'assistant', content: 'fatto' } : { role: 'assistant', content: null, tool_calls: [{ id: 'd1', type: 'function', function: { name: 'document_create', arguments: '{}' } }] } }] }), text: async () => '' }),
     })
     const tool = result.messaggiFinali.find(m => m.role === 'tool').content
     assert.ok(tool.startsWith('dato dato '), tool.slice(0, 40))
@@ -105,7 +105,7 @@ it('CTX-KERNEL-NO-HOOKS-8000 without Context Engine a long tool result keeps hea
     let count2 = 0
     const corto = await talosLavora({ cartella, task: { consegna: 'leggi il file e controlla' }, modello: 'x', chiave: 'y', strumentiEstesi: ['document_create'],
         onDocumento: async () => ({ ok: true, esito: 'breve ULTIMO VALORE' }),
-        fetchDiRete: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: count2++ ? { role: 'assistant', content: 'fatto' } : { role: 'assistant', content: null, tool_calls: [{ id: 'd1', type: 'function', function: { name: 'document_create', arguments: '{' } }] } }] }), text: async () => '' }),
+        fetchDiRete: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: count2++ ? { role: 'assistant', content: 'fatto' } : { role: 'assistant', content: null, tool_calls: [{ id: 'd1', type: 'function', function: { name: 'document_create', arguments: '{}' } }] } }] }), text: async () => '' }),
     })
     assert.equal(corto.messaggiFinali.find(m => m.role === 'tool').content, 'breve ULTIMO VALORE')
 })
@@ -3604,7 +3604,7 @@ describe('talosLavora — verificaPermessoScrittura (livelloAccesso/chiediApprov
             chiediApprovazioneFn: async (azione) => { azioniViste.push(azione); return true },
         })
         assert.equal(esito.comeFinita, 'concluso')
-        assert.deepEqual(azioniViste, [{ tipo: 'prova', toolCallId: 'call_1', comando: 'echo segno>marker-prova.txt', shellDellaCarta: process.platform === 'win32' ? 'cmd' : 'sh' }])
+        assert.deepEqual(azioniViste, [{ tipo: 'prova', toolCallId: 'call_1', comando: 'echo segno>marker-prova.txt', shellDellaCarta: process.platform === 'win32' ? 'cmd' : 'sh' }] /* 09be2ae64 (18/12): la carta dice con quale shell si legge il comando */)
         assert.equal(existsSync(join(cartella, 'marker-prova.txt')), true, 'con il consenso, prova gira davvero')
     })
 

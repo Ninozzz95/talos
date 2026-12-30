@@ -151,6 +151,37 @@ test('CONSUMO-VUOTA: una sessione senza richieste non mostra la riga; il pannell
   assert.equal(b.riga.hidden, true);
 });
 
+test('CONSUMO-SENZA-MISURA: con sole richieste senza misura la riga resta e lo dice, mai uno zero, un costo o «Tutto bene»', async () => {
+  const dati = { ...rapportoVuoto(), eventiScartati: 1, fermati: 1, costoDichiarato: 0 };
+  const { riga, pannello, c } = banco(() => dati);
+  c.impostaSessione('s-senza');
+  await attendi();
+  assert.equal(riga.hidden, false);
+  assert.equal(testo(riga), '1 richiesta senza misura · 1 fermata');
+  assert.equal(riga.getAttribute('aria-label'), 'Consumo della sessione: 1 richiesta senza misura · 1 fermata. Apri il pannello');
+  c.apri();
+  assert.equal(testo(pannello.querySelector('.su-riga')), '1 richiesta senza misura · 1 fermata');
+  assert.match(testo(pannello), /TALOS non ha ricevuto i token usati/u);
+  assert.doesNotMatch(testo(pannello), /\b0\b|costo|Tutto bene|Nessuna richiesta|\$/u);
+  // senza fermate e in inglese
+  impostaLingua('en');
+  const altro = banco(() => ({ ...rapportoVuoto(), eventiScartati: 2, fermati: 0 }));
+  altro.c.impostaSessione('s-senza-2');
+  await attendi();
+  assert.equal(testo(altro.riga), '2 requests without usage data');
+});
+
+test('CONSUMO-SENZA-MISURA-MISTA: accanto alle richieste misurate la riga e il pannello dicono quante non lo sono', async () => {
+  const { riga, pannello, c } = banco(() => ({ ...rapportoVero(), eventiScartati: 3, fermati: 2 }));
+  c.impostaSessione('s1');
+  await attendi();
+  assert.match(testo(riga), /^2,59 M in tutto·78% memoria riusata·3 consigli per spendere meno · 3 richieste senza misura · 2 fermate$/u);
+  assert.match(riga.getAttribute('aria-label'), /3 consigli per spendere meno · 3 richieste senza misura · 2 fermate\. Apri/u);
+  c.apri();
+  assert.match(testo(pannello.querySelector('.su-riga')), /23 richieste in 1 h 35 min · 3 richieste senza misura · 2 fermate · costo dichiarato/u);
+  assert.match(testo(pannello.querySelector('details[data-sez="esatti"]')), /Totale · 23 richieste in 1 h 35 min · 3 richieste senza misura · 2 fermate/u);
+});
+
 test('CONSUMO-TUTTO-BENE: nessun consiglio = «Tutto bene» e la sezione dei consigli senza conteggio', async () => {
   const { riga, pannello, c } = banco(() => rapportoSenzaConsigli());
   c.impostaSessione('s1');

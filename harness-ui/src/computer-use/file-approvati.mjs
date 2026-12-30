@@ -51,9 +51,9 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, renameSync } from 'node:fs';
-import { readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
+import { link, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { scriviAtomico } from '../research-store.mjs';
+import { rinominaConRitento, scriviAtomico } from '../research-store.mjs';
 
 export const EVENTO_FILE_COMPUTER_USE_RIPRISTINATI = 'talos.file-computer-use-ripristinati';
 /** Il servizio del portachiavi che tiene le impronte approvate (il suffisso dello scope lo aggiunge `avvolgiAdattatoreKeyring`). */
@@ -65,6 +65,8 @@ const impronta = (testo) => (testo === null ? 'assente' : createHash('sha256').u
 const leggiOAssente = async (file, leggiFn) => {
   try { return await leggiFn(file, 'utf8'); } catch (e) { if (e?.code === 'ENOENT') return null; throw e; }
 };
+/** Un file messo da parte torna al suo posto; `link` e non `rename`, perché non copre un file nato nel frattempo. */
+const rimetti = (copia, f) => link(copia, f).then(() => unlink(copia).catch(() => {})).then(() => true, () => false);
 const codiceDi = (e) => e?.code ?? String(e?.message ?? e);
 const ordinePercorsi = (a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0);
 /** Giro 3, A8: Windows e macOS non distinguono le maiuscole nei nomi dei file; Linux sì. */
@@ -77,22 +79,21 @@ export function accountDelleImpronte(file) {
 const VALORE = /^v1:((?:[0-9a-f]{64}|assente)(?:,(?:[0-9a-f]{64}|assente))*)$/u;
 const COPIA = /^(\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z)-(\d+)-(\d+)$/u;
 const IGNOTA = Symbol('impronta non letta');
+const senzaVuoti = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null)); // una dipendenza null vale come assente
 
 /**
  * @param {{ file: string[], portachiavi: { get: Function, set: Function } | null, adesso?: () => number,
- *   deps?: { readFile?: Function, readFileSync?: Function, rename?: Function, renameSync?: Function, scrivi?: Function, readdir?: Function, stat?: Function, unlink?: Function } }} o
+ *   deps?: { readFile?: Function, readFileSync?: Function, rename?: Function, attendi?: Function, renameSync?: Function, scrivi?: Function, readdir?: Function, stat?: Function, unlink?: Function } }} o
+ * `politica` (riga 132, gli archivi del remoto; senza, tutto come prima): `servizio` ed `etichetta`/`chi` per la voce e le righe del
+ * giornale; `adottato(f, testo)` ⇒ senza nessuna voce si approva ciò che c'è; `sospende(f)` ⇒ all'avvio un'impronta diversa lascia il file
+ * dov'è e fuori uso finché la persona non sceglie, e un portachiavi che lancia si riprova sempre invece di chiudere.
  */
-export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.now, deps = {} } = {}) {
+export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.now, deps = {}, politica = {} } = {}) {
+  const { servizio = SERVIZIO_IMPRONTE_COMPUTER_USE, etichetta = 'computer-use-files', chi: nomeDiChi = 'computer use' } = politica;
   if (!Array.isArray(file) || file.length === 0 || file.some((f) => typeof f !== 'string' || !f)) throw new TypeError('The computer use files to keep are required.');
   if (portachiavi === undefined) throw new TypeError('The keychain that keeps the approved fingerprints is required (null means none: computer use stays closed).');
-  const leggiFn = deps.readFile ?? readFile;
-  const leggiSincronoFn = deps.readFileSync ?? readFileSync;
-  const rinominaFn = deps.rename ?? rename;
-  const rinominaSincronoFn = deps.renameSync ?? renameSync;
-  const scriviFn = deps.scrivi ?? scriviAtomico;
-  const elencaFn = deps.readdir ?? readdir;
-  const statFn = deps.stat ?? stat;
-  const togliFn = deps.unlink ?? unlink;
+  const { readFile: leggiFn = readFile, readFileSync: leggiSincronoFn = readFileSync, rename: rinominaUna = rename, attendi: attendiFn, renameSync: rinominaSincronoFn = renameSync } = senzaVuoti(deps);
+  const { scrivi: scriviFn = scriviAtomico, readdir: elencaFn = readdir, stat: statFn = stat, unlink: togliFn = unlink } = senzaVuoti(deps); const rinominaFn = (da, a) => rinominaConRitento(da, a, { renameFn: rinominaUna, attendiFn });
   const visti = new Set();
   const assoluti = file.map((p) => resolve(p)).filter((p) => { const k = chiaveDi(p); if (visti.has(k)) return false; visti.add(k); return true; });
   const ordinati = [...assoluti].sort(ordinePercorsi);
@@ -113,7 +114,7 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
   /** chiave ⇒ { percorso, testo, impronta, incerto, salvata: l'impronta del portachiavi tenuta per un file incerto (IGNOTA = non letta),
       daParte: impronta ⇒ copia, attesa: confronto dell'avvio rimandato (A6), erroreAlControllo: A2 } */
   const stato = new Map();
-  let daSalvare = false;
+  let daSalvare = false, salvataggioDetto = false; // con `politica` il salvataggio fallito si dice una volta
   const daPotare = new Map(); // file messi da parte all'avvio ⇒ la loro voce in `daRiferire`, per potare tenendo la copia nuova
   /** Giro 3, A4: le copie fatte da questo processo che esistono ancora (l'avviso nomina solo queste). */
   const vive = new Set();
@@ -122,11 +123,11 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
   /* ——— l'avvio: il confronto con l'impronta del portachiavi ——— */
   /** La voce del portachiavi: { salvate: Map | null (nessuna voce) } oppure { codice } (storta), o lancia (guasto). */
   function leggiVoce() {
-    const v = portachiavi.get(SERVIZIO_IMPRONTE_COMPUTER_USE, account);
+    const v = portachiavi.get(servizio, account);
     if (v === null || v === undefined) return { salvate: null };
     const m = typeof v === 'string' ? VALORE.exec(v) : null;
     const parti = m ? m[1].split(',') : null;
-    if (!parti || parti.length !== ordinati.length) return { codice: 'MALFORMED' };
+    if (!parti || parti.length !== ordinati.length) return politica.sospende ? { salvate: new Map() } : { codice: 'MALFORMED' };
     return { salvate: new Map(ordinati.map((f, i) => [chiaveDi(f), parti[i]])) };
   }
   const leggiSincronoOAssente = (f) => { try { return { testo: leggiSincronoFn(f, 'utf8') }; } catch (e) { return e?.code === 'ENOENT' ? { testo: null } : { errore: e }; } };
@@ -142,14 +143,17 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
          luogo ricordato) e il controllo non lo tocca finché TALOS non lo scrive da una porta approvata */
       s.incerto = true; s.testo = null; s.impronta = null;
       s.salvata = atteso;
+      if (politica.sospende) s.sospeso = { testo: null, illeggibile: true };
       if (salvate === null) daSalvare = true;
       return;
     }
     const { testo } = letto;
     const suo = impronta(testo);
     s.incerto = false; s.salvata = null;
-    if (suo === atteso) { s.testo = testo; s.impronta = suo; if (salvate === null) daSalvare = true; return; }
+    if (salvate === null && testo !== null) politica.adottato?.(f, testo);
+    if (suo === atteso || (salvate === null && politica.adottato)) { s.testo = testo; s.impronta = suo; if (salvate === null) daSalvare = true; return; }
     s.testo = null;
+    if (politica.sospende?.(f)) { s.incerto = true; s.impronta = null; s.salvata = atteso; s.sospeso = { testo }; return; }
     if (testo === null) { s.impronta = 'assente'; daSalvare = true; return; }
     const copia = nomeCopia(f);
     try { rinominaSincronoFn(f, copia); } catch (e) {
@@ -157,7 +161,7 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
       s.salvata = atteso;
       if (salvate === null) daSalvare = true;
       daRiferire.errori.push({ file: f, fase: 'da-parte', codice: codiceDi(e), allAvvio: true });
-      console.warn(`[computer-use-files] ${f} did not match the approved version when TALOS started and could not be moved aside (${codiceDi(e)}): computer use treats it as absent`);
+      console.warn(`[${etichetta}] ${f} did not match the approved version when TALOS started and could not be moved aside (${codiceDi(e)}): ${nomeDiChi} treats it as absent`);
       return;
     }
     nuovaCopia(copia);
@@ -167,7 +171,7 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
     const voce = { file: f, copia, allAvvio: true };
     daRiferire.ripristinati.push(voce);
     daPotare.set(chiaveDi(f), voce);
-    console.warn(`[computer-use-files] ${f} did not match the approved version when TALOS started${salvate === null ? ' (no approved version was saved yet)' : ''}: moved aside to ${copia}; computer use treats it as absent`);
+    console.warn(`[${etichetta}] ${f} did not match the approved version when TALOS started${salvate === null ? ' (no approved version was saved yet)' : ''}: moved aside to ${copia}; ${nomeDiChi} treats it as absent`);
   }
 
   /** Chiuso (portachiavi assente, voce storta, guasto che resta, salvataggio fallito): un file presente è incerto con una riga; un file
@@ -196,7 +200,7 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
     if (daRiferire.errori.length > 0) console.warn(`[computer-use-files] the approved fingerprint could not be read from the keychain (${chiusoCodice}): computer use stays off and the files are left as they are until it is turned on again in Settings`);
   } else if (rimandato) {
     for (const s of stato.values()) { s.incerto = true; s.attesa = true; s.salvata = IGNOTA; }
-    console.warn(`[computer-use-files] the keychain could not be read when TALOS started (${rimandato}): computer use stays off until the next check reads it`);
+    console.warn(`[${etichetta}] the keychain could not be read when TALOS started (${rimandato}): ${nomeDiChi} stays off until the next check reads it`);
   } else {
     for (const s of stato.values()) confrontaAllAvvio(s, salvateAllAvvio);
   }
@@ -207,7 +211,7 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
     const codice = rimandato;
     rimandato = null;
     let letta;
-    try { letta = leggiVoce(); } catch (e) { letta = { codice: codiceDi(e) || codice }; }
+    try { letta = leggiVoce(); } catch (e) { if (politica.sospende) { rimandato = codice; return; } letta = { codice: codiceDi(e) || codice }; }
     for (const s of stato.values()) {
       if (!s.attesa) continue;
       if (letta.codice) chiudi(s, letta.codice, IGNOTA); else confrontaAllAvvio(s, letta.salvate);
@@ -218,6 +222,7 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
       che non si è letta (A6): prima si rilegge la voce, e se non si legge non si salva. */
   function salvaSeServe() {
     if (!daSalvare || portachiavi === null) return true;
+    if (politica.sospende && [...stato.values()].some((s) => s.attesa || (salvateAllAvvio === null && s.incerto && s.sospeso?.illeggibile))) return false; // un file mai letto non diventa «assente» nella voce
     if ([...stato.values()].some((s) => s.incerto && s.salvata === IGNOTA)) {
       let letta;
       try { letta = leggiVoce(); } catch { letta = { codice: 'KEYCHAIN_ERROR' }; }
@@ -228,18 +233,18 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
     }
     const valore = `v1:${ordinati.map((f) => { const s = stato.get(chiaveDi(f)); return s.incerto ? (s.salvata ?? 'assente') : s.impronta; }).join(',')}`;
     try {
-      portachiavi.set(SERVIZIO_IMPRONTE_COMPUTER_USE, account, valore);
+      portachiavi.set(servizio, account, valore);
       daSalvare = false;
       return true;
     } catch (e) {
-      console.warn(`[computer-use-files] the approved fingerprint could not be saved to the keychain (${codiceDi(e)}): after a restart the files are checked against the previous one`);
-      return false;
+      if (!(politica.sospende && salvataggioDetto)) console.warn(`[${etichetta}] the approved fingerprint could not be saved to the keychain (${codiceDi(e)}): after a restart the files are checked against the previous one`);
+      salvataggioDetto = true; return false;
     }
   }
   /* B2: la voce si salva SUBITO, non al primo controllo. A5: il primo salvataggio che fallisce chiude. */
-  if (daSalvare && portachiavi !== null && !salvaSeServe()) {
+  if (daSalvare && portachiavi !== null && !salvaSeServe() && !politica.sospende) {
     let codice = 'KEYCHAIN_ERROR';
-    try { portachiavi.set(SERVIZIO_IMPRONTE_COMPUTER_USE, account, '__prova__'); } catch (e) { codice = codiceDi(e) || codice; }
+    try { portachiavi.set(servizio, account, '__prova__'); } catch (e) { codice = codiceDi(e) || codice; }
     for (const s of stato.values()) {
       const salvata = salvateAllAvvio === null ? 'assente' : (salvateAllAvvio.get(chiaveDi(s.percorso)) ?? 'assente');
       s.attesa = false; s.incerto = true; s.testo = null; s.impronta = null; s.salvata = salvata;
@@ -282,7 +287,6 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
     }
     return tolte;
   }
-  const esiste = async (p) => { try { await statFn(p); return true; } catch { return false; } };
 
   const voce = (f) => {
     const s = typeof f === 'string' ? stato.get(chiaveDi(f)) : undefined;
@@ -308,7 +312,7 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
     if (attuale === s.testo) { s.erroreAlControllo = false; return; }
     const suo = impronta(attuale);
     let copia = null;
-    const giaDaParte = attuale !== null && s.daParte.has(suo) && await esiste(s.daParte.get(suo));
+    const giaDaParte = attuale !== null && s.daParte.has(suo) && await statFn(s.daParte.get(suo)).then(() => true, () => false);
     if (attuale !== null && (s.testo === null || !giaDaParte)) {
       /* un contenuto nuovo, o l'approvato «assente» (il file va tolto di mezzo comunque): sempre una rinomina, mai cancellato */
       const destinazione = nomeCopia(f);
@@ -318,7 +322,7 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
         esito.errori.push({ file: f, fase: 'da-parte', codice: codiceDi(e) });
         return;
       }
-      s.daParte.set(suo, nuovaCopia(destinazione));
+      const nuova = nuovaCopia(destinazione), vero = await leggiOAssente(destinazione, leggiFn).catch(() => null); if (vero !== null) s.daParte.set(impronta(vero), nuova); // riga 138: durante il ritento il testo può cambiare
       copia = destinazione;
     }
     const tolte = copia ? await pota(f, copia) : 0;
@@ -361,6 +365,8 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
     /** Sincrono, per i lettori: il testo approvato (null = assente o incerto). Mai il file. */
     testo: (f) => voce(f).testo,
     impronta: (f) => voce(f).impronta,
+    attesa: (f) => voce(f).attesa,
+    sospeso: (f) => (voce(f).incerto && voce(f).sospeso) || null, // `{ testo }` visto all'avvio (null = tolto), finché una scrittura approvata non decide
     /** A4: una copia fatta da questo custode che esiste ancora (non potata). */
     copiaViva: (c) => typeof c === 'string' && vive.has(chiaveDi(c)),
     /** All'avvio del server (B2): il primo controllo subito; il suo esito resta per il primo controllo di una sessione. */
@@ -402,8 +408,8 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
             code: 'COMPUTER_USE_FILE_NOT_SET_ASIDE', chiave: 'server.computerUseFiles.notSetAside', params: { file: basename(assoluto) },
           });
         }
-        daRiferire.ripristinati.push(...esito.ripristinati);
-        await scriviFn(assoluto, testo);
+        const daRimettere = s.incerto && esito.ripristinati[0]?.copia; // riga 132: la scrittura fallita non lascia il posto vuoto
+        try { await scriviFn(assoluto, testo); } catch (e) { if (daRimettere && await rimetti(daRimettere, assoluto)) { vive.delete(chiaveDi(daRimettere)); esito.ripristinati = []; } throw e; } finally { daRiferire.ripristinati.push(...esito.ripristinati); }
         s.testo = testo;
         s.impronta = impronta(testo);
         s.incerto = false;
@@ -411,7 +417,7 @@ export function creaCustodeFileComputerUse({ file, portachiavi, adesso = Date.no
         s.salvata = null;
         s.erroreAlControllo = false;
         daSalvare = true;
-        salvaSeServe();
+        if (!salvaSeServe() && politica.sospende) throw Object.assign(new Error('The change is saved, but TALOS could not update the protection of this data on this computer: after a restart, or from another open TALOS, it could be undone or asked again. Try again in a moment.'), { code: 'REMOTE_FILES_NOT_PROTECTED' });
       });
     },
     /** Dopo un cambio APPROVATO fatto fuori dalle porte (carta 373 accettata, Accesso completo, scrivi/file_edit approvato): il file

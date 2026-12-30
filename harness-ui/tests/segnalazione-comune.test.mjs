@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   preparaSegnalazione, anteprimaDaIndirizzo, indirizzoAmmesso, indirizzoConCampi,
-  PRODOTTI, INDIRIZZO_NUOVA_SEGNALAZIONE, TETTO_INDIRIZZO, CAMPI_DEL_MODELLO,
+  PRODOTTI, INDIRIZZO_NUOVA_SEGNALAZIONE, TETTO_INDIRIZZO, CAMPI_DEL_MODELLO, ripulisciTestoComune,
 } from '../src/segnalazione-comune.mjs';
 import { SEGRETO_OSCURATO } from '../src/forme-di-segreto.mjs';
 
@@ -177,6 +177,33 @@ test('(10) a proprietà: l anteprima è IDENTICA al corpo decodificato dall URL 
     if (!r.avvisi.includes('tagliata') && !r.avvisi.includes('diagnostica-fuori')) assert.equal(r.anteprima, r.file.testo, `caso ${i}`);
   }
   assert.ok(provate > 200, `provate ${provate}`);
+});
+
+/* 27/12/2026: coprire una chiave dentro un percorso (anche un `\n` scritto si legge così) spezzava il percorso, e il pezzo rimasto,
+   che la 0.2.9 nascondeva come «[path]», finiva nella segnalazione pubblica. */
+test('un percorso con dentro una chiave si nasconde intero, e il resto del testo non cambia', () => {
+  const v = 'wsTD7xbq' + 'PqagFS5ATtEZhjEU', corta = 'sk' + '-proj-GD5Wo5eUiJiCy';
+  const casi = [
+    [`token ${v}\\n${corta}`, 'token [redacted]'],
+    [`Authorization: Basic\\n${v}[--api-key\\n${corta}[`, null],
+    [`echo\\\\nreadme.md /home/finto/x\\thttps://u:${v.slice(8)}}Basic ${v}\\\\/home/finto/x;`, null],
+    [`leggi C:\\dati\\${v}\\file.txt con token=${v} e poi basta`, 'leggi [path] con token=[redacted] e poi basta'],
+    ['niente segreti in C:\\dati\\file.txt', 'niente segreti in [path]'],
+    /* la cartella personale si toglie prima nei due testi, e l'etichetta dice che cosa c'era: percorso o segreto */
+    ['/\\/home/finto/', '/\\[path]'],
+    [`OneDrive - Rossi\\ token ${corta}\\n`, 'OneDrive - [org]\\ token [redacted]'],
+    [`\\\\n\\nbearer\\n${corta}`, '[path]'],
+    [`ghp_${'a1B2c3D4e'.repeat(4)}\\nC:\\dati\\`, '[redacted]:\\[path]'],
+  ];
+  for (const [testo, atteso] of casi) {
+    const fuori = ripulisciTestoComune(testo);
+    for (const pezzo of [v, v.slice(8), 'GD5Wo5']) assert.ok(!fuori.includes(pezzo), `${testo} → ${fuori}`);
+    if (atteso) assert.equal(fuori, atteso);
+  }
+  /* con la spunta dei percorsi restano leggibili */
+  assert.equal(ripulisciTestoComune('apri C:\\dati\\file.txt', { percorsi: true }), 'apri C:\\dati\\file.txt');
+  assert.equal(ripulisciTestoComune(`apri C:\\dati\\ghp_${'a1B2c3D4e'.repeat(4)}\\file.txt`, { percorsi: true }), 'apri C:\\dati\\[redacted]\\file.txt');
+  assert.equal(ripulisciTestoComune(`token ${v}\\nC:\\dati\\file.txt`, { percorsi: true }), 'token [redacted]\\nC:\\dati\\file.txt');
 });
 
 test('gli avvisi: «pubblica» sempre; la funzione non apre e non scrive (nessun effetto)', () => {

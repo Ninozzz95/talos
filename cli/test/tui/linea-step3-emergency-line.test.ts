@@ -54,7 +54,7 @@ const k=(n:number)=>n<1000?String(n):n<99_950?`${(n/1000).toFixed(1).replace(/\.
 const endOf=(scene:Scene)=>scene.live.find(row=>row.tipo==='compattazione-fine'&&row.compattato===true);
 const figures=(scene:Scene)=>{const r=endOf(scene).record;return`${k(r.tokenPrima)} → ${k(r.tokenDopo)} tokens`;};
 /* the numbers the kernel never wrote for these rows: the old 1.2× of a start line, and the 75% rule's default */
-const NOT_WRITTEN=/288k|1\.1m|1\.2×|75%|200,000 tokens by default|90% of the window/u;
+const NOT_WRITTEN=/288k|1\.1m|1\.2×|75%|200,000 tokens (by default|only when)|90% of the window/u;
 
 test('LINEA-3 v1597: the fixtures are the kernel\'s rows, with the kernel they come from',()=>{
   for(const fixture of [LINE,CURE]){

@@ -3,6 +3,9 @@ export const approval={
   'approval.question':'Allow this?',
   /* UI Phase 0 D17: the rules engine's `no rule matched`, in words (the engine's reason is unchanged). */
   'approval.reason.noRule':'no rule allows or blocks this, so TALOS asks',
+  /* In front of a command with an open quote or a line break in one: the kernel cannot follow it to the end. */
+  'approval.command.unread':'[TALOS cannot read all of this command: check it]',
+  'approval.command.executed':'[this value is executed]',// after a masked value that the command itself runs
   /* One question per permission tool (gate E11: "a question sentence"). */
   'approval.question.Bash':'Run this command?',
   'approval.question.Write':'Write this file?',
@@ -15,8 +18,6 @@ export const approval={
   'approval.question.TalosService':'Allow this?',
   /* Q-R3-13 (R0 decision 4): the title of a command approval on a host with no verified sandbox. */
   'approval.unsandboxed':'(unsandboxed)',
-  /* 0.2.9: before a command the kernel's masks cannot read to the end (its own sentence is in the desktop's language) */
-  'approval.unreadCommand':'[TALOS cannot read this whole command: check it]',
   /* P13 (owner decision 8): who asks, when a sub-agent does. */
   'approval.origin.agent':'· from agent · {task}',
   'approval.origin.agentUnnamed':'· from an agent',
@@ -113,4 +114,7 @@ export const approval={
   'approval.outside.pluginTool':'plugin {plugin}, tool {tool}','approval.outside.tool':'tool {tool}',
   'approval.arguments.more':'… {count} more lines — press v to review in full',
   'approval.arguments.cut':'Values cut on this card (…): {count}. The tool receives them whole.',
+  /* row 316: the permission stayed open while TALOS went on (tui/approval-world.ts) */
+  'approval.otherWork':'TALOS kept working after this request: files may have changed.',
+  'approval.askedAgain':'Asking again: TALOS kept working after the first request, so files may have changed.',
 } as const;

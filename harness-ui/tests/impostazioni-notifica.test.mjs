@@ -135,6 +135,13 @@ test('IMP-NOTIF-04: il registro tiene solo la forma del fatto «impostazioni» (
   assert.equal(Object.hasOwn(fine, 'impostazioni'), false)
 })
 
+test('IMP-NOTIF-04b (riga 316, F2a): il sì dato al terminale resta scritto nella voce, senza altri campi', async (t) => {
+  const b = await banco(t)
+  await b.registro.scrivi({ id: 'impostazioni:s:set-1', fatto: 'impostazioni', azione: 'set', cosa: { tipo: 'sessione', id: 's', nome: '' },
+    impostazioni: { ricevuta: 'set-1', cambi: [{ chiave: 'k', prima: 'a', dopo: 'b' }], confermatoDa: { tipo: 'terminale', segreto: 'no' } } })
+  assert.deepEqual((await b.registro.elenco()).voci[0].impostazioni.confermatoDa, { tipo: 'terminale' })
+})
+
 test('IMP-NOTIF-05 (giro 2, voce 2): un cambio della PERSONA dal DISPOSITIVO diventa la voce «impostazioni» con l\'origine del dispositivo; dal PC no', async (t) => {
   const b = await banco(t)
   const dalDispositivo = { origine: { tipo: 'dispositivo', dispositivoId: 'pad' }, confermatoDa: { tipo: 'dispositivo', dispositivoId: 'pad' } }

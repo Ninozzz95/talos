@@ -765,10 +765,14 @@ test('REV5-38 (O-M11): il canale delle domande guasto sulla carta delle conferme
 
 test('REV5-39 (nota 6, nota 7): gli aiutanti si spengono in un finally; i due motivi nuovi hanno la loro frase a schermo (inglese e italiano)', async () => {
   const srv = readFileSync(join(QUI, '..', 'server.mjs'), 'utf8');
-  const prova = srv.indexOf('await resumeDiagnostics.flush();');
-  const fin = srv.indexOf('} finally {', prova);
+  /* Ancorata alla chiusura del registro (22/12/2026): il flush dei diari è passato dopo il finally (9995d9980), con le risorse lente. */
+  const registro = srv.indexOf('await sessionRegistry.chiudi(');
+  const interno = srv.lastIndexOf('try {', registro);
+  const esterno = srv.lastIndexOf('try {', interno - 1);
   const aiutanti = srv.indexOf('close: () => chiudiTuttiGliAiutanti()');
-  assert.ok(prova > 0 && fin > prova && aiutanti > fin && srv.lastIndexOf('try {', prova) > prova - 200, 'flush e registro dentro un try, gli aiutanti nel suo finally');
+  assert.ok(registro > 0 && interno > 0 && esterno > 0 && aiutanti > registro, 'il registro si chiude dentro un try, prima degli aiutanti');
+  const nudo = srv.slice(esterno, aiutanti).replace(/\/\*[^]*?\*\//gu, '').replace(/\/\/[^\n]*/gu, '');
+  assert.match(nudo, /^try \{\s*try \{[^{}]*await sessionRegistry\.chiudi\([^]*?\} catch \(errore\) \{[^{}]*\}\s*\} finally \{\s*await closeRuntimeResources\('shutdown', \{ resources: \[\{ $/u, 'il registro dentro un try, gli aiutanti nel suo finally');
   const parole = readFileSync(join(QUI, '..', 'frontend', 'src', 'components', 'computer-use', 'parole.js'), 'utf8');
   assert.match(parole, /'permesso-ridotto': 'computer\.end\.permissionLowered', 'domanda-non-mostrata': 'computer\.end\.questionNotShown'/u);
   const { default: testi } = await import('../frontend/src/i18n/testi/computer.js');

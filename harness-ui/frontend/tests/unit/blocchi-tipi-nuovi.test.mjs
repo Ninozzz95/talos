@@ -4,20 +4,26 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { documento } from './aiuto-dom-blocchi.mjs';
 import { leggi } from '../../../src/blocchi/lettore.mjs';
 import { ripiegoTestuale } from '../../../src/blocchi/catalogo.mjs';
 import { impostaLingua } from '../../src/components/lingua.js';
 import { disegnaBlocco } from '../../src/components/blocchi/guscio.js';
-import { numero } from '../../src/components/blocchi/comune.js';
+import { numero as numeroDiCasa } from '../../src/components/blocchi/comune.js';
 import { testoNelNodo } from '../../src/components/blocchi/diagramma.js';
 import { disegnaCursore } from '../../src/components/blocchi/cursore.js';
 import { esportaBlocco } from '../../src/components/blocchi/esporta.js';
+import { righeVisibili } from '../../src/components/blocchi/tabella.js';
 
 const FIXTURE = new URL('../../../tests/fixtures/blocchi/', import.meta.url);
-const corpo = (nome) => readFileSync(new URL(`${nome}.txt`, FIXTURE), 'utf8');
+const salvato = (nome) => readFileSync(new URL(`${nome}.txt`, FIXTURE), 'utf8');
+/* Riga 248: le fixture sono blocchi salvati PRIMA della valuta (`salvato`); `corpo` e `numero` sono gli stessi coi dati che dicono EUR */
+const corpo = (nome) => salvato(nome).replace('valore: 30}', 'valore: 30, valuta: "EUR"}').replace('formato: "soldi"', 'formato: "soldi", valuta: "EUR"');
+const numero = (v, tipo) => numeroDiCasa(v, tipo, 'EUR');
 const tutto = (n) => [n, ...n.discendenti()];
+/* lo spazio di Intl non si confronta a occhio: U+00A0 e U+202F diventano uno spazio */
+const norma = (s) => String(s).replace(/[\u00A0\u202F]/gu, ' ');
 
 function monta(testo) {
   const doc = documento();
@@ -27,12 +33,88 @@ function monta(testo) {
   return { doc, nodo, risultato };
 }
 
+/* scrive la stessa cosa in italiano e in inglese, e rimette l'italiano */
+function nelleDueLingue(fn) {
+  const fuori = ['it', 'en'].map((l) => { impostaLingua(l); return fn(); });
+  impostaLingua('it');
+  return fuori;
+}
+const testiDi = (nodo, scelta) => nodo.querySelectorAll(scelta).map((n) => norma(n.textContent));
+
+test('248 un importo prende la valuta dei dati e la scrive nella lingua dell\'app; i decimali sono quelli della valuta', () => {
+  const casi = [
+    [1234.5, 'EUR', '1.234,50 €', '€1,234.50'],
+    [-3.5, 'USD', '-3,50 USD', '-$3.50'],
+    [1200, 'GBP', '1.200,00 £', '£1,200.00'], // un importo intero tiene i decimali della sua valuta: la colonna resta in fila
+    [1234, 'JPY', '1.234 JPY', '¥1,234'], // lo yen non ha decimali
+    [1200, 'usd', '1.200,00 USD', '$1,200.00'],
+  ];
+  for (const [v, valuta, it, en] of casi) {
+    assert.deepEqual(nelleDueLingue(() => norma(numeroDiCasa(v, 'soldi', valuta))), [it, en], `${v} ${valuta}`);
+    assert.equal(nelleDueLingue(() => numeroDiCasa(v, 'soldi', valuta)).some((s) => s.includes(' ')), false, 'mai uno spazio normale prima del simbolo');
+  }
+  assert.deepEqual(nelleDueLingue(() => numeroDiCasa(1200, 'numero', 'EUR')), ['1200', '1,200'], 'la valuta vale solo per i soldi');
+});
+
+test('248 senza valuta, o con un codice che non esiste, solo il numero: mai una valuta inventata', () => {
+  for (const valuta of [undefined, null, '', 'euro', 'ABC', 'XXX', '€', 7, {}]) {
+    assert.deepEqual(nelleDueLingue(() => numeroDiCasa(1200, 'soldi', valuta)), ['1.200,00', '1,200.00'], String(valuta));
+  }
+  /* 27/12/2026: come gli importi con la valuta, anche quelli di quattro cifre separano le migliaia in tutte e due le lingue */
+  assert.deepEqual(nelleDueLingue(() => numeroDiCasa(1234.5, 'soldi')), ['1.234,50', '1,234.50']);
+  assert.deepEqual(nelleDueLingue(() => numeroDiCasa(-9999.999, 'soldi')), ['-10.000,00', '-10,000.00']);
+});
+
+test('248 la tabella scrive la valuta di ogni colonna, e il filtro trova l\'importo con o senza i punti delle migliaia', () => {
+  const tabella = 'root = Tabella("t", null, [{id: "a", titolo: "A", tipo: "testo"}, {id: "b", titolo: "B", tipo: "soldi", valuta: "USD"}, {id: "c", titolo: "C", tipo: "soldi", valuta: "JPY"}, {id: "d", titolo: "D", tipo: "soldi"}], [["x", 1234.5, 1234, 5], ["y", 7, 8, 9]])';
+  assert.deepEqual(nelleDueLingue(() => testiDi(monta(tabella).nodo, 'tbody td').slice(0, 4)), [['x', '1.234,50 USD', '1.234 JPY', '5,00'], ['x', '$1,234.50', '¥1,234', '5.00']]);
+  const { blocco } = leggi(tabella);
+  for (const filtro of ['1.234,5', '1234,50']) assert.deepEqual(righeVisibili(blocco, { filtro }).map((r) => r[0]), ['x'], filtro);
+  assert.equal(righeVisibili(blocco, { filtro: 'usd' }).length, 2);
+  assert.deepEqual(nelleDueLingue(() => ['1234,50', '1234.50', '1.234,50', '1,234.50'].map((filtro) => righeVisibili(blocco, { filtro }).length)), [[1, 0, 1, 0], [0, 1, 0, 1]]);
+});
+
+test('248 le metriche scrivono la valuta di ogni voce', () => {
+  const metriche = 'root = Metriche("m", null, [{nome: "A", valore: 1234.5, formato: "soldi", valuta: "USD"}, {nome: "B", valore: 1234, formato: "soldi", valuta: "JPY"}, {nome: "C", valore: 7, valuta: "USD"}])';
+  assert.deepEqual(nelleDueLingue(() => testiDi(monta(metriche).nodo, '.gu-metrica__v')), [['1.234,50 USD', '1.234 JPY', '7'], ['$1,234.50', '¥1,234', '7']]);
+});
+
+test('248 il cursore scrive la valuta nei risultati e nel totale, mai nel suo valore', () => {
+  const cursore = 'root = Cursore("c", null, {id: "k", etichetta: "K", min: 0, max: 5, passo: 1, valore: 2, valuta: "USD"}, [{id: "v", titolo: "V"}], [[1000], [500.5]], "v * k", "soldi")';
+  const scritti = () => { const { nodo } = monta(cursore); return ['.gu-cursore__risultato', '.gu-totale', 'output'].flatMap((s) => testiDi(nodo, s)); };
+  assert.deepEqual(nelleDueLingue(scritti), [['2.000,00 USD', '1.001,00 USD', 'Totale: 3.001,00 USD', '2'], ['$2,000.00', '$1,001.00', 'Total: $3,001.00', '2']]);
+});
+
+test('248 il grafico: un\'unità che è un codice di valuta si scrive come importo, le altre restano com\'erano', () => {
+  impostaLingua('it');
+  const grafico = (forma, unita) => monta(`root = Grafico("g", null, "${forma}", "d", [{nome: "S", punti: [{x: "a", y: 1234.5}, {x: "b", y: 3}]}], "${unita}")`).nodo;
+  assert.deepEqual(nelleDueLingue(() => testiDi(grafico('barre', 'USD'), '.gr__v')), [['1.234,50 USD', '3,00 USD'], ['$1,234.50', '$3.00']]);
+  assert.deepEqual(testiDi(grafico('barre', 'kg'), '.gr__v'), ['1234,5 kg', '3 kg']);
+  assert.deepEqual(testiDi(grafico('barre', '%'), '.gr__v'), ['1234,5%', '3%']);
+  assert.ok(testiDi(grafico('torta', 'USD'), '.gu-legenda').join().includes('a · 1.234,50 USD · '), 'la legenda della torta');
+  assert.ok(tutto(grafico('linee', 'USD')).some((n) => norma(n.textContent) === '3,00 USD'), 'l\'ultimo valore della linea');
+});
+
+test('248 i blocchi salvati prima della valuta si aprono come prima, col solo numero', () => {
+  impostaLingua('it');
+  const cursore = monta(salvato('40-cursore'));
+  assert.equal(cursore.risultato.stato, 'completo');
+  assert.deepEqual(testiDi(cursore.nodo, '.gu-cursore__risultato'), ['288,40', '126,35']);
+  assert.deepEqual(testiDi(cursore.nodo, '.gu-totale'), ['Totale: 414,75']);
+  assert.deepEqual(testiDi(monta(salvato('41-metriche')).nodo, '.gu-metrica__v'), ['675,30', '214']);
+});
+
+test('248 nessun simbolo di valuta fisso nei sorgenti dei blocchi', () => {
+  const cartella = new URL('../../src/components/blocchi/', import.meta.url);
+  for (const f of readdirSync(cartella)) assert.equal(readFileSync(new URL(f, cartella), 'utf8').includes('€'), false, f);
+});
+
 test('UIG-9.5 i soldi portano « €» dopo uno spazio NON separabile (U+00A0), in tutte e due le lingue', () => {
   impostaLingua('it');
   assert.equal(numero(412, 'soldi'), '412,00 €');
   assert.equal(numero(-3.5, 'soldi'), '-3,50 €');
   impostaLingua('en');
-  assert.equal(numero(1200, 'soldi'), '1,200.00 €');
+  assert.equal(numero(1200, 'soldi'), '€1,200.00', 'in inglese il simbolo sta davanti, mai 1,200.00 €');
   assert.equal(numero(1200), '1,200', 'un numero semplice resta senza simbolo');
   assert.equal(/ €/u.test(numero(5, 'soldi')), false, 'mai uno spazio normale, che andrebbe a capo prima del simbolo');
   impostaLingua('it');

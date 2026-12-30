@@ -1,7 +1,8 @@
 import { approvabileFuori, datoDellAzione } from './approvabile-fuori.mjs';
 import { letturaDelComandoDubbia } from './forme-di-segreto.mjs'; // giro 3: nel dubbio niente sì per la sessione
 import { processiPerLoSchermo } from './processi-per-lo-schermo.mjs'; // R3 (19/12): la rotta dei Processi coi comandi coperti
-import { annuncioSfondoPerLoSchermo, comandoSfondoPerLoSchermo, consegnaSfondoPerLoSchermo, testiVeriDalGiornale, testoVeroDellaConsegna, voceDiCodaPerLoSchermo } from './sfondo-per-lo-schermo.mjs'; // cura 0.2.9: il comando in sottofondo a schermo, coperto
+import { annuncioSfondoPerLoSchermo, comandoSfondoPerLoSchermo, consegnaSfondoPerLoSchermo, testiVeriDalGiornale, testoVeroDellaConsegna } from './sfondo-per-lo-schermo.mjs'; // cura 0.2.9: il comando in sottofondo a schermo, coperto
+import { guardaScrittura } from './guasto-di-scrittura.mjs';
 import { aggiornaCampiGalaxy, campiGalaxyDellaRiga, storiaGalaxy } from './galaxy-campi-elenco.mjs'; // Galaxy V2 L2: campi facoltativi dell'elenco
 import { validaRichiestaElicitazione, validaRispostaElicitazione } from './mcp-elicitation-contract.mjs';
 import { creaTimelineAgenti } from './agent-timeline.mjs';
@@ -14,6 +15,7 @@ import { creaWorktreeFiglie } from './worktree-figlia.mjs'; // G1 A2b: a worktre
 import { attivitaDellaVoce, contatoriAttivitaDellaVoce } from './attivita-figlia.mjs';
 import { ContrattoDomandaUtenteError, ESITO_DOMANDA_SCADUTA_PROSEGUE, ESITO_DOMANDA_SENZA_INTERFACCIA, ESITO_DOMANDA_SOSTITUITA, validaDomandeUtente, validaRispostaDomanda } from './user-question-contract.mjs';
 import { ContrattoPianoError, PERMESSI_DOPO_IL_PIANO, esitoPianoPerIlModello, improntaPiano, validaDecisionePiano, validaPiano } from './plan-contract.mjs';
+import { pianoChiuso } from './session-registry-piano-tardivo.mjs';
 
 /*
  * ⛔ BUG-8 tranche 1 (04/10/2026) — i tempi dell'osservatore di silenzio delle domande di approvazione:
@@ -49,7 +51,8 @@ export const ATTESA_SILENZIO_PRIMA_MS = 45_000;
 export const ATTESA_SILENZIO_RIPETI_MS = 60_000;
 import { AgentDialogueError, validateAgentAnswer, validateAgentQuestion } from './agent-dialogue-contract.mjs';
 import { cacheSessioneDaEventi, giriFermatiDaEventi } from './usage-cache.mjs';
-import { rapportoConsumo as calcolaRapportoConsumo, righeRapportoConsumo } from './rapporto-consumo.mjs'; // 029 (owner 16/12): rapporto di consumo
+import { discendentiPerConsumo, rapportoConsumo as calcolaRapportoConsumo, righeRapportoConsumo } from './rapporto-consumo.mjs'; // 029 (owner 16/12): rapporto di consumo
+import { conDiscendenti, conSegnalibro, consumoComplessivo, contoDelGiro, figlieEliminateDaRecord, lasciaIlConsumoAlPadre, tokenDegliEventi, tokenDellUsage } from './consumo-albero.mjs'; // riga 89
 import { contextUsageFromEvents } from '../../context-engine/src/usage.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { recuperaCodaInterrotta, leggiRecuperoMessaggio, messaggioDaRecupero, storiaDaArchivioDopoInterruzione } from './session-tail-recovery.mjs';
@@ -83,6 +86,7 @@ import { randomUUID } from 'node:crypto';
 import { provaUnServerMcp } from './mcp-session.mjs'; // R5.8 (18/10/2026): prova e riconnessione di un server MCP
 import { canonicalHash } from './workflow/canonical-json.mjs'; // G02-6: la firma di un avvio idempotente (RFC 8785)
 import { CAMPO_FLUSSI_SEMPRE } from './workflow/flussi-sempre.mjs'; // G1 flows L2 d3: the program «always» key list
+import { FLUSSI_PER_IL_NUCLEO } from './workflow/flussi-per-il-nucleo.mjs'; // KERNEL-BOUNDARY (20/12/2026): given to the kernel beside onFlussoFn
 import { testoFinestraAllargata } from './finestra-che-cresce.mjs'; // L1 1.3 (A-3): la riga della finestra allargata a fine giro
 import { realpath, copyFile as copiaFileDelRamoReale, lstat as lstatDelRamo, mkdir as mkdirDelRamo, readdir as readdirDelRamo, rm as rmDelRamo } from 'node:fs/promises'; // M8: la copia del fork, file per file
 import { constants as costantiDelFs, existsSync, lstatSync, realpathSync } from 'node:fs'; // G3-REV-17: la chiave di una cartella è il suo percorso vero
@@ -141,6 +145,7 @@ import { CustomTaskError, preparaEsecuzioneLibera as preparaEsecuzioneLiberaReal
 import { contaGrafemi, nomeConSuffisso, nomeMostrato, primiGrafemi, titoloBreve, TITOLO_MASSIMO } from './titolo-breve.mjs'; // 15/10/2026: una regola sola per i nomi corti
 import { creaRegistroRicerche } from './kernel/ricerche-in-corso.mjs'; // F001b (owner 01/10/2026): le ricerche che continuano
 import { NOME_DEL_BATTITO } from './kernel/riga-del-ragionamento.mjs'; // revisione D R1 (30/10/2026): il battito del ragionamento è effimero
+import { cacheMcpPerIlGiro, chiudiCacheMcpEntro } from './mcp-cache.mjs'; // VELOCITÀ V1: i client MCP vivi della sessione
 import { creaCasaLinuxSessione } from './kernel/casa-linux.mjs'; // Fase B (owner 01/10/2026): la casa Linux della sessione
 import { ambienteSenzaCredenziali } from './kernel/talosHarness.mjs'; // Fase B: l'ambiente della casa Linux, mai le chiavi del server
 import { valoriDelleChiaviConosciute } from './kernel/talosHarness.mjs'; // 0.2.4: le chiavi per valore fuori dal giro (ricerca, Assistente)
@@ -167,25 +172,29 @@ import { EVENTO_ALLEGATI_LEGATI, allegatiDaEventi, cartellaDegliAllegati } from 
 import { cartellaDelleViste, collegamentiNelleViste, costruisciVista, togliVista } from './vista-allegati.mjs'; // riga 8 (PC 0.2.7): $TALOS_ALLEGATI
 import { bollaPerLaConsegna, fraseDelTitolo, TIPO_MODIFICA_DEL_BLOCCO } from './bolla-della-persona.mjs'; // C09 (owner 10/10/2026): la copia per lo schermo del messaggio della persona
 import { analizzaEvidenzaDelega, compitoDaPromptDiDelega, creaSubagentOrchestrator, esisteCartella, esitoDelegaDaEventi, riassuntoDelegaDaDetto, riassuntoDelegaDaEventi, verdettoDelegaDaEventi } from './subagent-orchestrator.mjs';
+import { avvisaFiduciaPersa, cambiatoDopoLaCarta } from './fiducia-per-progetto.mjs';
 import {
-  caricaHooks as caricaHooksReale,
-  eseguiHook as eseguiHookReale,
+  caricaHooks as caricaHooksReale, eseguiHook as eseguiHookReale,
   fidaHook as fidaHookReale,
   HookRegistryError,
   statoTrustHook as statoTrustHookReale,
   verificaTrust as verificaTrustReale,
 } from './hook-registry.mjs';
 import {
-  caricaServerMcp as caricaServerMcpReale,
+  caricaServerMcp as caricaServerMcpReale, conNoteFiducia,
   fidaServerMcp as fidaServerMcpReale,
   McpRegistryError,
   statoTrustMcp as statoTrustMcpReale,
   verificaTrustMcp as verificaTrustMcpReale,
 } from './mcp-registry.mjs';
+import { doveSta, rigaNonValida } from './mcp-trasporto-remoto.mjs';
 import { caricaSkill as caricaSkillReale, SkillRegistryError, statoFiduciaSkill, fidaSkill, fidaSkillDelProgetto, percorsoSkill } from './skill-registry.mjs';
 import { ATTREZZI_CON_PERMESSO_PER_ATTREZZO, permessiPerAttrezzoRichiestaValido } from './config.mjs';
-import { FILE_DI_CONTROLLO, bloccataDa, chiaveDelConsensoDi, comandoNominaUnaBloccata, comandoToccaIGanciDiGit, eGancioOConfigurazioneDiGit, ePercorsoDiControllo, eUnFileSegreto, motivoDaChiedere as motivoDaChiederePerLaProva, senzaStreamNtfs } from './path-policy.mjs';
+import { bloccataDa, chiaveDelConsensoDi, comandoNominaUnaBloccata, comandoToccaIGanciDiGit, eGancioOConfigurazioneDiGit, ePercorsoDiControllo, eUnFileSegreto, motivoDaChiedere as motivoDaChiederePerLaProva, senzaStreamNtfs } from './path-policy.mjs';
+import { EVENTO_SENZA_CARTA, creaGitSenzaCarta, soloGitSenzaAltro } from './git-senza-carta.mjs'; // owner 20/12/2026: in accesso completo un avviso con «Annulla» al posto della carta
 import { COPIE_PER_FILE, EVENTO_FILE_COMPUTER_USE_RIPRISTINATI } from './computer-use/file-approvati.mjs';
+import { comandoNominaFileDelComputerUse, fileDelComputerUseNominati, scriveUnFileDelComputerUse } from './computer-use/nomi-dei-file.mjs';
+import { cancelloDellaFiducia, scriveUnArchivioDellaFiducia } from './fiducia-dalla-shell.mjs'; // 22/12/2026: giving trust is the person's alone, Full access included
 import { creaImpostazioneComputerUse } from './computer-use/impostazione.mjs';
 /* CodeMode (decisione 265): solo il vero `true` dell'ospite accende; assente o guasto = spenta */
 const codeModeAccesoDa = (fn) => { try { return typeof fn === 'function' && fn() === true; } catch { return false; } };
@@ -246,7 +255,7 @@ import {
 } from './plugin-registry.mjs';
 /* ⛔ C-3: la MEDESIMA regola del kernel, importata e non ricopiata — come già fa `acp-agent.mjs`
    con `eUnaCredenziale`. Due copie divergerebbero al primo ramo nuovo. */
-import { cartellaFinaleValida, comandoDiShell } from './kernel/talosHarness.mjs'; // comandoDiShell: decisione 373
+import { cartellaFinaleValida, comandoDiShell, scritturaRiuscita } from './kernel/talosHarness.mjs'; // comandoDiShell: decisione 373
 import { eNotaDiFermata } from './kernel/sistema-piegato.mjs'; // decisione 166 (R5): i racconti entrano prima della nota di fermata in coda
 import { ATTREZZI_LUOGHI, NOME_COMPUTER_USE } from './kernel/talosHarness.mjs'; // 03/11/2026: la scheda degli attrezzi; 04/11: computer_use
 import { chiaveDellaCartaDiFuori } from './kernel/talosHarness.mjs'; // P018 (11/11/2026, giro 2): «sì per questo strumento» di un connettore, di un plugin o di Tool Forge
@@ -301,6 +310,18 @@ import { ID_MOTORI_LOCALI_OPENAI, idPerWire } from './provider-registry.mjs';
  *   esistesse non deve cambiare comportamento.
  */
 const FONTE_DEL_SUPERVISORE_LOCALE = idPerWire('locale')[0];
+
+/**
+ * VELOCITÀ V1 giro 3: la carta di un'elicitazione MCP aperta sulla voce. Il turno che l'ha chiesta finisce (`segnale` annullato
+ * dalla cache MCP): la carta si ritira con `annulla(voce, 'fine-turno')` e la voce si libera per la domanda dopo.
+ */
+export function apriElicitazioneMcp(voce, { requestId, richiesta, segnale, annulla, annuncia }) {
+  return new Promise((resolve) => {
+    voce.elicitazionePendente = { requestId, richiesta, resolve };
+    segnale?.addEventListener('abort', () => { if (voce.elicitazionePendente?.requestId === requestId) annulla(voce, 'fine-turno'); }, { once: true });
+    annuncia();
+  });
+}
 
 export function fonteLocaleDelRuntime(runtimeId) {
   return ID_MOTORI_LOCALI_OPENAI.includes(runtimeId) ? runtimeId : FONTE_DEL_SUPERVISORE_LOCALE;
@@ -436,14 +457,14 @@ export function modelloDellaFiglia(padre) {
  *   che NON uccide: stacca la cattura, apre il file di output e conclude l'attesa, e il processo vive. Prima di oggi
  *   l'adapter lo scartava e il pulsante «Sfondo» non aveva nessuno da chiamare.
  */
-export function registraComandoFermabileIn(voce, { segnaleDelGiro = null } = {}) {
+export function registraComandoFermabileIn(voce, { segnaleDelGiro = null, sfondaSubito = null } = {}) {
   return ({ toolCallId, ferma, sfonda, pid, wsl }) => {
     voce.comandiFermabili ??= new Map();
     // C1 (10/10/2026): `pid` e `wsl` sono LETTURE (`() => number|null`, `() => {distro, marcatore}|null`): l'esecutore li conosce solo
     //   quando lancia il comando; assenti = null
     voce.comandiFermabili.set(toolCallId, { ferma, sfonda: typeof sfonda === 'function' ? sfonda : null, pid: typeof pid === 'function' ? pid : () => null, wsl: typeof wsl === 'function' ? wsl : () => null,
       // C06 (b): il segnale del giro che lo ha lanciato — lo Stop di QUEL giro lo uccide (talosHarness.mjs `segnaleDelComando`)
-      segnaleDelGiro });
+      segnaleDelGiro }); if (sfondaSubito?.() === true) sfonda?.(MOTIVO_SFONDO_DEL_MESSAGGIO); // 316: partito dopo un «Invia ora», nello stesso passo
     return () => { if (voce.comandiFermabili?.get(toolCallId)?.ferma === ferma) voce.comandiFermabili.delete(toolCallId); };
   };
 }
@@ -551,6 +572,14 @@ import { leggiParametriElenco, leggiValoreFiltro, paginaDa, testoElenco, confron
 import { FONTE_LOCALE_OSPITE } from './accesso-locale-ospite.mjs'; // 19/10/2026: il modello locale del telefono vede solo gli essenziali
 import { puntoDelRamo } from './punto-del-ramo.mjs'; // 24/10/2026: il punto di un ramo («Riprova», «Modifica e rimanda»)
 import { chiamataInizialeDi } from './ricerca-due-porte.mjs'; // 01/11/2026: la pillola «Deep research» diventa la chiamata della persona
+import { statoDelRepositoryPerIlConfutatore } from './stato-del-repository-del-confutatore.mjs'; // C-3, 21/10/2026
+import { creaMano, manoRipristinata } from './remoto/mano-del-dispositivo.mjs';
+import { conSiSoloDalPc, rifiutoDelSiDaUnDispositivo } from './remoto/si-solo-dal-pc.mjs'; // owner 20/12/2026
+import { cartellaConLaCarta, conAccessoPieno } from './remoto/telefoni-in-pieno.mjs'; // owner 20/12/2026: i dispositivi in Accesso completo
+import { segnaComputerInUso } from './remoto/computer-in-uso.mjs';
+import { chiudiChiamateOrfane } from './chiusure-sintetiche.mjs'; // F3, 24/09/2026
+import { origineDiCreazioneValida, segnaNatoDaCreazione, politicaDiCreazione, ospiteDelleCreazioniDelGiro, eventoDiCreazione, metodiDelleCreazioni } from './session-registry-creazioni.mjs'; // EV-1 lotto F
+import { creaCodaDelRegistro } from './session-registry-coda.mjs'; import { MOTIVO_SFONDO_DEL_MESSAGGIO, creaCorrezioneDelGiro } from './kernel/correzione-del-giro.mjs'; // riga 316
 /** Il fornitore per cui il ponte degli attrezzi differiti resta spento (owner 21/10/2026, banco C5 sotto soglia): Gemini diretto. */
 const FORNITORE_SENZA_PONTE = 'gemini';
 
@@ -1372,20 +1401,21 @@ const MOTIVO_FINE_NON_OSSERVATA = "the outcome arrived without its instant being
 const MOTIVO_COMANDO_PROVA = "the `prova` tool runs the session's test command, which does not travel in the call arguments";
 const MOTIVO_ARGOMENTI_ROTTI = "the call arguments did not reassemble into valid JSON";
 
-/**
- * ⛔ L'ordine dell'array NON è l'ordine degli eventi. Sul disco succede
- * davvero: nel file `.sessions-store/ce764e5e…` le righe 28-30 portano
- * `_sequenza` 28, 27, 29 — la coda di append serializza le scritture ma non
- * l'ordine in cui arrivano. Unire i frammenti nell'ordine dell'array
- * produrrebbe un comando SBAGLIATO ma plausibile, il peggiore dei difetti.
- * Stessa guardia già usata da `ripristina()`: si riordina solo se OGNI
- * evento ha un `_sequenza` valido, altrimenti si tiene l'ordine dato.
- */
+// Anche su disco si osserva 28, 27, 29. Unire i frammenti in quell’ordine può produrre il comando sbagliato.
+// Se manca una sequenza valida si conserva l’ordine fisico, come in ripristina().
+// I lettori non modificano l’array. Solo la crescita stretta garantisce anche l’assenza di doppioni.
 function eventiInOrdine(eventi) {
   if (!Array.isArray(eventi)) return [];
-  return eventi.every((evento) => Number.isSafeInteger(evento?._sequenza))
-    ? ordinaPerSequenza(eventi)
-    : eventi;
+  let precedente = -Infinity;
+  let daOrdinare = false;
+  for (let i = 0; i < eventi.length; i += 1) {
+    if (!(i in eventi)) { daOrdinare = true; continue; } // Come every, salta i buchi nella validazione.
+    const numero = eventi[i]?._sequenza;
+    if (!Number.isSafeInteger(numero)) return eventi;
+    if (numero <= precedente) daOrdinare = true;
+    precedente = numero;
+  }
+  return daOrdinare ? ordinaPerSequenza(eventi) : eventi;
 }
 
 /*
@@ -2992,7 +3022,7 @@ export const NOME_EVENTO_NOTIFICA = 'talos.notifica';
 export const TETTO_ATTESA_FOTO_MS = 1_000;
 
 /* FE-011: ogni richiesta nasce da qui, rigiocata compresa: il campo si calcola sull'azione viva, prima che l'evento venga serializzato */
-const richiestaDiApprovazione = (requestId, azione) => approvalRequested({ requestId, azione, approvabileFuori: approvabileFuori(azione, datoDellAzione(azione)) });
+const richiestaDiApprovazione = (requestId, azione, rimandabile) => approvalRequested({ requestId, azione, rimandabile, approvabileFuori: approvabileFuori(azione, datoDellAzione(azione)) });
 
 /* Decisione 116 C: `ripresaDopo` → l'esito della riga quieta, e la sua frase inglese (lo schermo la dice nella sua lingua dall'esito) */
 const ESITO_DELLA_RIPRESA = Object.freeze({ 'accesso-rifatto': 'rientrato', 'rete-tornata': 'raggiunto', rinnovo: 'ripreso' });
@@ -3273,7 +3303,7 @@ export function createSessionRegistry({
   tettoCompattazioneFn = null,
   /* Riga 31 (owner 11/12/2026, Q2): la finestra di lavoro scelta dalla persona per il modello, sincrona, `(modelloPerRete) => intero
      positivo | null` (desktop: `impostazioni-contesto.finestraDiLavoroPer`). Additivo: assente ⇒ la finestra vera del modello. */
-  finestraDiLavoroFn = null,
+  finestraDiLavoroFn = null, finestraDiLavoroSceltaFn = null, // 0.2.10: la seconda dà la sola scelta della persona, senza l'Automatica ridotta di TALOS
   /* 21/10/2026 (richiesta della CLI; owner 14/10, «il più economico dello stesso fornitore»): il modello che scrive i riassunti, sincrono,
      `(modelloPerRete) => string | null`; null, o una forma che non è un modello, ⇒ quello della conversazione, come oggi. Vale per il
      riassunto di fine giro qui e, passato al giro come `modelloRiassunto` + `finestraRiassuntoToken`, per quelli dentro il giro. */
@@ -3313,7 +3343,7 @@ export function createSessionRegistry({
   /* Proposte di seguito (riga 238, 0.2.7; `seguiti.mjs`): `() => boolean`, l'interruttore di Impostazioni → Chat letto a ogni fine giro.
      Assente (la CLI e il telefono di oggi) ⇒ mai una chiamata in più. `limitiDelPianoFn`: i limiti dell'ultima risposta del piano ChatGPT
      (`chatgpt-uso.mjs`, `limiti()`), per non proporre quando il giro va a crediti. `chiediSeguitiFn`: la porta del trasporto, solo per prove. */
-  seguitiAccesiFn = null,
+  seguitiAccesiFn = null, permessoTardivoAcceso = true /* riga 316: acceso di serie, spento solo a richiesta */, messageDuringRunFn = null, // riga 316:`() => 'subito' | 'fine'`, letta a ogni sguardo alla coda; assente = 'subito'
   limitiDelPianoFn = null,
   chiediSeguitiFn = chiediSeguitiAlModelloReale,
   rispondiALatoFn = rispondiALatoReale,
@@ -3669,6 +3699,12 @@ export function createSessionRegistry({
      interruttore spento): nessuno dei tre attrezzi esiste per il modello, e la scheda degli attrezzi non li mostra. */
   ospiteLuoghiFn = null,
   ospiteComputerUseFn = null,
+  /* EV-1 lotto F: l'ospite di `creations` e l'osservatore del disegno in arrivo (`perNucleo` di Evolution accesa, `evoluzione/attrezzo.mjs`).
+     Chi non li passa (la CLI, il telefono, Evolution spenta): l'attrezzo non esiste e il corpo al fornitore resta quello di prima. */
+  ospiteCreazioniFn = null,
+  osservaCostruzioneFn = null,
+  /* Punto 13 della revisione (16/12/2026): le cartelle che il modello non scrive mai (`perNucleo` di Evolution accesa); vuoto ⇒ nulla cambia */
+  maiScrivibili = [],
   /* Decisione 310 (06/11/2026): la scelta della persona dal vivo (`perNucleo` dell'interruttore), «Anteprima» spenta di serie. Riletta a OGNI
      giro e a ogni scheda degli attrezzi: spenta, i due ospiti non arrivano al nucleo e i tre attrezzi non esistono, senza riavviare.
      Assente (la CLI, il telefono, le prove): contano solo i due ospiti. */
@@ -3821,6 +3857,12 @@ export function createSessionRegistry({
    *   dei ripresi), `graziaMs`. `null` = i veri (`impronta-processo.mjs`).
    */
   processiOspite = null,
+  /* EV-1, lotto E (`src/evoluzione/consegna.mjs`): a porte accese, ciò che vede chi NON è la finestra del PC (la carta «Attiva» di una
+     creazione arriva ridotta, senza `requestId`). Assente (Evolution spenta, CLI, prove): nessun ascoltatore cambia di un byte. */
+  riduciCartaFn = null,
+  /* EV-1, lotto E: il controllo del sì della carta «Attiva», dato da Evolution insieme al riduttore (`src/evoluzione/consegna.mjs`);
+     la carta solo-di-questo-PC nasce SOLO dalle porte accese, che passano sempre i due insieme. Spenta: assente e mai letto. */
+  rifiutoDelSiFn = null,
 } = {}) {
   const preparaTask = preparaEsecuzioneFn ?? ((taskId) => preparaEsecuzioneReale(taskId, taskCatalogProvider));
   const sessioni = new Map();
@@ -4220,6 +4262,10 @@ export function createSessionRegistry({
   }) : null;
   let timerServerLocali = null;
   let giroServerLocaliInCorso = false;
+  function fermaTimerServerLocali() {
+    if (timerServerLocali) clearInterval(timerServerLocali);
+    timerServerLocali = null;
+  }
   async function campionaServerLocali() {
     if (!sorveglianteServer || giroServerLocaliInCorso || chiuso) return;
     giroServerLocaliInCorso = true;
@@ -4227,10 +4273,11 @@ export function createSessionRegistry({
       const attive = new Set(sorveglianteServer.sessioniAttive());
       for (const [sessionId, voce] of sessioni) if (voce.comandiFermabili?.size) attive.add(sessionId);
       for (const sessionId of attive) {
+        if (chiuso) break;
         const elenco = registryApi.pidDeiComandi(sessionId) ?? [];
         try { await sorveglianteServer.campiona(sessionId, elenco); } catch { /* un giro fallito non ferma i prossimi */ }
       }
-      if (attive.size === 0 && timerServerLocali) { clearInterval(timerServerLocali); timerServerLocali = null; }
+      if (attive.size === 0) fermaTimerServerLocali();
     } finally { giroServerLocaliInCorso = false; }
   }
   function svegliaServerLocali() {
@@ -4314,10 +4361,10 @@ export function createSessionRegistry({
     } catch { return null; }
   };
   /** Riga 31: la finestra di lavoro scelta per il modello, sincrona; `null` = «Automatica» (la finestra vera). */
-  const leggiFinestraDiLavoro = (modelloPerRete) => {
-    if (typeof finestraDiLavoroFn !== 'function' || typeof modelloPerRete !== 'string' || !modelloPerRete) return null;
+  const leggiFinestraDiLavoro = (modelloPerRete, leggiFn = finestraDiLavoroFn) => {
+    if (typeof leggiFn !== 'function' || typeof modelloPerRete !== 'string' || !modelloPerRete) return null;
     try {
-      const valore = finestraDiLavoroFn(modelloPerRete);
+      const valore = leggiFn(modelloPerRete);
       return Number.isSafeInteger(valore) && valore > 0 ? valore : null;
     } catch { return null; }
   };
@@ -5159,7 +5206,7 @@ export function createSessionRegistry({
       conclusaAlle: voce?.conclusaAlle ?? m.terminale?.at ?? null,
       ultimaAttivitaAlle: voce?.ultimaAttivitaAlle ?? m.ultimoConIstante?.at ?? null,
       approvalPendingCount: voce?.approvazionePendente ? 1 : 0,
-      questionPendingCount: voce?.domandaPendente ? 1 : 0,
+      questionPendingCount: (voce?.domandaPendente ? 1 : 0) + (voce?.domandeRimandate?.size ?? 0), // riga 316, N1e
       ultimoEsito: m.ultimoGiro ? ultimoEsitoDaEventi([m.ultimoGiro]) : null,
       motivoChiusura: m.ultimoGiro ? motivoChiusuraDaEventi([m.ultimoGiro]) : null,
       ...categoriaRifiutoNelRiassunto(m.ultimoGiro ? [m.ultimoGiro] : []),
@@ -5211,6 +5258,7 @@ export function createSessionRegistry({
     /* R-34 parte 2 (Mobile a): la carta di una chiamata scritta come testo non sale mai nella bolla verso il padre (il nucleo non la
        promuove per una figlia; questa riga lo garantisce anche se un giorno lo facesse, e il padre non disegna una carta cieca). */
     if (evento.type === 'ApprovalRequested' && evento.azione?.semprePersona === true) return null;
+    if (evento.type === 'ApprovalRequested' && evento.azione?.soloSuQuestoPC === true) return null; // EV-1, lotto E: la carta «Attiva» resta della finestra del PC
     if (evento.type === 'ApprovalRequested') {
       /* C2 R4 (07/10/2026): `requestId`, così il padre sa se la carta di QUESTA domanda è già a schermo (il rigioco del silenzio
          riporta la stessa domanda ogni minuto) e la chiude quando arriva la sua risoluzione. Additivo. */
@@ -5424,7 +5472,7 @@ export function createSessionRegistry({
   }
   function programmaRisveglioDaFiglie(voce) {
     if (chiuso) return;
-    const origine = voceDiCoda(voce.codaMessaggi[0]).origine;
+    const origine = vociLibere(voce)[0]?.origine;
     if (!eOrigineAsincrona(origine)) return;
     const ora = Date.now();
     let scadenza = ora + RISVEGLIO_SUBITO_MS;
@@ -5458,11 +5506,11 @@ export function createSessionRegistry({
         || (voce.controller?.signal.aborted && voce.fermataDallaPersona !== true)) return;
       /* C3b (owner 09/10/2026 sera): anche gli esiti dei Workflow svegliano il padre, ma un messaggio porta voci di UNA origine
          sola — le figlie con le figlie, i run con i run — nell'ordine della coda. */
-      const origine = voceDiCoda(voce.codaMessaggi[0]).origine;
+      const libere = vociLibere(voce); // riga 316: una voce aperta in modifica non ferma i risultati che le stanno dietro
+      const origine = libere[0]?.origine;
       if (!eOrigineAsincrona(origine)) return;
       const items = [];
-      for (const queued of voce.codaMessaggi) {
-        const item = voceDiCoda(queued);
+      for (const item of libere) {
         if (item.origine !== origine) break;
         items.push(item);
       }
@@ -5865,52 +5913,14 @@ export function createSessionRegistry({
    *   Stessa disciplina della copia in Libreria e di `persistiMessaggiFinali` qui sopra.
    */
   /*
-   * ⭐⭐ 14/09/2026 — LA CODA È DELLA SESSIONE, NON DELLA FINESTRA CHE L'HA SCRITTA. Owner: «i competitor lo fanno, lo
-   *   facciamo anche noi». Trovato col giro vero del 13/09: un messaggio accodato non si vedeva in un'altra finestra né dopo
-   *   una ricarica, e dopo uno stop il banner prometteva «parte alla fine di questo giro» su un giro già fermo.
-   * Letto nei cloni il 14/09/2026:
-   *   · Codex tiene la coda sul server, nel `ThreadStore`, con elenco, aggiunta, modifica, cancellazione e avvio
-   *     (`app-server-protocol/src/protocol/common.rs:596-627`, `thread/queue/*`; `thread_queue_processor.rs`): ogni
-   *     client la vede, e sopravvive a un riavvio.
-   *   · Hermes desktop mette la coda IN PAUSA allo Stop (`app/chat/composer/index.tsx`, `haltRun`): «an explicit halt must
-   *     not roll straight into the next queued prompt (that read as Stop not working; the queued text also seemed to
-   *     vanish)»; a schermo «N Queued — paused», «Paused by Stop — resume sending the queued turns» (`i18n/en.ts`).
-   *   · Da noi il kernel consegna un messaggio in coda SOLO quando il modello si ferma da solo (`talosHarness.mjs`, zero
-   *     chiamate): dopo uno stop la coda restava viva e partiva in silenzio alla fine della risposta SUCCESSIVA.
-   * ⇒ Ogni voce ha un id; lo stop mette in pausa; ogni cambio si annuncia a chi guarda con un `CUSTOM talos.coda` di
-   *   SOLO TRASPORTO (effimero come WorkspaceChanged: niente `_sequenza`, mai in `voce.eventi`, BC-07) e si scrive in un
-   *   record `coda` — l'ultimo vince al ripristino, come `impostazioni-sessione`.
-   */
-  const ORIGINI_DI_CODA = new Set(['delega', 'workflow', 'agent-dialogue', 'sfondo']);
-  function voceDiCoda(item) {
-    if (typeof item === 'string') return { id: null, testo: item, immagini: [], origine: null, childId: null, runId: null, toolCallId: null, sfondo: null, requestId: null, dialogueKind: null, bolla: null, autore: null, allegaSeTroppoGrande: false, dispositivo: null };
-    return {
-      id: typeof item?.id === 'string' ? item.id : null,
-      testo: String(item?.testo ?? ''),
-      immagini: Array.isArray(item?.immagini) ? item.immagini : [],
-      origine: item?.origine === 'delega' || item?.origine === 'workflow' || item?.origine === 'agent-dialogue' || item?.origine === 'sfondo' ? item.origine : null,
-      childId: typeof item?.childId === 'string' ? item.childId : null,
-      runId: item?.origine === 'workflow' && typeof item?.runId === 'string' ? item.runId : null, // C3b: l'esito di un run Workflow
-      toolCallId: item?.origine === 'sfondo' && typeof item?.toolCallId === 'string' ? item.toolCallId : null, // C06: il comando in sottofondo finito
-      sfondo: item?.origine === 'sfondo' ? fattiUscitaSfondo(item?.sfondo) : null,
-      requestId: typeof item?.requestId === 'string' ? item.requestId : null,
-      dialogueKind: item?.dialogueKind === 'request' || item?.dialogueKind === 'reply' ? item.dialogueKind : null,
-      bolla: bollaPerLaConsegna(item?.bolla, String(item?.testo ?? '')), // C09: ciò che la persona ha scritto e i suoi chip, accanto al testo per il modello
-      autore: item?.autore === 'persona' && !ORIGINI_DI_CODA.has(item?.origine) ? 'persona' : null, // owner 15/10/2026
-      allegaSeTroppoGrande: item?.allegaSeTroppoGrande === true, // §4.2, regola N: «Invia come allegato» scelto per questa voce
-      /* owner 27/10/2026: il dispositivo che ha messo in coda questa voce (solo una voce della persona) — le sue cartelle bloccate */
-      dispositivo: item?.autore === 'persona' && typeof item?.dispositivo === 'string' && item.dispositivo ? item.dispositivo : null,
-    };
-  }
-
-  /*
    * ⛔⛔⛔ Owner 27/10/2026 — IL DISPOSITIVO DEL GIRO: chi ha mandato il messaggio che il giro sta servendo, o `null` (la persona al PC).
    *   Si segna sulla voce a ogni messaggio della persona (`resume`, `avviaLibero`; `reindirizza` e la coda lo SEGNANO soltanto, mai lo
    *   tolgono a giro in corso: un messaggio dal PC dentro un giro di un dispositivo non scioglie i blocchi di quel giro). Una figlia
    *   (delega) senza un suo messaggio prende quello del padre, un passo di Workflow quello della sessione che l'ha proposto.
    * ⛔ Revisione blocco 11 (A-R4): figlie e passi lo prendono ALLA NASCITA e lo tengono (`dispositivoDelGiro` scritto nella loro voce):
    *   risalendo al padre DAL VIVO, la persona al PC che scriveva al padre toglieva i blocchi a una figlia ancora al lavoro per il
-   *   dispositivo. La risalita qui sotto resta per le voci nate prima (ripristinate dal disco, dove il campo non c'è).
+   *   dispositivo. La risalita qui sotto resta per le voci nate prima (ripristinate da un giornale dove il campo non c'è).
+   * Owner 20/12/2026: il campo si salva col segno (`remoto/mano-del-dispositivo.mjs`) e torna al ripristino; cambiarlo vuol dire segnarlo.
    */
   function dispositivoDelGiroDi(voce, visti = new Set()) {
     if (!voce || visti.has(voce)) return null;
@@ -5922,6 +5932,7 @@ export function createSessionRegistry({
     return null;
   }
   const dispositivoValido = (d) => (typeof d === 'string' && d !== '' ? d : null);
+  const mano = creaMano({ sessioni, dispositivoDelGiroDi, scriviRiga: (voce, record, suErroreInCoda) => { if (cartellaStore) scriviRigaSyncOInCoda(voce, record, { suErroreInCoda }); } }); // owner 20/12/2026
   /* La funzione per il kernel: vuota (nessun disco) finché il giro non è di un dispositivo; `attiva` lo dice SENZA aspettare, perché il
      kernel spegne le letture in anticipo solo nei giri di un dispositivo. */
   function percorsiBloccatiPer(voce) {
@@ -5934,20 +5945,11 @@ export function createSessionRegistry({
     return fn;
   }
 
-  /** Quello che si mostra: niente riferimenti alle immagini, solo quante sono. */
-  function statoCodaDi(voce) {
-    const voci = (voce?.codaMessaggi ?? []).map(voceDiCoda).map(voceDiCodaPerLoSchermo).map(({ id, testo, immagini, origine, childId, runId, toolCallId, sfondo, requestId, dialogueKind, bolla }) => ({ id, testo, immagini: immagini.length,
-      ...(bolla ? { bolla } : {}), // C09: il banner della coda mostra la frase della persona, non i file incollati per il modello
-      ...(origine ? { origine } : {}),
-      ...(childId ? { childId } : {}),
-      ...(runId ? { runId } : {}),
-      ...(toolCallId ? { toolCallId } : {}),
-      ...(sfondo ? { sfondo } : {}), // C06: l'interfaccia compone la frase dai fatti, mai dal testo per il modello
-      ...(requestId ? { requestId } : {}),
-      ...(dialogueKind ? { dialogueKind } : {}),
-    }));
-    return { voci, inPausa: Boolean(voce?.codaInPausa) && voci.length > 0 };
-  }
+  /* La coda dei messaggi (`session-registry-coda.mjs`): voci, annuncio, salvataggio e le porte della persona */
+  const { voceDiCoda, statoCodaDi, vociLibere, vociDallaRiga, annunciaCoda, accodaMessaggio, svuotaCoda, modificaCoda, riordinaCoda, dopoIlGiro, rifiutoInModifica, haUnaCartaAperta, urgenteInTesta, indiceDaConsegnare, giaLetta, inviaAGiroVivo, urgenteRimasta, sveglia, laCartaCambia, chiudiLeRimandate, alFineDelGiro, chiudiLeSparite, carteAperteDi, laRimandata, consegnaTardiva, comeLaLeggeIlNucleo, riapri, orfanaDaRiprendere, nasceIlGiro, permessiDelGiro, rispondiAlPermessoTardivo, ilPermessoSiRimanda, fotoDeiPermessi, decadonoSeCambia, mondoCambiaDaFuori, avvisiDiScadenza, ripresentaIlPiano, pianoDaDecidere, prendiIlPiano, rimettiIlPiano, consegnaLaScelta, pianiDopoIlRiavvio } = creaCodaDelRegistro({ clock, livelloDaPermessi, salvaStoriaAllaRichiesta, rifiutoDelSiFn, inviaDallaCoda: (sessionId, id, dispositivoDelGiro = undefined /* nobody presses: the message's own device counts */) => registryApi.inviaDallaCoda(sessionId, id, { dispositivoDelGiro }), nessunoDavanti, attendiFuoriDallaFinestra, conEsitoDellaChiamata, programmaRisveglioDaFiglie, sessioni, cartellaStore, broadcast, consegnaNota, segnaDaAllegare, messageDuringRunFn, chiAspettaUnAgente: () => [...agentDialoguePending.values()].map(chiHaChiesto),
+    capacitaDi: (ascoltatore) => capacitaDegliAscoltatori.get(ascoltatore), // riga 316: un telefono vecchio che guarda ferma il rinvio
+    permessoTardivoAcceso, cartellaSpenta: strumentiDellaCartellaSpenti, scriviRigaSyncOInCoda, eOrigineAsincrona, aspettaLAffitto, inFinestraDiChiusura, rifiuto, rifiutoPerChiusura, fattiUscitaSfondo, dispositivoValido, mano,
+    eRifiutoDellAffitto: (errore) => eRifiutoDellAffitto(errore), chiuso: () => chiuso }); // la prima nasce più sotto, l'altra cambia
 
   /*
    * ⛔ v3 (owner 27/09: «decide all'assestamento») — la partenza automatica della coda è TOLTA: poteva scavalcare uno Stop,
@@ -6403,7 +6405,8 @@ export function createSessionRegistry({
     voce.filaObiettivo = esito.then(() => {}, () => {});
     return esito;
   }
-  async function salvaObiettivo(voce, obiettivo) {
+  async function salvaObiettivo(voce, daSalvare) {
+    const obiettivo = conSegnalibro(daSalvare, sessioni, voce.sessionId); // riga 89: i sotto-agenti contano da qui
     if (cartellaStore) {
       try { await registraRigaFn({ cartellaStore, sessionId: voce.sessionId, record: rigaObiettivo(obiettivo), durable: true }); }
       catch (errore) {
@@ -6501,30 +6504,7 @@ export function createSessionRegistry({
   const RIFIUTI_CHE_PASSANO = new Set(['goal-check-running', 'goal-check-while-working', 'goal-changed-during-check', 'goal-check-stopped']);
   const RITENTATIVI_DEL_CICLO = 8;
   const PRIMA_ATTESA_DEL_CICLO_MS = 250;
-  /** I fatti del giro appena finito, dai suoi eventi: i token spesi (`consumo-fornitore`) e le scritture di file degli attrezzi. */
-  function fattiDelGiroPerLObiettivo(voce) {
-    const eventi = Array.isArray(voce.eventi) ? voce.eventi : [];
-    const inizio = eventi.findLastIndex((evento) => evento?.type === 'RunStarted');
-    const delGiro = inizio >= 0 ? eventi.slice(inizio) : eventi;
-    const intero = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
-    let token = 0;
-    let scritture = 0;
-    for (const evento of delGiro) {
-      if (evento?.type === 'CUSTOM' && evento.name === 'consumo-fornitore') token += intero(evento.value?.usage?.prompt_tokens) + intero(evento.value?.usage?.completion_tokens);
-      if (evento?.type === 'ToolCallStart' && (evento.toolCallName === 'scrivi' || evento.toolCallName === 'file_edit')) scritture += 1;
-    }
-    return { token, scritture };
-  }
-  /** G5d: i token spesi in una lista di eventi (`consumo-fornitore`), per la figlia del confutatore. */
-  function tokenDegliEventi(eventi) {
-    const intero = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
-    let token = 0;
-    for (const evento of Array.isArray(eventi) ? eventi : []) {
-      if (evento?.type === 'CUSTOM' && evento.name === 'consumo-fornitore') token += intero(evento.value?.usage?.prompt_tokens) + intero(evento.value?.usage?.completion_tokens);
-    }
-    return token;
-  }
-  const tokenDellUsage = (u) => [u?.prompt_tokens, u?.completion_tokens].reduce((s, n) => s + (Number.isSafeInteger(n) && n >= 0 ? n : 0), 0);
+  /* I conti dei token (del giro, dei sotto-agenti, del confutatore) stanno in `consumo-albero.mjs` (riga 89). */
   /** G5d (owner 15/10/2026, «tutti i giri»): i file scritti nell'ultimo giro, se quel giro è nato DOPO l'obiettivo (l'ora sul
    *  RunStarted, ORA-GIRI 15/10): un giro di prima non è lavoro per l'obiettivo e non si ricorda. */
   /* G5D-REV-01 (bugfixer, 15/10/2026): un ciclo che rinuncia (un giro della persona è finito mentre il giudice pensava) non salva,
@@ -6591,7 +6571,7 @@ export function createSessionRegistry({
         await transizioneObiettivo(voce.sessionId, (o, { adesso }) => (o?.id === prima.id ? mettiInPausaObiettivo(o, { tipo: 'errore', dettaglio: String(esitoGiro.codice ?? 'failed'), adesso }) : { ok: true, obiettivo: o, invariato: true }));
         return;
       }
-      const { token, scritture } = ripresa ? { token: 0, scritture: 0 } : fattiDelGiroPerLObiettivo(voce);
+      const { token, scritture } = voce.contoDelGiro = contoDelGiro(voce, sessioni, { ripresa }); // riga 89: coi sotto-agenti; il segnalibro si salva col ciclo
       const scrittiDelGiro = fileInAttesa(voce, prima, fileDelGiroPerLObiettivo(voce, prima)); // G5d + G5D-REV-01
       if (!prima.contratto) { await cicloSenzaContratto(voce, esitoGiro, prima, { ripresa, token, scritture }); return; } // G5c: il pavimento
       const inizio = Date.now();
@@ -6687,7 +6667,7 @@ export function createSessionRegistry({
         if (decisione.azione === 'fatto' && await improntaCambiataDopoIlGiudizio(voce, attuale)) return null;
         const adesso = new Date().toISOString();
         /* G5d: e quello che spende il confutatore (la sua figlia, tutti i suoi giri) */
-        let prossimo = obiettivoConCiclo(attuale, { ...ciclo, token: ciclo.token + (confutazione?.token ?? 0) }, { adesso, scritti: scrittiDelGiro }).obiettivo;
+        let prossimo = obiettivoConCiclo(attuale, { ...ciclo, token: ciclo.token + (confutazione?.token ?? 0) }, { adesso, scritti: scrittiDelGiro, discendenti: voce.contoDelGiro.discendenti }).obiettivo;
         if (decisione.azione === 'fatto' && confutazione) {
           const con = obiettivoConConfutazione(prossimo, confutazione, { daGuardare: decisione.daGuardare, smentiteMassime: SMENTITE_MASSIME, adesso });
           if (!con.ok) return null;
@@ -6804,7 +6784,7 @@ export function createSessionRegistry({
       const attuale = voce.obiettivo ?? null;
       if (!attuale || attuale.id !== prima.id || attuale.revisione !== prima.revisione || giroInCorso() || voce.cicloObiettivoDaRifare || attuale.contratto) return null;
       const adesso = new Date().toISOString();
-      let prossimo = obiettivoConCiclo(attuale, { ...ciclo, token: ciclo.token + (confutazione?.token ?? 0) }, { adesso, scritti: scrittiDelGiro }).obiettivo; // G5d
+      let prossimo = obiettivoConCiclo(attuale, { ...ciclo, token: ciclo.token + (confutazione?.token ?? 0) }, { adesso, scritti: scrittiDelGiro, discendenti: voce.contoDelGiro.discendenti }).obiettivo; // G5d
       if (verdetto) {
         /* le impronte citate si rileggono QUI, subito prima di applicare (G5-REV-02 / riserva S5) */
         const [aggiornato] = await verdettiConLeImpronteDiAdesso(voce, [verdetto]);
@@ -6887,57 +6867,6 @@ export function createSessionRegistry({
    * ⛔ Non passa dall'orchestratore delle deleghe: il suo risultato non è un messaggio per la madre (che non deve ripartire per
    *   lui), è un esito per il ciclo. Nel diagramma delle deleghe si vede come figlia della conversazione.
    */
-  /*
-   * C-3 (owner 21/10/2026, «No, basta lo stato dal server»): lo stato del repository per il confutatore, raccolto dal server come fa Hermes
-   *   coi suoi controlli (`goals.py:396-414`, fuori dalle approvazioni), senza nessun permesso nuovo al confutatore. Due voci: le modifiche
-   *   non committate (git status) e i file cambiati dai commit nati DOPO l'inizio dell'obiettivo (il commit che lo precede ⇒ HEAD). Un guasto
-   *   o un repository assente non fermano mai il confutatore: si parte senza, come prima. Tetto di tempo, come ogni lettura qui.
-   */
-  /*
-   * C-3, cure del 21/10/2026 sera (revisione del lotto, C3-DATA-01 / C3-SOTTO-03 / tetto):
-   *   · i commit dell'obiettivo si scelgono per data del COMMITTER e solo nella cartella della sessione (`git.commitDellaCartella`):
-   *     prima la data d'autore (`storia`, `%aI`) nascondeva `--date`, `--amend`, rebase e cherry-pick, e `git log HEAD` portava i
-   *     soggetti dei commit di altre cartelle;
-   *   · le due parti si leggono INSIEME, ognuna col suo tetto: una che scade o si guasta manca da sola, ed è detta in `incomplete`;
-   *     prima uno stato scaduto buttava tutto il blocco;
-   *   · senza `commitDellaCartella` (un servizio git più vecchio) la parte dei commit manca e lo si dice, mai la data d'autore.
-   */
-  async function statoDelRepositoryPerIlConfutatore(voce, obiettivo) {
-    const git = typeof repositoryFn === 'function' ? repositoryFn() : null;
-    if (!git || typeof git.stato !== 'function') return null;
-    const TETTO_MS = 5_000;
-    const conTetto = (promessa) => Promise.race([Promise.resolve(promessa).catch(() => null),
-      new Promise((r) => { const t = setTimeout(() => r(null), TETTO_MS); t.unref?.(); })]);
-    const sessionId = voce.sessionId;
-    const inizio = Date.parse(obiettivo?.creatoAlle ?? '');
-    const leggiCommit = async () => {
-      if (!Number.isFinite(inizio) || typeof git.commitDellaCartella !== 'function') return null;
-      const elenco = await conTetto(git.commitDellaCartella({ sessionId, dalle: new Date(inizio).toISOString(), limite: 50 }));
-      if (!Array.isArray(elenco?.commit)) return null;
-      if (elenco.commit.length === 0) return { commits: [], files: [] };
-      const piuVecchio = elenco.commit.at(-1);
-      const fra = typeof git.modificheFra === 'function'
-        ? await conTetto(git.modificheFra({ sessionId, da: piuVecchio.padri?.[0] ?? null, a: elenco.commit[0].commit })) : null;
-      return {
-        commits: elenco.commit.slice(0, 20).map((c) => ({ commit: c.breve, subject: c.soggetto })),
-        files: Array.isArray(fra?.file) ? fra.file.slice(0, 200) : null,
-        ...(elenco.altri ? { more_commits: true } : {}),
-      };
-    };
-    try {
-      const [stato, commit] = await Promise.all([conTetto(git.stato({ sessionId })), leggiCommit().catch(() => null)]);
-      const repository = {};
-      const incomplete = [];
-      if (Array.isArray(stato?.voci)) repository.uncommitted_changes = stato.voci.slice(0, 200).map((v) => ({ path: v.percorso, status: `${v.x ?? ' '}${v.y ?? ' '}`.trim() || v.tipo }));
-      else incomplete.push('uncommitted_changes');
-      if (commit && commit.commits.length > 0) repository.committed_since_goal_start = commit;
-      else if (!commit) incomplete.push('committed_since_goal_start');
-      if (!repository.uncommitted_changes && !repository.committed_since_goal_start) return null;
-      if (incomplete.length) repository.incomplete = incomplete;
-      return repository;
-    } catch { return null; }
-  }
-
   function confutaObiettivo(voce, obiettivo) {
     return new Promise((risolvi) => { void (async () => {
       let finito = false;
@@ -6952,10 +6881,10 @@ export function createSessionRegistry({
       const { scritti: delGiro } = proveDelGiro(inizio >= 0 ? eventi.slice(inizio) : eventi);
       const inAttesa = voce.fileInAttesa?.id === obiettivo.id ? voce.fileInAttesa.file : [];
       const scritti = [...new Set([...delGiro, ...inAttesa, ...(obiettivo.fileScritti ?? [])])].slice(0, FILE_DEL_GIUDICE); // G5d: tutti i giri
-      const repository = await statoDelRepositoryPerIlConfutatore(voce, obiettivo);
+      const repository = await statoDelRepositoryPerIlConfutatore(repositoryFn, voce, obiettivo);
       const consegna = consegnaDelConfutatore({ obiettivo, verdetti: obiettivo.verifica?.verdetti ?? [], scritti, repository });
       const avvio = avviaESegui({
-        taskId: `confutatore:${voce.sessionId}`,
+        taskId: `confutatore:${voce.sessionId}`, guidaDellaNascita: 'eredita',
         cartella: voce.cartellaBase ?? voce.cartella, cartellaGiaScelta: true,
         task: { consegna, consegnaCorta: 'Goal refuter' },
         padreId: voce.sessionId, profonditaDelega: (voce.profonditaDelega ?? 0) + 1,
@@ -6987,7 +6916,7 @@ export function createSessionRegistry({
   const ATTREZZI_TOLTI_AL_CONFUTATORE = Object.freeze(['askParentFn', 'answerChildQuestionFn', 'askChildFn', 'answerParentQuestionFn',
     'onDelega', 'coordinazioneFn', 'agentiDelegaFn', 'listChildrenFn', 'stopChildFn', 'pauseChildFn', 'resumeChildFn', 'retryChildFn', 'steerChildFn', 'continueChildFn', 'chiediDomandaFn', 'presentaPianoFn',
     'onWorkflowFn', 'onWorkflowPlanPropose', 'onAutomazioneFn', 'onFornitoriFn', 'onObiettivoFn', 'onAnnullaFileFn', 'onTelefoniFn', 'onSegnalazioneFn', 'onImpostazioniFn', 'onLuoghiFn',
-    'onComputerUseFn']);
+    'onComputerUseFn', 'onCreazioniFn']);
   function senzaAttrezziPerIlConfutatore(voce, opzioni) {
     if (!Array.isArray(voce?.soloComandiDelContratto)) return opzioni;
     const ridotte = { ...opzioni };
@@ -6996,10 +6925,10 @@ export function createSessionRegistry({
   }
   /* Revisione blocco 11 (A-R3): chi imposta o riprende l'obiettivo lo guida, e i giri del ciclo sono suoi (`autore` dalla rotta: il
      dispositivo, o il PC). Senza autore (le chiamate interne, la CLI) resta chi lo guidava. In memoria: dopo un riavvio vale il
-     dispositivo del giro, e `bloccateDellaProva` prende comunque il primo dispositivo che c'è. */
+     dispositivo del giro (salvato), e `bloccateDellaProva` prende comunque il primo dispositivo che c'è. */
   function segnaChiGuidaLObiettivo(voce, autore) {
     if (!autore || typeof autore !== 'object') return;
-    voce.dispositivoDellObiettivo = autore.tipo === 'dispositivo' ? dispositivoValido(autore.dispositivoId) : null;
+    voce.dispositivoDellObiettivo = autore.tipo === 'dispositivo' ? dispositivoValido(autore.dispositivoId) ?? '' : null; // '' = a device without an id
   }
   /** La ripresa del ciclo: un messaggio del SISTEMA (mai della persona) coi rossi e la regola. */
   function ripartiPerLObiettivo(voce, obiettivo) {
@@ -7258,7 +7187,7 @@ export function createSessionRegistry({
   /* Fase 8, cura 2 (01/11 sera): `confermatoDa` (chi ha confermato un cambio fatto da `app_settings`) accanto all'origine, solo quando
      chi cambia lo passa — anche `null`, che vuol dire «non lo sa nessuno» (CLI b). L'evento è durevole: la rigiocata lo porta identico. */
   async function annunciaImpostazioni(voce, { motivo = 'impostazioni', origine = null, confermatoDa, avvisi, ricevuta, frase } = {}) {
-    const istantanea = istantaneaImpostazioni(voce);
+    const istantanea = istantaneaImpostazioni(voce); decadonoSeCambia(voce); // riga 316: carte rimandate e sì non usati coi permessi di prima
     try {
       await broadcast(voce, { type: 'CUSTOM', name: 'talos.impostazioni-sessione', value: {
         modalitaOperativa: istantanea.modalitaOperativa, permessi: istantanea.permessi, motivo, ...(origine ? { origine } : {}), ...(confermatoDa !== undefined ? { confermatoDa } : {}),
@@ -7268,56 +7197,6 @@ export function createSessionRegistry({
       console.error(`[session-store] settings event not saved for ${voce.sessionId}:`, errore instanceof Error ? errore.message : errore);
     }
     return istantanea;
-  }
-
-  function annunciaCoda(voce, { persisti = true } = {}) {
-    const value = statoCodaDi(voce);
-    broadcast(voce, { type: 'CUSTOM', name: 'talos.coda', value });
-    if (!persisti || !cartellaStore || !voce?.sessionId) return true;
-    try {
-      const voci = voce.codaMessaggi.map(voceDiCoda).map(({ id, testo, immagini, origine, childId, runId, toolCallId, sfondo, requestId, dialogueKind, bolla, autore }) => ({
-        id: id ?? randomUUID(), testo,
-        ...(autore ? { autore } : {}),
-        ...(bolla ? { bolla } : {}),
-        ...(immagini.length ? { immagini } : {}),
-        ...(origine ? { origine } : {}),
-        ...(childId ? { childId } : {}),
-        ...(runId ? { runId } : {}),
-        ...(toolCallId ? { toolCallId } : {}),
-        ...(sfondo ? { sfondo } : {}),
-        ...(requestId ? { requestId } : {}),
-        ...(dialogueKind ? { dialogueKind } : {}),
-      }));
-      /* F3 (24/09): con una scrittura in volo la riga si accoda; se poi non atterra, la coda in RAM si riannuncia com'è sul disco. */
-      const fermate = (voce.noteSfondoFermate ?? []).map(({ id, testo, toolCallId, sfondo, chiaveEsito }) => ({ id, testo, toolCallId, sfondo, chiaveEsito }));
-      const scrittura = scriviRigaSyncOInCoda(voce, { tipo: 'coda', voci, inPausa: value.inPausa, ...(fermate.length ? { fermate } : {}) }, { suErroreInCoda: (e) => {
-        // affitto (review Y1, 10/10/2026): la chat è tenuta da un altro processo vivo — non è il disco, e la voce aspetta
-        if (eRifiutoDellAffitto(e) && voci.some((item) => eOrigineAsincrona(item.origine))) {
-          aspettaLAffitto(voce, voci.some((item) => item.origine === 'delega') ? 'delega' : voci.some((item) => item.origine === 'sfondo') ? 'sfondo' : 'workflow');
-          return;
-        }
-        if (voci.some((item) => eOrigineAsincrona(item.origine))) {
-          voce.codaInPausa = true;
-          broadcast(voce, { type: 'RunError', code: 'SESSION_STORE_WRITE_FAILED', ...(voci.some((item) => item.origine === 'delega')
-            ? { message: "The sub-agent result was not confirmed on disk. The in-memory queue remains paused: keep the diagnosis before restarting.", messageChiave: 'server.sessionPersistence.childNotConfirmed' }
-            : voci.some((item) => item.origine === 'sfondo')
-              ? { message: 'The end of a background command was not confirmed on disk. The in-memory queue remains paused: keep the diagnosis before restarting.', messageChiave: 'server.sessionPersistence.backgroundNotConfirmed' }
-              : { message: 'The Workflow outcome was not confirmed on disk. The in-memory queue remains paused: keep the diagnosis before restarting.', messageChiave: 'server.sessionPersistence.workflowNotConfirmed' }) });
-          annunciaCoda(voce, { persisti: false });
-        } else {
-          voce.codaMessaggi.length = 0;
-          annunciaCoda(voce, { persisti: false });
-        }
-      } });
-      voce.scritturaCodaFiglie = scrittura === true ? Promise.resolve(true) : Promise.resolve(scrittura).then(() => true, () => false);
-      voce.erroreUltimaCoda = null;
-      return true;
-    } catch (errore) {
-      voce.erroreUltimaCoda = errore; // affitto (review Y1): chi accoda guarda PERCHÉ non è stata scritta
-      // ⛔ Stessa disciplina di `persistiTempiDelGiro`: una coda non scritta non rompe il giro, ma si DICE.
-      console.error(`[session-store] queue not saved for ${voce.sessionId}:`, errore instanceof Error ? errore.message : errore);
-      return false;
-    }
   }
 
   /**
@@ -7536,38 +7415,6 @@ export function createSessionRegistry({
   }
 
   /*
-   * ⭐ F3 (24/09/2026), decisione 7 — CHIUSURE SINTETICHE alla ripresa. Un `assistant` con `tool_calls` senza il suo
-   *   `tool` (il processo è morto fra la chiamata e il risultato) mandato così com'è al fornitore fa 400:
-   *   «An assistant message with 'tool_calls' must be followed by tool messages responding to each 'tool_call_id'.
-   *   The following tool_call_ids did not have response messages: …» (OpenAI; langchain-ai/langchainjs#6621,
-   *   agno-agi/agno#1784, letti il 24/09/2026). deepseek-harness (`2026-06-14-session-persistence.md`): «la ripresa
-   *   calcola risultati di errore classificati per le chiamate assistant senza risposta»; Hermes ripara le coppie
-   *   prima di OGNI chiamata (`agent/agent_runtime_helpers.py:3005-3015`). Qui: un `tool` per ogni id orfano, nell'ordine
-   *   delle chiamate, subito dopo l'`assistant`, col codice `SESSION_INTERRUPTED` nel testo — mai un orfano al fornitore.
-   * ⛔ Non tocca gli id, non inventa un esito: dice che il risultato non c'è e perché.
-   */
-  function chiudiChiamateOrfane(messaggi) {
-    if (!Array.isArray(messaggi)) return { messaggi, chiusure: 0 };
-    const risultato = [];
-    let chiusure = 0;
-    for (let i = 0; i < messaggi.length; i += 1) {
-      const m = messaggi[i];
-      risultato.push(m);
-      if (m?.role !== 'assistant' || !Array.isArray(m.tool_calls) || m.tool_calls.length === 0) continue;
-      const risposte = new Set();
-      for (let j = i + 1; messaggi[j]?.role === 'tool'; j += 1) risposte.add(messaggi[j].tool_call_id);
-      const orfane = m.tool_calls.filter((c) => typeof c?.id === 'string' && c.id && !risposte.has(c.id));
-      if (!orfane.length) continue;
-      /* Le chiusure vanno subito dopo l'assistant e PRIMA degli eventuali `tool` presenti, nell'ordine delle chiamate. */
-      for (const c of orfane) {
-        risultato.push({ role: 'tool', tool_call_id: c.id, content: `Result not available: the session was interrupted before the tool "${c.function?.name ?? 'unknown'}" completed (SESSION_INTERRUPTED). It was neither run to the end nor retried: call it again if needed.` });
-        chiusure += 1;
-      }
-    }
-    return { messaggi: chiusure ? risultato : messaggi, chiusure };
-  }
-
-  /*
    * ⭐⭐⭐ F3, onda 2 di F2 (24/09/2026) — IL RECORD DI COMPATTAZIONE SI SALVA (decisione 3 dell'owner).
    *
    * La storia grezza (`messaggi-finali`) resta com'è; il record (`talos.compattazione.v1`, `coveredThrough` +
@@ -7604,18 +7451,17 @@ export function createSessionRegistry({
    * semplice. La riga è quella del ripiego di sempre (`talosHarness.desktop-hotfix.mjs`, `diciRipiego`, stessa regola R12-2): una volta finché lo
    * stesso guasto dura, di nuovo appena i ganci tornano sani. `ragione` è una di quelle note a desktop, Mobile e CLI. La riga non ferma niente.
    */
-  function diciGanciDelContestoRotti(voce, errore) {
+  function diciGanciDelContestoRotti(voce, errore, righeDopoInizio) {
     if (!errore) { voce.gancioRottoDetto = null; return; }
     const codice = typeof errore?.code === 'string' && errore.code ? errore.code.slice(0, 80) : 'unknown';
     console.error(`[context] engine hooks of ${voce.sessionId} did not start (${codice}): this turn uses the simple compaction`);
     if (voce.gancioRottoDetto === codice) return;
-    voce.gancioRottoDetto = codice;
-    Promise.resolve()
+    righeDopoInizio.push(() => { voce.gancioRottoDetto = codice; return Promise.resolve()
       .then(() => broadcast(voce, { type: 'CUSTOM', name: 'talos.compattazione', value: { fase: 'fine', giro: 0, compattato: false, motivo: 'ripiego', ragione: 'rifiutato', codice,
         /* Revisione del blocco 25, R3: solo QUI si sa che il motore non è partito. Giro 0 + ripiego lo emettono anche il guscio (un `prepare` rifiutato alla
            prima richiesta) e il nucleo (una `capture('start')` divergente), col motore partito: la riga «non è partito» si decide su questo campo */
         motoreNonPartito: true } }, { durable: true }))
-      .catch((guasto) => console.error('[context] fallback line not saved:', guasto instanceof Error ? guasto.message : guasto));
+      .catch((guasto) => console.error('[context] fallback line not saved:', guasto instanceof Error ? guasto.message : guasto)); });
   }
 
   /*
@@ -8416,7 +8262,7 @@ export function createSessionRegistry({
     /* ...e durante la ricarica (la voce è fuori, la lettura del disco in volo) aspetta la voce nuova: mai un numero della voce vecchia
        scritto dopo la lettura */
     const ricaricaInVolo = sessioni.get(voce.sessionId) !== voce ? ricaricaInCorsoDi(voce) : null;
-    if (ricaricaInVolo) return ricaricaInVolo.catch(() => false).then(() => broadcast(voce, evento, opzioni));
+    if (ricaricaInVolo) return guardaScrittura(ricaricaInVolo.catch(() => false).then(() => broadcast(voce, evento, opzioni)), evento);
     /* C06 (a), review del desktop (bite 3): un comando in PRIMO PIANO fermato dalla persona finisce col suo risultato e non avrà
        mai un'uscita in sottofondo che consumi il segno: lo si toglie qui. Uno sfondato ha già avuto il suo risultato prima del «Ferma». */
     if (evento?.type === 'ToolCallResult' && typeof evento.toolCallId === 'string') voce.fermatiDallaPersona?.delete(evento.toolCallId);
@@ -8437,11 +8283,11 @@ export function createSessionRegistry({
         evento = legato;
       }
       const consegnato = consegnaEvento(voce, evento, opzioni);
-      annunciaAzioneDelBlocco(voce, evento);
+      annunciaAzioneDelBlocco(voce, evento); laCartaCambia(voce, evento);
       if (voce.v1InAttesa?.length && (evento?.type === 'TextMessageContent' || evento?.type === 'TextMessageEnd')) riprovaV1InAttesa(voce);
       return consegnato;
     }
-    if (voce.v1InAttesa?.length) riprovaV1InAttesa(voce, { tutti: true });
+    if (voce.v1InAttesa?.length) riprovaV1InAttesa(voce, { tutti: true }); alFineDelGiro(voce, evento.type); // riga 316, N1e: prima dell'evento finale; nella chat della persona le domande rimandate restano aperte
     voce.terminaleInConsegna = true;
     voce.eventiInFila = [];
     let esito;
@@ -8836,7 +8682,9 @@ export function createSessionRegistry({
          la domanda vera è già in `voce.eventi` (quella persistita), rigiocarla nel registro scriverebbe la stessa
          scheda ogni 60 s su disco e nella cronologia. Marcatura esplicita, mai un type nuovo: la forma resta quella. */
       || (evento.type === 'ApprovalRequested' && evento.rigiocoAttesa === true)
-      || (evento.type === 'CUSTOM' && evento.name === 'attesa-approvazione-silenzio');
+      || (evento.type === 'CUSTOM' && evento.name === 'attesa-approvazione-silenzio')
+      /* EV-1, lotto E: lo stato della costruzione di una creazione (AG-UI `ActivitySnapshot`/`ActivityDelta`) è avanzamento, mai storia */
+      || evento.type === 'ActivitySnapshot' || evento.type === 'ActivityDelta';
     /*
      * ⭐⭐⭐ 14/11/2026 (sesto giro dell'affitto, giudice v1888 punto 2): un ALTRO TALOS tiene la chat ferma qui, e la scrittura di
      *   questa riga sarebbe rifiutata (`SESSION_LEASED`). Si sa ADESSO, prima del numero: la riga va nel file di attesa e non mostra mai
@@ -9009,9 +8857,8 @@ export function createSessionRegistry({
      * chi guarda il terminale del server, ma nemmeno un crash per chi
      * sta parlando col modello in questo momento. `voce.sessionId` è
      * assente per una voce ricostruita PRIMA di questo commit (nessuna
-     * — il registro nasce vuoto ad ogni avvio, oggi) o per una voce
-     * appena creata senza passare da qui: mai vero in pratica, ma un
-     * guard esplicito costa una riga.
+     * — il registro nasce vuoto ad ogni avvio, oggi) o per una voce appena
+     * creata senza passare da qui: mai vero in pratica, ma costa una riga.
      */
     let esito = true;
     if (!effimero && cartellaStore && voce.sessionId) {
@@ -9021,8 +8868,8 @@ export function createSessionRegistry({
       else if (durable) {
         /* 14/11/2026 (sesto giro): rifiutata per l'affitto DOPO il numero ⇒ in attesa sul disco (chi aspetta riceve `true` se il file
            di attesa l'ha); ogni altro rifiuto arriva a chi aspetta com'era */
-        esito = Promise.resolve(registraRigaFn({ cartellaStore, sessionId: voce.sessionId, record: evento, durable: true, ...recinto }))
-          .catch((errore) => { if (errore?.code === 'SESSION_LEASED') return rifiutataDopoIlNumero(voce, evento, errore); throw errore; });
+        esito = guardaScrittura(Promise.resolve(registraRigaFn({ cartellaStore, sessionId: voce.sessionId, record: evento, durable: true, ...recinto }))
+          .catch((errore) => { if (errore?.code === 'SESSION_LEASED') return rifiutataDopoIlNumero(voce, evento, errore); throw errore; }), evento);
       } else {
         registraRigaFn({ cartellaStore, sessionId: voce.sessionId, record: evento, ...recinto })
           .catch((errore) => {
@@ -9063,7 +8910,7 @@ export function createSessionRegistry({
    */
   /** Owner 17/10 sera: la forma in cui si confronta un comando del contratto — spazi in testa e in coda tolti, dentro identico. */
   const formaDelComandoDelContratto = (comando) => (typeof comando === 'string' ? comando.trim() : '');
-  function richiediApprovazione(voce, azione, { silenzioPrimaMs = attesaSilenzioPrimaMs, silenzioRipetiMs = attesaSilenzioRipetiMs, livelloAvvio } = {}) {
+  function richiediApprovazione(voce, azione, { silenzioPrimaMs = attesaSilenzioPrimaMs, silenzioRipetiMs = attesaSilenzioRipetiMs, livelloAvvio, azioneTardiva, richiestoDiNuovo } = {}) {
     /* ⛔ R-34 parte 2 (owner 30/10/2026): la carta di una chiamata scritta come testo NON è un «no» quando nessuno può vederla — la
        regola è «la persona c'è adesso && almeno un client capace» (Mobile b). Senza persona ⇒ 'nessuna-persona'; senza un client che
        sappia mostrarla ⇒ 'nessun-client'. Il nucleo chiede al modello di rifare la chiamata, come in rete. */
@@ -9206,10 +9053,17 @@ export function createSessionRegistry({
     }
     /* C2-R4-bis (08/10/2026): la politica che ha deciso questa domanda, fotografata ADESSO — la legge solo il perché della carta. */
     const politica = politicaPerIlPerche(voce, livelloAvvio);
+    /* Revisione fusione 029, punto 3: il rifiuto è di Evolution (WOW-BIND-01, la carta «Attiva» non si scavalca). Spenta (né ospite
+       delle creazioni né riduttore), la seconda carta prende il posto della prima come nella candidata fa2075d79. */
+    if (voce.approvazionePendente && (typeof ospiteCreazioniFn === 'function' || typeof riduciCartaFn === 'function')) {
+      return Promise.resolve({ approvato: false, code: 'APPROVAZIONE_PENDENTE', motivo: 'Another approval is pending. Wait for its answer before trying again.' });
+    }
+    azione = conSiSoloDalPc(azione);
     return new Promise((resolve) => {
       const requestId = randomUUID();
-      voce.approvazionePendente = { requestId, resolve, azione, da: clock().getTime(), politica };
-      broadcast(voce, richiestaDiApprovazione(requestId, azione));
+      voce.approvazionePendente = { requestId, resolve, azione, da: clock().getTime(), politica, ...(azioneTardiva ? { azioneTardiva, mondo: voce.permessiTardivi?.mondo ?? 0, foto: fotoDeiPermessi(voce) } : {}) }; // ⛔ riga 316, N1e-E5b: gli argomenti veri, mai nell'evento
+      broadcast(voce, richiestaDiApprovazione(requestId, azione, ilPermessoSiRimanda(voce)));
+      if (richiestoDiNuovo === true) broadcast(voce, { type: 'CUSTOM', name: 'talos.permesso-aperto', value: { requestId, richiestoDiNuovo: true } }); // riga 316, S5: dopo la carta, solo un'informazione
       /*
        * ⛔ BUG-8 tranche 1 — l'osservatore di silenzio (vedi la doc sopra). Il rigioco è
        * EFFIMERO per costruzione: `rigiocoAttesa: true` lo marca, e `consegnaEvento` lo
@@ -9227,14 +9081,14 @@ export function createSessionRegistry({
         if (!pendente || pendente.requestId !== requestId) return;
         if (sessioni.get(voce.sessionId) !== voce) return;
         const attesaMs = Math.max(0, clock().getTime() - pendente.da);
-        broadcast(voce, { ...richiestaDiApprovazione(requestId, azione), rigiocoAttesa: true });
+        broadcast(voce, { ...richiestaDiApprovazione(requestId, azione, ilPermessoSiRimanda(voce)), rigiocoAttesa: true });
         broadcast(voce, { type: 'CUSTOM', name: 'attesa-approvazione-silenzio', value: { requestId, attesaMs, tipo: azione?.tipo ?? null } });
         ripeti = setTimeout(rigioco, silenzioRipetiMs);
         ripeti.unref?.(); /* ⛔ REG-FUORI-03B (05/10/2026): il silenzio-osservatore è una cortesia per la UI, mai un custode del processo: un timer ref'd sopra una domanda mai risolta tiene vivo l'event loop per sempre e la suite (e un eventuale script) non esce più. */
       };
       const primo = setTimeout(rigioco, silenzioPrimaMs);
       primo.unref?.(); /* stessa disciplina del ripeti: si spegne da solo se il processo non ha altro motivo di vivere */
-      voce.approvazionePendente.fermaOsservatore = () => { clearTimeout(primo); if (ripeti !== null) clearTimeout(ripeti); };
+      voce.approvazionePendente.fermaOsservatore = () => { clearTimeout(primo); if (ripeti !== null) clearTimeout(ripeti); }; void sveglia(voce); // riga 316, N1e-E5b: un messaggio già in coda la scioglie subito
     });
   }
 
@@ -9249,7 +9103,8 @@ export function createSessionRegistry({
     if (!pendente) return false;
     pendente.fermaOsservatore?.(); // BUG-8 t1: fermata la sessione, il rigioco del silenzio tace
     voce.approvazionePendente = null;
-    pendente.resolve(false);
+    pendente.resolve(ospiteCreazioniFn && pendente.azione?.tipo === 'creazione.attiva'
+      ? { approvato: false, interrotta: true } : false);
     broadcast(voce, approvalResolved({ requestId: pendente.requestId, approvato: false, ...(motivo ? { motivo } : {}) }));
     return true;
   }
@@ -9337,24 +9192,27 @@ export function createSessionRegistry({
       && evento.value?.sessionId === voce.sessionId) ?? null;
   }
 
-  function richiediDecisionePiano(voce, { plan, toolCallId = null, messaggi = null } = {}) {
+  function richiediDecisionePiano(voce, { plan, toolCallId = null, messaggi = null, rimandabile = false } = {}) {
     const contenuto = validaPiano(plan);
     if (voce.pianoPendente) {
       return Promise.reject(new ContrattoPianoError('A plan is already waiting for your choice', 'PLAN_ALREADY_PENDING'));
     }
+    const hash = improntaPiano(contenuto);
+    const diPrima = ripresentaIlPiano(voce, { hash, toolCallId, messaggi, rimandabile }); // riga 316, N1e-E3: un piano ancora aperto si chiude o torna ad aspettare
+    if (diPrima) return diPrima;
     const precedente = ultimoEventoPiano(voce);
     const requestId = randomUUID();
-    const hash = improntaPiano(contenuto);
     const planId = precedente?.value?.planId ?? randomUUID();
     const revision = (precedente?.value?.revision ?? 0) + 1;
     const ripristinabile = salvaStoriaAllaRichiesta(voce, messaggi, { requestId, toolCallId, richiesta: 'piano' });
     return new Promise((resolve) => {
-      voce.pianoPendente = { requestId, revision, hash, planId, toolCallId, ripristinabile, content: contenuto, resolve };
+      voce.pianoPendente = { requestId, revision, hash, planId, toolCallId, ripristinabile, rimandabile, content: contenuto, resolve };
       const proposta = { type: 'CUSTOM', name: 'talos.plan', value: {
         schema: 'talos.plan.v1', planId, sessionId: voce.sessionId, revision, status: 'proposed', content: contenuto,
         model: voce.modello ?? null, at: clock().toISOString(), requestId, hash, toolCallId, ripristinabile,
       } };
       if (!broadcast(voce, proposta, { durableSync: true })) console.error(`[session-store] plan proposal not saved for ${voce.sessionId}`);
+      void sveglia(voce);
     });
   }
 
@@ -9364,10 +9222,7 @@ export function createSessionRegistry({
     if (!pendente) return false;
     voce.pianoPendente = null;
     pendente.resolve?.({ reason });
-    broadcast(voce, { type: 'CUSTOM', name: 'talos.plan', value: {
-      schema: 'talos.plan.v1', planId: pendente.planId, sessionId: voce.sessionId, revision: pendente.revision, status: 'cancelled',
-      requestId: pendente.requestId, hash: pendente.hash, toolCallId: pendente.toolCallId, motivo, da, at: clock().toISOString(),
-    } });
+    broadcast(voce, pianoChiuso(voce.sessionId, pendente, { motivo, da, at: clock().toISOString() }));
     return true;
   }
 
@@ -9391,8 +9246,8 @@ export function createSessionRegistry({
     }
     const ripristinabile = salvaStoriaAllaRichiesta(voce, ctx?.messaggi, { requestId, toolCallId });
     return new Promise((resolve) => {
-      voce.domandaPendente = { requestId, questions: domande, resolve, toolCallId, ripristinabile };
-      broadcast(voce, userQuestionRequested({ requestId, questions: domande, at: clock().toISOString(), toolCallId, origine, ripristinabile }));
+      voce.domandaPendente = { requestId, questions: domande, resolve, toolCallId, ripristinabile, rimandabile: ctx?.rimandabile === true, bloccante: ctx?.bloccante ?? null };
+      broadcast(voce, userQuestionRequested({ requestId, questions: domande, at: clock().toISOString(), toolCallId, origine, ripristinabile })); void sveglia(voce); // riga 316, N1e: un messaggio può essere già lì
     });
   }
 
@@ -9402,15 +9257,14 @@ export function createSessionRegistry({
    * sessione: valida (mcp-elicitation-contract.mjs), evento, attesa della persona; una non valida o una seconda mentre la
    * prima aspetta tornano `cancel` al server senza arrivare alla persona. Stop e reindirizzamento la chiudono con `cancel`.
    */
-  function richiediElicitazioneMcp(voce, { server, parametri }) {
+  function richiediElicitazioneMcp(voce, { server, parametri }, { segnale } = {}) {
+    if (segnale?.aborted) return Promise.resolve({ action: 'cancel' });
     let richiesta;
     try { richiesta = validaRichiestaElicitazione(parametri); } catch { return Promise.resolve({ action: 'cancel' }); }
     if (voce.elicitazionePendente) return Promise.resolve({ action: 'cancel' });
     const requestId = randomUUID();
-    return new Promise((resolve) => {
-      voce.elicitazionePendente = { requestId, richiesta, resolve };
-      broadcast(voce, mcpElicitationRequested({ requestId, server: typeof server === 'string' ? server : 'mcp', richiesta, at: clock().toISOString() }));
-    });
+    return apriElicitazioneMcp(voce, { requestId, richiesta, segnale, annulla: annullaElicitazioneMcp,
+      annuncia: () => broadcast(voce, mcpElicitationRequested({ requestId, server: typeof server === 'string' ? server : 'mcp', richiesta, at: clock().toISOString() })) });
   }
   function annullaElicitazioneMcp(voce, motivo) {
     const pendente = voce.elicitazionePendente;
@@ -9422,7 +9276,7 @@ export function createSessionRegistry({
   }
 
   function annullaDomandaPendente(voce, reason = 'cancelled', motivo = null) {
-    const pendente = voce.domandaPendente;
+    const pendente = voce.domandaPendente; if (motivo === 'fermato') chiudiLeRimandate(voce, motivo, 'persona'); // riga 316, N1e: lo Stop, e solo lui, chiude anche quelle che non fermavano più il giro
     if (!pendente) return false;
     voce.domandaPendente = null;
     const risposta = { status: 'cancelled', reason };
@@ -9620,6 +9474,12 @@ export function createSessionRegistry({
    * - Un `permessi` che non è una delle cinque parole vale «Sola lettura»: un anello illeggibile non apre niente.
    * - Un antenato che non si trova più (cancellato) chiude la catena come in D1; il livello d'avvio della figlia resta il tetto.
    */
+  // Solo il giro umano registrato nella chat proprietaria (`session-registry-creazioni.mjs`).
+  function politicaCreazione(richiesta) { return politicaDiCreazione(richiesta, depsCreazioni()); }
+  function depsCreazioni() {
+    return { sessioni, chiuso: () => chiuso, ospiteCreazioniFn, nessunoDavanti, livelloDiUnAnello, permessiOraNellaCartella, politicaCreazione, richiediApprovazione, broadcast };
+  }
+
   function livelloDiUnAnello(permessi) {
     if (permessi === undefined || permessi === null) return livelloDaPermessi(undefined);
     const livello = livelloDaPermessi(permessi);
@@ -9661,6 +9521,8 @@ export function createSessionRegistry({
      sincrono, prima di qualunque `await` di `onDelega`: chi arriva secondo vede il posto già preso. `null` = tetto pieno. */
   /* Owner 12/10/2026, «FULL ACCESS PER LEGGE NON DEVE CHIEDERE NESSUN PERMESSO»: TUTTA la catena (la sessione e ogni antenato) in
      Accesso pieno. Una figlia non sta mai sopra il padre: il padre abbassato fa tornare carte e tetto anche per lei. */
+  const senzaCarta = creaGitSenzaCarta({ orologio: clock, voceDi: (id) => sessioni.get(id), chatDi: (voce) => [voce, radiceTimeline(voce) ?? voce],
+    trasmetti: (voce, value) => broadcast(voce, { type: 'CUSTOM', name: EVENTO_SENZA_CARTA, value }, { durable: true }) });
   function catenaInAccessoPieno(voce) {
     const anelli = anelliDellaCatena(voce);
     return anelli.length > 0 && anelli.every((anello) => anello.livello === 'accesso-pieno');
@@ -10709,15 +10571,11 @@ export function createSessionRegistry({
           hooksCache = [];
         }
       }
-      if (hooksCache.length === 0) return { consentito: true };
-      const pertinenti = hooksCache.filter((h) => h.eventi.includes(evento.tipo));
-      for (const hook of pertinenti) {
+      for (const hook of hooksCache.filter((h) => h.eventi.includes(evento.tipo))) {
         let fidato = false;
         try {
-          fidato = await verificaTrustFn({ cartellaTrust: cartellaTrustHook, hookId: hook.id, hash: hook.hash });
-        } catch {
-          fidato = false; // un registro di trust che non si legge non autorizza in silenzio
-        }
+          fidato = await verificaTrustFn({ cartellaTrust: cartellaTrustHook, hookId: hook.id, hash: hook.hash, cartella: voce.cartella });
+        } catch { /* resta false: un registro di trust che non si legge non autorizza in silenzio */ }
         if (!fidato) continue; // un hook non fidato è come se non esistesse — mai bloccante di suo
         let esito;
         try {
@@ -10792,53 +10650,6 @@ export function createSessionRegistry({
    * muta lo aggiunge qui.
    */
   const ATTREZZI_CHE_SCRIVONO_PER_PERCORSO = Object.freeze(['scrivi', 'file_edit']);
-/*
- * ⛔ Decisione 373 dell'owner (07/11/2026, «Prima del rilascio»): fuori dall'Accesso pieno un comando della shell che NOMINA uno dei due
- *   file del controllo del computer chiede la carta, come Hermes (tools/approval_detection.py:24-25: il file di configurazione «IS the
- *   security policy», e la copertura dal terminale, «sed -i, tee, >, cp», accompagna il divieto degli attrezzi dei file). I nomi vengono
- *   da FILE_DI_CONTROLLO (path-policy.mjs), un posto solo: il nome intero, la radice senza estensione e il nome senza il punto davanti.
- * ⛔ Giro 5, ridirezione del giudice (08/11/2026 00:35, regola di arresto): quattro giri di automa sul testo del comando hanno lasciato
- *   glob veri senza carta, tempo quadratico e rumore (`ls -la .*.json`). Nessuno dei tre concorrenti lo fa: Hermes riconosce il nome,
- *   Codex e Claude Code si affidano alla sandbox. Il cancello torna ai soli NOMI IN CHIARO, quattro letture e nient'altro:
- *   - il nome letterale;
- *   - il nome dentro virgolette semplici o doppie, anche a metà nome e anche le tipografiche che PowerShell legge come virgolette
- *     (U+2018-U+201F), che si tolgono prima del confronto;
- *   - il nome spezzato da barra rovescia + a capo (Hermes tools/approval_detection.py:529);
- *   - maiuscole e minuscole diverse (Windows non distingue).
- *   Glob, classi, escape, `$'..'`, `${..}`, graffe e grafie note solo quando il comando gira passano senza carta: le prende la 374
- *   (impronta dei due file prima e dopo il comando). Tempo lineare: tre sostituzioni e un `includes`.
- *   ⚠ Limite dichiarato, lo stesso di Hermes: un comando che scrive il file SENZA nominarlo in chiaro passa senza carta. Non è una
- *   barriera, è la carta per il caso visibile.
- */
-const NOMI_DEL_COMPUTER_USE = Object.freeze(FILE_DI_CONTROLLO.file.filter((f) => f.startsWith('.computer-use-'))
-  .flatMap((f) => { const radice = f.toLowerCase().replace(/\.json$/, ''); return [radice, radice.slice(1) + '.json']; }));
-const VIRGOLETTE_DELLA_SHELL = /["'\u2018-\u201f]/g;
-const pianoDelComando = (comando) => comando.replace(/\\\r?\n/g, '').replace(VIRGOLETTE_DELLA_SHELL, '').toLowerCase();
-function comandoNominaFileDelComputerUse(comando) {
-  if (typeof comando !== 'string' || comando.length === 0) return false;
-  const piano = pianoDelComando(comando);
-  return NOMI_DEL_COMPUTER_USE.some((nome) => piano.includes(nome));
-}
-/* ⛔ Decisione 374, giro 8 (giudice v1621, T2; decisioni 323 e 370 dell'owner, «carta sempre»): i due file del computer use chiedono la
-   carta anche in Accesso pieno, a differenza degli altri file di controllo (decisione 155). Il nome come lo apre il kernel su Windows:
-   maiuscole e minuscole uguali, senza lo stream NTFS (`x.json::$DATA` è `x.json`). I punti e gli spazi in coda restano: Node li tiene
-   (misurato il 12/11/2026, `a.json.` scritto da Node è un altro file), come `ePercorsoDiControllo` in path-policy. */
-const FILE_DEL_COMPUTER_USE = Object.freeze(FILE_DI_CONTROLLO.file.filter((f) => f.startsWith('.computer-use-')).map((f) => f.toLowerCase()));
-function scriveUnFileDelComputerUse(percorso) {
-  if (typeof percorso !== 'string' || percorso.length === 0) return false;
-  const nome = nomeDelPercorso(percorso).toLowerCase().replace(/:.*$/u, '');
-  return FILE_DEL_COMPUTER_USE.includes(nome);
-}
-/* ⛔ Decisione 374 giro 2 (revisore A, A2): dopo una carta 373 accettata si adottano SOLO i file custoditi che il comando nomina, con lo
-   stesso riconoscimento della carta; l'altro file resta custodito (un processo che lo scrive durante il comando torna indietro). */
-function fileDelComputerUseNominati(comando, custoditi) {
-  if (typeof comando !== 'string' || comando.length === 0) return [];
-  const piano = pianoDelComando(comando);
-  return custoditi.filter((f) => {
-    const radice = nomeDelPercorso(f).toLowerCase().replace(/\.json$/, '');
-    return piano.includes(radice) || piano.includes(`${radice.slice(1)}.json`);
-  });
-}
 
   /*
    * R5.11 — gli attrezzi prima dei quali si fotografa il progetto: chi scrive un file per percorso, e la shell (un comando può
@@ -10877,7 +10688,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
         const percorso = typeof scritto === 'string' && scritto.length > 0 ? scritto : null;
         await puntiDiRipristino.primaDiScrivere({ sessionId, turno, seqAvvio, progetto, percorso, cartellaAttrezzo: voce.cartella ?? progetto, chiamante: voce.sessionId });
       } else if (evento?.tipo === 'post_tool_call' && ATTREZZI_CHE_SCRIVONO_PER_PERCORSO.includes(evento.azione)) {
-        await puntiDiRipristino.dopoLaScrittura({ progetto: doveVaIlPunto(voce).progetto, chiamante: voce.sessionId });
+        /* 0.2.10: il kernel racconta anche le scritture rifiutate e fallite; senza l'esito l'annullo prendeva per di TALOS il file della persona */
+        await puntiDiRipristino.dopoLaScrittura({ progetto: doveVaIlPunto(voce).progetto, chiamante: voce.sessionId, fallita: !scritturaRiuscita(evento.esito) });
       }
     } catch { /* un servizio di supporto non ferma mai il giro (owner 12/10) */ }
   }
@@ -10905,11 +10717,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
     if (!punto.annullabile) return { ok: false, messaggio: `The files cannot be put back: there is no copy from that moment (${punto.motivo ?? 'unknown'}). Nothing was undone.` };
     const piano = await puntiDiRipristino.anteprima({ sessionId: radice, progetto, turno: punto.turno });
     if (!piano?.ok) return { ok: false, messaggio: `The files cannot be put back (${piano?.motivo ?? 'unknown'}). Nothing was undone.` };
-    const saltati = new Set(piano.salta.map((s) => s.percorso));
+    const saltati = new Set(piano.salta.filter((s) => !['non-nella-foto', 'bloccato', 'illeggibile', 'altro-archivio'].includes(s.motivo)).map((s) => s.percorso)); // senza copia non si rimette niente
     const scelti = includi.filter((p) => saltati.has(p));
     if (fase !== 'esegui') {
       if (!piano.ripristina.length && !scelti.length) {
-        return { ok: false, messaggio: `Nothing to put back: the files changed since then were changed by the person or by a command (${piano.salta.map((s) => s.percorso).join(', ') || 'none'}). Name them in "include" only if the person asked for them.` };
+        return { ok: false, messaggio: `Nothing to put back: the files changed since then were changed by the person, by a command or by another conversation (${piano.salta.map((s) => `${s.percorso}${{ bloccato: ' [open in another program or no permission to read it: fix that and undo again]', illeggibile: ' [open in another program or no permission to read it: it may have changed]', 'altro-archivio': ' [in another git repository: cannot be undone]' }[s.motivo] ?? ''}`).join(', ') || 'none'}). Name them in "include" only if the person asked for them.` };
       }
       return {
         ok: true, carta: true,
@@ -10923,12 +10735,14 @@ function fileDelComputerUseNominati(comando, custoditi) {
     const r = await puntiDiRipristino.ripristina({ sessionId: radice, progetto, turno: punto.turno, includi: scelti });
     if (!r?.ok) return { ok: false, messaggio: `The files were not put back (${r?.motivo ?? 'unknown'}).` };
     const righe = [`Put back as they were before that message: ${r.ripristinati.length ? r.ripristinati.join(', ') : 'no file'}.`];
-    if (r.saltati?.length) righe.push(`Left as they are (changed by the person or by a command): ${r.saltati.join(', ')}.`);
+    const lasciati = (r.saltati ?? []).filter((p) => !r.bloccati?.includes(p) && !r.altroArchivio?.includes(p)); if (lasciati.length) righe.push(`Left as they are (changed by the person, by a command or by another conversation): ${lasciati.join(', ')}.`);
     /* PERF 29/10, revisione del Desktop: chi ha cambiato un file MENTRE il turno lavorava si dice per nome, non si confonde col dopo */
     if (r.durante?.length) righe.push(`Changed by someone else during that turn, so left as they are: ${r.durante.join(', ')}.`);
     if (r.nonTolti?.length) righe.push(`Could not be removed: ${r.nonTolti.join(', ')}.`);
+    if (r.nonRimessi?.length) righe.push(`Could not be put back: ${r.nonRimessi.join(', ')}.`);
+    for (const [nomi, perche] of [[r.senzaCopia, 'Not in the saved copy, so left as they are'], [r.bloccati, 'Open in another program or no permission to read them, so not touched (fix that and undo again)'], [r.altroArchivio, 'In another git repository inside the project, which TALOS cannot undo']]) if (nomi?.length) righe.push(`${perche}: ${nomi.join(', ')}.`);
     if (r.fuori?.length) righe.push(`Written outside the project folder, not undone: ${r.fuori.length} file(s).`);
-    righe.push('The person can redo it from the app.');
+    if (r.ripristinati.length) righe.push('The person can redo it from the app.');
     return { ok: true, testo: righe.join(' ') };
   }
 
@@ -11130,7 +10944,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         if (fase !== 'esegui') {
           cartelleSullaCarta.set(sullaCarta, esame.cartellaId);
           if (cartelleSullaCarta.size > 64) cartelleSullaCarta.delete(cartelleSullaCarta.keys().next().value);
-          return { ok: true, carta: true, azione: { tipo: 'remote_phone_folder_allow', telefono: perCarta(v), cartella: { cartellaId: esame.cartellaId, nome: esame.nome, percorso: esame.percorso } } };
+          return { ok: true, carta: true, azione: { tipo: 'remote_phone_folder_allow', telefono: perCarta(v), cartella: { cartellaId: esame.cartellaId, nome: esame.nome, percorso: esame.percorso } }, ...(cartellaConLaCarta(esame.percorso, await cartelle.consensiDi(v.id)) ? { soloConCarta: true } : {}) };
         }
         const mostrata = cartelleSullaCarta.get(sullaCarta);
         cartelleSullaCarta.delete(sullaCarta);
@@ -11148,11 +10962,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
           if (e?.code === 'FOLDER_BLOCKED') return { ok: false, messaggio: `${pulito(e.message)} Tell the person; they unblock it on the computer, in that device's remote folders.${nulla}` }; // owner 27/10
           throw e;
         }
-        return { ok: true, testo: `Allowed ${nomeDi(v)} (id ${corto(v)}) to work in ${nomeCartella(esame)} (${pulito(esame.percorso)}): from the device it can read, write and run commands there until the person revokes it.` };
+        return { ok: true, testo: `Allowed ${nomeDi(v)} (id ${corto(v)}) to work in ${nomeCartella(esame)} (${pulito(esame.percorso)}): from the device it can read, write and run commands there until the person revokes it. Folder id: ${esame.cartellaId}.` };
       }
       /*
-       * ⛔⛔ Owner 27/10/2026 (contratto cartelle bloccate, giro 2, B4): SBLOCCARE dalla chat. La carta c'è sempre (allarga l'accesso: non
-       *   sta in SENZA_CARTA_IN_ACCESSO_PIENO), e mai dal giro di un dispositivo — un dispositivo non sblocca le proprie cartelle. La
+       * ⛔⛔ Owner 27/10/2026 (contratto cartelle bloccate, giro 2, B4): SBLOCCARE dalla chat. La carta c'è sempre, anche in
+       *   Accesso completo, e mai dal giro di un dispositivo — un dispositivo non sblocca le proprie cartelle. La
        *   cartella torna raggiungibile solo dalle cartelle che il dispositivo ha già: non diventa consentita da sola.
        */
       if (nome === 'remote_phone_folder_unblock') {
@@ -11317,6 +11131,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
   function consumaSiDelCancelloShell(voce, azione) {
     const comando = voce.siDelCancelloShell;
     if (typeof comando !== 'string' || azione?.tipo !== 'shell' || typeof azione.toolCallId !== 'string' || azione.comando !== comando) return false;
+    /* owner 20/12/2026, accesso completo: senza una carta davanti si copre SOLO la critica generica del pavimento sullo stesso comando; la
+       carta di git che avvia programmi, quella ordinaria e il «chiedi» della persona sulla shell arrivano sempre */
+    if (voce.siDelCancelloShellDaiGanci === 'pieno' && (!Object.hasOwn(azione, 'cancellazioneCritica') || Object.hasOwn(azione, 'gitEsegue') || permessiVeriDellaCatena(voce).permessiPerAttrezzo.shell === 'chiedi')) return false;
     // ⛔ Giro 2 (revisore del ponte): `Reflect.ownKeys`, non `Object.keys`, che non vede le chiavi simbolo come CARTA_SEMPRE.
     if (!Reflect.ownKeys(azione).every((chiave) => CHIAVI_DELLA_CARTA_ORDINARIA_DELLA_SHELL.has(chiave) || (chiave === 'cancellazioneCritica' && soloLaCriticaDelPavimento(voce, azione)))) return false;
     voce.siDelCancelloShell = null;
@@ -11334,11 +11151,13 @@ function fileDelComputerUseNominati(comando, custoditi) {
     const critica = azione.cancellazioneCritica;
     if (critica === null || typeof critica !== 'object' || critica.perche !== 'troppo-complesso' || critica.percorso !== null) return false;
     if (!Reflect.ownKeys(critica).every((chiave) => CHIAVI_DELLA_CRITICA_GENERICA.has(chiave))) return false;
-    if (voce.siDelCancelloShellDaiGanci !== true) return false; // giro 2 (MEDIO): solo il sì della carta della 46, mai quello del computer use
+    if (!voce.siDelCancelloShellDaiGanci) return false; // giro 2 (MEDIO): solo il sì della carta della 46 (o l'accesso completo, 20/12), mai quello del computer use
     const cartella = voce.cartella;
     if (typeof cartella !== 'string' || cartella === '') return false;
     try {
-      if (!ogniAltroPezzoLegge(azione.comando, cartella)) return false;
+      const solo = voce.siDelCancelloShellDaiGanci === 'pieno' ? soloGitSenzaAltro(cartella, azione.comando) : null; // 20/12/2026: in pieno anche le chiavi fuori dall'elenco chiuso
+      if (solo === 'config') return true;
+      if (solo === null && !ogniAltroPezzoLegge(azione.comando, cartella)) return false;
       const letto = scrittureDelComando(azione.comando, { cartella });
       if (!Array.isArray(letto?.bersagli) || (letto.illeggibili ?? []).length > 0 || (letto.globali ?? []).length > 0) return false;
       if (!(letto.operandi ?? []).every((o) => typeof o?.percorso === 'string')) return false;
@@ -11482,7 +11301,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
     if (typeof azione.percorso !== 'string' || azione.percorso.length === 0) return azione;
     let controllo;
     try {
-      controllo = ePercorsoDiControllo(voce.cartella, azione.percorso);
+      controllo = ePercorsoDiControllo(voce.cartella, azione.percorso) || scriveUnArchivioDellaFiducia(voce.cartella, azione.percorso);
     } catch {
       controllo = true;
     }
@@ -11492,16 +11311,20 @@ function fileDelComputerUseNominati(comando, custoditi) {
     return copia;
   }
 
-  function shellNegataDallaCatena(voce) {
+  function permessiVeriDellaCatena(voce) {
     const anelli = anelliDellaCatena(voce);
-    const { livelloAccesso, permessiPerAttrezzo } = permessiDellaCatena({ livelli: anelli.map((anello) => anello.livello), anelli });
+    return permessiDellaCatena({ livelli: anelli.map((anello) => anello.livello), anelli });
+  }
+  function shellNegataDallaCatena(voce) {
+    const { livelloAccesso, permessiPerAttrezzo } = permessiVeriDellaCatena(voce);
     const sceltaShell = permessiPerAttrezzo.shell;
     return sceltaShell === 'nega' || ((livelloAccesso === 'lettura' || livelloAccesso === 'ricerca') && sceltaShell !== 'sempre' && sceltaShell !== 'chiedi');
   }
 
   /* ⛔ Registro owner riga 46 dal terminale (lavoro 06g): un comando che scrive i ganci o la configurazione di git, o dà a git una chiave
-     che avvia un programma (`comandoToccaIGanciDiGit`), ha la carta della 46 in ogni modalità, Accesso pieno compreso: solo la persona,
-     senza «per la sessione». Col sì risponde anche alla carta ordinaria della shell (una carta sola). Shell negata ⇒ rifiuta il kernel. */
+     che avvia un programma (`comandoToccaIGanciDiGit`), ha la carta della 46: solo la persona, senza «per la sessione». Col sì risponde
+     anche alla carta ordinaria della shell (una carta sola). Shell negata ⇒ rifiuta il kernel. Owner 20/12/2026 (supera 09/11 e riga 46
+     solo lì): con la catena in accesso completo passa senza carta, anche senza un client, e la chat riceve l'avviso. */
   async function cancelloShellDeiGanciDiGit(voce, evento) {
     let comando = '';
     let tocca;
@@ -11512,6 +11335,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
       tocca = true; // un controllo che lancia fallisce chiuso
     }
     if (!tocca || shellNegataDallaCatena(voce)) return { consentito: true };
+    if (catenaInAccessoPieno(voce)) {
+      senzaCarta.prima(voce, { genere: 'git', comando });
+      voce.siDelCancelloShell = comando; voce.siDelCancelloShellDaiGanci = 'pieno';
+      return { consentito: true };
+    }
     const motivo = 'This command changes git hooks or git configuration, or gives git a setting that runs a program';
     if (voce.ascoltatori.size === 0) return { consentito: false, motivo: `${motivo}: running it needs the person's explicit approval, but no client is listening. Nothing was run.` };
     let approvato = false;
@@ -11802,6 +11630,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
   function costruisciCancelloFileDiControllo(voce) {
     return async (evento) => {
       if (evento?.tipo === 'pre_tool_call') {
+        senzaCarta.dimentica(voce);
         voce.siDelCancelloShell = null; voce.siDelCancelloShellDaiGanci = false; voce.siDelCancelloPercorso = null; voce.custodeDopo = null;
         voce.fermabiliPrimaDelCustode = null;
         liberaDalCustode(voce); // un comando senza il suo «dopo» non resta in corso (giro 6: un suo processo vivo in sottofondo sì)
@@ -11809,10 +11638,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
       }
       if (evento?.tipo === 'post_tool_call') {
         if (custodeFileComputerUse) await custodeDopoIlComando(voce);
+        await senzaCarta.avvisa(voce, evento.esito);
         return { consentito: true };
       }
       if (evento?.tipo === 'pre_tool_call' && ATTREZZI_CHE_LANCIANO_PROCESSI.includes(evento.azione)) {
-        const ganci = evento.azione === 'shell' ? await cancelloShellDeiGanciDiGit(voce, evento) : { consentito: true };
+        const fiducia = evento.azione === 'shell' ? await cancelloDellaFiducia(() => comandoDiShell(evento.argomenti), { negata: shellNegataDallaCatena(voce), inAscolto: voce.ascoltatori.size > 0, chiedi: async (azione) => siDellaPersona(await richiediApprovazione(voce, { ...azione, [CARTA_SEMPRE]: true })) }) : null; if (fiducia?.consentito === false) return fiducia; if (fiducia) voce.siDelCancelloShell = comandoDiShell(evento.argomenti); /* the yes answers the ordinary card of the same command too */ const ganci =evento.azione === 'shell' ? await cancelloShellDeiGanciDiGit(voce, evento) : { consentito: true };
         const esito = ganci.consentito === false ? ganci : evento.azione === 'shell' ? await cancelloShellDelComputerUse(voce, evento) : { consentito: true };
         if (custodeFileComputerUse && esito?.consentito !== false) await custodePrimaDelComando(voce);
         return esito;
@@ -11829,13 +11659,16 @@ function fileDelComputerUseNominati(comando, custoditi) {
          in Accesso pieno i file di controllo si scrivono senza carta, come i «protected paths» di Claude Code in `bypassPermissions`
          (code.claude.com/docs/en/permission-modes, letta il 04/11: «Allowed»; `CHANGELOG.md:6395` del clone 01/11). Letto VIVO a ogni
          chiamata, sulla catena intera (`catenaInAccessoPieno`): un padre abbassato fa tornare la carta anche alla figlia. Le altre quattro
-         modalità restano com'erano. */
-      /* Registro owner riga 46, decisione 7c (09/11): in Accesso pieno la carta torna per i ganci e la configurazione di git, e solo per quelli */
-      const gitInPieno = catenaInAccessoPieno(voce) && eGancioOConfigurazioneDiGit(voce.cartella, percorso);
-      if (catenaInAccessoPieno(voce) && !gitInPieno && !scriveUnFileDelComputerUse(percorso)) { await adottaDopoLaScrittura(voce, percorso); return { consentito: true }; }
-      let controllo = gitInPieno;
+         modalità restano com'erano. Owner 20/12/2026: anche ganci e configurazione di git e i file del computer use, con l'avviso. */
+      if (catenaInAccessoPieno(voce) && !scriveUnArchivioDellaFiducia(voce.cartella, percorso)) {
+        const genere = scriveUnFileDelComputerUse(percorso) ? 'computer-use' : eGancioOConfigurazioneDiGit(voce.cartella, percorso) ? 'git' : null;
+        if (genere) senzaCarta.prima(voce, { genere, percorso });
+        await adottaDopoLaScrittura(voce, percorso);
+        return { consentito: true };
+      }
+      let controllo;
       try {
-        controllo ||= ePercorsoDiControllo(voce.cartella, percorso);
+        controllo = ePercorsoDiControllo(voce.cartella, percorso) || scriveUnArchivioDellaFiducia(voce.cartella, percorso);
       } catch {
         controllo = true; // un controllo che lancia fallisce chiuso, non un bypass silenzioso
       }
@@ -11981,12 +11814,13 @@ function fileDelComputerUseNominati(comando, custoditi) {
     forkPrimaDelGiro = null,
     /* Decisione 140, condizione del Mobile: il dispositivo appaiato da cui NASCE la conversazione (`avviaLibero`); conta solo per una
        voce nuova, per il timbro dei blocchi vivi. Una ripresa o un reindirizzo non lo passano: il timbro resta quello della nascita. */
-    dispositivoDellaNascita = null,
+    dispositivoDellaNascita = null, guidaDellaNascita = undefined, nasceDa = [], // `mano.allaNascita`: whose the gesture is, and the other conversations it comes from
     giroNonDellaPersona = false, // 0.6.5, terza revisione: il giro riparte per un messaggio che la persona non ha scritto ora
     ripresaSenzaMessaggio = false, // cura 029, riga 308, pezzo 4: «Riprendi» puro (niente avviso, delega, coda, risposta); lo legge solo l'agente sul PC
     /* owner 15/10/2026 (difesa in profondità): il testo che la persona ha SCRITTO per questo giro, l'unico che può adottare un file.
        Assente ⇒ nessuno (ogni strada della persona lo passa in positivo: avvio, ripresa, correzione, voce di coda sua). */
     testoDellaPersona = null,
+    righeDopoInizio = [], // the rows of THIS turn, written by `onEvento` right after its RunStarted; they live with the call, so a turn that never starts drops them
     linguaInterfaccia = null, // K3b (03/10/2026): lingua interfaccia per una voce NUOVA; assente => italiano di prima
     linguaDelleRisposte = null, // owner 28/10/2026: la lingua delle risposte ('auto' o un codice); assente => Automatica
     linguaDelMessaggio = null, // owner 28/10/2026: la lingua di QUESTO messaggio, se chi lo manda la sa; solo in memoria, per questo giro
@@ -12105,7 +11939,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       return rifiuto('RUNTIME_NOT_AVAILABLE', 'local-runtime-or-model-unavailable', 'Local runtime or model not available');
     }
 
-    const controller = new AbortController();
+    const controller = new AbortController(); const correzioneDelGiro = creaCorrezioneDelGiro(); // riga 316: lo Stop e «Invia ora», uno per giro
     /* C3 tappa 4 (owner 09/10): la PAUSA di questo giro, distinta dallo Stop — il kernel la guarda solo in cima al giro */
     const controllerPausa = new AbortController();
     /*
@@ -12276,7 +12110,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       comandiNellaConversazione: origineComandi?.comandiNellaConversazione === true,
       /* Revisione blocco 11 (A-R4): figlia, ricerca agganciata e passo di Workflow nascono col dispositivo del giro che li ha fatti
          nascere, FISSO; `null` = il PC (anche quello resta: un dispositivo che scrive dopo al padre non lo cambia) */
-      ...((!voceEsistente && (padreId ?? origineComandiId)) ? { dispositivoDelGiro: dispositivoDelGiroDi(sessioni.get(padreId ?? origineComandiId)) } : {}),
+      ...(voceEsistente ? {} : mano.allaNascita([padreId, origineComandiId, forkDa, ...nasceDa], guidaDellaNascita, mano.giroDellaNascita(guidaDellaNascita, sessioni.get(padreId ?? origineComandiId)))),
       /* owner 11/10/2026: la funzione delle riserve («se non risponde, continua con…») è tolta. Il campo resta nel formato (la CLI e i
          client vecchi lo mandano, i file vecchi lo hanno) ma il registro lo tiene SEMPRE vuoto: il giro non cambia mai fornitore da sé. */
       fallbackProviders: [],
@@ -12321,7 +12155,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
     const versioneGiro = Number.isSafeInteger(versioneGiroRichiesta) && versioneGiroRichiesta > (voce.versioneGiro ?? 0)
       ? versioneGiroRichiesta
       : (voce.versioneGiro ?? 0) + 1;
-    voce.versioneGiro = versioneGiro;
+    voce.versioneGiro = versioneGiro; nasceIlGiro(voce); // riga 316, N1e-E5b: un sì tardivo vale in un giro solo
     voce.modelloDelGiro = modelloDiSessionePerRete(voce);
     /*
      * ⭐⭐⭐ D-10S (11/09) — I COMANDI `!` ENTRANO NELLA CONVERSAZIONE, come fa Claude Code.
@@ -12388,7 +12222,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
     let messaggiPrimaDelGiro = Array.isArray(messaggiInizialiEffettivi)
       ? messaggiInizialiEffettivi
       : cronologiaDiPartenza;
-      voce.controller = controller;
+      voce.controller = controller; voce.correzioneDelGiro = correzioneDelGiro;
       voce.controllerPausa = controllerPausa; // C3 tappa 4
       voce.conclusa = false;
       voce.interrotta = false;
@@ -12432,7 +12266,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
             ...(voce.origineSempre ? { origineSempre: voce.origineSempre } : {}), // C2 R6-bis: sopravvive al riavvio
             ...(voce.motoreContesto ? { motoreContesto: voce.motoreContesto } : {}), // C1: il timbro del motore regge al riavvio
             ...(voce.blocchiVivi === false ? { blocchiVivi: false } : {}), // decisione 140: nata senza blocchi vivi, resta senza
-            provider: voce.provider, runtimeId: voce.runtimeId, modelId: voce.modelId, fallbackConsent: voce.fallbackConsent,
+            mano: voce.mano, provider: voce.provider, runtimeId: voce.runtimeId, modelId: voce.modelId, fallbackConsent: voce.fallbackConsent,
             // ⭐⭐⭐ 03/9 — persistita: senza questa, un ripristino dopo un riavvio perderebbe la distinzione e allargherebbe una cartella già scelta esattamente (stesso bug appena corretto, ma dopo un riavvio invece che subito).
             cartellaGiaScelta: voce.cartellaGiaScelta,
             // ⭐ D-11: sopravvive al riavvio, perché è qui e non nei log — che il riavvio riazzera.
@@ -12656,13 +12490,24 @@ function fileDelComputerUseNominati(comando, custoditi) {
      */
     /* C16: la carta della RADICE spiega il livello di ADESSO (la persona può averlo cambiato a giro vivo); quella di una figlia
        resta col tetto del suo avvio. */
-    const chiediApprovazioneFn = (azione) => (consumaSiDelCancelloShell(voce, azione) || consumaSiDelCancelloPercorso(voce, azione)
+    /* EV-1 lotto F: l'origine `creazione` del giro, messa SOLO in processo da `riprendiDaCreazione` e consumata qui, una volta. Un giro nato
+       da un messaggio di una creazione non è della persona: niente testo della persona, niente sì di sessione consumati, e il nucleo lo sa. */
+    const origineDelGiro = origineDiCreazioneValida(voceEsistente?.origineDelProssimoGiro);
+    const modificaCreazione = !origineDelGiro && !giroNonDellaPersona ? voceEsistente?.modificaDelProssimoGiro : null;
+    if (voceEsistente) voceEsistente.origineDelProssimoGiro = null;
+    if (origineDelGiro) { giroNonDellaPersona = true; testoDellaPersona = null; }
+    const chiediApprovazioneFn = (azione, opzioni) => (!origineDelGiro && (consumaSiDelCancelloShell(voce, azione) || consumaSiDelCancelloPercorso(voce, azione))
       ? Promise.resolve(true)
-      : richiediApprovazione(voce, cartaPerFileDiControllo(voce, azione), {
+      : richiediApprovazione(voce, cartaPerFileDiControllo(voce, azione), { azioneTardiva: opzioni?.azioneTardiva, richiestoDiNuovo: opzioni?.richiestoDiNuovo,
         livelloAvvio: voce.padreId ? livelloAccesso : (livelloDaPermessi(voce.permessi) ?? livelloAccesso) }));
     // ⭐⭐⭐ FASE A (hook) — sempre costruito, sincrono: costruisciHookFn
     // rimanda il vero lavoro (I/O) alla prima tool-call, vedi la sua doc.
     const hookFnUtente = costruisciHookFn(voce);
+    if (!strumentiDellaCartellaSpenti(voce)) avvisaFiduciaPersa(voce, [
+      [caricaHooksFn, 'hooks', statoTrustHookFn, 'hookId', cartellaTrustHook],
+      [caricaServerMcpFn, 'server', statoTrustMcpFn, 'serverId', cartellaTrustMcp],
+      [caricaPluginFn, 'plugin', statoTrustPluginFn, 'pluginId', cartellaTrustPlugin],
+    ], (value) => broadcast(voce, { type: 'CUSTOM', name: EVENTO_SENZA_CARTA, value }, { durable: true })).catch(() => {});
     /*
      * ⭐⭐⭐ 04/9 — W1-13: il cancello sui file di controllo corre PRIMA di
      * ogni hook utente — stesso principio "il primo che rifiuta vince"
@@ -12691,32 +12536,33 @@ function fileDelComputerUseNominati(comando, custoditi) {
      * dell'evento in agui-events.mjs sul perché un'euristica lato
      * client non basterebbe).
      */
-    const codaMessaggiFn = () => {
+    const codaMessaggiFn = ({ traIPassi = false } = {}) => {
       // Un input prioritario è già stato accettato: la FIFO resta intatta
       // per il giro successivo, mai consumata dal giro che stiamo fermando.
       if (voce.reindirizzamentoPendente) return null;
       // ⭐ 14/09 — una coda in pausa (stop) aspetta la persona: non scivola nel giro dopo. Vedi `annunciaCoda`.
-      if (voce.codaInPausa) return null;
-      const item = voce.codaMessaggi.shift();
-      if (item == null) return null;
-      const { id: codaId, testo, immagini, origine, childId, runId, bolla, autore, allegaSeTroppoGrande: allegaQuesta, dispositivo: dispositivoDellaVoce } = voceDiCoda(item);
-      if (dispositivoDellaVoce) voce.dispositivoDelGiro = dispositivoDellaVoce; // owner 27/10/2026: segna, mai toglie, a giro in corso
+      const indice = indiceDaConsegnare(voce, traIPassi); // riga 316: con «alla fine del lavoro» le voci della persona non entrano fra i passi
+      if (indice < 0) return avvisiDiScadenza(voce); // riga 316, F2a: i permessi che TALOS ha chiuso da sé, solo per il modello; `null` se non ce ne sono
+      const [item] = voce.codaMessaggi.splice(indice, 1);
+      const { id: codaId, testo, immagini, origine, childId, runId, bolla, autore, allegaSeTroppoGrande: allegaQuesta, dispositivo: dispositivoDellaVoce, requestId } = voceDiCoda(item);
+      if (dispositivoDellaVoce) { voce.dispositivoDelGiro = dispositivoDellaVoce; mano.segna(voce, 'dispositivo'); } // owner 27/10/2026: segna, mai toglie, a giro in corso
       const registrato = broadcast(voce, {
-        ...queuedMessageDelivered({ testo: consegnaSfondoPerLoSchermo(voce, voceDiCoda(item), scriviRigaSyncOInCoda) }), // cura 0.2.9: il comando coperto
+        ...queuedMessageDelivered({ testo: consegnaSfondoPerLoSchermo(voce, voceDiCoda(item), scriviRigaSyncOInCoda), timestamp: Date.now(), carteAperte: carteAperteDi(voce) }), // cura 0.2.9: il comando coperto; riga 316: l'ora in cui è stato letto e le carte ancora aperte
         ...(immagini?.length ? { immagini } : {}),
         ...(bolla ? { bolla } : {}), // C09: la rigiocata disegna la bolla della persona, non il testo per il modello
         ...(autore === 'persona' && !origine ? { autore: 'persona' } : {}), // riga 86 cura 1: la prova POSITIVA che il testo e della persona (estratto)
         ...(codaId ? { codaId } : {}),
-        ...(origine ? { origine } : {}),
+        ...(origine ? { origine, ...(['risposta-domanda', 'risposta-permesso', 'risposta-piano'].includes(origine) && requestId ? { requestId } : {}) } : {}),
         ...(childId ? { childId } : {}),
         ...(runId ? { runId } : {}),
       }, { durableSync: eOrigineAsincrona(origine) });
       if (registrato === false) {
-        voce.codaMessaggi.unshift(item);
+        voce.codaMessaggi.splice(indice, 0, item);
         annunciaCoda(voce);
         return null;
       }
       annunciaCoda(voce); // ⭐ 14/09: chi guarda da un'altra finestra vede la coda accorciarsi
+      mano.consegnato(voce, item);
       if (allegaQuesta) segnaDaAllegare(voce, testo); // §4.2, regola N: consegnata a giro in corso, la scelta la segue
       /* richiesta CLI 15/10/2026: la voce che la persona ha scritto (il marchio `autore`, messo solo da accodaMessaggio) arriva al
          kernel col suo segno, e un file che nomina vale come sua richiesta anche consegnata a giro in corso */
@@ -12728,7 +12574,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* Decisione 201: una voce della persona dalla finestra del PC porta la sua pagina del Browser; da qui è l'ultima riportata */
       const conPagina = autore === 'persona' && item && typeof item === 'object' && Object.hasOwn(item, 'paginaBrowser');
       if (conPagina) voce.paginaBrowser = item.paginaBrowser ?? null;
-      return autore === 'persona' ? { testo: contenuto, dallaPersona: true, ...(conPagina ? { paginaBrowser: item.paginaBrowser ?? null } : {}) } : contenuto;
+      return autore === 'persona' ? { testo: contenuto, dallaPersona: true, ...(conPagina ? { paginaBrowser: item.paginaBrowser ?? null } : {}) } : comeLaLeggeIlNucleo(item, contenuto, voce);
     };
     let unaVoceDellaPersonaNelGiro = false;
 
@@ -12861,6 +12707,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
         reasoning: voce.provider === 'local' ? null : (voce.reasoning ?? null),
       });
     };
+    /* Owner 20/12/2026 (supera D4 in Accesso completo): parte senza carta solo con tutta la catena in pieno e mai dal giro di un dispositivo */
+    onRicercaAvvia.senzaCartaFn = () => catenaInAccessoPieno(voce) && mano.ricercaSenzaCarta(voce);
     const onRicercaLeggi = async (argomenti) => researchOrchestrator.leggi({ cartella: await datiDi(voce), id: argomenti?.id });
     const onRicercaRinomina = async (argomenti) => researchOrchestrator.rinomina({ cartella: await datiDi(voce), id: argomenti?.id, title: argomenti?.title ?? null });
     const onRicercaPausa = (argomenti) => researchOrchestrator.mettiInPausa({ id: argomenti?.id });
@@ -12892,7 +12740,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       if (typeof ospiteLuoghiFn === 'function') fuori.onLuoghiFn = (nome, argomenti, opzioni) => ospiteLuoghiFn(nome, argomenti, opzioni);
       if (typeof ospiteComputerUseFn === 'function') {
         const paroleDelGiro = !giroNonDellaPersona && typeof testoDellaPersona === 'string' ? testoDellaPersona : '';
-        fuori.onComputerUseFn = (nome, argomenti, opzioni = {}) => ospiteComputerUseFn(nome, argomenti, { ...opzioni, sessione: {
+        fuori.onComputerUseFn = (nome, argomenti, opzioni = {}) => segnaComputerInUso(ospiteComputerUseFn)(nome, argomenti, { ...opzioni, sessione: {
           testoDellaPersona: paroleDelGiro,
           /* contratto del segno, riga 35 (forma del Desktop 05/11/2026 17:45): l'ospite segna QUESTA sessione come quella che usa il computer, perché
              la bolla mandi le risposte qui e mai alla chat visibile (riga 36) */
@@ -12902,7 +12750,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
           giroId: ultimoRunIdDi(voce),
           lingua: voce.linguaInterfaccia ?? 'it',
           motoRidotto: () => voce.motoRidotto === true, // reperto 17 (13/11): detto dalla pagina del PC, riletto a ogni passo (decisione 252)
-          chiediDomanda: (questions) => richiediDomandaUtente(voce, questions, { toolCallId: opzioni.toolCallId }),
+          chiediDomanda: (questions) => richiediDomandaUtente(voce, questions, { toolCallId: opzioni.toolCallId, bloccante: 'uso-del-computer' }),
           /* revisione del passo 5, difetto 2 (04/11/2026): la carta di QUESTO compito si ritira quando la sua attesa scade o il compito si
              ferma; mai quella di un'altra chiamata. Come Hermes, che toglie la domanda in attesa a tempo scaduto o allo Stop
              (`tools/clarify_gateway.py:76-100`). */
@@ -12957,12 +12805,16 @@ function fileDelComputerUseNominati(comando, custoditi) {
           /* quarto giro del computer use, parte 2 (giudice v2838-v2839, voce 10): ciò che la persona scrive DURANTE il compito (la bolla e
              la chat lo mettono in coda, `accodaMessaggio`) l'ospite lo legge prima di ogni azione: «fermati» ferma, il resto va al modello.
              Solo le voci della persona, con id e testo; la coda non si tocca (dopo il compito i messaggi arrivano al modello come sempre). */
-          messaggiDellaPersona: () => (voce.codaMessaggi ?? []).map(voceDiCoda).filter((i) => i.autore === 'persona' && i.id)
+          messaggiDellaPersona: () => vociLibere(voce).filter((i) => i.autore === 'persona' && i.id)
             .map(({ id, testo }) => ({ id, testo })),
         } });
       }
       return fuori;
     })();
+    /* EV-1 lotto F: l'ospite delle creazioni (`session-registry-creazioni.mjs`) */
+    const ospiteDelleCreazioni = ospiteDelleCreazioniDelGiro({ ospiteCreazioniFn, voce, nessunoDavanti, modificaCreazione, livelloDiUnAnello,
+      permessiOraNellaCartella, politicaCreazione, chiediApprovazioneFn, broadcast });
+    const osservatoreCostruzione = ospiteDelleCreazioni.onCreazioniFn && typeof osservaCostruzioneFn === 'function' ? osservaCostruzioneFn() : null;
     const cloudOptions = {
       ...(ricercaDavanti === true ? { ricercaDavanti: true } : {}), // decisione della CLI: l'opzione è dell'ospite
       ...(strumentiDaSoli === true ? { strumentiDaSoli: true } : {}), // lavoro 11: l'opzione è dell'ospite
@@ -13069,7 +12921,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
          ogni giro che parte. Il confronto col controller: il segno di un giro nuovo non vale per quello vecchio. */
       fermataDallaPersona: () => voce.controller === controller && voce.fermataDallaPersona === true,
       segnalePausa: controllerPausa.signal, // C3 tappa 4: la pausa di una delega (l'attrezzo in volo finisce, poi si ferma)
-      registraComandoFermabile: registraComandoFermabileCustodito(voce, { segnaleDelGiro: controller.signal }), // Stop per riga (owner 02/10/2026); giro 6 della 374: e il custode
+      registraComandoFermabile: registraComandoFermabileCustodito(voce, { segnaleDelGiro: controller.signal, sfondaSubito: () => urgenteInTesta(voce) }), // Stop per riga (owner 02/10/2026); giro 6 della 374: e il custode
       segnalaUscitaSfondo: segnalaUscitaSfondoIn(voce), // A6-bis: l'uscita vera di un comando già sfondato
       mobile: voce.mobile,
       ...(voce.senzaIstruzioniDelProgetto === true ? { senzaIstruzioniDelProgetto: true } : {}),
@@ -13116,7 +12968,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       leggiPaginaBrowserFn: typeof leggiPaginaBrowserFn === 'function' ? (richiesta) => leggiPaginaBrowserFn({ ...richiesta, sessionId: voce.sessionId, pagina: voce.paginaBrowser ?? null }) : null,
       // ⭐⭐⭐ FASE K (29/8) — `?? undefined`: `voce.modelloPlanner` è `null` per una sessione senza planner (mai passato a talosLavoraFn come `null`, che il kernel tratterebbe diversamente da "assente" in un controllo `typeof`).
       modelloPlanner: voce.modelloPlanner ?? undefined,
-      livelloAccesso, chiediApprovazioneFn,
+      livelloAccesso, chiediApprovazioneFn, permessoTardivo: permessiDelGiro(voce), // riga 316, N1e-E5c: spento, il nucleo non lo guarda
       /* CLI 6b: una figlia chiede alla persona solo se l'host sa mostrare la sua domanda (`domandeDeiFigli`); senza, come prima. */
       chiediDomandaFn: (questions, ctx) => voce.padreId && !domandeDeiFigli
         ? Promise.reject(new ContrattoDomandaUtenteError('Only the root agent can ask the user', 'QUESTION_CHILD_FORBIDDEN'))
@@ -13212,6 +13064,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* G1 flows L2 d3 (17/12/2026, contract AVVISO L2 §2): only the ROOT runs workflow programs; their children go through this
          session's own onDelega (read when called: the same port as delega_sottotask, with its 4th argument) */
       ...(flussiDelProgramma && typeof flussiDelProgramma === 'object' && !voce.padreId && !voce.legameWorkflow ? {
+        flussiFn: FLUSSI_PER_IL_NUCLEO, // beside onFlussoFn, never without it
         onFlussoFn: (richiesta) => flussoDellaRadice(voce, richiesta, (...argomenti) => cloudOptions.onDelega(...argomenti)),
       } : {}),
       /*
@@ -13347,7 +13200,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       ...(coordinazione === true ? { coordinazioneFn: () => coordinazioneDellaVoce(voce) } : {}),
       /* G1 A1-nucleo: solo per chi ha creato il registro con `agentiDelega` (il desktop); il kernel la legge una volta per giro */
       ...(agentiDelega ? { agentiDelegaFn: () => agentiDellaVoce(voce) } : {}),
-      codaMessaggiFn,
+      codaMessaggiFn, correzioneDelGiro, // riga 316
       /* T25/B09 (owner 30/09 notte): le letture valgono per tutta la SESSIONE, non per un giro solo — come Claude Code tiene
          le letture per tutta la conversazione. In memoria: dopo un riavvio del server il modello rilegge prima di sostituire. */
       registroLetture: (voce.registroLetture ??= creaRegistroLetture()),
@@ -13397,6 +13250,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
          memoria, per tutti i giri della sessione; un riavvio del server lo richiede. */
       preferenzeWslFn,
       ...((fn) => (fn ? { percorsiBloccatiFn: fn } : {}))(percorsiBloccatiPer(voce)), // owner 27/10/2026: le cartelle bloccate del dispositivo del giro
+      ...(Array.isArray(maiScrivibili) && maiScrivibili.length > 0 ? { maiScrivibili: [...maiScrivibili] } : {}), // punto 13: mai scrivibili
       // C2 R2: una figlia vede anche i sì di sessione dei suoi antenati (vista); una radice il suo oggetto com'è
       consensiSessione: consensiDellaCatena(voce),
       casaLinuxSessione: casaLinux ? (voce.casaLinux ??= creaCasaLinuxSessione({ ...casaLinux, env: ambienteSenzaCredenziali() })) : null,
@@ -13404,10 +13258,14 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* 196: in una cartella non fidata le due cartelle della fiducia non si passano, e `agent-service` non collega né server MCP né
          plugin del progetto (il suo `if (cartellaTrustMcp && …)`). Letta a ogni giro, insieme al livello: un cambio solo del prefisso. */
       ...(strumentiDellaCartellaSpenti(voce) ? {} : { cartellaTrustMcp }),
+      /* VELOCITÀ V1 (18/12/2026): i client MCP restano vivi fra i turni di QUESTA sessione; il riuso ricontrolla a ogni turno
+         cartella, impronta e fiducia (`mcp-cache.mjs`). Si chiudono con la sessione, allo spegnimento e dopo 10 minuti fermi. */
+      /* giro 2, reperto 5: col «No» sulla cartella la cache non passa; i client rimasti vivi dai turni prima si chiudono qui */
+      ...cacheMcpPerIlGiro(voce, strumentiDellaCartellaSpenti(voce)),
       /* Riga 117 L2: le skill delle cartelle nuove si offrono solo con l'impronta fidata (in una cartella col «No» non si leggono affatto). */
       ...(strumentiDellaCartellaSpenti(voce) ? {} : { cartellaTrustSkill }),
       /* ⛔ 02/10/2026 — elicitation MCP: solo con una persona (senza interfaccia la capacità non si dichiara, Gemini #22249) */
-      ...(nessunoDavanti(voce) ? {} : { onElicitazioneMcp: (richiesta) => richiediElicitazioneMcp(voce, richiesta) }),
+      ...(nessunoDavanti(voce) ? {} : { onElicitazioneMcp: (richiesta, opzioni) => richiediElicitazioneMcp(voce, richiesta, opzioni) }),
       // ⭐⭐⭐ FASE G (29/8) — stesso principio di cartellaTrustMcp appena sopra: agent-service.mjs legge .harness-ui-plugins/ SOLO se il workspace lo dichiara, zero I/O altrimenti.
       ...(strumentiDellaCartellaSpenti(voce) ? {} : { cartellaTrustPlugin }),
       // ⭐⭐⭐ FASE N, quarto sistema (30/8) — sempre passata: GLOBALE, non legata al workspace di questa sessione (vedi la doc in notes-store.mjs).
@@ -13450,7 +13308,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
           contestoChatFn: () => {
             const coordinazione = coordinazioneDellaVoce(voce);
             return {
-              permessi: voce.permessi ?? 'Workspace write',
+              permessi: voce.permessi ?? 'Workspace write', guidataDaDispositivo: mano.delDispositivo(voce), dispositivo: dispositivoDelGiroDi(voce),
               coordinazioneAccesa: coordinazione.modo === 'sempre' || coordinazione.motivo === 'tetto',
               cartellaNota: (percorso) => [...sessioni.values()].some((altra) => cartellaDentroDi(percorso, altra.cartellaBase ?? altra.cartella)),
             };
@@ -13534,15 +13392,18 @@ function fileDelComputerUseNominati(comando, custoditi) {
       })(),
 
       /*
-       * ⭐ R5.12 (owner 18/10/2026: «Elenca, apre il QR, revoca»; «Carta sempre, anche in Accesso pieno» per il QR) — la seconda
+       * ⭐ R5.12 (owner 18/10/2026: «Elenca, apre il QR, revoca»; la carta del QR cade in Accesso completo: owner 20/12/2026) — la seconda
        *   porta dei telefoni collegati. Come «Annulla»: solo la conversazione principale e solo con qualcuno davanti — senza, nessuno
        *   vedrebbe la carta né il QR (richiesta della CLI del 18/10: senza nessuno davanti `pair` e `revoke` non si legano).
        */
       ...(() => {
         if (typeof remotoFn !== 'function' || voce.padreId || voce.legameWorkflow || nessunoDavanti(voce)) return {};
-        return { onTelefoniFn: (nome, argomenti, opzioni) => ospiteTelefoni(nome, argomenti, opzioni, voce) }; // REV4-C1b: la sessione; R5.13: anche la cartella della conversazione
+        return { onTelefoniFn: conAccessoPieno((nome, argomenti, opzioni) => ospiteTelefoni(nome, argomenti, opzioni, voce), { // owner 20/12/2026
+          catenaPienaFn: () => catenaInAccessoPieno(voce), dispositivoFn: () => mano.delDispositivo(voce), finestraFn: () => clientCapace(voce) }) }; // REV4-C1b: la sessione; R5.13: anche la cartella della conversazione
       })(),
       ...ospitiDelComputerUse, // computer use (04/11/2026): luoghi e attrezzo, solo alla radice con qualcuno davanti
+      ...ospiteDelleCreazioni, // EV-1 lotto F: assente senza Evolution accesa
+      ...(origineDelGiro ? { origineDelGiro } : {}),
       /*
        * ⭐ 0.1.25 (owner 09/10/2026) — la seconda porta dei fornitori esclusi. Stesse regole delle automazioni: mai ai passi di
        *   Workflow, mai a una sessione senza interfaccia che non sia un giro; un giro di automazione legge ma non cambia (l'ospite
@@ -13633,6 +13494,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         depsLib,
       ),
       onEvento: (evento, opzioni) => {
+        eventoDiCreazione(evento, { voce, origineDelGiro, osservatoreCostruzione, broadcast }); // EV-1 lotto F, EV1-WOW (a)
         /* 21/10/2026 (B1, «Skip the summary»): il registro sa se il giro sta ASPETTANDO un riassunto (inizio senza ancora la fine), così
            uno Skip arrivato fuori tempo non arma il giro in anticipo (`saltaRiassunto`). */
         if (evento?.type === 'CUSTOM' && evento.name === 'talos.compattazione' && evento.value && Number.isSafeInteger(evento.value.giro)) {
@@ -13666,7 +13528,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
         }
         /* 22/10/2026 (CLI): `return` — `broadcast` torna la promessa della scrittura durevole, e chi fa `await onEvento(…, { durable: true })`
            (agent-service) deve aspettarla davvero; senza, una scrittura fallita era un rifiuto non gestito e il giro andava avanti. */
-        return broadcast(voce, evento, opzioni);
+        const scritto = broadcast(voce, evento, opzioni);
+        if (evento?.type === 'RunStarted') for (const riga of righeDopoInizio.splice(0)) { try { Promise.resolve(riga(evento.runId ?? null)).catch(() => {}); } catch { /* news only */ } }
+        return scritto;
       },
     };
     /*
@@ -13790,9 +13654,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
           catch (errore) { gancioRotto = errore; }
           hookDelContesto = contextHooks ?? null; /* P19: per sapere, se il giro fallisce, cosa e' gia' archiviato */
           controller.signal.throwIfAborted();
-          const giro = avviaSessioneFn({ ...opzioni, ...(contextHooks ? { contextHooks } : {}) });
-          diciGanciDelContestoRotti(voce, gancioRotto); // dopo l'avvio: `RunStarted` è già nel buffer e la riga sta nel giro che riguarda
-          return giro;
+          diciGanciDelContestoRotti(voce, gancioRotto, righeDopoInizio); // written right after the RunStarted of this turn, which comes after an awaited read
+          return avviaSessioneFn({ ...opzioni, ...(contextHooks ? { contextHooks } : {}) });
         })
         : avviaSessioneFn(opzioni);
     };
@@ -13866,7 +13729,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
            La scrittura qui poteva finire nella storia sbagliata, fuori dall'assestamento, dopo `elimina` o dopo `chiudi`,
            e consegnare due volte. */
       }
-      risolviAssestamento();
+      risolviAssestamento(); dopoIlGiro(voce); // riga 316: una voce liberata dopo l'ultimo sguardo del nucleo riparte da qui
       if (voce.delegaAutoAmmessa) programmaRisveglioDaFiglie(voce);
       programmaCicloObiettivo(voce, voce.esitoGiroObiettivo); // /goal G4: dopo ogni giro, le prove e la decisione
     };
@@ -14180,7 +14043,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       if (voce.padreId) voce.riassuntoDelega = riassuntoDelegaDaDetto(risultato?.esito?.detto, { comeFinita: risultato?.esito?.comeFinita });
       /* riga 238 (0.2.7): le proposte di seguito, a storia e cache del giro già tenute, PRIMA che un reindirizzo o la coda ripartano */
       try { avviaSeguiti(voce, risultato, { nonDellaPersona: giroNonDellaPersona }); } catch (errore) { console.warn('[seguiti] not started:', errore instanceof Error ? errore.message : errore); }
-      const redirect = voce.reindirizzamentoPendente;
+      const redirect = voce.reindirizzamentoPendente ?? urgenteRimasta(voce, [controller.signal, controllerPausa.signal]);
       if (redirect) {
         voce.reindirizzamentoPendente = null;
         const consegnaCoda = redirect.consegnaCoda?.codaId
@@ -14234,6 +14097,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
           return;
         }
         if (consegnaCoda) annunciaCoda(voce);
+        mano.consegnato(voce, redirect, true);
         const ripartenza = avviaESegui({
           giroNonDellaPersona: Boolean(redirect.consegnaCoda?.origine), // 0.6.5: un messaggio di coda non della persona
           testoDellaPersona: redirect.consegnaCoda ? (redirect.consegnaCoda.autore === 'persona' ? redirect.testo : null) : redirect.testo, // owner 15/10/2026
@@ -14300,13 +14164,13 @@ function fileDelComputerUseNominati(comando, custoditi) {
         }));
       }
     });
-    /* v3 (Codex v2, punto 5; owner 27/09: «sì, 10 secondi»): una scrittura che non torna mai non tiene appese per sempre
-       compattazione, ripresa e fork. Lo stesso tetto che lo spegnimento gentile usa per svuotare la coda di scrittura; oltre,
-       l'assestamento arriva e l'errore, se viene, resta nel log e — se il giro è ancora il suo — in chat. */
+    /* Solo la storia ha il limite di 10 s. Il piano si attende comunque. Gli errori tardivi restano nel log e, a giro invariato, in chat. */
     giroAssestato
       .then(async () => {
+        let timer;
+        const scadenza = new Promise((fine) => { timer = setTimeout(() => fine(false), tettoScritturaAssestamentoMs); timer.unref?.(); });
         const [storiaConfermata] = await Promise.all([
-          Promise.race([scritturaDelGiro, new Promise((fine) => { const t = setTimeout(() => fine(false), tettoScritturaAssestamentoMs); t.unref?.(); })]),
+          Promise.race([scritturaDelGiro, scadenza]).finally(() => clearTimeout(timer)),
           scritturaPianoDelGiro,
         ]);
         voce.delegaAutoAmmessa = esitoPerRisveglioFiglie && storiaConfermata === true && voce.senzaRisveglioFiglie !== true;
@@ -14807,6 +14671,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       fermaWatcherSessione(vecchia);
       if (nuova.ascoltatori.size > 0) attivaWatcherSessione(nuova, nuova.cartella);
       if (vecchia.casaLinux && !nuova.casaLinux) nuova.casaLinux = vecchia.casaLinux; // risorsa di processo: resta di chi l'ha aperta
+      if (vecchia.cacheMcp && !nuova.cacheMcp) nuova.cacheMcp = vecchia.cacheMcp; // i server MCP vivi: chiusura, eliminazione e spegnimento li cercano sulla voce nuova
       if (vecchia.rinumerate?.size) nuova.rinumerate = vecchia.rinumerate; // 13/11/2026: chi si ricollega col numero vecchio
       if (vecchia.rinumerazioneDelGiornale && !nuova.rinumerazioneDelGiornale) nuova.rinumerazioneDelGiornale = vecchia.rinumerazioneDelGiornale; // pezzo 4
       /*
@@ -15244,21 +15109,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         /* ⭐ 14/09 — la coda sopravvive al riavvio, come in Codex (ThreadStore). Il processo che l'avrebbe consegnata non c'è
            più: torna IN PAUSA, e parte solo quando la persona la invia. L'ultimo record vince. */
         const codaRecord = record.filter((r) => r.tipo === 'coda' && Array.isArray(r.voci)).at(-1) ?? null;
-        const codaRipristinata = (codaRecord?.voci ?? [])
-          .filter((v) => v && typeof v.id === 'string' && typeof v.testo === 'string' && v.testo.trim() !== '')
-          .map((v) => ({
-            id: v.id,
-            testo: v.testo,
-            ...(Array.isArray(v.immagini) && v.immagini.length ? { immagini: v.immagini } : {}),
-            ...(v.origine === 'delega' || v.origine === 'workflow' || v.origine === 'agent-dialogue' || v.origine === 'sfondo' ? { origine: v.origine } : {}),
-            ...(typeof v.childId === 'string' ? { childId: v.childId } : {}),
-            ...(v.origine === 'workflow' && typeof v.runId === 'string' ? { runId: v.runId } : {}),
-            ...(v.origine === 'sfondo' && typeof v.toolCallId === 'string' ? { toolCallId: v.toolCallId, sfondo: fattiUscitaSfondo(v.sfondo) } : {}), // C06
-            ...(typeof v.requestId === 'string' ? { requestId: v.requestId } : {}),
-            ...(v.dialogueKind === 'request' || v.dialogueKind === 'reply' ? { dialogueKind: v.dialogueKind } : {}),
-            ...(bollaPerLaConsegna(v.bolla, v.testo) ? { bolla: bollaPerLaConsegna(v.bolla, v.testo) } : {}), // C09
-            ...(v.autore === 'persona' && !ORIGINI_DI_CODA.has(v.origine) ? { autore: 'persona' } : {}), // owner 15/10/2026
-          }));
+        const codaRipristinata = vociDallaRiga(codaRecord);
         /* C06 (a): le uscite fermate dalla persona, ancora da portare col suo prossimo messaggio */
         const fermateRipristinate = (Array.isArray(codaRecord?.fermate) ? codaRecord.fermate : [])
           .filter((v) => v && typeof v.id === 'string' && typeof v.testo === 'string' && v.testo.trim() !== '' && typeof v.toolCallId === 'string')
@@ -15428,6 +15279,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
           /* owner 16/10 sera (doppioni VECCHI «solo a schermo»): il nome è quello che il compito darebbe da solo, cioè non scelto a mano.
              Solo questi si numerano a schermo (`numeraDoppioniVecchiASchermo`, sotto). */
           ...(fissataRecord?.fissata === true ? { fissata: true } : {}),
+          figlieEliminate: figlieEliminateDaRecord(record), // riga 89
           nomeAutomaticoAlRipristino: (nomeRecord?.nome ?? null) === null
             || nomeMostrato(nomeRecord.nome, [intestazione.task?.bolla?.testo, intestazione.task?.consegna, intestazione.task?.consegnaCorta])
               === nomeMostrato(nomeDerivatoDalCompito(intestazione.taskId, intestazione.task), [intestazione.task?.bolla?.testo, intestazione.task?.consegna, intestazione.task?.consegnaCorta]),
@@ -15443,7 +15295,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
           origineSempre: origineSempreValida(impostazioni.origineSempre, impostazioni.permessiPerAttrezzo),
           ...impostazioniComandi,
           ...scartoRipristinato(record, impostazioni.modello), // N2 (revisione 8 della CLI): lo scarto della sessione dopo un riavvio
-          ...frenoRipristinato(record), // pezzo D del §4: il freno dei riassunti dopo un riavvio
+          ...manoRipristinata(record, intestazione), ...frenoRipristinato(record), // pezzo D del §4: il freno dei riassunti dopo un riavvio
           usavaModalitaWorkflow: impostazioni.modalitaOperativa === 'workflow',
           provider: intestazione.provider ?? 'cloud', runtimeId: intestazione.runtimeId ?? null,
           modelId: impostazioni.modelId ?? impostazioni.modello ?? null, fallbackConsent: intestazione.fallbackConsent === true,
@@ -15466,7 +15318,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
           verdettoDelega: intestazione.padreId ? (verdettoDelegaDaEventi(eventi, { task: intestazione.task })?.verdetto ?? null) : null,
           riassuntoDelega: intestazione.padreId ? riassuntoDelegaDaEventi(eventi) : null, // 0.1.23: il resoconto sopravvive al riavvio
           evidenzaDelega: intestazione.padreId ? analizzaEvidenzaDelega(eventi) : null,
-          codaMessaggi: codaRipristinataEffettiva, codaInPausa: codaRipristinataEffettiva.length > 0, sessionId, controller: new AbortController(), testiVeriDellaCoda,
+          codaMessaggi: codaRipristinataEffettiva, codaInPausa: codaRipristinataEffettiva.length > 0, codaRevisione: codaRecord?.revisione, sessionId, controller: new AbortController(), testiVeriDellaCoda,
           ...(fermateRipristinate.length ? { noteSfondoFermate: fermateRipristinate } : {}),
           conclusa, ripristinata: true, interrotta: !conclusa,
           prossimaSequenza: ultimaSequenza, versioneGiro,
@@ -15576,7 +15428,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         if (intervalliRinumerazione.length > 0) voce.rinumerazioneDelGiornale = { intervalli: intervalliRinumerazione };
         timeline.ripristina(sessionId, record.filter(r => r.tipo === 'grafo-agenti'));
         const risolteDomande = new Set(eventi.filter((evento) => evento?.type === 'UserQuestionResolved').map((evento) => evento.requestId));
-        const domandaOrfana = [...eventi].reverse().find((evento) => evento?.type === 'UserQuestionRequested' && !risolteDomande.has(evento.requestId));
+        const domandaOrfana = orfanaDaRiprendere(voce, eventi, risolteDomande, { record, consegneCoda: lettura.consegneCoda }); // riga 316, N1e: una domanda rimandata torna aperta, ma non riprende dalla sua chiamata
         if (domandaOrfana) {
           /*
            * ⛔ 24/09/2026, decisione owner 29 — una domanda aperta SOPRAVVIVE al riavvio se la sua storia è sul disco (la
@@ -15596,21 +15448,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
           }
         }
         /* ⛔ 24/09/2026, decisione owner 39 — un piano in attesa sopravvive al riavvio come una domanda, con la stessa prova: la sua
-           chiamata senza esito nella storia pendente. Altrimenti si chiude «interrotto», dal sistema. */
-        const pianiDecisi = new Set(eventi.filter((e) => e?.name === 'talos.plan' && e.value?.status && e.value.status !== 'proposed')
-          .map((e) => e.value.requestId).filter(Boolean));
-        const pianoOrfano = [...eventi].reverse().find((e) => e?.name === 'talos.plan' && e.value?.status === 'proposed' && e.value?.requestId);
-        if (pianoOrfano && !pianiDecisi.has(pianoOrfano.value.requestId)) {
-          const v = pianoOrfano.value;
-          const riprendibile = v.ripristinabile === true && !voce.padreId && conEsitoDellaChiamata(voce.messaggiPendente, v.toolCallId, '') !== null;
-          if (riprendibile) {
-            voce.pianoPendente = { requestId: v.requestId, revision: v.revision, hash: v.hash, planId: v.planId, toolCallId: v.toolCallId,
-              ripristinabile: true, content: v.content, resolve: null, dopoRiavvio: true };
-          } else {
-            broadcast(voce, { type: 'CUSTOM', name: 'talos.plan', value: { schema: 'talos.plan.v1', planId: v.planId, sessionId, revision: v.revision,
-              status: 'cancelled', requestId: v.requestId, hash: v.hash, toolCallId: v.toolCallId, motivo: 'interrotta', da: 'sistema', at: clock().toISOString() } });
-          }
-        }
+           chiamata senza esito nella storia pendente. Altrimenti si chiude «interrotto», dal sistema. Rimandato (riga 316) torna aperto. */
+        pianiDopoIlRiavvio(voce, eventi, { record, consegneCoda: lettura.consegneCoda });
         const redirectOrfano = redirectOrfanoDaEventi(eventi);
         if (redirectOrfano) {
           broadcast(voce, runRedirectFailed({
@@ -15736,80 +15575,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       if (!sessioni.get(sessionId)) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
       return { ok: true, figli: subagentOrchestrator.elencaFigli(sessionId) };
     },
-    /**
-     * ⭐⭐⭐ FASE D (28/8) — coda messaggi. Un messaggio mentre la sessione
-     * è ANCORA IN CORSO non viene rifiutato: entra in `voce.codaMessaggi`
-     * (FIFO), consegnato dal kernel al punto giusto (vedi
-     * LEDGER-FASE-D-CODA.md, D.1). Una sessione GIÀ CONCLUSA rifiuta —
-     * lì il percorso giusto è `resume()`, due meccanismi per due stati
-     * diversi, mai sovrapposti.
-     * @returns {{ok:true, posizione:number}|{erroreAvvio:string, code:string}}
-     */
-    accodaMessaggio(sessionId, testo, immagini = [], { bolla = null, allegaSeTroppoGrande = false, dispositivoDelGiro = null, paginaBrowser = undefined } = {}) {
-      const voce = sessioni.get(sessionId);
-      if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
-      if (chiuso) return rifiutoPerChiusura(); // F3 (24/09): il fence dello spegnimento, prima di ogni altro controllo
-      /* v3 (owner 27/09, «decide all'assestamento»): nella finestra di chiusura il messaggio non entra nella coda — il kernel
-         l'ha già guardata per l'ultima volta e nessuno lo consegnerebbe. Si dice; la rotta HTTP aspetta e poi decide. */
-      if (inFinestraDiChiusura(voce)) return rifiuto('SESSION_NOT_READY', 'closing-turn-retry', 'The session is closing its turn: try again as soon as the turn is over.');
-      if (voce.conclusa) return rifiuto('SESSION_NOT_READY', 'concluded-use-resume', 'The session is already concluded: use resume(), not the queue');
-      /*
-       * ⭐⭐⭐ FASE L (30/8) — trovato leggendo questo gate con lo stesso
-       * occhio già applicato a resume()/forka()/compatta()/shell(): senza
-       * questo controllo, una sessione `interrotta` (processo morto,
-       * conclusa:false) accoderebbe SILENZIOSAMENTE un messaggio che
-       * nessuno consumerà mai — nessun talosLavora vivo lo leggerà, mai
-       * un errore, mai una consegna. Non "inventa un dato", ma promette
-       * un effetto che non arriverà mai: stessa famiglia di guasto,
-       * rifiutato onestamente invece che accettato a vuoto.
-       */
-      if (voce.interrotta) {
-        return rifiuto('SESSION_NOT_READY', 'interrupted-by-restart-queue', 'This session was interrupted by a server restart: a queued message here would never be delivered. Start a new session.');
-      }
-      if (typeof testo !== 'string' || testo.trim() === '') return rifiuto('QUERY_INVALID', 'queue-message-empty', 'The queued message cannot be empty');
-      const pausaPrima = voce.codaInPausa;
-      /* owner 15/10/2026: `autore: 'persona'` lo mette SOLO questa porta; una voce senza il marchio (figlie, workflow, sfondo, dialogo,
-         una voce di prima) non adotta mai un file, anche se la sua origine si perde */
-      voce.codaMessaggi.push({ id: randomUUID(), testo, autore: 'persona', ...(immagini.length ? { immagini } : {}), ...(bollaPerLaConsegna(bolla, testo) ? { bolla: bollaPerLaConsegna(bolla, testo) } : {}),
-        ...(allegaSeTroppoGrande === true ? { allegaSeTroppoGrande: true } : {}), // §4.2, regola N
-        ...(dispositivoValido(dispositivoDelGiro) ? { dispositivo: dispositivoValido(dispositivoDelGiro) } : {}), // owner 27/10/2026
-        ...(paginaBrowser !== undefined ? { paginaBrowser } : {}) }); // decisione 201: la pagina del Browser che la voce riporta
-      // ⭐ 14/09 — accodare di nuovo scioglie una pausa di prima, come in Hermes (`store/composer-queue.ts`): la persona ha ripreso a parlare.
-      voce.codaInPausa = false;
-      /*
-       * ⭐ F3 (24/09/2026) — `ok:true` solo se la coda è salvata (o accodata in ordine sul disco): zeroclaw RFC #10526,
-       *   «un append fallito è un fallimento del turno». Prima l'esito di `annunciaCoda` veniva ignorato e la persona
-       *   vedeva «in coda» un messaggio che un riavvio avrebbe perso. Qui si torna indietro e si dice.
-       */
-      if (annunciaCoda(voce) === false) {
-        voce.codaMessaggi.pop();
-        voce.codaInPausa = pausaPrima;
-        annunciaCoda(voce, { persisti: false });
-        return rifiuto('SESSION_STORE_WRITE_FAILED', 'queue-message-not-saved-to-disk', 'The queued message could not be saved to disk: it was not queued. Keep the diagnosis.');
-      }
-      return { ok: true, posizione: voce.codaMessaggi.length, coda: statoCodaDi(voce) };
-    },
-    /**
-     * Toglie UN messaggio dalla coda. ⭐ 14/09: con `id` quello che la persona vede nel banner; senza, l'ULTIMO accodato
-     * (il comportamento di prima, per chi non manda l'id). Mai un azzeramento di messaggi più vecchi già in attesa.
-     * @returns {{ok:true, rimosso:boolean, coda:object}|{erroreAvvio:string, code:string}}
-     */
-    svuotaCoda(sessionId, { id = null } = {}) {
-      const voce = sessioni.get(sessionId);
-      if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
-      let rimosso = false;
-      if (id === null) {
-        rimosso = voce.codaMessaggi.length > 0;
-        if (rimosso) voce.codaMessaggi.pop();
-      } else {
-        const indice = voce.codaMessaggi.findIndex((item) => voceDiCoda(item).id === id);
-        rimosso = indice >= 0;
-        if (rimosso) voce.codaMessaggi.splice(indice, 1);
-      }
-      if (voce.codaMessaggi.length === 0) voce.codaInPausa = false;
-      if (rimosso) annunciaCoda(voce);
-      return { ok: true, rimosso, coda: statoCodaDi(voce) };
-    },
+    accodaMessaggio, svuotaCoda, modificaCoda, riordinaCoda, // le porte della coda (`session-registry-coda.mjs`)
 
     /** C3b (owner 09/10/2026 sera): l'esito di un run Workflow sveglia la sessione che lo ha avviato (vedi `accodaEsitoWorkflow`). */
     accodaEsitoWorkflow,
@@ -16001,23 +15767,22 @@ function fileDelComputerUseNominati(comando, custoditi) {
     },
 
     /**
-     * ⭐ 14/09 — «Invia ora» un messaggio in coda. A giro VIVO entra come correzione (`reindirizza`, lo stesso gesto di
-     * «Indirizza ora»); a giro FERMO riprende la sessione con quel messaggio (`resume`). Codex ha la stessa porta,
-     * `thread/queue/start` («resume the thread before starting a queued message»); Hermes l'invio dalla riga del pannello.
+     * ⭐ 14/09 — «Invia ora» un messaggio in coda. A giro VIVO (riga 316) il giro continua: `inviaAGiroVivo`; con una carta aperta resta
+     * la strada di prima (`reindirizza`); a giro FERMO riprende la sessione con quel messaggio (`resume`).
      * ⛔ Se la porta rifiuta, il messaggio torna al suo posto: una parola della persona non si perde per un errore.
-     * @returns {Promise<{ok:true, modo:'reindirizzato'|'ripreso', coda:object, redirectId?:string}|{erroreAvvio:string, code:string}>}
+     * @returns {Promise<{ok:true, modo:'reindirizzato'|'ripreso', coda:object, redirectId?:string, consegna?:'ora'|'dopo-il-passo'|'gia-letta'}|{erroreAvvio:string, code:string}>}
      */
-    async inviaDallaCoda(sessionId, id) {
+    async inviaDallaCoda(sessionId, id, { dispositivoDelGiro = undefined } = {}) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
       /* v3: si aspetta SOLO nella finestra — un await senza bisogno cede il passo e cambia l'ordine per chi chiama subito dopo */
       if (inFinestraDiChiusura(voce)) await attendiFuoriDallaFinestra(voce); // REV-SESSION-READY v3: l'attesa unica
       const indice = voce.codaMessaggi.findIndex((item) => voceDiCoda(item).id === id);
-      if (indice < 0) return rifiuto('NOT_FOUND', 'queue-message-gone', 'This message is no longer in the queue');
-      const item = voce.codaMessaggi[indice];
+      if (indice < 0) return giaLetta(voce, id) ?? rifiuto('NOT_FOUND', 'queue-message-gone', 'This message is no longer in the queue');
+      const item = voce.codaMessaggi[indice], trattenuta = rifiutoInModifica(item); if (trattenuta) return trattenuta;
       const { testo, immagini, origine, childId, bolla, autore, allegaSeTroppoGrande: allegaQuesta, dispositivo: dispositivoDellaVoce } = voceDiCoda(item);
-      /* owner 27/10/2026: una voce della persona porta il suo dispositivo (o il PC); le altre non decidono di chi è il giro */
-      const delDispositivo = autore === 'persona' ? { dispositivoDelGiro: dispositivoDellaVoce } : {};
+      /* owner 27/10/2026: una voce della persona porta il suo dispositivo (o il PC); per le altre, e per una del PC, conta il dispositivo che preme «Invia ora» */
+      const delDispositivo = { dispositivoDelGiro: dispositivoDellaVoce ?? dispositivoDelGiro ?? (autore === 'persona' ? null : undefined) };
       const consegnaCoda = {
         codaId: id,
         ...(autore ? { autore } : {}),
@@ -16025,30 +15790,26 @@ function fileDelComputerUseNominati(comando, custoditi) {
         ...(childId ? { childId } : {}),
       };
       const inCorso = !voce.conclusa && !voce.interrotta;
-      let esito;
-      try {
-        esito = inCorso
-          ? this.reindirizza(sessionId, testo, {
-              ...(immagini.length ? { immagini } : {}),
-              ...(bolla ? { bolla } : {}),
-              ...(allegaQuesta ? { allegaSeTroppoGrande: true } : {}), // §4.2, regola N
-              consegnaCoda: { ...consegnaCoda, item, indiceCoda: indice },
-              ...delDispositivo,
-            })
-          : this.resume(sessionId, testo, immagini, { consegnaCoda, ...(bolla ? { bolla } : {}), ...(allegaQuesta ? { allegaSeTroppoGrande: true } : {}), ...delDispositivo });
-      } catch (errore) {
-        throw errore;
-      }
-      if (esito && typeof esito === 'object' && 'erroreAvvio' in esito) {
-        return esito;
-      }
+      /* 20/12/2026: the press on the computer is a gesture of now, later than any phone's before it */
+      if (dispositivoDelGiro === null && delDispositivo.dispositivoDelGiro === null) Object.assign(item, mano.aspetta(voce, null));
+      if (inCorso && !haUnaCartaAperta(voce)) return inviaAGiroVivo(voce, item, delDispositivo.dispositivoDelGiro, () => this.inviaDallaCoda(sessionId, id, { dispositivoDelGiro }));
+      const esito = inCorso
+        ? this.reindirizza(sessionId, testo, {
+            ...(immagini.length ? { immagini } : {}),
+            ...(bolla ? { bolla } : {}),
+            ...(allegaQuesta ? { allegaSeTroppoGrande: true } : {}), // §4.2, regola N
+            consegnaCoda: { ...consegnaCoda, item, indiceCoda: indice },
+            ...delDispositivo,
+          })
+        : this.resume(sessionId, testo, immagini, { consegnaCoda, ...(Object.hasOwn(item, 'paginaBrowser') ? { paginaBrowser: item.paginaBrowser } : {}), ...(bolla ? { bolla } : {}), ...(allegaQuesta ? { allegaSeTroppoGrande: true } : {}), ...delDispositivo });
+      if (esito && typeof esito === 'object' && 'erroreAvvio' in esito) return esito;
       const indiceCorrente = voce.codaMessaggi.findIndex((corrente) => voceDiCoda(corrente).id === id);
       if (indiceCorrente >= 0) voce.codaMessaggi.splice(indiceCorrente, 1);
       if (voce.codaMessaggi.length === 0) voce.codaInPausa = false;
       // Nel redirect la fotografia durevole resta intatta finché RunRedirectApplied non prova
       // che la correzione è entrata nel giro nuovo. Dal vivo si annuncia subito lo stato reale.
       annunciaCoda(voce, { persisti: !inCorso });
-      return { ok: true, modo: inCorso ? 'reindirizzato' : 'ripreso', coda: statoCodaDi(voce), ...(esito?.redirectId ? { redirectId: esito.redirectId } : {}) };
+      return { ok: true, modo: inCorso ? 'reindirizzato' : 'ripreso', coda: statoCodaDi(voce), ...(esito?.redirectId ? { redirectId: esito.redirectId } : {}), ...(inCorso ? { consegna: 'ora' } : {}) };
     },
     /**
      * @returns {{sessionId:string}|{erroreAvvio:string, code:string}} — mai
@@ -16097,6 +15858,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       paginaBrowser = undefined, // decisione 201: la pagina del Browser che il messaggio riporta
       senzaInterfaccia = false, // decisione owner 30 (24/09/2026): la passa lo scheduler delle automazioni
       senzaInterfacciaNelGiro = undefined, // CLI 16/10: per questo giro, mai salvato (vedi `nessunoDavanti`)
+      dispositivoDelGiro = undefined, // `null` = the computer (`mano.allaNascita`)
     } = {},
     /*
      * ⭐ D-11 — ARGOMENTO A PARTE, e non per stile: l'origine non è una scelta di chi avvia la
@@ -16114,7 +15876,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         throw errore;
       }
       return avviaESegui({
-        taskId, cartella: preparato.cartella, task: preparato.task, comandoProva: preparato.comandoProva,
+        taskId, cartella: preparato.cartella, task: preparato.task, comandoProva: preparato.comandoProva, guidaDellaNascita: dispositivoDelGiro,
         testoDellaPersona: preparato.task?.consegna ?? null, // owner 15/10/2026: il task scelto dalla persona (un'automazione è esclusa a parte)
         modelloRichiesta: modelloScelto, modelloPlannerRichiesta: modelloPlannerScelto, reasoningRichiesto: reasoningScelto, fasciaVeloceRichiesta: fasciaVeloceScelta, mobile,
         permessiRichiesti: permessiScelto, permessiPerAttrezzoRichiesti: permessiPerAttrezzoScelto, modalitaOperativaRichiesta: modalitaOperativaScelta,
@@ -16182,7 +15944,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
     avviaLibero({
       cartellaId, cartellaLibera, workspaceLaunchId, consegna, comandoProva, immagini = [], bolla = null,
       autore = null, // riga 86 cura 1: 'persona' SOLO dalla rotta HTTP del primo messaggio; mai dai giri interni (piano approvato, deleghe)
-      dispositivoDelGiro = null, // owner 27/10/2026: chi apre la sessione da un dispositivo (vedi `dispositivoDelGiroDi`)
+      dispositivoDelGiro = undefined, nasceDa = [], // owner 27/10/2026: chi apre la sessione da un dispositivo (vedi `dispositivoDelGiroDi`)
       modello: modelloScelto = null, modelloPlanner: modelloPlannerScelto = null, reasoning: reasoningScelto = null, fasciaVeloce: fasciaVeloceScelta = false, mobile = false, fallbackProviders = [],
       permessi: permessiScelto = null, permessiPerAttrezzo: permessiPerAttrezzoScelto = null, modalitaOperativa: modalitaOperativaScelta = null,
       operationId = null,
@@ -16265,7 +16027,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       }
       if (autore === 'persona') preparato.task = { ...preparato.task, autore: 'persona' }; // riga 86 cura 1
       const risultato = avviaESegui({
-        testoDellaPersona: consegnaNonDellaPersona === true || ferma === true ? null : consegna, // owner 15/10/2026
+        testoDellaPersona: consegnaNonDellaPersona === true || ferma === true ? null : consegna, guidaDellaNascita: dispositivoDelGiro, nasceDa, // owner 15/10/2026
         ...(ferma === true ? { senzaGiro: { storia: [], verificaPronto: true } } : {}), // /goal G6: nessun giro adesso, ma la chiave c'è
         ...(senzaInterfaccia === true ? { senzaInterfaccia: true } : {}), // nessuno davanti: vedi il parametro
         ...(typeof senzaInterfacciaNelGiro === 'boolean' ? { senzaInterfacciaNelGiro } : {}), // per questo giro, mai salvato
@@ -16289,8 +16051,6 @@ function fileDelComputerUseNominati(comando, custoditi) {
         origineRichiesta, // ⭐ D-11
         dispositivoDellaNascita: dispositivoDelGiro, // decisione 140: nata dal telefono ⇒ senza blocchi vivi fino a UI-137
       });
-      /* owner 27/10/2026: segnato subito dopo la nascita — il kernel lo chiede solo al primo attrezzo, che arriva dopo una risposta del modello */
-      if (risultato?.sessionId && !risultato.duplicate && sessioni.get(risultato.sessionId)) sessioni.get(risultato.sessionId).dispositivoDelGiro = dispositivoValido(dispositivoDelGiro);
       if (workspaceLaunchId && risultato.sessionId && typeof consumeWorkspaceLaunchFn === 'function') {
         try { consumeWorkspaceLaunchFn(workspaceLaunchId); } catch { /* la sessione è già partita: mai trasformare un successo in errore */ }
       }
@@ -16342,7 +16102,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       let conclusa = false;
       const titoloCorto = typeof titolo === 'string' && titolo.trim() ? titolo.trim().slice(0, 200) : consegna.trim().split('\n')[0].slice(0, 200);
       const avvio = avviaESegui({
-        taskId: `workflow:${legameValido.runId}:${legameValido.nodeId}`,
+        taskId: `workflow:${legameValido.runId}:${legameValido.nodeId}`, guidaDellaNascita: 'eredita',
         cartella, cartellaGiaScelta: true,
         task: { consegna, consegnaCorta: titoloCorto },
         modelloRichiesta: modello, reasoningRichiesto: null,
@@ -16439,7 +16199,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
      *   leggibile e scrivibile), ed è esattamente quella (`cartellaGiaScelta`): «Full access» non la allarga;
      * - un rifiuto torna com'è (`erroreAvvio` + `code`): lo scheduler lo scrive nello storico come giro saltato col motivo.
      */
-    avviaGiroAutomazione({ automazioneId, runId, cartella, consegna, titolo = null, modello = null, permessi = 'Workspace write', permessiPerAttrezzo = {} } = {}) {
+    avviaGiroAutomazione({ automazioneId, runId, cartella, consegna, titolo = null, modello = null, permessi = 'Workspace write', permessiPerAttrezzo = {}, dispositivoDelGiro = undefined } = {}) {
       if (!cartellaStore) return rifiuto('SESSION_STORE_UNAVAILABLE', 'automation-run-needs-store', 'An automation run needs the session registry on disk');
       if (typeof automazioneId !== 'string' || !automazioneId || typeof runId !== 'string' || !runId) {
         return rifiuto('QUERY_INVALID', 'automation-run-link-invalid', 'The automation run link is not valid');
@@ -16464,7 +16224,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       let sessionId = null;
       let conclusa = false;
       const avvio = avviaESegui({
-        taskId: `automazione:${automazioneId}`,
+        taskId: `automazione:${automazioneId}`, guidaDellaNascita: dispositivoDelGiro,
         cartella: preparato.cartella, cartellaGiaScelta: true,
         task: { ...preparato.task, consegnaCorta: titoloCorto },
         modelloRichiesta: modello, reasoningRichiesto: null,
@@ -16555,7 +16315,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
      *
      * @returns {{sessionId:string}|{erroreAvvio:string, code:string}}
      */
-    forka(sessionIdOrigine, { primaDelGiro = null, modelloRichiesta = null, senzaInterfacciaNelGiro = undefined, filoALato = null } = {}) {
+    forka(sessionIdOrigine, { primaDelGiro = null, modelloRichiesta = null, senzaInterfacciaNelGiro = undefined, filoALato = null, dispositivoDelGiro = undefined, nasceDa = [] } = {}) {
       const originale = sessioni.get(sessionIdOrigine);
       if (!originale) return rifiuto('NOT_FOUND', 'source-session-not-found', 'Source session not found');
       /* FE-010: «Trasforma in conversazione»: gli scambi della chat a lato in coda alla storia della sessione nuova. Niente si avvia. */
@@ -16603,7 +16363,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* M8, D1 + cura 1: la copia parte PRIMA della figlia, e il suo primo giro la aspetta; senza cartelle salvate, nessuna attesa */
       const copiaDelRamo = cartelleSalvateDi(sessionIdOrigine).some((c) => existsSync(c)) ? copiaLeCartelleSalvate(sessionIdOrigine, idDelRamo) : null;
       const esitoFork = avviaESegui({
-        sessionId: idDelRamo,
+        sessionId: idDelRamo, guidaDellaNascita: dispositivoDelGiro, nasceDa,
         taskId: originale.taskId,
         /*
          * ⛔⛔⛔ 08/09/2026 — TERZA cosa che `forka` dimenticava di ripassare, per lo STESSO
@@ -16680,6 +16440,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
         /* R2 (CLI 0.6.8, S3): `talos -p --fork` ha nessuno davanti come `--resume` — per questo giro, mai sul disco (`nessunoDavanti`) */
         ...(typeof senzaInterfacciaNelGiro === 'boolean' ? { senzaInterfacciaNelGiro } : {}),
       });
+      /* EV-1 F2: il ramo tagliato prima di un giro nato da una creazione lo resta: il prossimo giro del ramo (Riprova, «Modifica e rimanda») */
+      const origineDelTaglio = taglio ? origineDiCreazioneValida(originale.eventi?.findLast?.((e) => e?.type === 'RunStarted' && e.runId === String(primaDelGiro))?.input?.origineCreazione) : null;
+      if (origineDelTaglio && sessioni.get(esitoFork?.sessionId)) sessioni.get(esitoFork.sessionId).origineDelProssimoGiro = origineDelTaglio;
       if (esitoFork?.sessionId) ereditaInCorso.set(esitoFork.sessionId, ereditaAllegati(sessionIdOrigine, originale.eventi, esitoFork.sessionId)); // decisione 43, ritocco 2 della CLI: una fork eredita gli allegati
       if (copiaDelRamo && esitoFork?.sessionId !== idDelRamo) { // la figlia non è nata: le copie non sono di nessuno
         copieDelRamo.delete(idDelRamo);
@@ -16699,7 +16462,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
      *   partito), più `forkDa` e `forkPrimaDelGiro`. Hermes desktop tronca e rimanda in una richiesta sola
      *   (`apps/desktop/src/app/session/hooks/use-prompt-actions/index.ts:1124-1149`, con l'annullo).
      */
-    riprova(sessionIdOrigine, { primaDelGiro = null } = {}) {
+    riprova(sessionIdOrigine, { primaDelGiro = null, dispositivoDelGiro = undefined, nasceDa = [] } = {}) {
       const originale = sessioni.get(sessionIdOrigine);
       if (!originale) return rifiuto('NOT_FOUND', 'source-session-not-found', 'Source session not found');
       /* un giro vivo si ferma prima (il «Ferma e riprova» del PC): qui si dice, come `forka` */
@@ -16713,14 +16476,14 @@ function fileDelComputerUseNominati(comando, custoditi) {
          sorgente, così un secondo «Riprova» è la terza versione dello stesso punto (e nel ramo quel giro non ha una storia sua da tagliare) */
       const primoGiro = eventi.find((e) => e?.type === 'RunStarted');
       if (typeof originale.forkPrimaDelGiro === 'string' && primoGiro?.runId === punto && originale.forkDa && sessioni.has(originale.forkDa)) {
-        return registryApi.riprova(originale.forkDa, { primaDelGiro: originale.forkPrimaDelGiro });
+        return registryApi.riprova(originale.forkDa, { primaDelGiro: originale.forkPrimaDelGiro, dispositivoDelGiro, nasceDa: [...nasceDa, sessionIdOrigine] });
       }
-      const ramo = registryApi.forka(sessionIdOrigine, { primaDelGiro: punto });
+      const ramo = registryApi.forka(sessionIdOrigine, { primaDelGiro: punto, dispositivoDelGiro, nasceDa });
       if (!ramo?.sessionId || ramo.erroreAvvio) return ramo;
       const giro = eventi.findLast((e) => e?.type === 'RunStarted' && e.runId === punto);
       const bolla = giro?.input?.bolla ?? null;
       const avvio = registryApi.resume(ramo.sessionId, ramo.taglio?.messaggio ?? '', Array.isArray(ramo.taglio?.allegati) ? ramo.taglio.allegati : [],
-        { ...(bolla ? { bolla } : {}), rigiocata: true }); // riga 238: un giro rifatto non chiede proposte di seguito
+        { ...(bolla ? { bolla } : {}), ...(dispositivoValido(dispositivoDelGiro) ? { dispositivoDelGiro } : {}), rigiocata: true }); // riga 238: un giro rifatto non chiede proposte di seguito
       if (!avvio?.sessionId || avvio.erroreAvvio) {
         Promise.resolve(registryApi.elimina(ramo.sessionId)).catch(() => {}); // la voce esce subito dal registro (`elimina`, v7)
         return avvio;
@@ -16966,6 +16729,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
      * @param {string} [nuovoMessaggioUtente]
      * @returns {{sessionId:string}|{erroreAvvio:string, code:string}}
      */
+    ...metodiDelleCreazioni(depsCreazioni()), // EV-1 lotto F: le porte delle creazioni (`session-registry-creazioni.mjs`)
     resume(sessionId, nuovoMessaggioUtente = null, immagini = [], { contestoModifica = null, consegnaCoda = null, rispostaDomanda = null, notificaDelega = null, prontezzaDelega = null, onConclusioneFn = null, bolla = null, notificaObiettivo = null, senzaInterfacciaNelGiro = undefined, allegaSeTroppoGrande = false, dispositivoDelGiro = undefined, linguaDelMessaggio = null,
       paginaBrowser = undefined, // decisione 201: la pagina del Browser che il messaggio nuovo riporta (`undefined` = il campo non c'è)
       rigiocata = false, // riga 238, secondo giro: «Riprova» rifà un giro già fatto, niente proposte di seguito alla fine
@@ -17001,7 +16765,13 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* owner 27/10/2026: un messaggio della persona dice di chi è il giro nuovo (un dispositivo, o `null` = il PC); un avviso, una risposta,
          una notifica non passano il campo e il giro resta di chi era. ⛔ Revisione blocco 11 (A-R4): si segna solo DOPO tutti i rifiuti,
          appena prima di far partire il giro — una ripresa rifiutata del PC toglieva il segno a una conversazione del dispositivo. */
-      const segnaDispositivoDelGiro = () => { if (dispositivoDelGiro !== undefined) voce.dispositivoDelGiro = dispositivoValido(dispositivoDelGiro); };
+      const segnaDispositivoDelGiro = () => {
+        if (dispositivoDelGiro !== undefined && dispositivoDelGiro !== '') voce.dispositivoDelGiro = dispositivoValido(dispositivoDelGiro); // '' = a device without an id: it frees nobody's turn
+        if (typeof dispositivoDelGiro === 'string') mano.segna(voce, 'dispositivo');
+        else if (dispositivoDelGiro === null && autore === 'persona' && haNuovoMessaggio && !consegnaCoda && !rispostaDomanda && !notificaDelega && !notificaObiettivo) mano.personaDalPc(voce);
+        else if (consegnaCoda?.codaId) mano.consegnato(voce, voce.codaMessaggi.find((m) => m?.id === consegnaCoda.codaId)); // «Invia ora» a giro fermo
+        mano.salvaIlGiro(voce); // owner 20/12/2026: anche quando il segno non cambia
+      };
       // CLI 16/10: chi riprende dice se c'è qualcuno davanti in questo giro; senza, resta quello di prima (le riprese interne)
       if (typeof senzaInterfacciaNelGiro === 'boolean') voce.senzaInterfacciaNelGiro = senzaInterfacciaNelGiro;
       const haNuovoMessaggio = typeof nuovoMessaggioUtente === 'string' && nuovoMessaggioUtente.trim() !== '';
@@ -17018,7 +16788,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       }
       if (notificaDelega) {
         const ids = notificaDelega.codaIds;
-        const prefix = Array.isArray(ids) ? voce.codaMessaggi.slice(0, ids.length).map(voceDiCoda) : [];
+        const prefix = Array.isArray(ids) ? vociLibere(voce).slice(0, ids.length) : [];
         /* C3b: la stessa verifica per gli esiti dei Workflow (`origine: 'workflow'`), coi runId al posto dei childId */
         const origineNotifica = notificaDelega.origine === 'workflow' || notificaDelega.origine === 'sfondo' ? notificaDelega.origine : 'delega';
         if (!cartellaStore || !Array.isArray(ids) || ids.length === 0 || prefix.length !== ids.length
@@ -17130,7 +16900,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       if (noteFermate.length) storiaRiprendibile = [...storiaRiprendibile, { role: 'user', content: noteFermate.map((nota) => nota.testo).join('\n\n'), talosOrigin: 'background-notice' }];
       /* Giro 2 della fase 8, voce 1 (02/11/2026): i cambi d'impostazioni della persona viaggiano col SUO messaggio, come le uscite fermate
          (mai con un risveglio, una delega, un passo, l'obiettivo o la risposta a una domanda) */
-      const conLaPersona = haNuovoMessaggio && !notificaDelega && !notificaObiettivo && !rispostaDomanda && !consegnaCoda?.origine;
+      const conLaPersona = haNuovoMessaggio && !notificaDelega && !notificaObiettivo && !rispostaDomanda && (!consegnaCoda?.origine || consegnaCoda.origine === 'risposta-domanda'); // riga 316, N1e: una risposta tardiva è un messaggio suo
       const noteImpostazioni = conLaPersona && voce.noteImpostazioniDellaPersona?.length ? [...voce.noteImpostazioniDellaPersona] : [];
       /* Giro 2, (b) (giudice v1458/v1461, owner 13:08): lo stato VERO della fiducia, detto al modello quando cambia (in attesa, «No», «Sì»),
          con lo stesso messaggio della persona e nella stessa nota: calcolato ADESSO, mai una nota vecchia rimasta in coda */
@@ -17232,6 +17002,15 @@ function fileDelComputerUseNominati(comando, custoditi) {
       const allInvioDellaRipresa = haNuovoMessaggio || (Array.isArray(storiaRiprendibile) && storiaRiprendibile.at(-1)?.role === 'user');
       scordaSeguiti(voce); // riga 238, secondo giro: un messaggio nuovo (o un avviso) scorda i seguiti di prima, anche prima del RunStarted
       voce.giroRigiocato = rigiocata === true;
+      /* Decision 116 C: the quiet durable row of a turn resumed after the login, the network or the renewal, and the row of a recovered
+         history. `onEvento` writes them right after the RunStarted of the new turn, with its runId: the workspace context is read off the
+         event loop, so `avviaESegui` returns before that RunStarted. They are news: a failure here never touches the resumed turn. */
+      const righeDopoInizio = [];
+      const esitoRipresa = ripresaDopo ? ESITO_DELLA_RIPRESA[ripresaDopo] : null;
+      if (esitoRipresa) righeDopoInizio.push((runId) => broadcast(voce, { type: 'CUSTOM', name: 'talos.accesso-chatgpt', value: {
+        schema: 'talos.accesso-chatgpt.v1', threadId: sessionId, runId, esito: esitoRipresa, allInvio: allInvioDellaRipresa,
+        testo: testoDellaRipresa(esitoRipresa, allInvioDellaRipresa), at: clock().toISOString() } }, { durable: true }));
+      if (recupero) righeDopoInizio.push(() => broadcast(voce, { type: 'StateDelta', delta: [{ op: 'add', path: '/recuperoCronologia', value: { versioneGiro: prossimaVersioneGiro, chiamate: recupero.correzioni.length } }] }));
       const ripresa = avviaESegui({
         /* 0.6.5, terza revisione: una domanda o una risposta di un agente (agent-dialogue), una delega, un passo, lo sfondo, o una
            ripresa senza un messaggio nuovo della persona: il giro non ha un messaggio della persona, quindi niente eccezione */
@@ -17240,7 +17019,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         testoDellaPersona: consegnaCoda ? (consegnaCoda.autore === 'persona' ? nuovoMessaggioUtente : null) : nuovoMessaggioUtente, // owner 15/10/2026
         sessionId, taskId: voce.taskId, cartella: voce.cartella, task: annuncioSfondoPerLoSchermo(taskAnnunciato), // R4 (19/12): il modello legge `messaggiIniziali`
         comandoProva: voce.comandoProva, messaggiIniziali,
-        forkDa: voce.forkDa, voceEsistente: voce,
+        forkDa: voce.forkDa, voceEsistente: voce, righeDopoInizio,
         versioneGiroRichiesta: prossimaVersioneGiro,
         prontezzaDelega: notificaDelega ? prontezzaDelega : null,
         // C3 tappa 2b: chi riprende la sessione di un passo vuole sapere quando il giro ripreso è finito
@@ -17257,22 +17036,6 @@ function fileDelComputerUseNominati(comando, custoditi) {
       if (noteImpostazioni.length && !ripresa?.erroreAvvio) {
         const consegnate = new Set(noteImpostazioni.map((nota) => nota.id));
         voce.noteImpostazioniDellaPersona = voce.noteImpostazioniDellaPersona.filter((nota) => !consegnate.has(nota.id));
-      }
-      if (recupero && !ripresa.erroreAvvio) broadcast(voce, { type: 'StateDelta', delta: [{ op: 'add', path: '/recuperoCronologia', value: { versioneGiro: prossimaVersioneGiro, chiamate: recupero.correzioni.length } }] });
-      /*
-       * ⭐ Decisione 116 C (owner 04/11/2026; forma §4) — la ripresa dopo l'accesso rifatto, la rete tornata o il rinnovo: la riga QUIETA
-       *   durevole subito dopo il RunStarted del giro nuovo (`avviaESegui` l'ha già messo nel buffer), così la storia si legge
-       *   «non vale più» → «Accesso rifatto, riprendo da qui» anche dopo un reload, su PC, telefono e CLI. Stessa forma della riga del
-       *   rinnovo a metà giro (`talos.accesso-chatgpt`, agent-service). Una notizia: un guasto qui non tocca la ripresa.
-       */
-      if (ripresaDopo && ESITO_DELLA_RIPRESA[ripresaDopo] && !ripresa?.erroreAvvio) {
-        const esitoRipresa = ESITO_DELLA_RIPRESA[ripresaDopo];
-        try {
-          Promise.resolve(broadcast(voce, { type: 'CUSTOM', name: 'talos.accesso-chatgpt', value: {
-            schema: 'talos.accesso-chatgpt.v1', threadId: sessionId, runId: ultimoRunIdDi(voce), esito: esitoRipresa, allInvio: allInvioDellaRipresa,
-            testo: testoDellaRipresa(esitoRipresa, allInvioDellaRipresa), at: clock().toISOString(),
-          } }, { durable: true })).catch(() => {});
-        } catch { /* la riga è una notizia */ }
       }
       return ripresa;
     },
@@ -17377,7 +17140,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
      * troppo larga (altrove la risposta si salva per la cartella). `soloSeMaiChiesta`: come la carta, una seconda finestra non rovescia.
      * @returns {{ok:true, cartella:string, fidata:boolean, cambiate:string[]}|{erroreAvvio:string, code:string}}
      */
-    fiduciaSoloPerQuestaConversazione(sessionId, fidata, { soloSeMaiChiesta = false } = {}) {
+    fiduciaSoloPerQuestaConversazione(sessionId, fidata, { soloSeMaiChiesta = false, dispositivoDelGiro = undefined } = {}) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
       if (voce.padreId) return rifiuto('QUERY_INVALID', 'child-session-not-trust-target', 'This conversation is an agent working in its own folder: answer for that folder from the computer');
@@ -17387,16 +17150,18 @@ function fileDelComputerUseNominati(comando, custoditi) {
       if (soloSeMaiChiesta && typeof voce.fiduciaSoloQui === 'boolean') return { ok: true, cartella, fidata: voce.fiduciaSoloQui, cambiate: [] };
       voce.fiduciaSoloQui = fidata;
       const figlie = figlieSeguonoLaRisposta(sessionId, fidata); // giro 3-ter: le figlie che l'avevano ereditata la seguono subito
-      const { cambiate } = this.riapplicaFiducia(sessionId);
+      const { cambiate } = this.riapplicaFiducia(sessionId, { dispositivoDelGiro });
+      if (fidata && dispositivoDelGiro !== null) mano.segna(voce, 'livello');
       return { ok: true, cartella, fidata, cambiate: [...cambiate, ...figlie] };
     },
 
-    riapplicaFiducia(sessionId = null) {
+    /** `dispositivoDelGiro`: who answered (`null` = the computer); `chiesta`: the conversation that asked for it, whose hand it has. */
+    riapplicaFiducia(sessionId = null, { dispositivoDelGiro = undefined, chiesta = null } = {}) {
       const cambiate = [];
       /* giro 2, (2): gli avvisi di fiducia delle automazioni la cui conversazione non aspetta più si risolvono (Sì o No) */
       try { osservatoreNotifiche?.fiduciaRisposta?.((id) => { const v = sessioni.get(id); return Boolean(v) && statoFiduciaPerIlModello(v) === 'attesa'; }); } catch { /* mai un errore qui */ }
       for (const [id, voce] of sessionId ? [[sessionId, sessioni.get(sessionId)]] : sessioni) {
-        if (!voce || voce.padreId) continue;
+        if (!voce || voce.padreId) continue; decadonoSeCambia(voce);
         if (abbassaSeNonFidata(voce) || rialzaSeFidata(voce)) { cambiate.push(id); continue; }
         /* il modo non cambia (non era in Accesso pieno), ma la riga fissa sì: si annuncia solo a chi l'aveva già vista diversa */
         if (typeof voce.nonFidataVista === 'boolean' && voce.nonFidataVista !== strumentiDellaCartellaSpenti(voce)) {
@@ -17404,9 +17169,13 @@ function fileDelComputerUseNominati(comando, custoditi) {
           cambiate.push(id);
         }
       }
+      const dalPc = dispositivoDelGiro === null || (sessioni.has(chiesta) && !mano.delDispositivo(sessioni.get(chiesta)));
+      for (const v of dalPc ? [] : cambiate.map((id) => sessioni.get(id))) if (!strumentiDellaCartellaSpenti(v)) mano.segna(v, 'livello');
       return { ok: true, cambiate };
     },
 
+    /** Le rotte (`http-app.mjs`): un dispositivo guida questa conversazione (`dispositivo`, `livello`), o la persona ha scelto il livello dal PC (`pc`). */
+    segnaGuida(sessionId, guida) { const voce = sessioni.get(sessionId); if (voce) (guida === 'pc' ? mano.livelloDalPc(voce) : mano.segna(voce, guida)); },
     aggiornaImpostazioni(sessionId, patch, opzioni = {}) {
       return inCodaImpostazioni(sessionId, () => aggiornaImpostazioniOra(sessionId, patch, opzioni));
     },
@@ -17833,18 +17602,18 @@ function fileDelComputerUseNominati(comando, custoditi) {
       const conFiducia = await Promise.all(hooks.map(async (hook) => {
         let fidato = false;
         try {
-          fidato = await verificaTrustFn({ cartellaTrust: cartellaTrustHook, hookId: hook.id, hash: hook.hash });
-        } catch {
-          fidato = false;
-        }
+          fidato = await verificaTrustFn({ cartellaTrust: cartellaTrustHook, hookId: hook.id, hash: hook.hash, cartella: voce.cartella });
+        } catch { /* resta false */ }
+        /* What is shown is what gets trusted: the row carries the command and its fingerprint, which comes back with the yes. */
+        const riga = { id: hook.id, eventi: hook.eventi, comando: hook.comando, impronta: hook.hash, fidato };
         /* 17/10/2026 (owner: «la fiducia vecchia non vale più, e la carta lo dice»): una fiducia CADUTA porta la frase del perché —
-           gli script ora contati, o un contenuto cambiato. Il caso normale (mai approvato) resta com'era, senza campi in più. */
+           gli script ora contati, un contenuto cambiato, un altro progetto. Il caso normale (mai approvato) non ha campi in più. */
         if (!fidato) {
           let stato = null;
           try { stato = await statoTrustHookFn({ cartellaTrust: cartellaTrustHook, hookId: hook.id, hash: hook.hash, comando: hook.comando, cartella: voce.cartella }); } catch { stato = null; }
-          if (stato?.frase) return { id: hook.id, eventi: hook.eventi, fidato, motivo: stato.motivo, frase: stato.frase, fraseChiave: stato.fraseChiave };
+          if (stato?.frase) return { ...riga, motivo: stato.motivo, frase: stato.frase, fraseChiave: stato.fraseChiave };
         }
-        return { id: hook.id, eventi: hook.eventi, fidato };
+        return riga;
       }));
       return { ok: true, hooks: conFiducia, errore: null };
     },
@@ -17853,14 +17622,10 @@ function fileDelComputerUseNominati(comando, custoditi) {
      * ⭐⭐⭐ 28/8 — FASE A (hook). L'owner FIDA un hook dalla UI — l'UNICA
      * strada che lo rende eseguibile (`verificaTrust` dentro
      * `costruisciHookFn` torna sempre `false` finché questo non è stato
-     * chiamato, fail-closed per costruzione). Rilegge `.harness-ui-hooks.json`
-     * AL MOMENTO per calcolare l'hash VERO del comando attuale — fidarsi
-     * di un hash passato dal client aprirebbe esattamente la finestra
-     * che il trust content-hash-bound esiste per chiudere (un comando
-     * modificato dopo la fiducia deve ridiventare non fidato da solo).
+     * chiamato). `impronta` è quella MOSTRATA dalla carta: se il file, riletto qui, non è più quello, rifiuto. Vale per questo progetto.
      * @returns {{ok:true}|{erroreAvvio:string, code:string}}
      */
-    async fidaHook(sessionId, hookId) {
+    async fidaHook(sessionId, hookId, { impronta } = {}) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
       let hooks;
@@ -17872,7 +17637,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
       }
       const hook = hooks.find((h) => h.id === hookId);
       if (!hook) return rifiuto('NOT_FOUND', 'hook-not-found', 'Hook "{hookId}" not found in .harness-ui-hooks.json', { hookId: String(hookId) });
-      await fidaHookFn({ cartellaTrust: cartellaTrustHook, hookId: hook.id, hash: hook.hash });
+      const cambiato = cambiatoDopoLaCarta(hook.hash, impronta, 'hook', 'HOOK_CHANGED');
+      if (cambiato) return cambiato;
+      await fidaHookFn({ cartellaTrust: cartellaTrustHook, hookId: hook.id, hash: hook.hash, cartella: voce.cartella });
       return { ok: true };
     },
 
@@ -18009,34 +17776,28 @@ function fileDelComputerUseNominati(comando, custoditi) {
 
     /**
      * 029 (owner 16/12, fase 1a) — il RAPPORTO di consumo della sessione coi CONSIGLI a regole (solo numeri e impronte, mai contenuti).
-     * Figli = i sotto-agenti di questa sessione, coi loro eventi; la finestra del modello serve al consiglio sul contesto.
+     * Figli = i sotto-agenti di questa sessione a ogni livello, coi loro eventi; la finestra del modello serve al consiglio sul contesto.
      */
     rapportoConsumo(sessionId) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
-      let figli = [];
-      try {
-        figli = (subagentOrchestrator?.elencaFigli?.(sessionId) ?? []).map((figlio) => {
-          const voceFiglia = sessioni.get(figlio.sessionId);
-          return { id: figlio.sessionId, eventi: voceFiglia?.eventi ?? [], istanti: voceFiglia?.istantiEvento ?? null };
-        });
-      } catch { figli = []; }
+      const figli = discendentiPerConsumo(sessioni, sessionId); // 0.2.11: every depth, not only the first level of `elencaFigli`
       let finestraToken = null;
       try { finestraToken = finestraConRifiuto(voce, modelloDiSessionePerRete(voce)); } catch { finestraToken = null; }
       const rapporto = calcolaRapportoConsumo(voce.eventi, { figli, istanti: voce.istantiEvento ?? null, finestraToken: Number.isFinite(finestraToken) ? finestraToken : null });
-      return { ok: true, ...rapporto, righe: righeRapportoConsumo(rapporto) };
+      return { ok: true, ...rapporto, ...consumoComplessivo(sessioni, sessionId, usageSessioneDaEventi), righe: righeRapportoConsumo(rapporto) };
     },
 
     /**
      * R5.8 (decisione owner 17/10, «test e riconnessione di un MCP», dal PC e dal telefono) — prova adesso un server dichiarato e
      *   FIDATO di questa conversazione; l'esito entra negli eventi come ogni avvio (`talos.mcp-avvio`, con `prova:true`), così
-     *   Estensioni e la nota in chat si aggiornano da soli, e il prossimo giro lo usa (le connessioni vivono un giro alla volta).
+     *   Estensioni e la nota in chat si aggiornano da soli; se parte, il prossimo giro apre un client nuovo (`cacheMcp`).
      */
     async provaServerMcp(sessionId, serverId) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
       const r = typeof serverId === 'string' && serverId
-        ? await provaServerMcpFn({ cartella: voce.cartella, cartellaTrust: cartellaTrustMcp, serverId })
+        ? await provaServerMcpFn({ cartella: voce.cartella, cartellaTrust: cartellaTrustMcp, serverId, cacheMcp: voce.cacheMcp })
         : { trovato: false };
       /* la stessa frase della fiducia (`fidaServerMcp`): un server che il file del progetto non dichiara */
       if (!r?.trovato) return rifiuto('NOT_FOUND', 'mcp-server-not-found', 'MCP server "{serverId}" not found in .harness-ui-mcp.json', { serverId: String(serverId ?? '') });
@@ -18051,11 +17812,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
     async elencaServerMcp(sessionId) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
-      let server;
+      let server; let scartate = [];
       try {
-        ({ server } = await caricaServerMcpFn({ cartella: voce.cartella }));
+        ({ server, scartate = [] } = await caricaServerMcpFn({ cartella: voce.cartella }));
       } catch (errore) {
-        if (errore instanceof McpRegistryError) return { ok: true, server: null, errore: errore.message };
+        if (errore instanceof McpRegistryError) return { ok: true, server: null, errore: errore.message, ...(errore.chiave ? { erroreChiave: errore.chiave, erroreParams: errore.params ?? {} } : {}) };
         throw errore;
       }
       /*
@@ -18077,42 +17838,42 @@ function fileDelComputerUseNominati(comando, custoditi) {
       const conFiducia = await Promise.all(server.map(async (s) => {
         let fidato = false;
         try {
-          fidato = await verificaTrustMcpFn({ cartellaTrust: cartellaTrustMcp, serverId: s.id, hash: s.hash });
-        } catch {
-          fidato = false;
-        }
+          fidato = await verificaTrustMcpFn({ cartellaTrust: cartellaTrustMcp, serverId: s.id, hash: s.hash, cartella: voce.cartella });
+        } catch { /* resta false */ }
         /* 17/10/2026: come gli hook — una fiducia caduta porta la frase del perché; il caso «mai approvato» resta com'era. */
         if (!fidato) {
           let stato = null;
-          try { stato = await statoTrustMcpFn({ cartellaTrust: cartellaTrustMcp, serverId: s.id, hash: s.hash, comando: s.comando, argomenti: s.argomenti, allowlist: s.allowlist }); } catch { stato = null; }
-          if (stato?.frase) return { id: s.id, comando: s.comando, argomenti: s.argomenti, allowlist: s.allowlist, fidato, motivo: stato.motivo, frase: stato.frase, fraseChiave: stato.fraseChiave, connessione: connessioneDi(s) };
+          try { stato = await statoTrustMcpFn({ cartellaTrust: cartellaTrustMcp, serverId: s.id, hash: s.hash, cartella: voce.cartella, comando: s.comando, argomenti: s.argomenti, allowlist: s.allowlist }); } catch { stato = null; }
+          if (stato?.frase) return { id: s.id, ...doveSta(s), allowlist: s.allowlist, impronta: s.hash, fidato, motivo: stato.motivo, frase: stato.frase, fraseChiave: stato.fraseChiave, connessione: connessioneDi(s) };
         }
-        return { id: s.id, comando: s.comando, argomenti: s.argomenti, allowlist: s.allowlist, fidato, connessione: connessioneDi(s) };
+        return { id: s.id, ...doveSta(s), allowlist: s.allowlist, impronta: s.hash, fidato, connessione: connessioneDi(s) };
       }));
-      return { ok: true, server: conFiducia, errore: null };
+      return { ok: true, server: [...await conNoteFiducia(conFiducia, voce.cartella), ...scartate.map(rigaNonValida)], errore: null };
     },
 
     /**
      * ⭐⭐⭐ 29/8 — FASE E. L'owner FIDA un server MCP dalla UI — stessa
-     * disciplina di fidaHook: rilegge `.harness-ui-mcp.json` AL MOMENTO
-     * per calcolare l'hash VERO della dichiarazione attuale, mai un
-     * hash passato dal client (un comando/allowlist modificati dopo la
-     * fiducia devono ridiventare non fidati da soli).
+     * disciplina di fidaSkill: l'hash VERO si rilegge dal disco AL MOMENTO
+     * e deve essere quello MOSTRATO (`impronta`); se no, niente fiducia.
      * @returns {{ok:true}|{erroreAvvio:string, code:string}}
      */
-    async fidaServerMcp(sessionId, serverId) {
+    async fidaServerMcp(sessionId, serverId, { impronta } = {}) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
-      let server;
+      let server; let scartate = [];
       try {
-        ({ server } = await caricaServerMcpFn({ cartella: voce.cartella }));
+        ({ server, scartate = [] } = await caricaServerMcpFn({ cartella: voce.cartella }));
       } catch (errore) {
         if (errore instanceof McpRegistryError) return { erroreAvvio: errore.message, code: 'MCP_INVALID' };
         throw errore;
       }
+      const nonValida = scartate.find((x) => x.id === serverId);
+      if (nonValida) return { erroreAvvio: nonValida.errore, code: 'MCP_INVALID' };
       const s = server.find((x) => x.id === serverId);
       if (!s) return rifiuto('NOT_FOUND', 'mcp-server-not-found', 'MCP server "{serverId}" not found in .harness-ui-mcp.json', { serverId: String(serverId) });
-      await fidaServerMcpFn({ cartellaTrust: cartellaTrustMcp, serverId: s.id, hash: s.hash });
+      const cambiato = cambiatoDopoLaCarta(s.hash, impronta, 'connector', 'MCP_CHANGED');
+      if (cambiato) return cambiato;
+      await fidaServerMcpFn({ cartellaTrust: cartellaTrustMcp, serverId: s.id, hash: s.hash, cartella: voce.cartella });
       return { ok: true };
     },
 
@@ -18746,11 +18507,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
         let frase = null;
         let fraseChiave = null;
         try {
-          const stato = await statoTrustPluginFn({ cartellaTrust: cartellaTrustPlugin, pluginId: p.id, hash: p.hash });
+          const stato = await statoTrustPluginFn({ cartellaTrust: cartellaTrustPlugin, pluginId: p.id, hash: p.hash, cartella: voce.cartella });
           ({ fidato, motivo, frase, fraseChiave = null } = stato);
-        } catch {
-          fidato = false;
-        }
+        } catch { /* resta false */ }
         /*
          * ⭐⭐⭐ 29/8 — FASE G, Ledger tecnico: gli AVVISI dello scanner
          * mostrati PRIMA del click "Fida" — mai un blocco, solo
@@ -18766,7 +18525,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
           ...p.tools.flatMap((t) => scansionaPatternSospetti(t.comando).map((avviso) => ({ origine: `tool:${t.nome}`, avviso, avvisoChiave: chiaveAvvisoPlugin(avviso) }))),
           ...p.hooks.flatMap((h) => scansionaPatternSospetti(h.comando).map((avviso) => ({ origine: `hook:${h.id}`, avviso, avvisoChiave: chiaveAvvisoPlugin(avviso) }))),
         ];
-        return { id: p.id, nome: p.nome, descrizione: p.descrizione, hooks: p.hooks, tools: p.tools, fidato, motivo, frase, fraseChiave, avvisi };
+        return { id: p.id, nome: p.nome, descrizione: p.descrizione, hooks: p.hooks, tools: p.tools, impronta: p.hash, fidato, motivo, frase, fraseChiave, avvisi };
       }));
       /*
        * ⛔⛔ A3: i pacchetti GUASTI non spariscono. Prima un pacchetto rotto faceva lanciare
@@ -18778,14 +18537,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
 
     /**
      * ⭐⭐⭐ 29/8 — FASE G. L'owner FIDA un plugin dalla UI — stessa
-     * disciplina di fidaServerMcp: rilegge `.harness-ui-plugins/` AL
-     * MOMENTO per calcolare l'hash VERO del manifesto attuale, mai un
-     * hash passato dal client (un manifesto modificato dopo la fiducia
-     * deve ridiventare non fidato da solo — hash sull'INTERO manifesto,
-     * non per componente, vedi plugin-registry.mjs).
+     * disciplina di fidaServerMcp e fidaHook: `impronta` è quella MOSTRATA,
+     * e un pacchetto cambiato nel frattempo è rifiutato.
      * @returns {{ok:true}|{erroreAvvio:string, code:string}}
      */
-    async fidaPlugin(sessionId, pluginId) {
+    async fidaPlugin(sessionId, pluginId, { impronta } = {}) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
       let plugin;
@@ -18797,7 +18553,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
       }
       const p = plugin.find((x) => x.id === pluginId);
       if (!p) return rifiuto('NOT_FOUND', 'plugin-not-found', 'Plugin "{pluginId}" not found in .harness-ui-plugins/', { pluginId: String(pluginId) });
-      await fidaPluginFn({ cartellaTrust: cartellaTrustPlugin, pluginId: p.id, hash: p.hash });
+      const cambiato = cambiatoDopoLaCarta(p.hash, impronta, 'plugin', 'PLUGIN_CHANGED');
+      if (cambiato) return cambiato;
+      await fidaPluginFn({ cartellaTrust: cartellaTrustPlugin, pluginId: p.id, hash: p.hash, cartella: voce.cartella });
       return { ok: true };
     },
 
@@ -18918,7 +18676,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
        */
       const revisioneAmbiente = voce.revisioneAmbienteComandi ?? 0;
       const revisioneRacconto = voce.revisioneRaccontoComandi ?? 0;
-      const condividiComando = voce.comandiNellaConversazione === true;
+      const condividiComando = voce.comandiNellaConversazione === true; mondoCambiaDaFuori(voce);
       eseguiComandoDirettoFn({
         processOutputFn: processOutputFor(voce),
         cartella: voce.cartellaComandi || voce.cartella, comando, mobile: voce.mobile, onEvento: (evento) => broadcast(voce, evento),
@@ -19024,10 +18782,10 @@ function fileDelComputerUseNominati(comando, custoditi) {
     },
 
     /** 01/11/2026, il PC che non dorme mentre TALOS lavora (`pc-sveglio.mjs`): quanti giri lavorano adesso, con qualunque modello.
-        Come sopra, chi aspetta una risposta della persona non lavora: un giro fermo su una domanda per ore non tiene sveglio il PC. */
+        Al contrario di sopra, un giro che aspetta la persona conta: il PC resta sveglio finché il giro è aperto (owner 11/11, riga 256). */
     giriAlLavoro() {
       let n = 0;
-      for (const voce of sessioni.values()) if (voce && voce.conclusa === false && voce.interrotta !== true && !voce.approvazionePendente && !voce.domandaPendente) n += 1;
+      for (const voce of sessioni.values()) if (voce && voce.conclusa === false && voce.interrotta !== true) n += 1;
       return n;
     },
 
@@ -19037,24 +18795,26 @@ function fileDelComputerUseNominati(comando, custoditi) {
       return sessioni.get(sessionId)?.versioneGiro ?? null;
     },
 
-    domandaInAttesa(sessionId, { capacita = null } = {}) {
+    domandaInAttesa(sessionId, { capacita = null, daFinestraPC = false } = {}) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
+      /* EV-1, lotto E: a chi non è la finestra del PC, la carta «Attiva» ridotta (senza `requestId`) */
+      const riduci = (domanda) => (typeof riduciCartaFn === 'function' && daFinestraPC !== true ? riduciCartaFn(domanda) : domanda);
       const approvazione = voce.approvazionePendente?.azione?.semprePersona === true && !capacitaDichiarate(capacita).has('chiamata-dal-testo')
         ? null : voce.approvazionePendente;
       if (approvazione) {
         /* `perAttrezzo`: i permessi per attrezzo della sessione che CHIEDE. La carta nel padre li usa per «Per questa sessione»,
            che scrive le impostazioni della FIGLIA, non del padre (owner 07/10: quel sì vale solo per lei e per le sue figlie). */
-        return { tipo: 'approvazione', requestId: approvazione.requestId, azione: approvazione.azione,
+        return riduci({ tipo: 'approvazione', requestId: approvazione.requestId, azione: approvazione.azione,
           /* registro owner riga 59: «Consenti tutte» anche per le carte degli agenti. Sull'oggetto vivo, come l'evento */
           ...(approvabileFuori(approvazione.azione, datoDellAzione(approvazione.azione)) ? { approvabileFuori: true } : {}),
           inAttesaDa: new Date(approvazione.da ?? clock().getTime()).toISOString(),
           perAttrezzo: voce.permessiPerAttrezzo && typeof voce.permessiPerAttrezzo === 'object' ? { ...voce.permessiPerAttrezzo } : null,
           /* C2-R4-bis: la politica che ha DECISO la domanda (l'incontro della catena, fotografato alla richiesta). La carta spiega
              il PERCHÉ con questa — né con la politica del padre né coi permessi propri della figlia. */
-          politica: approvazione.politica ? { permessi: approvazione.politica.permessi, perAttrezzo: { ...approvazione.politica.perAttrezzo } } : null };
+          politica: approvazione.politica ? { permessi: approvazione.politica.permessi, perAttrezzo: { ...approvazione.politica.perAttrezzo } } : null });
       }
-      const domanda = voce.domandaPendente;
+      const domanda = voce.domandaPendente ?? voce.domandeRimandate?.values().next().value;
       if (domanda && typeof domanda.requestId === 'string') {
         return { tipo: 'domanda', requestId: domanda.requestId, questions: domanda.questions,
           ...(typeof domanda.toolCallId === 'string' ? { toolCallId: domanda.toolCallId } : {}) };
@@ -19080,7 +18840,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* C-005 (CLI 01/10, portato in C2 il 07/10): il quarto argomento della CLI è il MOTIVO del no, una stringa
          (`rispondiApprovazione(id, req, false, 'Denied: not interactive.')`); quello del desktop è un oggetto di opzioni. La CLI
          legge questo modulo a runtime: le due forme valgono. */
-      const { ambito, rispostoDa, motivo: motivoDato, automazioneModificata, obiettivoModificato, domandaModificata, confermatoDa } = typeof opzioni === 'string' ? { motivo: opzioni } : (opzioni ?? {});
+      const { ambito, rispostoDa, motivo: motivoDato, automazioneModificata, obiettivoModificato, domandaModificata, confermatoDa, altroLavoroVisto } = typeof opzioni === 'string' ? { motivo: opzioni } : (opzioni ?? {});
       let motivo = motivoDato;
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
@@ -19098,14 +18858,14 @@ function fileDelComputerUseNominati(comando, custoditi) {
         return rifiuto('APPROVAL_ANSWER_FORBIDDEN', 'permission-answer-outside-chain',
           'Only the session that asked, or one that started it, can answer this permission request');
       }
+      const tardiva = rispondiAlPermessoTardivo(voce, requestId, approvato, { ambito, rispostoDa, motivo, automazioneModificata, obiettivoModificato, domandaModificata, confermatoDa, altroLavoroVisto });
+      if (tardiva) return tardiva; // riga 316, N1e-E5b: una carta che non ferma più il giro ha regole sue, prima di quella in attesa
       const pendente = voce.approvazionePendente;
       /*
-       * ⛔⛔⛔ 07/9, O-49 — qui usciva `QUERY_INVALID`, e la app scriveva a schermo
-       * «Risposta non riuscita · Query non valida» a chi aveva solo premuto Approva su una
-       * scheda del permesso. Era una bugia sul colpevole: il corpo della richiesta è
-       * perfetto, è lo STATO che è cambiato sotto — `negaApprovazionePendente` l’ha chiusa
-       * (stop o reindirizzamento), oppure la scheda è stata ridisegnata dopo un riavvio del
-       * server, che di `approvazionePendente` non conserva niente perché vive in memoria.
+       * ⛔⛔⛔ 07/9, O-49 — qui usciva `QUERY_INVALID`, e la app scriveva «Risposta non riuscita · Query non valida» a chi aveva solo
+       * premuto Approva su una scheda del permesso. Era una bugia sul colpevole: il corpo della richiesta è perfetto, è lo STATO che è
+       * cambiato sotto — `negaApprovazionePendente` l’ha chiusa (stop o reindirizzamento), oppure la scheda è stata ridisegnata dopo un
+       * riavvio del server, che di `approvazionePendente` non conserva niente perché vive in memoria.
        * Riprodotto con una curl sul server vivo il 07/09/2026 prima di toccare il codice.
        * ⭐ Ricerca 07/09/2026: MDN «409 Conflict» (conflitto con lo stato attuale della
        * risorsa) e openai/codex #29627 — una richiesta di consenso decaduta va detta
@@ -19117,6 +18877,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* ⛔ Decisione 373, giro 2 (revisore del ponte): un sì è SOLO `true`, letto qui una volta. Prima il declassamento guardava
          `approvato === true` e la risoluzione la sola verità: un 1 o un «yes» col motivo «regola» saltava il primo e apriva la carta. */
       const si = approvato === true;
+      const soloDalPc = rifiutoDelSiDaUnDispositivo(pendente.azione, si, confermatoDa); // before any scope: the card stays
+      if (soloDalPc) return soloDalPc;
       if (pendente.azione?.tipo === 'abbonamento' && (confermatoDa?.tipo !== 'finestra-pc' || ambito !== undefined || motivo !== undefined)) {
         return rifiuto('APPROVAL_ANSWER_FORBIDDEN', 'permission-answer-only-in-window',
           'Answer this request once in the desktop window.');
@@ -19177,6 +18939,12 @@ function fileDelComputerUseNominati(comando, custoditi) {
         pendente.resolve({ approvato: false, automatico: true, motivo: `only the person can approve "${String(pendente.azione?.tipo ?? 'this')}" on its card, and an automatic answer (a rule or the mode) is not the person's: nobody was asked, nothing was done.` });
         broadcast(voce, approvalResolved({ requestId, approvato: false, motivo: 'nessuna-interfaccia', ...(rispostoDa !== undefined && rispostoDa !== sessionId ? { rispostoDa } : {}) }));
         return { ok: true };
+      }
+      /* EV-1, lotto E: la carta «Attiva» di una creazione si apre SOLO dalla finestra di questo PC (la rotta mette `daFinestraPC: true` col
+         terzo gettone, `http-app.mjs`). Il sì da ogni altra parte (telefono, CLI, un programma in processo) si rifiuta e la carta resta. */
+      if (si && pendente.azione?.soloSuQuestoPC === true && typeof rifiutoDelSiFn === 'function') {
+        const no = rifiutoDelSiFn(pendente.azione, confermatoDa);
+        if (no) return no;
       }
       /*
        * ⛔⛔ F4-03 (owner 01/10/2026 sera) — «Consenti in questa cartella per la sessione». Si ricorda la cartella che il KERNEL
@@ -19248,7 +19016,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         const [campo, valore] = strumentoMcp ? ['attrezziMcpConsentiti', strumentoMcp] : ['strumentiEmulatiConsentiti', strumentoEmulato];
         const elenco = (consensi[campo] ??= []);
         if (!elenco.includes(valore)) elenco.push(valore);
-      }
+      } decadonoSeCambia(voce); // riga 316: un consenso nuovo chiude le carte rimandate
       /*
        * Fase 8, cura 2 (forma `FORMA-FASE-8-TRE-CURE-2026-11-01.md` §2) — CHI ha confermato la carta di `app_settings`, per la sua
        *   ricevuta e il suo evento. Solo questa carta, solo un sì, e solo DOPO il controllo sulla domanda in attesa: un secondo sì (dal
@@ -19275,7 +19043,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* Compiti lunghi, A e B: «per tutte» e «no allo strumento» arrivano al nucleo col loro segno (il nucleo li legge in
          `cancelloDelloStrumentoDiFuori`); le risposte di sempre restano quelle della gemella. Nucleo ed evento leggono lo STESSO `si`:
          un 1 o un «yes» «per tutte» è un no per tutte, mai un sì nell evento e un no nel nucleo (porto sulla 0.2.3, decisione 373). */
-      pendente.resolve(ambito === 'risposta' ? { approvato: si, perTutteLeChiamate: true }
+      pendente.resolve(!si && pendente.differita ? { approvato: false, differita: true }
+        : ambito === 'risposta' ? { approvato: si, perTutteLeChiamate: true }
         : ambito === 'strumento' && approvato === false ? { approvato: false, noAlloStrumento: true }
           : si ? (ambito === 'volta' ? { approvato: true, soloQuestaVolta: true } : domandaModificata === undefined ? true : { approvato: true, domandaModificata: domandaModificata.trim().replace(/\s+/gu, ' ') }) : motivoDelNo ? { approvato: false, motivo: motivoDelNo } : false);
       broadcast(voce, approvalResolved({
@@ -19315,7 +19084,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
      *   HTTP esistente è 409 e non lo cambio qui). Dopo un riavvio la mappa in memoria non c'è più: vale
      *   l'esito salvato nel journal.
      */
-    async rispondiDomanda(sessionId, requestId, risposta, { rispostoDa, mostraDettagli = false } = {}) {
+    async rispondiDomanda(sessionId, requestId, risposta, { rispostoDa, mostraDettagli = false, dispositivoDelGiro = undefined } = {}) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
       /*
@@ -19331,7 +19100,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       const nonInAttesa = rifiuto('QUESTION_NOT_PENDING', 'question-expired', 'This question is no longer pending');
       /* 02/10/2026, tappa 3 CLI: saltate e note fanno parte della risposta (una nota diversa è una risposta diversa). */
       const impronta = (esito) => JSON.stringify([esito.status, esito.answers ?? null, esito.skipped ?? null, esito.notes ?? null]);
-      const pendente = voce.domandaPendente;
+      const rimandata = laRimandata(voce, requestId), pendente = rimandata ?? voce.domandaPendente; // riga 316, N1e: ognuna solo col suo `requestId`
       if (!pendente || pendente.requestId !== requestId) {
         const giaData = voce.risposteDomande?.get(requestId);
         const richiesta = giaData ? null : voce.eventi.findLast((e) => e?.type === 'UserQuestionRequested' && e.requestId === requestId);
@@ -19373,18 +19142,17 @@ function fileDelComputerUseNominati(comando, custoditi) {
           return rifiuto('QUESTION_ANSWER_NEEDS_DETAILS', 'question-answer-needs-details', 'Open the whole list on the PC to allow this: this device cannot show it');
         }
       }
-      voce.domandaPendente = null;
+      if (rimandata) voce.domandeRimandate.delete(requestId); else voce.domandaPendente = null;
       const conferma = (async () => {
         try {
           /* La scadenza la decide l'impostazione della persona, non un gesto nella scheda: la ricevuta la attribuisce al sistema. */
           await broadcast(voce, userQuestionResolved({ requestId, status: validata.status, answers: validata.answers ?? null, skipped: validata.skipped ?? null, notes: validata.notes ?? null, at: clock().toISOString(), da: validata.status === 'expired' ? 'sistema' : 'persona',
             // C2-Q: la risposta è arrivata da un'altra sessione della catena (la carta nel padre) — la traccia lo dice
-            ...(rispostoDa !== undefined && rispostoDa !== sessionId ? { rispostoDa } : {}) }), { durable: true });
-        } catch (errore) {
-          console.error(`[session-store] answer to the question not saved for ${sessionId} (${errore?.code || 'I/O'})`);
-          if (pendente.dopoRiavvio) {
+            ...(rispostoDa !== undefined && rispostoDa !== sessionId ? { rispostoDa } : {}), tardiva: Boolean(rimandata) }), { durable: true });
+        } catch (errore) { console.error(`[session-store] answer to the question not saved for ${sessionId} (${errore?.code || 'I/O'})`);
+          if (rimandata ? riapri(voce, rimandata) : pendente.dopoRiavvio) {
             /* Nessun giro aspetta questa risposta: la domanda resta APERTA e la persona può riprovare. */
-            voce.domandaPendente = pendente;
+            if (!rimandata) voce.domandaPendente = pendente;
             voce.risposteDomande?.delete(requestId);
             return rifiuto('QUESTION_ANSWER_NOT_SAVED', 'answer-not-saved-question-open', 'The answer was not saved: the question stays open, you can try again.');
           }
@@ -19392,14 +19160,15 @@ function fileDelComputerUseNominati(comando, custoditi) {
           broadcast(voce, userQuestionResolved({ requestId, status: 'cancelled', at: clock().toISOString(), da: 'sistema', motivo: 'non-salvata' }));
           return rifiuto('QUESTION_ANSWER_NOT_SAVED', 'answer-not-saved-question-closed', 'The answer was not saved: the question was closed without an answer.');
         }
-        if (pendente.dopoRiavvio && validata.status === 'expired') return { ok: true }; // nessun giro da fermare né da riprendere
+        if (rimandata) consegnaTardiva(voce, rimandata, validata, dispositivoDelGiro); // riga 316, N1e: il giro è già andato avanti, la risposta entra nella coda una volta
+        if (rimandata || (pendente.dopoRiavvio && validata.status === 'expired')) return { ok: true }; // nessun giro da fermare né da riprendere
         if (pendente.dopoRiavvio) {
           /*
            * ⛔ 24/09/2026, decisione owner 29 — la domanda era sopravvissuta a un riavvio: nessun kernel la aspetta più.
            *   Il giro riparte dalla storia salvata alla domanda, con la risposta come esito della sua chiamata (come
            *   `Command({resume})` di LangGraph sullo stesso thread). Un giro solo, nessun messaggio della persona inventato.
            */
-          const ripresa = this.resume(sessionId, null, [], { rispostaDomanda: { requestId, toolCallId: pendente.toolCallId, esito: validata } });
+          const ripresa = this.resume(sessionId, null, [], { rispostaDomanda: { requestId, toolCallId: pendente.toolCallId, esito: validata }, dispositivoDelGiro });
           return ripresa?.erroreAvvio ? ripresa : { ok: true };
         }
         /* ⛔ 14/10/2026: con `domandaScadutaFerma: false` la scaduta porta al modello l'istruzione di proseguire (la ricevuta
@@ -19443,8 +19212,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
       try { scelta = validaDecisionePiano(corpo); }
       catch (errore) { return { erroreAvvio: errore instanceof Error ? errore.message : String(errore), code: errore?.code ?? 'QUERY_INVALID' }; }
       const nonInAttesa = rifiuto('PLAN_NOT_PENDING', 'plan-not-awaiting-choice', 'This plan no longer waits for a choice');
-      const pendente = voce.pianoPendente;
-      if (!pendente || pendente.requestId !== scelta.requestId) {
+      const pendente = pianoDaDecidere(voce, scelta.requestId);
+      if (!pendente) {
         const giaData = voce.decisioniPiano?.get(scelta.requestId);
         if (giaData) return giaData.decisione === scelta.decisione && giaData.hash === scelta.hash ? giaData.esito : nonInAttesa;
         const salvata = [...voce.eventi].reverse().find((e) => e?.name === 'talos.plan' && e.value?.requestId === scelta.requestId
@@ -19452,12 +19221,12 @@ function fileDelComputerUseNominati(comando, custoditi) {
         return salvata && salvata.value.decisione === scelta.decisione && salvata.value.hash === scelta.hash ? { ok: true } : nonInAttesa;
       }
       if (scelta.hash !== pendente.hash) return rifiuto('PLAN_STALE', 'plan-outdated', 'The plan on screen is no longer the latest: approve the updated version');
-      voce.pianoPendente = null;
+      const tardiva = prendiIlPiano(voce, pendente); // riga 316, N1e-E3: il giro è già andato avanti
       const esito = (async () => {
         let nuovaSessionId = null;
         if (scelta.decisione === 'conversazione-pulita') {
           const avvio = this.avviaLibero({
-            cartellaLibera: voce.cartellaBase ?? voce.cartella,
+            cartellaLibera: voce.cartellaBase ?? voce.cartella, nasceDa: [sessionId], dispositivoDelGiro: origine?.tipo === 'pc' ? null : origine?.dispositivoId ?? undefined,
             consegna: 'Implement this approved plan. Follow it step by step and declare which step you are on.\n\n' + pendente.content,
             consegnaNonDellaPersona: true, // il piano l'ha scritto il modello: un file che nomina non diventa la richiesta della persona
             modello: voce.modello ?? null, modelloPlanner: voce.modelloPlanner ?? null, reasoning: voce.reasoning ?? null,
@@ -19465,7 +19234,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
             linguaInterfaccia: voce.linguaInterfaccia ?? null, // K3b
             linguaDelleRisposte: voce.linguaDelleRisposte ?? null, // owner 28/10
           });
-          if (avvio?.erroreAvvio) { voce.pianoPendente = pendente; voce.decisioniPiano?.delete(scelta.requestId); return avvio; }
+          if (avvio?.erroreAvvio) { rimettiIlPiano(voce, pendente); voce.decisioniPiano?.delete(scelta.requestId); return avvio; }
           nuovaSessionId = avvio.sessionId;
         }
         const decisione = { type: 'CUSTOM', name: 'talos.plan', value: {
@@ -19478,8 +19247,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
         try { await broadcast(voce, decisione, { durable: true }); }
         catch (errore) {
           console.error(`[session-store] plan choice not saved for ${sessionId} (${errore?.code || 'I/O'})`);
-          voce.pianoPendente = pendente;
           voce.decisioniPiano?.delete(scelta.requestId);
+          if (!rimettiIlPiano(voce, pendente)) return nonInAttesa; // chiuso nel frattempo (Stop, chat eliminata)
           return rifiuto('PLAN_DECISION_NOT_SAVED', 'plan-choice-not-saved', 'The plan choice was not saved: the plan is still waiting, you can try again.');
         }
         const permessiDelPiano = permessiDopoIlPiano(voce, scelta.decisione);
@@ -19514,10 +19283,11 @@ function fileDelComputerUseNominati(comando, custoditi) {
         const perIlKernel = { decisione: scelta.decisione, revision: pendente.revision, hash: pendente.hash,
           ...(scelta.feedback ? { feedback: scelta.feedback } : {}),
           ...(permessiNuovi ? { livelloAccesso: livelloDaPermessi(permessiNuovi) } : {}) };
+        if (tardiva) return consegnaLaScelta(voce, pendente, perIlKernel, origine?.tipo === 'pc' ? null : origine?.dispositivoId ?? undefined);
         if (pendente.dopoRiavvio) {
           if (scelta.decisione === 'conversazione-pulita') return { ok: true }; // il lavoro è nella sessione nuova: niente da riprendere qui
           const ripresa = this.resume(sessionId, null, [], { rispostaDomanda: { requestId: pendente.requestId, toolCallId: pendente.toolCallId,
-            contenuto: esitoPianoPerIlModello(perIlKernel) } });
+            contenuto: esitoPianoPerIlModello(perIlKernel) }, ...(origine?.tipo === 'dispositivo' ? { dispositivoDelGiro: origine.dispositivoId ?? '' } : {}) });
           return ripresa?.erroreAvvio ? ripresa : { ok: true };
         }
         pendente.resolve(perIlKernel);
@@ -19533,7 +19303,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
      * riparte sullo stesso sessionId con la storia realmente restituita dal
      * kernel e il nuovo input utente.
      */
-    reindirizza(sessionId, testo, { redirectId: redirectIdRichiesto = null, immagini = [], consegnaCoda = null, bolla = null, allegaSeTroppoGrande = false, dispositivoDelGiro = null } = {}) {
+    reindirizza(sessionId, testo, { redirectId: redirectIdRichiesto = null, immagini = [], consegnaCoda = null, bolla = null, allegaSeTroppoGrande = false, dispositivoDelGiro = undefined } = {}) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
       const redirectId = typeof redirectIdRichiesto === 'string' && redirectIdRichiesto.length > 0
@@ -19545,7 +19315,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       if (voce.conclusa || voce.interrotta) {
         return rifiuto('SESSION_NOT_READY', 'not-running-cannot-redirect', 'The session is not running and cannot be redirected');
       }
-      if (dispositivoValido(dispositivoDelGiro)) voce.dispositivoDelGiro = dispositivoValido(dispositivoDelGiro); // owner 27/10/2026: segna, mai toglie
+      if (dispositivoValido(dispositivoDelGiro)) { voce.dispositivoDelGiro = dispositivoValido(dispositivoDelGiro); mano.segna(voce, 'dispositivo'); } // owner 27/10/2026: segna, mai toglie
       const pulito = typeof testo === 'string' ? testo.trim() : '';
       if (!pulito) return rifiuto('QUERY_INVALID', 'redirect-empty', 'The redirect cannot be empty');
       if (voce.reindirizzamentoPendente) {
@@ -19581,6 +19351,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* ⛔ Revisione del 03/11 pomeriggio, D2: la carta si chiude DOPO l'abort, come lo Stop (COD-205, più sotto). Chiusa prima, la corsa del
          nucleo prendeva il no: il modello leggeva DECLINED («la persona ha detto no, non chiedere più») per un messaggio nuovo. */
       negaApprovazionePendente(voce, { motivo: 'fermato' });
+      if (voce.reindirizzamentoPendente) Object.assign(voce.reindirizzamentoPendente, consegnaCoda ? { dalPc: consegnaCoda.item?.dalPc } : mano.aspetta(voce, dispositivoDelGiro === null ? null : undefined));
       return { ok: true, redirectId };
     },
 
@@ -19967,10 +19738,15 @@ function fileDelComputerUseNominati(comando, custoditi) {
      * @param {number} [daSequenza] — id dell'ultimo evento già ricevuto dal
      *   client (da `Last-Event-ID`); assente = replay completo, come prima.
      */
-    iscriviti(sessionId, ascoltatore, daSequenza = 0, { capacita = null } = {}) {
+    iscriviti(sessionId, ascoltatore, daSequenza = 0, { capacita = null, daFinestraPC = false, daDispositivo = false } = {}) {
       const voce = sessioni.get(sessionId);
       if (!voce) return () => {};
-      capacitaDegliAscoltatori.set(ascoltatore, capacitaDichiarate(capacita)); // R-34 parte 2: in memoria, per questo ascoltatore
+      /* EV-1, lotto E: chi non è la finestra del PC riceve la carta «Attiva» ridotta, dal vivo e nel rigioco (`consegna.mjs`) */
+      if (typeof riduciCartaFn === 'function' && daFinestraPC !== true) {
+        const vero = ascoltatore;
+        ascoltatore = (evento) => vero(riduciCartaFn(evento));
+      }
+      capacitaDegliAscoltatori.set(ascoltatore, capacitaDichiarate(capacita, { daDispositivo })); // R-34 parte 2: in memoria, per questo ascoltatore
       /*
        * 13/11/2026 (pezzo 4, lettori) — il recinto ha rinumerato eventi che questo ascoltatore può aver visto col numero VECCHIO, e
        *   sotto quel numero ora c'è la coda di un altro processo. Se il cursore arriva là, si rigioca da sotto il primo numero
@@ -20035,8 +19811,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
     },
 
     /** C3 tappa 4 — «Riprendi» (in pausa) o «Riprova» (fallita) di una delega, dalla persona: vedi `riprendiFiglia`. */
-    riprendiDelega(childId, azione) {
-      return subagentOrchestrator.riprendiFiglia({ childId, azione });
+    riprendiDelega(childId, azione, { dispositivoDelGiro = undefined } = {}) {
+      return subagentOrchestrator.riprendiFiglia({ childId, azione, dispositivoDelGiro });
     },
 
     /*
@@ -20153,6 +19929,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       for (const v of albero) if (!(v.conclusa === true || v.interrotta === true) && registryApi.ferma(v.sessionId)) giri += 1;
       let comandi = 0;
       for (const v of albero) for (const toolCallId of [...(v.comandiFermabili?.keys() ?? [])]) if (registryApi.fermaComando(v.sessionId, toolCallId) === 'fermato') comandi += 1;
+      for (const v of albero) { chiudiLeRimandate(v, 'fermato', 'persona'); void v.cacheMcp?.chiudiTutti({ sessioneFinita: true }); } // riga 316, N1e; VELOCITÀ V1: nessun server MCP vivo dopo la chiusura
       broadcast(voce, { type: 'CUSTOM', name: 'talos.sessione-chiusa', value: { alle: new Date().toISOString(), giri, comandi, ...(origine ? { origine } : {}) } }, { durableSync: true });
       return { ok: true, giri, comandi };
     },
@@ -20370,7 +20147,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
        */
       const posizione = posizioneDelMessaggio(voce.eventi ?? [], chiave);
       if (cartellaStore) await registraRigaFn({ cartellaStore, sessionId, record: { tipo: 'messaggio-rimosso', riferimento: chiave } });
-      voce.eventi = eventiSenzaMessaggio(voce.eventi ?? [], chiave);
+      voce.eventi = eventiSenzaMessaggio(voce.eventi ?? [], chiave); chiudiLeSparite(voce); // riga 316, N1e
       const pendente = Array.isArray(voce.messaggiPendente);
       const esito = messaggiSenzaMessaggio(pendente ? voce.messaggiPendente : voce.messaggiFinali, giro
         ? { posizione, ruolo: 'user', testo: testoUtente }
@@ -20407,6 +20184,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       if (dalVivo) {
         return rifiuto('SESSION_STILL_RUNNING', 'running-stop-before-delete', 'Session still running — stop it before deleting it');
       }
+      void voce.cacheMcp?.chiudiTutti({ sessioneFinita: true }); // VELOCITÀ V1: una sessione eliminata non lascia server MCP vivi (giro 2: nemmeno un client connesso dopo)
       /* v6 (Codex v5, punto 2): da qui nessuno scrittore tocca più questa sessione, nemmeno un servizio che torna dopo.
          v7 (Codex v6, punti 1 e 2): la voce esce dal registro PRIMA dell'attesa — durante la cancellazione una ripresa, un
          fork o una coda ricevono «non trovata» invece di far partire un giro su una sessione che sta sparendo — e se la
@@ -20457,6 +20235,9 @@ function fileDelComputerUseNominati(comando, custoditi) {
       righeInAttesaDi.delete(sessionId); noteSalvateInSospeso.delete(sessionId);
       const ritento = ritentiCodaAffittata.get(sessionId);
       if (ritento) { clearTimeout(ritento); ritentiCodaAffittata.delete(sessionId); }
+      /* riga 89: solo a cancellazione riuscita, chi sta sopra tiene il consumo della figlia (id e numeri, mai i testi) */
+      await lasciaIlConsumoAlPadre({ sessioni, sessionId, voce, usageDi: usageSessioneDaEventi,
+        scrivi: async (id, record) => { if (cartellaStore) await registraRigaFn({ cartellaStore, sessionId: id, record, durable: true }); } });
       fermaWatcherSessione(voce);
       try { osservatoreNotifiche?.eliminata?.(sessionId); } catch { /* le notifiche non fermano mai un'eliminazione */ }
       /* revisione avversaria del 1/11, nota 3 (riservatezza): la foto della scheda contiene i token, cioè il testo della conversazione: se ne va
@@ -20502,11 +20283,12 @@ function fileDelComputerUseNominati(comando, custoditi) {
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
       if (!puntiDiRipristino) return { ok: true, disponibile: false, punti: [] };
       const { progetto, sessionId: radice } = doveVaIlPunto(voce);
-      return { ok: true, disponibile: true, punti: await puntiDiRipristino.elenco({ sessionId: radice, progetto }) };
+      return puntiDiRipristino.elenco({ sessionId: radice, progetto }).then((punti) => ({ ok: true, disponibile: true, punti, ...(punti.daParte ? { daParte: true } : {}) }));
     },
     async anteprimaAnnulla(sessionId, turno) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
+      if (typeof turno === 'string') return senzaCarta.disponibile(sessionId, turno); // `git-<uuid>`: owner 20/12/2026
       if (!puntiDiRipristino) return rifiuto('SESSION_NOT_READY', 'undo-off', 'Undoing file changes is not available here.');
       const { progetto, sessionId: radice } = doveVaIlPunto(voce);
       return puntiDiRipristino.anteprima({ sessionId: radice, progetto, turno });
@@ -20514,12 +20296,15 @@ function fileDelComputerUseNominati(comando, custoditi) {
     async annullaModifiche(sessionId, turno, includi = []) {
       const voce = sessioni.get(sessionId);
       if (!voce) return rifiuto('NOT_FOUND', 'session-not-found', 'Session not found');
+      mondoCambiaDaFuori(voce); if (typeof turno === 'string') return senzaCarta.annulla(sessionId, turno); // non aspetta il giro: rimette solo un file rimasto come l'azione l'ha lasciato
       if (!puntiDiRipristino) return rifiuto('SESSION_NOT_READY', 'undo-off', 'Undoing file changes is not available here.');
       const { progetto, sessionId: radice } = doveVaIlPunto(voce);
       const lavora = [...sessioni.values()].some((v) => (v.cartellaBase ?? v.cartella) === progetto && !(v.conclusa === true || v.interrotta === true));
       if (lavora) return rifiuto('SESSION_NOT_READY', 'undo-while-working', 'A conversation is working in this folder: undo when it has finished.');
       return puntiDiRipristino.ripristina({ sessionId: radice, progetto, turno, includi });
     },
+    /** Riga 316, F2c: la persona sta per fare un'azione dal pannello Git: le carte di permesso rimaste aperte lo dicono. */
+    primaDiUnAzioneGit(sessionId, azione) { mondoCambiaDaFuori(sessioni.get(sessionId), azione); },
     /** «Rifai» dell'ultimo annullamento di questa conversazione: stessa guardia di `annullaModifiche`. */
     async rifaiAnnullamento(sessionId) {
       const voce = sessioni.get(sessionId);
@@ -20528,7 +20313,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       const { progetto, sessionId: radice } = doveVaIlPunto(voce);
       const lavora = [...sessioni.values()].some((v) => (v.cartellaBase ?? v.cartella) === progetto && !(v.conclusa === true || v.interrotta === true));
       if (lavora) return rifiuto('SESSION_NOT_READY', 'undo-while-working', 'A conversation is working in this folder: undo when it has finished.');
-      return puntiDiRipristino.rifai({ sessionId: radice, progetto });
+      mondoCambiaDaFuori(voce); return puntiDiRipristino.rifai({ sessionId: radice, progetto });
     },
 
     /**
@@ -20653,7 +20438,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
           versioneImpostazioni: voce.versioneImpostazioni ?? 0, // owner 27/10/2026: la base di chi apre la conversazione
           inAttesaDomanda: Boolean(voce.domandaPendente),
           inAttesaRichiestaMcp: Boolean(voce.elicitazionePendente), // 02/10/2026: un server MCP aspetta la persona
-          inAttesaPiano: Boolean(voce.pianoPendente), // 24/09/2026, decisioni owner 36-39
+          inAttesaPiano: Boolean(voce.pianoPendente || (voce.pianoRimandato && voce.conclusa !== false)), // 24/09/2026, decisioni owner 36-39; rimandato (riga 316): a giro finito
           inAttesaDiscendente: conDiscendenteInAttesa.has(sessionId), // C2-R7: una discendente aspetta la persona (vedi sopra)
           ...(discendentiAlLavoro.get(sessionId) ? { discendentiAlLavoro: discendentiAlLavoro.get(sessionId) } : {}), // owner 29/10: Stop a chat ferma
           ...(riassuntoPassi(passiDellaVoce(voce)) ? { passi: riassuntoPassi(passiDellaVoce(voce)) } : {}), // FE-008: «3 di 7 passi» sulla lavagna
@@ -20765,7 +20550,8 @@ function fileDelComputerUseNominati(comando, custoditi) {
           giriFermati: giriFermatiDaEventi(voce.eventi), // ⛔ 14/09: chiamate partite e fermate — giri senza consumo dichiarato
           ...campiGalaxyDellaRiga(voce), // Galaxy V2 L2 (contratto condiviso): facoltativi, in fondo, assenti se non c'è niente da dire
         }))
-        .sort((a, b) => b.avviataAlle.localeCompare(a.avviataAlle));
+        .sort((a, b) => b.avviataAlle.localeCompare(a.avviataAlle))
+        .map(conDiscendenti(sessioni)); // riga 89: a parte, mai dentro `usageSessione` (Costi e Progetti sommano le righe)
     },
 
     /**
@@ -20876,7 +20662,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         ...(soglie.sopraIlCatalogo ? { windowWrittenAboveCatalog: soglie.sopraIlCatalogo } : {}), // owner 17:27 Q1: la memoria scritta supera quella letta
         ...(soglie.scritta ? { windowWritten: true } : {}), // revisore unico, foto 7: la finestra è la memoria scritta dalla persona (anche sotto il catalogo)
         windowSource: soglie.windowSource, // riga 31: chi decide la soglia (tetto, finestra di lavoro, finestra vera, ignota)
-        ...(soglie.finestraDiLavoro ? { workingWindowTokens: soglie.finestraDiLavoro } : {}), // riga 31: la scelta della persona
+        ...(soglie.finestraDiLavoro ? { workingWindowTokens: soglie.finestraDiLavoro, ...(leggiFinestraDiLavoro(soglie.modelId, finestraDiLavoroSceltaFn) === soglie.finestraDiLavoro ? { workingWindowChosen: true } : {}) } : {}), // riga 31; 0.2.10: `workingWindowChosen` solo se l'ha scelta la persona
         baseTokens: soglie.finestraPerLeSoglie, // riga 31: la finestra su cui si calcola, tolta la riserva d'uscita
         outputReserveTokens: soglie.riservaUscita,
         edgeTokens: soglie.sogliaAlBordo, // riga 31 (punto 8): la soglia al bordo, max(40.000, meta della soglia)
@@ -20952,6 +20738,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
      */
     async chiudi({ attesaMassimaMs = 10_000 } = {}) {
       chiuso = true;
+      fermaTimerServerLocali();
       if (sorveglianzaAdottati) { clearInterval(sorveglianzaAdottati); sorveglianzaAdottati = null; } // owner 17/10: i ripresi
       togliPredicatoInUso?.(); // l'affitto resta del processo: lo rilascia il battito, o l'uscita
       /* 21/11/2026 (ottavo giro, revisore 1 del giro 7): come Codex allo spegnimento (`codex-rs/rollout/src/recorder.rs:1867-1872`), un
@@ -20966,6 +20753,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       ritentiCodaAffittata.clear();
       for (const v of sessioni.values()) v.ricercheInCorso?.fermaTutte('fermata'); // F001b: nessun rg orfano dopo lo spegnimento
       for (const v of sessioni.values()) v.casaLinux?.chiudi(); // Fase B: nessun Node per Linux orfano dopo lo spegnimento
+      const mcpChiusi = chiudiCacheMcpEntro([...sessioni.values()].map((v) => v.cacheMcp), attesaMassimaMs); // V1: nessun server MCP orfano, le scritture non lo aspettano
       for (const v of sessioni.values()) v.verificaObiettivo?.ferma.abort('registry-closing'); // /goal G3 (G3-REV-04): nessuna prova orfana
       for (const v of sessioni.values()) scordaSeguiti(v); // riga 238, secondo giro: nessuna chiamata dei seguiti sopravvive alla chiusura
       const sintesiInCorso = compattazioniInBackground.size;
@@ -20973,7 +20761,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
       /* C8 (contratto P2 con la CLI, 28/10/2026): il rapido del posto unico che aspettava il fine giro non riceverà niente — dopo un riavvio
          il fine giro non riparte da solo. Lo si dice adesso, prima di svuotare la coda delle scritture, così resta nel giornale. */
       for (const v of sessioni.values()) diciRapidoNonArriva(v, 'fermata');
-      if (!cartellaStore) return { scaduta: false, scrittureAttese: 0, giri: 0, sintesiInCorso };
+      if (!cartellaStore) { await mcpChiusi; return { scaduta: false, scrittureAttese: 0, giri: 0, sintesiInCorso }; }
       let scadenza = null;
       const timer = new Promise((resolve) => { scadenza = setTimeout(() => resolve({ scaduta: true }), attesaMassimaMs); });
       try {
@@ -20987,7 +20775,7 @@ function fileDelComputerUseNominati(comando, custoditi) {
         ]);
         return { scrittureAttese: 0, giri: 0, ...esito, sintesiInCorso };
       } finally {
-        clearTimeout(scadenza);
+        clearTimeout(scadenza); await mcpChiusi;
       }
     },
 

@@ -35,7 +35,11 @@ import { createHash } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
 import { join } from 'node:path';
 import { POSIZIONI_CONFIGURAZIONE, primaPerId } from './configurazione-progetto.mjs';
+import { consensiSalvati, consensoPer, fidatoAltrove, salvaConsenso } from './fiducia-per-progetto.mjs';
+import { leggiVoceRemota } from './mcp-trasporto-remoto.mjs';
 import { areaDelProgetto, mcpSemanticContent } from './script-del-progetto.mjs';
+import { configurazioniDelLanciatore } from './lanciatore-connettore.mjs';
+export { conNoteFiducia } from './lanciatore-connettore.mjs';
 
 export class McpRegistryError extends Error {
   constructor(message, code = 'MCP_CONFIG_INVALID') {
@@ -62,7 +66,18 @@ const NOME_FILE_MCP = '.harness-ui-mcp.json';
 export async function caricaServerMcp({ cartella }, deps = {}) {
   const perFile = [];
   for (const nomeFile of POSIZIONI_CONFIGURAZIONE.mcp) perFile.push(...(await caricaServerMcpDaFile({ cartella, nomeFile }, deps)).server);
-  return { server: primaPerId(perFile, (s) => s.id) };
+  /* first who wins an id, then who is good: a bad entry in `.talos/` never lets the old file's entry with the same id start in its place */
+  const voci = primaPerId(perFile.filter((s) => s.posto === undefined), (s) => s.id);
+  /* 23/12/2026: an entry with no id, or with the id of an earlier one, is called by its place, `server[2]`: a name no real id already has */
+  const occupati = new Set(perFile.map((s) => s.id));
+  const scartate = perFile.filter((s) => s.scartata && (s.posto !== undefined || voci.includes(s))).map(({ posto, ...s }) => {
+    if (posto === undefined) return s;
+    let id = `server[${posto}]`;
+    for (let n = 2; occupati.has(id); n += 1) id = `server[${posto}] (${n})`;
+    occupati.add(id);
+    return { ...s, id };
+  });
+  return { server: voci.filter((s) => !s.scartata), scartate };
 }
 
 async function caricaServerMcpDaFile({ cartella, nomeFile = NOME_FILE_MCP }, deps = {}) {
@@ -88,18 +103,31 @@ async function caricaServerMcpDaFile({ cartella, nomeFile = NOME_FILE_MCP }, dep
      cartella che non si risolve non ha file da eseguire: il contenuto resta quello della sola dichiarazione. */
   let area = null;
   try { area = await areaDelProgetto(cartella); } catch { area = null; }
+  const ids = dati.server.map((voce) => voce?.id);
   const server = await Promise.all(dati.server.map(async (voce, indice) => {
-    if (typeof voce?.id !== 'string' || voce.id.length === 0) {
-      throw new McpRegistryError(`server[${indice}] is missing "id" (a non-empty string)`, 'MCP_CONFIG_MALFORMED');
-    }
-    if (typeof voce.comando !== 'string' || voce.comando.length === 0) {
-      throw new McpRegistryError(`server[${indice}] ("${voce.id}") is missing "comando" (a non-empty string)`, 'MCP_CONFIG_MALFORMED');
-    }
+    /* Riga 117, L4 (22/12/2026): `url` al posto di `comando` = un server remoto. La fiducia copre indirizzo, trasporto e allowlist.
+       `url: null` is an absent url. A bad entry, remote or local (23/12/2026), is discarded alone, with its reason: it has no fingerprint,
+       so it is never trusted and never starts, and it does not switch off the other connectors. */
+    const remota = voce?.url !== undefined && voce?.url !== null;
+    const scarta = (errore, altro = {}) => ({ id: voce?.id, ...(remota ? { url: voce.url } : {}), scartata: true, errore, ...altro });
+    if (typeof voce?.id !== 'string' || voce.id.length === 0) return scarta(`server[${indice}] is missing "id" (a non-empty string)`, { id: null, posto: indice });
+    const dove = `server[${indice}] ("${voce.id}")`;
+    if (ids.indexOf(voce.id) < indice) return scarta(`${dove} repeats the id of an earlier entry`, { id: null, posto: indice });
+    try { percorsoTrust('', voce.id); } catch { return scarta(`${dove} has an invalid "id" — a name, not a path`); }
+    if (remota) {
+      try { leggiVoceRemota(voce); } catch (errore) {
+        return errore.chiave ? scarta(errore.message, { chiave: errore.chiave, params: errore.params }) : scarta(`${dove} ${errore.message}`);
+      }
+    } else if (typeof voce.comando !== 'string' || voce.comando.length === 0) return scarta(`${dove} is missing "comando" (a non-empty string)`);
     if (voce.argomenti !== undefined && (!Array.isArray(voce.argomenti) || !voce.argomenti.every((a) => typeof a === 'string'))) {
-      throw new McpRegistryError(`server[${indice}] ("${voce.id}") has an invalid "argomenti" — an array of strings was expected`, 'MCP_CONFIG_MALFORMED');
+      return scarta(`${dove} has an invalid "argomenti" — an array of strings was expected`);
     }
     if (!Array.isArray(voce.allowlist) || voce.allowlist.length === 0 || !voce.allowlist.every((n) => typeof n === 'string' && n.length > 0)) {
-      throw new McpRegistryError(`server[${indice}] ("${voce.id}") is missing "allowlist" (a non-empty array of tool names) — an MCP server is not declared without saying which tools are allowed`, 'MCP_CONFIG_MALFORMED');
+      return scarta(`${dove} is missing "allowlist" (a non-empty array of tool names) — an MCP server is not declared without saying which tools are allowed`);
+    }
+    if (remota) {
+      const { url, trasporto, allowlist } = voce;
+      return { id: voce.id, url, ...(trasporto ? { trasporto } : {}), allowlist, hash: createHash('sha256').update((await mcpSemanticContent(area, voce)).content).digest('hex') };
     }
     const argomenti = voce.argomenti ?? [];
     /*
@@ -113,7 +141,7 @@ async function caricaServerMcpDaFile({ cartella, nomeFile = NOME_FILE_MCP }, dep
     let contenuto = JSON.stringify({ comando: voce.comando, argomenti, allowlist: voce.allowlist });
     if (area) {
       try { contenuto = (await mcpSemanticContent(area, { comando: voce.comando, argomenti, allowlist: voce.allowlist })).content; }
-      catch (errore) { throw new McpRegistryError(`server[${indice}] ("${voce.id}"): the scripts it runs cannot be read (${errore?.code ?? 'error'})`, 'MCP_SCRIPT_UNREADABLE'); }
+      catch (errore) { return scarta(`${dove}: the scripts it runs cannot be read (${errore?.code ?? 'error'})`); }
     }
     const hash = createHash('sha256').update(contenuto).digest('hex');
     return { id: voce.id, comando: voce.comando, argomenti, allowlist: voce.allowlist, hash };
@@ -133,26 +161,22 @@ function percorsoTrust(cartellaTrust, serverId) {
 }
 
 /**
- * Un server è fidato SOLO se il registro persistito porta lo STESSO
+ * Trust counts for ONE project, `cartella`, the one that defines the connector; without it the connector is the user's own. The rule and
+ * the saved shape are in `fiducia-per-progetto.mjs`, shared with hooks and plugins.
+ *
+ * Un server è fidato SOLO se il registro persistito porta, per QUESTO progetto, lo STESSO
  * hash della dichiarazione attuale (comando+argomenti+allowlist) — un
  * server il cui contenuto è cambiato torna automaticamente "non
  * fidato", senza bisogno di un'azione esplicita di sfiducia: il trust
  * è legato al CONTENUTO, non al nome. Stesso comportamento di
  * verificaTrust in hook-registry.mjs.
  */
-export async function verificaTrustMcp({ cartellaTrust, serverId, hash }, deps = {}) {
-  const readFileFn = deps.readFileFn ?? fsp.readFile;
-  let testo;
+export async function verificaTrustMcp({ cartellaTrust, serverId, hash, cartella }, deps = {}) {
+  if (typeof hash !== 'string') return false;
   try {
-    testo = await readFileFn(percorsoTrust(cartellaTrust, serverId), 'utf8');
+    return consensoPer(await consensiSalvati(percorsoTrust(cartellaTrust, serverId), deps), cartella, deps)?.hash === hash;
   } catch {
-    return false; // mai fidato per default: assente = non fidato, non un errore
-  }
-  try {
-    const dati = JSON.parse(testo);
-    return dati?.hash === hash;
-  } catch {
-    return false;
+    return false; // mai fidato per default: assente o illeggibile = non fidato, non un errore
   }
 }
 
@@ -163,38 +187,42 @@ export async function verificaTrustMcp({ cartellaTrust, serverId, hash }, deps =
 const CHIAVI_TRUST_MCP = Object.freeze({
   'regola-precedente': 'server.mcp.trust.scriptsNowCovered',
   'contenuto-cambiato': 'server.mcp.trust.contentChanged',
+  'altro-progetto': 'server.mcp.trust.otherProject',
 });
 const FRASI_TRUST_MCP = Object.freeze({
   'regola-precedente': 'This connector was trusted when only its settings were checked. It now also covers the project scripts it runs, which were not checked then: trust it again.',
   'contenuto-cambiato': 'The settings of this connector, or a script it runs, have changed since you trusted it.',
+  'altro-progetto': 'You trusted this connector before, but not for this project. Trust now counts for one project at a time.',
 });
 
 /**
  * Lo stato della fiducia di UN server, col perché (come `statoTrustHook`): `regola-precedente` quando l'impronta salvata è quella
  * della sola dichiarazione (comando, argomenti, allowlist), cioè la regola di prima degli script. ⛔ Non è fidato: cambia la frase.
+ * `altro-progetto`: no yes for this project, but this same content has one elsewhere, or one saved without a project.
  * Non lancia mai.
  */
-export async function statoTrustMcp({ cartellaTrust, serverId, hash, comando, argomenti = [], allowlist }, deps = {}) {
-  const readFileFn = deps.readFileFn ?? fsp.readFile;
+export async function statoTrustMcp({ cartellaTrust, serverId, hash, cartella, comando, argomenti = [], allowlist }, deps = {}) {
   const esito = (motivo) => ({ fidato: motivo === 'fidato', motivo, frase: FRASI_TRUST_MCP[motivo] ?? null, fraseChiave: CHIAVI_TRUST_MCP[motivo] ?? null });
-  let salvato;
-  try { salvato = JSON.parse(await readFileFn(percorsoTrust(cartellaTrust, serverId), 'utf8'))?.hash; } catch { return esito('mai-approvato'); }
-  if (typeof salvato !== 'string') return esito('mai-approvato');
-  if (salvato === hash) return esito('fidato');
+  let consensi; let salvato;
+  try {
+    consensi = await consensiSalvati(percorsoTrust(cartellaTrust, serverId), deps);
+    salvato = consensoPer(consensi, cartella, deps)?.hash;
+  } catch { return esito('mai-approvato'); }
   const prima = createHash('sha256').update(JSON.stringify({ comando, argomenti, allowlist })).digest('hex');
-  return esito(salvato === prima ? 'regola-precedente' : 'contenuto-cambiato');
+  if (salvato === undefined) return esito(cartella !== undefined && [hash, prima].some((h) => fidatoAltrove(consensi, h)) ? 'altro-progetto' : 'mai-approvato');
+  if (salvato === hash) return esito('fidato');
+  /* R1: a settings file of the launcher added after the yes is a change of the project, not an older rule of TALOS */
+  const lanciatore = salvato === prima && cartella !== undefined ? await configurazioniDelLanciatore(cartella, comando, argomenti) : [];
+  return esito(salvato === prima && !lanciatore.length ? 'regola-precedente' : 'contenuto-cambiato');
 }
 
 /**
  * Registra il trust — chiamata SOLO da un'azione owner esplicita (la
  * rotta HTTP dedicata, mai automatica dal ciclo dell'agente o
- * dall'avvio di una sessione).
+ * dall'avvio di una sessione). `cartella`: the project that defines the connector; the yes is for that project alone.
  */
-export async function fidaServerMcp({ cartellaTrust, serverId, hash }, deps = {}) {
-  const mkdirFn = deps.mkdirFn ?? fsp.mkdir;
-  const writeFileFn = deps.writeFileFn ?? fsp.writeFile;
-  await mkdirFn(cartellaTrust, { recursive: true });
-  await writeFileFn(percorsoTrust(cartellaTrust, serverId), JSON.stringify({ hash, fidatoIl: new Date().toISOString() }), 'utf8');
+export async function fidaServerMcp({ cartellaTrust, serverId, hash, cartella }, deps = {}) {
+  await salvaConsenso(percorsoTrust(cartellaTrust, serverId), { hash, fidatoIl: new Date().toISOString() }, cartella, deps);
   return { fidato: true };
 }
 
@@ -207,11 +235,11 @@ export async function fidaServerMcp({ cartellaTrust, serverId, hash }, deps = {}
  * pronto per essere connesso da mcp-client.mjs.
  */
 export async function serverMcpFidati({ cartella, cartellaTrust }, deps = {}) {
-  const { server } = await caricaServerMcp({ cartella }, deps);
+  const { server, scartate } = await caricaServerMcp({ cartella }, deps);
   const fidati = [];
   for (const s of server) {
-    const fidato = await verificaTrustMcp({ cartellaTrust, serverId: s.id, hash: s.hash }, deps);
+    const fidato = await verificaTrustMcp({ cartellaTrust, serverId: s.id, hash: s.hash, cartella }, deps);
     if (fidato) fidati.push(s);
   }
-  return { fidati, nonFidati: server.filter((s) => !fidati.includes(s)) };
+  return { fidati, nonFidati: server.filter((s) => !fidati.includes(s)), scartate };
 }

@@ -49,7 +49,7 @@ const MASSIMO_CAMBI_NOTIFICA = 10;
 const valoreSemplice = (v) => (typeof v === 'string' ? tagliaSullaParola(v, 200) : typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) ? v : null);
 function confermaDellaNotifica(c) {
   if (!c || typeof c !== 'object') return null;
-  if (c.tipo === 'finestra-pc') return { tipo: 'finestra-pc' };
+  if (c.tipo === 'finestra-pc' || c.tipo === 'terminale') return { tipo: c.tipo };
   if (c.tipo === 'dispositivo') return { tipo: 'dispositivo', dispositivoId: typeof c.dispositivoId === 'string' && c.dispositivoId ? c.dispositivoId.slice(0, 200) : null };
   if (c.tipo === 'nessuno') return { tipo: 'nessuno', motivo: c.motivo === 'accesso-pieno' ? 'accesso-pieno' : null };
   return null;
@@ -75,6 +75,38 @@ export function tagliaSullaParola(testo, n = LUNGHEZZA_DATO) {
   return `${(spazio > n * 0.5 ? dentro.slice(0, spazio) : dentro).trimEnd()}…`;
 }
 
+const aspetta = (v) => FATTI_CHE_ASPETTANO.has(v.fatto) && !v.stato.risolto;
+
+function contaDaFare(voci) {
+  let totale = 0;
+  voci.forEach((v) => { if (aspetta(v)) totale += 1; });
+  return totale;
+}
+
+function paginaNotifiche(voci, { dopo, limite, seqTagliato, ultimoSeq }) {
+  /* ripartito solo se il cursore sta sotto una voce davvero TAGLIATA dal tetto: i `seq` che mancano perché una voce è avanzata a
+     un cambio di stato non sono persi (la voce c'è, col `seq` nuovo) */
+  const ripartito = Number.isSafeInteger(dopo) && dopo > 0 && dopo < seqTagliato;
+  const da = ripartito ? 0 : (Number.isSafeInteger(dopo) && dopo > 0 ? dopo : 0);
+  // Il totale riguarda tutto il registro. Solo le voci dopo il cursore richiedono un ordine per la pagina.
+  const dopoIlCursore = [];
+  let totaleDaFare = 0;
+  voci.forEach((v) => {
+    if (aspetta(v)) totaleDaFare += 1;
+    if (v.seq > da) dopoIlCursore.push(v);
+  });
+  if (dopoIlCursore.length > 1) dopoIlCursore.sort((a, b) => a.seq - b.seq);
+  const n = Math.max(1, Math.min(LIMITE_ELENCO, Number.isSafeInteger(limite) ? limite : LIMITE_ELENCO));
+  const altre = dopoIlCursore.length > n;
+  return {
+    voci: altre ? dopoIlCursore.slice(0, n) : dopoIlCursore,
+    altre,
+    ultimoSeq,
+    totaleDaFare,
+    ...(ripartito ? { ripartito: true } : {}),
+  };
+}
+
 /**
  * @param {{ file:string, adesso?:()=>number, pulisciTesto?:(testo:string)=>Promise<string>|string, tettoVoci?:number, tettoGiorni?:number }} p
  */
@@ -89,7 +121,6 @@ export function creaRegistroNotifiche({ file, adesso = () => Date.now(), pulisci
   const ascoltatori = new Set(); // l'avviso `talos.notifica` sul flusso globale della finestra (contratto, «Rotte e cursore»)
 
   const accoda = (lavoro) => { coda = coda.then(lavoro, lavoro); return coda; };
-  const aspetta = (v) => FATTI_CHE_ASPETTANO.has(v.fatto) && !v.stato.risolto;
 
   async function carica() {
     if (caricato) return caricato;
@@ -136,7 +167,7 @@ export function creaRegistroNotifiche({ file, adesso = () => Date.now(), pulisci
       il registro né gli altri. */
   async function persisti(v) {
     await scriviSulDisco(v);
-    const avviso = { voce: v, ultimoSeq, totaleDaFare: [...voci.values()].filter(aspetta).length };
+    const avviso = { voce: v, ultimoSeq, totaleDaFare: contaDaFare(voci) };
     for (const fn of ascoltatori) { try { fn(avviso); } catch { /* un ascoltatore rotto non ferma il registro */ } }
   }
 
@@ -203,20 +234,7 @@ export function creaRegistroNotifiche({ file, adesso = () => Date.now(), pulisci
     /** Le voci con `seq` > `dopo`, al più 100 (le più vecchie per prime); `ripartito` se il cursore è uscito dal tetto. */
     async elenco({ dopo = 0, limite = LIMITE_ELENCO } = {}) {
       await carica();
-      const tutte = [...voci.values()].sort((a, b) => a.seq - b.seq);
-      /* ripartito solo se il cursore sta sotto una voce davvero TAGLIATA dal tetto: i `seq` che mancano perché una voce è avanzata a
-         un cambio di stato non sono persi (la voce c'è, col `seq` nuovo) */
-      const ripartito = Number.isSafeInteger(dopo) && dopo > 0 && dopo < seqTagliato;
-      const da = ripartito ? 0 : (Number.isSafeInteger(dopo) && dopo > 0 ? dopo : 0);
-      const dopoIlCursore = tutte.filter((v) => v.seq > da);
-      const n = Math.max(1, Math.min(LIMITE_ELENCO, Number.isSafeInteger(limite) ? limite : LIMITE_ELENCO));
-      return {
-        voci: dopoIlCursore.slice(0, n),
-        altre: dopoIlCursore.length > n,
-        ultimoSeq,
-        totaleDaFare: tutte.filter(aspetta).length,
-        ...(ripartito ? { ripartito: true } : {}),
-      };
+      return paginaNotifiche(voci, { dopo, limite, seqTagliato, ultimoSeq });
     },
 
     /** Segna viste le voci indicate. */
@@ -267,7 +285,7 @@ export function creaRegistroNotifiche({ file, adesso = () => Date.now(), pulisci
     },
 
     /** La foto per chi apre il flusso: l'ultimo `seq` e quante cose aspettano la persona. */
-    async riassunto() { await carica(); return { ultimoSeq, totaleDaFare: [...voci.values()].filter(aspetta).length }; },
+    async riassunto() { await carica(); return { ultimoSeq, totaleDaFare: contaDaFare(voci) }; },
 
     /** L'ultimo `seq` del registro (il confine che il client passa a `seen-all`). */
     async ultimoSeq() { await carica(); return ultimoSeq; },

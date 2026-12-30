@@ -209,7 +209,10 @@ function pagineDeiGruppi(radice, ui) {
       const chiave = `git-${sez.dataset.gruppo}`;
       const voci = [...lista.children];
       const w = finestraPaginata(ui, chiave, voci.map((v, i) => v.dataset.percorso ?? v.dataset.commit ?? `${chiave}:${i}`));
-      voci.forEach((v, i) => { v.dataset.pagina = chiave; v.classList.toggle('pn-fuori-pagina', i < w.inizio || i >= w.fine); });
+      voci.forEach((v, i) => {
+        if (v.dataset.pagina !== chiave) v.dataset.pagina = chiave;
+        v.classList.toggle('pn-fuori-pagina', i < w.inizio || i >= w.fine);
+      });
       if (w.ultima > 0) lista.after(barraPagine(d, ui, chiave, sez.querySelector('.talos-github-gruppo__titolo > span')?.textContent ?? chiave, w));
     }
     if (!adattaAlloSpazio(radice, ui)) return;

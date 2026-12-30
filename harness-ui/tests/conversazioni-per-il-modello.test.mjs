@@ -46,6 +46,38 @@ test('CONVERSAZIONI-01 — i messaggi dal journal: persona, modello, una riga pe
   assert.ok(!m.some((x) => x.testo.includes('zanzibar')), 'il ragionamento non entra');
 });
 
+/* Riga 137 (22/12/2026): un'ALTRA chat si legge con le chiavi coperte; quella in corso resta com'è, byte per byte. */
+const CHIAVE_FINTA = `sk-ant-api03-${'aB3dE5fG7h'.repeat(5)}`;
+const chatConChiavi = (chiave) => [
+  ...giro(`usa la chiave ${chiave} per saluto`, `ho messo ${chiave} nel file`, 'k1'), // il modello la scrive a pezzi di 7 caratteri
+  { type: 'ToolCallStart', toolCallId: 'k', toolCallName: 'bash' },
+  // a cavallo dei tagli: 160 caratteri per gli argomenti, 200 per il risultato
+  { type: 'ToolCallArgs', toolCallId: 'k', delta: `{"comando":"${'x '.repeat(65)}${chiave.slice(0, 20)}` },
+  { type: 'ToolCallArgs', toolCallId: 'k', delta: `${chiave.slice(20)}"}` },
+  { type: 'ToolCallResult', toolCallId: 'k', content: `${'y '.repeat(90)}${chiave} fine` },
+];
+
+test('RIGA 137 — persona, modello, argomenti e risultati di un altra chat: la chiave è coperta prima del taglio', () => {
+  const voce = { riga: riga('k-chiavi', { nome: `prova ${CHIAVE_FINTA}` }), eventi: chatConChiavi(CHIAVE_FINTA) };
+  const letta = leggiConversazione(voce, { conversation_id: 'k-chiavi', correnteId: 'd-corrente' });
+  const cercata = cercaConversazioni([voce], { query: 'chiave saluto', correnteId: 'd-corrente' });
+  const sfogliata = sfogliaConversazioni([voce.riga], { correnteId: 'd-corrente' });
+  for (const [nome, testo] of Object.entries({ letta, cercata, sfogliata })) assert.ok(!testo.includes('sk-ant-api03'), `${nome}: ${testo}`);
+  assert.match(letta, /#1 person: usa la chiave \[redacted\] per saluto/u);
+  assert.match(letta, /#2 model: ho messo \[redacted\] nel file/u);
+  assert.match(letta, /#3 tool: bash .*\[redacted\].* → y y .*\[redacted\]/u, 'argomenti e risultato');
+  assert.match(cercata, /message #1 \(person\): usa la chiave \[redacted\] per saluto/u);
+});
+
+test('RIGA 137 — la chat in corso non passa dalla maschera: il modello ritrova il testo vero', () => {
+  const voce = { riga: riga('d-corrente', { conclusa: false }), eventi: chatConChiavi(CHIAVE_FINTA) };
+  const letta = leggiConversazione(voce, { conversation_id: 'd-corrente', correnteId: 'd-corrente', this_conversation: true });
+  assert.equal(letta.split(CHIAVE_FINTA).length - 1, 4, 'persona, modello, argomenti e risultato, interi');
+  assert.ok(!letta.includes('[redacted]'));
+  const cercata = cercaConversazioni([voce], { query: 'chiave saluto', correnteId: 'd-corrente', this_conversation: true });
+  assert.ok(cercata.includes(CHIAVE_FINTA));
+});
+
 test('CONVERSAZIONI-02 — SFOGLIA è la Board: dalla più recente, stato come la Board, niente figlie né la corrente', () => {
   const out = sfogliaConversazioni(righe, { correnteId: 'd-corrente' });
   assert.match(out, /^Conversations: showing 3 of 3, most recent first\./u);

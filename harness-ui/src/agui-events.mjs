@@ -20,6 +20,7 @@
 
 import { ContextEventV1 } from '../../context-engine/src/contracts.mjs';
 import { chiamataPerChiGuarda } from './kernel/ponte-attrezzi.mjs';
+import { ricercaPerLaFinestra } from './kernel/accesso-pieno-senza-carta.mjs';
 
 /** AG-UI CUSTOM ufficiale; l'identita persistita resta nel payload TALOS v1. */
 export function contextEngineEvent(input) {
@@ -308,8 +309,9 @@ export function toolCallResult({ messageId, toolCallId, content, role = 'tool', 
        (`oltre`: oggetti col `codice`; `minacce`: codici). Solo se c'è qualcosa: senza, l'evento resta identico a prima. */
     const oltre = Array.isArray(unasked?.oltre) ? unasked.oltre.filter((a) => a && typeof a.codice === 'string') : []
     const minacce = Array.isArray(unasked?.minacce) ? unasked.minacce.filter((m) => typeof m === 'string') : []
-    if (oltre.length || minacce.length) {
-        evento.unasked = { oltre, minacce, ...(typeof unasked.automazioneId === 'string' && unasked.automazioneId ? { automationId: unasked.automazioneId } : {}) }
+    const research = ricercaPerLaFinestra(unasked?.ricerca) // owner 20/12/2026: la ricerca partita senza carta in Accesso completo
+    if (oltre.length || minacce.length || research) {
+        evento.unasked = { oltre, minacce, ...(research ? { research } : {}), ...(typeof unasked.automazioneId === 'string' && unasked.automazioneId ? { automationId: unasked.automazioneId } : {}) }
     }
     /* R-03 (17/10/2026): un rifiuto della delega come dati — `code` stabile, `retryable` se c'è, `reason` (lo stesso motivo del testo).
        Solo se c'è un codice valido: senza, l'evento resta identico a prima. */
@@ -398,9 +400,10 @@ export function workspaceChanged({ percorsi }) {
  * `{tipo, percorso?, comando?, formato?}` — abbastanza per mostrare
  * all'owner COSA sta per succedere prima che lui decida.
  */
-export function approvalRequested({ requestId, azione, approvabileFuori = false }) {
+export function approvalRequested({ requestId, azione, approvabileFuori = false, rimandabile = false }) {
     // FE-011: additivo, e «no» è assente, come nelle Notifiche. Il campo non approva niente: dice che il dato si legge tutto
-    return { type: 'ApprovalRequested', requestId, azione, ...(approvabileFuori === true ? { approvabileFuori: true } : {}) }
+    // Riga 316, F1b: `rimandabile` = un messaggio della persona non aspetta questa carta. Assente = la carta ferma ancora il giro
+    return { type: 'ApprovalRequested', requestId, azione, ...(approvabileFuori === true ? { approvabileFuori: true } : {}), ...(rimandabile === true ? { rimandabile: true } : {}) }
 }
 
 /**
@@ -415,10 +418,13 @@ export function approvalRequested({ requestId, azione, approvabileFuori = false 
  * quando il modello risponde con testo+tool_calls nello stesso giro,
  * senza che la coda c'entri nulla. Fuori dallo schema pubblico AG-UI
  * (stessa estensione già dichiarata per ArtifactCreated/WorkspaceChanged/
- * ApprovalRequested).
+ * ApprovalRequested). `timestamp` (riga 316): i millisecondi in cui il modello l'ha
+ * letto; un giornale di prima non ce l'ha, e l'evento resta com'era.
+ * `carteAperte` (riga 316, N1e): le carte `[{ requestId, tipo }]` ancora da rispondere mentre
+ * il giro va avanti; assente se non ce n'è nessuna.
  */
-export function queuedMessageDelivered({ testo }) {
-    return { type: 'QueuedMessageDelivered', testo }
+export function queuedMessageDelivered({ testo, timestamp, carteAperte }) {
+    return { type: 'QueuedMessageDelivered', testo, ...(Number.isFinite(timestamp) ? { timestamp } : {}), ...(carteAperte?.length ? { carteAperte } : {}) }
 }
 
 /**
@@ -440,10 +446,11 @@ export const MOTIVI_APPROVAZIONE_RISOLTA = Object.freeze(['nessuna-interfaccia',
     'confutatore-sola-lettura', 'fermato', 'regola', 'modalita', 'classificatore'])
 /* Blocco 20 (01/11/2026, CLI): i motivi che dicono che un sì NON l'ha dato la persona. Solo sui sì: il testo di un no può contenere ciò che la persona ha scritto al modello */
 export const MOTIVI_DEL_SI_SENZA_PERSONA = Object.freeze(['regola', 'modalita', 'classificatore'])
-export function approvalResolved({ requestId, approvato, ambito, motivo, rispostoDa }) {
+/* Riga 316, N1e-E5b: `tardiva` quando la persona risponde a una carta che non fermava più il giro */
+export function approvalResolved({ requestId, approvato, ambito, motivo, rispostoDa, tardiva }) {
     return { type: 'ApprovalResolved', requestId, approvato, ...(ambito ? { ambito } : {}),
         ...(MOTIVI_APPROVAZIONE_RISOLTA.includes(motivo) ? { motivo } : {}),
-        ...(typeof rispostoDa === 'string' && rispostoDa ? { rispostoDa } : {}) }
+        ...(typeof rispostoDa === 'string' && rispostoDa ? { rispostoDa } : {}), ...(tardiva === true ? { tardiva: true } : {}) }
 }
 
 /*
@@ -478,9 +485,9 @@ export function mcpElicitationResolved({ requestId, action, at, da, motivo }) {
 
 /* C2-Q (08/10/2026): `rispostoDa` come in `approvalResolved` — la persona ha risposto dalla carta disegnata in un'ALTRA sessione
    della catena (il padre). Facoltativo: senza, l'evento è quello di prima, identico. */
-export function userQuestionResolved({ requestId, status, answers = null, skipped = null, notes = null, at, da, motivo, rispostoDa }) {
+export function userQuestionResolved({ requestId, status, answers = null, skipped = null, notes = null, at, da, motivo, rispostoDa, tardiva }) {
     return {
-        type: 'UserQuestionResolved', requestId, status, ...(answers ? { answers } : {}),
+        type: 'UserQuestionResolved', requestId, status, ...(tardiva === true ? { tardiva: true } : {}), ...(answers ? { answers } : {}), // riga 316: il giro era già andato avanti, la risposta arriva dalla coda
         ...(skipped?.length ? { skipped } : {}), ...(notes && Object.keys(notes).length ? { notes } : {}),
         ...(at ? { at } : {}), ...(da ? { da } : {}), ...(motivo ? { motivo } : {}),
         ...(typeof rispostoDa === 'string' && rispostoDa ? { rispostoDa } : {}),
@@ -640,4 +647,17 @@ export function eventoPerUsage(totali) {
     return stateDelta({
         delta: [{ op: 'replace', path: '/usage', value: totali }],
     })
+}
+
+/**
+ * EV-1, lotto E (forma `FORMA-CODICE-EV1-027-2026-12-06.md`): i due eventi di attività dello schema pubblico AG-UI, per lo stato
+ * della costruzione di una creazione. Sono EFFIMERI (il registro non li scrive nella storia e non li rigioca): chi arriva dopo vede
+ * solo i `CUSTOM talos.creazione.*`, che restano. Forme di `ActivitySnapshotEvent` / `ActivityDeltaEvent` (patch JSON, RFC 6902).
+ */
+export function activitySnapshot({ messageId, activityType, content }) {
+    return { type: 'ActivitySnapshot', messageId, activityType, content }
+}
+
+export function activityDelta({ messageId, activityType, patch }) {
+    return { type: 'ActivityDelta', messageId, activityType, patch }
 }

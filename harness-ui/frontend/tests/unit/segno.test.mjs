@@ -96,7 +96,7 @@ test('SEG-04 il canale della bolla porta anche annuncio e guarda; il segno li le
   assert.equal(riduciSegno(s0, evento('talos.computer-use-guarda', { finestra: { x: 1, y: 2, w: 3 } })), s0, 'finestra senza altezza');
   assert.equal(riduciSegno(s0, { tipo: 'sessione', sessionId: 'x' }), s0, 'il resto non tocca il segno');
   const s1 = riduciSegno(s0, annuncio(v));
-  assert.deepEqual(s1.annuncio, { finestra: FIN, punto: { x: 2400, y: 500 }, t0: 1, durata: 850, modo: 'sottofondo', da: null }, 'il primo annuncio non ha punto di partenza; senza durata, 850 ms');
+  assert.deepEqual(s1.annuncio, { finestra: FIN, punto: { x: 2400, y: 500 }, t0: 1, durata: 150, modo: 'sottofondo', da: null }, 'il primo annuncio non ha punto di partenza; senza durata, 150 ms (owner 19/12: volo corto)');
   assert.deepEqual(s1.guarda, FIN, 'la finestra su cui agisce è quella che guarda');
   const s2 = riduciSegno(s1, annuncio({ ...v, punto: { x: 2600, y: 700 }, t0: 2000, modo: 'preso' }));
   assert.deepEqual(s2.annuncio.da, { x: 2400, y: 500 }, 'il secondo parte dove è finito il primo');
@@ -106,7 +106,8 @@ test('SEG-04 il canale della bolla porta anche annuncio e guarda; il segno li le
   }
 });
 
-test('SEG-05 (R4) annuncio: il cursore segue la curva del bozzetto all orologio di t0, l anello parte a 420 ms', () => {
+// owner 19/12: volo corto. Il volo dura 150 ms; l anello parte nella proporzione del bozzetto, 420 su 850, cioè a 74 ms.
+test('SEG-05 (R4) annuncio: il cursore segue la curva del bozzetto all orologio di t0, l anello parte a 74 ms', () => {
   const { canale, clock, animazioni, s, ora } = scena();
   canale.arriva(annuncio({ finestra: { x: 100, y: 100, w: 1000, h: 700 }, punto: { x: 300, y: 200 }, t0: ora() }));
   const cursore = s.nodo.querySelector('.cursore');
@@ -114,18 +115,18 @@ test('SEG-05 (R4) annuncio: il cursore segue la curva del bozzetto all orologio 
   assert.equal(cursore.querySelector('b').textContent, 'TALOS');
   assert.equal(cursore.querySelector('path').getAttribute('d'), 'M4 2l15 12-7 1-3 7z', 'la freccia del bozzetto');
   assert.equal(cursore.style.transform, trasla(296, 198), 'il primo annuncio: la punta (4,2) già sul punto');
-  canale.arriva(annuncio({ finestra: { x: 100, y: 100, w: 1000, h: 700 }, punto: { x: 900, y: 600 }, t0: ora() - 100 }));
+  canale.arriva(annuncio({ finestra: { x: 100, y: 100, w: 1000, h: 700 }, punto: { x: 900, y: 600 }, t0: ora() - 50 }));
   const a = animazioni.at(-1);
   assert.equal(a.el, cursore);
   assert.deepEqual(a.fotogrammi, [{ transform: trasla(296, 198) }, { transform: trasla(896, 598) }]);
   assert.deepEqual(a.opzioni, { duration: DURATA_CURSORE, easing: ANDAMENTO_CURSORE, fill: 'forwards' });
-  assert.equal(DURATA_CURSORE, 850); assert.equal(ANDAMENTO_CURSORE, 'cubic-bezier(.3,.7,.2,1)');
-  assert.equal(a.currentTime, 100, 'arrivato in ritardo: la curva riprende dal suo istante');
-  clock.avanzaTutto(RITARDO_ANELLO - 100 - 1);
+  assert.equal(DURATA_CURSORE, 150); assert.equal(ANDAMENTO_CURSORE, 'cubic-bezier(.3,.7,.2,1)');
+  assert.equal(a.currentTime, 50, 'arrivato in ritardo: la curva riprende dal suo istante');
+  clock.avanzaTutto(RITARDO_ANELLO - 50 - 1);
   assert.equal(s.nodo.querySelectorAll('.anello').length, 0, 'l anello del primo annuncio è stato superato dal secondo; quello del secondo non ancora');
   clock.avanzaTutto(1);
-  assert.equal(RITARDO_ANELLO, 420);
-  assert.equal(s.nodo.querySelectorAll('.anello').length, 1, 'a t0+420 ms');
+  assert.equal(RITARDO_ANELLO, 74);
+  assert.equal(s.nodo.querySelectorAll('.anello').length, 1, 'a t0+74 ms');
   const anello = s.nodo.querySelectorAll('.anello').at(-1);
   assert.equal(anello.style.left, '901px'); assert.equal(anello.style.top, '601px');
   clock.avanzaTutto(DURATA_ANELLO + 1000);
@@ -231,39 +232,39 @@ test('SEG-12 lo stesso annuncio due volte (due pagine principali aperte) non rom
   assert.equal(animazioni[0].annullata, false, 'la curva continua');
 });
 
-/* Decisione 252 dell'owner (Desktop 05/11 16:57): il viaggio del cursore dura secondo la distanza, da 250 a 850 ms; l'annuncio porta `durata`. L'anello parte a
-   durata·420/850, chi arriva oltre durata+220 non disegna né curva né anello; senza durata, o non numerica, 850 come prima. */
-test('SEG-13 durata secondo la distanza: breve e lunga, anello a durata·420/850, ritardo oltre durata+220, 850 se manca', () => {
-  assert.equal(DURATA_MINIMA_CURSORE, 250); assert.equal(TARDI_OLTRE, 220);
-  assert.equal(inizioAnello(850), 420); assert.equal(inizioAnello(255), 126);
+/* Owner 19/12: volo corto. Il viaggio del cursore dura 150 ms, con o senza un punto di partenza (prima: da 250 a 850 secondo la distanza, decisione 252).
+   L'anello parte a durata·420/850 arrotondato, chi arriva oltre durata+220 non disegna né curva né anello; ogni durata dell'annuncio torna a 150. */
+test('SEG-13 durata unica del volo corto: anello a durata·420/850, ritardo oltre durata+220, 150 se manca o è diversa', () => {
+  assert.equal(DURATA_MINIMA_CURSORE, 150); assert.equal(DURATA_CURSORE, 150); assert.equal(TARDI_OLTRE, 220);
+  assert.equal(inizioAnello(850), 420); assert.equal(inizioAnello(150), 74);
   const v = { finestra: FIN, punto: { x: 900, y: 600 }, t0: 1 };
-  for (const [durata, attesa] of [[undefined, 850], ['300', 850], [NaN, 850], [null, 850], [255, 255], [600, 600], [100, 250], [5000, 850]]) {
+  for (const [durata, attesa] of [[undefined, 150], ['300', 150], [NaN, 150], [null, 150], [150, 150], [255, 150], [600, 150], [100, 150], [5000, 150]]) {
     assert.equal(riduciSegno(STATO_INIZIALE_SEGNO, annuncio({ ...v, durata })).annuncio.durata, attesa, `durata ${durata}`);
   }
-  for (const [durata, nome] of [[255, 'breve'], [850, 'lunga']]) {
+  for (const durata of [150, 850]) {
     const { canale, clock, animazioni, s, ora } = scena();
     canale.arriva(annuncio({ ...v, punto: { x: 300, y: 200 }, t0: ora() - 5000 }));
     canale.arriva(annuncio({ ...v, t0: ora(), durata }));
-    assert.deepEqual(animazioni.at(-1).opzioni, { duration: durata, easing: ANDAMENTO_CURSORE, fill: 'forwards' }, `${nome}: la curva dura ${durata} ms`);
-    clock.avanzaTutto(inizioAnello(durata) - 1);
-    assert.equal(s.nodo.querySelectorAll('.anello').length, 0, `${nome}: non ancora`);
+    assert.deepEqual(animazioni.at(-1).opzioni, { duration: 150, easing: ANDAMENTO_CURSORE, fill: 'forwards' }, `annunciato ${durata}: la curva dura 150 ms`);
+    clock.avanzaTutto(73);
+    assert.equal(s.nodo.querySelectorAll('.anello').length, 0, `annunciato ${durata}: non ancora`);
     clock.avanzaTutto(1);
-    assert.equal(s.nodo.querySelectorAll('.anello').length, 1, `${nome}: l anello a ${inizioAnello(durata)} ms`);
+    assert.equal(s.nodo.querySelectorAll('.anello').length, 1, `annunciato ${durata}: l anello a 74 ms`);
   }
-  { // breve, arrivato tardi ma entro durata+220: niente curva (è già arrivato), l anello sì, già avanti
+  { // arrivato tardi ma entro durata+220: niente curva (è già arrivato), l anello sì, già avanti
     const { canale, animazioni, s, ora } = scena();
     canale.arriva(annuncio({ ...v, punto: { x: 300, y: 200 }, t0: ora() - 5000 }));
-    canale.arriva(annuncio({ ...v, t0: ora() - 460, durata: 255 }));
+    canale.arriva(annuncio({ ...v, t0: ora() - 300, durata: 150 }));
     assert.equal(animazioni.length, 0);
     const a = s.nodo.querySelectorAll('.anello');
-    assert.equal(a.length, 1); assert.equal(a[0].style.animationDelay, '-334ms');
+    assert.equal(a.length, 1); assert.equal(a[0].style.animationDelay, '-226ms');
   }
-  { // breve, oltre durata+220: nessun anello, cursore sul punto
+  { // oltre durata+220: nessun anello, cursore sul punto
     const { canale, animazioni, s, ora } = scena();
     canale.arriva(annuncio({ ...v, punto: { x: 300, y: 200 }, t0: ora() - 5000 }));
-    canale.arriva(annuncio({ ...v, t0: ora() - 476, durata: 255 }));
+    canale.arriva(annuncio({ ...v, t0: ora() - 371, durata: 150 }));
     assert.equal(animazioni.length, 0);
-    assert.equal(s.nodo.querySelectorAll('.anello').length, 0, '476 > 255+220');
+    assert.equal(s.nodo.querySelectorAll('.anello').length, 0, '371 > 150+220');
     assert.equal(s.nodo.querySelector('.cursore').style.transform, trasla(896, 598));
   }
 });

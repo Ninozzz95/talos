@@ -114,7 +114,7 @@ export function leggiChiaviConAmbito(testo) {
    (`codex-rs/tui/src/get_git_diff.rs:58-62`). Vengono DOPO l'ambiente della riga: la riga non li toglie. */
 const SENZA_RETE = Object.freeze({ GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' });
 /** Git lanciato SENZA shell: `null` se non c'è o non risponde (mai un'eccezione); codice 1 = nessuna chiave, la risposta normale. */
-function eseguiGitReale(argomenti, cartella, ambienteDellaRiga = {}) {
+export function eseguiGitReale(argomenti, cartella, ambienteDellaRiga = {}) {
   return new Promise((risolvi) => {
     let figlio;
     try {

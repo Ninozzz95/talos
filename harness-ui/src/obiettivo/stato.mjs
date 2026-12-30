@@ -107,6 +107,8 @@ export function obiettivoValido(valore) {
   if (Object.hasOwn(valore, 'fileScritti') && !(Array.isArray(valore.fileScritti) && valore.fileScritti.length <= FILE_SCRITTI_MASSIMI && valore.fileScritti.every(percorsoScritto))) return false;
   // G6-REV-03: i giri del ciclo all'ultima ripresa della persona (da lì riparte il conto per «bloccato»)
   if (Object.hasOwn(valore, 'giriAllaRipresa') && !(Number.isSafeInteger(valore.giriAllaRipresa) && valore.giriAllaRipresa >= 0)) return false;
+  // Riga 89: il segnalibro dei sotto-agenti, cioè i token dei discendenti già contati (fuori da `ciclo`; assente negli obiettivi di prima)
+  if (Object.hasOwn(valore, 'tokenDiscendenti') && !(Number.isSafeInteger(valore.tokenDiscendenti) && valore.tokenDiscendenti >= 0)) return false;
   return Number.isSafeInteger(valore.revisione) && valore.revisione >= 1;
 }
 
@@ -222,7 +224,7 @@ export function conContratto(obiettivo, contratto, { adesso, dallaPersona = true
  * Solo su un obiettivo che non è «fatto».
  * @returns {{ok:true, obiettivo:object}|{ok:false, motivo:string}}
  */
-export function conCiclo(obiettivo, ciclo, { adesso, scritti = [] }) {
+export function conCiclo(obiettivo, ciclo, { adesso, scritti = [], discendenti }) {
   if (!obiettivo) return no('goal-not-set');
   if (obiettivo.stato === 'fatto') return no('goal-already-done');
   if (!cicloValido(ciclo)) throw new TypeError('conCiclo: conto del ciclo non valido');
@@ -230,7 +232,9 @@ export function conCiclo(obiettivo, ciclo, { adesso, scritti = [] }) {
      primi. Il giudice li rilegge con l'impronta di ADESSO: il codice scritto al giro 2 resta una prova anche se al giro 3 l'agente
      ha solo eseguito le prove (Codex tiene il diff dell'intero compito, non dell'ultimo turno). */
   const fileScritti = [...new Set([...(Array.isArray(scritti) ? scritti : []).filter(percorsoScritto), ...(obiettivo.fileScritti ?? [])])].slice(0, FILE_SCRITTI_MASSIMI);
-  return { ok: true, obiettivo: passa(obiettivo, { ciclo, ...(fileScritti.length ? { fileScritti } : {}) }, adesso) };
+  // Riga 89: `discendenti` è il segnalibro nuovo dei sotto-agenti, salvato insieme al conto che lo contiene
+  const segnalibro = Number.isSafeInteger(discendenti) ? { tokenDiscendenti: discendenti } : {};
+  return { ok: true, obiettivo: passa(obiettivo, { ciclo, ...segnalibro, ...(fileScritti.length ? { fileScritti } : {}) }, adesso) };
 }
 
 /**

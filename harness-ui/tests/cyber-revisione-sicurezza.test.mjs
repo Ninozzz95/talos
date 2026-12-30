@@ -195,7 +195,8 @@ test('A2 — il commit non si blocca mai: scoperte alte, revisore che si rompe, 
   for (const [nome, revisore] of Object.entries(revisori)) {
     for (const via of ['commit', 'commitPreparato']) {
       const { base, g } = repoVero(t);
-      const servizio = creaServizioGit({ cartellaDiSessione: () => base, tempoRevisioneMs: 200 });
+      // only the silent reviewer must hit the cap: on a loaded machine 200 ms also cut off the one that answers
+      const servizio = creaServizioGit({ cartellaDiSessione: () => base, tempoRevisioneMs: nome === 'muto' ? 200 : 60_000 });
       const impronta = via === 'commitPreparato' ? (await servizio.stato({ sessionId: 's' })).impronta : undefined;
       const esito = via === 'commit'
         ? await servizio.commit({ sessionId: 's', percorsi: ['a.js'], messaggio: 'm', revisore })

@@ -10,12 +10,21 @@
    client collegato che la dichiara la chiamata dei seguiti non parte (zero spesa) e l'evento non si consegna: il telefono di oggi non la
    dichiara, la finestra del PC sì (`legacy/app.js`, all'apertura del flusso, come `chiamata-dal-testo`). */
 export const CAPACITA_SEGUITI = 'talos.seguiti';
-export const CAPACITA_DEI_CLIENT = Object.freeze(['chiamata-dal-testo', CAPACITA_SEGUITI]);
+/* Riga 316: il client sa mostrare una carta di permesso rimandata e darle un sì valido. Conta solo per i telefoni in controllo remoto
+   (`session-registry-permesso-tardivo.mjs`): l'app pubblica non la dichiara, e con lei collegata il permesso ferma il giro come prima. */
+export const CAPACITA_PERMESSO_TARDIVO = 'permesso-tardivo';
+export const CAPACITA_DEI_CLIENT = Object.freeze(['chiamata-dal-testo', CAPACITA_SEGUITI, CAPACITA_PERMESSO_TARDIVO]);
 
-/** Le capacità dichiarate (elenco o stringa separata da virgole), filtrate sulla lista chiusa. */
-export function capacitaDichiarate(valori) {
+/** Il segno interno di chi ascolta dal controllo remoto. È un `Symbol` apposta: da JSON o da un indirizzo non arriva mai, quindi nessun
+ *  client può darselo o toglierselo. Lo mette solo `daDispositivo`, che dice TALOS. */
+export const DISPOSITIVO_REMOTO = Symbol('dispositivo-remoto');
+
+/** Le capacità dichiarate (elenco o stringa separata da virgole), filtrate sulla lista chiusa. Ciò che non è testo si ignora. */
+export function capacitaDichiarate(valori, { daDispositivo = false } = {}) {
   const elenco = Array.isArray(valori) ? valori : typeof valori === 'string' ? valori.split(',') : [];
-  return new Set(elenco.map((v) => String(v).trim()).filter((v) => CAPACITA_DEI_CLIENT.includes(v)));
+  const dichiarate = new Set(elenco.filter((v) => typeof v === 'string').map((v) => v.trim()).filter((v) => CAPACITA_DEI_CLIENT.includes(v)));
+  if (daDispositivo === true) dichiarate.add(DISPOSITIVO_REMOTO);
+  return dichiarate;
 }
 
 /** La capacità che serve per vedere un evento, o `null`. */

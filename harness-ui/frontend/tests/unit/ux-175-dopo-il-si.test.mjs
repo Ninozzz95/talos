@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { completaAzioni } from '../../src/components/azioni-di-replay.js';
 import { documento, orologio } from './aiuto-dom-blocchi.mjs';
 
 /*
@@ -261,8 +262,8 @@ test('UX175-N1g — ricarica vera: il confine della rigiocata riassume col rinvi
   const aggiornaSegmento = new Function('state', 'assicuraInvolucroSegmento', 'segmentiRinviati', 'segmentoVivo', 'avvioDopoIlSi', 'performance', 'Date',
     `${funzioneDiApp('aggiornaRiassuntoSegmento')}; return aggiornaRiassuntoSegmento;`)(
     state, () => {}, rinviati, vivo, avvio, { now: () => 2_000 }, { now: () => 60_000 });
-  const aggiornaRinviati = new Function('segmentiRinviati', 'aggiornaRiassuntoSegmento', `${funzioneDiApp('aggiornaSegmentiRinviati')}; return aggiornaSegmentiRinviati;`)(
-    rinviati, aggiornaSegmento);
+  const aggiornaRinviati = new Function('segmentiRinviati', 'aggiornaRiassuntoSegmento', 'completaAzioni', `${funzioneDiApp('aggiornaSegmentiRinviati')}; return aggiornaSegmentiRinviati;`)(
+    rinviati, aggiornaSegmento, completaAzioni);
 
   const ricevuti = [];
   const segmento = { voci: [], wrapper: { card: { isConnected: true }, aggiorna: (x) => ricevuti.push(x) }, inizio: null };

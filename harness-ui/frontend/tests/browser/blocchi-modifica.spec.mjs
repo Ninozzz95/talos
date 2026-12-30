@@ -99,7 +99,7 @@ test(`UIG-247.R1 (${tema}) «Modifica…» → field → Enter → fake server �
     { type: 'RunFinished', threadId: ID, runId: 'r2', outcome: { type: 'success' } },
   ]);
   await expect(page.locator('#conversation .gu')).toHaveCount(1);
-  await expect(blocco(page).locator('.gu__versione')).toHaveText(/^v2 · ordinato, totale aggiunto/);
+  await expect(blocco(page).locator('.gu__versione:not(.gu__aggiornato)')).toHaveText(/^v2 · ordinato, totale aggiunto/);
   const esito = blocco(page).locator('.gu__modifica-esito');
   await expect(esito).toHaveText('✓ Modificato, ora è la v2 · Annulla');
   await expect(blocco(page).locator('.gu__modifica-attesa')).toHaveCount(0);

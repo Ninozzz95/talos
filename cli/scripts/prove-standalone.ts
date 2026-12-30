@@ -6,7 +6,7 @@
  * installed `talos` from an empty project folder, hermetic: private APPDATA/LOCALAPPDATA/HOME, memory credential store,
  * secret-named variables stripped, a local fake provider, and the refusing sink as proxy (nothing may leave 127.0.0.1).
  * Checks:
- *   1. `talos --version`, `talos doctor --json`, `talos model use`, `talos project trust`, `talos -p "hello"` succeed;
+ *   1. `talos --version`, `talos doctor --json`, `talos model use`, `talos -p "hello"` succeed, `talos project trust` asks a person;
  *      the turn reaches the fake provider and prints its answer;
  *   2. every module the installed CLI loads resolves INSIDE the install prefix (a load hook records them): nothing from
  *      the monorepo, nothing from the desktop or mobile folders;
@@ -23,6 +23,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {startFakeProvider} from '../test/acceptance/fake-provider.ts';
 import {sinkEnv,startRefusingSink} from '../test/acceptance/sink.ts';
 import {childEnvironment} from '../test/acceptance/profile.ts';
+import {trustTestProject} from './trust-test-profile.ts';
 
 const here=dirname(fileURLToPath(import.meta.url));
 const CLI=resolve(here,'..');const REPO=resolve(CLI,'..');
@@ -129,7 +130,9 @@ process.on('exit',()=>{appendFileSync(out,[...seen].join('\\n')+'\\n');});\n`);
   const doctor=talos(['doctor','--json']);
   try{const parsed=JSON.parse(doctor.stdout);pass('doctor',{exit:doctor.status,ok:parsed.ok,catalog:parsed.sections?.catalog?.state});}catch{fail('doctor',{exit:doctor.status,stderr:doctor.stderr.slice(0,500)});}
   const use=talos(['model','use','ollama:qwen3-coder-test','--scope','user']);use.status===0?pass('model use'):fail('model use',use.stdout+use.stderr);
-  const trust=talos(['project','trust','--include-nested']);trust.status===0?pass('project trust'):fail('project trust',trust.stdout+trust.stderr);
+  /* 22/12/2026: `talos project trust` asks a person on a terminal, and without one it must refuse; the folder is then decided by the test helper. */
+  const trust=talos(['project','trust','--include-nested']);trust.status!==0&&/TRUST_NEEDS_TERMINAL/u.test(trust.stdout+trust.stderr)?pass('project trust asks a person'):fail('project trust asks a person',trust.stdout+trust.stderr);
+  await trustTestProject({project:dirs.project!,env});
   /* The turn runs ASYNC: the fake provider lives in this process, and a synchronous child would block it (the first run
      of this proof timed out that way). */
   const turn=await new Promise<{status:number|null;stdout:string;stderr:string}>(done=>execFile(process.execPath,[main,'-p','hello standalone'],{cwd:dirs.project,env,encoding:'utf8',timeout:120_000},(error:any,stdout,stderr)=>done({status:error?(typeof error.code==='number'?error.code:null):0,stdout:String(stdout),stderr:String(stderr)})));
@@ -183,9 +186,12 @@ process.on('exit',()=>{appendFileSync(out,[...seen].join('\\n')+'\\n');});\n`);
       /* review E4/E7: a profile that was not prepared measures another start, and what the older release asks of the network is
          not this package's: its requests leave the sink's list, the check «no outbound request» is about the package */
       const asReference=async<T>(run:()=>T|Promise<T>)=>{const seen=sink.hits.length;try{return await run();}finally{sink.hits.length=seen;}};
-      const prepare=(s:Side)=>[['model','use','ollama:qwen3-coder-test','--scope','user'],['project','trust','--include-nested']]
-        .map(args=>spawnSync(process.execPath,[s.main,...args],{cwd:s.cwd,env:s.env,encoding:'utf8',timeout:120_000})).find(run=>run.status!==0)?.stderr??null;
-      const unprepared=prepare(sides.now)??await asReference(()=>prepare(sides.before));
+      const prepare=async(s:Side)=>{
+        await trustTestProject({project:s.cwd,env:s.env});
+        const use=spawnSync(process.execPath,[s.main,'model','use','ollama:qwen3-coder-test','--scope','user'],{cwd:s.cwd,env:s.env,encoding:'utf8',timeout:120_000});
+        return use.status===0?null:use.stderr;
+      };
+      const unprepared=await prepare(sides.now)??await asReference(()=>prepare(sides.before));
       if(unprepared!==null){fail(CHECK,`a profile was not prepared: ${unprepared.slice(0,400)}`);}
       else{
       /* one start: from the spawn to a ready composer (the first launch of a profile plays the boot, a key skips it), then an orderly exit */

@@ -38,7 +38,9 @@ async function giro(cartella, percorsi, permessiScelto = 'Full access', primaLeg
   });
   const { sessionId } = registro.avvia('task-7c', { permessiScelto });
   const carte = [];
+  const avvisi = [];
   registro.iscriviti(sessionId, (e) => {
+    if (e.type === 'CUSTOM' && e.name === 'talos.senza-carta') avvisi.push(e.value);
     if (e.type !== 'ApprovalRequested') return;
     carte.push(e);
     registro.rispondiApprovazione(sessionId, e.requestId, false);
@@ -61,7 +63,7 @@ async function giro(cartella, percorsi, permessiScelto = 'Full access', primaLeg
     cartella, task: { consegna: 'prova' }, modello: 'x', chiave: 'y', fetchDiRete,
     livelloAccesso: input.livelloAccesso, permessiPerAttrezzo: input.permessiPerAttrezzo, chiediApprovazioneFn: input.chiediApprovazioneFn, hookFn: input.hookFn,
   });
-  return { livello: input.livelloAccesso, carte, ms: performance.now() - t0, scritto: (p) => existsSync(join(cartella, p)) };
+  return { livello: input.livelloAccesso, carte, avvisati: avvisi.filter((v) => v.genere === 'git').flatMap((v) => v.file.map((f) => f.percorso ?? f)).sort(), ms: performance.now() - t0, scritto: (p) => existsSync(join(cartella, p)), annulla: () => registro.annullaModifiche(sessionId, avvisi.at(-1).annulla) };
 }
 
 const GANCI_E_CONFIG = ['.git/hooks/pre-commit', '.git/config', '.git/hooks/post-checkout', '.git/modules/sub/hooks/pre-push', '.git/modules/sub/config', '.git/config.worktree', 'sotto/.git/hooks/pre-commit'];
@@ -105,13 +107,15 @@ test('7c SOTTOMODULI — un nome con la barra e i sottomoduli annidati hanno la 
   assert.equal(eGancioOConfigurazioneDiGit(cartella, '.git/worktrees/copia/logs/config'), false);
 });
 
-test('7c SOTTOMODULI DA CAPO A FONDO — in Accesso pieno il gancio di un sottomodulo con la barra porta la carta, il resto no', async () => {
-  const cartella = progetto();
-  const esito = await giro(cartella, [...SOTTOMODULI, ...CON_MODULES]);
+/* owner 20/12/2026 (DECISIONE-OWNER-2026-12-20): in Accesso pieno queste scritture non chiedono più; la persona vede un avviso con «Annulla»
+   (accesso-pieno-senza-carta-git.test.mjs). Il confine fra ganci e nomi simili si prova sull'avviso: c'è per i primi, manca per gli altri. Fuori
+   da Accesso pieno le scritture dirette in `.git` sono libere dalla 155 (04/11/2026) e restano così. */
+test('7c SOTTOMODULI DA CAPO A FONDO, Accesso pieno: nessuna carta, tutto scritto, l\'avviso solo per i ganci veri (owner 20/12/2026)', async () => {
+  const esito = await giro(progetto(), [...SOTTOMODULI, ...CON_MODULES]);
   assert.equal(esito.livello, 'accesso-pieno');
-  assert.deepEqual(esito.carte.map((c) => c.azione?.percorso).sort(), [...SOTTOMODULI].sort());
-  assert.equal(esito.scritto('.git/modules/lib/foo/hooks/pre-push'), false);
-  for (const p of CON_MODULES) assert.equal(esito.scritto(p), true, `${p} scritto senza carta`);
+  assert.deepEqual(esito.carte, []);
+  for (const p of [...SOTTOMODULI, ...CON_MODULES]) assert.equal(esito.scritto(p), true, p);
+  assert.deepEqual(esito.avvisati, [...SOTTOMODULI].sort());
 });
 
 test('7c PERCORSO CHE NON SI RISOLVE — si giudica a parole: `.git` chiede, il resto no', () => {
@@ -125,15 +129,12 @@ test('7c PERCORSO CHE NON SI RISOLVE — si giudica a parole: `.git` chiede, il 
   }
 });
 
-test('7c ROSSA→VERDE — in Accesso pieno `scrivi` su `.git/hooks/*` e `.git/config` porta la carta; col no il file non compare', async () => {
-  const cartella = progetto();
+test('7c — in Accesso pieno `scrivi` su `.git/hooks/*` e `.git/config` non chiede più (owner 20/12/2026)', async () => {
   const tutti = [...GANCI_E_CONFIG, ...VENTI_SCRITTURE];
-  const esito = await giro(cartella, tutti);
+  const esito = await giro(progetto(), tutti);
   assert.equal(esito.livello, 'accesso-pieno');
-  assert.deepEqual(esito.carte.map((c) => c.azione?.percorso).sort(), [...GANCI_E_CONFIG].sort(), 'una carta per gancio o configurazione, nessuna per il resto');
-  for (const c of esito.carte) assert.equal(c.azione?.fileDiControllo, true);
-  for (const p of GANCI_E_CONFIG) assert.equal(esito.scritto(p), false, `${p}: no della persona, non scritto`);
-  for (const p of VENTI_SCRITTURE) assert.equal(esito.scritto(p), true, `${p} scritto senza carta`);
+  assert.deepEqual(esito.carte, []);
+  for (const p of tutti) assert.equal(esito.scritto(p), true, p);
 });
 
 test('7c MISURA 375 — le 20 scritture di ogni giorno in Accesso pieno: 0 carte, 0 doppie, tempo nel registro', async () => {
@@ -142,9 +143,10 @@ test('7c MISURA 375 — le 20 scritture di ogni giorno in Accesso pieno: 0 carte
   console.log(`# 7c misura: 20 scritture, carte ${esito.carte.length}, ${esito.ms.toFixed(1)} ms`);
 });
 
-test('7c DOPPIA — la stessa scrittura del gancio due volte: due carte, una per chiamata (nessun sì ricordato col no)', async () => {
+test('7c DOPPIA — la stessa scrittura del gancio due volte in Accesso pieno: nessuna carta, e l\'avviso solo per quella che lo cambia (owner 20/12/2026)', async () => {
   const esito = await giro(progetto(), ['.git/hooks/pre-commit', '.git/hooks/pre-commit']);
-  assert.equal(esito.carte.length, 2);
+  assert.equal(esito.carte.length, 0);
+  assert.deepEqual(esito.avvisati, ['.git/hooks/pre-commit']);
 });
 
 /* Il file `.git` di un sottomodulo o di una copia di lavoro (`gitdir: …`) e i file `commondir` e `gitdir` di una copia di lavoro
@@ -205,21 +207,16 @@ test('7c PUNTATORI E COLLEGAMENTI — conta sia il nome scritto sia il file vero
   assert.equal(eGancioOConfigurazioneDiGit(cartella, 'src/vero.txt'), false);
 });
 
-test('7c PUNTATORI DA CAPO A FONDO — in Accesso pieno una carta per puntatore, nessuna per i nomi simili; col no il file resta com\'era', async () => {
+test('7c PUNTATORI DA CAPO A FONDO, Accesso pieno: nessuna carta, tutto scritto, l\'avviso per ogni puntatore (owner 20/12/2026)', async () => {
   const cartella = conPuntatori();
-  const prima = readFileSync(join(cartella, 'vendor/lib/.git'), 'utf8');
-  const scritture = [...PUNTATORI.map((percorso) => ({ percorso, contenuto: 'gitdir: ../../altrove\n' })), ...NOMI_SIMILI.filter((p) => !['.git', 'sotto/.git'].includes(p))];
-  const esito = await giro(cartella, scritture, 'Full access', ['vendor/lib/.git']);
-  assert.equal(esito.livello, 'accesso-pieno');
-  assert.deepEqual(esito.carte.map((c) => c.azione?.percorso).sort(), [...PUNTATORI].sort());
-  for (const c of esito.carte) assert.equal(c.azione?.fileDiControllo, true);
-  assert.equal(readFileSync(join(cartella, 'vendor/lib/.git'), 'utf8'), prima);
-  for (const p of ['nuovo/.git', '.git/worktrees/w/commondir', '.git/commondir']) assert.equal(esito.scritto(p), false, p);
-  for (const p of ['gitdir', 'src/gitdir', '.gitignore', '.gitmodules']) assert.equal(esito.scritto(p), true, `${p} scritto senza carta`);
+  const esito = await giro(cartella, PUNTATORI.map((percorso) => ({ percorso, contenuto: 'gitdir: ../../altrove\n' })), 'Full access', ['vendor/lib/.git']);
+  assert.deepEqual(esito.carte, []);
+  for (const p of PUNTATORI) assert.equal(readFileSync(join(cartella, p), 'utf8'), 'gitdir: ../../altrove\n', p);
+  assert.deepEqual(esito.avvisati, [...PUNTATORI].sort());
 });
 
 const gitPresente = spawnSync('git', ['--version'], { windowsHide: true }).status === 0;
-test('7c PUNTATORI CON GIT — senza un sì la cartella dei ganci del sottomodulo non cambia', { skip: !gitPresente && 'git assente' }, async () => {
+test('7c PUNTATORI CON GIT — in Accesso pieno la cartella dei ganci cambia con l\'avviso, e «Annulla» la rimette (owner 20/12/2026)', { skip: !gitPresente && 'git assente' }, async () => {
   const cartella = progetto();
   const git = (cwd, ...a) => spawnSync('git', a, { cwd, windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } });
   const bene = (r) => assert.equal(r.status, 0, r.stderr);
@@ -233,6 +230,9 @@ test('7c PUNTATORI CON GIT — senza un sì la cartella dei ganci del sottomodul
   const prima = ganci();
   assert.match(prima, /\.git\/modules\/vendor\/lib\/hooks$/u);
   const esito = await giro(cartella, [{ percorso: 'vendor/lib/.git', contenuto: 'gitdir: ../../altrove\n' }], 'Full access', ['vendor/lib/.git']);
+  assert.equal(esito.carte.length, 0);
+  assert.notEqual(ganci(), prima);
+  assert.deepEqual(esito.avvisati, ['vendor/lib/.git']);
+  assert.equal((await esito.annulla()).ok, true);
   assert.equal(ganci(), prima, readFileSync(join(cartella, 'vendor/lib/.git'), 'utf8'));
-  assert.equal(esito.carte.length, 1);
 });

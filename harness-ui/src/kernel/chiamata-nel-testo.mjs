@@ -11,6 +11,7 @@
  */
 
 import { REGISTRO_FORNITORI } from '../provider-registry.mjs'
+import { argomentiInvoke, codaInvoke, creaFiltroInvoke } from './chiamata-invoke-in-coda.mjs' // row 34: the `<invoke name="...">` form
 
 /*
  * «Modello locale»: UN predicato condiviso (contratto R-34, CLI 30/10 — niente elenco di prefissi a mano). `local:` e `locale-ospite:`
@@ -57,9 +58,12 @@ const BLOCCO_JSON = /<tool_call>\s*(\{[\s\S]*\})\s*<\/tool_call>\s*$/u
 /**
  * @param {string} testo  il testo della risposta del modello (solo quello: mai il risultato di un attrezzo)
  * @param {string[]} nomiOfferti  i nomi degli attrezzi mandati al modello in questa richiesta
- * @returns {null | { nome: string, forma: 'glm' | 'json', frammento: string, pulito: string }}
+ * @returns {null | { nome: string, forma: 'glm' | 'json' | 'invoke', frammento: string, pulito: string }}
  */
 export function codaChiamataNelTesto(testo, nomiOfferti) {
+    return codaGlmOJson(testo, nomiOfferti) ?? codaInvoke(testo, nomiOfferti)
+}
+function codaGlmOJson(testo, nomiOfferti) {
     const t = typeof testo === 'string' ? testo : ''
     const offerti = new Set((Array.isArray(nomiOfferti) ? nomiOfferti : []).filter((n) => typeof n === 'string' && n))
     if (!t || offerti.size === 0 || !CHIUSURA_IN_CODA.test(t)) return null
@@ -98,6 +102,7 @@ function valoreGlm(v, definizione) {
 }
 export function argomentiDalFrammento(c, parametri) {
     if (!c || typeof c.frammento !== 'string') return null
+    if (c.forma === 'invoke') return argomentiInvoke(c.frammento, parametri)
     let argomenti = null
     if (c.forma === 'json') {
         const json = /<tool_call>\s*(\{[\s\S]*\})\s*<\/tool_call>/u.exec(c.frammento)?.[1]
@@ -173,7 +178,25 @@ function fineUltimaChiusura(testo) {
     return fine
 }
 
+/** Row 34: the filter of the GLM and JSON forms as it was, then the one of the invoke form on what the first lets out. */
 export function creaFiltroChiamataNelTesto(nomiOfferti) {
+    const base = creaFiltroGlmEJson(nomiOfferti)
+    const invoke = creaFiltroInvoke(nomiOfferti)
+    return {
+        scrivi: (pezzo = '') => invoke.scrivi(base.scrivi(pezzo)),
+        inAttesaDiAttacco: base.inAttesaDiAttacco,
+        rilascia: () => invoke.scrivi(base.rilascia()),
+        chiudiInterrotto() {
+            const b = base.chiudiInterrotto(), prima = invoke.scrivi(b.testo), { testo, interrotta } = invoke.chiudiInterrotto()
+            return { testo: prima + testo, interrotta: interrotta ? { ...interrotta, frammento: interrotta.frammento + (b.interrotta?.frammento ?? '') } : b.interrotta }
+        },
+        chiudi(tagliata = false) { // `tagliata`: the token cap cut the answer; the GLM and JSON forms do not look at it
+            const b = base.chiudi(), prima = invoke.scrivi(b.testo), i = invoke.chiudi(tagliata), fermata = i.interrotta ? { interrotta: i.interrotta } : {}
+            return b.tolta ? { testo: prima + i.grezzo, tolta: b.tolta, grezzo: prima + i.grezzo + b.grezzo, ...fermata } : { testo: prima + i.testo, tolta: i.tolta, grezzo: prima + i.grezzo, ...fermata }
+        },
+    }
+}
+function creaFiltroGlmEJson(nomiOfferti) {
     const offerti = (Array.isArray(nomiOfferti) ? nomiOfferti : []).filter((n) => typeof n === 'string' && n)
     const insieme = new Set(offerti)
     let tenuto = ''

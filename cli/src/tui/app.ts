@@ -50,7 +50,7 @@ import {answersRows} from './components/question-receipt.ts';
 import {planReceiptRows} from './components/plan-receipt.ts';
 import {dialogueRows} from './components/agent-dialogue.ts';
 import {cardKeysOf,openQuestionCard,questionCardClick,questionCardKey,questionCardTick,type CardOutcome,type QuestionCardState} from './question-card.ts';
-import {fitCardRows} from './card-fit.ts';
+import {fitCardRows} from './card-fit.ts';import {asideNote,asideRows,createCardKeys,createQuestionDesk,isAsideKey,type QuestionDesk} from './question-aside.ts';import {isWorldChanged,noteDrawn,onlyOnce,PERSON_AT_THE_KEYS,shownApproval,type ShownApproval} from './approval-world.ts';
 import {questionCardRows} from './question-card-rows.ts';
 import {openPlanCard,planCardClick,planCardKey,planCardRows,type PlanCardState,type PlanOutcome} from './plan-card.ts';
 import {elicitCardClick,elicitCardKey,elicitCardRows,openElicitCard,type ElicitCardState,type ElicitOutcome} from './elicit-card.ts';
@@ -83,7 +83,7 @@ import type {McpServerView} from '../services/mcp-facade.ts';
 import type {HookView} from '../services/hook-facade.ts';
 import type {PluginView} from '../services/plugin-facade.ts';
 import {unavailableContextStatus} from '../runtime/context-status.ts';
-import {type SystemView,systemTabBody,processesRedraw,automationsSheet,devicesSheet,processesSheet,doctorSheet,forgeSheet,researchSheet,projectsSheet,capabilitySheet,boardSheet,contextSheet,homeSheet,leaveSheet,shelfSheet,usageSheet,busySheet,clearSheet,copySheet,diffSheet,helpSheet,librarySheet,memorySheet,notesSheet,permissionsSheet,queueSheet,tasksSheet,compactSheet,modelSheet,providerSheet,effortSheet,exportSheet,bugSheet,bugConfirmSheet,forkSheet,undoSheet,sizeText,historySheet,planSheet,renameSheet,resumeSheet,retrySheet,sheetStep,type SheetAction,type SheetState} from './panel/commands.ts';
+import {trustAsker,type SystemView,systemTabBody,processesRedraw,automationsSheet,devicesSheet,processesSheet,doctorSheet,forgeSheet,researchSheet,projectsSheet,capabilitySheet,boardSheet,contextSheet,homeSheet,leaveSheet,shelfSheet,usageSheet,busySheet,clearSheet,copySheet,diffSheet,helpSheet,librarySheet,memorySheet,notesSheet,permissionsSheet,queueSheet,tasksSheet,compactSheet,modelSheet,providerSheet,effortSheet,exportSheet,bugSheet,bugConfirmSheet,forkSheet,undoSheet,sizeText,historySheet,planSheet,renameSheet,resumeSheet,retrySheet,sheetStep,type SheetAction,type SheetState} from './panel/commands.ts';
 import {copyText} from './clipboard.ts';
 import {openInBrowser} from '../provider/openrouter-login.ts';
 import {bugDiagnostics,openBugReport,prepareCheckedBugReport,saveBugReport} from '../report/bug-report.ts';
@@ -122,7 +122,7 @@ import {bootPlan,branchFrom,currentBuildId,type BootPlan} from './launch-state.t
 import {sessionDigest,sessionTurns} from '../sessions/digest.ts';
 import {CLI_VERSION,TALOS_BASE_COMMIT} from '../version.ts';
 import {KEYBINDINGS,cyclePermissionMode,resolveKeybinding,sanitizeInputText,splitInputChunk,type Keybinding} from './keybindings.ts';
-import {researchEditRows,researchEditStep,APPROVAL_DEFAULT_SELECTED,approvalCardRows,approvalChoicesFor,approvalClickChoice,approvalDefaultSelected,approvalDialogModel,approvalInputGate,approvalKeyOutcome} from './overlays/approval-dialog.ts';
+import {researchEditRows,researchEditStep,APPROVAL_DEFAULT_SELECTED,approvalCardRows,cardChoices,approvalClickChoice,approvalDefaultSelected,approvalDialogModel,approvalInputGate,approvalKeyOutcome} from './overlays/approval-dialog.ts';
 import type {UserApprovalChoice} from './approval.ts';
 import {fitOverlay,renderFittedOverlay,renderOverlay,type FittedOverlay,type OverlayContent} from './overlays/scroll-window.ts';
 import {commitModelSelection,createModelPickerModel,modelPickerOverlay,type ModelPickerModel} from './overlays/model-picker.ts';
@@ -166,7 +166,7 @@ import {createTrustAuthority} from '../security/trust-authority.ts';
 import {createSessionMetadataStore,sessionMetadataRoot} from '../sessions/metadata-store.ts';
 import {moveSelection,type SelectionState} from './selection-list.ts';
 import {createTuiSessionController,TuiNotReadyError,type PendingTuiApproval,type PendingTuiElicitation,type PendingTuiPlan,type PendingTuiQuestion,type PendingAgentQuestion,type TuiQueuedAction,type TuiQueueEntry,type TuiSteerState,type TuiKernelQueue} from './session-controller.ts';
-import {queuedTranscriptItems} from './queued-items.ts';
+import {queueEntriesOf,queuedTranscriptItems,SEND_NOW_TOAST} from './queued-items.ts';import type {CliSendNowResult} from '../runtime/send-now.ts';import {editOnScreen,isKernelEdit,runQueueEdit} from './queue-edit.ts';import {followQueue,runQueueMove} from './queue-move.ts';
 import {helpCommands,parseSlashCommand,SLASH_COMMANDS} from './slash-commands.ts';
 import {deepEstimateLines,deepResultLines,deepScanArgs,securityLocalLines,securityReviewDiff,securityReviewPlan} from './security-command.ts'; // TALOS Cyber A2: /security; A3: /security deep
 import {parseWorkingWindowArgument,workingWindowLines} from './working-window.ts';
@@ -574,14 +574,14 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
      * closes over the previous render, so routing by render state made a key's target depend on paint timing).
      */
     const clockRef:{current:()=>number}=React.useRef(props.clock??Date.now);
-    const approvalShownRef:{current:{requestId:string;shownAt:number;answered:boolean}|null}=React.useRef(null);
+    const approvalShownRef:{current:ShownApproval|null}=React.useRef(null);
     /*
      * Stage 3 (owner 01-02/10): the model's question card (question-card.ts). As for approvals, what the key handler needs is
      * in refs set when the question arrives, and the card has the same grace: for APPROVAL_GRACE_MS after it first shows,
      * keys still go to the composer (Claude Code #72614: a key typed as the card appears never picks an option). The clock
      * starts when the card is shown (the desktop's rule), with the person's setting (ui.questionTimeout).
      */
-    const questionRef:{current:QuestionCardState|null}=React.useRef(null);
+    const questionRef:{current:QuestionCardState|null}=React.useRef(null);const [questionDesk]:[QuestionDesk,unknown]=React.useState(createQuestionDesk);
     const [questionCard,setQuestionCard]=React.useState(null as QuestionCardState|null);
     const questionShownRef:{current:{requestId:string;shownAt:number;answered:boolean}|null}=React.useRef(null);
     const questionTimeoutRef:{current:UiQuestionTimeout}=React.useRef(props.questionTimeout??'5m');
@@ -767,12 +767,12 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
     const pageLoaderRef=React.useRef(createPageLoader<SheetState>());
     const setSheet=(given:SheetState|null)=>{
       if(!pageLoaderRef.current.letThrough(given,Boolean(sheetRef.current?.context?.loading)))return;
-      const next=given&&COMMAND_PAGES.has(given.name)&&!given.panel.page?asPage(given):given;sheetRef.current=next;setSheetState(next);
+      const next=given&&COMMAND_PAGES.has(given.name)&&!given.panel.page?asPage(given):given;sheetRef.current=next;setSheetState(next);if(!editOnScreen(next))void controllerRef.current?.queueEdits?.cancel();/* row 316, T3: however the editor closed */
       /* a notice said while a page was loading belongs to the page that comes (Frontend 01/11) */
       if(next&&next.name!=='loading'&&pageNoteOwnerRef.current==='loading')pageNoteOwnerRef.current=next.name;
       /* suite 01/11 (s70): what was typed while the page loaded (a search started at once) reaches the page that comes, in order */
-      if(next?.name!=='loading'&&typedWhileLoadingRef.current.length){const keys=typedWhileLoadingRef.current;typedWhileLoadingRef.current=[];
-        if(next)queueMicrotask(()=>{for(const sheetKey of keys){const now=sheetRef.current;if(!now||now.name==='loading')return;runSheetStepRef.current?.(panelKey(now.panel,sheetKey));}});}
+      if(next?.name!=='loading'&&next?.context?.queueWait===undefined&&typedWhileLoadingRef.current.length){const keys=typedWhileLoadingRef.current;typedWhileLoadingRef.current=[];
+        if(next)queueMicrotask(()=>{for(const sheetKey of keys){const now=sheetRef.current;if(!now||now.name==='loading')return;if(now.context?.queueWait!==undefined){typedWhileLoadingRef.current.push(sheetKey);continue;}runSheetStepRef.current?.(panelKey(now.panel,sheetKey));}});}
     };
     const typedWhileLoadingRef:{current:SheetKey[]}=React.useRef([]);
     const runSheetStepRef:{current:((step:PanelStep)=>void)|null}=React.useRef(null);
@@ -787,13 +787,12 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
     },task);
 
     /* stage 7.14: an open /queue sheet follows the queue (a turn that ends sends from it), keeping its row of edit or delete */
-    /* F-Q1: /queue lists the messages waiting in the kernel's queue (`kernel:` ids, no «move up»: they all go in together, owner
-       03/10) before the CLI's own queue */
-    const queueSheetEntries=()=>[...(controllerRef.current?.kernelQueue().items??[]).filter((item:any)=>item.origin==='person'&&item.text).map((item:any)=>({id:`kernel:${item.id}`,kind:'prompt' as const,text:item.text as string,inTurn:true})),...(controllerRef.current?.queueEntries()??[])];
+    /* F-Q1: /queue lists the messages waiting in the kernel's queue (`kernel:` ids) before the CLI's own queue; row 316, T5: each
+       is put in order on its own (tui/queue-move.ts) */
+    const queueSheetEntries=()=>queueEntriesOf(controllerRef.current?.kernelQueue(),controllerRef.current?.queueEntries()??[],controllerRef.current?.queueMoves.kernelDoor());
     const refreshQueueSheet=()=>{
       const open=sheetRef.current;if(open?.name!=='queue')return;
-      const body=open.panel.tabs[0]!.body;const fresh=queueSheet(queueSheetEntries(),{sel:body.kind==='list'?body.sel:0});
-      setSheet({...fresh,...(open.context?{context:open.context}:{}),panel:{...fresh.panel,edit:open.panel.edit??null,confirmDel:open.panel.confirmDel??null}});
+      setSheet(followQueue(open,queueSheet(queueSheetEntries(),{atEnd:prefs.readAtEnd()})));
     };
     const effortRowRef:{current:TuiModel|null}=React.useRef(null);
     const [exitPrompt,setExitPrompt]=React.useState(null as number|null);
@@ -978,15 +977,15 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       onApproval:(next:PendingTuiApproval|null)=>{developmentLog('ui.approval',{requestId:next?.requestId??null,action:next?.action??null,reason:next?.reason??null},'info','tui');
         props.terminalNotifications?.approval(next?.requestId??null);
         /* R3 approval key race: the grace starts when a request is first shown, not on every redraw. */
-        pendingRef.current=next;
-        if(!next)approvalShownRef.current=null;
-        else if(approvalShownRef.current?.requestId!==next.requestId){approvalShownRef.current={requestId:next.requestId,shownAt:clockRef.current(),answered:false};approvalUiRef.current={expanded:false,selected:approvalDefaultSelected(approvalChoicesFor(next.action))};}
+        const fresh=approvalShownRef.current?.requestId!==next?.requestId,selected=next?approvalDefaultSelected(cardChoices(next)):APPROVAL_DEFAULT_SELECTED,setAside=questionDesk.aside(next);pendingRef.current=next;
+        approvalShownRef.current=next?shownApproval(approvalShownRef.current,next,clockRef.current()):null; /* row 316: the same card shown again, now with its note, keeps the choice, the review and its place */
+        if(next&&fresh){approvalUiRef.current={expanded:false,selected};researchEditRef.current=null;}else if(next&&onlyOnce(next)){/* T8: two choices left, and no field: the highlight stays on one of them */approvalUiRef.current={...approvalUiRef.current,selected:Math.min(approvalUiRef.current.selected,1)};researchEditRef.current=null;}
         return forScreen.immediate('approval',()=>{
         if(next)setTranscriptSearch(null);
-        setPending(next);setApprovalExpanded(false);setApprovalScroll(0);setApprovalSelected(next?approvalDefaultSelected(approvalChoicesFor(next.action)):APPROVAL_DEFAULT_SELECTED);
+        setPending(next);if(fresh||!next){setApprovalExpanded(false);setApprovalScroll(0);setApprovalSelected(selected);setResearchEdit(null);}else if(onlyOnce(next)){setApprovalSelected(approvalUiRef.current.selected);setResearchEdit(null);}
         /* R3 Q-R3-7 (gate E7): the status says `waiting for you` exactly while the dialog is open. */
         setState((current:TuiState)=>current.waitingForPerson===Boolean(next)?current:{...current,waitingForPerson:Boolean(next)});
-        setAppState((current:TuiAppState)=>next?openOverlay(current,{kind:'approval',requestId:next.requestId}):(current.overlay?.kind==='approval'?closeOverlay(current):current));
+        setAppState((current:TuiAppState)=>next&&!setAside?(current.overlay?.kind==='approval'?{...current,overlay:{kind:'approval',requestId:next.requestId}}:openOverlay(current,{kind:'approval',requestId:next.requestId})):(current.overlay?.kind==='approval'?closeOverlay(current):current));
       });},
       onPlan:(next:PendingTuiPlan|null)=>{developmentLog('ui.plan',{requestId:next?.requestId??null,revision:next?.revision??null},'info','tui');
         const now=clockRef.current();
@@ -994,12 +993,12 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
         else if(planRef.current?.requestId!==next.requestId||planRef.current.hash!==next.hash){
           planRef.current=openPlanCard({requestId:next.requestId,hash:next.hash,content:next.content});
           planShownRef.current={requestId:next.requestId,shownAt:now,answered:false};
-        }
+        }if(next?.deferred&&planRef.current)planRef.current.deferred=true;
         return forScreen.immediate('approval',()=>{
         if(next)setTranscriptSearch(null);
         setPlanCard(planRef.current);
         setState((current:TuiState)=>current.waitingForPerson===Boolean(next)?current:{...current,waitingForPerson:Boolean(next)});
-        setAppState((current:TuiAppState)=>next?openOverlay(current,{kind:'plan',requestId:next.requestId}):(current.overlay?.kind==='plan'?closeOverlay(current):current));
+        setAppState((current:TuiAppState)=>next?((questionRef.current&&!questionDesk.aside(questionRef.current))||questionDesk.aside(planRef.current)?current:openOverlay(current,{kind:'plan',requestId:next.requestId})):(current.overlay?.kind==='plan'?closeOverlay(current):current));
       });},
       /* Stage 3: after an approval the screen shows the mode the kernel set; a clean conversation moves the screen into it. */
       onElicitation:(next:PendingTuiElicitation|null)=>{developmentLog('ui.elicitation',{requestId:next?.requestId??null,mode:next?.mode??null},'info','tui');
@@ -1037,18 +1036,18 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       onKernelMode:({mode}:{mode:PermissionMode;reason?:string})=>forScreen.enqueueEvent(`kernel-mode-${++eventSequenceRef.current}`,()=>setState((current:TuiState)=>current.status.permissionMode===mode?current:{...current,status:{...current.status,permissionMode:mode}})),
       onAgentQuestions:(list:readonly PendingAgentQuestion[])=>forScreen.enqueueEvent(`agent-questions-${++eventSequenceRef.current}`,()=>setAgentQuestions(list)),
       onQuestion:(next:PendingTuiQuestion|null)=>{developmentLog('ui.question',{requestId:next?.requestId??null,count:next?.questions.length??0},'info','tui');
-        const now=clockRef.current();
-        if(!next){questionRef.current=null;questionShownRef.current=null;}
-        else if(questionRef.current?.requestId!==next.requestId){
-          questionRef.current=openQuestionCard({requestId:next.requestId,questions:next.questions,now,timeoutMs:questionTimeoutMs(questionTimeoutRef.current),asker:next.asker});
-          questionShownRef.current={requestId:next.requestId,shownAt:now,answered:false};
-        }
+        const now=clockRef.current(),fresh=questionRef.current?.requestId!==next?.requestId;
+        if(!next){questionRef.current=null;questionShownRef.current=null;questionDesk.clear();}
+        else{/* row 316: the desk keeps what the person had picked and written, and which card is set aside (question-aside.ts) */
+          questionRef.current=questionDesk.show(next,questionRef.current,now,()=>openQuestionCard({requestId:next.requestId,questions:next.questions,now,timeoutMs:questionTimeoutMs(questionTimeoutRef.current),asker:next.asker}));
+          if(fresh)questionShownRef.current={requestId:next.requestId,shownAt:now,answered:false};
+        }const setAside=questionDesk.aside(questionRef.current),waits=Boolean(next&&!next.deferred);
         /* the person's dialogs share the approval flush reason */
         return forScreen.immediate('approval',()=>{
         if(next)setTranscriptSearch(null);
         setQuestionCard(questionRef.current);setQuestionNow(now);
-        setState((current:TuiState)=>current.waitingForPerson===Boolean(next)?current:{...current,waitingForPerson:Boolean(next)});
-        setAppState((current:TuiAppState)=>next?openOverlay(current,{kind:'question',requestId:next.requestId}):(current.overlay?.kind==='question'?closeOverlay(current):current));
+        setState((current:TuiState)=>current.waitingForPerson===waits?current:{...current,waitingForPerson:waits});
+        setAppState((current:TuiAppState)=>next&&!setAside?(fresh?openOverlay(current,{kind:'question',requestId:next.requestId}):current):(current.overlay?.kind==='question'?closeOverlay(current):current));
       });},
       onQueueChange:(next:readonly TuiQueuedAction[])=>{developmentLog('ui.queue',{count:next.length,kinds:next.map(row=>row.kind)},'debug','tui');return forScreen.enqueueEvent(`queue-${++eventSequenceRef.current}`,()=>{setQueuedActions([...next]);refreshQueueSheet();});},
       onQueueRestored:(next:readonly TuiQueueEntry[])=>forScreen.enqueueEvent(`queue-restored-${++eventSequenceRef.current}`,()=>{/* stage 7.14: the notice names /queue; the sheet opens when asked */setState((current:TuiState)=>localMessage(current,tn('screen.queue.restored',next.length)));}),
@@ -1251,8 +1250,8 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       const cardOpen=(shown:unknown)=>approvalInputGate(shown as any,clockRef.current())==='dialog';
       /* the sheet's own targets (the mockup's panelClick verbs) */
       if(sheetRef.current&&/^p(?:key|tab|item|field|fopt|alt|filter)$/u.test(verb)){runSheetStep(panelClick(sheetRef.current.panel,action));return;}
-      if(appState.overlay?.kind==='approval'&&pendingRef.current){if(cardOpen(approvalShownRef.current)){const choice=approvalClickChoice(action,approvalChoicesFor(pendingRef.current.action));if(choice)answerApproval(choice,false);}return;}
-      if(appState.overlay?.kind==='question'&&questionRef.current){if(cardOpen(questionShownRef.current)){const result=questionCardClick(questionRef.current,action);if(result)applyQuestion(result);}return;}
+      if(appState.overlay?.kind==='approval'&&pendingRef.current){if(cardOpen(approvalShownRef.current)){const choice=approvalClickChoice(action,cardChoices(pendingRef.current));if(choice)answerApproval(choice,false);}return;}
+      if(questionRef.current&&(appState.overlay?.kind==='question'||(!appState.overlay&&questionDesk.aside(questionRef.current)&&(verb==='opt'||verb==='qtab'||verb==='send')&&deskKeys.back(questionRef.current)))){if(cardOpen(questionShownRef.current)){const result=questionCardClick(questionRef.current,action);if(result)applyQuestion(result);}return;}
       if(appState.overlay?.kind==='plan'&&planRef.current){if(cardOpen(planShownRef.current)){const outcome=planCardClick(planRef.current,action);if(outcome)applyPlan(outcome);}return;}
       if(appState.overlay?.kind==='elicit'&&elicitRef.current){if(cardOpen(elicitShownRef.current)){const card=elicitRef.current;const result=elicitCardClick(card,action);if(result)applyElicit(card,result);}return;}
       if(appState.overlay?.kind==='consent'&&consentRef.current){if(cardOpen(consentShownRef.current)){const result=consentCardClick(consentRef.current,action);if(result)applyConsent(result);}return;}
@@ -2177,7 +2176,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
         ]);
         const digest=sessionDigest(events as any[]);
         const provider=providerOfModel(model);const providerLabel=providers.find((row:TuiProvider)=>row.id===provider)?.label??null;
-        const mcpRows:McpRow[]|null=mcp?mcp.map(row=>({name:row.server?.name??row.id,state:row.health.state==='healthy'?'ok':row.health.state==='degraded'?'signin':row.health.state==='failed'?'failed':'unchecked'})):null;
+        const mcpRows:McpRow[]|null=mcp?mcp.map(row=>({name:row.server?.name??row.id,state:row.health.state==='healthy'?'ok':row.health.state==='degraded'?'signin':row.health.state==='failed'||row.health.state==='discarded'?'failed':'unchecked'})):null;
         const ruleTotal=rules?['user','project','projectUser'].reduce((sum,scope)=>{const row=(rules as any)[scope];return sum+row.allow+row.ask+row.deny;},0):null;
         const extra=[
           {label:t('panel.settings.row.sandbox'),value:t(sandboxVerified===true?'panel.settings.sandbox.yes':sandboxVerified===false?'panel.settings.sandbox.no':'panel.settings.sandbox.unknown')},
@@ -2263,19 +2262,20 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       const skillsRead=importTalosModule(findTalosRepoRoot(projectRoot),'skill-registry.mjs').then((m:any)=>m.skillDaOffrire({cartella:projectRoot,cartellaTrust:paths.trust.skills??join(paths.dataRoot,'trust','skills')}))
         .then((r:any)=>{const {skills,errors}=capabilitySkills(r,t('panel.capability.skillWhere'));for(const error of errors)addLocal(t('panel.capability.skillError',{error}),'warn');return skills;})
         .catch((error:unknown)=>{addLocal(screenErrorText(error,act('screen.action.commandOperation',{command:'capability',operation:'skills'})));return[] as any[];});
-      const [tools,connectors,plugins,hooks,skills]=await Promise.all([session?Promise.resolve(runtime.requestTools?.(session)).catch(()=>null):Promise.resolve(null),mcpFacade().list().catch(()=>[] as McpServerView[]),pluginFacade().list().catch(()=>[] as PluginView[]),hookFacade().list().catch(()=>[] as HookView[]),skillsRead]);
+      const [tools,connectors,plugins,hooks,skills]=await Promise.all([session?Promise.resolve(runtime.requestTools?.(session)).catch(()=>null):Promise.resolve(null),mcpFacade().list().catch((error:unknown)=>{addLocal(screenErrorText(error,act('screen.action.commandOperation',{command:'capability',operation:'mcp'})),'warn');return[] as McpServerView[];}),pluginFacade().list().catch(()=>[] as PluginView[]),hookFacade().list().catch(()=>[] as HookView[]),skillsRead]);
       const measured=probedRef.current;
-      setSheet(capabilitySheet({tools:tools?capabilityTools(tools):null,skills,connectors:connectors.map((row:McpServerView)=>measured?.get(row.id)??row),plugins,hooks},{tab,selectedId}));
+      setSheet(capabilitySheet({tools:tools?capabilityTools(tools):null,skills,connectors:connectors.map((row:McpServerView)=>row.health.state==='discarded'?row:measured?.get(row.id)??row),plugins,hooks},{tab,selectedId}));
     };
+    const {askTrust,giveTrust}=trustAsker({facade:family=>family==='mcp'?mcpFacade():family==='hook'?hookFacade():pluginFacade(),show:sheet=>{setMcpCenter(null);setHookCenter(null);setPluginCenter(null);setSheet(sheet);},say:text=>addLocal(text),failed:(error,command)=>addLocal(screenErrorText(error,act('screen.action.commandOperation',{command,operation:'trust'})))});
     const actOnCapability=async(action:Extract<SheetAction,{kind:'capability'}>)=>{
       try{
         if(action.tab===2&&action.verb==='probe'){const row=await mcpFacade().probe(action.id);(probedRef.current??=new Map()).set(action.id,row);}
-        else if(action.tab===2){if(action.verb==='trust')await mcpFacade().trust(action.id);else await mcpFacade().untrust(action.id);probedRef.current?.delete(action.id);}
-        else if(action.tab===3){const row=(await pluginFacade().list()).find((value:PluginView)=>value.id===action.id);if(action.verb==='trust')await pluginFacade().trust(action.id);else if(action.verb==='untrust')await pluginFacade().untrust(action.id);else if(row?.quarantine.active)await pluginFacade().releaseQuarantine(action.id);else await pluginFacade().quarantine(action.id,t('screen.plugins.manualQuarantine'));}
+        else if(action.tab===2){probedRef.current?.delete(action.id);if(action.verb==='trust'){await askTrust('mcp',action.id);return;}await mcpFacade().untrust(action.id);}
+        else if(action.tab===3){const row=(await pluginFacade().list()).find((value:PluginView)=>value.id===action.id);if(action.verb==='trust'){await askTrust('plugin',action.id);return;}else if(action.verb==='untrust')await pluginFacade().untrust(action.id);else if(row?.quarantine.active)await pluginFacade().releaseQuarantine(action.id);else await pluginFacade().quarantine(action.id,t('screen.plugins.manualQuarantine'));}
         else if(action.tab===4){
           const row=(await hookFacade().list()).find((value:HookView)=>value.id===action.id);
           if(action.verb==='dry-run'){if(state.running){addLocal(t('screen.hooks.dryRunBusy'));return;}const eventType=row?.events[0];if(!eventType){addLocal(t('screen.hooks.noEvent'));return;}const result=await hookFacade().dryRun(action.id,{eventType});setToast(t('panel.capability.dryRunDone',{outcome:String((result as any)?.decision??(result as any)?.outcome??'')}));}
-          else if(action.verb==='trust')await hookFacade().trust(action.id);else if(action.verb==='untrust')await hookFacade().untrust(action.id);else if(row?.quarantine.active)await hookFacade().releaseQuarantine(action.id);else await hookFacade().quarantine(action.id,t('screen.hooks.manualQuarantine'));
+          else if(action.verb==='trust'){await askTrust('hook',action.id);return;}else if(action.verb==='untrust')await hookFacade().untrust(action.id);else if(row?.quarantine.active)await hookFacade().releaseQuarantine(action.id);else await hookFacade().quarantine(action.id,t('screen.hooks.manualQuarantine'));
         }
       }catch(error){addLocal(screenErrorText(error,act('screen.action.commandOperation',{command:'capability',operation:action.verb})));}
       await openCapability(action.tab,action.id);
@@ -2438,7 +2438,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
           setMcpCenter((current:McpCenterModel|null)=>current?replaceMcpCenterRow(current,measured):current);
           return;
         }
-        if(action==='trust')await mcpFacade().trust(row.id);else await mcpFacade().untrust(row.id);
+        if(action==='trust'){await askTrust('mcp',row.id);return;}await mcpFacade().untrust(row.id);
         await loadMcpCenter(row.id);
       }catch(error){addLocal(screenErrorText(error,act('screen.action.mcp',{action})));}
     };
@@ -2462,8 +2462,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
           setHookCenter((current:HookCenterModel|null)=>current?replaceHookCenterRow(current,{...row,lastDryRun:result}):current);
           return;
         }
-        if(action==='trust')await hookFacade().trust(row.id);
-        else if(action==='untrust')await hookFacade().untrust(row.id);
+        if(action==='trust'){await askTrust('hook',row.id);return;}if(action==='untrust')await hookFacade().untrust(row.id);
         else if(row.quarantine.active)await hookFacade().releaseQuarantine(row.id);
         else await hookFacade().quarantine(row.id,t('screen.hooks.manualQuarantine'));
         await loadHookCenter(row.id);
@@ -2482,8 +2481,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
     const actOnPluginCenter=async(action:'trust'|'untrust'|'toggle-quarantine')=>{
       const row=pluginCenter?selectedPlugin(pluginCenter):null;if(!row)return;
       try{
-        if(action==='trust')await pluginFacade().trust(row.id);
-        else if(action==='untrust')await pluginFacade().untrust(row.id);
+        if(action==='trust'){await askTrust('plugin',row.id);return;}if(action==='untrust')await pluginFacade().untrust(row.id);
         else if(row.quarantine.active)await pluginFacade().releaseQuarantine(row.id);
         else await pluginFacade().quarantine(row.id,t('screen.plugins.manualQuarantine'));
         await loadPluginCenter(row.id);
@@ -2834,7 +2832,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
             (probedRef.current??=new Map()).set(serverId,measured);
             await openCapability(2,serverId);
           }else{
-            if(operation==='trust')await mcpFacade().trust(serverId);else await mcpFacade().untrust(serverId);
+            if(operation==='trust'){await askTrust('mcp',serverId);return;}await mcpFacade().untrust(serverId);
             await loadMcpCenter(serverId);
           }
         }catch(error){addLocal(screenErrorText(error,act('screen.action.commandOperation',{command:'mcp',operation})));}
@@ -2865,7 +2863,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
             const base=createHookCenterModel(rows,selected);const row=selectedHook(base);
             setHookCenter(row?replaceHookCenterRow(base,{...row,lastDryRun:result}):base);return;
           }
-          if(operation==='trust'){if(parsed.args.length!==2){addLocal(t('screen.usage.hooksTrust'));return;}await hookFacade().trust(hookId);}
+          if(operation==='trust'){if(parsed.args.length!==2){addLocal(t('screen.usage.hooksTrust'));return;}await askTrust('hook',hookId);return;}
           else if(operation==='untrust'){if(parsed.args.length!==2){addLocal(t('screen.usage.hooksUntrust'));return;}await hookFacade().untrust(hookId);}
           else if(operation==='quarantine'){await hookFacade().quarantine(hookId,parsed.args.length>2?parsed.args.slice(2).join(' '):null);}
           else if(operation==='release'||operation==='release-quarantine'){if(parsed.args.length!==2){addLocal(t('screen.usage.hooksRelease'));return;}await hookFacade().releaseQuarantine(hookId);}
@@ -2884,7 +2882,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
           const pluginId=parsed.args[1];
           if(!pluginId){addLocal(t('screen.usage.pluginsOperation',{operation}));return;}
           try{
-            if(operation==='trust'){if(parsed.args.length!==2){addLocal(t('screen.usage.pluginsTrust'));return;}await pluginFacade().trust(pluginId);}
+            if(operation==='trust'){if(parsed.args.length!==2){addLocal(t('screen.usage.pluginsTrust'));return;}await askTrust('plugin',pluginId);return;}
             else if(operation==='untrust'){if(parsed.args.length!==2){addLocal(t('screen.usage.pluginsUntrust'));return;}await pluginFacade().untrust(pluginId);}
             else if(operation==='quarantine')await pluginFacade().quarantine(pluginId,parsed.args.length>2?parsed.args.slice(2).join(' '):null);
             else{if(parsed.args.length!==2){addLocal(t('screen.usage.pluginsRelease'));return;}await pluginFacade().releaseQuarantine(pluginId);}
@@ -3039,7 +3037,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
         catch(error:any){addLocal(error?.code==='EXPORT_USAGE'?t('screen.usage.export'):error?.code==='SESSION_NOT_FOUND'?t('screen.export.nothing'):screenErrorText(error,act('screen.action.command',{command:'export'})));}
         return;
       }
-      if(parsed.name==='busy'){if(!parsed.args.length){setSheet(busySheet(prefs.currentBusyInput()));return;}const out=busyCommand(parsed.args,prefs.currentBusyInput());if(out.mode)prefs.setBusyInput(out.mode);addLocal(out.text);return;}
+      if(parsed.name==='busy'){if(!parsed.args.length){setSheet(busySheet(prefs.currentBusyInput()));return;}const out=busyCommand(parsed.args,prefs.currentBusyInput());addLocal((out.mode?await prefs.setBusyInput(out.mode):null)??out.text);return;}
       if(parsed.name==='queue'){
         const operation=parsed.args[0]??'show';
         if(operation==='clear'){try{const dropped=await controller.clearQueue();setQueueEditor(null);addLocal(dropped.length?tn('screen.queue.cleared',dropped.length):t('screen.queue.empty'));}catch(error){addLocal(screenErrorText(error,act('screen.action.queueClear')));}return;}
@@ -3049,7 +3047,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
         }
         if(operation!=='show'){addLocal(t('screen.usage.queue'));return;}
         /* stage 7.14: the mockup's sheet, its empty state included */
-        setSheet(queueSheet(queueSheetEntries()));return;
+        setSheet(queueSheet(queueSheetEntries(),{atEnd:prefs.readAtEnd()}));return;
       }
       if(parsed.name==='context'){await openContextPage();return;}
       if(parsed.name==='board'){await openBoard();return;}
@@ -3193,7 +3191,6 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       const text=currentEditor().text;if(!text.trim())return;developmentLog('ui.submit.begin',{text:developmentTextEvidence(text),model:controller.model(),running:state.running,mode:controller.mode()},'info','tui');
       /* R5a S5 (Q-R5-7, Q-R5-8; E8): what Enter does now (busy-input.ts); the first time while TALOS works, a one-time tip. */
       const busyAction=busyEnterAction({text,running:state.running,mode:prefs.currentBusyInput()});if(tipsOnEnter(busyAction)&&prefs.firstBusyEnter())addLocal(busyTip(prefs.currentBusyInput()));
-      if(busyAction==='steer'){await steerDraft();return;}
       const clearedEditor=createEditorState('');composerStore.replace(clearedEditor);setAppState((current:TuiAppState)=>({...current,editor:clearedEditor,focus:current.focus.current==='composer'?current.focus:createFocusState('composer'),overlay:null}));
       setVim((current:VimState)=>current.enabled?{...current,mode:'insert'}:current);
       rememberSent(draft);historyIndexRef.current=-1;reverseIndexRef.current=0;setTranscriptRevealId(null);setViewport((view:TranscriptViewport)=>({...view,offset:0,unseen:0,followingTail:true}));
@@ -3459,7 +3456,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       /* F-Q1 (owner 03/10, «Ctrl+Enter la manda subito»): during a turn it steers it now; at rest it is a plain send */
       if(action==='steer'){
         /* FE-048: with an empty prompt it takes the first row of the band, as the band says */
-        const first=!currentEditor().text.trim()?queueSheetEntries()[0]:undefined;
+        const first=!currentEditor().text.trim()?queueSheetEntries().find(entry=>entry.kind!=='answer'):undefined;
         if(first?.kind==='prompt'){void applySheetAction({kind:'queueSend',id:first.id});return;}
         if(state.running)void steerDraft();else void submit();return;
       }
@@ -3523,7 +3520,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       bootPhase:boot.phase,
       focus:appState.focus.current,
       /* stage 7.10b: an open sheet stands in the composer's place, so a paste is the sheet's */
-      modalOwner:Boolean(sheet!==null||fullAccessPrompt!==null||tooLargePrompt!==null||exitPrompt!==null||appState.overlay||queueEditor||transcriptSearch||contextInspector||themePicker||configPanel||historyPicker||agentsSurface.page||agentView||trustCenter||mcpCenter||hookCenter||pluginCenter||memoryCenter||notesCenter||tasksCenter||libraryCenter||researchCenter||automationCenter||forgeCenter||pending),
+      modalOwner:Boolean(sheet!==null||fullAccessPrompt!==null||tooLargePrompt!==null||exitPrompt!==null||appState.overlay||queueEditor||transcriptSearch||contextInspector||themePicker||configPanel||historyPicker||agentsSurface.page||agentView||trustCenter||mcpCenter||hookCenter||pluginCenter||memoryCenter||notesCenter||tasksCenter||libraryCenter||researchCenter||automationCenter||forgeCenter||(pending&&!questionDesk.aside(pending))),
       vimMode:vim.enabled?vim.mode:'disabled',
       auxCount,
     });
@@ -3544,10 +3541,10 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       if(!current||!shown||shown.answered||shown.requestId!==current.requestId)return;
       shown.answered=true;
       researchEditRef.current=null;setResearchEdit(null);
-      void controller.resolveApproval(current.requestId,choice,extra).then(()=>{if(stop)return controller.interrupt();}).catch((error:unknown)=>addLocal(screenErrorText(error,act('screen.action.approval'))));
-    };
+      /* row 316: a yes refused because the card did not say TALOS went on: the card stays, now with its note, and that is the answer; words only when the note was already due, or an edited question went back */
+      void controller.resolveApproval(current.requestId,choice,extra,shown.noteSeen===true,PERSON_AT_THE_KEYS).then((given:unknown)=>{/* T8: the card was left open meanwhile: it asks again, with its two choices */if(given===null){shown.answered=false;return;}if(stop)return controller.interrupt();}).catch((error:unknown)=>{if(isWorldChanged(error)){shown.answered=false;if(!shown.otherWork&&!extra)return;}else if((error as {code?:unknown}|null)?.code==='APPROVAL_ANSWER_FORBIDDEN'&&onlyOnce(pendingRef.current??{}))shown.answered=false;addLocal(screenErrorText(error,act('screen.action.approval')));}); };
     const handleApprovalKey=(ch:string,key:any)=>{
-      const ui=approvalUiRef.current;
+      const ui=approvalUiRef.current;if(isAsideKey(ch,key)&&deskKeys.aside(pendingRef.current))return;
       /* the research card's field owns every key while it is open (the owner, 02/11) */
       const editing=researchEditRef.current;
       if(editing!==null){
@@ -3556,15 +3553,15 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
         const next=step.kind==='text'?step.text:null;researchEditRef.current=next;setResearchEdit(next);return;
       }
       const openField=()=>{const text=pendingRef.current?.action?.question??'';researchEditRef.current=text;setResearchEdit(text);};
-      if(ch==='e'&&pendingRef.current?.action?.operation==='research_start'){openField();return;}
+      if(ch==='e'&&cardChoices(pendingRef.current).some(row=>row.action==='approval-edit')){openField();return;}
       /* row 126: 7 answers «Allow all the same calls of this answer», only where the card offers it */
-      if(ch==='7'&&approvalChoicesFor(pendingRef.current?.action).some(row=>row.action==='approval-all-calls')){answerApproval('allow-calls',false);return;}
+      if(ch==='7'&&cardChoices(pendingRef.current).some(row=>row.action==='approval-all-calls')){answerApproval('allow-calls',false);return;}
       if(ui.expanded&&(key.pageUp||key.pageup||key.pageDown||key.pagedown||key.upArrow||key.downArrow)){
         const delta=(key.pageDown||key.pagedown)?4:(key.pageUp||key.pageup)?-4:key.downArrow?1:-1;
         setApprovalScroll((value:number)=>Math.max(0,Math.min(approvalMaxOffsetRef.current,value+delta)));return;
       }
       const action=resolveKeybinding(ch,key,['approval','global'],effectiveKeymap);
-      const outcome=approvalKeyOutcome(action,{expanded:ui.expanded,selected:ui.selected,escape:Boolean(key.escape),choices:approvalChoicesFor(pendingRef.current?.action)});
+      const outcome=approvalKeyOutcome(action,{expanded:ui.expanded,selected:ui.selected,escape:Boolean(key.escape),choices:cardChoices(pendingRef.current)});
       if(outcome.kind==='edit'){openField();return;}
       if(outcome.kind==='answer'){answerApproval(outcome.choice,outcome.stop);return;}
       if(outcome.kind==='select'){approvalUiRef.current={...ui,selected:outcome.selected};setApprovalSelected(outcome.selected);return;}
@@ -3708,6 +3705,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
     const handlePlanKey=(ch:string,key:any)=>{
       for(const cardKey of cardKeysOf(ch,key??{})){
         const card=planRef.current;if(!card)return;
+        if(cardKey.name==='x'&&cardKey.ctrl){deskKeys.aside(card);return;}
         if(applyPlan(planCardKey(card,cardKey)))return;
       }
     };
@@ -3716,11 +3714,11 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       questionRef.current=next;setQuestionCard(next);setQuestionNow(clockRef.current());
       sendQuestionOutcome(outcome);
       return outcome.kind==='send';
-    };
-    /* every key of the chunk in order (cardKeysOf): a Tab glued to the letters after it is still a Tab */
+    };/* row 316: Ctrl+X on a question or a plan (question-aside.ts); below, every key of the chunk in order (cardKeysOf): a Tab glued to the letters after it is still a Tab */
+    const deskKeys=createCardKeys({desk:questionDesk,permission:[pendingRef,approvalShownRef],question:[questionRef,questionShownRef],plan:[planRef,planShownRef],clock:()=>clockRef.current(),update:setAppState});
     const handleQuestionKey=(ch:string,key:any)=>{
       for(const cardKey of cardKeysOf(ch,key??{})){
-        const card=questionRef.current;if(!card)return;
+        const card=questionRef.current;if(!card)return;if(cardKey.name==='x'&&cardKey.ctrl){deskKeys.aside(card);return;}
         if(applyQuestion(questionCardKey(card,cardKey)))return;
       }
     };
@@ -3732,7 +3730,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       if(action.kind.startsWith('setup')){await setupAction(action);return;}
       if(action.kind==='settingsSave'){await saveSettings(action.values);return;}
       if(action.kind==='settingsReload'){await loadSettingsConfig();return;}
-      if(action.kind==='busy'){prefs.setBusyInput(action.mode);addLocal(action.notice);return;}
+      if(action.kind==='busy'){addLocal((await prefs.setBusyInput(action.mode))??action.notice);return;}
       if(action.kind==='plan'){
         const next:PermissionMode=action.on?'plan':(baseMode==='plan'?'default':baseMode);
         try{await controller.setMode(next);const held=controller.mode();setState((current:TuiState)=>{const shown={...current,status:{...current.status,permissionMode:held}};return held===next?localMessage(shown,action.notice):shown;});}
@@ -3833,16 +3831,16 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       /* stage 7.14 (owner 03/10): during a turn Enter steers it with the message; at rest it is sent now as a new turn. A queued
          command never steers: it runs when the turn ends. */
       /* F-Q1 (owner 03/10): a message in the kernel's queue — Enter steers the turn with it now; at rest it is sent as a turn */
-      if(action.kind==='queueSend'&&action.id.startsWith('kernel:')){
-        const id=action.id.slice(7),item=controller.kernelQueue().items.find((row:any)=>row.id===id);if(!item?.text)return;
+      if(action.kind==='queueSend'&&/^(kernel|answer):/u.test(action.id)){/* row 316: a late answer has no text here and is never sent as a message: the kernel delivers it */
+        const id=action.id.slice(7),answer=action.id.startsWith('answer:'),item=controller.kernelQueue().items.find((row:any)=>row.id===id);if(!item||(!answer&&!item.text)){setToast(t('panel.queue.gone'));return;}
         try{
-          if(state.running){const outcome=await controller.steerKernelQueued(id,{running:true});if(outcome.status==='requested')setToast(t('panel.queue.steered'));return;}
+          if(state.running||answer){const sent:CliSendNowResult=await controller.steerKernelQueued(id);if(sent.status==='refused')throw Object.assign(new Error(sent.code),{code:sent.code});setToast(t(SEND_NOW_TOAST[sent.status]));return;}
           if(!await controller.deleteKernelQueued(id)){setToast(t('panel.queue.delivered'));return;}
           await controller.send(item.text,{model:controller.model(),running:false});setToast(t('panel.queue.sentNow'));
         }catch(error:any){if(error?.code==='QUEUE_ENTRY_DELIVERED')setToast(t('panel.queue.delivered'));else addLocal(screenErrorText(error,act('screen.action.queueDispatch')));}
         return;
       }
-      if(action.kind==='queueEdit'&&action.id.startsWith('kernel:')){try{await controller.editKernelQueued(action.id.slice(7),action.text);setToast(t('panel.queue.saved'));refreshQueueSheet();}catch(error:any){if(error?.code==='QUEUE_ENTRY_DELIVERED')setToast(t('panel.queue.delivered'));else addLocal(screenErrorText(error,act('screen.action.queueEdit')));}return;}
+      if(isKernelEdit(action)){try{await runQueueEdit(action,{edits:controller.queueEdits,sheet:()=>sheetRef.current,show:setSheet,say:setToast,dropTyped:()=>{typedWhileLoadingRef.current=[];},compose:change=>{setEditorText(change(currentEditor().text));}});refreshQueueSheet();}catch(error){addLocal(screenErrorText(error,act('screen.action.queueEdit')));}return;}
       if(action.kind==='queueDelete'&&action.id.startsWith('kernel:')){try{const item=controller.kernelQueue().items.find((row:any)=>row.id===action.id.slice(7));if(await controller.deleteKernelQueued(action.id.slice(7)))setToast(t('panel.queue.deleted',{text:[...(item?.text??'')].slice(0,30).join('')}));else setToast(t('panel.queue.delivered'));refreshQueueSheet();}catch(error){addLocal(screenErrorText(error,act('screen.action.queueDelete')));}return;}
       if(action.kind==='queueSend'){
         const entry=controller.queueEntries().find((row:TuiQueueEntry)=>row.id===action.id);if(!entry)return;
@@ -3856,8 +3854,8 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
         }catch(error){addLocal(screenErrorText(error,act('screen.action.queueDispatch')));}
         return;
       }
-      /* the sheet stays open on u, n, e and d; it follows the queue through refreshQueueSheet */
-      if(action.kind==='queueMove'){try{await controller.moveQueue(action.id,-1);const body=sheetRef.current?.panel.tabs[0]?.body;if(body?.kind==='list'&&sheetRef.current)setSheet({...sheetRef.current,panel:{...sheetRef.current.panel,tabs:[{...sheetRef.current.panel.tabs[0]!,body:{...body,sel:Math.max(0,body.sel-1)}}]}});refreshQueueSheet();}catch(error){addLocal(screenErrorText(error,act('screen.action.queueMove')));}return;}
+      /* the sheet stays open on u, j, n, e and d; it follows the queue through refreshQueueSheet */
+      if(action.kind==='queueMove')return runQueueMove(action,{moves:controller.queueMoves,say:setToast,fail:error=>addLocal(screenErrorText(error,act('screen.action.queueMove')))});
       if(action.kind==='queueAdd'){try{const out=await controller.send(action.text,{model:controller.model(),running:state.running});setToast(out.queued?t('panel.queue.added'):t('panel.queue.sentNow'));refreshQueueSheet();}catch(error){addLocal(screenErrorText(error,act('screen.action.queueEdit')));}return;}
       if(action.kind==='queueEdit'){try{await controller.editQueue(action.id,action.text);setToast(t('panel.queue.saved'));refreshQueueSheet();}catch(error){addLocal(screenErrorText(error,act('screen.action.queueEdit')));}return;}
       if(action.kind==='queueDelete'){try{const removed=await controller.deleteQueue(action.id);if(removed)setToast(t('panel.queue.deleted',{text:[...removed.text].slice(0,30).join('')}));refreshQueueSheet();}catch(error){addLocal(screenErrorText(error,act('screen.action.queueDelete')));}return;}
@@ -3975,10 +3973,11 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
         if(!report){addLocal(refusal??t('screen.bug.secretsUnavailable'));return;}
         setSheet(bugConfirmSheet(report));return;
       }
+      if(action.kind==='trustYes'){await giveTrust(action);return;}
       if(action.kind==='bugOpen'){for(const line of openBugReport(action.report,{open:openInBrowser}))addLocal(line);return;}
       if(action.kind==='bugSave'){
         try{addLocal(t('screen.bug.saved',{path:await saveBugReport(action.report,{dataRoot:paths.dataRoot})}));}
-        catch(error){addLocal(t('screen.bug.saveFailed',{reason:screenErrorText(error)}));}
+        catch(error){addLocal(screenErrorText(error,act('screen.action.saveReport')));}
         return;
       }
       if(action.kind==='export'){
@@ -4051,7 +4050,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       if(key.ctrl&&(ch==='c'||ch==='C')&&!(body.kind==='form'&&body.alt)){setSheet(null);return;}
       /* a page still loading keeps what is typed (Esc still closes it): the page that comes takes it */
       if(current.name==='loading'&&!key.escape){typedWhileLoadingRef.current.push(...sheetKeysOf(ch,key));return;}
-      for(const sheetKey of sheetKeysOf(ch,key)){const now=sheetRef.current;if(!now)return;runSheetStep(panelKey(now.panel,sheetKey));}
+      for(const sheetKey of sheetKeysOf(ch,key)){const now=sheetRef.current;if(!now)return;if(now.context?.queueWait!==undefined&&sheetKey.name!=='Escape'){typedWhileLoadingRef.current.push(sheetKey);continue;}runSheetStep(panelKey(now.panel,sheetKey));}
     };
     /*
      * 0.6.15 remote control: a device's folder request (the window's remote snapshot) takes the card the moment it exists, and
@@ -4115,7 +4114,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       if(!questionCard||questionCard.deadline===null)return;
       const timer=setInterval(()=>{const now=clockRef.current();setQuestionNow(now);const card=questionRef.current;if(card)sendQuestionOutcome(questionCardTick(card,now));},1000);
       return()=>clearInterval(timer);
-    },[questionCard?.requestId,questionCard?.deadline]);
+    },[questionCard?.requestId,questionCard?.deadline]);React.useEffect(()=>{if(!appState.overlay)deskKeys.uncovered();},[questionCard?.requestId,planCard,appState.overlay]); /* row 316: the card an approval covered comes back, with its grace */
 
     Ink.useInput((rawCh:string,rawKey:any)=>{
       /* R3-KEYS: a mixed chunk is its leading key, then text with no control character. */
@@ -4159,12 +4158,12 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       }
       /* While «wait for them, then exit» runs, Esc stays (the line says so); every other key works as usual. */
       if(exitWaitRef.current&&key.escape&&!dialogOpen()){startExitWait(null);addLocal(t('screen.exitAgents.waitCancelled'));return;}
-      const approvalGate=approvalInputGate(approvalShownRef.current,clockRef.current());
+      const permissionAside=questionDesk.aside(pendingRef.current),approvalGate=permissionAside?'none':approvalInputGate(approvalShownRef.current,clockRef.current());
       if(approvalGate==='dialog'){coordinator.immediate('approval',()=>handleApprovalKey(ch,key));return;}
       /* Stage 3: the question card takes every key after its grace, like the approval dialog. */
-      const questionGate=questionRef.current?approvalInputGate(questionShownRef.current,clockRef.current()):'none';
+      const setAside=questionDesk.aside(questionRef.current),questionGate=questionRef.current&&!setAside?approvalInputGate(questionShownRef.current,clockRef.current()):'none';
       if(questionGate==='dialog'){coordinator.immediate('approval',()=>handleQuestionKey(ch,key));return;}
-      const planGate=planRef.current?approvalInputGate(planShownRef.current,clockRef.current()):'none';
+      const planAside=questionDesk.aside(planRef.current),planGate=planRef.current&&!planAside?approvalInputGate(planShownRef.current,clockRef.current()):'none';
       if(planGate==='dialog'){coordinator.immediate('approval',()=>handlePlanKey(ch,key));return;}
       const elicitGate=elicitRef.current?approvalInputGate(elicitShownRef.current,clockRef.current()):'none';
       if(elicitGate==='dialog'){coordinator.immediate('approval',()=>handleElicitKey(ch,key));return;}
@@ -4196,11 +4195,12 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       /* stage 7.12: the transcript mode owns every key while it is open */
       if(transcriptModeRef.current&&consentGate==='none'&&elicitGate==='none'&&planGate==='none'&&questionGate==='none'&&approvalGate==='none'){coordinator.immediate('approval',()=>handleTranscriptModeKey(ch,key));return;}
       /* In the grace the key belongs to what is under the dialog, and only the composer takes it. */
-      const graceComposer=approvalGate==='grace'||questionGate==='grace'||planGate==='grace'||elicitGate==='grace'||consentGate==='grace';
+      const graceComposer=approvalGate==='grace'||questionGate==='grace'||planGate==='grace'||elicitGate==='grace'||consentGate==='grace'||(setAside&&appState.overlay?.kind==='question')||(planAside&&appState.overlay?.kind==='plan')||(permissionAside&&appState.overlay?.kind==='approval');
       const focusNow=graceComposer&&(appState.focus.current==='approval'||appState.focus.current==='question'||appState.focus.current==='plan'||appState.focus.current==='elicit'||appState.focus.current==='consent')?(appState.focus.stack.at(-1)??'composer'):appState.focus.current;
       if(graceComposer&&focusNow!=='composer')return;
-      const keysOwner=Boolean(fullAccessPrompt!==null||tooLargePrompt!==null||exitPrompt!==null||(appState.overlay&&!(graceComposer&&(appState.overlay.kind==='approval'||appState.overlay.kind==='question'||appState.overlay.kind==='plan'||appState.overlay.kind==='elicit'||appState.overlay.kind==='consent')))||queueEditor||transcriptSearch||contextInspector||themePicker||configPanel||historyPicker||agentsSurface.page||trustCenter||mcpCenter||hookCenter||pluginCenter||memoryCenter||notesCenter||tasksCenter||libraryCenter||researchCenter||automationCenter||forgeCenter||(pending&&!graceComposer));
+      const keysOwner=Boolean(fullAccessPrompt!==null||tooLargePrompt!==null||exitPrompt!==null||(appState.overlay&&!(graceComposer&&(appState.overlay.kind==='approval'||appState.overlay.kind==='question'||appState.overlay.kind==='plan'||appState.overlay.kind==='elicit'||appState.overlay.kind==='consent')))||queueEditor||transcriptSearch||contextInspector||themePicker||configPanel||historyPicker||agentsSurface.page||trustCenter||mcpCenter||hookCenter||pluginCenter||memoryCenter||notesCenter||tasksCenter||libraryCenter||researchCenter||automationCenter||forgeCenter||(pending&&!graceComposer&&!permissionAside));
       const modalOwner=keysOwner||Boolean(agentView);
+      if((setAside||planAside||permissionAside)&&!modalOwner&&approvalGate==='none'&&questionGate==='none'&&planGate==='none'&&elicitGate==='none'&&consentGate==='none'&&boot.phase==='ready'&&isAsideKey(ch,key)&&deskKeys.back())return;
       /* Stage 6a (owner 02/10): Ctrl+A cycles the agents (closed → panel → page → closed) only with the composer empty —
          with text it stays readline's line start; Alt+A always, also while an agent's conversation is watched. */
       const agentsKey=(ch==='a'||ch==='A')&&Boolean((key?.meta&&!key.ctrl)||(key?.ctrl&&!key.meta&&(agentsSurface.page!==null||!currentEditor().text)));
@@ -4806,8 +4806,8 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
     const zen=frameView==='zen'&&!agentView;
     /* FE-048: what the person queued, in the band above the prompt */
     /* the fixed line: a state of the session, not a notice, so no key clears it; only /trust, which starts TALOS again */
-    const bandRows=[...(projectUntrusted?[[{text:truncateDisplay(t(fullAccessHeldBack?'screen.trust.fixedLine.fullAccess':'screen.trust.fixedLine'),screenColumns),roles:['warn']}]]:[]),...queueBandRows(queueSheetEntries().map((entry:BandEntry)=>({...entry,text:queuedActionPreview(entry.text)})),{width:screenColumns,paused:kernelQueue.paused})];
-    const budgetInput={band:bandRows.length,rows:terminalRows,columns:screenColumns,frameRows:frameRowsFor(terminalRows),composerLines,composerHints,composerFrame:zen?1:2,header:zen?0:1,shortcut:!zen&&(agentView||terminalColumns>=FOOTER_TWO_ROWS_FROM)?1:0,roster:0,extras:queueLine?1:0,footer:1,status:layout.showActivity?1:0};
+    const waitingRows=[...(projectUntrusted?[[{text:truncateDisplay(t(fullAccessHeldBack?'screen.trust.fixedLine.fullAccess':'screen.trust.fixedLine'),screenColumns),roles:['warn']}]]:[]),...queueBandRows(queueSheetEntries().map((entry:BandEntry)=>({...entry,text:queuedActionPreview(entry.text)})),{width:screenColumns,paused:kernelQueue.paused,atEnd:prefs.readAtEnd(),waitingFor:kernelQueue.waitingFor})];
+    const frameInput={rows:terminalRows,columns:screenColumns,frameRows:frameRowsFor(terminalRows),composerLines,composerHints,composerFrame:zen?1:2,header:zen?0:1,shortcut:!zen&&(agentView||terminalColumns>=FOOTER_TWO_ROWS_FROM)?1:0,roster:0,extras:queueLine?1:0,footer:1,status:layout.showActivity?1:0},bandRows=[...asideRows(questionDesk,{question:questionCard,plan:planCard,permission:pending},screenColumns,questionNow,kernelQueue.waitingFor,layoutBudget({...frameInput,band:999}).band,waitingRows.length),...waitingRows],budgetInput={...frameInput,band:bandRows.length};
     /* The most rows an overlay, menu or diff may take (contract with lane O: `maxRows`), known before any is built. */
     const maxRows=layoutBudget(budgetInput).overlayMaxRows;
     const pickerRowsLimit=Math.max(1,Math.min(12,maxRows-5));
@@ -4887,7 +4887,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       /* the research card's field stands under it and takes its rows from the card, so nothing goes past the frame */
       const field=researchEdit===null?[]:researchEditRows(researchEdit,columns);
       const cardMax=Math.max(4,cardLimit-field.length);
-      const first=approvalCardRows(model,{columns,maxRows:cardMax,scrollOffset:approvalScroll});approvalMaxOffsetRef.current=first.fit.maxOffset;
+      const first=approvalCardRows(model,{columns,maxRows:cardMax,scrollOffset:approvalScroll});approvalMaxOffsetRef.current=first.fit.maxOffset;noteDrawn(approvalShownRef.current,pending.requestId,first.fit.note);
       approvalRows=approvalScroll>first.fit.maxOffset?approvalCardRows(model,{columns,maxRows:cardMax,scrollOffset:first.fit.maxOffset}).rows:first.rows;
       approvalRows=[...approvalRows,...field];
     }
@@ -4926,7 +4926,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
     const auxNodes:any[]=completionPanel?[completionPanel.element]:auxLines;
     /* Stage 3 (mockup t12s): the question card takes the composer's place, under the activity row; a card taller than its
        rows keeps its top and its closing border. */
-    const questionRows=appState.overlay?.kind==='question'&&questionCard?questionCardRows(questionCard,columns,questionNow)
+    const questionRows=appState.overlay?.kind==='question'&&questionCard?questionCardRows(questionCard,columns,questionNow,{aside:false,note:asideNote(questionCard,kernelQueue.waitingFor)})
       /* the plan card in the same place (mockup step-04 t12s); its steps take what the frame leaves after the activity row */
       :appState.overlay?.kind==='plan'&&planCard?planCardRows(planCard,columns,Math.max(6,budgetInput.frameRows-3))
       /* the MCP card in the same place (mockup step-17) */
@@ -4962,7 +4962,7 @@ export function createTuiAppComponent(React:any,Ink:any,baseCapabilities:Termina
       remote:{phones:remoteSnapshot.phones.map((phone:{name:string})=>phone.name),elsewhere:remoteSnapshot.state==='elsewhere'?remoteSnapshot.elsewhere:null,byCommand:remoteSnapshot.state==='elsewhere'&&remoteSnapshot.elsewhereKind==='command',
         administrator:remoteSnapshot.state!=='off'&&remoteSnapshot.elevated===true,elsewhereAdministrator:remoteSnapshot.elsewhereElevated===true}};
     const modeRow=zen?footerZenRow({...footerInput,zenRight:terminalColumns>=56?agentsCount(agentCardsNow):[]}):footerModeRow(footerInput),modelRow=zen?null:footerModelRow(footerInput);
-    const composerPlaceholder=t(state.running?(prefs.busyInput==='steer'?'screen.chrome.placeholder.steer':prefs.busyInput==='interrupt'?'screen.chrome.placeholder.interrupt':'screen.chrome.placeholder.queue'):'screen.chrome.placeholder.idle');
+    const composerPlaceholder=t(state.running?(prefs.busyInput==='interrupt'?'screen.chrome.placeholder.interrupt':'screen.chrome.placeholder.queue'):'screen.chrome.placeholder.idle');
 
     /* E1/E2: the root is exactly the frame; every region below is a box of the height the budget gave it, in this order,
        so the composer, the status row and the chrome sit at the bottom of the screen (D-03) and nothing overwrites

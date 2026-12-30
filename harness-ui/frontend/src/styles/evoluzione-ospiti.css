@@ -1,0 +1,151 @@
+/* Il riquadro appartiene alla Home in uso. */
+#schermoHome .workspace-home__columns:has(> .evo-riquadro) {
+  display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:16px; align-items:start;
+}
+#schermoHome:has(.evo-riquadro) { padding:24px calc(18px + clamp(2px,2vw,32px)) 34px; }
+#conversation .talos-message:has(> .evo-riquadro) { min-width:0; width:100%; max-width:none; }
+@media (min-width:861px) {
+  #conversation:has(.evo-riquadro) { max-width:760px; }
+}
+@media (max-width:860px) {
+  #schermoChat .talos-conversation:has(#conversation .evo-riquadro) { padding-inline:14px; }
+  #conversation > .talos-turn:has(.evo-riquadro) { --talos-turno-coda:0px; }
+  #schermoHome:has(.evo-riquadro) { padding:14px; }
+  #schermoHome .workspace-home__columns:has(> .evo-riquadro) { grid-template-columns:minmax(0,1fr); }
+}
+
+/* Stesso ordine e stessi comandi della Home esistente. */
+.evo-testa-home { display:none; }
+#schermoHome:has(.evo-riquadro) {
+  font:13.5px/1.4 system-ui,sans-serif;
+  & .workspace-home__hero { gap:10px; padding:0; flex-wrap:wrap; flex-direction:row; align-items:center; }
+  & .workspace-eyebrow { font-size:11px; font-weight:500; letter-spacing:.12em; margin:0 0 6px; }
+  & .workspace-home__hero h1 { font-size:24px; font-weight:650; letter-spacing:-.025em; line-height:1.3; margin:0; }
+  & .workspace-home__lead { font-size:13px; line-height:1.4; margin:5px 0 0; color:var(--talos-muted); }
+  & .workspace-primary {
+    min-height:32px; gap:6px; padding:5px 12px; font:600 13px/1.4 system-ui,sans-serif;
+    border:1px solid var(--talos-accent); border-radius:var(--talos-radius-control); letter-spacing:normal;
+  }
+  & .i { width:16px; height:16px; flex:none; stroke-width:1.8; }
+  & .workspace-home__actions { gap:10px; margin-block:21px; }
+  & .workspace-action {
+    display:flex; align-items:center; min-height:0; padding:13px 12px;
+    gap:10px; background:var(--talos-panel); border-radius:var(--talos-radius-card);
+    border-color:var(--talos-border); font:13px/1.4 system-ui,sans-serif;
+  }
+  & .workspace-action > .i:first-child { width:18px; height:18px; grid-row:1/3; }
+  & .workspace-action > span { font:inherit; }
+  & .workspace-action b { font-weight:600; }
+  & .workspace-action small { display:block; margin-top:3px; font-size:11.5px; line-height:1.4; padding:0; color:var(--talos-muted); }
+  & .workspace-action:hover { border-color:var(--talos-accent-border); }
+  & .workspace-recents {
+    display:flex; flex-direction:column; padding:14px 16px 6px; border:1px solid var(--talos-border);
+    background:var(--talos-panel); border-radius:var(--talos-radius-card);
+  }
+  & .workspace-card__heading { gap:8px; margin:0; }
+  & .workspace-card h2 { font:700 14.5px/1.4 system-ui,sans-serif; margin:0; letter-spacing:normal; }
+  & [data-home-action=refresh] {
+    min-height:26px; padding:2px 9px; gap:6px; margin-right:-5px; border:1px solid transparent;
+    color:var(--talos-accent-text); font:400 12px/1.4 system-ui,sans-serif; letter-spacing:normal;
+  }
+  & [data-home-action=refresh] .i { width:14px; height:14px; color:inherit; }
+  & .evo-aggiornato { display:flex; align-items:center; gap:4px; color:var(--talos-success); font-size:12px; padding:4px 0; }
+  & .workspace-recents__list { margin:0; }
+  & .workspace-recents__list li { border:0; }
+  & .workspace-recents__list li:not(:last-child) { border-bottom:1px solid var(--talos-border-subtle); }
+  & .workspace-recent {
+    display:flex; align-items:center; min-height:0; min-width:0; padding:11px 3px; gap:11px;
+    font:400 13px/1.4 system-ui,sans-serif; border:0; background:none; color:var(--talos-assistant-text);
+  }
+  & .workspace-recent:hover { color:var(--talos-accent-text); }
+  & .workspace-recent > .i { width:16px; height:16px; color:var(--talos-muted); }
+  & .workspace-recent > .i:last-child { width:14px; height:14px; margin-left:auto; }
+  & .workspace-recent > span { overflow:visible; overflow-wrap:anywhere; white-space:normal; font:inherit; }
+  & .workspace-recent small { display:block; margin-top:1px; color:var(--talos-muted); font:400 11.5px/1.4 system-ui,sans-serif; }
+}
+@media (max-width:860px) {
+  :root[data-schermo=home]:has(#schermoHome .evo-testa-home) #apriCassettoBarra { display:none; }
+  #schermoHome:has(.evo-riquadro) {
+    & .evo-testa-home {
+      display:flex; align-items:center; gap:6px; margin:-14px -14px 14px; padding:9px 12px 9px 9px;
+      border-bottom:1px solid var(--talos-border-subtle);
+    }
+    & .evo-testa-home h2 { flex:1; margin:0; font:650 16px/1.4 system-ui,sans-serif; letter-spacing:normal; }
+    & .evo-testa-home button {
+      display:grid; place-items:center; width:36px; height:38px; border:0;
+      background:transparent; color:var(--talos-muted);
+    }
+    & .evo-testa-home button svg { width:19px; height:19px; }
+    & .workspace-home__hero h1 { font-size:19px; }
+    & .workspace-home__lead, & .workspace-eyebrow, & .workspace-action small { display:none; }
+    & .workspace-primary { min-height:34px; padding:6px 9px; font-size:12px; }
+    & .workspace-home__actions { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin-block:12px 16px; }
+    & .workspace-action { display:flex; align-items:center; padding:10px 11px; gap:10px; border-radius:12px; }
+    & .workspace-home__columns { gap:14px; }
+    & .workspace-recents { padding:11px 13px 6px; }
+    & [data-home-action=refresh] { min-height:34px; padding:4px 9px; }
+    & .workspace-recent { padding:9px 1px; }
+  }
+}
+
+/* La lettura compatta si chiude quando il giro non è più l'unico o si
+   torna al compositore completo. Le autorizzazioni restano nella chat. */
+#schermoChat:has(> .evo-chat) > :is(.talos-topbar,.talos-tabs,.talos-cronologia,.talos-conversation,:has(> #composerForm)) { display:none; }
+#schermoChat > .evo-chat {
+  display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; color:var(--talos-text);
+  background:var(--talos-background); font:400 13.5px/1.4 system-ui,sans-serif; letter-spacing:normal;
+  & .evo-testa-chat { display:flex; align-items:center; flex:none; gap:10px; padding:10px 18px; border-bottom:1px solid var(--talos-border-subtle); }
+  & .evo-testa-chat h2 { margin:0; font:650 16px/1.4 system-ui,sans-serif; letter-spacing:normal; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  & .evo-testa-chat a { color:inherit; text-decoration:none; }
+  & .evo-testa-chat a:hover { text-decoration:underline; }
+  & .evo-testa-chat p { margin:0; font:400 12px/1.4 system-ui,sans-serif; color:var(--talos-muted); }
+  & .evo-lettura { flex:1; min-height:0; overflow:auto; padding:14px 18px 18px; }
+  & .evo-dialogo { max-width:760px; margin:0 auto; position:relative; }
+  & .evo-quando { display:flex; align-items:center; gap:12px; font-size:11.5px; color:var(--talos-muted); margin:0 0 14px; }
+  & .evo-quando::before, & .evo-quando::after { content:""; flex:1; height:1px; background:var(--talos-border-subtle); }
+  & .evo-allegato { display:flex; align-items:center; gap:6px; width:fit-content; padding:4px 8px; font-size:12px;
+    background:var(--talos-panel); color:var(--talos-assistant-text); border-radius:8px; margin-top:7px; }
+  & .evo-allegato svg { width:14px; height:14px; }
+  & .evo-scrivi {
+    display:flex; align-items:center; gap:10px; flex:none; width:min(calc(100% - 36px),760px); margin:4px auto 16px; padding:7px 8px 7px 14px;
+    border:1px solid var(--talos-border-strong); border-radius:18px; background:var(--talos-panel); color:var(--talos-muted);
+  }
+  & .evo-scrivi:focus-within { border-color:var(--talos-accent-border); box-shadow:0 0 0 1px var(--talos-accent-border); }
+  & .evo-scrivi textarea {
+    flex:1; min-width:0; min-height:44px; max-height:110px; resize:none; scrollbar-width:thin; border:0; outline:none;
+    color:var(--talos-text); font:400 13px/20px system-ui,sans-serif; padding:4px 0; background:transparent;
+  }
+  & textarea::placeholder { color:var(--talos-muted); opacity:1; }
+  & :is(.evo-scrivi,.evo-testa-chat) button {
+    display:grid; place-items:center; min-height:32px; width:30px; height:30px; padding:0;
+    border:1px solid transparent; background:transparent; color:var(--talos-muted);
+  }
+  & .evo-scrivi button:enabled { color:var(--talos-text-on-accent); background:var(--talos-accent); border-radius:50%; }
+  & .evo-scrivi button:enabled:hover { background:var(--talos-accent-hover); }
+  & .evo-scrivi button:disabled { opacity:.55; }
+}
+:is(.evo-dialogo,.evo-conversazione-esito) {
+  & .evo-bolla { margin:6px 0 12px auto; max-width:78%; width:fit-content; background:var(--talos-card); border-radius:14px; padding:8px 12px; overflow-wrap:anywhere; }
+  & .evo-risposta { color:var(--talos-assistant-text); margin:4px 0 12px; line-height:1.52; overflow-wrap:anywhere; }
+  & .evo-risposta b { display:block; font-size:12px; font-weight:650; color:var(--talos-accent-text); margin-bottom:4px; }
+  & .evo-risposta p { margin:0; font:inherit; letter-spacing:normal; text-wrap:wrap; }
+}
+@media (max-width:860px) {
+  :root[data-schermo=chat]:has(#schermoChat > .evo-chat) #apriCassettoBarra { display:none; }
+  #schermoChat > .evo-chat {
+    & .evo-testa-chat { gap:6px; padding:9px 12px 9px 9px; }
+    & .evo-testa-chat h2 { flex:1; }
+    & .evo-testa-chat button { height:38px; width:36px; }
+    & .evo-testa-chat button svg { width:19px; height:19px; }
+    & .evo-lettura { padding:14px; scrollbar-width:none; }
+    & .evo-quando { margin-bottom:10px; }
+    & .evo-scrivi { margin:8px 14px 14px; gap:6px; padding:5px 6px 5px 12px; width:auto; }
+    & .evo-scrivi button { width:38px; height:38px; }
+    & .evo-scrivi textarea { padding:5px 0; }
+  }
+  :is(.evo-dialogo,.evo-conversazione-esito) {
+    & .evo-bolla { max-width:88%; }
+    & .evo-bolla, & .evo-risposta { font-size:13px; }
+  }
+}

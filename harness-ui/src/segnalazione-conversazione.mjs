@@ -10,14 +10,17 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
+import { SEGRETO_OSCURATO } from './forme-di-segreto.mjs';
+import { normalizzaTesto, ripulisciTestoComune } from './segnalazione-comune.mjs';
+import { nomiPrivatiDellaMacchina } from './segnalazione-problema.mjs';
 
 export const ROTTA_CONVERSAZIONE_SEGNALAZIONE = '/api/v1/segnalazione/conversazione';
 export const TETTO_CORPO_CONVERSAZIONE = 1024;
 export const TETTO_FILE_CONVERSAZIONE = 5 * 1024 * 1024;
 export const CARTELLA_DELLE_SEGNALAZIONI = 'segnalazioni';
 export const AVVISO_DEL_FILE = Object.freeze({
-  it: 'Questo file contiene la tua conversazione per intero: può contenere dati riservati. Allegalo solo se vuoi, dopo averlo riletto.',
-  en: 'This file contains your whole conversation: it may hold private data. Attach it only if you want to, after reading it again.',
+  it: 'Questo file contiene la tua conversazione per intero: può contenere dati riservati. Le chiavi riconosciute sono state coperte (anche email, telefoni e nomi del computer), ma non è una garanzia. Allegalo solo se vuoi, dopo averlo riletto.',
+  en: 'This file contains your whole conversation: it may hold private data. The keys it recognised have been covered (emails, phone numbers and computer names too), but that is not a guarantee. Attach it only if you want to, after reading it again.',
 });
 const TESTI = Object.freeze({
   it: { titolo: 'Conversazione di TALOS', persona: 'Tu', modello: 'TALOS', troncata: (t, n) => `Troncata al tetto di 5 MB: tenuti gli ultimi ${t} messaggi su ${n}.`, vuota: '(nessun messaggio)' },
@@ -32,6 +35,14 @@ export function validaCorpoConversazione(corpo) {
   if (typeof corpo.sessionId !== 'string' || corpo.sessionId === '' || corpo.sessionId.length > 200) no();
   if (corpo.lingua !== undefined && corpo.lingua !== 'it' && corpo.lingua !== 'en') no();
   return { sessionId: corpo.sessionId, lingua: corpo.lingua === 'en' ? 'en' : 'it' };
+}
+
+/** Riga 137: la maschera della segnalazione pubblica, sul messaggio intero e prima del tetto; i percorsi restano, e un testo dove non trova
+ *  nulla torna com'era. Una parola oltre i 2.000 caratteri si copre tutta: lì le forme costano il quadrato della lunghezza. */
+function copri(testo) {
+  const prima = normalizzaTesto(testo.replace(/[\p{L}\p{N}._%+-]{2000,}/gu, SEGRETO_OSCURATO));
+  const dopo = ripulisciTestoComune(prima, { nomi: nomiPrivatiDellaMacchina(), percorsi: true });
+  return dopo === normalizzaTesto(testo) ? testo : dopo;
 }
 
 /** I messaggi della persona e del modello, in ordine, dagli eventi della sessione esportata (stessa lettura del vecchio estratto). */
@@ -54,7 +65,7 @@ export function messaggiDellaConversazione(esportato) {
       m.testo += e.delta;
     } else if (e?.type === 'TextMessageEnd') inCorso.delete(e.messageId);
   }
-  return messaggi.map((m) => ({ ruolo: m.ruolo, testo: m.testo.trim() })).filter((m) => m.testo !== '');
+  return messaggi.map((m) => ({ ruolo: m.ruolo, testo: copri(m.testo.trim()) })).filter((m) => m.testo !== '');
 }
 
 const due = (n) => String(n).padStart(2, '0');
@@ -81,10 +92,10 @@ export function componiFileConversazione(messaggi, { lingua = 'it', tetto = TETT
     const b = byte(blocchi[i]) + 1;
     if (usati + b > spazio) {
       if (!tenuti.length) { // anche l ultimo da solo non entra: se ne tiene la coda, intera nei caratteri
-        const caratteri = Array.from(blocchi[i]);
-        let coda = '';
-        for (let j = caratteri.length - 1; j >= 0 && byte(caratteri[j] + coda) + 1 <= spazio; j -= 1) coda = caratteri[j] + coda;
-        tenuti.unshift(coda);
+        const ottetti = Buffer.from(blocchi[i], 'utf8');
+        let da = Math.max(0, ottetti.length - Math.max(0, spazio - 1));
+        while ((ottetti[da] & 0xC0) === 0x80) da += 1; // mai a metà di un carattere
+        tenuti.unshift(ottetti.toString('utf8', da));
       }
       break;
     }

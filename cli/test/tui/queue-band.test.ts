@@ -1,6 +1,9 @@
 /* FE-048, owner 01/11: the queue is a band above the prompt, and the conversation keeps only what is not the person's. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {kernelQueueOf} from '../../src/runtime/kernel-queue.ts';
+import {createTuiEventAdapter} from '../../src/tui/event-adapter.ts';
+import {queueEntriesOf,screenQueue} from '../../src/tui/queued-items.ts';
 import {queuedTranscriptItems} from '../../src/tui/queued-items.ts';
 import {budget,budgetRows} from '../../src/tui/regions/budget.ts';
 import {queueBandRows} from '../../src/tui/regions/queue-band.ts';
@@ -16,7 +19,12 @@ test('the head counts them and says when they go; three rows at most, and the co
   assert.equal(rows.length,4);
   assert.match(text(rows[0]!),/^ 5 queued · goes in when the turn ends/u);
   assert.match(text(rows[3]!),/› text c/u);
-  assert.match(text(queueBandRows([prompt('a','x',true)],{width:80})[0]!),/1 queued · goes in after the current step/u);
+  assert.match(text(queueBandRows([prompt('a','x',true)],{width:80})[0]!),/1 queued · TALOS reads it as soon as the current step ends/u);
+  /* row 316 (T4): when it is read is the setting shared with the PC, in the page's words */
+  const two=[prompt('a','x',true),prompt('b','y',true)];
+  assert.match(text(queueBandRows(two,{width:80})[0]!),/2 queued · TALOS reads them as soon as the current step ends/u);
+  assert.match(text(queueBandRows(two,{width:80,atEnd:true})[0]!),/2 queued · TALOS reads them when the work is done/u);
+  assert.match(text(queueBandRows([two[0]!],{width:80,atEnd:true})[0]!),/1 queued · TALOS reads it when the work is done/u);
   assert.match(text(queueBandRows([prompt('a','x')],{width:80,paused:true})[0]!),/paused/u);
 });
 
@@ -56,4 +64,43 @@ test('a short window keeps two rows of conversation, a card or a page has no ban
   assert.ok(short.transcript>=2,String(short.transcript));assert.equal(budgetRows(short),12);
   assert.equal(budget({...frame,band:4,composerRows:6}).band,0);
   assert.equal(budget({...frame,band:4,composerRows:20,page:true}).band,0);
+});
+
+test('row 316: a message of images alone waits in the queue like the others, and says how many they are',()=>{
+  const voci=[{id:'i1',testo:'',immagini:2},{id:'i2',testo:'then this',immagini:0},{id:'i3',testo:'',immagini:0}]; // no `origine`: the person's
+  const kernel=kernelQueueOf({voci,inPausa:false,revisione:3});
+  assert.deepEqual(kernel.items.map(item=>[item.id,item.text,item.images]),[['i1','',2],['i2','then this',0]],'an entry with neither words nor images is no message');
+  const entries=queueEntriesOf(screenQueue(kernel),[],true);
+  assert.deepEqual(entries.map(entry=>[entry.id,entry.kind,entry.text]),[['kernel:i1','prompt','2 images'],['kernel:i2','prompt','then this']]);
+  assert.deepEqual(queueBandRows(entries,{width:80}).slice(1).map(row=>text(row).trim().split('  ')[0]),['› 2 images','› then this']);
+  /* the same entry off the event stream, and its delivery with the question it left open */
+  const adapter=createTuiEventAdapter(),v2=(type:string,data:unknown,sequence:number)=>({schema:'talos.cli.event.v2',version:2,type,data,sessionId:'s',eventId:`e${sequence}`,sequence});
+  const [changed]=adapter.translateAll(v2('queue.changed',{items:kernel.items,paused:false,revision:3},1) as any) as any[];
+  assert.deepEqual(changed.items.map((item:any)=>[item.id,item.images]),[['i1',2],['i2',undefined]]);
+  const [delivered]=adapter.translateAll(v2('queue.delivered',{id:'i1',origin:'person',text:'',images:2,openQuestions:['q1']},2) as any) as any[];
+  assert.deepEqual([delivered.id,delivered.openQuestions],['i1',['q1']]);
+});
+
+test('row 316: a permission that holds the message back is said in the head, whole; the other cards say it on themselves',()=>{
+  const head=(waitingFor?:any,inTurn=true)=>text(queueBandRows([prompt('kernel:b','mine',inTurn)],{width:120,waitingFor})[0]!).trim();
+  assert.equal(head('permission'),'1 queued · Answer the permission first: TALOS reads the message as soon as the current step ends.');
+  for(const other of [undefined,'mcp','subscription','computer-use'])assert.equal(head(other),'1 queued · TALOS reads it as soon as the current step ends',String(other));
+  assert.equal(head('permission',false),'1 queued · goes in when the turn ends','a command of the CLI waits for no card');
+});
+
+test('row 316: a queue paused with only late answers in it offers to send, never to edit',()=>{
+  const answer={id:'answer:a1',kind:'answer' as const,text:'Your choice on the plan is waiting',inTurn:true};
+  const head=(entries:any[])=>text(queueBandRows(entries,{width:80,paused:true})[0]!).trim();
+  assert.equal(head([answer]),'1 queued · paused (Enter to send)');
+  assert.equal(head([answer,prompt('kernel:b','mine',true)]),'2 queued · paused (↑ to edit, Enter to send)');
+});
+
+test('row 316: a late answer has «send now» by click, and alt+s goes to the person\'s first message',()=>{
+  const rows=queueBandRows([{id:'answer:a1',kind:'answer',text:'Your answer to a question is waiting',inTurn:true},prompt('kernel:b','mine',true),prompt('c','later')],{width:80,paused:true});
+  assert.match(text(rows[0]!),/ 3 queued/u);
+  assert.match(text(rows[1]!),/› Your answer to a question is waiting/u);
+  assert.match(text(rows[1]!),/send now/u);assert.doesNotMatch(text(rows[1]!),/alt\+s/u);
+  assert.deepEqual([...new Set(rows[1]!.flatMap(segment=>segment.action?.startsWith('queue:')?[segment.action]:[]))],['queue:answer:a1']);
+  assert.match(text(rows[2]!),/alt\+s send now/u);
+  assert.doesNotMatch(text(rows[3]!),/alt\+s/u);
 });

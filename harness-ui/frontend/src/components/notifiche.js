@@ -24,7 +24,7 @@ import { fraseDellaNotificaImpostazioni } from './impostazioni-dalla-chat.js'; /
 /** I fatti che aspettano la persona: solo loro entrano in «Da fare» e nel numero (contratto, `FATTI_CHE_ASPETTANO` del server). */
 export const FATTI_DA_FARE = Object.freeze(new Set(['approvazione', 'domanda', 'fiducia-cartella'])); // giro 2: «Mi fido di questa cartella» aspetta la persona
 /** I fatti che fanno partire la notifica di sistema (contratto, «Avviso di sistema»): mai `azione-persona`. */
-export const FATTI_CHE_AVVISANO = Object.freeze(new Set(['approvazione', 'domanda', 'fiducia-cartella', 'fine', 'interrotta', 'errore', 'giro-finito', 'giro-fallito', 'giro-saltato']));
+export const FATTI_CHE_AVVISANO = Object.freeze(new Set(['approvazione', 'domanda', 'fiducia-cartella', 'fine', 'interrotta', 'errore', 'giro-finito', 'giro-fallito', 'giro-saltato', 'remoto']));
 /* Revisione avversaria della fase 8, REV8-07 (01/11/2026 notte): i fatti che il registro scrive già ma la cui riga non è ancora disegnata.
    Senza, cadevano nella riga generica «sconosciuto» col campanello, una per ogni cambio. Restano fuori dall'elenco finché la riga non c'è.
    02/11/2026: `impostazioni` (D6) ha la sua riga dal bozzetto chiuso (FE-055) ed esce di qui: entra in «Tutto», mai in «Da fare» né nel
@@ -111,6 +111,9 @@ export function fraseDellaVoce(voce) {
       return detta.nomi ? { frase: detta.frase, dato: { genere: 'testo', valore: detta.nomi }, glifo: 'i-settings', tono: null, traccia: false }
         : { frase: senzaDuePunti(detta.frase), dato: null, glifo: 'i-settings', tono: null, traccia: false };
     }
+    case 'remoto': // riga 132: gli avvisi dell'accesso da remoto, col nome dei telefoni come dato
+      if (['changed', 'settings', 'start', 'adopted', 'new'].includes(voce.azione)) return conDato(traduci(`remoto.notice.${voce.azione}`), 'i-shield');
+    // falls through
     default:
       return { frase: traduci('sezioni.notifications.fact.unknown'), dato: null, glifo: 'i-bell', tono: null, traccia: false };
   }
@@ -198,7 +201,7 @@ export function giornoDi(istante, adesso = new Date()) {
  *   `cosa: { tipo: 'impostazioni', nome: '' }`, notifiche-scrittori.mjs) è l'app, quindi il titolo dice «Impostazioni» / «Settings» (la
  *   parola che l'area ha già, `appSettings.command.settings`), non «Sessione». «Sessione» resta per una voce che ha una conversazione.
  */
-const senzaConversazione = (voce) => voce?.fatto === 'impostazioni' && voce?.cosa?.tipo !== 'sessione';
+const senzaConversazione = (voce) => ['impostazioni', 'remoto'].includes(voce?.fatto) && voce?.cosa?.tipo !== 'sessione';
 const titoloDellaVoce = (voce, ripiego) => (senzaConversazione(voce) ? traduci('appSettings.command.settings') : voce?.cosa?.nome || traduci(ripiego));
 
 /** Una riga «Prima la cosa»: un `button` che apre la cosa; titolo, frase e dato come testo, l'ora come nella barra di sinistra. */

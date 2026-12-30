@@ -82,7 +82,7 @@ function pageSend(settings, post, interrupted = false) {
     iniziaMisuraLatenza: noop, appendUserFollowUp: () => ({ remove: noop }), mostraAttesaRisposta: noop, segnaTappaLatenza: noop,
     linguaDelMessaggioDettato: noop, paginaBrowserDelMessaggio: noop, nascondiAttesaRisposta: noop,
     fraseDelMotivo: () => 'busy', toast: noop, tr: noop, rimettiInvioFallito: noop,
-    rigaVivaMotore: { fermata: noop }, sendButton: { setAttribute: noop, removeAttribute: noop },
+    rigaVivaMotore: { fermata: noop }, sendButton: { setAttribute: noop, removeAttribute: noop }, stopButton: { setAttribute: noop, removeAttribute: noop },
     syncRunComposerState: noop, aggiornaInspectorDaStato: noop };
   const code = ['submitPrompt', 'resumeSession', 'stopRealSession'].map(name =>
     app.match(new RegExp('  (?:async )?function ' + name + '\\([\\s\\S]*?\\n  }'))[0]).join('\n');
@@ -191,11 +191,17 @@ test('EDIT-RESULT-01 only a successful run with a model version can report an ed
     const { node, clock } = mount({ invia: () => turn.promise });
     edit(node);
     const history = creaStorico(leggi(table).blocco, 'b1');
-    node.__storicoDalServer(aggiungiVersione(history, leggi(table.replace('Marzo', 'April')).blocco, { origine }));
+    node.__storicoDalServer(aggiungiVersione(history, leggi(table.replace('Marzo', 'April')).blocco, { origine, quando: new Date().toISOString() }));
     turn.resolve(success);
     await tick();
     assert.equal(Boolean(node.querySelector('.gu__modifica-esito')), success && origine === 'modello');
-    assert.equal(clock.attese(), 0);
+    // row 249: a version of the model carries its age, and that line owns exactly one beat; the edit leaves no timer of its own
+    const battiti = origine === 'modello' ? 1 : 0;
+    assert.equal(node.querySelectorAll('.gu__aggiornato').length, battiti);
+    assert.equal(clock.attese() - battiti, 0, 'no timer of the edit is left');
+    node.remove();
+    clock.avanza(60_000);
+    assert.equal(clock.attese(), 0, 'off the page the beat stops too');
   }
 });
 test('EDIT-RESULT-02 failed fallback keeps retry text after refusal, rejection and RunError', async () => {

@@ -91,8 +91,9 @@ export type TalosV2EventType=
   /* Stage 3 (owner 02/10, additive): a parent↔child question and its close (kernel CUSTOM talos.agent-dialogue v1). */
   |'agent.dialogue'
   /* F-Q1 (owner 03/10, additive): the kernel's queue for a running session changed (CUSTOM talos.coda), and one queued item
-     entered the conversation (QueuedMessageDelivered). A person's text is shown; a sub-agent's result only as its parsed fields. */
-  |'queue.changed'|'queue.delivered'
+     entered the conversation (QueuedMessageDelivered). A person's text is shown; a sub-agent's result only as its parsed fields.
+     Row 316 (additive): origin `answer` (a late answer to a question, no text), an item's `urgent`/`editing`, the queue's `revision`/`waitingFor`. */
+  |'queue.changed'|'queue.delivered'|'approval.overtaken'|'approval.repeated'
   /* Stage 3 (owner 02/10, additive): an MCP server asks the person (form or url) and how it closed (kernel McpElicitation*). */
   |'elicitation.required'|'elicitation.resolved'
   |'usage.updated'|'warning'

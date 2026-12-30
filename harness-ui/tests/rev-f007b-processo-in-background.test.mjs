@@ -131,9 +131,16 @@ test('F007B-04: eseguiComando (la strada di wsl.exe e adb) fa lo stesso; e al co
     assert.equal(conSfondo.processoInBackground, true)
     assert.match(conSfondo.insieme, NOTA)
     assert.doesNotMatch(conSfondo.fuori, /⛔/u, 'la nota non finisce nell uscita del programma')
+    // For this command the 2 s drain lasts 25: who waits for it is told from a slow computer without measuring the speed of either.
+    const vero = globalThis.setTimeout
+    let drenaggi = 0
+    const finto = t.mock.method(globalThis, 'setTimeout', (fn, ms, ...altro) => { if (ms === 2_000) drenaggi++; return vero(fn, ms === 2_000 ? 25_000 : ms, ...altro) })
     const t1 = Date.now()
     const normale = await eseguiComandoSandboxato('echo ciao', cartella, { dove: 'windows' })
-    assert.ok(Date.now() - t1 < 1_900, 'un comando normale non aspetta il drenaggio')
+    const durata = Date.now() - t1
+    finto.mock.restore()
+    assert.ok(drenaggi >= 1, 'the drain started and was stretched: without this the measure below proves nothing')
+    assert.ok(durata < 15_000, `un comando normale non aspetta il drenaggio: ${durata} ms`)
     assert.equal(normale.processoInBackground, undefined)
     assert.doesNotMatch(normale.testo, /⛔/u)
     assert.equal(normale.testo.trim(), 'ciao')

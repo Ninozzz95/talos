@@ -39,7 +39,7 @@
  *    close sessions promptly is the largest cost lever», Steel, 07/09/2026); qui non si paga in
  *    denaro ma in RAM sul computer di chi ci lavora — una scheda dimenticata tiene vivo un
  *    Chromium intero. ⇒ Una scadenza per inattività: niente gesti, niente trasmissione, niente
- *    navigazioni per un tempo dichiarato ⇒ la scheda si chiude da sé.
+ *    navigazioni per un tempo dichiarato ⇒ la scheda si chiude da sé (`browser-scadenza.mjs`: 10 minuti, 60 se ci si è lavorato).
  *
  * ── E la regola che vale su tutto ───────────────────────────────────────────────────────────────
  * ⛔ Una sola finestra per tutto il server: aprire un browser per sessione vorrebbe dire N processi
@@ -51,8 +51,10 @@
  */
 import { join } from 'node:path';
 import { radiceScratch } from './scratch.mjs';
-import { avviaBrowserVivo, trovaChromium, creaClientCdp, apriSchedaVuota, vaiA } from './browser-vivo.mjs';
+import { avviaBrowserVivo, trovaChromium, creaClientCdp, vaiA } from './browser-vivo.mjs';
 import { avviaTrasmissione, fermaTrasmissione, mandaClic, mandaTasto, mandaRotella, ridimensiona } from './browser-stream.mjs';
+import { apriSchedaIsolata } from './browser-isolamento.mjs';
+import { creaScadenza, INATTIVITA_MS } from './browser-scadenza.mjs';
 import { installaOverlay, descriviElemento, raccogliErrori } from './browser-annota.mjs';
 
 /**
@@ -66,8 +68,7 @@ export function cartellaProfiloPredefinita(base = radiceScratch()) {
   return join(base, 'talos-browser-vivo');
 }
 
-/** Quanto può restare aperta una scheda che nessuno tocca. Dieci minuti: il tempo di leggere una pagina. */
-export const INATTIVITA_MS = 10 * 60 * 1000;
+export { INATTIVITA_MS };
 
 export function errorePagina(codice, messaggio, causa) {
   const e = new Error(messaggio);
@@ -85,11 +86,13 @@ export function creaGestoreBrowserVivo({
   schedeMassime = 6,
   inattivitaMs = INATTIVITA_MS,
   orologio = () => Date.now(),
+  intervallo, fermaIntervallo, // il controllo periodico delle scadenze: iniettabile dalle prove
 } = {}) {
   let finestra = null; // {browser, cdp, socket, canale, staccaMorte}
   const schede = new Map(); // sessionId → {cdpSessionId, targetId, contestoId, url, ferma, errori, staccaErrori, toccataA}
 
-  function tocca(scheda) { scheda.toccataA = orologio(); }
+  const scadenza = creaScadenza({ inattivitaMs, orologio, intervallo, fermaIntervallo });
+  const { tocca } = scadenza;
 
   /** La scheda è morta là fuori: si toglie dalla mappa, senza provare a parlarle. */
   function dimentica(targetId) {
@@ -215,17 +218,13 @@ export function creaGestoreBrowserVivo({
       let scheda = schede.get(sessionId);
       if (!scheda) {
         // vincolo 1: un contesto per sessione, così i cookie di una non finiscono nell'altra
-        let contestoId = null;
-        try {
-          const contesto = await cdp.invia('Target.createBrowserContext', { disposeOnDetach: true });
-          contestoId = contesto?.browserContextId ?? null;
-        } catch { contestoId = null; } // un Chromium che non lo offre non deve impedire di navigare
-        const aperta = await apriSchedaVuota(cdp, contestoId ? { browserContextId: contestoId } : {});
+        const aperta = await apriSchedaIsolata(cdp).catch(async (causa) => { await chiudiFinestraSeVuota(); throw causa; });
         scheda = {
-          cdpSessionId: aperta.sessionId, targetId: aperta.targetId, contestoId,
+          cdpSessionId: aperta.sessionId, targetId: aperta.targetId, contestoId: aperta.contestoId,
           url: null, ferma: null, errori: null, staccaErrori: null, toccataA: orologio(),
         };
         schede.set(sessionId, scheda);
+        scadenza.sorveglia(() => gestore.raccogliScadute(), () => schede.size > 0);
         await ridimensiona(cdp, scheda.cdpSessionId, { larghezza, altezza, scala });
         /*
          * ⛔ L'overlay serve ad ANNOTARE, non a vedere: se non si installa (un frame che non c'è
@@ -247,6 +246,7 @@ export function creaGestoreBrowserVivo({
           scheda.staccaErrori = errori.smetti;
         } catch { scheda.errori = null; scheda.staccaErrori = null; }
       }
+      tocca(scheda); // il controllo periodico non deve chiuderla mentre sta navigando
       const esito = await vaiA(cdp, scheda.cdpSessionId, url);
       scheda.url = esito.url || url;
       tocca(scheda);
@@ -285,6 +285,7 @@ export function creaGestoreBrowserVivo({
         try { trasmissione.sgancia(); } catch { /* l'ascoltatore può essere già andato col client */ }
         if (scheda.ferma !== ferma) return; // un seguito nuovo, o la morte della scheda, l'ha già sostituito: il flusso non è più suo
         scheda.ferma = null;
+        tocca(scheda); // da qui nessuno la guarda più: il conto della scadenza parte adesso
         scheda.sceltaTrasmissione = null;
         if (finestra !== finestraDelSeguito) return; // il browser con cui è nato non c'è più: non c'è niente da fermare
         await fermaTrasmissione(finestraDelSeguito.cdp, scheda.cdpSessionId).catch(() => {});
@@ -296,7 +297,7 @@ export function creaGestoreBrowserVivo({
     /** Un gesto della persona: clic, tasto o rotella, già in coordinate della PAGINA. */
     async gesto(sessionId, gesto = {}) {
       const scheda = schedaDi(sessionId);
-      tocca(scheda);
+      scadenza.segnaGesto(scheda, gesto.tipo);
       const cdp = finestra.cdp;
       const s = scheda.cdpSessionId;
       if (gesto.tipo === 'clic') return mandaClic(cdp, s, gesto);
@@ -392,8 +393,7 @@ export function creaGestoreBrowserVivo({
 
     /** vincolo 3: chi non viene toccato da un pezzo se ne va, e col suo Chromium. */
     async raccogliScadute() {
-      const adesso = orologio();
-      const scadute = [...schede.entries()].filter(([, s]) => adesso - s.toccataA > inattivitaMs).map(([id]) => id);
+      const scadute = [...schede.entries()].filter(([, s]) => scadenza.scaduta(s)).map(([id]) => id);
       for (const sessionId of scadute) await gestore.chiudi(sessionId).catch(() => {});
       return scadute;
     },
@@ -416,6 +416,7 @@ export function creaGestoreBrowserVivo({
     async spegni() {
       for (const sessionId of [...schede.keys()]) await gestore.chiudi(sessionId).catch(() => {});
       schede.clear();
+      scadenza.smetti();
       await chiudiFinestraSeVuota();
     },
   };

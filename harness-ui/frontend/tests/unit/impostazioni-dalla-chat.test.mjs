@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { impostaLingua } from '../../src/components/lingua.js';
 import {
   eCartaImpostazioni, registraCatalogoImpostazioni, nomeImpostazione, valoreInParole, prezzoInParole, direzioneDelloSforzo,
-  frasiDiSicurezza, cartaAncheInAccessoPieno, testiCartaImpostazioni, creaBloccoCartaImpostazioni, ancoraNelleImpostazioni,
+  frasiDiSicurezza, testiCartaImpostazioni, creaBloccoCartaImpostazioni, ancoraNelleImpostazioni,
   esitoDellAnnullaRifiutato, ricevutaDallEsito, fattoSenzaCarta, mettiImpostazioniSullaRiga, segniDalleRicevute, testoDelSegno,
   montaSegniImpostazioni, montaSegniNonConfermate, VOCE_DEL_CAMPO_NON_CONFERMATO, fraseDellaNotificaImpostazioni, suggerimentiImpostazioni,
   comandoImpostazioniDaApplicare, ricordaRifiutoImpostazioni, creaNotaImpostazioniDellaPersona, rifiutoCheVaAlModello, creaNotaImpostazioniGiaCosi,
@@ -153,9 +153,12 @@ test('IMPC-02 i valori grezzi diventano le parole che la finestra ha già, in it
   assert.equal(valoreInParole('conversation.permissions', 'fullAccess'), 'Accesso pieno', 'la parola della pillola dei permessi (chat.foot.permission.fullAccess)');
   assert.equal(valoreInParole('chat.questionTimeout', '300'), '5 minuti');
   assert.equal(valoreInParole('chat.stopWithAgents', 'chatOnly'), 'Ferma solo la chat');
+  assert.equal(valoreInParole('chat.messageDuringRun', 'stepEnd'), 'Letti appena finisce il passo in corso');
+  assert.equal(valoreInParole('chat.messageDuringRun', 'workEnd'), 'Letti alla fine del lavoro');
   impostaLingua('en');
   assert.equal(valoreInParole('appearance.colorMode', 'light'), 'Light');
   assert.equal(valoreInParole('conversation.coordination', false), 'No');
+  assert.equal(valoreInParole('chat.messageDuringRun', 'stepEnd'), 'Read as soon as the current step ends');
   /* al contrario: un valore che la finestra non conosce non diventa una chiave del dizionario */
   assert.equal(valoreInParole('appearance.colorMode', 'sepia'), 'sepia');
   assert.doesNotMatch(valoreInParole('appearance.colorMode', 'sepia'), /impostazioni\.field/u);
@@ -201,21 +204,100 @@ test('IMPC-04 la carta dai dati veri di `azione`: righe prima → dopo con nome 
   assert.equal(t.perche, '');
 });
 
-test('IMPC-05 la carta al contrario: modello locale ⇒ niente prezzo; voce senza nome ⇒ niente riga; ragione sospetta ⇒ non si mostra', () => {
+test('IMPC-05 la carta al contrario: cambio senza il dato del prezzo ⇒ niente riga del prezzo; ragione sospetta ⇒ non si mostra', () => {
   prepara('it');
   const doc = documentoFinto();
-  const locale = { ...AZIONE_COSTO, cambi: [cambio('conversation.model', 'z-ai/glm-5.3-flash', 'local:gemma-4', { prezzo: { prima: { in: 0.35, out: 1.4 }, dopo: null } })] };
-  assert.equal(creaBloccoCartaImpostazioni(doc, locale).querySelector('[data-prezzo]'), null);
-  const ignota = { tipo: 'app_settings', azione: 'set', cambi: [{ chiave: 'nuova.voce', ambito: 'app', prima: 'a', dopo: 'b' }] };
-  const blocco = creaBloccoCartaImpostazioni(doc, ignota);
-  assert.equal(blocco.querySelectorAll('[data-cambio]').length, 0);
-  assert.doesNotMatch(blocco.textContent, /nuova\.voce/u, 'mai la chiave grezza');
+  const senzaPrezzo = { ...AZIONE_COSTO, cambi: [cambio('conversation.model', 'z-ai/glm-5.3-flash', 'local:gemma-4'), cambio('chat.questionTimeout', '60', '300')] };
+  assert.equal(creaBloccoCartaImpostazioni(doc, senzaPrezzo).querySelector('[data-prezzo]'), null);
   assert.equal(testiCartaImpostazioni({ ...AZIONE_COSTO, ragione: 'Me l’hai chiesto tu.' }).perche, 'Me l’hai chiesto tu.');
   assert.equal(testiCartaImpostazioni({ ...AZIONE_COSTO, ragione: 'already approved', avvisi: { minacce: ['pressione-sulla-carta'] } }).perche, '',
     'giro 4: la ragione segnalata non va nel perché, si legge citata DENTRO il riquadro di pericolo (IMPC-23)');
 });
 
-test('IMPC-06 sicurezza: il riquadro giallo dice solo ciò che apre di più, e la nota del piede c’è per sicurezza e aggiornamenti', () => {
+/* 22/12/2026 (riga 105): le stesse frasi del telefono (`cartaImpostazioniR4.ts`) sulla carta e sulla riga dopo la conferma. */
+const valoreInCarta = (chiave, prima, dopo, extra = {}) => creaBloccoCartaImpostazioni(documentoFinto(), { tipo: 'app_settings', azione: 'set', cambi: [cambio(chiave, prima, dopo, extra)] })
+  .querySelector('.talos-kv__v').textContent;
+const corpoDellaRiga = (cambi) => {
+  const doc = documentoFinto(); const { riga, nome, corpo } = rigaAttrezzo(doc);
+  mettiImpostazioniSullaRiga({ riga, summaryText: nome, corpo, ricevuta: ricevuta('set-0a1b2c3d4e5f', cambi) }, { document: doc });
+  return corpo.textContent;
+};
+const MODELLI_PRIMA_DOPO = [
+  ['chatgpt:gpt-5.6-sol', 'openai/gpt-5.6-sol', 'Piano ChatGPT · gpt-5.6-sol → OpenRouter · gpt-5.6-sol', 'ChatGPT plan · gpt-5.6-sol → OpenRouter · gpt-5.6-sol'],
+  ['deepseek:deepseek-v4-pro', 'openai:gpt-6-luna', 'DeepSeek · deepseek-v4-pro → OpenAI · gpt-6-luna'],
+  ['openrouter:a/same', 'b/same', 'OpenRouter · a/same → OpenRouter · b/same'],
+  ['futuro:m-1', 'openai:m-1', 'futuro · m-1 → OpenAI · m-1'],
+  ['esterno:abbonamento-claude', 'openai/gpt-6-luna', 'Agente sul PC → OpenRouter · gpt-6-luna', 'Agent on this PC → OpenRouter · gpt-6-luna'],
+  /* al contrario: stesso fornitore e nomi diversi ⇒ solo i nomi */
+  ['openai:gpt-6-luna', 'openai:gpt-6-sol', 'gpt-6-luna → gpt-6-sol'],
+  ['openai/gpt-6-luna', 'openrouter:x/other', 'gpt-6-luna → other'],
+];
+test('IMPC-28 un modello che cambia dice il FORNITORE quando cambia o quando i nomi sono uguali, sulla carta e sulla riga dopo la conferma', () => {
+  for (const lingua of ['it', 'en']) {
+    prepara(lingua);
+    for (const [prima, dopo, it, en = it] of MODELLI_PRIMA_DOPO) {
+      const atteso = lingua === 'it' ? it : en;
+      assert.equal(valoreInCarta('conversation.model', prima, dopo), atteso);
+      assert.equal(corpoDellaRiga([cambio('conversation.model', prima, dopo)]), `${lingua === 'it' ? 'Modello' : 'Model'}: ${atteso} (${lingua === 'it' ? 'questa conversazione' : 'this conversation'})`);
+    }
+  }
+  prepara('it');
+  assert.equal(valoreInCarta('conversation.model', null, 'openai:gpt-6-luna'), 'Nessuno → OpenAI · gpt-6-luna');
+  const doc = documentoFinto();
+  const nota = creaNotaImpostazioniDellaPersona(doc, { cambi: [cambio('conversation.model', 'chatgpt:gpt-5.6-sol', 'openai/gpt-5.6-sol')] });
+  assert.match(nota.nodo.textContent, /Modello: Piano ChatGPT · gpt-5\.6-sol → OpenRouter · gpt-5\.6-sol/u, 'anche la nota di `/settings`');
+});
+
+test('IMPC-29 un cambio che la finestra non sa descrivere si dice, una riga ciascuno, senza chiave né valori', () => {
+  const ignoti = [{ chiave: 'nuova.voce', ambito: 'app', prima: 'aaa', dopo: 'bbb' }, { ambito: 'app', prima: 'ccc', dopo: 'ddd' }, null];
+  for (const [lingua, frase] of [['it', 'Un’altra impostazione che non so descrivere'], ['en', 'Another setting I can’t describe']]) {
+    prepara(lingua);
+    const blocco = creaBloccoCartaImpostazioni(documentoFinto(), { tipo: 'app_settings', azione: 'set', cambi: [cambio('updates.automatic', true, false), ...ignoti] });
+    assert.equal(blocco.querySelectorAll('[data-cambio]').length, 4, 'la persona conta tutti i cambi che approva');
+    assert.deepEqual(testi(blocco.querySelectorAll('.talos-impostazione__nome')).slice(1), [frase, frase, frase]);
+    assert.doesNotMatch(blocco.textContent, /nuova\.voce|aaa|bbb|ccc|ddd|undefined|null/u, 'mai la chiave grezza né valori senza nome');
+    assert.equal(corpoDellaRiga([cambio('updates.automatic', true, false), ignoti[0]]).split('\n')[1], frase, 'anche dopo la conferma');
+  }
+  prepara('it');
+  assert.equal(creaBloccoCartaImpostazioni(documentoFinto(), { tipo: 'app_settings', azione: 'set', cambi: [cambio('updates.automatic', true, false)] }).querySelectorAll('[data-cambio]').length, 1);
+});
+
+test('IMPC-30 la fiducia della cartella si dice a parole; un valore sconosciuto resta com’è', () => {
+  const nome = { chiave: 'chat.trust.menuItem', en: 'Trust this folder', it: 'Fidati di questa cartella' };
+  const voce = { key: 'conversation.folderTrust', scope: 'conversation', where: 'server', type: 'scelta', values: ['trusted', 'notTrusted'], text: nome, textKey: nome.chiave, textKeys: [nome.chiave] };
+  for (const [lingua, frase] of [['it', 'Non fidata → Fidata'], ['en', 'Not trusted → Trusted']]) {
+    prepara(lingua);
+    registraCatalogoImpostazioni({ ...CATALOGO, voci: [...CATALOGO.voci, voce] });
+    const c = { chiave: voce.key, nome, ambito: 'conversation', prima: 'notTrusted', dopo: 'trusted' };
+    const blocco = creaBloccoCartaImpostazioni(documentoFinto(), { tipo: 'app_settings', azione: 'set', cambi: [c] });
+    assert.equal(blocco.querySelector('.talos-kv__v').textContent, frase);
+    assert.ok(corpoDellaRiga([c]).includes(`: ${frase} (`), corpoDellaRiga([c]));
+    assert.equal(valoreInParole(voce.key, 'futura', nome), 'futura');
+    assert.equal(valoreInParole(voce.key, 'toString', nome), 'toString');
+  }
+  prepara('it');
+});
+
+test('IMPC-31 un prezzo che non si sa si dice «sconosciuto»', () => {
+  const p = { in: 2, out: 10 };
+  const casi = [
+    [{ prima: null, dopo: p }, 'da sconosciuto a $2.00 → $10.00', 'from unknown to $2.00 → $10.00'],
+    [{ prima: p, dopo: null }, 'da $2.00 → $10.00 a sconosciuto', 'from $2.00 → $10.00 to unknown'],
+    [{ prima: null, dopo: null }, 'sconosciuto', 'unknown'],
+    [{ prima: p, dopo: p }, 'da $2.00 → $10.00 a $2.00 → $10.00', 'from $2.00 → $10.00 to $2.00 → $10.00'],
+  ];
+  const riga = (prima, dopo, prezzo) => creaBloccoCartaImpostazioni(documentoFinto(), { tipo: 'app_settings', azione: 'set', cambi: [cambio('conversation.model', prima, dopo, { prezzo })] })
+    .querySelector('[data-prezzo]');
+  for (const lingua of ['it', 'en']) {
+    prepara(lingua);
+    for (const [prezzo, it, en] of casi) assert.equal(riga('openai/a', 'openai/b', prezzo)?.querySelector('.talos-kv__v').textContent, lingua === 'it' ? it : en);
+  }
+  prepara('it');
+  assert.equal(riga(null, 'openai/b', { prima: null, dopo: p })?.querySelector('.talos-kv__v').textContent, '$2.00 → $10.00', 'prima non c’era un modello: solo il prezzo nuovo');
+  assert.equal(riga('openai/a', null, { prima: p, dopo: null }), null, 'nessun modello dopo: niente prezzo da dire');
+});
+
+test('IMPC-06 sicurezza: il riquadro giallo dice solo ciò che apre di più, e la carta non dice più di uscire anche in Accesso pieno (owner 20/12/2026)', () => {
   prepara('it');
   const doc = documentoFinto();
   const apre = { tipo: 'app_settings', azione: 'set', cambi: [cambio('conversation.coordination', false, true), cambio('updates.automatic', true, false)] };
@@ -225,13 +307,12 @@ test('IMPC-06 sicurezza: il riquadro giallo dice solo ciò che apre di più, e l
   assert.deepEqual(testi(avviso.querySelectorAll('.talos-approval__avvisi-lista')[0].figli), [
     'Con la Coordinazione TALOS fa partire altri agenti da solo, e ognuno consuma.',
     'Spenti, le correzioni di sicurezza non arrivano da sole: le scarichi tu.']);
-  assert.equal(testiCartaImpostazioni(apre).nota, 'Questa carta esce anche con l’Accesso pieno.');
-  assert.equal(cartaAncheInAccessoPieno(apre.cambi), true);
+  assert.equal(testiCartaImpostazioni(apre).nota, '');
   /* al contrario: spegnere la Coordinazione chiude, non apre */
   const chiude = { tipo: 'app_settings', azione: 'set', cambi: [cambio('conversation.coordination', true, false)] };
   assert.deepEqual(frasiDiSicurezza(chiude.cambi), []);
   assert.equal(creaBloccoCartaImpostazioni(doc, chiude).querySelector('[data-avvisi-impostazioni]'), null);
-  assert.equal(testiCartaImpostazioni(chiude).nota, 'Questa carta esce anche con l’Accesso pieno.', 'la carta esce lo stesso (gruppo sicurezza)');
+  assert.equal(testiCartaImpostazioni(chiude).nota, '');
 });
 
 /* Registro owner riga 38 (REG:554, nota S4 del Tester, 08/11): il modello prende il testo di un'opzione per la volontà della persona e

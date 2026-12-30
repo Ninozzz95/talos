@@ -1,0 +1,107 @@
+/* Stessa pagina di Creazioni. Il pannello desktop conserva la griglia della gestione. */
+#schermoCreazione:has(> .evo-versioni-vista:not([hidden])) > :is(.evo-main,.evo-lato,.evo-avvertimento) { display:none; }
+.evo-versioni-vista:not([hidden]) {
+  grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:minmax(0,1fr);
+  position:relative; min-height:0; min-width:0; flex:1; overflow:hidden;
+}
+.evo-versioni-vista {
+  & .evo-pagina__titolo { display:none; }
+  & .evo-chiudi-pagina { position:absolute; top:6px; right:6px; z-index:7; }
+  & .evo-chiudi-pagina:not(:focus) { width:1px; min-height:0; height:1px; overflow:hidden; clip-path:inset(50%); }
+  & .evo-bp h2 { overflow:hidden; text-overflow:ellipsis; }
+  & .evo-cornice { margin:0; border:1px solid var(--talos-info); border-radius:12px; overflow:hidden; background:var(--talos-background); }
+  & .evo-cornice.evo-prova { border-style:dashed; }
+  & .evo-striscia {
+    display:flex; align-items:center; gap:8px; padding:6px 10px; background:var(--talos-info-soft);
+    border-bottom:1px solid color-mix(in srgb,var(--talos-info) 40%,transparent);
+    min-width:0; font-size:12px; text-transform:none; letter-spacing:normal; color:inherit;
+  }
+  & .evo-striscia .evo-nome { font-weight:600; color:var(--talos-text); white-space:nowrap; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  & .evo-striscia .evo-sm { margin-left:auto; }
+  & .evo-dentro { padding:14px; overflow:auto; contain:paint; }
+  & .evo-dentro > .evo-corpo { padding:0; }
+  & .evo-tabella { font-size:12.5px; }
+  & .evo-tabella th { text-align:left; color:var(--talos-muted); font-weight:500; padding:5px 8px; border-bottom:1px solid var(--talos-border); }
+  & .evo-tabella td { padding:6px 8px; border-bottom:1px solid var(--talos-border-subtle); white-space:nowrap; }
+  & .evo-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--talos-success); margin-right:6px; }
+  & .evo-dot.ko { background:var(--talos-danger); }
+  & .evo-toast {
+    position:absolute; left:50%; top:12px; transform:translateX(-50%); z-index:6; display:flex; gap:12px;
+    align-items:center; background:var(--talos-card); border:1px solid var(--talos-border-strong); border-radius:12px;
+    padding:8px 10px 8px 14px; box-shadow:var(--talos-shadow-floating); font-size:13px;
+    white-space:nowrap; max-width:calc(100% - 24px);
+  }
+  & .evo-toast span { overflow:hidden; text-overflow:ellipsis; }
+  & .evo-versioni .evo-libero { margin-top:14px; }
+  & .evo-versioni .evo-piccolo { font-size:12.5px; }
+  & .evo-cornice + .evo-eyebrow { margin-top:18px; }
+}
+.evo-gestione .evo-card.evo-recupero {
+  display:flex; gap:12px; align-items:flex-start; border-color:color-mix(in srgb,var(--talos-warning) 45%,transparent);
+  & .evo-recupero-testo { min-width:0; flex:1; overflow-wrap:anywhere; }
+  & .evo-piccolo { font-size:12.5px; }
+  & .evo-recupero-azioni { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; }
+  & .evo-recupero-info { margin-top:8px; }
+  & + .evo-recupero { margin-top:10px; }
+}
+@media (max-width:1180px) {
+  .evo-versioni-vista .evo-striscia { flex-wrap:wrap; }
+}
+@media (max-width:860px) {
+  /* Mantieni le frazioni di pixel tra la striscia e le righe della tabella.
+     Il corpo resta scorrevole e isolato dalla striscia dei comandi. */
+  .evo-versioni-vista.evo-pagina-semplice .evo-dentro { contain:none; isolation:isolate; position:relative; }
+  .evo-versioni-vista.evo-pagina-semplice .evo-dl { grid-template-columns:76px minmax(0,1fr); }
+  .evo-versioni-vista.evo-pagina-semplice {
+    & .evo-tabella { font-variant-numeric:tabular-nums; }
+    & .evo-conversazione-esito { display:contents; }
+    & .evo-conversazione-esito .evo-eyebrow { margin-top:14px; }
+    & .evo-risposta strong { font-weight:600; }
+    & .evo-risposta:focus { outline:none; }
+    & .evo-risposta:focus-visible { outline:2px solid var(--talos-ring); outline-offset:3px; border-radius:4px; }
+  }
+  .evo-versioni-vista {
+    & .evo-main > .evo-corpo { padding:14px; }
+    & .evo-toast {
+      position:static; transform:none; max-width:none; white-space:normal; gap:8px; padding:9px 10px 9px 12px;
+      box-shadow:none; margin-bottom:12px; font-size:12.5px;
+    }
+    & .evo-toast .evo-tb { margin-left:auto; flex:none; background:var(--talos-panel); }
+    & .evo-striscia { gap:5px 7px; padding:8px 10px; }
+    & .evo-striscia .evo-sm { margin-left:0; }
+    & .evo-striscia :is(.evo-piccolo,.evo-ico) { margin-left:auto; }
+    & .evo-striscia .evo-ico svg { width:19px; height:19px; stroke-width:3; }
+    & .evo-dentro { padding:10px; }
+    & .evo-eyebrow:not(:first-child) { margin-top:14px; }
+    & .evo-tabella { font-size:12px; }
+    & .evo-tabella :is(th,td) { padding:6px 4px; text-align:left; white-space:normal; }
+    & .evo-tabella :is(th,td):last-child { text-align:right; }
+    &:not(.evo-revisione,.evo-pagina-semplice) .evo-tabella :is(th,td) { font-variant-numeric:tabular-nums; }
+    &:not(.evo-revisione,.evo-pagina-semplice) .evo-tabella td:first-child { max-width:69px; }
+    & .evo-tabella td:has(.evo-dot) { white-space:nowrap; }
+    &:not(.evo-revisione) .evo-tabella .evo-tb.evo-sm { font-size:11.5px; padding-inline:5px; }
+    & .evo-dot { margin-right:4px; }
+  }
+  .evo-gestione .evo-foglio-versioni {
+    position:absolute; inset:auto 0 0; margin:0; padding:0; width:100%; max-width:none; max-height:94%;
+    font:inherit; color:var(--talos-text); background:var(--talos-panel); border:none;
+    border-top:1px solid var(--talos-border-strong); border-radius:18px 18px 0 0; box-shadow:var(--talos-shadow-floating);
+    &[open] { display:flex; flex-direction:column; }
+    &::backdrop { position:absolute; inset:0; background:rgb(10 10 12 / 57%); }
+    & .evo-bp { padding-left:16px; }
+    & .evo-corpo { flex:auto; padding:14px 14px 18px; background:var(--talos-panel); }
+    & .evo-v .evo-tb { flex:none; }
+  }
+  .evo-gestione .evo-card.evo-recupero {
+    display:block;
+    & p { margin:6px 0 10px; font-size:12.5px; color:var(--talos-muted); }
+    & .evo-recupero-azioni { margin:0; align-items:center; }
+    & .evo-recupero-azioni .evo-tb { justify-content:center; }
+  }
+}
+@media (max-width:369px) {
+  .evo-versioni-vista .evo-main > .evo-bp { gap:4px; padding:8px 6px; }
+  .evo-versioni-vista .evo-main > .evo-bp .evo-sm { padding-inline:6px; }
+  .evo-versioni-vista .evo-dentro { padding:6px; }
+  .evo-versioni-vista:not(.evo-revisione) .evo-tabella :is(th,td) { font-size:11px; padding-inline:2px; }
+}

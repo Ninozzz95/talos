@@ -20,7 +20,7 @@ test('CACHE-RICOMINCIATA-01 — i motivi, nell\'ordine del contratto: modello, a
   assert.equal(motivoDellaCacheRicominciata(prima, imp({ attrezzi: [attrezzo('leggi'), attrezzo('cerca')] })), 'attrezzi-caricati', 'il ponte aggiunge in coda');
   assert.equal(motivoDellaCacheRicominciata(prima, imp({ attrezzi: [attrezzo('cerca'), attrezzo('leggi')] })), 'attrezzi', 'aggiunto davanti: non è un caricamento in coda');
   assert.equal(motivoDellaCacheRicominciata(prima, imp({ messaggi: [{ role: 'system', content: 'Other.' }, ...base.slice(1)] })), 'sistema');
-  assert.equal(motivoDellaCacheRicominciata(prima, imp({ messaggi: [base[0], { role: 'user', content: '## Summary' }] })), 'compattazione', 'la storia di prima non è più un prefisso');
+  assert.equal(motivoDellaCacheRicominciata(prima, imp({ messaggi: [base[0], { role: 'user', content: '## Summary' }] })), 'storia-riscritta', 'cura 029: la storia di prima non è più un prefisso');
 });
 
 test('CACHE-RICOMINCIATA-02 — la storia che CRESCE e le note in coda alla richiesta non rompono niente', () => {

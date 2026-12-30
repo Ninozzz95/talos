@@ -58,7 +58,7 @@ const copieDaControllare = (t) => {
 
 /* copie rigenerate nella candidata 0.2.9 dopo l unione della riga 86 (giudice 17/12 10:36): il TODO è tolto, la prova vale */
 test('SEGN-N1-12 — le copie per CLI e telefono sono il sorgente byte per byte, con l impronta giusta', (t) => {
-  assert.deepEqual([...SORGENTI], ['harness-ui/src/segnalazione-comune.mjs', 'harness-ui/src/forme-di-segreto.mjs'])
+  assert.deepEqual([...SORGENTI], ['harness-ui/src/segnalazione-comune.mjs', 'harness-ui/src/forme-di-segreto.mjs', 'harness-ui/src/segreti-viste.mjs'])
   assert.deepEqual(COPIE.map((c) => c.cartella), ['cli/src/report', 'mobile/src/lib/report'])
   for (const { cartella } of copieDaControllare(t)) {
     for (const sorgente of SORGENTI) {
@@ -76,20 +76,28 @@ test('SEGN-N1-12 — le copie per CLI e telefono sono il sorgente byte per byte,
   }
 })
 
+/* 27/12/2026: ogni riferimento a un altro modulo, nell ordine: `import … from`, `export … from`, `import './x'`, `import(…)` (anche senza un percorso scritto) */
+const riferimenti = (testo) => [...testo.matchAll(/\bfrom\s*(['"])([^'"\n]+)\1|\bimport\s*(['"])([^'"\n]+)\3|\bimport\s*\(([^)]*)/gu)]
+  .map((m) => m[2] ?? m[4] ?? m[5].trim().replace(/^['"`]|['"`]$/gu, ''))
+
 test('SEGN-N1-12b — le copie restano pure: nessun import di node:, nessuna rete, solo le forme copiate accanto', (t) => {
+  assert.deepEqual(riferimenti("import {\n  a,\n} from './1.mjs'\nexport { b } from \"./2.mjs\"\nexport * from './3.mjs'\nimport './4.mjs'\nawait import('./5.mjs')\nimport(nome)"),
+    ['./1.mjs', './2.mjs', './3.mjs', './4.mjs', './5.mjs', 'nome'], 'il controllo vede ogni forma di import')
   for (const { cartella } of copieDaControllare(t)) {
     const nucleo = leggi(`${cartella}/segnalazione-comune.mjs`)
     const importi = [...nucleo.matchAll(/^import .* from '([^']+)';?$/gmu)].map((m) => m[1])
     assert.deepEqual(importi, ['./forme-di-segreto.mjs'], `${cartella}: import ${importi}`)
     const forme = leggi(`${cartella}/forme-di-segreto.mjs`)
-    assert.doesNotMatch(forme, /^import /mu, `${cartella}: le forme non importano niente`)
-    for (const testo of [nucleo, forme]) assert.doesNotMatch(testo, /\bfetch\(|XMLHttpRequest|from 'node:/u)
+    const viste = leggi(`${cartella}/segreti-viste.mjs`)
+    assert.deepEqual(riferimenti(forme), ['./segreti-viste.mjs'], `${cartella}: le forme importano solo le viste`)
+    assert.deepEqual(riferimenti(viste), [], `${cartella}: le viste non importano niente`)
+    for (const testo of [nucleo, forme, viste]) assert.doesNotMatch(testo, /\bfetch\(|XMLHttpRequest|from 'node:/u)
   }
 })
 
 /* R3 (19/12): il frontend del PC copre il comando dei Processi con la STESSA regola, da una copia generata (i banchi esbuild non escono dal frontend) */
 test('SEGN-N1-12c — le copie del frontend sono il sorgente byte per byte, e il frontend importa solo loro', () => {
-  assert.deepEqual(COPIE_FRONTEND.map((c) => `${c.cartella}/${path.basename(c.sorgente)}`), ['harness-ui/frontend/src/condivisi/forme-di-segreto.mjs', 'harness-ui/frontend/src/condivisi/sfondo-per-lo-schermo.mjs'])
+  assert.deepEqual(COPIE_FRONTEND.map((c) => `${c.cartella}/${path.basename(c.sorgente)}`), ['harness-ui/frontend/src/condivisi/forme-di-segreto.mjs', 'harness-ui/frontend/src/condivisi/segreti-viste.mjs', 'harness-ui/frontend/src/condivisi/sfondo-per-lo-schermo.mjs', 'harness-ui/frontend/src/condivisi/volo-del-cursore.mjs', 'harness-ui/frontend/src/condivisi/percorsi-segreti.mjs', 'harness-ui/frontend/src/condivisi/risultato-per-lo-schermo.mjs']) // owner 19/12; 0.2.10: i risultati degli attrezzi coperti: volo corto, una durata sola
   for (const { sorgente, cartella } of COPIE_FRONTEND) {
     const rel = `${cartella}/${path.basename(sorgente)}`
     const originale = leggi(sorgente)
@@ -97,7 +105,7 @@ test('SEGN-N1-12c — le copie del frontend sono il sorgente byte per byte, e il
     assert.equal(prima + '\n', intestazione(sorgente, createHash('sha256').update(originale).digest('hex')), `${rel}: impronta vecchia, rigenera la copia`)
     assert.equal(resto.join('\n'), originale, `${rel}: la copia è diversa da ${sorgente}`)
   }
-  for (const rel of ['harness-ui/frontend/src/components/inspector.js', 'harness-ui/frontend/src/components/coda-messaggi.js', 'harness-ui/frontend/src/legacy/app.js']) {
-    assert.doesNotMatch(leggi(rel), /from '(\.\.\/)+src\/(forme-di-segreto|sfondo-per-lo-schermo)\.mjs'/u, `${rel}: importa il sorgente del server invece della copia`)
+  for (const rel of ['harness-ui/frontend/src/components/inspector.js', 'harness-ui/frontend/src/components/trascrizione-corsa.js', 'harness-ui/frontend/src/components/coda-messaggi.js', 'harness-ui/frontend/src/legacy/app.js']) {
+    assert.doesNotMatch(leggi(rel), /from '(\.\.\/)+src\/(forme-di-segreto|segreti-viste|sfondo-per-lo-schermo|percorsi-segreti|risultato-per-lo-schermo)\.mjs'/u, `${rel}: importa il sorgente del server invece della copia`)
   }
 })

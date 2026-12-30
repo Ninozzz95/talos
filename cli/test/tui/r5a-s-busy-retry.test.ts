@@ -7,7 +7,7 @@ import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
-import {busyCommand,busyEnterAction,slashTiming,SLASH_AFTER_TURN,SLASH_VIEWS,tipsOnEnter} from '../../src/tui/busy-input.ts';
+import {busyCommand,busyEnterAction,busyModeOf,slashTiming,SLASH_AFTER_TURN,SLASH_VIEWS,tipsOnEnter} from '../../src/tui/busy-input.ts';
 import {activityRow,activityView} from '../../src/tui/activity-line.ts';
 import {terminalShortcutStrip} from '../../src/tui/components/terminal-shell.ts';
 import {deriveLiveActivity,isAnimatedActivity,retryCountdownEnd,retryLine} from '../../src/tui/live-activity.ts';
@@ -54,7 +54,7 @@ test('S4 Q-R5-6: a retry is its own state with the owner\'s line; the countdown 
 });
 
 test('S5 Q-R5-7/8: what Enter does, by mode; `!` always queues during a turn; views run at once, session commands wait',()=>{
-  for(const mode of ['queue','steer','interrupt'] as const){
+  for(const mode of ['step','end','interrupt'] as const){
     assert.equal(busyEnterAction({text:'hello',running:false,mode}),'send');
     assert.equal(busyEnterAction({text:'!dir',running:true,mode}),'queue','owner 2026-09-16: a command typed during a turn is queued');
     for(const view of ['/help','/status','/context','/queue','/usage'])assert.equal(busyEnterAction({text:view,running:true,mode}),'slash-now',view);
@@ -65,26 +65,32 @@ test('S5 Q-R5-7/8: what Enter does, by mode; `!` always queues during a turn; vi
     for(const name of ['provider','compact','clear','resume','fork'])assert.equal(busyEnterAction({text:`/${name} x`,running:true,mode}),'slash-after-turn',name);
     /* Owner 2026-09-24 (after R5a lane S): /busy changes what Enter does NOW, even mid-turn (a screen preference, not the
        session; Hermes has no busy guard on it, ui-tui/src/app/slash/commands/session.ts:622). */
-    assert.equal(busyEnterAction({text:'/busy steer',running:true,mode}),'slash-now','/busy runs at once during a turn');
+    assert.equal(busyEnterAction({text:'/busy end',running:true,mode}),'slash-now','/busy runs at once during a turn');
     assert.equal(busyEnterAction({text:'/model x',running:false,mode}),'slash-now');
   }
-  assert.equal(busyEnterAction({text:'hello',running:true,mode:'queue'}),'queue');
-  assert.equal(busyEnterAction({text:'hello',running:true,mode:'steer'}),'steer');
+  /* row 316 (T4): when it is read is the setting shared with the PC; Enter puts it in the queue either way */
+  for(const mode of ['step','end'] as const)assert.equal(busyEnterAction({text:'hello',running:true,mode}),'queue',mode);
   assert.equal(busyEnterAction({text:'hello',running:true,mode:'interrupt'}),'interrupt-and-send');
   assert.deepEqual([...SLASH_VIEWS].sort(),['context','help','queue','status','usage']);
   assert.equal(SLASH_AFTER_TURN.size,5);/* owner 2026-09-24: /busy left the list (it runs at once); /effort joined it (it changes the session, like /model) */assert.equal(slashTiming('diff'),'now','a command the owner did not list keeps today\'s behaviour');
   assert.equal(tipsOnEnter('queue'),true);assert.equal(tipsOnEnter('slash-now'),false);assert.equal(tipsOnEnter('send'),false);
-  assert.deepEqual(busyCommand(['steer'],'queue'),{text:'Busy input set to steer: while TALOS works, Enter steers the running turn with your message.',mode:'steer'});
-  assert.deepEqual(busyCommand([],'interrupt'),{text:'Busy input: interrupt. While TALOS works, Enter stops the turn and sends your message. /busy queue|steer|interrupt changes it.',mode:null});
-  assert.equal(busyCommand(['loud'],'queue').mode,null);assert.match(busyCommand(['loud'],'queue').text,/^Usage: \/busy/u);
+  assert.deepEqual(busyCommand(['end'],'step'),{text:'Busy input set to end: while TALOS works, your message is read when the work is done.',mode:'end'});
+  /* the older words still work: both let the turn go on and hand the message over at the next step */
+  for(const old of ['queue','steer'])assert.deepEqual(busyCommand([old],'end'),{text:'Busy input set to step: while TALOS works, your message is read as soon as the current step ends.',mode:'step'},old);
+  assert.deepEqual(busyCommand([],'interrupt'),{text:'Busy input: interrupt. While TALOS works, Enter stops the turn and sends your message. /busy step|end|interrupt changes it.',mode:null});
+  assert.equal(busyCommand(['loud'],'step').mode,null);assert.match(busyCommand(['loud'],'step').text,/^Usage: \/busy \[step\|end\|interrupt\]/u);
+});
+
+test('row 316 T4: a remembered `queue` or `steer` follows the setting shared with the PC; `interrupt` stays the terminal\'s own',()=>{
+  for(const old of ['queue','steer'] as const)assert.deepEqual([busyModeOf(old,false),busyModeOf(old,true)],['step','end'],old);
+  assert.deepEqual([busyModeOf('interrupt',false),busyModeOf('interrupt',true)],['interrupt','interrupt']);
 });
 
 test('S5 E8: while a turn runs the strip says what Enter does in the mode, and the mode, within 60 columns',()=>{
-  const at=(busyInput:'queue'|'steer'|'interrupt',width:number)=>terminalShortcutStrip({mode:'default',running:true,queueCount:1,width,busyInput});
+  const at=(busyInput:'queue'|'interrupt',width:number)=>terminalShortcutStrip({mode:'default',running:true,queueCount:1,width,busyInput});
   assert.equal(at('queue',60),'Enter queues · Alt+S steers · Esc interrupts · mode manual');
-  assert.equal(at('steer',60),'Enter steers · Esc interrupts · mode manual · queue 1');
   assert.equal(at('interrupt',120),'Enter interrupts and sends · Alt+S steers · Esc interrupts · mode manual · queue 1 · PageUp/PageDown transcript');
-  for(const width of [40,60,80,120])for(const mode of ['queue','steer','interrupt'] as const)assert.ok(displayWidth(at(mode,width))<=width);
+  for(const width of [40,60,80,120])for(const mode of ['queue','interrupt'] as const)assert.ok(displayWidth(at(mode,width))<=width);
   /* idle: as before (no busy line) */
   assert.match(terminalShortcutStrip({mode:'default',running:false,queueCount:0,width:120,busyInput:'queue'}),/^mode manual · Shift\+Tab cycle/u);/* the strip itself (still the agent view's); the main screen draws the mockup's mode row */
   /* the layout: the busy line while the turn runs, but not while the approval dialog takes Enter and Esc */

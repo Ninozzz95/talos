@@ -17,13 +17,14 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { posizioneNelProgetto, verificaPermessoScrittura } from '../src/kernel/talosHarness.mjs';
 import { bloccataDa, comandoNominaUnaBloccata, credenzialeDellaCasaLetta, motivoDaChiedere, scritturaDiUnaCredenziale } from '../src/path-policy.mjs';
+import { gemelloDiLinux } from './aiuto/copia-con-import.mjs';
 import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 const WINDOWS = process.platform === 'win32';
@@ -242,15 +243,7 @@ test('SECONDA-P15 — la giunzione sul disco del processo verso `.ssh`, nominata
 /* il gemello di Linux, come FUORI-*: lo stesso sorgente con `node:path/posix` e la piattaforma scritta */
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const gemello = realpathSync.native(mkdtempSync(join(tmpdir(), 'talos-seconde-gemello-')));
-mkdirSync(join(gemello, 'src', 'kernel', 'fermo-0.2.1-5e9fdc1b9'), { recursive: true });
-/* 0.2.4: `path-policy.mjs` legge `$'…'` col lettore unico del nucleo (`kernel/apici-ansi-c.mjs`, soli builtin): va nel gemello anche lui.
-   Riga 199 (0.2.5): e riconosce la rete dal testo con `kernel/file-namespace-contract.mjs` (soli builtin): anche lui nel gemello.
-   Riga 252: e sa dove scrive un comando con `kernel/scritture-della-shell.mjs`, che usa `kernel/cancellazioni-critiche.mjs` e il suo fermo 0.2.1 (soli builtin): anche loro.
-   Lavoro 06g: il lettore prende le chiavi di git che avviano un programma da `kernel/git-sicuro.mjs`, che usa `ambiente-solo-server.mjs`: anche loro. */
-for (const nome of ['path-policy.mjs', 'vero-percorso.mjs', 'forme-di-segreto.mjs', 'kernel/apici-ansi-c.mjs', 'kernel/file-namespace-contract.mjs', 'kernel/scritture-della-shell.mjs', 'kernel/cancellazioni-critiche.mjs', 'kernel/fermo-0.2.1-5e9fdc1b9/cancellazioni-critiche.mjs', 'kernel/git-sicuro.mjs', 'ambiente-solo-server.mjs']) {
-  const testo = readFileSync(join(SRC, nome), 'utf8');
-  writeFileSync(join(gemello, 'src', nome), testo.replaceAll("from 'node:path'", () => "from 'node:path/posix'").replaceAll('process.platform', () => "'linux'"));
-}
+gemelloDiLinux({ radice: SRC, ingresso: 'path-policy.mjs', destinazione: join(gemello, 'src') }); // with every module it imports, whatever they are
 const linux = await import(pathToFileURL(join(gemello, 'src', 'path-policy.mjs')).href);
 test.after(async () => { await rimuoviCartellaDiProvaAttesa(gemello); });
 

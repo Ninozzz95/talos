@@ -121,6 +121,12 @@ $env:TALOS_CLI_UPDATE_CHANNEL='stable'
 $env:OLLAMA_BASE_URL='http://127.0.0.1:11434'
 Remove-Item Env:TALOS_CLI_RUNTIME_ROOT -ErrorAction SilentlyContinue
 $outside = Join-Path $env:TEMP 'talos-cli-outside-cwd'
+$trustTestProfile = Join-Path $PSScriptRoot '..\scripts\trust-test-profile.ts'
+function Set-TestProjectTrust([string]$Folder) {
+  $previous = $env:TALOS_TEST_PROFILE
+  try { $env:TALOS_TEST_PROFILE = '1'; & node $trustTestProfile --project $Folder | Out-Null }
+  finally { $env:TALOS_TEST_PROFILE = $previous }
+}
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $outside
 New-Item -ItemType Directory -Force $outside | Out-Null
 $codingFixtureRoot = Join-Path $Project '.talos-cli-e2e'
@@ -134,7 +140,10 @@ try {
   $version = & $talos --version
   if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne $expectedVersion) { throw "version smoke failed: $version (expected $expectedVersion)" }
 
+  # Since 22/12/2026 `talos project trust` asks a person on a terminal; the smoke decides its throwaway profile with the test helper.
   & $talos --project $Project project trust --include-nested | Out-Null
+  if ($LASTEXITCODE -eq 0) { throw 'project trust did not ask a person' }
+  Set-TestProjectTrust $Project
   if ($LASTEXITCODE -ne 0) { throw 'project trust preparation failed' }
 
   & $talos --project $Project model use 'ollama:qwen3-coder-test' --scope user | Out-Null
@@ -143,7 +152,7 @@ try {
   # Since 11/11/2026 a start that cannot ask (`talos -p`) does not run in a folder nobody decided
   # (src/security/project-trust-gate.ts, assertProjectTrusted): the folder outside the checkout is trusted first, as a person
   # would. Found running these steps by hand for judge v2679: without it every run there ends PROJECT_TRUST_REQUIRED, exit 2.
-  & $talos --project $outside project trust | Out-Null
+  Set-TestProjectTrust $outside
   if ($LASTEXITCODE -ne 0) { throw 'outside folder trust failed' }
 
   Push-Location $outside

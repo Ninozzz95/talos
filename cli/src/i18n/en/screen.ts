@@ -364,8 +364,14 @@ export const screen={
   'screen.loading.preview':'Loading preview','screen.loading.automations':'Loading automations','screen.loading.forge':'Loading the forge','screen.loading.research':'Loading research','screen.loading.doctor':'Checking','screen.loading.devices':'Loading devices','screen.loading.processes':'Reading the processes','screen.loading.projects':'Loading projects','screen.loading.usage':'Loading usage','screen.loading.capability':'Loading capability','screen.loading.context':'Loading context',
   'screen.loading.sessions':'Loading sessions','screen.loading.messages':'Loading messages','screen.loading.models':'Loading models','screen.loading.providers':'Loading providers','screen.loading.memory':'Loading memory',
   'screen.loading.notes':'Loading notes','screen.loading.tasks':'Loading tasks','screen.loading.library':'Loading Library','screen.loading.permissions':'Loading permissions','screen.loading.changes':'Loading changes',
-  'screen.queue.count.one':'{count} queued','screen.queue.count.other':'{count} queued','screen.queue.atEnd':'goes in when the turn ends','screen.queue.afterStep':'goes in after the current step',
-  'screen.queue.paused':'paused (↑ to edit, Enter to send)','screen.queue.sendNow':'send now',
+  'screen.queue.count.one':'{count} queued','screen.queue.count.other':'{count} queued','screen.queue.atEnd':'goes in when the turn ends','screen.queue.step.one':'TALOS reads it as soon as the current step ends','screen.queue.step.other':'TALOS reads them as soon as the current step ends',
+  'screen.queue.end.one':'TALOS reads it when the work is done','screen.queue.end.other':'TALOS reads them when the work is done',
+  'screen.queue.paused':'paused (↑ to edit, Enter to send)','screen.queue.pausedSend':'paused (Enter to send)','screen.queue.sendNow':'send now',
+  /* row 316: provisional words, the owner has yet to approve them */
+  'screen.queue.answerWaiting':'Your answer to a question is waiting',
+  'screen.queue.planAnswerWaiting':'Your choice on the plan is waiting',
+  'screen.queue.permissionAnswerWaiting':'Your answer to a permission request is waiting',
+  'screen.queue.permissionFirst':'Answer the permission first: TALOS reads the message as soon as the current step ends.',
   'screen.transcript.queuedResult':'Sub-agent result waiting · {task}',
   'screen.transcript.queuedDialogue':'Message from a sub-agent waiting',
   'screen.transcript.queuedBackground':'Background command finished · result waiting',
@@ -593,7 +599,7 @@ export const screen={
   /* The keymap, as /help lists it. */
   'screen.key.command-complete':'Complete command',
   /* R5a Q-R5-7: while TALOS works Enter follows /busy (queue by default); Alt+S steers and Esc interrupts in every mode. */
-  'screen.key.submit':'Send prompt; while TALOS works, queue, steer or interrupt as /busy says, queue by default',
+  'screen.key.submit':'Send prompt; while TALOS works, queue or interrupt as /busy says, queue by default',
   'screen.key.newline':'Insert newline',
   'screen.key.interrupt':'Cancel the run; close a dialog; clear the draft (Up brings it back)',
   'screen.key.exit':'Exit: press twice on an empty composer',
@@ -800,6 +806,22 @@ export const screen={
   'screen.library.keys':'↑/↓ select · p preview · u exact duplicates · a attach · d detach · r refresh · Esc/q close',
   'screen.mcp.title':'TALOS · MCP control center',
   'screen.mcp.empty':'No MCP servers declared.',
+  /* L4 of the MCP plan (22/12/2026): a connector with an address instead of a program */
+  'screen.mcp.address':'Address: {address} · {transport}',
+  'screen.mcp.transport.http':'Streamable HTTP','screen.mcp.transport.sse':'SSE','screen.mcp.transport.auto':'automatic (Streamable HTTP, then SSE)',
+  /* 22/12/2026: what `talos mcp|hook|plugin trust` shows before the question, and the same lines inside the CLI */
+  'screen.trustAsk.name.mcp':'Connector: {id}','screen.trustAsk.name.hook':'Hook: {id}','screen.trustAsk.name.plugin':'Extension: {id}',
+  'screen.trustAsk.what.mcp':'Starts or connects to: {what}','screen.trustAsk.what.hook':'Runs: {what}','screen.trustAsk.what.plugin':'Name: {what}',
+  'screen.trustAsk.fingerprint':'Fingerprint: {fingerprint}',
+  'screen.trustAsk.question':'Trust it? The yes counts for this fingerprint only. [y/N] ',
+  'screen.trustAsk.name.command':'Command: {id}','screen.trustAsk.name.context':'Instructions: {id}','screen.trustAsk.file':'File: {path}',
+  'screen.trustAsk.project':'Project: {path}','screen.trustAsk.projectEmpty':'No connectors, hooks or extensions here: the yes is for the folder.',
+  'screen.trustAsk.projectQuestion':'Trust all of this? The yes counts for these fingerprints only. [y/N] ',
+  'screen.trustAsk.title':'Trust it?','screen.trustAsk.sub':'The yes counts for this fingerprint only','screen.trustAsk.tab':'Answer','screen.trustAsk.enter':'choose',
+  'screen.trustAsk.no':'No','screen.trustAsk.no.desc':'Close: nothing changes','screen.trustAsk.yes':'Yes, trust it','screen.trustAsk.yes.desc':'It can run on this computer with your permissions',
+  'screen.trustAsk.kept':'Not trusted: nothing changed.','screen.trustAsk.done':'Trusted: {id}',
+  'screen.trustAsk.events':'On: {events}','screen.trustAsk.runs':'Runs: {what}',
+  'screen.mcp.addUnavailable':'talos mcp add is not available yet: write the connector in .talos/mcp.json of the project, then run talos mcp trust <server-id>.',
   'screen.mcp.keys':'↑/↓ select · p/Enter probe · t trust · u untrust · r refresh · Esc/q close',
   'screen.memory.title':'Memory Center',
   'screen.memory.empty':'(no memories)',
@@ -960,7 +982,6 @@ export const screen={
   'screen.chrome.keys':' · ? keys',
   'screen.chrome.placeholder.idle':'Ask TALOS, / for commands, @ for files',
   'screen.chrome.placeholder.queue':'Type to queue a message · esc to stop',
-  'screen.chrome.placeholder.steer':'Type to steer the turn · esc to stop',
   'screen.chrome.placeholder.interrupt':'Type to stop the turn and send · esc to stop',
   'screen.statusbar.model':'model {model}',
   'screen.statusbar.tokens':'↑{input} ↓{output}',
@@ -1002,9 +1023,9 @@ export const screen={
   'screen.usageView.local':'local engine, no cost',
   'screen.usageView.compactionsEarly':'{count} · at 50% of the window',
   /* 0.6.13 (22/10/2026): the simple compaction is the desktop adapter's (80a0d077e): it summarizes at 75% of the window, or at
-     context.compactAtTokens (200,000 by default, and when the window is unknown), no longer every 8 model calls; tool results
+     context.compactAtTokens (200,000 only when the model window is unknown, row 31 Q2), no longer every 8 model calls; tool results
      arrive whole and are shortened only when the conversation would not fit, no longer cut at 8,000 characters. */
-  'screen.usageView.compactionsKernel':'{count} · at context.compactAtTokens, 200,000 tokens by default (window unknown)',
+  'screen.usageView.compactionsKernel':'{count} · at context.compactAtTokens, 200,000 tokens only when the model window is unknown',
   'screen.usageView.compactionsSmallWindow':'{count} · at 75% of the window, or context.compactAtTokens if lower (window below 64k: simple mode)',
   'screen.context.smallWindow':'{model} has a {window}-token window: too small for the Context Engine, since TALOS\u2019s own instructions and tools take about 11k. TALOS uses its simple mode: it summarizes the conversation at 75% of the window (or at context.compactAtTokens, if lower), and tool results arrive whole, shortened only when the conversation would not fit. For the Context Engine set a window of {min} or more (Ollama: num_ctx).',
   /* R5a S3 (Q-R5-4, E9): a compaction is named when it happens: the engine, what was summarized, tokens before and after. */
@@ -1021,7 +1042,7 @@ export const screen={
   'screen.compaction.emergency.noNumbers':'Context compacted by the kernel at its emergency line: {summary} · /context',
   /* judge v1597: the kernel's rows did not say why it compacted, so no rule and no number are named */
   'screen.compaction.kernel.noCause':'Context compacted by the kernel: {summary} · /context',
-  'screen.compaction.kernel':'Context compacted by the kernel (at 75% of the window, or at context.compactAtTokens when that is lower or the window is unknown; 200,000 tokens by default): {summary} · /context',
+  'screen.compaction.kernel':'Context compacted by the kernel (at 75% of the window, or at context.compactAtTokens when that is lower; 200,000 tokens only when the model window is unknown): {summary} · /context',
   'screen.compaction.messages.one':'{count} earlier message summarized',
   'screen.compaction.messages.other':'{count} earlier messages summarized',
   'screen.compaction.messagesUnknown':'earlier messages summarized',
@@ -1063,17 +1084,18 @@ export const screen={
   /* R5a S5 (Q-R5-7, Q-R5-8, E8): what Enter does while TALOS works. */
   'screen.shortcut.modeShort':'mode {mode}',
   'screen.busyLine.queue':'Enter queues · Alt+S steers · Esc interrupts',
-  'screen.busyLine.steer':'Enter steers · Esc interrupts',
   'screen.busyLine.interrupt':'Enter interrupts and sends · Alt+S steers · Esc interrupts',
-  'screen.busyInput.effect.queue':'Enter queues your message until the turn ends',
-  'screen.busyInput.effect.steer':'Enter steers the running turn with your message',
+  'screen.busyInput.effect.step':'your message is read as soon as the current step ends',
+  'screen.busyInput.effect.end':'your message is read when the work is done',
   'screen.busyInput.effect.interrupt':'Enter stops the turn and sends your message',
   'screen.busyInput.tip':'Tip: while TALOS works, {effect}; Alt+S steers, Esc interrupts, /busy changes it.',
-  'screen.busyInput.show':'Busy input: {mode}. While TALOS works, {effect}. /busy queue|steer|interrupt changes it.',
+  'screen.busyInput.show':'Busy input: {mode}. While TALOS works, {effect}. /busy step|end|interrupt changes it.',
   'screen.busyInput.set':'Busy input set to {mode}: while TALOS works, {effect}.',
+  'screen.busyInput.notSaved':'Not saved: your choice is back where it was. Try again.',
   'screen.busyInput.queuedSlash':'/{name} runs when this turn ends (queued).',
-  'screen.usage.busy':'Usage: /busy [queue|steer|interrupt]',
+  'screen.usage.busy':'Usage: /busy [step|end|interrupt]',
   'screen.action.saveSetting':'Saving the setting',
+  'screen.action.saveReport':'Saving the report',
   'screen.slash.busy':'Choose what Enter does while TALOS works',
   /* R5a (owner 2026-09-24): /effort, a line of nodes (tui/overlays/effort-line.ts). */
   'screen.slash.effort':'Choose reasoning effort',

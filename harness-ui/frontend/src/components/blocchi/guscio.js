@@ -22,6 +22,7 @@ import { creaStorico, nomeDalRecinto, scriviSorgente, tornaAllaVersione, version
 import { t } from '../lingua.js';
 import { puoAgire, statoAzione } from './azione.js';
 import { el } from './comune.js';
+import { etaDellaVersione } from './eta-versione.js';
 import { azioniDelBlocco, creaMenuDelBlocco } from './menu-del-blocco.js';
 import { apriModifica, rimettiModifica } from './modifica.js';
 import { scaricaFile } from '../codice-esporta.js';
@@ -291,6 +292,8 @@ function riempi(section, risultato, opzioni, vivo = {}) {
   }
   if (testa.children.length || testa.childNodes?.length) corpo.append(testa);
   if (etichetta) corpo.append(etichetta);
+  const eta = etaDellaVersione(section, corrente, opzioni); // row 249: when the model updated it
+  if (eta) corpo.append(eta);
   corpo.append(dentro);
   const figli = [corpo];
   if (sotto.children.length || sotto.childNodes?.length) figli.push(sotto);

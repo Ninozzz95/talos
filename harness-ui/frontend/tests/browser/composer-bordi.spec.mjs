@@ -27,12 +27,12 @@ async function apriConGiroAcceso(page) {
     r.handleRealEvent({ type: 'CUSTOM', name: 'talos.fine-rigiocata', value: null }, g);
     r.handleRealEvent({ type: 'RunStarted', threadId: 't', runId: 'r-1', input: { consegna: 'Un giro acceso' }, _sequenza: 1 }, g);
   }, { id: ID, modello: MODELLO });
-  await expect(page.locator('#composerForm .send-btn')).toHaveClass(/is-stop/u);
+  await expect(page.locator('#stopRunButton')).toBeVisible();
 }
 
-test('COMPOSER-BORDI-01 — vuoto ↔ pieno: «Indirizza» compare alla prima lettera a giro acceso e sparisce col campo vuoto', async ({ page }) => {
+test('COMPOSER-BORDI-01 — vuoto ↔ pieno: «Invia» compare accanto a «Ferma» alla prima lettera a giro acceso e sparisce col campo vuoto', async ({ page }) => {
   await apriConGiroAcceso(page);
-  const indirizza = page.locator('#redirectRunButton');
+  const indirizza = page.locator('#composerForm .send-btn');
   await expect(indirizza).toBeHidden();
   await page.locator('#composerInput').focus();
   await page.keyboard.type('a');
@@ -67,10 +67,10 @@ test('COMPOSER-BORDI-03 — «!» in testa accende la modalità shell, «/» apr
   await page.locator('#composerInput').focus();
   await page.keyboard.type('!ls');
   await expect(form).toHaveClass(/talos-composer--shell/u);
-  await expect(page.locator('#redirectRunButton')).toBeVisible();
+  await expect(page.locator('#composerForm .send-btn')).toBeVisible();
   for (let i = 0; i < 3; i += 1) await page.keyboard.press('Backspace');
   await expect(form).not.toHaveClass(/talos-composer--shell/u);
-  await expect(page.locator('#redirectRunButton')).toBeHidden();
+  await expect(page.locator('#composerForm .send-btn')).toBeHidden();
   await page.keyboard.type('/');
   await expect(page.locator('#suggerimentoComandi')).toBeVisible();
   await page.keyboard.press('Backspace');
@@ -95,7 +95,7 @@ test('COMPOSER-BORDI-04 — a giro fermo il suggerimento nel campo sparisce alla
     r.handleRealEvent({ type: 'RunFinished', threadId: 't', runId: 'r-1', outcome: { type: 'success' }, _sequenza: 5 }, g);
   }, { id: ID, modello: MODELLO });
   const campo = page.locator('#composerInput');
-  await expect(page.locator('#composerForm .send-btn')).not.toHaveClass(/is-stop/u);
+  await expect(page.locator('#stopRunButton')).toBeHidden();
   const conSuggerimento = await campo.evaluate((n) => n.classList.contains('composer-has-suggestion'));
   test.skip(!conSuggerimento, 'nessun suggerimento dopo questo giro: il bordo del suggerimento non si prova qui');
   await campo.focus();

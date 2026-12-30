@@ -697,10 +697,8 @@ export default {
     'permissions.askConfirmationLower': 'chiedi conferma',
     // ── composer
     'composer.serverDown': 'Il server non risponde',
-    'composer.stopResponse': 'Interrompi risposta',
     'composer.send': 'Invia',
     'composer.serverDownStop': 'Il server non risponde: la richiesta di fermare non arriverebbe.',
-    'composer.stopNow': 'Interrompi adesso',
     'stopMenu.titleOne': '1 agente sta ancora lavorando', // owner 29/10/2026: il menu dello Stop coi sotto-agenti
     'stopMenu.titleMany': '{n} agenti stanno ancora lavorando',
     'stopMenu.all': 'Ferma tutto',
@@ -719,9 +717,6 @@ export default {
     'stopMenu.lineByYou': 'I loro risultati restano in coda e partono col tuo prossimo messaggio',
     'stopMenu.agentsKeepGoingOne': '1 agente continua a lavorare',
     'stopMenu.agentsKeepGoingMany': '{n} agenti continuano a lavorare',
-    'composer.redirectWithText': 'Reindirizza con il testo scritto',
-    'composer.followUpRedirect': 'Scrivi il seguito… Invio indirizza, Ctrl+Invio accoda',
-    'composer.followUpChoose': 'Scrivi il seguito… Invio per scegliere, Ctrl+Invio accoda',
     'composer.firstMessage': 'Scrivi il primo messaggio…',
     'composer.placeholder': 'Scrivi… Invio manda, Maiusc+Invio va a capo',
     'composer.stateRunning': 'In esecuzione',
@@ -729,7 +724,6 @@ export default {
     'composer.stopExecution': 'Interrompi esecuzione',
     'composer.executionStopped': 'Esecuzione interrotta',
     'composer.commandLabel': 'Comando',
-    'composer.redirectOrQueue': '«{testo}» — il giro è in corso: lo indirizzo adesso o lo metto in coda?',
     'composer.silentCommandHint': 'Comando in silenzio: gira subito sulla tua macchina e non comparirà in chat.',
     'composer.commandHint': 'Comando: gira subito sulla tua macchina, senza passare dal modello.',
     'composer.noRealSession': 'Nessuna sessione reale attiva',
@@ -757,23 +751,12 @@ export default {
     'wait.preparing': 'TALOS sta preparando la risposta…',
     'wait.redirect': 'Reindirizzamento al prossimo punto sicuro…',
     // ── coda dei messaggi
-    'queue.followUpQueued': 'Il seguito è già in coda',
-    'queue.followUpQueuedBody': 'Scrivi normalmente nel composer: un messaggio durante un run in corso si accoda da solo, non serve questo interruttore.',
-    'queue.noActiveSessionBody': 'Il seguito si mette in coda solo durante una sessione in corso — apri prima «Nuova».',
-    'queue.steeringOn': 'Steering queue attiva',
-    'queue.steeringOff': 'Steering queue disattivata',
-    'queue.queued': 'Messaggio in coda',
-    'queue.position': 'Posizione {posizione} nella coda di questa sessione.',
     'queue.notQueued': 'Messaggio non accodato',
-    'queue.removed': 'Tolto dalla coda',
-    'queue.removedBody': '«{testo}» non verrà inviato.',
     'queue.notRemoved': 'Non tolto dalla coda',
     // ── reindirizzamento
     'redirect.cancelled': 'Reindirizzamento annullato',
     'redirect.cancelledBody': 'La richiesta di stop resta attiva.',
     'redirect.failed': 'Reindirizzamento non riuscito',
-    'redirect.requested': 'Reindirizzamento richiesto',
-    'redirect.requestedBody': 'La correzione verrà applicata al prossimo punto sicuro.',
     'redirect.failedWith': 'Reindirizzamento non riuscito: {motivo}',
     // ── avvio, stop e ripresa del giro
     'run.starting': 'Avvio in corso',
@@ -1115,7 +1098,7 @@ export default {
     'approval.wantsListFolder': 'Vuole vedere i file di questa cartella:',
     'approval.wantsRunCommand': 'Vuole eseguire questo comando nel terminale:',
     'approval.wantsRunCommandControlFile': 'Vuole eseguire un comando che tocca le impostazioni di Uso del computer (cosa TALOS può fare su questo computer). Solo tu puoi consentirlo, una volta:',
-    'approval.wantsRunCommandGitHooks': 'Vuole eseguire un comando che cambia le impostazioni di git di questo progetto: possono far partire programmi ora o più tardi, quando usi git. Solo tu puoi consentirlo, una volta:',
+    'approval.wantsRunCommandTrust': 'Vuole eseguire un comando che dà fiducia a un connettore, a un gancio o a un’estensione, o che tocca la fiducia salvata. Solo tu puoi consentirlo, una volta:', 'approval.wantsRunCommandGitHooks': 'Vuole eseguire un comando che cambia le impostazioni di git di questo progetto: possono far partire programmi ora o più tardi, quando usi git. Solo tu puoi consentirlo, una volta:',
     'approval.wantsUseConnectorTool': 'Vuole usare uno strumento di un connettore:', // P018, 11/11/2026
     'approval.wantsUsePluginTool': 'Vuole usare uno strumento di un plugin:', // P018 giro 2, 11/11/2026
     'approval.wantsUseForgeTool': 'Vuole usare uno strumento di Tool Forge:', // P018 giro 2
@@ -2513,10 +2496,8 @@ export default {
     'permissions.askConfirmationLower': 'ask for confirmation',
     // ── composer
     'composer.serverDown': 'The server is not responding',
-    'composer.stopResponse': 'Stop response',
     'composer.send': 'Send',
     'composer.serverDownStop': 'The server is not responding: the stop request would not arrive.',
-    'composer.stopNow': 'Stop now',
     'stopMenu.titleOne': '1 agent is still working', // owner 29/10/2026: the Stop menu with sub-agents
     'stopMenu.titleMany': '{n} agents are still working',
     'stopMenu.all': 'Stop everything',
@@ -2535,9 +2516,6 @@ export default {
     'stopMenu.lineByYou': 'Their results stay queued and go with your next message',
     'stopMenu.agentsKeepGoingOne': '1 agent keeps working',
     'stopMenu.agentsKeepGoingMany': '{n} agents keep working',
-    'composer.redirectWithText': 'Redirect with the text you wrote',
-    'composer.followUpRedirect': 'Write a follow-up… Enter redirects, Ctrl+Enter queues',
-    'composer.followUpChoose': 'Write a follow-up… Enter to choose, Ctrl+Enter queues',
     'composer.firstMessage': 'Write your first message…',
     'composer.placeholder': 'Write… Enter sends, Shift+Enter adds a line',
     'composer.stateRunning': 'In progress',
@@ -2545,7 +2523,6 @@ export default {
     'composer.stopExecution': 'Stop execution',
     'composer.executionStopped': 'Execution stopped',
     'composer.commandLabel': 'Command',
-    'composer.redirectOrQueue': '“{testo}” — the turn is running: redirect now or queue it?',
     'composer.silentCommandHint': 'Silent command: runs immediately on your machine and will not appear in chat.',
     'composer.commandHint': 'Command: runs immediately on your machine, without going through the model.',
     'composer.noRealSession': 'No active real session',
@@ -2573,23 +2550,12 @@ export default {
     'wait.preparing': 'TALOS is preparing the response…',
     'wait.redirect': 'Redirecting at the next safe point…',
     // ── coda dei messaggi
-    'queue.followUpQueued': 'The follow-up is already queued',
-    'queue.followUpQueuedBody': 'Write normally in the composer: a message during a run in progress is queued automatically, without this switch.',
-    'queue.noActiveSessionBody': 'A follow-up can only be queued during a running session — open “New” first.',
-    'queue.steeringOn': 'Steering queue enabled',
-    'queue.steeringOff': 'Steering queue disabled',
-    'queue.queued': 'Message queued',
-    'queue.position': 'Position {posizione} in this session’s queue.',
     'queue.notQueued': 'Message not queued',
-    'queue.removed': 'Removed from the queue',
-    'queue.removedBody': '“{testo}” will not be sent.',
     'queue.notRemoved': 'Not removed from the queue',
     // ── reindirizzamento
     'redirect.cancelled': 'Redirection cancelled',
     'redirect.cancelledBody': 'The stop request remains active.',
     'redirect.failed': 'Redirection failed',
-    'redirect.requested': 'Redirection requested',
-    'redirect.requestedBody': 'The correction will be applied at the next safe point.',
     'redirect.failedWith': 'Redirection failed: {motivo}',
     // ── avvio, stop e ripresa del giro
     'run.starting': 'Starting',
@@ -2931,7 +2897,7 @@ export default {
     'approval.wantsListFolder': 'It wants to see the files in this folder:',
     'approval.wantsRunCommand': 'It wants to run this command in the terminal:',
     'approval.wantsRunCommandControlFile': 'It wants to run a command that touches the Computer use settings (what TALOS may do on this computer). Only you can allow it, one time:',
-    'approval.wantsRunCommandGitHooks': 'It wants to run a command that changes the git settings of this project: they can start programs now or later, when you use git. Only you can allow it, one time:',
+    'approval.wantsRunCommandTrust': 'It wants to run a command that gives trust to a connector, a hook or an extension, or touches the saved trust. Only you can allow it, one time:', 'approval.wantsRunCommandGitHooks': 'It wants to run a command that changes the git settings of this project: they can start programs now or later, when you use git. Only you can allow it, one time:',
     'approval.wantsUseConnectorTool': 'It wants to use a tool of a connector:', // P018, 11/11/2026
     'approval.wantsUsePluginTool': 'It wants to use a tool of a plugin:', // P018 round 2, 11/11/2026
     'approval.wantsUseForgeTool': 'It wants to use a Tool Forge tool:', // P018 round 2

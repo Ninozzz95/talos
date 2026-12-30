@@ -6,14 +6,16 @@
  *
  * The open screen now watches the snapshot (a stat of the file every `providerStateWatchMs`, unref'd) while somebody listens:
  *   W1  a change written by another process is adopted and the listener is told, with the cause `file` — no check is made;
+ *   W1b a change that lands before the watch took its first stat is told too, once;
  *   W2  a write of this process, or a file that did not change, tells nobody (no notification loop);
- *   W3  the last listener that leaves, and `stopProviderChecks`, stop the watch;
+ *   W3  the last listener that leaves, and `stopProviderChecks`, stop the watch (W3b: and the look that follows its start);
  *   W4  the watch never holds the process at exit;
  *   W5  on the screen, a `file` notification re-reads the row and checks nothing (a key change of THIS process still re-checks).
  * Mocks only: fake probes, temp folders, no key is real, no network.
  */
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {pbkdf2} from 'node:crypto';
 import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
@@ -67,6 +69,32 @@ test('W1: a key removed by another process — the open screen is told within a 
   assert.equal(counter.calls,0,'nothing was checked: the file says what is known');
 });
 
+/*
+ * The first stat of `fs.watchFile` waits for a libuv thread: with all four busy, a change written right after the listening lands
+ * before it, every time. That stat then took the changed file as its starting point, and nobody was told (2 times in 60 on a free
+ * machine; red on the Windows checks).
+ */
+const busyThreads=()=>Promise.all(Array.from({length:8},()=>new Promise<void>((done,fail)=>{pbkdf2('a','b',60_000,32,'sha256',error=>error?fail(error):done());})));
+const removedNow=()=>({state:'unverified' as const,verified:null,checkedAt:Date.now(),latencyMs:null});
+
+test('W1b: a change that lands before the first stat of the watch is told too, once, and checks nothing',async t=>{
+  const file=folder(t);const counter={calls:0};
+  writeProviderStateSnapshot({file,now:Date.now()-60_000,providers:{kimi:verifiedNow()}});
+  const screen=catalogOn(file,counter);
+  assert.equal(screen.providerState!('kimi')!.state,'available','the premise: the open screen reads «verified»');
+  const told:Array<[string,unknown]>=[];
+  const busy=busyThreads();
+  t.after(screen.onProviderStateChanged!((id:string,cause?:unknown)=>{told.push([id,cause]);}));
+  writeProviderStateSnapshot({file,now:Date.now(),providers:{kimi:removedNow()}});
+  assert.equal(readProviderStateSnapshot({file}).providers.kimi?.state,'unverified','the premise: the change is on disk');
+  await busy;
+  await until('the open screen was told',()=>told.length>0);
+  await sleep(WATCH_MS*8);
+  assert.deepEqual(told,[['kimi','file']],'told once');
+  assert.equal(screen.providerState!('kimi')!.state,'unverified');
+  assert.equal(counter.calls,0,'nothing was checked');
+});
+
 test('W2: a write of this process, or a file that did not change, tells nobody',async t=>{
   const file=folder(t);const counter={calls:0};
   const screen=catalogOn(file,counter);
@@ -103,6 +131,27 @@ test('W3: the last listener that leaves, and stopProviderChecks, stop the watch'
   assert.deepEqual(toldAgain,[],'after stopProviderChecks the file is no longer watched');
 });
 
+test('W3b: the look that follows the start of the watch goes with it: nobody is told, and no timer is left behind',async t=>{
+  const file=folder(t);
+  for(const leave of ['listener','stopProviderChecks'] as const){
+    writeProviderStateSnapshot({file,now:Date.now()-60_000,providers:{kimi:verifiedNow()}});
+    const watchMs=leave==='listener'?WATCH_MS+1:WATCH_MS+2;
+    const set=t.mock.method(globalThis,'setTimeout');const clear=t.mock.method(globalThis,'clearTimeout');
+    const screen=catalogOn(file,{calls:0},watchMs);screen.providerState!('kimi');
+    const told:string[]=[];const busy=busyThreads();
+    const off=screen.onProviderStateChanged!((id:string)=>{told.push(id);});
+    const looks=set.mock.calls.filter(call=>call.arguments[1]===watchMs).map(call=>call.result);
+    writeProviderStateSnapshot({file,now:Date.now(),providers:{kimi:removedNow()}});
+    if(leave==='listener')off();else screen.stopProviderChecks!();
+    const cleared=clear.mock.calls.map(call=>call.arguments[0]);
+    set.mock.restore();clear.mock.restore();
+    await busy;await sleep(WATCH_MS*8);
+    assert.deepEqual(told,[],`${leave}: a listener that left is told nothing`);
+    assert.equal(looks.length,1,`${leave}: one look, once`);
+    assert.ok(cleared.includes(looks[0]),`${leave}: the timer of the look outlived the watch`);
+  }
+});
+
 test('W4: the watch never holds the process at exit',{timeout:30_000},async t=>{
   const file=folder(t);
   const script=join(resolve(file,'..'),'child.mjs');
@@ -110,7 +159,7 @@ test('W4: the watch never holds the process at exit',{timeout:30_000},async t=>{
   writeFileSync(script,[
     `import {createTuiCatalogService} from ${JSON.stringify(service)};`,
     `const catalog=createTuiCatalogService({publicProviders:()=>[],registry:{},runtimeFor:()=>({}),keyFor:()=>null,setKey:()=>{},clearKey:()=>{},`,
-    `  createProbe:()=>({prova:async()=>null,elencaModelli:async()=>[]}),persistModel:async()=>{},providerStateFile:${JSON.stringify(file)},providerStateWatchMs:50});`,
+    `  createProbe:()=>({prova:async()=>null,elencaModelli:async()=>[]}),persistModel:async()=>{},providerStateFile:${JSON.stringify(file)},providerStateWatchMs:60_000});`, // longer than the 15 s given below: a timer that held the process would be seen
     `catalog.onProviderStateChanged(()=>{});`,
     `process.stdout.write('listening\\n');`,
   ].join('\n'));

@@ -238,7 +238,7 @@ export function panelRows(panel:Panel,w:number,H:number,now=0):SegRow[]{
   const bodyH=H-rows.length-1-hints.length;const shown=renderBody(body,w,bodyH,now);
   for(let i=0;i<bodyH;i++)rows.push(shown[i]??[S('')]);
   const edit=panel.edit;
-  rows.push(edit?[S(` ${edit.label} `,'acc b'),S(pad((edit.mask?'•'.repeat(len(edit.value)):edit.value)+'▍',Math.max(10,w-len(edit.label)-4)),'code')]:[S('')]);
+  rows.push(edit?[S(` ${edit.label} `,'acc b'),S(pad((edit.mask?'•'.repeat(len(edit.value)):/* row 316, T3: a queued message keeps its lines; the row shows them on one */edit.value.replace(/\s/gu,' '))+'▍',Math.max(10,w-len(edit.label)-4)),'code')]:[S('')]);
   rows.push(...hints);
   return rows;
 }

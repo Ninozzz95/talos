@@ -51,7 +51,7 @@ async function assertOnlyLiveRowsVerified(context:any,provider:string){
 async function compose(h:Hermetic,{env,endpoints,keyring=fakeKeyring()}:{env:Record<string,string|undefined>;endpoints:Record<string,string>;keyring?:ReturnType<typeof fakeKeyring>}){
   const {composeTalosRuntime}=await import('../../src/runtime/talos-composition.ts');
   writeProviderRuntime(h.paths,endpoints);
-  const context:any=await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'openai:gpt-6.2-sol',env,environmentKeys:'consent',keyring} as any);
+  const context:any=h.closeAtEnd(await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'openai:gpt-6.2-sol',env,environmentKeys:'consent',keyring} as any));
   return{context,keyring};
 }
 async function chooseRecorded(h:Hermetic,provider:string){

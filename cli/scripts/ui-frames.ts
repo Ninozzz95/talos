@@ -128,7 +128,8 @@ async function talosAt(fake:FakeProvider,sink:Record<string,string>,size:{cols:n
   }
   const profile=createProfile({name:'ui',providerUrl:fake.url,extraEnv:sink,files:{'README.md':'# demo\n','src/index.js':"console.log('hi')\n",'src/util.js':'export const console2=1\n'}});
   try{
-    for(const a of [['model','use','ollama:qwen3-coder-test','--scope','user'],['project','trust','--include-nested']]){const r=await profile.talos(a);if(r.status!==0)throw new Error(`talos ${a.join(' ')}: ${r.stdout}${r.stderr}`);}
+    const use=await profile.talos(['model','use','ollama:qwen3-coder-test','--scope','user']);if(use.status!==0)throw new Error(`talos model use: ${use.stdout}${use.stderr}`);
+    await profile.trustProject();
     const t=TerminalSession.launch(profile,[],size);
     try{
       await step(t,'talos',size,'02-idle',()=>toComposer(t));

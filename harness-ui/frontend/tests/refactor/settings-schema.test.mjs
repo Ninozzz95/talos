@@ -6,6 +6,23 @@ import { CAMPI_IMPOSTAZIONI, SEZIONI_IMPOSTAZIONI } from '../../src/components/i
 import { CONTROLLI_MIGRATI } from '../../src/components/theme-studio.js';
 const index = () => buildSettingsIndex(CAMPI_IMPOSTAZIONI, CONTROLLI_MIGRATI, 'it', s=>s);
 
+test('P4-SEARCH calcola i nomi bilingui una volta e rilegge le etichette a ogni ricerca', async t => {
+  const formattatori = t.mock.method(Intl, 'DisplayNames');
+  const nomi = t.mock.method(Intl.DisplayNames.prototype, 'of');
+  const { buildSettingsIndex: crea } = await import('../../src/features/settings/schema.ts?p4-search');
+  crea([], [], 'it', s => s);
+  assert.equal(formattatori.mock.callCount(), 0);
+
+  const italiano = crea(CAMPI_IMPOSTAZIONI, CONTROLLI_MIGRATI, 'it', s => s);
+  assert.equal(formattatori.mock.callCount(), 2);
+  const primeLetture = nomi.mock.callCount();
+  assert.ok(searchSettings(italiano, 'inglese').some(e => e.id === 'uiLanguageSelect'));
+  const inglese = crea(CAMPI_IMPOSTAZIONI, CONTROLLI_MIGRATI, 'en', s => 'EN ' + s);
+  assert.equal(formattatori.mock.callCount(), 2);
+  assert.equal(nomi.mock.callCount(), primeLetture);
+  assert.ok(searchSettings(inglese, 'french').some(e => e.id === 'replyLanguageSelect' && e.label.startsWith('EN ')));
+});
+
 /* 23/09/2026, decisione owner esplicita (ledger R4 «DESK-COMPOSER-STANDARD-2026-09-23»): l'intera
    impostazione «Forma del composer» (`composerShapeSelect`) è tolta, resta solo il composer Standard.
    Quaranta ID diventano trentanove, e i controlli di lettura/scrittura da sei diventano cinque. */

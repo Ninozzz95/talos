@@ -19,14 +19,17 @@
  *   Il file si legge una volta (alla prima domanda) e si riscrive quando la persona risponde: temporaneo + rinomina (`scriviAtomico`), in
  *   fila (come `impostazioni-contesto.mjs`).
  * ⛔ Un file illeggibile vale «non fidata» per ogni cartella non impostata da questo processo, come l'errore della fonte nel registro
- *   (`cartellaNonFidata`): mai istruzioni, ganci o Accesso pieno di una cartella che non si è potuta dire fidata. La prossima risposta lo
- *   riscrive.
+ *   (`cartellaNonFidata`): mai istruzioni, ganci o Accesso pieno di una cartella che non si è potuta dire fidata. La prossima risposta
+ *   rilegge il file: rotto si mette da parte (`file-rotto.mjs`) e se ne scrive uno nuovo; se non si legge ancora, la risposta si rifiuta
+ *   e i «No» già dati restano sul disco (22/12/2026).
  * ⛔ Non è la fiducia della CLI (`cli/src/security/project-trust.ts`, che fissa anche l'impronta di ogni gancio e server): due ospiti, due
  *   archivi, la stessa regola. Sul telefono il server non la usa (contratto del 29/10, «CLI e telefono non cambiano»).
  */
 import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, posix, resolve, win32 } from 'node:path';
+import { prontoDaRiscrivere } from './file-rotto.mjs';
+import { discoLocaleWindows } from './gettone.mjs';
 import { scriviAtomico } from './research-store.mjs';
 
 export const SCHEMA_FIDUCIA_CARTELLE = 'talos.folder-trust.v1';
@@ -35,7 +38,8 @@ const erroreTroppoLarga = () => Object.assign(new Error('A whole disk, the home 
 
 /*
  * Controllore 11/11 (c): su Windows `\\?\C:\x` e `\\?\UNC\server\x` (il prefisso dei percorsi lunghi, anche nella forma `\\.\`) sono la
- *   stessa cartella di `C:\x` e `\\server\x`: il prefisso si toglie prima della chiave, anche quando il disco non si legge.
+ *   stessa cartella di `C:\x` e `\\server\x`: il prefisso si toglie prima della chiave, anche quando il disco non si legge. Dal 22/12/2026
+ *   anche `\\localhost\C$\x` e `\\127.0.0.1\C$\x` (la condivisione amministrativa di QUESTO PC) valgono `C:\x`; `\\server\C$` no.
  */
 const senzaPrefissoLungo = (cartella) => {
   const s = String(cartella);
@@ -46,7 +50,7 @@ const senzaPrefissoLungo = (cartella) => {
 /** La chiave di una cartella: assoluta, risolta, senza barra finale; su Windows senza maiuscole e con una barra sola. */
 function chiaveDi(cartella, piattaforma) {
   const p = piattaforma === 'win32' ? win32 : posix;
-  let k = p === win32 ? win32.resolve(senzaPrefissoLungo(cartella)).toLowerCase() : posix.resolve(cartella);
+  let k = p === win32 ? win32.resolve(discoLocaleWindows(senzaPrefissoLungo(cartella))).toLowerCase() : posix.resolve(cartella);
   const radice = p.parse(k).root;
   while (k.length > radice.length && k.endsWith(p.sep)) k = k.slice(0, -1);
   return k;
@@ -59,9 +63,13 @@ const genitoreDi = (chiave, piattaforma) => {
 
 const percorsoVeroDiSerie = (cartella) => realpathSync.native(cartella);
 const RICORDATI_MASSIMI = 512;
+/* Riga 122 (22/12/2026): in un file rotto si leggono ancora solo i «no»; un «sì» non si recupera mai, la persona lo ridà. */
+const NO_LEGGIBILI = /"((?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*)"\s*:\s*false\b/gu;
+export const voceFiduciaRovinata = (istante = new Date().toISOString()) => ({ id: `errore:fiducia-cartelle:${istante}`, fatto: 'errore', istante, dato: null, porta: null,
+  cosa: { tipo: 'impostazioni', id: '', nome: 'Folder trust file damaged: some answers may be lost. Check the folders you do not trust.' } });
 
 export function creaFiduciaCartelle({ file, piattaforma = process.platform, avvisa = (m) => console.warn(m), leggiFileFn = readFileSync,
-  percorsoVeroFn = percorsoVeroDiSerie, casaFn = homedir } = {}) {
+  percorsoVeroFn = percorsoVeroDiSerie, casaFn = homedir, suRovinato = () => {} } = {}) {
   if (typeof file !== 'string' || !file) throw errore('The folder trust file is required.');
   /** La chiave della cartella VERA: un collegamento (giunzione, symlink) vale per la cartella a cui porta. */
   const ricordati = new Map();
@@ -90,29 +98,34 @@ export function creaFiduciaCartelle({ file, piattaforma = process.platform, avvi
   };
   /** chiave → { cartella (come la persona l'ha data), fidata } */
   let voci = null;
-  let illeggibile = false;
+  let guasto = null; // `file-rotto.mjs`: 'rotto', o l'errore di lettura
   let fila = Promise.resolve();
   const carica = () => {
     if (voci) return voci;
     voci = new Map();
+    guasto = null;
     let testo = null;
     try { testo = leggiFileFn(file, 'utf8'); } catch (e) {
-      if (e?.code !== 'ENOENT') { illeggibile = true; avvisa(`[folder-trust] ${file} cannot be read (${e?.code ?? e}): every folder counts as not trusted until it is answered again`); }
+      if (e?.code !== 'ENOENT') { guasto = e ?? new Error('unreadable'); avvisa(`[folder-trust] ${file} cannot be read (${e?.code ?? e}): every folder counts as not trusted until it is answered again`); }
       return voci;
     }
     try {
-      const letto = JSON.parse(testo);
+      const letto = JSON.parse(testo.replace(/^\uFEFF/u, ''));
       if (letto?.schema !== SCHEMA_FIDUCIA_CARTELLE || !letto.cartelle || typeof letto.cartelle !== 'object') throw new Error('schema');
       const scartate = [];
       for (const [cartella, fidata] of Object.entries(letto.cartelle)) {
         if (typeof fidata !== 'boolean' || !isAbsolute(cartella)) continue;
         const chiave = chiaveVera(cartella);
-        if (troppoLarga(chiave)) scartate.push(cartella); else voci.set(chiave, { cartella, fidata });
+        /* two forms of one folder: a «no» always wins, whichever comes first in the file */
+        if (troppoLarga(chiave)) scartate.push(cartella); else if (voci.get(chiave)?.fidata !== false) voci.set(chiave, { cartella, fidata });
       }
       if (scartate.length) avvisa(`[folder-trust] ${scartate.length} answer(s) on a whole disk or the home folder ignored: they count as never asked`);
     } catch {
-      illeggibile = true;
-      avvisa(`[folder-trust] ${file} is unreadable: every folder counts as not trusted until it is answered again`);
+      guasto = 'rotto';
+      for (const cartella of Array.from(testo.matchAll(NO_LEGGIBILI), (m) => JSON.parse(`"${m[1]}"`))) {
+        if (isAbsolute(cartella) && !troppoLarga(chiaveVera(cartella))) voci.set(chiaveVera(cartella), { cartella, fidata: false });
+      }
+      avvisa(`[folder-trust] ${file} is damaged: every folder counts as not trusted until it is answered again`);
     }
     return voci;
   };
@@ -123,7 +136,7 @@ export function creaFiduciaCartelle({ file, piattaforma = process.platform, avvi
     for (let k = chiaveVera(cartella); k; k = genitoreDi(k, piattaforma)) {
       if (mappa.has(k)) return mappa.get(k).fidata;
     }
-    return illeggibile ? false : null;
+    return guasto ? false : null;
   };
   return Object.freeze({
     stato,
@@ -135,6 +148,7 @@ export function creaFiduciaCartelle({ file, piattaforma = process.platform, avvi
       if (typeof cartella !== 'string' || !isAbsolute(cartella)) throw errore('The folder must be an absolute path.');
       const turno = fila.then(async () => {
         ricordati.clear(); // un collegamento può essere cambiato: la risposta rilegge il disco
+        if (guasto) voci = null; // e il file, se l'ultima lettura era andata male
         /* controllore 11/11 (a): la risposta della carta vale solo se la cartella è ancora mai chiesta, controllato DENTRO la fila (due
            finestre che rispondono nello stesso istante: vince la prima, la seconda riceve la decisione vera) */
         if (soloSeMaiChiesta && stato(cartella) !== null) return stato(cartella);
@@ -143,9 +157,11 @@ export function creaFiduciaCartelle({ file, piattaforma = process.platform, avvi
         if (fidata !== null && troppoLarga(chiave)) throw erroreTroppoLarga(); // giro 3: togliere (null) pulisce, non concede
         if (fidata === null) mappa.delete(chiave); else mappa.set(chiave, { cartella: resolve(cartella), fidata });
         const cartelle = Object.fromEntries([...mappa.values()].map((v) => [v.cartella, v.fidata]));
+        prontoDaRiscrivere(file, guasto, (m) => avvisa(`${m}: only the «no» still readable are kept, the other folders are asked again`));
         await scriviAtomico(file, `${JSON.stringify({ schema: SCHEMA_FIDUCIA_CARTELLE, cartelle }, null, 2)}\n`);
         voci = mappa;
-        illeggibile = false;
+        if (guasto === 'rotto') Promise.resolve().then(suRovinato).catch(() => {}); // la risposta è già salvata: l'avviso non la fa cadere
+        guasto = null;
         return stato(cartella);
       });
       fila = turno.catch(() => {});

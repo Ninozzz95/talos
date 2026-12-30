@@ -111,3 +111,14 @@ test('OSP-IMG-06 un PNG oltre il tetto dei pixel si rifiuta dall\'intestazione, 
   assert.match(esito.esito, /16000×16000 pixels, more than this computer opens safely/u);
   assert.equal(chiamate.length, 0, 'never decoded to be reduced');
 });
+
+test('OSP-IMG-PIGRO the resizer is looked for at the first image, once, and not when the host is built (fast start, 20/12/2026)', async (t) => {
+  let cercato = 0;
+  const trovaRidimensionatore = async () => { cercato += 1; return ridimensionaConCanvas; };
+  const { cartella, guarda } = await banco(t, { trovaRidimensionatore });
+  assert.equal(cercato, 0);
+  await writeFile(join(cartella, 'grande.png'), png(LATO_MASSIMO_IMMAGINE + 400, 300));
+  const [a, b] = await Promise.all([1, 2].map(() => guarda({ percorso: join(cartella, 'grande.png'), percorsoMostrato: 'grande.png' })));
+  for (const r of [a, b]) { assert.equal(r.ok, true); assert.equal(r.immagine.larghezza, LATO_MASSIMO_IMMAGINE); }
+  assert.equal(cercato, 1);
+});

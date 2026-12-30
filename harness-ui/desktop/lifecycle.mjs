@@ -2,6 +2,14 @@
 
 export const STATI = Object.freeze(['fermo', 'avvio', 'pronto', 'in-chiusura', 'chiuso', 'crash', 'sospeso', 'arreso']);
 export const BACKOFF_MS_DEFAULT = Object.freeze([500, 1000, 2000, 4000, 8000]);
+/* 22/12/2026: one value for the whole closing. The shell kills at TETTO_CHIUSURA_MS (the same 10 s of aggiorna-4174.ps1); the child leaves just
+   before, and tells the server how long it has, so the chats are saved inside the real time. A normal closing does not wait for it. */
+export const TETTO_CHIUSURA_MS = 10_000;
+export const MARGINE_FIGLIO_MS = 500;
+export const USCITA_FIGLIO_MS = TETTO_CHIUSURA_MS - MARGINE_FIGLIO_MS;
+/* Windows ending the session (fine-sessione.mjs): after about 5 s without an answer it shows the forced closing or ends the app by itself. */
+export const TETTO_DOMANDA_MS = 3_000;
+export const TETTO_FINE_SESSIONE_MS = 4_500;
 
 export function creaCicloDiVita({
   avviaFiglio, // () => { pid?, exitCode: null|number } | Promise<...> — deve avviare e restituire un handle

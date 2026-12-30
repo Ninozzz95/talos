@@ -63,3 +63,13 @@ test('B1-CALM-03: contropelo — un nodo fuori che PORTA dentro un ambito intero
   assert.equal(f.letture, prima + 1);
   api.dispose();
 });
+
+test('SETTINGS-NATIVE-01 un controllo nativo dichiarato nel pannello non viene rimpiazzato', () => {
+  const f = documentoFinto();
+  const select = {tagName:'SELECT', dataset:{calmNative:''}, closest:s=>s.includes('schermoImpostazioni')?f.ambito:null};
+  f.ambito.querySelectorAll = () => [select];
+  f.doc.createElement = () => assert.fail('Calm ha provato a coprire la select nativa');
+  const api = mountCalmControls(f.doc, {scope:'#schermoImpostazioni'});
+  api.refresh();
+  api.dispose();
+});

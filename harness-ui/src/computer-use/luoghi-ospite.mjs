@@ -6,6 +6,8 @@
  * Al modello: `site`/`program` (inglese, come gli schemi), nel registro `dominio`/`app`. Leggere non chiede; togliere chiede la carta,
  * tranne in Accesso pieno (lo decide il kernel). Un luogo che non c'è si dice subito, senza carta per niente.
  */
+import { datiDellaCarta } from '../kernel/frasi-della-carta.mjs';
+
 const TIPO_DEL_REGISTRO = Object.freeze({ site: 'dominio', program: 'app' });
 const TIPO_PER_IL_MODELLO = Object.freeze({ dominio: 'site', app: 'program' });
 
@@ -28,7 +30,7 @@ export function creaOspiteLuoghi({ registro }) {
     if (!voci.some((v) => v.tipo === tipo && v.nome === nomeLuogo)) {
       return { ok: false, messaggio: `${JSON.stringify(nomeLuogo)} is not among the always allowed places. Call computer_use_places_list. Nothing was removed.` };
     }
-    if (fase !== 'esegui') return { ok: true, carta: true, azione: { tipo: 'computer_use_places_remove', luogo: { tipo, nome: nomeLuogo } } };
+    if (fase !== 'esegui') return { ok: true, carta: true, azione: { tipo: 'computer_use_places_remove', luogo: { tipo, nome: nomeLuogo }, ...await datiDellaCarta(nome, { name: nomeLuogo }) } };
     const { tolti } = await registro.togli({ tipo, nome: nomeLuogo });
     if (!tolti) return { ok: false, messaggio: `${JSON.stringify(nomeLuogo)} was already gone. Nothing was removed.` };
     return { ok: true, testo: `Removed ${JSON.stringify(nomeLuogo)}: from now on TALOS asks the person before working there.` };

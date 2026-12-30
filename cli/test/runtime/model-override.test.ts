@@ -84,12 +84,12 @@ test('persistenza rifiutata: il codice del kernel passa intatto (erroreAvvio), u
 test('override su fork: il modello esplicito viaggia nelle opzioni di forka',async()=>{
   const f=fixture({rowModel:'vecchio:m'});
   await f.runtime.fork('s1','ramo',[image],{model:'nuovo:m'});
-  assert.deepEqual(f.forkCalls,[['s1',{modelloRichiesta:'nuovo:m',senzaInterfacciaNelGiro:false}]],'forka riceve l\u2019override sulla chiave del kernel `modelloRichiesta` (session-registry.mjs:7576): la revisione fase B ha bocciato `{modello}`, che moriva alla cucitura');
+  assert.deepEqual(f.forkCalls,[['s1',{modelloRichiesta:'nuovo:m',dispositivoDelGiro:null,senzaInterfacciaNelGiro:false}]],'forka riceve l\u2019override sulla chiave del kernel `modelloRichiesta` (session-registry.mjs:7576): la revisione fase B ha bocciato `{modello}`, che moriva alla cucitura');
   assert.deepEqual(f.capabilityCalls,['nuovo:m']);
   await f.runtime.fork('s1','ramo',[image]);
   /* 0.6.8 (seconda revisione, R2): il segno «nessuno davanti» del giro viaggia sempre; con una persona è false detto apertamente,
      così il fork di una sessione nata da un'automazione non eredita il suo «nessuno davanti». Nessun modello inventato. */
-  assert.deepEqual(f.forkCalls[1],['s1',{senzaInterfacciaNelGiro:false}],'senza flag: forka com\u2019era, una sola opzione di più non se ne inventa');
+  assert.deepEqual(f.forkCalls[1],['s1',{dispositivoDelGiro:null,senzaInterfacciaNelGiro:false}],'senza flag: forka com\u2019era, una sola opzione di più non se ne inventa');
 });
 
 test('setSessionModel: la scelta viva della TUI si persiste sul canale sanzionato, con gli errori mappati',async()=>{
@@ -114,7 +114,7 @@ test('il supervisor e il contesto differito inoltrano l\u2019opzione model al ru
   assert.deepEqual(f.updates,[{id:'s1',patch:{modello:'nuovo:m'}}],'il supervisor non mangia il quarto argomento');
   const differito=createDeferredRuntimeContext(Promise.resolve({runtime:f.runtime,catalog:{},registry:{}}) as any,{});
   await differito.runtime.fork('s1','ramo',undefined,{model:'nuovo:m'});
-  assert.deepEqual(f.forkCalls[0],['s1',{modelloRichiesta:'nuovo:m',senzaInterfacciaNelGiro:false}],'nemmeno il contesto differito lo mangia');
+  assert.deepEqual(f.forkCalls[0],['s1',{modelloRichiesta:'nuovo:m',dispositivoDelGiro:null,senzaInterfacciaNelGiro:false}],'nemmeno il contesto differito lo mangia');
 });
 
 /* review B #4 (2026-10-06): garbage come "x y" non si persiste — il CLI raggiunge il registro in-process, oltre la

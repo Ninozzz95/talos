@@ -1,5 +1,5 @@
 import {cleanKernelArguments} from '../../protocol/v2/events.ts';
-import {kernelMasks as kernel} from '../../runtime/secret-masks.ts';
+import {kernelMasks as kernel,kernelNoticesInEnglish} from '../../runtime/secret-masks.ts';
 
 /*
  * Twin repair of desktop 0.2.2, round 7 (reviewer 3 after round 6, RED 1, live at 120×40: `api key: R6S00V` and `password: R6S01V` in
@@ -26,6 +26,11 @@ export function maskArgumentText(text:string):string{
 export function maskToolArguments<T>(value:T):T{
   const structured=typeof kernel?.oscuraPerStruttura==='function';
   const kernelMasked=structured?kernel!.oscuraPerStruttura!(value,{comandi:true}):value;
+  if(structured&&value&&typeof value==='object'&&!Array.isArray(value)){
+    const shown=kernelMasked as Record<string,unknown>;
+    for(const [key,text] of Object.entries(value))if(typeof text==='string'&&typeof shown[key]==='string'&&kernel?.eIlComando?.(key))
+      shown[key]=kernelNoticesInEnglish(shown[key] as string,text);
+  }
   return cleanKernelArguments(kernelMasked,structured?(text:string)=>text:maskArgumentText) as T;
 }
 /** Whether the kernel's structural masks were found (a kernel of 0.2.2 or later); for the tests and the diagnostics. */

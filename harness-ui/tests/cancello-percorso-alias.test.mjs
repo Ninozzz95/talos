@@ -27,7 +27,7 @@ const chiamata = (id, nome, argomenti) => flusso([{ choices: [{ delta: { tool_ca
  * One real turn: the model reads `bersaglio` (with `percorso`), then calls `scrivi`/`file_edit` with `argomenti`. Every card is
  * answered with `risposta` (the arguments after `requestId` of `rispondiApprovazione`). Returns the cards and the files after.
  */
-async function giro(t, { argomenti, bersagli, permessiScelto, risposta, leggi = bersagli[0], attrezzo = 'scrivi', puntiDiRipristino = null }) {
+async function giro(t, { argomenti, bersagli, permessiScelto, risposta, leggi = bersagli[0], attrezzo = 'scrivi', puntiDiRipristino = null, strumentiEstesi = null }) {
   const progetto = mkdtempSync(join(tmpdir(), 'cancello-alias-'));
   t.after(() => rimuoviCartellaDiProva(progetto));
   for (const b of bersagli) {
@@ -44,7 +44,7 @@ async function giro(t, { argomenti, bersagli, permessiScelto, risposta, leggi = 
   const registro = createSessionRegistry({
     ...cartelleGlobaliDiProva(), modello: 'm', chiave: 'k', puntiDiRipristino, guardaWorkspaceFn: () => () => {}, caricaHooksFn: async () => ({ hooks: [] }), cartellaEsisteFn: () => true,
     preparaEsecuzioneFn: (taskId) => ({ cartella: progetto, comandoProva: 'npm test', task: { id: taskId, consegna: 'prova' } }),
-    avviaSessioneFn: (input) => avviaSessione({ ...input, talosLavoraFn: (k) => talosLavora({ ...k, fetchDiRete }) }),
+    avviaSessioneFn: (input) => avviaSessione({ ...input, talosLavoraFn: (k) => talosLavora({ ...k, ...(strumentiEstesi ? { strumentiEstesi } : {}), fetchDiRete }) }),
   });
   const { sessionId } = registro.avvia('task-vero', { permessiScelto });
   const carte = [];
@@ -100,6 +100,29 @@ for (const alias of ALIAS_PERCORSO) { // `percorso` too: the no with a reason an
       assert.deepEqual(rossi, []);
     });
   }
+}
+
+/* 28/12/2026: the list of the trusted folders is not in `FILE_DI_CONTROLLO`, and the gate asked only that: the real kernel wrote it with no
+   card, in every level. Here with the write tool, the edit tool and a program (`run_script`) that calls both. */
+const LISTA = 'fiducia/fiducia-cartelle.json';
+const NELLO_SCRIPT = (nome, argomenti) => ({ attrezzo: 'run_script', argomenti: { code: `try { await tools.${nome}(${JSON.stringify(argomenti)}); console.log('written') } catch (e) { console.log(String(e)) }` } });
+const MODIFICA = { file_path: LISTA, old_string: 'VECCHIO', new_string: 'NUOVO' };
+const STRADE = [
+  ['scrivi', { attrezzo: 'scrivi', argomenti: { percorso: LISTA, contenuto: 'NUOVO' } }], ['file_edit', { attrezzo: 'file_edit', argomenti: MODIFICA }],
+  ['run_script > scrivi', NELLO_SCRIPT('scrivi', { percorso: LISTA, contenuto: 'NUOVO' })], ['run_script > file_edit', NELLO_SCRIPT('file_edit', MODIFICA)],
+];
+for (const [nome, strada] of STRADE) {
+  test(`the list of the trusted folders by ${nome}: the card in every level, a no or an automatic yes never writes, the yes of the person does`, { timeout: 60_000 }, async (t) => {
+    for (const permessiScelto of ['Full access', 'Workspace write', 'On request']) {
+      for (const [quale, risposta] of [...RISPOSTE, ['yes', [true]]]) {
+        const r = await giro(t, { ...strada, bersagli: [LISTA], permessiScelto, risposta, strumentiEstesi: ['run_script', 'file_edit'] });
+        const caso = `${permessiScelto} / ${quale}: ${JSON.stringify([r.carte, r.esiti.at(-1)])}`;
+        assert.equal(r.finito, true, caso);
+        assert.deepEqual(cartaDelCancello(r.carte).map((c) => c.percorso), [LISTA], caso);
+        assert.equal(r.contenuti[LISTA], quale === 'yes' ? 'NUOVO' : 'VECCHIO', caso);
+      }
+    }
+  });
 }
 
 test('file_edit with alias file_path on .harness-ui-hooks.json: control-file card, no keeps the file', { timeout: 30_000 }, async (t) => {

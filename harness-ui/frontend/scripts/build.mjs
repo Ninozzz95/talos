@@ -2,19 +2,23 @@ import { createHash, randomBytes } from 'node:crypto';
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
 
 import { copyVendoredAssets } from './copy-vendored-assets.mjs';
 import { MAX_STATIC_BYTES } from '../../src/static-files.mjs';
+import { italianoNelBundle } from '../src/i18n/lingue-a-richiesta.js';
 
 /*
- * 0.2.9 (judge 19/12 14:08): the static server refuses any file over `MAX_STATIC_BYTES` (`src/static-files.mjs`, read from
- * there, never copied) with PAYLOAD_LIMIT, i.e. a blank window for the user. `app.js` sits at 8,375,976 bytes on a cap of
- * 8,388,608: the build must stop on its own, with file, bytes and cap, before anything is published.
- * `soglia` is the fraction of the cap allowed (1 = 100 %); the 0.2.10 calls the same function at 0.95.
+ * ⛔ 0.2.10 (giudice 19/12 14:08): after the merge of Evolution `app.js` weighed 8,748,900 bytes, over the 8,388,608 the static
+ *   server serves — a 413 at the first request and an app that does not start, while the build said «pronta». Now the build
+ *   stops itself when ANY served asset passes 95% of the server's own cap, read from `static-files.mjs` (never a copy), and
+ *   says which file, how many bytes and which cap. Vite warns at `build.chunkSizeWarningLimit`; here the cap is a hard 413, so
+ *   the margin is an error, not a warning.
+ *   `soglia` is the fraction of the cap allowed (1 = 100%); the error carries `code` and the files over it (from the 0.2.9 check).
  */
-export async function controllaTettoDegliAsset(soglia = 1, { cartella, tetto = MAX_STATIC_BYTES } = {}) {
+export const SOGLIA_DEL_TETTO = 0.95;
+export async function controllaTettoDegliAsset(cartella, { tetto = MAX_STATIC_BYTES, soglia = SOGLIA_DEL_TETTO } = {}) {
   if (!(soglia > 0 && soglia <= 1)) throw new TypeError(`controllaTettoDegliAsset: threshold must be in (0, 1], got ${soglia}`);
   const limite = Math.floor(tetto * soglia);
   const oltre = [];
@@ -23,15 +27,27 @@ export async function controllaTettoDegliAsset(soglia = 1, { cartella, tetto = M
     if (size > limite) oltre.push({ file: relativo, byte: size });
   }
   if (oltre.length) {
-    const righe = oltre.map(({ file, byte }) => `  ${file}: ${byte} bytes > ${limite} bytes`).join('\n');
-    const errore = new Error(`Build stopped: ${oltre.length} asset(s) over ${Math.round(soglia * 100)} % of MAX_STATIC_BYTES `
-      + `(${tetto} bytes, src/static-files.mjs); the static server would refuse them:\n${righe}`);
-    errore.code = 'ASSET_OLTRE_TETTO';
-    errore.oltre = oltre;
-    throw errore;
+    const elenco = oltre.map(({ file, byte }) => `${file}: ${byte} bytes`).join(', ');
+    const errore = new Error(`Build stopped: ${elenco} — over ${Math.round(soglia * 100)}% (${limite} bytes) of the static server cap `
+      + `MAX_STATIC_BYTES = ${tetto} bytes (harness-ui/src/static-files.mjs); past the cap the server answers 413 and the app does not start.`);
+    throw Object.assign(errore, { code: 'ASSET_OLTRE_TETTO', oltre });
   }
   return { limite, tetto };
 }
+
+/* Evolution on request (0.2.10): every import of an Evolution module that is not Evolution itself goes to the bridge, so the
+   piece shares the app's own language, Settings registry and navigation instead of carrying copies (`evoluzione-ponte.js`). */
+const MODULO_DI_EVOLUZIONE = /[\\/](?:components[\\/]evoluzione[-a-z]*\.js|legacy[\\/]evoluzione-nel-monolite\.js)$/;
+export const pianoDelPonteDiEvoluzione = {
+  name: 'ponte-evoluzione',
+  setup(build) {
+    build.onResolve({ filter: /.*/ }, (args) => {
+      if (!MODULO_DI_EVOLUZIONE.test(args.importer)) return undefined;
+      if (/(?:^|\/)evoluzione[-a-z]*\.js$/.test(args.path)) return undefined;
+      return { path: path.join(FRONTEND_ROOT, 'src', 'legacy', 'evoluzione-ponte.js') };
+    });
+  },
+};
 
 const FRONTEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /*
@@ -42,6 +58,61 @@ const FRONTEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
  *   browser non parte mai.
  */
 const ESTERNI_SOLO_NODE = Object.freeze(['@napi-rs/canvas']);
+
+/*
+ * Languages on request (0.2.10, weight of `app.js`): `app.js` carries English whole and only the Italian the code recognises
+ *   (`src/i18n/lingue-a-richiesta.js`); the rest of the Italian is the fixed-name piece `/lingua-it.js`, fetched by address
+ *   (`components/lingua.js`). Same idea as goose (`ui/desktop/src/i18n/index.ts:104-113`, English in the code, every other
+ *   catalogue a dynamic `import()`, code-split). The area files stay as they are (the language gate reads both languages side by
+ *   side): only while bundling `app.js` each area file is replaced by its values, English whole and the Italian kept.
+ */
+const CARTELLA_DEI_TESTI = path.join(FRONTEND_ROOT, 'src', 'i18n', 'testi');
+/** Area name of each area file, read from the imports of `testi/index.js` (`AREE` uses the import names). */
+async function areeDeiFile() {
+  const indice = await readFile(path.join(CARTELLA_DEI_TESTI, 'index.js'), 'utf8');
+  return new Map([...indice.matchAll(/^import (\w+) from '\.\/([\w-]+\.js)';/gmu)].map(([, nome, file]) => [file, nome]));
+}
+/** Every key a template names (`data-t`, `data-t-attr`, `dataset.t`, `setAttribute('data-t', …)`) in the sources. */
+export async function chiaviDeiModelli(radice = FRONTEND_ROOT) {
+  const chiavi = new Set();
+  const file = [path.join(radice, 'index.template.html')];
+  const visita = async (cartella) => {
+    for (const voce of await readdir(cartella, { withFileTypes: true })) {
+      const pieno = path.join(cartella, voce.name);
+      if (voce.isDirectory()) await visita(pieno);
+      else if (/\.(?:js|ts|html)$/u.test(voce.name)) file.push(pieno);
+    }
+  };
+  await visita(path.join(radice, 'src'));
+  const forme = [/data-t(?:-attr)?\s*=\s*\\?["'`]([^"'`\\>]+)/gu, /dataset\.t(?:Attr)?\s*=\s*["'`]([^"'`]+)/gu, /setAttribute\(\s*["']data-t(?:-attr)?["']\s*,\s*["'`]([^"'`]+)/gu];
+  for (const nome of file) {
+    const testo = await readFile(nome, 'utf8');
+    for (const forma of forme) for (const [, valore] of testo.matchAll(forma)) for (const [chiave] of valore.matchAll(/[A-Za-z][\w-]*(?:\.[\w-]+)+/gu)) chiavi.add(chiave);
+  }
+  return chiavi;
+}
+export function pianoDelleLingueARichiesta({ modelli, italianoTolto }) {
+  return {
+    name: 'lingue-a-richiesta',
+    setup(build) {
+      let aree;
+      build.onLoad({ filter: /[\\/]i18n[\\/]testi[\\/][\w-]+\.js$/ }, async (args) => {
+        aree ??= await areeDeiFile();
+        const area = aree.get(path.basename(args.path));
+        if (!area) return undefined; // index.js, computer-segno.js: as they are
+        const voci = (await import(pathToFileURL(args.path).href)).default;
+        const tutteStringhe = (lingua) => voci?.[lingua] && Object.values(voci[lingua]).every((v) => typeof v === 'string');
+        if (!tutteStringhe('it') || !tutteStringhe('en')) return undefined;
+        const it = {};
+        for (const [chiave, valore] of Object.entries(voci.it)) {
+          if (italianoNelBundle(`${area}.${chiave}`, modelli)) it[chiave] = valore;
+          else italianoTolto.set(`${area}.${chiave}`, valore);
+        }
+        return { contents: `export default { en: ${JSON.stringify(voci.en)}, it: ${JSON.stringify(it)} };\n`, loader: 'js', resolveDir: path.dirname(args.path) };
+      });
+    },
+  };
+}
 const DEFAULT_OUTPUT = path.join(FRONTEND_ROOT, 'dist');
 
 function assertSafeOutput(outputDir) {
@@ -175,6 +246,7 @@ export async function buildFrontend({
 }
 
 async function costruisciIn(output, { entryPoint, htmlTemplate, mode }) {
+  const lingueARichiesta = mode === 'production-strangler';
   const result = await esbuild.build({
     absWorkingDir: FRONTEND_ROOT,
     /* ⛔ `avvio` è un entry a parte e non un pezzo di `app`: deve arrivare PRIMA del primo
@@ -187,7 +259,7 @@ async function costruisciIn(output, { entryPoint, htmlTemplate, mode }) {
        `splitting` esbuild mette gli `import()` dinamici DENTRO il bundle). Le serve `static-files.mjs`, il manifesto le
        elenca da solo. */
     /* FE-066: la bolla del computer use è una pagina sua, nella seconda finestra del guscio; il tema e i token li prende da `avvio.js` e `styles.css`. FE-070: il segno (cursore, anello, bordo) è un'altra pagina, una finestra per schermo, con colori fissi del bozzetto */
-    entryPoints: { app: entryPoint, styles: 'src/styles/main.css', avvio: 'src/avvio.js', bolla: 'src/bolla.js', 'bolla-stile': 'src/styles/bolla.css', segno: 'src/segno.js', 'segno-stile': 'src/styles/segno.css' },
+    entryPoints: { ...(lingueARichiesta ? {} : { app: entryPoint }), 'desktop-scenes': 'src/motion/desktop-scenes.js', styles: 'src/styles/main.css', avvio: 'src/avvio.js', bolla: 'src/bolla.js', 'bolla-stile': 'src/styles/bolla.css', segno: 'src/segno.js', 'segno-stile': 'src/styles/segno.css', 'evoluzione-pezzo': 'src/styles/evoluzione-pezzo.css' },
     outdir: output,
     entryNames: '[name]',
     assetNames: 'assets/[name]-[hash]',
@@ -205,6 +277,22 @@ async function costruisciIn(output, { entryPoint, htmlTemplate, mode }) {
     minify: false,
     logLevel: 'silent',
   });
+  if (lingueARichiesta) {
+    /* Languages on request (0.2.10): `app.js` on its own, with the Italian dictionary out; it goes to `lingua-it.js`. A build of
+       its own because `bolla` and `segno` share the area files and must keep both languages whole. */
+    const italianoTolto = new Map();
+    const modelli = await chiaviDeiModelli();
+    const soloApp = await esbuild.build({
+      absWorkingDir: FRONTEND_ROOT, entryPoints: { app: entryPoint }, outdir: output, entryNames: '[name]', assetNames: 'assets/[name]-[hash]', bundle: true, format: 'esm',
+      loader: { '.html': 'text' }, platform: 'browser', target: ['chrome120'], charset: 'utf8', legalComments: 'none',
+      external: ['./fonts/*', '/talos/*', ...ESTERNI_SOLO_NODE], metafile: true, sourcemap: false, minify: false, logLevel: 'silent',
+      define: { __TALOS_LINGUE_A_RICHIESTA__: '["it"]' }, plugins: [pianoDelleLingueARichiesta({ modelli, italianoTolto })],
+    });
+    if (!italianoTolto.size) throw new Error('Build stopped: the Italian dictionary piece (lingua-it.js) came out empty');
+    // sorted: the areas load in parallel, and the build must be byte-for-byte deterministic (PHASE1-BUILD-PARALLEL-01)
+    await writeFile(path.join(output, 'lingua-it.js'), `export default {\n${[...italianoTolto].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)},`).join('\n')}\n};\n`, 'utf8');
+    result.metafile = { inputs: { ...result.metafile.inputs, ...soloApp.metafile.inputs }, outputs: { ...result.metafile.outputs, ...soloApp.metafile.outputs } };
+  }
   /* ⛔ Le rese Office si MINIFICANO, e in una build a parte: `lettore-presentazione.js` non minificato pesa 6,7 MB e il
      server statico ne serve al massimo 4 MiB (`MAX_STATIC_BYTES`, `static-files.mjs`) — misurato il 26/09 dalla prova
      browser: «Failed to fetch dynamically imported module», cioè una presentazione che non si apre. Minificato è 3,1 MB
@@ -224,12 +312,14 @@ async function costruisciIn(output, { entryPoint, htmlTemplate, mode }) {
     },
     format: 'iife',
   });
+  /* Evolution on request (0.2.10): the piece `evoluzione-pezzo.js`, built like `app.js` (readable, esm) and fetched by address
+     only when Evolution is on (`legacy/evoluzione-a-richiesta.js`); its styles are the `evoluzione-pezzo` entry above. */
+  await esbuild.build({ absWorkingDir: FRONTEND_ROOT, entryPoints: { 'evoluzione-pezzo': 'src/evoluzione-pezzo.js' }, outdir: output, entryNames: '[name]', bundle: true, format: 'esm', loader: { '.html': 'text' }, platform: 'browser', target: ['chrome120'], charset: 'utf8', legalComments: 'none', sourcemap: false, minify: false, logLevel: 'silent', plugins: [pianoDelPonteDiEvoluzione] });
   await writeFile(path.join(output, 'index.html'), await readFile(path.join(FRONTEND_ROOT, htmlTemplate), 'utf8'), 'utf8');
   await writeFile(path.join(output, 'bolla.html'), await readFile(path.join(FRONTEND_ROOT, 'bolla.template.html'), 'utf8'), 'utf8');
   await writeFile(path.join(output, 'segno.html'), await readFile(path.join(FRONTEND_ROOT, 'segno.template.html'), 'utf8'), 'utf8'); // FE-070: il segno del computer use, una finestra per schermo
   await copyVendoredAssets({ frontendRoot: FRONTEND_ROOT, outputDir: output });
-  // 0.2.9: an asset over the static server cap is a build error here, before publication, not a 413 in the user's window.
-  await controllaTettoDegliAsset(1, { cartella: output });
+  await controllaTettoDegliAsset(output); // before the manifest and before `dist` changes: a build over the margin publishes nothing
   return writeBuildManifest(output, result.metafile, mode);
 }
 

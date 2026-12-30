@@ -1,0 +1,156 @@
+/* Impostazioni di Creazioni. Stili del 15/12 confinati all'estensione attiva. */
+:root[data-talos-theme="calm"] .evo-impostazioni {
+  --talos-background:#1e1f22;--talos-panel:#242529;--talos-panel-soft:#292a2f;--talos-card:#303136;--talos-window-bg:#191a1d;
+  --talos-text:#f3f1ec;--talos-assistant-text:#e6e3dc;--talos-muted:#a9abb2;--talos-border:#3a3b40;--talos-border-strong:#555760;
+  --talos-border-subtle:rgb(255 255 255 / 6%);--talos-card-hover:rgb(255 255 255 / 5%);
+  --talos-accent:#c08b3c;--talos-accent-hover:#d09a4a;--talos-accent-soft:#3b3022;--talos-accent-border:#765a31;--talos-accent-text:#f0c783;
+  --talos-text-on-accent:#18191c;--talos-success:#83c29d;--talos-warning:#d4a558;--talos-danger:#e18383;--talos-info:#87aeda;
+  --talos-info-soft:rgb(135 174 218 / 13%);--talos-ring:#efc57e;--talos-shadow-floating:0 18px 56px rgb(0 0 0 / 36%);
+  --talos-font-ui:system-ui,sans-serif;--talos-font-mono:'JetBrains Mono',ui-monospace,monospace;
+  --talos-radius-card:1rem;--talos-radius-control:.6875rem;--talos-radius-pill:999px;--riga:30px;
+}
+:root[data-talos-theme="calm"][data-theme="light"] .evo-impostazioni {
+  --talos-background:#ece9e2;--talos-panel:#f7f4ee;--talos-panel-soft:#e8e4db;--talos-card:#ffffff;--talos-window-bg:#ded9cf;
+  --talos-text:#232427;--talos-assistant-text:#303136;--talos-muted:#686a70;--talos-border:#c8c3b9;--talos-border-strong:#949087;
+  --talos-border-subtle:rgb(0 0 0 / 8%);--talos-card-hover:rgb(0 0 0 / 5%);
+  --talos-accent:#9b6823;--talos-accent-hover:#82551a;--talos-accent-soft:#eee0c8;--talos-accent-border:#b88a49;--talos-accent-text:#704814;
+  --talos-text-on-accent:#ffffff;--talos-success:#31724d;--talos-warning:#8b5c16;--talos-danger:#a03d3d;--talos-info:#376a9e;
+  --talos-info-soft:rgb(55 106 158 / 12%);--talos-ring:#6f4815;--talos-shadow-floating:0 18px 56px rgb(47 42 34 / 20%);
+}
+.evo-impostazioni {
+  display:flex; flex-direction:column; min-width:0; min-height:0; width:100%; height:100%; overflow:hidden;
+  font:400 13.5px/1.4 var(--talos-font-ui); color:var(--talos-text); background:var(--talos-background);
+  color-scheme:dark; accent-color:var(--talos-accent); text-align:left; letter-spacing:normal;
+}
+:root[data-theme="light"] .evo-impostazioni { color-scheme:light; }
+.evo-impostazioni * { box-sizing:border-box }
+.evo-impostazioni-pagina { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; position:relative }
+.evo-impostazioni select.campo { appearance:auto; height:auto; background-image:none; }
+.evo-impostazioni select.campo::picker(select) { appearance:auto; }
+.evo-impostazioni select.campo::picker-icon { all:revert; }
+.evo-impostazioni button { font:inherit;color:inherit }
+.evo-impostazioni .pill { display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:1px 8px;border-radius:var(--talos-radius-pill);border:1px solid var(--talos-border-strong);color:var(--talos-muted);white-space:nowrap }
+.evo-impostazioni .pill.info { color:var(--talos-info);border-color:var(--talos-info);border-style:dashed }
+.evo-impostazioni .eyebrow { font-size:11px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--talos-muted);margin:14px 0 6px }
+.evo-impostazioni .eyebrow:first-child { margin-top:2px }
+.evo-impostazioni .piccolo { font-size:11.5px;color:var(--talos-muted) }
+.evo-impostazioni .switch { width:44px;height:24px;border-radius:var(--talos-radius-pill);border:2px solid var(--talos-border-strong);background:var(--talos-panel-soft);padding:2px;cursor:pointer;flex:none;display:inline-flex;align-items:center }
+.evo-impostazioni .switch i { width:16px;height:16px;border-radius:50%;background:var(--talos-muted);transition:transform .15s }
+.evo-impostazioni .switch[aria-checked=true] { border-color:var(--talos-accent-border);background:var(--talos-accent-soft) }
+.evo-impostazioni .switch[aria-checked=true] i { background:var(--talos-accent);transform:translateX(18px) }
+.evo-impostazioni .card { background:var(--talos-panel-soft);border:1px solid var(--talos-border-subtle);border-radius:12px;padding:12px 14px }
+.evo-impostazioni .barretta { height:6px;border-radius:3px;background:var(--talos-border-subtle);overflow:hidden;margin-top:6px }
+.evo-impostazioni .barretta i { display:block;height:100%;background:var(--talos-accent) }
+.evo-impostazioni .imp-riga { display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--talos-border-subtle) }
+.evo-impostazioni .imp-riga > div:first-child { flex:1;min-width:0 }
+.evo-impostazioni .imp-riga h4 { margin:0 0 2px;font-size:13.5px;font-weight:600 }
+.evo-impostazioni .imp-riga p { margin:0;font-size:12.5px;color:var(--talos-muted) }
+.evo-impostazioni [hidden] { display:none!important }
+.evo-impostazioni button { cursor:pointer }
+.evo-impostazioni button:disabled, .evo-impostazioni fieldset:disabled * { cursor:default }
+.evo-impostazioni button:focus-visible, .evo-impostazioni input:focus-visible, .evo-impostazioni select:focus-visible, .evo-impostazioni summary:focus-visible { outline:2px solid var(--talos-ring);outline-offset:2px }
+.evo-impostazioni button, .evo-impostazioni input, .evo-impostazioni select { touch-action:manipulation }
+.evo-impostazioni button:active:not(:disabled) { filter:brightness(.93) }
+.evo-impostazioni h1, .evo-impostazioni h2, .evo-impostazioni h3, .evo-impostazioni h4, .evo-impostazioni p { margin:0 }
+.evo-impostazioni h1, .evo-impostazioni h2 { font-size:16px;font-weight:650 }
+.evo-impostazioni .tb.pri:not(:disabled):hover { background:var(--talos-accent-hover) }
+.evo-impostazioni .tb:not(.pri):not(:disabled):hover { background:var(--talos-card-hover);color:var(--talos-text) }
+.evo-impostazioni .destra { margin-left:auto }
+.evo-impostazioni .azioni, .evo-impostazioni .linea { display:flex;align-items:center;gap:8px;flex-wrap:wrap }
+.evo-impostazioni .chiaro { color:var(--talos-text) }
+.evo-impostazioni .sotto { font-size:12px;color:var(--talos-muted);line-height:1.45 }
+.evo-impostazioni .sopra { margin-top:10px }
+.evo-impostazioni .foglio .bp h2 { flex:1 }
+.evo-impostazioni .foglio .corpo { flex:auto }
+.evo-impostazioni .foglio p+p { margin-top:8px }
+.evo-impostazioni .foglio .azioni .tb { justify-content:center }
+.evo-impostazioni .foglio .azioni { row-gap:10px }
+.evo-impostazioni .foglio p { font-size:13px }
+.evo-impostazioni fieldset { min-width:0;padding:0;border:0;margin:0 }
+.evo-impostazioni [data-evo-pannello] { min-width:0 }
+.evo-impostazioni .cerca { border:1px solid var(--talos-border);border-radius:11px;background:var(--talos-panel);padding:0 8px;display:flex;align-items:center;color:var(--talos-muted);gap:6px }
+.evo-impostazioni .cerca:focus-within { outline:2px solid var(--talos-ring);outline-offset:1px }
+.evo-impostazioni .cerca input { background:none;border:none;min-width:0;width:100%;height:30px;font:inherit;font-size:12px;color:var(--talos-text);outline:none }
+.evo-impostazioni .cerca input::placeholder { color:var(--talos-muted) }
+.evo-impostazioni .avviso { margin-top:10px;display:flex;gap:9px;align-items:flex-start;font-size:12.5px;line-height:1.45;border:1px solid color-mix(in srgb,var(--segnale) 48%,transparent);border-radius:10px;background:color-mix(in srgb,var(--segnale) 7%,transparent);padding:9px 11px;--segnale:var(--talos-warning) }
+.evo-impostazioni .avviso.fermo { --segnale:var(--talos-danger) }
+.evo-impostazioni .avviso.ripresa { --segnale:var(--talos-success) }
+.evo-impostazioni .avviso svg, .evo-impostazioni .avviso b { color:var(--segnale) }
+.evo-impostazioni .avviso svg { margin-top:1px }
+.evo-impostazioni .avviso span { display:block;color:var(--talos-assistant-text);margin-top:2px }
+.evo-impostazioni .barretta.piena i { background:var(--talos-danger) }
+.evo-impostazioni .imp-riga .pc-only { margin-top:5px;color:var(--talos-accent-text) }
+.evo-impostazioni .ni { display:flex;align-items:center;gap:9px;width:100%;height:var(--riga);padding:0 9px;border-radius:10px;color:var(--talos-assistant-text);border:1px solid transparent;background:transparent;text-align:left;cursor:pointer;font-size:13px;white-space:nowrap }
+.evo-impostazioni .ni:hover { background:var(--talos-card-hover) }
+.evo-impostazioni .ni[aria-current=page] { background:linear-gradient(90deg,var(--talos-accent-soft),transparent);border-color:var(--talos-accent-border) }
+.evo-impostazioni .ni .lb { overflow:hidden;text-overflow:ellipsis;min-width:0 }
+.evo-impostazioni .bp { flex:none;display:flex;align-items:center;gap:10px;padding:10px 18px;border-bottom:1px solid var(--talos-border-subtle);min-width:0 }
+.evo-impostazioni .bp h2 { margin:0;font-size:16px;font-weight:650;letter-spacing:normal;white-space:nowrap }
+.evo-impostazioni .corpo { flex:1;min-height:0;overflow:auto;padding:14px 18px 18px }
+.evo-impostazioni .tb { display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:5px 12px;border-radius:var(--talos-radius-control);border:1px solid var(--talos-border);background:var(--talos-card);color:var(--talos-text);cursor:pointer;font-size:13px;white-space:nowrap }
+.evo-impostazioni .tb.pri { background:var(--talos-accent);border-color:var(--talos-accent);color:var(--talos-text-on-accent);font-weight:600 }
+.evo-impostazioni .tb.gh { background:transparent;border-color:transparent;color:var(--talos-muted) }
+.evo-impostazioni .tb.sm { min-height:26px;padding:2px 9px;font-size:12px }
+.evo-impostazioni .tb:disabled { opacity:.55;cursor:not-allowed }
+.evo-impostazioni .tb:focus-visible, .evo-impostazioni .ni:focus-visible, .evo-impostazioni .campo:focus-visible { outline:2px solid var(--talos-ring);outline-offset:2px }
+.evo-impostazioni .ico { width:30px;height:30px;padding:0;justify-content:center }
+.evo-impostazioni .campo { width:100%;background:var(--talos-background);border:1px solid var(--talos-border-strong);border-radius:var(--talos-radius-control);padding:7px 10px;color:var(--talos-text);font:inherit;font-size:13px }
+.evo-impostazioni .imp { display:grid;grid-template-columns:190px minmax(0,1fr);gap:18px;min-height:100% }
+.evo-impostazioni .imp nav { display:flex;flex-direction:column;gap:2px }
+.evo-impostazioni .imp nav [role=tablist] { display:flex;flex-direction:column;gap:2px }
+.evo-impostazioni .imp nav .ni { height:auto; min-height:30px; padding:4px 8px; line-height:1.28; gap:7px; white-space:normal; }
+.evo-impostazioni .imp nav .ni .lb { overflow:visible; }
+.evo-impostazioni .imp nav .eyebrow { display:block; margin:10px 0 3px; padding:0 8px; }
+.evo-impostazioni .imp-riga .pc-only { margin-top:5px; color:var(--talos-accent-text); }
+.evo-impostazioni .card .imp-riga:first-child { padding-top:0; }
+.evo-impostazioni .card .imp-riga:last-of-type { border:0; padding-bottom:0; }
+.evo-impostazioni .cerca input { outline:none; padding:1px 2px; }
+.evo-impostazioni .imp-riga .campo { flex:none; }
+.evo-impostazioni .errore { margin-top:10px; color:var(--talos-danger); }
+.evo-impostazioni .foglio {
+  position:absolute; inset:0;
+  flex-direction:column; padding:0; margin:auto; font:inherit; color:inherit; text-align:left;
+  background:var(--talos-panel); box-shadow:var(--talos-shadow-floating); overflow:hidden;
+}
+.evo-impostazioni .foglio[open] { display:flex; }
+.evo-impostazioni .foglio::backdrop { position:absolute; inset:0; background:rgb(10 10 12 / 62%); }
+.evo-impostazioni .foglio [data-gb][aria-pressed=true]:focus { outline:2px solid var(--talos-ring); outline-offset:2px; }
+@media (min-width:741px) {
+  .evo-impostazioni fieldset:disabled { opacity:.5 }
+  .evo-impostazioni [data-evo-pannello]>.imp-riga:first-child { padding-top:0 }
+  .evo-impostazioni .imp-riga .campo { width:130px }
+  .evo-impostazioni .imp-riga .barretta { max-width:340px }
+  .evo-impostazioni .card .piccolo { margin:8px 0 0 }
+  .evo-impostazioni .imp-riga .campo { color-scheme:light }
+  .evo-impostazioni .imp-riga .campo option { background:var(--talos-background);color:var(--talos-text) }
+  .evo-impostazioni fieldset:disabled .tb { opacity:1 }
+  .evo-impostazioni .foglio .bp { padding:9px 12px 9px 18px }
+  .evo-impostazioni .foglio .bp h2 { font-size:15px }
+  .evo-impostazioni .foglio { width:min(450px,calc(100% - 32px)); max-height:calc(100% - 32px); border:1px solid var(--talos-border-strong); border-radius:16px; }
+}
+@media (max-width:740px) {
+  .evo-impostazioni .foglio .azioni .tb { min-width:72px }
+  .evo-impostazioni .tb { display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:6px 11px;border-radius:var(--talos-radius-control);border:1px solid var(--talos-border);background:var(--talos-card);color:var(--talos-text);cursor:pointer;font-size:13px;white-space:nowrap }
+  .evo-impostazioni .tb.sm { min-height:34px;padding:4px 9px;font-size:12px }
+  .evo-impostazioni .ico { width:36px;height:36px;padding:0;justify-content:center;flex:none }
+  .evo-impostazioni .bp { flex:none;flex-wrap:wrap;padding:9px 12px;border-bottom:1px solid var(--talos-border-subtle) }
+  .evo-impostazioni .bp { gap:6px;padding-left:9px }
+  .evo-impostazioni .bp h2 { flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0 }
+  .evo-impostazioni .bp .ico svg { width:19px;height:19px }
+  .evo-impostazioni .corpo { flex:1;min-height:0;min-width:0;overflow:auto;scrollbar-width:none;padding:14px;overflow-wrap:anywhere;scroll-padding-block:12px }
+  .evo-impostazioni .campo { min-width:0;min-height:39px }
+  .evo-impostazioni .switch { position:relative }
+  .evo-impostazioni .switch::after { content:"";position:absolute;inset:-11px 0 }
+  .evo-impostazioni .foglio .bp { padding-left:16px }
+  .evo-impostazioni .foglio .corpo { flex:auto;padding-bottom:18px }
+  .evo-impostazioni .imp-riga h4 { display:flex;align-items:center;gap:6px;flex-wrap:wrap }
+  .evo-impostazioni .imp-riga .campo { width:108px;padding-inline:7px }
+  .evo-impostazioni fieldset:disabled { opacity:.63 }
+  .evo-impostazioni .sezione { margin-bottom:6px;display:flex;align-items:center;gap:10px }
+  .evo-impostazioni .sezione .campo { background:var(--talos-panel);flex:1 }
+  .evo-impostazioni .foglio { inset:auto 0 0; margin:0; width:100%; max-width:none; max-height:94%; border:0; border-top:1px solid var(--talos-border-strong); border-radius:18px 18px 0 0; }
+  .evo-impostazioni .foglio::backdrop { background:rgb(10 10 12 / 57%); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .evo-impostazioni .switch i { transition:none; }
+}

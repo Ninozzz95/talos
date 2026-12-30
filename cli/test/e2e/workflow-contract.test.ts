@@ -20,6 +20,17 @@ test('CLI workflow gates Windows unit and the shared kernel, called by the commo
   assert.match(ci,/-f cli\/package\.json/u);
 });
 
+/* 22/12/2026: typecheck, build and tests were one step, so a red typecheck hid the tests. Each one is a step that waits only for what it uses. */
+test('CLI typecheck, build and tests are three steps: a red typecheck does not hide the tests, a red build stops them',async()=>{
+  const text=await readFile(new URL('../../../.github/workflows/cli.yml',import.meta.url),'utf8');
+  for(const [name,id,command] of [['CLI typecheck','dipendenze','npm --prefix cli run typecheck'],['CLI build','runtime','npm --prefix cli run build'],['CLI tests','build','npm --prefix cli test']] as const){
+    const step=text.split(/\r?\n(?= {6}- )/u).filter(part=>new RegExp(`name: ${name}\\r?\\n`,'u').test(part));
+    assert.equal(step.length,1,name);
+    assert.ok(step[0]!.includes(`if: "!cancelled() && steps.${id}.outcome == 'success'"`),name);
+    assert.deepEqual(step[0]!.match(/npm --prefix .*/gu),[command],name);
+  }
+});
+
 test('the release workflow keeps packaging and the Windows smoke of the CLI',async()=>{
   const text=await readFile(new URL('../../../.github/workflows/cli-release.yml',import.meta.url),'utf8');
   assert.match(text,/stage-windows\.mjs/u);

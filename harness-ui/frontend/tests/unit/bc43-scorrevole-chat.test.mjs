@@ -37,6 +37,8 @@ function banco({ ridotto = false, ridottoApp = false } = {}) {
       if (s === '[data-context-separator]') return this.children;
       throw new Error(`Selettore inatteso: ${s}`);
     },
+    /* EV1-WOW (de6d83a03): the scroll writer stops while an Evolution consent card waits for its answer */
+    querySelector(s) { assert.equal(s, '.evo-carta__bottoni'); return this.consensoInAttesa ?? null; },
     append(nodo) { this.children.push(nodo); },
     classList: { contains: () => false },
   };
@@ -107,6 +109,7 @@ function contestoScrollReale(b, { autoFollow = true } = {}) {
     riarmaSeguiConversazione() { contesto.riarmate += 1; contesto.streamingAutoFollow = true; contesto.streamingLastTargetTop = null; },
     // fuori dall'invariante di questo file: lo spazio in coda ha il suo test (SPAZIO-CODA-01)
     aggiornaSpazioCodaConversazione() {},
+    portaAllaCarta: () => false, // 27/12/2026: nessuna carta aspetta in questo banco (la regola: carta-in-attesa.test.mjs)
     logStreaming() {},
   };
   contesto.scrollerConversazione = funzione('scrollerConversazione', contesto);
@@ -150,6 +153,18 @@ test('BC43-09 — lo scrittore scende col contenuto che cresce e non sale mai, n
   contesto.scrollStreamingOutput(bolla);
   assert.equal(b.scorrevole.scrollTop, 1250, 'quando il bersaglio scende sotto la metà, lo scrittore scende con lui');
   assert.equal(b.colonna.scrollTop, 0);
+});
+
+test('BC43-10 — una carta di consenso di Evolution in attesa ferma lo scrittore; risposta la carta, il seguito riparte', () => {
+  const b = banco();
+  const contesto = contestoScrollReale(b);
+  const bolla = { isConnected: true, getBoundingClientRect: () => ({ bottom: 1400 }) };
+  b.colonna.consensoInAttesa = {}; // i pulsanti della carta sono nella colonna: la persona sta leggendo i permessi
+  contesto.scrollStreamingOutput(bolla);
+  assert.equal(b.scorrevole.scrollTop, 0, 'finché la carta aspetta, la vista resta dov’è');
+  b.colonna.consensoInAttesa = null; // `bottoni.remove()` in evoluzione.js, alla risposta
+  contesto.scrollStreamingOutput(bolla);
+  assert.equal(b.scorrevole.scrollTop, 1050);
 });
 
 test('BC43-02-bis AL CONTRARIO — con il seguito spento nessuno tocca lo scroll, nemmeno di un pixel', () => {

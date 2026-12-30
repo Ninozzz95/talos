@@ -25,7 +25,7 @@ function ok(testo, regex, messaggio) { assert.ok(regex.test(testo), messaggio ||
  * test valuta la funzione VERA di app.js con la mappa VERA (trovato dalla suite intera dopo la fusione della corsia C:
  * `ReferenceError: nomeUmanoAttrezzoCondiviso is not defined`, tre rossi che nessun cancello della corsia vedeva).
  */
-// 89a8ccc92 and b2aceffee: the function also names the tools of the Claude subscription, with the real rule of that component.
+// 89a8ccc92 (15/12): la funzione legge anche i nomi degli attrezzi di Claude Code (`nomeStrumentoEsterno`), importati allo stesso modo
 const LEGAMI_NOMI = { nomeUmanoAttrezzoCondiviso, nomeDiRipiegoAttrezzo, nomeStrumentoEsterno };
 
 function funzioneDalMonolite(nome, { state = {}, deps = [], legami = LEGAMI_NOMI } = {}) {

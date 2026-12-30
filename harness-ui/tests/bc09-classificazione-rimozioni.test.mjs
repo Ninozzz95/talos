@@ -72,6 +72,7 @@ const CLASSE_B = new Map([
   ['frontend/tests/parity/fonte-ricerca-backend-fixture.mjs', 'la fixture tiene un server HTTP in ascolto'],
   ['frontend/tests/parity/forge-backend-fixture.mjs', 'la fixture tiene un server HTTP in ascolto'],
   /* 0.2.9 (giudice 19/12 14:08): le prove nuove della 0.2.8-0.2.9 lette una per una; la risorsa e quella scritta nel file. */
+  ['tests/lanciatore-risparmia-finestre-19-12.test.mjs', 'un .exe di prova copiato nella cartella e lasciato VIVO apposta dallo Stop che risparmia le finestre: `chiudi(nome)` lo ferma prima, e la rimozione riprova finché Windows lascia il file'],
   ['tests/abbonamento-claude.test.mjs', 'processi figli veri `spawn(process.execPath, …)` col cwd nella cartella (uccisi con SIGKILL nel teardown) e server HTTP in ascolto: un figlio rimasto vivo la tiene'],
   ['tests/console-kali-b5-ui.test.mjs', 'server HTTP in ascolto che scrive il registro Kali (`kali/registro.jsonl`) nella cartella della prova'],
   ['tests/console-kali-giro3.test.mjs', 'server HTTP in ascolto sul servizio Kali vero (`servizioVero`) che scrive il registro Kali nella cartella della prova'],
@@ -110,10 +111,14 @@ const CLASSE_B = new Map([
   ['tests/cyber-revisione-sicurezza-giro17.test.mjs', 'il servizio Git del prodotto (`creaServizioGit`) e `execFile(git)` asincroni col cwd DENTRO la cartella: un git rimasto vivo la tiene'],
   ['tests/cyber-revisione-sicurezza-giro18.test.mjs', 'il servizio Git del prodotto (`creaServizioGit`) e `execFile(git)` asincroni col cwd DENTRO la cartella: un git rimasto vivo la tiene'],
   ['tests/cyber-scansione-profonda.test.mjs', 'il servizio Git del prodotto (`creaServizioGit`) col cwd DENTRO la cartella, piu un server HTTP in ascolto'],
+  ['tests/browser-ritorno-alla-finestra.test.mjs', 'un Chromium vero col profilo DENTRO la cartella: i suoi processi la tengono anche dopo `gestore.spegni()`'],
   ['tests/preriscaldo-cache-rotte.test.mjs', 'server HTTP in ascolto e Anthropic finto (`avviaFintoAnthropic`), con l impostazione del preriscaldo scritta nella cartella della prova'],
   ['tests/segnalazione-conversazione.test.mjs', 'server HTTP in ascolto che scrive le segnalazioni nella cartella della prova (`cartellaSegnalazioni`)'],
   ['tests/skill-cura-rev3.test.mjs', 'sessioni libere vere avviate dal registro (`registro.avviaLibero`) con la cartella della prova come cartella di lavoro, piu server HTTP in ascolto'],
   ['tests/skill-cura-revisori.test.mjs', 'sessioni libere vere avviate dal registro (`registro.avviaLibero`) con la cartella della prova come cartella di lavoro, piu server HTTP in ascolto'],
+  /* 0.2.10 (22/12/2026): the two tests of the live MCP clients, read one by one */
+  ['tests/velocita-mcp-vivi.test.mjs', 'i server MCP finti sono processi node figli, tenuti VIVI fra i turni apposta, che girano da uno script nella cartella e ci scrivono pid.txt e risposte.txt: `pulisci` li ferma per PID prima della rimozione, e i ritentativi coprirebbero un server che la cache non ha chiuso'],
+  ['tests/velocita-misure.test.mjs', 'il server MCP finto della misura D e un processo node figlio (`spawn`) che gira da uno script nella cartella e ci scrive pid.txt: la prova ne chiude l ingresso e ne aspetta l uscita prima della rimozione'],
 ]);
 
 /** I file che la cura non riguarda, e il perche'. Anche questi vengono verificati, non esentati. */

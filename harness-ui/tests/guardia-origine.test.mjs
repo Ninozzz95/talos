@@ -43,7 +43,9 @@ test('GUARDIA-03b — l\'origine della FINESTRA: loopback con la porta dell\'Hos
   assert.equal(origineDellaFinestra('http://127.0.0.1:4174', undefined), true, 'senza Host (un programma) non c\'è porta da confrontare')
   // AL CONTRARIO: un altro server della stessa macchina (il dev server del progetto, uno strumento locale)
   for (const [o, h] of [['http://localhost', '127.0.0.1:4174'] /* la porta 80: qualunque server http locale, non il WebView */, ['http://localhost:5173', '127.0.0.1:4174'], ['http://127.0.0.1:4175', '127.0.0.1:4174'], ['http://127.0.0.1', '127.0.0.1:4174'],
-    ['https://127.0.0.1:4174', '127.0.0.1:4174'], ['http://127.0.0.1:80', '127.0.0.1:4174'], ['https://evil.example', '127.0.0.1:4174'], ['null', '127.0.0.1:4174']]) {
+    ['https://127.0.0.1:4174', '127.0.0.1:4174'], ['http://127.0.0.1:80', '127.0.0.1:4174'], ['https://evil.example', '127.0.0.1:4174'], ['null', '127.0.0.1:4174'],
+    /* a port that no address can have: not the window, and never an exception (it was a 500 here, and the end of an early start) */
+    ['http://127.0.0.1:99999', '127.0.0.1:99999'], ['http://localhost:99999', '127.0.0.1:4174'], ['http://[::1]:65536', '[::1]:65536']]) {
     assert.equal(origineDellaFinestra(o, h), false, `${o} con Host ${h}`)
   }
 })
@@ -94,6 +96,10 @@ test('GUARDIA-05 — dal server vero: Host, CORS, preflight e scritture; i progr
   assert.equal(scritturaAltraPorta.status, 403, 'un altro server locale (il dev server del progetto) non scrive')
   assert.match(scritturaAltraPorta.testo, /ORIGIN_FORBIDDEN/u)
   assert.notEqual((await chiedi('POST', '/api/v1/me/notes', { origin: `http://localhost:${porta}`, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' }, {})).status, 403, 'la finestra di TALOS sì')
+  for (const metodo of ['GET', 'POST', 'OPTIONS']) { // a port that cannot exist, in the Origin: the usual refusal, not a 500
+    const r = await chiedi(metodo, '/api/v1/health', { origin: 'http://127.0.0.1:99999', 'sec-fetch-site': 'cross-site' }, metodo === 'POST' ? {} : null)
+    assert.equal(r.headers['access-control-allow-origin'], undefined); assert.equal(r.status, metodo === 'GET' ? 200 : 403, metodo)
+  }
   // preflight
   const pre = await chiedi('OPTIONS', '/api/v1/me/notes/x', { origin: 'https://evil.example', 'access-control-request-method': 'DELETE' })
   assert.equal(pre.status, 403)
@@ -108,4 +114,10 @@ test('GUARDIA-05 — dal server vero: Host, CORS, preflight e scritture; i progr
   const programma = await chiedi('POST', '/api/v1/me/notes', { 'content-type': 'application/json' }, {})
   assert.notEqual(programma.status, 403, 'un programma senza intestazioni del browser non è fermato dalla guardia (risponde la rotta)')
   assert.notEqual(programma.status, 400)
+})
+
+test('an Origin whose port cannot exist has no port at all: it is not the 80 an Host without a port means', () => {
+  for (const host of ['127.0.0.1', 'localhost', '[::1]', '127.0.0.1:80', '127.0.0.1:99999']) for (const o of ['http://127.0.0.1:99999', 'http://localhost:65536', 'http://[::1]:99999'])
+    assert.equal(origineDellaFinestra(o, host), false, `${o} con Host ${host}`)
+  assert.equal(origineDellaFinestra('http://127.0.0.1', '127.0.0.1'), true, 'the real port 80 is still itself')
 })

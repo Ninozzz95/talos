@@ -55,6 +55,8 @@ async function apri(page, { id = ID, storia = STORIA } = {}) {
     localStorage.setItem('talos.harness.desktop.settings.v1', JSON.stringify({ version: 1, appearance: { colorMode: 'light', uiLanguage: 'it' } }));
     /* ogni lettura dell'elenco annota se partiva DURANTE la storia: quella della fine della storia parte a rigiocata finita */
     window.__lettureElenco = [];
+    /* V8 tiene 10 cornici: la lettura condivisa dell'avvio ne aggiunge due e tagliava via handleRealEvent dalla coda */
+    Error.stackTraceLimit = 30;
     const originale = window.fetch;
     window.fetch = function (risorsa, ...resto) {
       try {

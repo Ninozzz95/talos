@@ -17,6 +17,8 @@ const PRESI_DA_TUTTE_E_DUE: [string, string, string][] = [
     ['ghp_', p('gh ', 'ghp_', 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'), 'a1B2c3D4e5F6g7H8'],
     ['AKIA', p('id ', 'AKIA', 'IOSFODNN7', 'EXAMPLQ'), p('IOSFODNN7', 'EXAMPLQ')],
     ['Bearer', p('Authorization: ', 'Bearer ', 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4'), 'a1B2c3D4e5F6g7H8'],
+    // from 532844b30 (0.2.10): the base64 of `user:password` is covered at any length in plain text too
+    ['Authorization: Basic', p('Authorization: ', 'Basic ', 'dXRlbnRlOmNh'), 'dXRlbnRlOmNh'],
     ['DB_PASSWORD=', p('DB_PASS', 'WORD=', 'Tr0ub4dor', '-9931x'), p('Tr0ub4dor', '-9931x')],
     ['password in JSON', p('{"pass', 'word": "', 'Tr0ub4dor', '-9931x"}'), p('Tr0ub4dor', '-9931x')],
     ['password in un indirizzo', p('postgres://utente:', 'Tr0ub4dor', '9931x', '@db.example.invalid/x'), p('Tr0ub4dor', '9931x')],
@@ -26,7 +28,6 @@ const SOLO_PIENA: [string, string, string][] = [
     ['password corta', p('DB_PASS', 'WORD=', 'h4nter2'), 'h4nter2'],
     ['password di sole lettere', p('DB_PASS', 'WORD=', 'cavalloblu'), 'cavalloblu'],
     ['curl -u', p('curl -u utente:', 'cavalloblu', ' https://x.example.invalid'), 'cavalloblu'],
-    ['Authorization: Basic', p('Authorization: ', 'Basic ', 'dXRlbnRlOmNh'), 'dXRlbnRlOmNh'],
 ]
 const FILE_NORMALE = JSON.stringify({ percorso: 'src/prezzo.mjs' })
 const bloccoDi = (nome: string, argomenti: string, contenuto: string) => {

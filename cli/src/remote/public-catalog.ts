@@ -30,8 +30,14 @@ export function publicCatalogOffByEnvironment(raw:string|undefined):boolean{
 /* Owner row 74 (11/11 13:56): `TALOS_OFFLINE`, one switch for "no network unless needed", as on the PC (and pi's `PI_OFFLINE`).
    Empty, `0`, `off`, `false`, `no` leave it off; any other value, a typo too, keeps the network off. */
 export const OFFLINE_VARIABLE='TALOS_OFFLINE';
-export function offlineByEnvironment(env:Record<string,string|undefined>):boolean{
-  return !/^(|0|off|false|no)$/iu.test(String(env[OFFLINE_VARIABLE]??'').trim());
+export function offlineByEnvironment(env:Record<string,string|undefined>,platform:string=process.platform):boolean{
+  return !/^(|0|off|false|no)$/iu.test(String(environmentValue(env,OFFLINE_VARIABLE,platform)??'').trim());
+}
+/* Cure 029: a copy such as `{...process.env}` tells cases apart, Windows does not; on win32 `talos_offline` counts as well. */
+export function environmentValue(env:Record<string,string|undefined>,name:string,platform:string=process.platform):string|undefined{
+  if(env[name]!==undefined||platform!=='win32')return env[name];
+  const key=Object.keys(env).find(k=>k.toUpperCase()===name);
+  return key===undefined?undefined:env[key];
 }
 
 type Saved={acceso?:boolean;openrouterScelto?:boolean};

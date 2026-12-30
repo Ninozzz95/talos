@@ -96,10 +96,14 @@ test('AVVIO-SENZA-MOTORE-MAIN — the real child launch of main.mjs, run on the 
     const { esito, ferma } = await eseguiNelBanco(corpo, { file, processo, registra, ambito: {
       risolviPercorsi: () => percorsi,
       // The REAL choice, with only the probe replaced: the Sandbox's loader failure, or a working CPU build.
-      scegliMotoreLocale: o => runtimeVero.scegliMotoreLocale({ ...o, env: {}, sonda }),
+      motoreAllAvvio: async ({ percorsi: p, preferenza }) => ({ motoreLocale: runtimeVero.scegliMotoreLocale({ percorsi: p, preferenza, env: {}, sonda }), riverifica: null }),
+      ascoltaPronto: () => ({ porta: null }), dataDir: resolve('dati'),
       creaAvvioFiglio: o => runtimeVero.creaAvvioFiglio({ env: {}, ...opzioniTolleranti(o) }),
       existsSync: () => true, mkdirSync: () => {}, scegliPortaPersistente: async () => 49152,
       consegnaSegreti: runtimeVero.consegnaSegreti, figli: new Set(), staUscendo: false, generazione: 0, token: 'a'.repeat(64),
+      // EV-1 lot E: main.mjs makes this with `creaGettoneFinestraPC()` (32 random bytes, 64 hex) outside the launch body; the bench
+      // must hand in a token of the same shape, never weaken the check in `creaAvvioFiglio`.
+      gettoneFinestraPC: 'b'.repeat(64),
       dataDir: resolve('profilo'), cartellaHandshake: resolve('profilo/handshake'), motoreLocalePreferito: 'auto',
       profile: { scratchDir: resolve('profilo/scratch'), keyringScope: 'desktop' },
       registro: { scrivi: r => righe.push(String(r)), canale: () => ({ scrivi() {}, fine() {} }) },
@@ -113,6 +117,7 @@ test('AVVIO-SENZA-MOTORE-MAIN — the real child launch of main.mjs, run on the 
   assert.equal(guasto.lanci.length, 1, 'main.mjs:' + riga + ': the server must be started once');
   assert.equal(guasto.lanci[0].ambiente.TALOS_LLAMA_SERVER_PATH, undefined);
   assert.equal(guasto.lanci[0].ambiente.TALOS_LOCAL_ENGINE_UNAVAILABLE, 'runtime-visual-c:3221225781');
+  assert.equal(guasto.lanci[0].ambiente.TALOS_FINESTRA_PC, undefined, 'the PC-window token goes on stdin only, never in the environment');
   assert.ok(guasto.righe.some(r => /Motore locale/.test(r) && /runtime-visual-c/.test(r) && /3221225781/.test(r)), 'the shell writes the missing engine and why in its log: ' + guasto.righe.join(' | '));
   // Control: with a working engine the same launch carries the path, as before.
   const sano = await lancia((p, args) => (args[0] === '--version' ? { status: 0 } : { status: 0, stdout: 'Available devices:\n  (none)\n' }));

@@ -165,6 +165,23 @@ test('ogni oggetto del catalogo: una chiave in più è fuori schema', () => {
   }
 });
 
+test('248 un Cursore salvato prima della valuta si legge come prima; la valuta sta dentro l\'oggetto e la `fonte` resta al suo posto', () => {
+  const sorgente = (valuta, fonte = '') => `root = Cursore("c", null, {id: "x", etichetta: "X", min: 0, max: 1, passo: 1${valuta}}, [{id: "a", titolo: "A"}], [[1]], "a*x", "soldi"${fonte})`;
+  const vecchio = leggi(sorgente(''));
+  assert.equal(vecchio.stato, 'completo');
+  assert.equal(vecchio.blocco.formato, 'soldi');
+  assert.deepEqual(vecchio.blocco.cursore, { id: 'x', etichetta: 'X', min: 0, max: 1, passo: 1 });
+  const nuovo = aPezzi(sorgente(', valuta: "USD"'), 1);
+  assert.equal(nuovo.stato, 'completo');
+  assert.deepEqual(nuovo.blocco, { ...vecchio.blocco, cursore: { ...vecchio.blocco.cursore, valuta: 'USD' } });
+  /* an interactive block with a source is refused on the field `fonte`: with the currency too, so the source has not moved */
+  for (const v of ['', ', valuta: "USD"']) {
+    const r = leggi(sorgente(v, ', {tipo: "file", nome: "a.csv"}'));
+    assert.equal(r.motivo?.codice, 'interazioneDaFonteEsterna');
+    assert.equal(r.motivo.campo, 'fonte');
+  }
+});
+
 test('fonte esterna data dall\'ospite: scelte e modulo rotti, gli altri tipi la portano', () => {
   const fonte = { tipo: 'attrezzo', nome: 'web_fetch', quando: '2026-11-02T10:00:00Z' };
   const scelte = crea({ fonte });

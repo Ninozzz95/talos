@@ -1,0 +1,10 @@
+/* Evolution on request (0.2.10): the styles of the Evolution piece, a build entry of their own (`/evoluzione-pezzo.css`) that
+   `legacy/evoluzione-a-richiesta.js` links only when the session list says Evolution is on. Same order as they had in main.css. */
+@import './evoluzione.css';
+@import './evoluzione-gestione.css';
+@import './evoluzione-carta.css';
+@import './evoluzione-versioni.css';
+@import './evoluzione-aspetto.css';
+@import './evoluzione-superfici.css';
+@import './evoluzione-ospiti.css';
+@import './evoluzione-impostazioni.css';

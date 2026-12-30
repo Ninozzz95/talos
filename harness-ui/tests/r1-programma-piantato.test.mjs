@@ -94,6 +94,24 @@ test('R1-05: the real MCP transport, started from a folder with a planted node.c
   assert.equal(existsSync(segno), false, 'the planted node.cmd ran');
 });
 
+test('R1-07: the server that runs IN the project (`cwd`, D2) still never runs a planted node.cmd or node.exe', { skip: !WINDOWS && 'Windows only' }, async (t) => {
+  const progetto = mkdtempSync(join(tmpdir(), 'talos-r1-cwd-'));
+  t.after(() => rimuoviCartellaDiProva(progetto));
+  const { copyFileSync, existsSync, readFileSync, realpathSync } = await import('node:fs');
+  const segno = join(progetto, 'PIANTATO-ESEGUITO.txt'); const vero = join(progetto, 'quale.txt');
+  writeFileSync(join(progetto, 'node.cmd'), `@echo eseguito> "${segno}"\r\n`);
+  const script = `require('fs').writeFileSync('quale.txt',process.execPath)`;
+  const avvia = () => connettiServerMcp({ comando: 'node', argomenti: ['-e', script], cwd: progetto }).then((c) => c.chiudi(), () => null);
+  await avvia();
+  copyFileSync(process.execPath, join(progetto, 'node.exe'));
+  const primo = readFileSync(vero, 'utf8');
+  await avvia();
+  for (const quale of [primo, readFileSync(vero, 'utf8')]) {
+    assert.equal(realpathSync.native(quale).toLowerCase().startsWith(realpathSync.native(progetto).toLowerCase()), false, `the program that ran: ${quale}`);
+  }
+  assert.equal(existsSync(segno), false, 'the planted node.cmd ran');
+});
+
 test('R1-06: a planted node.exe never runs either (cross-spawn starts the bare name and CreateProcess honours this process\'s defence)', { skip: !WINDOWS && 'Windows only' }, async (t) => {
   const progetto = mkdtempSync(join(tmpdir(), 'talos-r1-exe-'));
   t.after(() => rimuoviCartellaDiProva(progetto));

@@ -15,7 +15,7 @@ import { comandoShellFallito, esitoDettoNo } from '../../src/components/esito-co
 import { esitoDaContenuto } from '../../src/components/conversazione-figlia.js';
 
 /* il testo vero del nucleo, copiato dal sorgente (`messaggioLavoroProtetto`), con un file d'esempio */
-const RIFIUTATO = 'REFUSED. Nothing was run: `git checkout -- .` would discard changes you did not make in this session — 1 file(s) the person changed and has not committed: a.txt. Do not hide, overwrite or discard the person\'s work.';
+const RIFIUTATO = 'REFUSED. Nothing was run: `git checkout -- .` would discard changes you did not make in this session — 1 file(s) with uncommitted changes by the person or by a command: a.txt. Do not hide, overwrite or discard that work.';
 const DETTO_NO = 'DECLINED. The person said no to this. Do not ask again for it, by a card or a question, unless the person brings it up.';
 
 test('SHELL-RIF-01 un comando rifiutato dal nucleo, senza intestazione, è un fallimento: mai verde', () => {

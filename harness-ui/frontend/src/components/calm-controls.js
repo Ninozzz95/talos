@@ -29,6 +29,46 @@ export function typeaheadIndex(options, query, current = -1) {
   return -1;
 }
 
+/* The label's words without the controls inside it. Read, never cloned: at the start this ran thousands of times (0.2.10). */
+function labelText(el) {
+  let words = '';
+  for (const child of el.childNodes) {
+    if (child.nodeType === 3 || child.nodeType === 4) words += child.data;
+    else if (child.nodeType === 1 && !child.matches('select,input,button,output,[data-calm-ui],[data-calm-popup]')) words += labelText(child);
+  }
+  return words;
+}
+function name(source, labelled = source.labels) {
+  if (source.getAttribute('aria-label')) return source.getAttribute('aria-label');
+  const linked = (source.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id => source.ownerDocument.getElementById(id)?.textContent || '').join(' ').trim();
+  if (linked) return linked;
+  const labels = [...(labelled || [])].map(label => labelText(label).trim()).filter(Boolean);
+  return labels.join(' ') || source.title || source.id || 'Controllo';
+}
+function options(source) {
+  return [...source.options].map((option, index) => ({ index, value: option.value, label: option.label, disabled: option.disabled || (option.parentElement?.tagName === 'OPTGROUP' && option.parentElement.disabled) }));
+}
+function enabled(record) { return !record.source.disabled && !record.source.matches(':disabled') && !record.source.readOnly; }
+
+const attr = (el, key, value) => { const text = String(value); if (el.getAttribute(key) !== text) el.setAttribute(key, text); };
+const hidden = source => source.hidden || source.style.display === 'none' || source.style.visibility === 'hidden';
+
+function syncState(r, labelled) {
+  const { source: s, control: c, wrap } = r;
+  const disabled = !enabled(r), concealed = hidden(s);
+  attr(c, 'aria-label', name(s, labelled));
+  attr(c, 'aria-disabled', disabled);
+  for (const key of ['aria-describedby', 'aria-invalid', 'aria-required']) {
+    const forced = (key === 'aria-required' && s.required) || (key === 'aria-invalid' && r.invalid);
+    const value = forced ? 'true' : s.getAttribute(key);
+    if (value !== null) attr(c, key, value);
+    else if (c.hasAttribute(key)) c.removeAttribute(key);
+  }
+  if (wrap.hidden !== concealed) wrap.hidden = concealed;
+  attr(c, 'tabindex', disabled || concealed ? -1 : 0);
+  if (c.tagName === 'BUTTON' && c.disabled !== disabled) c.disabled = disabled;
+}
+
 export function mountCalmControls(root = globalThis.document, { scope = null } = {}) {
   if (!root?.querySelectorAll) return { refresh() {}, dispose() {} };
   if (instances.has(root)) return instances.get(root);
@@ -37,38 +77,35 @@ export function mountCalmControls(root = globalThis.document, { scope = null } =
   const records = new Map();
   const abort = new win.AbortController();
   const signal = abort.signal;
-  let serial = 0, openRecord = null, scheduled = false, disposed = false, positionFrame = 0;
+  let serial = 0, openRecord = null, scheduled = false, whole = false, disposed = false, positionFrame = 0;
   const sources = 'select:not([multiple]),input[type="checkbox"],input[type="range"]';
   const node = (tag, cls) => { const el = doc.createElement(tag); if (cls) el.className = cls; return el; };
-  const attr = (el, key, value) => { const text = String(value); if (el.getAttribute(key) !== text) el.setAttribute(key, text); };
   const text = (el, value) => { if (el.textContent !== value) el.textContent = value; };
   const listen = (el, event, fn, extra = {}) => el.addEventListener(event, fn, { signal, ...extra });
-  const eligible = source => !scope || Boolean(source.closest(scope));
-  const hidden = source => source.hidden || source.style.display === 'none' || source.style.visibility === 'hidden';
+  const eligible = source => source.dataset?.calmNative === undefined && (!scope || Boolean(source.closest(scope)));
+  // Un selettore arbitrario, ad esempio :not([hidden]), può cambiare ambito con la visibilità.
+  const ambitoStabile = !scope || String(scope).split(',').every(s => /^(?:[.#][\w-]+|\[data-[\w-]+\])$/.test(s.trim()));
   let live = null;
   function announce(message) {
     if (!live) { live = node('div', 'calm-sr'); live.dataset.calmUi = ''; live.setAttribute('role', 'alert'); (doc.body || root).append(live); }
     live.textContent = message;
   }
-  function name(source) {
-    if (source.getAttribute('aria-label')) return source.getAttribute('aria-label');
-    const linked = (source.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id => doc.getElementById(id)?.textContent || '').join(' ').trim();
-    if (linked) return linked;
-    const labels = [...(source.labels || [])].map(label => {
-      const copy = label.cloneNode(true);
-      for (const child of copy.querySelectorAll('select,input,button,output,[data-calm-ui],[data-calm-popup]')) child.remove();
-      return copy.textContent.trim();
-    }).filter(Boolean);
-    return labels.join(' ') || source.title || source.id || 'Controllo';
-  }
-  function options(source) {
-    return [...source.options].map((option, index) => ({ index, value: option.value, label: option.label, disabled: option.disabled || (option.parentElement?.tagName === 'OPTGROUP' && option.parentElement.disabled) }));
-  }
-  function enabled(record) { return !record.source.disabled && !record.source.matches(':disabled') && !record.source.readOnly; }
-  function schedule() {
-    if (scheduled || disposed) return;
+  /* 0.2.10: a value that changes concerns ONE control. Only a change of the page (`schedule()` without a record), or an open list,
+     reads them all again: at the start every card that set its own switch made all the controls of the app be read again. */
+  const touched = new Set();
+  function schedule(record = null) {
+    if (disposed) return;
+    if (record) touched.add(record); else whole = true;
+    if (scheduled) return;
     scheduled = true;
-    win.queueMicrotask(() => { scheduled = false; if (!disposed) refresh(); });
+    win.queueMicrotask(() => {
+      scheduled = false;
+      const all = whole || openRecord !== null, some = [...touched];
+      whole = false; touched.clear();
+      if (disposed) return;
+      if (all || some.some(r => !r.source.isConnected || r.source.nextElementSibling !== r.wrap)) { refresh(); return; }
+      for (const r of some) if (records.get(r.source) === r) sync(r);
+    });
   }
   function watchProperty(record, key) {
     const source = record.source;
@@ -77,7 +114,7 @@ export function mountCalmControls(root = globalThis.document, { scope = null } =
     let proto = source, descriptor;
     while (proto && !descriptor) { descriptor = Object.getOwnPropertyDescriptor(proto, key); proto = Object.getPrototypeOf(proto); }
     if (!descriptor?.get || !descriptor?.set) return;
-    Object.defineProperty(source, key, { configurable: true, enumerable: descriptor.enumerable, get() { return descriptor.get.call(this); }, set(value) { descriptor.set.call(this, value); schedule(); } });
+    Object.defineProperty(source, key, { configurable: true, enumerable: descriptor.enumerable, get() { return descriptor.get.call(this); }, set(value) { descriptor.set.call(this, value); schedule(record); } });
     record.restore.push(() => { if (own) Object.defineProperty(source, key, own); else delete source[key]; });
   }
   function close({ focus = false } = {}) {
@@ -143,7 +180,7 @@ export function mountCalmControls(root = globalThis.document, { scope = null } =
     const opts = options(r.source), chosen = r.source.selectedIndex;
     position(); highlight(r, chosen >= 0 && !opts[chosen]?.disabled ? chosen : nextEnabled(opts, -1, 1));
   }
-  function dispatch(source, events) { for (const type of events) source.dispatchEvent(new win.Event(type, { bubbles: true })); schedule(); }
+  function dispatch(source, events) { for (const type of events) source.dispatchEvent(new win.Event(type, { bubbles: true })); schedule(records.get(source) ?? null); }
   function selectKey(r, event) {
     if (event.isComposing || event.ctrlKey || event.metaKey || (event.altKey && !['ArrowDown', 'ArrowUp'].includes(event.key))) return;
     const key = event.key;
@@ -177,15 +214,9 @@ export function mountCalmControls(root = globalThis.document, { scope = null } =
     const s = r.source, next = rangeValue(value, s.min || 0, s.max || 100, s.step === 'any' ? .01 : (s.step || 1));
     if (Number(s.value) !== next) { s.value = String(next); sync(r); dispatch(s, commitChange ? ['input', 'change'] : ['input']); }
   }
-  function sync(r) {
+  function sync(r, labelled) {
     const s = r.source, c = r.control;
-    attr(c, 'aria-label', name(s)); attr(c, 'aria-disabled', !enabled(r));
-    for (const key of ['aria-describedby', 'aria-invalid', 'aria-required']) { const value = s.getAttribute(key); if (value === null) c.removeAttribute(key); else attr(c, key, value); }
-    if (s.required) attr(c, 'aria-required', true);
-    if (r.invalid) attr(c, 'aria-invalid', true);
-    r.wrap.hidden = hidden(s);
-    c.tabIndex = enabled(r) && !hidden(s) ? 0 : -1;
-    if (c.tagName === 'BUTTON') c.disabled = !enabled(r);
+    syncState(r, labelled);
     if (r.kind === 'select') {
       const label = s.options[s.selectedIndex]?.label || '—'; text(r.value, label);
       if (openRecord === r && (!enabled(r) || hidden(s))) close();
@@ -273,7 +304,10 @@ export function mountCalmControls(root = globalThis.document, { scope = null } =
       if (area.matches?.(sources)) enhance(area);
       for (const source of area.querySelectorAll(sources)) enhance(source);
     }
-    for (const r of records.values()) { if (r.source.nextElementSibling !== r.wrap) r.source.after(r.wrap); sync(r); }
+    /* `source.labels` walks the whole page for EACH control: with 200 conversations drawn that was 3-5 ms a round. One walk for all. */
+    const labelsOf = new Map();
+    if (records.size) for (const label of doc.querySelectorAll('label')) { const s = label.control; if (records.has(s)) labelsOf.set(s, [...(labelsOf.get(s) || []), label]); }
+    for (const r of records.values()) { if (r.source.nextElementSibling !== r.wrap) r.source.after(r.wrap); sync(r, labelsOf.get(r.source) || []); }
     if (openRecord) {
       const signature = JSON.stringify(options(openRecord.source));
       if (signature !== openRecord.signature) { const r = openRecord; close(); open(r); r.signature = signature; }
@@ -289,9 +323,9 @@ export function mountCalmControls(root = globalThis.document, { scope = null } =
     const r = records.get(label.control); if (!r || !enabled(r)) return;
     event.preventDefault(); r.control.focus(); if (r.kind !== 'range') r.control.click();
   }, { capture: true });
-  const onValue = event => { if (records.has(event.target)) schedule(); };
+  const onValue = event => { const r = records.get(event.target); if (r) schedule(r); };
   listen(root, 'change', onValue); listen(root, 'input', onValue);
-  listen(root, 'reset', event => { if ([...records.keys()].some(s => s.form === event.target)) win.setTimeout(schedule, 0); });
+  listen(root, 'reset', event => { if ([...records.keys()].some(s => s.form === event.target)) win.setTimeout(() => schedule(), 0); });
   const reposition = () => { if (openRecord && !positionFrame) positionFrame = win.requestAnimationFrame(() => { positionFrame = 0; position(); }); };
   listen(win, 'resize', reposition); listen(doc, 'scroll', reposition, { capture: true, passive: true });
   // Ignore transcript/canvas paint. Only mutations that can affect this owner matter.
@@ -317,6 +351,8 @@ export function mountCalmControls(root = globalThis.document, { scope = null } =
       const diControllo = records.has(target) || target.matches('option,optgroup,label');
       const diStato = ATTRIBUTI_DI_STATO.has(m.attributeName);
       if (!diControllo && !diStato) return false; // il caso della chat: `style`, `aria-label`… su nodi che non sono controlli
+      // Un pannello nasconde già le copie con le sorgenti. La lista aperta può invece trovarsi fuori dal pannello.
+      if (m.attributeName === 'hidden' && !diControllo && !openRecord && ambitoStabile) return false;
       if (nellaUiCalm(target)) return false;
       if (diControllo && (!scope || target.closest(scope))) return true;
       if (!diStato) return false;

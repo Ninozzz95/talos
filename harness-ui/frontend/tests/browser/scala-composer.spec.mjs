@@ -39,21 +39,21 @@ const dueFotogrammi = (page) => page.evaluate(() => new Promise((ok) => requestA
  * corso il piede si ridisegna da solo e rimette `hidden` alle pillole che non hanno dati (la corsa di D2, `p0bis-c`).
  * La strada automatica (osservatori + un fotogramma) si prova a parte, in COMPOSER-SCALE-03, senza scrivere niente.
  */
-async function misura(page, larghezza, { piano = false, spesa = false, reindirizza = false }) {
+async function misura(page, larghezza, { piano = false, spesa = false, ferma = false }) {
   await page.setViewportSize({ width: larghezza, height: 900 });
   await dueFotogrammi(page); // il ridimensionamento ridisegna il piede: prima si lascia finire (vedi D2 in p0bis-c)
-  return page.evaluate(({ piano, spesa, reindirizza }) => {
+  return page.evaluate(({ piano, spesa, ferma }) => {
     const composer = document.querySelector('#composerForm');
     // 11/10/2026 (owner): la pillola dei giri è uscita dal composer; al suo posto può accendersi la pastiglia del piano ChatGPT
     composer.querySelector('[data-piano-chatgpt]').hidden = !piano;
     const pc = composer.querySelector('[data-runtime-costo]');
     pc.hidden = !spesa; if (spesa) pc.querySelector('.talos-mono').textContent = '~$0,42';
-    composer.querySelector('#redirectRunButton').hidden = !reindirizza;
+    composer.querySelector('#stopRunButton').hidden = !ferma; // riga 316: a giro vivo «Ferma» sta accanto a «Invia»
     composer.querySelector('[data-open-sheet="model"] .talos-chip__label').textContent = 'glm-5.3-flash';
     composer.querySelector('[data-open-sheet="permissions"] .talos-chip__label').textContent = 'Scrive nel progetto';
     window.__talosHarnessUiRuntime.adattaScalaComposer();
     return window.__leggiBarraScala();
-  }, { piano, spesa, reindirizza });
+  }, { piano, spesa, ferma });
 }
 
 /** Legge la barra com'è adesso (nella pagina). */
@@ -78,8 +78,8 @@ function leggiBarra() {
 const COMBINAZIONI = [
   { nome: 'niente acceso' },
   { nome: 'piano ChatGPT', piano: true },
-  { nome: 'Reindirizza', reindirizza: true },
-  { nome: 'piano ChatGPT + Reindirizza', piano: true, reindirizza: true },
+  { nome: 'Ferma e Invia', ferma: true },
+  { nome: 'piano ChatGPT + Ferma e Invia', piano: true, ferma: true },
   { nome: 'piano ChatGPT + spesa', piano: true, spesa: true },
 ];
 

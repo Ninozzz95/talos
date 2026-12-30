@@ -14,22 +14,25 @@ import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:p
  * solo ospitate nello stesso file.
  */
 
-import { existsSync as esisteSync, readdirSync as elencaSync, statSync as statSyncNativa, lstatSync as lstatSyncNativa, readlinkSync as readlinkSyncNativa, openSync as apriSync, readSync as leggiSync, closeSync as chiudiSync, fstatSync as fstatSyncNativa } from 'node:fs';
+import { readdirSync as elencaSync, statSync as statSyncNativa, lstatSync as lstatSyncNativa, readlinkSync as readlinkSyncNativa, openSync as apriSync, readSync as leggiSync, closeSync as chiudiSync, fstatSync as fstatSyncNativa } from 'node:fs';
 import { formaDiSegretoNelTesto } from './forme-di-segreto.mjs';
 import { decodificaAnsiC as decodificaAnsiCDelNucleo } from './kernel/apici-ansi-c.mjs'; // 0.2.4, apice ANSI: un solo lettore di `$'…'`
 import { reteEstranea, senzaFornitore } from './kernel/file-namespace-contract.mjs'; // riga 199 (0.2.5): la rete si riconosce dal testo
-import {
-  DISCO_VERO, OLTRE_IL_TETTO, SEGMENTO_CORTO, cartellaLunga, discoConMemoria, eDiRete, espandiNomiCorti, haUnSegmentoCorto, nomeLungoDelPosto,
-  percorsoRealeAncheSeManca, percorsoVero, percorsoVeroAParole, puoStareSotto, radiceBloccataVera, segretoDalNomeCorto,
+import { credenzialeStampata } from './kernel/credenziali-stampate.mjs'; // 0.2.10: the commands that print a saved credential
+import { DISCO_VERO, OLTRE_IL_TETTO, OPZIONE_DELLO_SPOSTAMENTO, SEGMENTO_CORTO, TETTO_DEI_NOMI, cartellaLunga, conLaCasaBreve, discoConMemoria, eDiRete, espandiNomiCorti, haUnSegmentoCorto,
+  leggeAltroOltreLaCarta, lettureDelPezzo, nomeLungoDelPosto, nomiDaiJolly, percorsoRealeAncheSeManca, percorsoVero, percorsoVeroAParole, puoStareSotto, radiceBloccataVera, segretoDalNomeCorto,
 } from './vero-percorso.mjs'; // cura 029: i nomi corti 8.3
+import { JOLLY, combaciatoreDelSegmento, traduciClasse } from './combaciatori-di-glob.mjs'; // the glob matchers, moved there as they were
+export { percorsoRealeAncheSeManca }; // la usa anche path-policy-mai-scrivibili.mjs
 /* ⛔ Cura 029 (16/12/2026): il percorso vero per il confronto è quello NATIVO, coi nomi corti 8.3 espansi: il realpath JavaScript
    teneva `C:\PROGRA~2\…` e una cartella bloccata (le radici bloccate arrivano dal nativo) non si riconosceva per nome corto.
    Dove nessuna via sa dire il percorso vero si lancia l'errore, e chi chiama rifiuta (`irrisolvibile`), come prima. */
-const realpathVero = (p) => percorsoVero(p, { seNonSiProva: 'errore' });
+export const realpathVero = (p) => percorsoVero(p, { seNonSiProva: 'errore' });
 import { createHash } from 'node:crypto';
 import { scrittureDelComando, soloLetture } from './kernel/scritture-della-shell.mjs'; // riga 252: dove scrive un comando, per la chiave del sì
 import { homedir, hostname } from 'node:os';
 import { basename as nomeBase, dirname as cartellaDi, relative as relativoA, resolve as risolvi, sep as separatore } from 'node:path';
+import { PERCORSI_SEGRETI, classeDeiSegmenti, eEsempioPerNome, segmentiDi } from './percorsi-segreti.mjs';
 
 /**
  * La home della persona, letta una volta per chiamata e SEMPRE sovrascrivibile dal chiamante
@@ -174,7 +177,7 @@ export function ePercorsoDiControllo(cartella, percorso, { realpathFn = realpath
   const cartelle = segmenti.slice(0, -1);
   const copia = inizioDellaCopia(segmenti);
   const esente = (k) => copia >= 0 && k >= copia && k <= copia + 2;
-  if (cartelle.some((s, k) => !esente(k) && ovunque.includes(s))) return true;
+  if (cartelle.some((s, k) => !esente(k) && (ovunque.includes(s) || (s.toLowerCase() === 'trust' && (cartelle[k - 1]?.toLowerCase() === 'talos-cli' || (!dentro && ['projects', 'mcp', 'hooks', 'plugins', 'skills'].includes(cartelle[k + 1]?.toLowerCase()))))))) return true; // the CLI's trust folder too, also under XDG_STATE_HOME where no parent names it (22/12/2026)
   if (dentro && cartelle.length > 0 && allaRadice.includes(cartelle[0])) return true;
   if (copia >= 0) {
     const radiceDellaCopia = copia + 3;
@@ -185,8 +188,7 @@ export function ePercorsoDiControllo(cartella, percorso, { realpathFn = realpath
 }
 
 /**
- * Registro owner riga 46, decisione 7c (09/11/2026 20:14): in Accesso pieno la carta torna SOLO per i ganci e la configurazione di
- * git — una cartella `hooks` sotto un `.git`, o un file `config`/`config.worktree` dentro un `.git` (anche `.git/modules/<x>/`).
+ * Registro owner riga 46, decisione 7c (09/11/2026 20:14): i ganci e la configurazione di git — una cartella `hooks` sotto un `.git`, o un file `config`/`config.worktree` dentro un `.git` (anche `.git/modules/<x>/`).
  * Fanno girare codice più tardi, al prossimo `git commit` della persona. Il resto di `.git/` resta libero (la 155).
  * Stessa risoluzione di `ePercorsoDiControllo` (percorso reale, stream NTFS, maiuscole su Windows e Mac); un percorso che non si
  * risolve torna `true` solo se nomina `.git` (fallisce chiuso senza carte in più sul resto).
@@ -321,53 +323,7 @@ export function senzaStreamNtfs(percorso) {
  * `nomiFile`/`prefissiNome`/`estensioni`: il nome finale, a qualunque profondità.
  * `esenzioni`: ciò che per CONVENZIONE è pubblico e non deve mai generare una domanda.
  */
-export const PERCORSI_SEGRETI = Object.freeze({
-  cartelle: Object.freeze(['.ssh', '.aws', '.gnupg', '.password-store', 'keyrings']),
-  fileInCartella: Object.freeze({
-    '.docker': Object.freeze(['config.json']),
-    '.kube': Object.freeze(['config']),
-  }),
-  // ⛔ `.provider-runtime.json` è il file dove TALOS custodisce le chiavi dei fornitori
-  //   (`provider-credential-store.mjs`, `runtimeFile`): sta già in `FILE_DI_CONTROLLO.file`
-  //   qui sopra, ma quella lista guarda le SCRITTURE del modello — non `shell` né `leggi`.
-  //   Le due liste dicono due cose diverse sullo stesso file, e vanno tenute entrambe.
-  // ⛔ 08/10/2026 (F-S-001, «come Hermes»): `.envrc` — il file di direnv, che esporta variabili d'ambiente e quindi segreti;
-  //   Hermes lo blocca in lettura con le varianti di `.env` (`agent/file_safety.py:332-334`, clone 65ad529). Qui mancava.
-  /* ⛔ 09/10/2026 (stress test della 0.5.0; owner «Insieme stretto (Consigliata)»): `secrets.json` usciva nella ricerca e si leggeva
-     senza domanda. Nessun concorrente ha una lista generale (Hermes protegge solo i suoi file, `agent/file_safety.py`; Claude Code
-     propone `Read(./secrets/**)` e `Read(./config/credentials.json)` come regole da scrivere, docs «Settings»): qui l'insieme
-     stretto e NOMI ESATTI — `secrets.*` nei quattro formati di configurazione, `.secrets`, `credentials.json` (il segreto OAuth
-     di Google) — più le chiavi di account di servizio (`SERVICE_ACCOUNT` qui sotto). `secrets.example.json` e `secret_manager.py`
-     restano pubblici. */
-  nomiFile: Object.freeze(['.netrc', '_netrc', '.npmrc', '.pypirc', '.pgpass', '.git-credentials', '.provider-runtime.json', '.envrc',
-    'secrets.json', 'secrets.yaml', 'secrets.yml', 'secrets.toml', '.secrets', 'credentials.json']),
-  prefissiNome: Object.freeze(['id_rsa', 'id_ed25519', 'id_ecdsa', 'id_dsa']),
-  estensioni: Object.freeze(['.pem', '.key', '.p12', '.pfx', '.jks', '.keystore', '.ppk']),
-  esenzioni: Object.freeze(['.pub', '.example', '.sample', '.template', '.dist']),
-  /*
-   * ⛔ Le esenzioni che valgono ANCHE dentro una cartella dichiarata segreta, E anche contro il
-   * CONFINE (l'unico posto in tutto il file dove un'esenzione scavalca il secondo innesco). È
-   * una sola, e per una ragione precisa: `~/.ssh/id_rsa.pub` è una chiave PUBBLICA — si incolla
-   * in un pannello di deploy, si stampa a schermo, ed è una delle cose che si chiedono più
-   * spesso dentro `~/.ssh`. Chiedere lì insegna a rispondere sì senza leggere, e la volta che
-   * conta (`id_rsa`, senza `.pub`) la persona clicca sì per abitudine.
-   * ⛔ Solo per il FILE, mai per la cartella: `ls ~/.ssh` resta un segreto — elenca anche ciò
-   *   che pubblico non è.
-   * ⛔ Le altre quattro NON valgono dentro una cartella segreta né contro il confine:
-   *   `credenziali.sample` dentro `~/.aws` è un file che qualcuno ha chiamato così, non una
-   *   convenzione pubblica.
-   * ⛔ 17/09: questa riga è nata INERTE sul proprio esempio — l'esenzione c'era per la classe e
-   *   il confine chiedeva lo stesso. Un'esenzione che non esenta il caso che il suo commento
-   *   cita non è un'esenzione: è una frase. Curata, e provata su entrambi gli inneschi.
-   */
-  esenzioniOvunque: Object.freeze(['.pub']),
-  // Il portachiavi del sistema, nei tre sistemi operativi: si nomina per percorso…
-  coppiePortachiavi: Object.freeze([['library', 'keychains'], ['microsoft', 'credentials'], ['microsoft', 'vault']]),
-  // …oppure per il comando che lo apre. ⛔ Deliberatamente CORTO e non ambiguo: `security` da
-  //   solo è una parola comune, quindi entra solo con il suo sottocomando vero.
-  comandiPortachiavi: Object.freeze(['cmdkey', 'vaultcmd', 'secret-tool']),
-  frasiPortachiavi: Object.freeze([/\bsecurity\s+(?:find-generic-password|find-internet-password|dump-keychain)\b/i]),
-});
+export { PERCORSI_SEGRETI };
 
 /** Le tre scritture della home, più `~`: un innesco che non le conosce non innesca quasi mai. */
 function conLaHomeEspansa(grezzo, home) {
@@ -401,54 +357,6 @@ function conLaHomeEspansa(grezzo, home) {
   return t;
 }
 
-/** I segmenti veri di un percorso: via i vuoti, via `.` e `..` (che non sono nomi). */
-/*
- * ⛔ K1 dello stress test della CLI 0.6.7 (16/10/2026, S1): `leggi ".env::$DATA"` leggeva il `.env` SENZA chiedere, anche in v1 —
- *   lo stream alternato di NTFS (`nome:stream`, `::$DATA`, `:Zone.Identifier`) apre lo STESSO file, ma il nome finale non era più
- *   `.env` e la classe del segreto non scattava. Il rifiuto degli ADS di `validateCandidate` non sta sulla strada della lettura.
- *   ⇒ La classe si decide sul nome SENZA lo stream: ogni segmento perde ciò che segue il primo `:`, tranne la lettera di un disco
- *   (`C:`). Vale per leggi, elenca, cerca e la shell, che passano tutti da qui: una grammatica sola.
- */
-function segmentiDi(normalizzato) {
-  return normalizzato.split('/')
-    /* ⛔ K1, revisione mia (16/10/2026): `C:.env` è un percorso RELATIVO AL DISCO (il `.env` della cartella corrente di C:) e prima
-       della cura chiedeva; tagliare tutto dopo il primo `:` lo riduceva a `C` e non chiedeva più. ⇒ Nel PRIMO segmento la lettera
-       del disco si stacca prima, e lo stream si toglie dal resto: `C:.env::$DATA` → `C:`, `.env`. */
-    .flatMap((s, i) => {
-      const disco = i === 0 ? (/^[A-Za-z]:/u.exec(s)?.[0] ?? '') : '';
-      return [disco, s.slice(disco.length).replace(/:.*$/su, '')];
-    })
-    .filter((s) => s !== '' && s !== '.' && s !== '..');
-}
-
-/*
- * ⛔ 14/10/2026, owner (regola unica per desktop e CLI): «I file con .example, .sample o .template si leggono senza chiedere, ma se
- *   dentro c'è qualcosa che sembra una chiave vera, TALOS chiede lo stesso.» Due parti:
- *   1. l'esenzione di esempio vale anche IN MEZZO al nome, prima dell'estensione: `service-account.example.json` finiva in `.json`,
- *      `SERVICE_ACCOUNT` lo prendeva e si chiedeva (il falso positivo dello stress test della CLI 0.5.x);
- *   2. il CONTENUTO di un file esente per nome si guarda (`esempioConUnaChiave` qui sotto): una chiave vera incollata in
- *      `.env.example` passava senza domanda.
- *   `.pub` resta solo in fondo al nome (`id_rsa.pub.bak` non è una chiave pubblica per convenzione), e le cartelle segrete non
- *   cambiano: lì vale solo `esenzioniOvunque`.
- */
-const ESENZIONI_DI_ESEMPIO = Object.freeze(['.example', '.sample', '.template', '.dist']);
-/* ⛔ REV-ESEMPI-01 (revisione del bugfixer, 14/10/2026): «in mezzo al nome» esentava anche `.env.sample.production`,
-   `.env.example.local`, `server.dist.pem`, `id_rsa.template.bak`, che prima erano segreti per nome. Il segno in mezzo vale solo se
-   DOPO viene un formato di dati (`service-account.example.json`, `app.sample.yaml`): lì il file è la forma d'esempio di un file di
-   configurazione. Dopo un nome di ambiente, una chiave o un ripiego, il file resta quello che il nome dice.
-   ⛔ `env` è fra i formati di dati apposta (nota di Nino2): `prod.example.env` è la forma d'esempio di un file `.env`, quindi esente
-   per nome — ma il suo CONTENUTO si guarda come per ogni esempio, e una chiave vera dentro fa chiedere lo stesso. Non contraddice
-   la riga sopra: lì il segno sta prima di un nome di ambiente (`.env.sample.production`), qui prima del formato. */
-const FORMATI_DI_DATI = /^(?:json|jsonc|json5|ya?ml|toml|ini|cfg|conf|config|properties|xml|txt|env)$/u;
-function eEsempioPerNome(base) {
-  const b = base.toLowerCase();
-  if (ESENZIONI_DI_ESEMPIO.some((e) => b.endsWith(e))) return true;
-  const inMezzo = /\.(?:example|sample|template|dist)\.([a-z0-9]+)$/u.exec(b);
-  return inMezzo !== null && FORMATI_DI_DATI.test(inMezzo[1]);
-}
-function eEsente(base) {
-  return PERCORSI_SEGRETI.esenzioni.some((e) => base.endsWith(e)) || eEsempioPerNome(base);
-}
 /*
  * ⛔ REV-ESEMPI-04: guardare solo i primi 256 KB lasciava passare una chiave scritta dopo (la lettura vera, con l'offset, la mostra).
  *   Ora il file si guarda INTERO fino a 4 MB; un file d'esempio più grande non si può controllare a buon prezzo, e allora si chiede
@@ -536,21 +444,6 @@ function esempioConUnaChiave(pezzo, { cartella, home, leggiTesta, luoghi = null 
   }
 }
 
-/** Il NOME finale, da solo, dice che è un segreto? (`.env`, `.env.local`, `prod.env`, `id_rsa`, `*.pem`…) */
-function eNomeSegreto(base) {
-  const b = base.toLowerCase();
-  if (b === '') return false;
-  if (eEsente(b)) return false;
-  if (b === '.env' || b.startsWith('.env.') || b.endsWith('.env')) return true;
-  if (PERCORSI_SEGRETI.nomiFile.includes(b)) return true;
-  if (PERCORSI_SEGRETI.prefissiNome.some((p) => b.startsWith(p))) return true;
-  if (PERCORSI_SEGRETI.estensioni.some((e) => b.endsWith(e))) return true;
-  if (SERVICE_ACCOUNT.test(b)) return true;
-  return false;
-}
-/* La chiave JSON di un account di servizio (Google Cloud la scarica come `<progetto>-<id>.json`, e la si rinomina quasi sempre
-   `service-account*.json`): un nome che dice «service account» e finisce in `.json`. */
-const SERVICE_ACCOUNT = /service[-_]?account[^/]*\.json$/u;
 
 /** Un solo pezzo di testo (un percorso, o un token di un comando): appartiene alla classe dichiarata? */
 function classeDelPezzo(pezzo, home) {
@@ -559,20 +452,7 @@ function classeDelPezzo(pezzo, home) {
   if (normalizzato === '' || normalizzato.includes('://')) return null;
   const segmenti = segmentiDi(normalizzato);
   if (segmenti.length === 0) return null;
-  const bassi = segmenti.map((s) => s.toLowerCase());
-  const pubblicoOvunque = PERCORSI_SEGRETI.esenzioniOvunque.some((e) => bassi[bassi.length - 1].endsWith(e));
-  if (!pubblicoOvunque && bassi.some((s) => PERCORSI_SEGRETI.cartelle.includes(s))) return 'segreto';
-  for (const [primo, secondo] of PERCORSI_SEGRETI.coppiePortachiavi) {
-    for (let i = 0; i + 1 < bassi.length; i += 1) if (bassi[i] === primo && bassi[i + 1] === secondo) return 'portachiavi';
-  }
-  const base = segmenti[segmenti.length - 1];
-  const cartelle = bassi.slice(0, -1);
-  for (const [cartella, nomi] of Object.entries(PERCORSI_SEGRETI.fileInCartella)) {
-    if (cartelle.includes(cartella) && nomi.includes(base.toLowerCase())) return 'segreto';
-  }
-  if (eNomeSegreto(base)) return 'segreto';
-  if (PERCORSI_SEGRETI.comandiPortachiavi.includes(base.toLowerCase())) return 'portachiavi';
-  return null;
+  return classeDeiSegmenti(segmenti);
 }
 
 /**
@@ -593,7 +473,7 @@ export function eUnFileSegreto(percorso, { home = homeDiSistema(), cartella, leg
   if (process.platform === 'win32' && SEGMENTO_CORTO.test(percorso)) {
     const disco = memoria ? (memoria.nomiCorti ??= discoConMemoria(discoCorti)) : discoConMemoria(discoCorti);
     const giudica = (nome) => { const classe = classeDelPezzo(nome.percorso, nome.home); return classe === null ? null : { classe, percorso: nome.percorso }; };
-    if (segretoDalNomeCorto(percorso, { cartella, home, luoghi: null, disco, giudica, regole: REGOLE_DEI_NOMI_CORTI }) !== null) return true;
+    if (segretoDalNomeCorto(percorso, { cartella, home, luoghi: null, disco, giudica, regole: REGOLE_DEI_NOMI }) !== null) return true;
   }
   /* R1 (revisione del bugfixer, 16/10 notte): un hard link verso un segreto esce dalla ricerca come il segreto (owner «Cartella + radice + casa») */
   if (segretoDiUnCollegamentoFisico(percorso, { cartella, home, ...(memoria ? { memoria } : {}) }) !== null) return true;
@@ -645,9 +525,6 @@ function pezziConSeguito(comando) {
  */
 export const TETTI_GLOB_SEGRETI = Object.freeze({ alternative: 64, cartelle: 1000, nomi: 200_000, millisecondi: 100 });
 
-/* v5 (08/10/2026): ciò che la shell sostituisce senza che il testo lo dica (`${X}`, `$X`, `$(..)`, apici inversi) diventa questo carattere: un jolly
-   che combacia con qualunque cosa, ANCHE con il punto iniziale (una variabile può valere `.`). Dall'area d'uso privato di Unicode: nessun nome vero lo contiene. */
-const JOLLY = '\uE000';
 const eUnGlob = (parola) => /[*?[\uE000]|[@+!]\(/u.test(parola);
 
 /** L'indice della chiusura bilanciata dell'apertura in `testo[da]`, o -1. Una barra rovescia salta il carattere dopo. */
@@ -805,7 +682,8 @@ function paroleDellaShell(testo, { barraDiWindows = false, variabiliDiCmd = fals
 
 /** Il primo `{a,b}` di primo livello con almeno una virgola di primo livello, come lo apre bash; `{x}` senza virgola resta testo. */
 function primoGruppoDiGraffe(parola) {
-  for (let inizio = parola.indexOf('{'); inizio !== -1; inizio = parola.indexOf('{', inizio + 1)) {
+  const ultima = parola.lastIndexOf('}'); // 0.2.10: past the last closed brace no group can close
+  for (let inizio = parola.indexOf('{'); inizio !== -1 && inizio < ultima; inizio = parola.indexOf('{', inizio + 1)) {
     let profondita = 0;
     const virgole = [];
     for (let i = inizio; i < parola.length; i += 1) {
@@ -888,141 +766,13 @@ function formeDellaParola(parola) {
   return { ...espandiGraffe(larghe), testo: larghe };
 }
 
-const CLASSI_POSIX = Object.freeze({
-  alpha: 'A-Za-z', digit: '0-9', alnum: 'A-Za-z0-9', upper: 'A-Z', lower: 'a-z', space: '\\s', blank: ' \\t', punct: '!-/:-@\\[-`{-~',
-  xdigit: '0-9A-Fa-f', cntrl: '\\x00-\\x1f', print: ' -~', graph: '!-~',
-});
-const escapaRegex = (c) => c.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&');
-
-function parentesiChiusa(g, aperta) {
-  let profondita = 0;
-  for (let i = aperta; i < g.length; i += 1) {
-    if (g[i] === '(') profondita += 1;
-    else if (g[i] === ')') { profondita -= 1; if (profondita === 0) return i; }
-  }
-  return -1;
+/** 0.2.10: the pieces of a command, then its words without quotes (also without the PowerShell backtick) as each shell reads them: one list each, in order. */
+function elenchiDelComando(comando, soloWindows = false) {
+  const grammatiche = /[\\%!]/u.test(comando) ? [...(soloWindows ? [] : [{}]), { barraDiWindows: true, variabiliDiCmd: true }] : [{}];
+  return [pezziDelComando(comando), ...[...new Set([comando, comando.replaceAll('`', '')])].flatMap((t) => grammatiche.map((g) => paroleDellaShell(t, g).map(({ testo }) => testo)))];
 }
-
-function dividiAlternative(interno) {
-  const parti = [];
-  let profondita = 0;
-  let inizio = 0;
-  for (let i = 0; i < interno.length; i += 1) {
-    if (interno[i] === '(') profondita += 1;
-    else if (interno[i] === ')') profondita -= 1;
-    else if (interno[i] === '|' && profondita === 0) { parti.push(interno.slice(inizio, i)); inizio = i + 1; }
-  }
-  parti.push(interno.slice(inizio));
-  return parti;
-}
-
-/** `[abc]`, `[!a-c]`, `[^x]`, `[[:digit:]]`: la classe che comincia in `g[i]`, o null se non si chiude (allora `[` è una lettera). */
-function traduciClasse(g, i) {
-  let j = i + 1;
-  let negata = false;
-  if (g[j] === '!' || g[j] === '^') { negata = true; j += 1; }
-  let corpo = '';
-  let primo = true;
-  for (; j < g.length; j += 1) {
-    const c = g[j];
-    if (c === ']' && !primo) return { regex: `[${negata ? '^' : ''}${corpo}]`, fine: j };
-    primo = false;
-    if (c === '[' && g[j + 1] === ':') {
-      const chiusa = g.indexOf(':]', j + 2);
-      const nomeClasse = chiusa === -1 ? '' : g.slice(j + 2, chiusa);
-      if (CLASSI_POSIX[nomeClasse]) { corpo += CLASSI_POSIX[nomeClasse]; j = chiusa + 1; continue; }
-    }
-    corpo += c === '\\' || c === ']' || c === '[' || c === '^' ? `\\${c}` : c;
-  }
-  return null;
-}
-
-/**
- * Un segmento CON extglob in una espressione regolare. `@(a|b)` e `?(a|b)` si traducono per davvero; `*(..)`, `+(..)` e `!(..)` valgono
- * «qualunque cosa»: un insieme più LARGO, mai più stretto (chiede di più, mai di meno) e senza ripetizioni annidate, quindi senza il
- * blocco da backtracking esponenziale che `*(a|aa)` darebbe a un'espressione regolare.
- */
-function traduciGlob(g) {
-  let fuori = '';
-  for (let i = 0; i < g.length; i += 1) {
-    const c = g[i];
-    if ('@?*+!'.includes(c) && g[i + 1] === '(') {
-      const fine = parentesiChiusa(g, i + 1);
-      if (fine !== -1) {
-        const alternative = dividiAlternative(g.slice(i + 2, fine)).map(traduciGlob).join('|');
-        fuori += c === '@' ? `(?:${alternative})` : c === '?' ? `(?:${alternative})?` : '[^/]*';
-        i = fine;
-        continue;
-      }
-    }
-    if (c === '*' || c === JOLLY) { fuori += '[^/]*'; continue; }
-    if (c === '?') { fuori += '[^/]'; continue; }
-    if (c === '[') {
-      const classe = traduciClasse(g, i);
-      if (classe) { fuori += classe.regex; i = classe.fine; continue; }
-    }
-    fuori += escapaRegex(c);
-  }
-  return fuori;
-}
-
-/**
- * Un segmento SENZA extglob in una funzione `nome => booleano`: lettere, `?`, `*` e `[..]`, con l'algoritmo a due puntatori (tempo
- * O(n·m): un `*a*a*a*a*b` scritto dal modello contro un nome lungo non può bloccare il controllo, come farebbe una espressione regolare).
- */
-function combaciatoreSemplice(segmento) {
-  const atomi = [];
-  for (let i = 0; i < segmento.length; i += 1) {
-    const c = segmento[i];
-    /* il jolly di una sostituzione vale come una stella: un solo atomo per una fila di stelle e jolly */
-    if (c === '*' || c === JOLLY) { if (atomi.length === 0 || atomi[atomi.length - 1].t !== 's') atomi.push({ t: 's' }); continue; }
-    if (c === '?') { atomi.push({ t: 'q' }); continue; }
-    if (c === '[') {
-      const classe = traduciClasse(segmento, i);
-      if (classe) {
-        let regola;
-        try { regola = new RegExp(`^${classe.regex}$`, 'i'); } catch { regola = /^[^/]$/u; }
-        atomi.push({ t: 'c', regola });
-        i = classe.fine;
-        continue;
-      }
-    }
-    atomi.push({ t: 'l', lettera: c.toLowerCase() });
-  }
-  const uno = (atomo, lettera) => atomo.t === 'q' || (atomo.t === 'l' ? lettera.toLowerCase() === atomo.lettera : atomo.regola.test(lettera));
-  return (nome) => {
-    let i = 0;
-    let j = 0;
-    let stella = -1;
-    let segno = 0;
-    while (i < nome.length) {
-      if (j < atomi.length && atomi[j].t === 's') { stella = j; j += 1; segno = i; }
-      else if (j < atomi.length && uno(atomi[j], nome[i])) { i += 1; j += 1; }
-      else if (stella !== -1) { j = stella + 1; segno += 1; i = segno; }
-      else return false;
-    }
-    while (j < atomi.length && atomi[j].t === 's') j += 1;
-    return j === atomi.length;
-  };
-}
-
-/**
- * Il segmento come lo vede la shell. Il punto iniziale va scritto (bash senza `dotglob`); dove la shell è cmd o PowerShell la stella
- * lo prende comunque (`puntiNascosti`). Maiuscole e minuscole uguali: chiedere di più, mai di meno. Se la regola non si compila
- * (un intervallo rovesciato) vale il segmento più largo possibile.
- */
-function combaciatoreDelSegmento(segmento, puntiNascosti) {
-  /* una sostituzione in testa può valere `.`: lì la regola del punto non vale */
-  const nascosto = !puntiNascosti && !segmento.startsWith('.') && !segmento.startsWith(JOLLY);
-  let combacia;
-  if (/[@?*+!]\(/u.test(segmento)) {
-    const molte = segmento.split('*').length - 1 > 3;
-    let regola;
-    try { regola = new RegExp(`^${molte ? '[^/]*' : traduciGlob(segmento)}$`, 'i'); } catch { regola = /^[^/]*$/u; }
-    combacia = (nome) => regola.test(nome);
-  } else combacia = combaciatoreSemplice(segmento);
-  return (nome) => !(nascosto && nome.startsWith('.')) && combacia(nome);
-}
+/** 0.2.10: every name a command may open: those lists, the braces written out, and what stands after a prefix. */
+const nomiDelComando = (comando, soloWindows) => [...new Set([...new Set(elenchiDelComando(comando, soloWindows).flat())].flatMap((t) => (t.includes('{') ? [t, ...formeDellaParola(t).parole] : [t])).flatMap(lettureDelPezzo))];
 
 /** I nomi di una cartella e, a parte, quelli che possono essere cartelle (cartelle vere, collegamenti e giunzioni: dove il tipo non si sa, si tiene). */
 function elencaDalDisco(cartella) {
@@ -1290,8 +1040,10 @@ function nominaUnSegretoPerGlob(testo, { home, cartella, elenca, puntiNascosti, 
     for (const p of parole) {
       if (!eUnGlob(p)) {
         /* v5: la parola dopo la rimozione delle virgolette (`.e""nv` = `.env`) passa dalla stessa grammatica di un nome scritto per intero */
-        const classe = classeDelPezzo(p, home);
-        if (classe) return { classe, percorso: p };
+        for (const letto of lettureDelPezzo(p)) {
+          const classe = classeDelPezzo(letto, home);
+          if (classe) return { classe, percorso: letto };
+        }
         const conChiave = esempio(p);
         if (conChiave) return conChiave;
         continue;
@@ -1338,8 +1090,13 @@ export function nominaUnSegreto(testo, {
        STESSO, e `cat ~/.ssh/id_rsa*()` leggeva il segreto senza chiedere. Si controlla il pezzo togliendo quel carattere finale (così
        anche `.env*()` si riconosce). Residuo dichiarato: non è un parser di shell; i qualificatori di zsh come `id_rsa(.)` non si leggono. */
     if (chiamata && /[A-Za-z0-9_]$/u.test(pezzo)) continue;
-    const classe = classeDelPezzo(chiamata ? pezzo.replace(/[$*?+@!]+$/u, '') : pezzo, home);
+    const guardato = chiamata ? pezzo.replace(/[$*?+@!]+$/u, '') : pezzo;
+    const classe = classeDelPezzo(guardato, home);
     if (classe) return { classe, percorso: pezzo.replace(/^["'`]+/, '').replace(/["'`]+$/, '') };
+    for (const letto of espandi ? lettureDelPezzo(guardato).slice(1) : []) { // 0.2.10: `@id_rsa`, `a.txt+id_rsa`, `-T.netrc`; the card shows the name read
+      const classeLetta = classeDelPezzo(letto, home);
+      if (classeLetta) return { classe: classeLetta, percorso: letto };
+    }
   }
   /* C-005 terzo giro (08/10/2026): solo per un comando di shell, dopo il passo sul testo, e solo se c'è una graffa o un carattere jolly.
      v5: anche se c'è un apice, una barra rovescia, un `$`, un apice inverso o `^` (cmd): la shell li toglie o li sostituisce prima di aprire il file. */
@@ -1632,7 +1389,7 @@ function identitaDellaCasa(home, { statFn, elencaFn, memoria }) {
 
 const LETTURE = new Set(['leggi', 'elenca']);
 /* Owner 16/10/2026 sera («Chiedi, ma non in Full access»): scrivere o modificare un segreto del progetto chiede come leggerlo. */
-const SCRITTURE = new Set(['scrivi', 'file_edit']);
+export const SCRITTURE = new Set(['scrivi', 'file_edit']);
 
 /*
  * ⭐ K4b (03/10/2026, owner «ogni singola parola nella app deve essere sia in inglese che in italiano»): la frase per la persona
@@ -1660,7 +1417,7 @@ const CHIAVI_DELLA_FRASE = Object.freeze({
   /* blocco dopo (punti 2 e 3, 04/11/2026): il PERCHÉ della carta vince sulla classe, quando c'è. Il comando dei biglietti diceva «un file che può contenere chiavi
      (biglietto-talos)», un nome tecnico a schermo; un tetto della guardia diceva lo stesso. Ora la carta dice che cosa il comando può fare, o che non si è potuto
      controllare. Il `percorso` resta quello di prima; la chiave del consenso porta anche il perché, decisione 107, `chiaveDelConsensoDi` (fonti: `FONTI-GUARDIA-BLOCCO-DOPO-2026-11-04.md`, B1-B5). */
-  'biglietti|shell': 'server.approval.command.signInLink',
+  'biglietti|shell': 'server.approval.command.signInLink', 'credenziale-stampata|shell': 'server.approval.command.savedCredential',
   'troppo-complesso|shell': 'server.approval.command.tooComplex',
 });
 const FRASI_INGLESI = Object.freeze({
@@ -1681,6 +1438,7 @@ const FRASI_INGLESI = Object.freeze({
   'server.approval.command.hiddenOutside': "The command touches a hidden folder outside the working folder ({percorso}): do you want me to run it?",
   'server.approval.command.signInLink': "The command can create a sign-in link to this app, or read the key that makes those links, and whoever holds one gets in as you: do you want me to run it?",
   'server.approval.command.tooComplex': "The command is too complex for me to check what it reads: do you want me to run it?",
+  'server.approval.command.savedCredential': "The command shows a credential saved on this computer.",
 });
 
 /** La copia per la persona: lingua naturale, nessun nome tecnico, e DICE quale file. Inglese + chiave + valori (K4b). */
@@ -1792,7 +1550,7 @@ export function chiaveDelConsensoDi(segnalazione, tipo, testoIntero) {
   const azione = comeScrive === 'lettura' ? 'lettura' : 'scrittura';
   if (!MOTIVI_PER_COMANDO.has(motivo)) {
     if (comeScrive === 'dubbio' || (tipo === 'shell' && comeScrive === 'lettura' && !soloLetture(testoIntero))) return null; // riga 252: nel dubbio una volta
-    return `${azione}:${motivo}:${percorso}`;
+    if (tipo !== 'shell' || !leggeAltroOltreLaCarta(testoIntero, percorso, homeDiSistema(), REGOLE_DEI_NOMI)) return `${azione}:${motivo}:${percorso}`;
   }
   /* S2: oltre un tetto la chiave è già l'impronta del comando intero (lo stesso testo, non il percorso): resta com'era */
   if (typeof testoIntero !== 'string' || testoIntero === '') return null;
@@ -1944,8 +1702,9 @@ function lettereScritte(nome) {
  *   può calcolare: dipende dall'ordine in cui i file sono nati, Microsoft Learn «Naming Files», `RtlGenerate8dot3Name`): una radice di 1-8 caratteri, `~`, un numero,
  *   un'estensione di al più tre, otto caratteri in tutto prima del punto. Chiede se la radice è l'inizio del nome lungo pulito (`BIGLIETTO-TALOS`, `TALOS-BIGLIETTI`:
  *   il punto iniziale cade) o la forma col riassunto (due lettere + quattro cifre esadecimali), e l'estensione è l'inizio di `MJS` (o manca); per la chiave basta
- *   l'estensione `CHI` nell'ultimo nome. Restano liberi `HEAD~1`, `PROGRA~1`, `DOCUME~1`, `RUNNER~1` (misurati, GR-22). ⛔ Resta fuori, detto: il nome corto dei
- *   SEGRETI (`.env`, `id_rsa`…) nel controllo dei segreti, che è un'altra lista e un altro giudizio; e un nome corto scritto con un jolly (`BIGL*~1.MJS`).
+ *   l'estensione `CHI` nell'ultimo nome. Restano liberi `HEAD~1`, `PROGRA~1`, `DOCUME~1`, `RUNNER~1` (misurati, GR-22). Il nome corto dei
+ *   SEGRETI (`.env`, `id_rsa`…) ha il suo controllo, sul disco (`segretoDalNomeCorto`). ⛔ Resta fuori, detto: un nome corto scritto con un jolly
+ *   (`BIGL*~1.MJS`, `EN?~1`), che solo cmd confronta coi nomi corti, e una sequenza oltre il tetto delle graffe (`ENV~{1..100}`), che diventa un jolly.
  */
 const NOME_CORTO_8_3 = /^([^~.\s/]{1,8})~(\d{1,6})(?:\.([^.~\s/]{0,3}))?$/u;
 function nomeCortoDeiBiglietti(nome, ultimo) {
@@ -2142,7 +1901,6 @@ const NESSUN_LUOGO = Object.freeze({ dischi: Object.freeze([]), cartelle: Object
 /** Oltre queste cartelle visitate in un comando solo non si segue più: chi chiama chiede «troppo complesso» (si fallisce chiusi). */
 const TETTO_DEGLI_SPOSTAMENTI = 16;
 const COMANDO_CHE_SPOSTA = /^(?:cd|chdir|pushd|sl|set-location|push-location)$/iu;
-const OPZIONE_DELLO_SPOSTAMENTO = /^(?:\/d|--|-(?:path|literalpath|lp|pspath|passthru))$/iu;
 /** Le parole che spostano o tornano indietro: per la carta non sono un percorso (vedi `credenzialeDellaCasaLetta`). */
 const PAROLA_DELLO_SPOSTAMENTO = /^(?:cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)$/iu;
 const VARIABILE_DI_WINDOWS = /%([A-Za-z_][\w()]*)%|\$\{env:([A-Za-z_]\w*)\}|\$env:([A-Za-z_]\w*)/giu;
@@ -2151,10 +1909,10 @@ const discoDi = (p) => /^([A-Za-z]):/u.exec(String(p ?? ''))?.[1]?.toLowerCase()
 /**
  * Che cosa un comando dice dei posti in cui aprirà i suoi percorsi: i dischi che nomina (lettere minuscole) e le cartelle in cui
  * si sposta, in catena. A parole, senza toccare il disco. ⛔ Non è un parser: un disco raggiunto con un calcolo fatto mentre il
- * comando gira (`for`, una sostituzione) non si vede, ed è un limite dichiarato.
+ * comando gira (`for`, una sostituzione) non si vede, ed è un limite dichiarato. With `somma` (folders already known) no folder falls: each `cd` adds to all the ones before.
  */
-function luoghiDelComando(comando, { cartella, home } = {}) {
-  if (process.platform !== 'win32' || typeof comando !== 'string' || comando === '') return NESSUN_LUOGO;
+export function luoghiDelComando(comando, { cartella, home, somma = null } = {}) {
+  if ((process.platform !== 'win32' && somma === null) || typeof comando !== 'string' || comando === '') return NESSUN_LUOGO;
   const dischi = new Set();
   for (const m of comando.matchAll(/(?<![A-Za-z0-9_])([A-Za-z]):/gu)) dischi.add(m[1].toLowerCase());
   if (home === undefined) home = homeDiSistema(); // chi non ha una casa da dare (le cartelle bloccate) usa quella del sistema
@@ -2170,13 +1928,16 @@ function luoghiDelComando(comando, { cartella, home } = {}) {
   const cartelle = [];
   let troppe = false;
   let spostamenti = 0;
-  let correnti = typeof cartella === 'string' && cartella !== '' && !eDiRete(cartella) ? [risolvi(cartella)] : [];
-  const parole = pezziDelComando(comando);
+  let correnti = [...(typeof cartella === 'string' && cartella !== '' && !eDiRete(cartella) ? [risolvi(cartella)] : []), ...(somma ?? [])];
+  /* 0.2.10: `cd "../Mario Rossi"` is one folder: after the pieces, each list of whole words, from the start again (`null`) */
+  const conApici = /\b(?:cd|chdir|pushd|sl|location)\s[^\n;|&]{0,200}(?:["']|\\ )/iu.test(comando);
+  const [inizio, parole] = [correnti, conApici ? elenchiDelComando(comando).flatMap((e) => [null, ...e]) : pezziDelComando(comando)];
   for (let i = 0; i < parole.length && !troppe; i += 1) {
+    if (parole[i] === null) [correnti, spostamenti] = [inizio, 0];
     if (!COMANDO_CHE_SPOSTA.test(parole[i])) continue;
     let j = i + 1;
     while (j < parole.length && OPZIONE_DELLO_SPOSTAMENTO.test(parole[j])) j += 1;
-    if (j >= parole.length) continue;
+    if ((parole[j] ?? null) === null) continue;
     /* la casa in due pezzi (`%HOMEDRIVE%%HOMEPATH%`) è UNA casa: si legge prima delle variabili prese una per una, sennò la casa
        finisce scritta due volte e lo spostamento non si segue; `%HOMEDRIVE%` da solo è il disco della casa */
     const conIValori = comeDiscoLocale(parole[j], home).replace(VARIABILE_DI_WINDOWS, (tutto, a, b, c) => (/^HOMEDRIVE$/iu.test(a ?? b ?? c) ? discoDellaCasa : valoreDi(a ?? b ?? c)) ?? tutto);
@@ -2190,7 +1951,7 @@ function luoghiDelComando(comando, { cartella, home } = {}) {
     }
     const uniche = [...new Map(nuove.map((p) => [p.toLowerCase(), p])).values()];
     if (uniche.length === 0) continue;
-    correnti = uniche;
+    correnti = somma === null ? uniche : [...new Map([...correnti, ...uniche].map((p) => [p.toLowerCase(), p])).values()];
     /* giro unico (revisore C): il tetto conta gli SPOSTAMENTI verso un posto nuovo, non le letture: `cd /c/x` di Git Bash ha due
        letture (il disco `c:` e la cartella `\c\x`) e contava due, così bastavano nove `cd`. Col progetto su un altro disco ogni
        `cd /c/…` dopo il primo ne ha tre (`\c\…` sui due dischi correnti, e `c:`): le cartelle restano al massimo QUATTRO per
@@ -2230,8 +1991,9 @@ function postiPossibili(scritto, { cartella, luoghi = null, casa = null, seguiIl
   return posti;
 }
 
-/** The rules of this file that `vero-percorso.mjs` needs for the 8.3 short name of a secret: passed, so the two files never import each other. */
-const REGOLE_DEI_NOMI_CORTI = Object.freeze({ isPathInside, lettureDelDisco, comeDiscoLocale, conLaHomeEspansa, postiPossibili });
+/** The rules of this file that `vero-percorso.mjs` needs for the names of a command: passed, so the two files never import each other. */
+const REGOLE_DEI_NOMI = Object.freeze({ isPathInside, lettureDelDisco, comeDiscoLocale, conLaHomeEspansa, postiPossibili, elenchiDelComando, nomiDelComando, classeDelPezzo, eUnGlob: (p) => eUnGlob(p), credenzialeSottoLaCasa,
+  senzaCorpiDiHeredoc, sostituzioniDiComando, comandiDegliInterpreti, paroleDellaShell, formeDellaParola, candidatiDelGlob, elencaDalDisco, luoghiDelComando, nomeDelComando: (chi) => nomeDelComando(chi), stampaSoltanto: (chi) => SOLO_STAMPA.has(nomeDelComando(chi)) });
 
 /*
  * ⛔ Owner 16/10/2026 notte («Il progetto vince, ma non se È la cartella», dopo la revisione CRED-RI-04 del bugfixer): un progetto
@@ -2290,16 +2052,17 @@ export function credenzialeDellaCasaLetta({ tipo, percorso, comando, cartella, h
    *   40 salti conta la cartella e l'ultimo nome separatamente, quindi una catena di collegamenti oltre i 40 salti in tutto può arrivare a un percorso dove prima
    *   si fermava. Oltre il tetto di un tratto si chiede «troppo complesso» (S3, `OLTRE_IL_TETTO`).
    */
-  const cartelleVere = new Map();
+  const [cartelleVere, assenti] = [new Map(), new Set()];
   const veroDelPezzo = (assoluto) => {
     const sopra = cartellaDi(assoluto);
     if (sopra === assoluto) return veroDi(assoluto);
-    if (!cartelleVere.has(sopra)) cartelleVere.set(sopra, veroDi(sopra));
+    if (!cartelleVere.has(sopra)) cartelleVere.set(sopra, sopra.length > 4096 ? veroDi(sopra) : veroDelPezzo(sopra)); // 0.2.10: each folder once, also the ones above
     const cartellaVera = cartelleVere.get(sopra);
     if (cartellaVera === null || cartellaVera === OLTRE_IL_TETTO) return cartellaVera;
     const scritto = cartellaVera === sopra ? assoluto : join(cartellaVera, nomeBase(assoluto));
     let foglia;
-    try { foglia = fs.lstatSync(scritto); } catch { return scritto; }
+    try { foglia = !assenti.has(cartellaVera) ? fs.lstatSync(scritto) : null; } catch (e) { if (e?.code !== 'ENOENT') return scritto; }
+    if (!foglia) { assenti.add(scritto); return scritto; } // it is not there: no second look
     return foglia.isSymbolicLink() ? veroDi(scritto) : scritto;
   };
   const casaCamminata = veroDi(casa);
@@ -2358,13 +2121,14 @@ export function credenzialeDellaCasaLetta({ tipo, percorso, comando, cartella, h
       if (vero === null) continue;
       if (vero === OLTRE_IL_TETTO) return vero;
       if (vero !== assoluto && credenziale(vero)) return `${scritto} → ${vero}`;
-      const trovato = stessoFileDiUnaCredenziale(vero);
+      const trovato = assenti.has(vero) ? null : stessoFileDiUnaCredenziale(vero);
       if (trovato) return `${scritto} = ${trovato}`;
     }
     return null;
   };
   /* i dischi che il comando nomina e le cartelle in cui si sposta: una volta per comando; un attrezzo dei file non ne ha */
-  const luoghi = tipo === 'shell' ? luoghiDelComando(comando, { cartella, home }) : null;
+  const breve = conLaCasaBreve(String(comando ?? ''), home); // 0.2.10: a home with a space in its name stays one piece
+  const luoghi = tipo === 'shell' ? luoghiDelComando(breve, { cartella, home }) : null;
   /*
    * ⛔ Decisione 155 dell'owner (04/11/2026, aggiornamento 17:02 del brief): questa funzione la chiama SOLO l'Accesso pieno, e lì la guardia
    *   dei biglietti (il comando, «troppo complesso», le parole con `.chiave`) non fa più carte: come Claude Code in `bypassPermissions`. Resta
@@ -2376,28 +2140,20 @@ export function credenzialeDellaCasaLetta({ tipo, percorso, comando, cartella, h
    *   «nomina»; un comando senza nessuna parola dei biglietti non rilegge niente.
    */
   const guardiaDetta = segreto === undefined ? 'nomina' : (segreto?.[ESITO_DEI_BIGLIETTI] ?? false);
-  if (tipo === 'shell' && guardiaDetta === 'nomina' && nominaLaCartellaDeiBiglietti(comando)) {
-    const segnalazione = segnalazioneDeiBiglietti('nomina');
-    return { ...segnalazione, ...frasePerLaPersona(segnalazione, tipo), credenzialeDellaCasa: true };
-  }
-  /* giro 2: un comando che si sposta in più cartelle di quante se ne seguono non si sa dove legge: si chiede, col perché dei tetti */
-  if (luoghi?.troppe) {
-    const oltre = oltreIlTetto(String(comando).trim().slice(0, 80));
-    return { ...oltre, ...frasePerLaPersona(oltre, tipo), credenzialeDellaCasa: true };
-  }
+  const carta = (segnalazione) => ({ ...segnalazione, ...frasePerLaPersona(segnalazione, tipo), credenzialeDellaCasa: true });
+  if (tipo === 'shell' && guardiaDetta === 'nomina' && nominaLaCartellaDeiBiglietti(comando)) return carta(segnalazioneDeiBiglietti('nomina'));
+  const stampata = tipo === 'shell' ? credenzialeStampata(comando, REGOLE_DEI_NOMI) : null; if (stampata) return carta(stampata); // 0.2.10: `gh auth token` is the same credential as its file
   /* blocco dopo (punto 5): lo stesso pezzo una volta sola, nell'ordine in cui compare (stessa risposta, un cammino del disco per pezzo diverso) */
-  const pezzi = LETTURE.has(tipo) ? [percorso] : tipo === 'shell' ? [...new Set(pezziDelComando(comando))] : [];
-  /* il bersaglio vero di un collegamento, se il controllo dei segreti l'ha già trovato */
-  const bersaglio = typeof segreto?.percorso === 'string' ? segreto.percorso.split(/ (?:→|=) /u).pop() : null;
-  for (const pezzo of [...pezzi, ...(bersaglio ? [bersaglio] : [])]) {
+  const pezzi = LETTURE.has(tipo) ? [percorso] : tipo === 'shell' ? [...new Set([...new Set([breve, comando])].flatMap((t) => nomiDelComando(String(t ?? ''))))].filter((p) => !/^[\w.-]+\s.*[\\/]\.\.[\\/]/su.test(p)) : []; // `bash -c "cat a/../b"`: a nested command is not a name, its pieces are already here
+  /* giro 2: un comando che si sposta in più cartelle di quante se ne seguono (o con troppi nomi) non si sa dove legge: si chiede, col perché dei tetti */
+  const jolly = tipo === 'shell' ? nomiDaiJolly(breve, { home, grafie: grafieDellaCasa, voci: [...CREDENZIALI_DELLA_CASA.file, ...CREDENZIALI_DELLA_CASA.cartelle], altri: segreto !== null, regole: REGOLE_DEI_NOMI, cartella, luoghi }) : null;
+  if (luoghi?.troppe || jolly?.oltre || pezzi.length > TETTO_DEI_NOMI) return carta(oltreIlTetto(String(comando).trim().slice(0, 80)));
+  const bersaglio = typeof segreto?.percorso === 'string' ? segreto.percorso.split(/ (?:→|=) /u).pop() : null; // il bersaglio vero di un collegamento, se il controllo dei segreti l'ha già trovato
+  for (const pezzo of [...pezzi, ...(bersaglio ? [bersaglio] : []), ...(jolly?.nomi ?? [])]) {
     const toccata = dentro(pezzo);
     if (toccata === null) continue;
-    if (toccata === OLTRE_IL_TETTO) {
-      const oltre = oltreIlTetto(String(pezzo).trim());
-      return { ...oltre, ...frasePerLaPersona(oltre, tipo), credenzialeDellaCasa: true };
-    }
-    const segnalazione = { classe: 'segreto', percorso: segreto?.percorso?.match(/ (?:→|=) /u) ? segreto.percorso : toccata };
-    return { ...segnalazione, ...frasePerLaPersona(segnalazione, tipo), credenzialeDellaCasa: true };
+    if (toccata === OLTRE_IL_TETTO) return carta(oltreIlTetto(String(pezzo).trim()));
+    return carta({ classe: 'segreto', percorso: segreto?.percorso?.match(/ (?:→|=) /u) ? segreto.percorso : toccata.split(JOLLY).join('…') });
   }
   return null;
 }
@@ -2412,10 +2168,8 @@ export function motivoDaChiedere({ tipo, comando, percorso, cartella, home = hom
   const testo = perPercorso ? percorso : comando;
   if (typeof testo !== 'string' || testo.trim() === '') return null;
   const deiBiglietti = tipo === 'shell' ? nominaIlComandoDeiBiglietti(testo) : false;
-  if (deiBiglietti) {
-    const segnalazione = segnalazioneDeiBiglietti(deiBiglietti);
-    return { ...segnalazione, ...frasePerLaPersona(segnalazione, tipo) };
-  }
+  const delComando = deiBiglietti ? segnalazioneDeiBiglietti(deiBiglietti) : tipo === 'shell' ? credenzialeStampata(testo, REGOLE_DEI_NOMI) : null;
+  if (delComando) return { ...delComando, ...frasePerLaPersona(delComando, tipo) };
   /* `elenca`, `puntiNascosti` e `fsSync` (lstat/readlink) sono per le prove: in produzione valgono il disco vero e la regola del sistema operativo. */
   const nominato = nominaUnSegreto(testo, { home, cartella, espandi: !perPercorso, ...(elenca ? { elenca } : {}), ...(puntiNascosti === undefined ? {} : { puntiNascosti }), ...(orologio ? { orologio } : {}), ...(leggiTesta ? { leggiTesta } : {}) });
   if (nominato) return { ...nominato, ...frasePerLaPersona(nominato, tipo) };
@@ -2434,17 +2188,20 @@ export function motivoDaChiedere({ tipo, comando, percorso, cartella, home = hom
   const luoghi = perPercorso ? null : luoghiDelComando(testo, { cartella, home });
   /* 0.2.9: the 8.3 short name of a secret (`segretoDalNomeCorto`). For a command, every piece and every word as the shell reads it
      (`"My Folder\ENV~1"`, `EN^V~1`); reading outside the project by a short name is judged below, as before. */
-  if (process.platform === 'win32' && /~\^?\d/u.test(testo)) {
+  if (process.platform === 'win32' && testo.includes('~')) {
     const disco = discoConMemoria(discoCorti);
-    const scritti = perPercorso ? [testo] : [...new Set([...pezziUnici, ...paroleDellaShell(testo, { barraDiWindows: true }).map((p) => p.testo)])];
+    const scritti = perPercorso ? [testo] : nomiDelComando(testo, true); // the short names are of Windows: read as bash, `\\server\share` would become a local name
     const giudica = (nome) => motivoDaChiedere({ ...nome, tipo: perPercorso ? tipo : 'leggi', accessoPieno: true, elenca, puntiNascosti, orologio, fsSync, leggiTesta, discoCorti: disco });
     for (const scritto of scritti) {
-      const corto = SEGMENTO_CORTO.test(scritto) ? segretoDalNomeCorto(scritto, { cartella, home, luoghi, disco, giudica, regole: REGOLE_DEI_NOMI_CORTI }) : null;
+      const corto = SEGMENTO_CORTO.test(scritto) ? segretoDalNomeCorto(scritto, { cartella, home, luoghi, disco, giudica, regole: REGOLE_DEI_NOMI }) : null;
       if (corto) return { ...corto, ...frasePerLaPersona(corto, tipo) };
     }
   }
   if (tipo !== 'elenca') {
-    for (const pezzo of pezziUnici) {
+    const nomi = perPercorso ? pezziUnici : [...new Set(pezziUnici.flatMap(lettureDelPezzo))];
+    const oltre = nomi.length > TETTO_DEI_NOMI ? oltreIlTetto(testo.trim().slice(0, 80)) : null;
+    if (oltre) return { ...oltre, ...frasePerLaPersona(oltre, tipo) };
+    for (const pezzo of nomi) {
       const fisico = segretoDiUnCollegamentoFisico(pezzo, { cartella, home, luoghi, memoria: memoriaDelComando,...(fsSync?.statSync ? { statFn: fsSync.statSync } : {}), ...(fsSync?.lstatSync ? { fsSync } : {}) });
       if (fisico) return { ...fisico, ...frasePerLaPersona(fisico, tipo) };
     }
@@ -2457,7 +2214,7 @@ export function motivoDaChiedere({ tipo, comando, percorso, cartella, home = hom
       if (esempio) return { ...esempio, ...frasePerLaPersona(esempio, tipo) };
     }
   }
-  for (const pezzo of lettura ? [...new Set(pezziDelComando(testo))] : pezziUnici) {
+  for (const pezzo of new Set(pezziDelComando(lettura ? testo : conLaCasaBreve(testo, home)))) {
     const fuori = esceDalWorkspaceVersoUnNascosto(pezzo, { cartella, home });
     if (fuori) return { ...fuori, ...frasePerLaPersona(fuori, tipo) };
   }
@@ -2595,7 +2352,7 @@ function percorsoLinuxNormalizzato(grezzo) {
   const normale = posix.normalize(grezzo);
   return /^\/mnt\/[A-Za-z](\/|$)/u.test(normale) ? normale : grezzo;
 }
-const perConfronto = (p) => {
+export const perConfronto = (p) => {
   let s = String(p).replaceAll('/', '\\');
   const m = /^\\mnt\\([A-Za-z])(\\|$)/u.exec(s);
   if (m) s = `${m[1]}:\\${s.slice(m[0].length)}`;
@@ -2646,7 +2403,7 @@ export function bloccataDa(percorso, { cartella, bloccati, realpathFn = realpath
   return bloccataDaUnPezzo(percorso, { cartella, bloccati, realpathFn }, null);
 }
 /** `luoghi`: per il pezzo di un comando, i dischi che il comando nomina (`luoghiDelComando`); `null` per un attrezzo dei file. */
-function bloccataDaUnPezzo(percorso, { cartella, bloccati, realpathFn }, luoghi) {
+export function bloccataDaUnPezzo(percorso, { cartella, bloccati, realpathFn }, luoghi) {
   if (!Array.isArray(bloccati)) return null;
   const radici = bloccati.filter((b) => typeof b === 'string' && b !== '');
   if (radici.length === 0) return null;
@@ -2741,20 +2498,5 @@ function bloccataInUnaForma(forma, { cartella, radici, realpathFn, luoghi = null
   return null;
 }
 
-/**
- * La cartella bloccata che un comando di shell NOMINA (`{ radice }`), o `null`. ⛔ È un innesco, non un confinamento: un comando che ci
- * arriva senza nominarla (`grep -r` da una cartella sopra, uno script che apre i file da sé) non si ferma — Claude Code ha lo stesso
- * limite e lo dice («they don't apply to … arbitrary subprocesses»); la cura sarebbe una sandbox. La frase per la persona lo dichiara.
- */
-export function comandoNominaUnaBloccata(comando, { cartella, bloccati, realpathFn = realpathVero } = {}) {
-  if (!Array.isArray(bloccati) || !bloccati.some((b) => typeof b === 'string' && b !== '')) return null;
-  /* giro 2: i dischi che il comando nomina (`X: && …`, `cd /d X:\`, `pushd`, `Set-Location`), una volta per comando */
-  const luoghi = luoghiDelComando(comando, { cartella });
-  for (const pezzo of pezziDelComando(comando)) {
-    if (pezzo.startsWith('-') && !pezzo.includes('=')) continue;
-    if (!/[\\/.]|^[A-Za-z]:/u.test(pezzo) && !(typeof cartella === 'string' && esisteSync(risolvi(cartella, pezzo)))) continue;
-    const esito = bloccataDaUnPezzo(pezzo, { cartella, bloccati, realpathFn }, luoghi);
-    if (esito && !esito.irrisolvibile) return { radice: esito.radice };
-  }
-  return null;
-}
+/* I due «quale cartella nomina un comando» e la regola «mai scrivibile dal modello» (Evolution) stanno in un modulo loro (cricchetto delle taglie) */
+export { comandoNominaUnaBloccata, MAI_SCRIVIBILE_DAL_MODELLO, maiScrivibileDa, comandoNominaUnMaiScrivibile, rifiutoMaiScrivibile } from './path-policy-mai-scrivibili.mjs';

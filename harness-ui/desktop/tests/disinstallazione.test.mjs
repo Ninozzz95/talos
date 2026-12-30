@@ -31,22 +31,31 @@ const unInstall = corpoMacro('customUnInstall');
  * all'altezza di customUnInit ${Silent} è sempre vero — il segnale vero è $CMDLINE.
  */
 
-test('R02-DISINSTALLA — la domanda vive in customUnInit e guarda la riga di comando, mai ${Silent}', () => {
-  assert.match(nsh, /!macro\s+customUnInit\b/, 'customUnInit assente: la domanda non comparirebbe mai');
-  // ⛔ Il guard è il RI-PARSING di $CMDLINE: ${Silent} lì è sempre vero (SetSilent è già passato).
-  assert.match(unInit, /\$\{GetParameters\}/, 'customUnInit non legge $CMDLINE');
-  assert.match(unInit, /"--updated"/, 'guard anti-upgrade (--updated) mancante in customUnInit');
-  assert.match(unInit, /GetOptions[\s\S]*?\/S/, 'guard installazione silenziosa (/S) mancante in customUnInit');
-  assert.doesNotMatch(unInit, /\$\{Silent\}/, '${Silent} in customUnInit è sempre vero: userebbe il guard sbagliato');
+const unBenvenuto = corpoMacro('customUnWelcomePage');
+
+test('R02-DISINSTALLA — la domanda è la nostra pagina dopo il benvenuto, mai un MessageBox in customUnInit (giro 4, 19/12)', () => {
+  // La pagina viene DOPO il benvenuto: UninstPage custom dopo MUI_UNPAGE_WELCOME.
+  const benvenuto = unBenvenuto.indexOf('!insertmacro MUI_UNPAGE_WELCOME');
+  const pagina = unBenvenuto.indexOf('UninstPage custom un.TalosDatiCrea un.TalosDatiLascia');
+  assert.ok(benvenuto > -1, 'benvenuto della disinstallazione assente');
+  assert.ok(pagina > benvenuto, 'la pagina dei dati non sta dopo il benvenuto');
+  assert.match(unBenvenuto, /\$\(TalosDomandaDati\)/, 'la pagina non dice che cosa si perde');
+  // customUnInit non chiede più niente: mette solo il default.
+  assert.doesNotMatch(unInit, /MessageBox/, 'customUnInit chiede ancora con una finestra di sistema');
+  // Con l aggiornamento (--updated) la pagina non compare.
+  assert.match(unBenvenuto, /Function un\.TalosDatiCrea[\s\S]*?"--updated"[\s\S]*?Abort/);
 });
 
-test('R02-DISINSTALLA — il default è MANTENERE: solo un «Sì» esplicito accende la pulizia', () => {
-  // La variabile parte a 0, e solo IDYES la porta a 1: la domanda scartata (No, Esc,
-  // installazione silenziosa) lascia sempre 0.
+test('R02-DISINSTALLA — il default è MANTENERE: «Tieni» scelto di serie, solo «Elimina» accende la pulizia', () => {
+  // La variabile parte a 0 in customUnInit: /S non mostra pagine (le pagine non girano mai in silenzioso) e resta 0.
   assert.match(unInit, /StrCpy\s+\$PulisciDatiUtente\s+"0"/);
-  assert.match(unInit, /IDYES[\s\S]*?StrCpy\s+\$PulisciDatiUtente\s+"1"/);
-  // Il pulsante predefinito è il secondo (No): anche un Invio distratto conserva i dati.
-  assert.match(unInit, /MB_YESNO\|MB_DEFBUTTON2/, 'defbutton non è «No»: Invio cancellerebbe');
+  assert.doesNotMatch(unInit, /PulisciDatiUtente\s+"1"/);
+  // «Tieni» è scelto di serie: Invio conserva i dati.
+  assert.match(unBenvenuto, /\$\{NSD_Check\}\s+\$TalosDatiTieni/, '«Tieni» non è la scelta di serie');
+  assert.doesNotMatch(unBenvenuto, /\$\{NSD_Check\}\s+\$TalosDatiElimina/, '«Elimina» scelto di serie');
+  // Solo il bottone «Elimina» porta a 1; ogni altro stato lascia 0.
+  const lascia = unBenvenuto.slice(unBenvenuto.indexOf('Function un.TalosDatiLascia'));
+  assert.match(lascia, /NSD_GetState\}\s+\$TalosDatiElimina[\s\S]*?BST_CHECKED[\s\S]*?StrCpy\s+\$PulisciDatiUtente\s+"1"[\s\S]*?\$\{Else\}[\s\S]*?StrCpy\s+\$PulisciDatiUtente\s+"0"/);
 });
 
 test('R02-DISINSTALLA — doppia guardia in customUnInstall, ExecWait col define, RMDir SOLO a pulizia riuscita', () => {
@@ -60,6 +69,18 @@ test('R02-DISINSTALLA — doppia guardia in customUnInstall, ExecWait col define
   const esito = unInstall.indexOf('${If} $R9 == 0');
   assert.ok(rmdir > -1, 'RMDir di %APPDATA% mancante');
   assert.ok(esito > -1 && esito < rmdir, 'RMDir fuori dal ramo di successo: cancellerebbe anche a pulizia fallita');
+});
+
+test('R02-DISINSTALLA: the texts promise what the cleanup does, in both languages (22/12/2026)', () => {
+  const testo = (nome, lingua) => new RegExp(`LangString ${nome} \\$\\{LANG_${lingua}\\} "([^"]*)"`, 'u').exec(nsh)?.[1] ?? '';
+  assert.match(testo('TalosDomandaDati', 'ENGLISH'), /the keys and sign-ins TALOS saved in Windows Credential Manager \(providers, search, ChatGPT, remote access\): only empty placeholders stay, with no secrets\./u);
+  assert.match(testo('TalosDomandaDati', 'ITALIAN'), /le chiavi e gli accessi salvati da TALOS in Gestione credenziali di Windows \(fornitori, ricerca, ChatGPT, accesso remoto\): restano solo segnaposto vuoti, senza segreti\./u);
+  /* the empty pool index stays in the keychain on purpose: no text says that every entry goes */
+  for (const nome of ['TalosDomandaDati', 'TalosPuliziaFallita']) assert.doesNotMatch(testo(nome, 'ENGLISH') + testo(nome, 'ITALIAN'), /everything|tutte le voci/iu);
+  /* a cleanup that stops halfway has already removed some entries: the message no longer says that the keys are all there */
+  assert.match(testo('TalosPuliziaFallita', 'ENGLISH'), /data folder was NOT deleted.*«talos-» and ends with «-desktop»/u);
+  assert.match(testo('TalosPuliziaFallita', 'ITALIAN'), /cartella dei dati NON è stata cancellata.*«talos-» e finisce con «-desktop»/u);
+  for (const nome of ['TalosDomandaDati', 'TalosPuliziaFallita']) for (const lingua of ['ENGLISH', 'ITALIAN']) assert.ok(testo(nome, lingua).length < 1_000, 'NSIS cuts at 1024');
 });
 
 test('R02-DISINSTALLA — il guscio esegue la pulizia PRIMA del lock a istanza singola ed esce col codice della routine', () => {

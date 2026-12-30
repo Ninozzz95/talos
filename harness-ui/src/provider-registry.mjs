@@ -1958,6 +1958,8 @@ export function idPerWire(wire) {
 
 /** Chi espone un catalogo diretto nella UI (una scheda propria nel selettore modelli). */
 export const ID_CATALOGO_IN_UI = idFornitori((r) => r.catalogo?.inUI === true);
+/** Di chi si possono CHIEDERE i modelli (rotta `/providers/<id>/models` e telefono): le schede del PC più i motori locali con un elenco (Ollama: leggibile, senza scheda). */
+export const ID_MODELLI_INTERROGABILI = idFornitori((r) => r.catalogo?.inUI === true || (r.catalogo?.fonte === 'runtime-locale' && Boolean(r.catalogo.percorso)));
 
 /**
  * Chi passa dagli SDK fissati nel lock (`native-provider-adapter.mjs`): tre wire, tre pacchetti.

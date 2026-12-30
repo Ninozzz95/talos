@@ -159,8 +159,7 @@ test('R4-PLAN-NO-FINAL-TEXT-PLAN: col piano presentato dall’strumento, il test
 /* ⛔ 24/09/2026, visto nella foto del giro vero: con un piano che aspetta la scelta la riga della sessione aperta diceva «in corso»,
  * perché la riga viva (riscritta a ogni battito del giro) si tratteneva solo per le approvazioni. Il piano, come una domanda,
  * aspetta la persona: «aspetta te», anche dopo altri battiti.
- * ⛔ 24/09 sera: qui la prova pretendeva «Invio indirizza» anche col piano, ma l’Invio indirizza solo con una domanda Ask in
- *   attesa (`reindirizzoConsentito`, `src/legacy/invio-durante-il-giro.js`): col piano apre il bivio. La frase era falsa, e la guardia di corsia1 l’ha presa. */
+ * Riga 316 (owner 24/12/2026): anche col piano aperto l’Invio accoda subito, e il campo lo dice con la frase di ogni giro vivo. */
 test('R4-PLAN-ROW-WAITS: la riga della sessione dice «aspetta te» finché il piano aspetta, anche fra i battiti del giro', async ({ page }) => {
   const sid = 'piano-riga';
   const riga = { sessionId: sid, taskId: 'workspace', nome: 'Prova del piano', modello: 'z-ai/glm-5.3-flash', avviataAlle: '2026-09-24T15:00:00.000Z',
@@ -183,7 +182,7 @@ test('R4-PLAN-ROW-WAITS: la riga della sessione dice «aspetta te» finché il p
     await page.waitForTimeout(600);
   }
   await expect(voce).toContainText('aspetta te');
-  await expect(page.locator('#composerInput')).toHaveAttribute('placeholder', /Invio per scegliere/u);
+  await expect(page.locator('#composerInput')).toHaveAttribute('placeholder', /Scrivi pure: TALOS legge e continua/u);
   riga.inAttesaPiano = false;
   await evento(page, decisione(sid, { status: 'approved', decisione: 'procedi-con-conferma' }, 20));
   await expect(voce).toContainText('in corso');

@@ -121,7 +121,8 @@ const CHIAMANTI = [
 test('G5-0 every chat-change caller reaches the view closing with no `continua`; the resumes keep it', () => {
   /* righe 223-224: il primo invio di una chat in attesa dice che è la stessa chat (`primoInvio`), non una ripresa */
   for (const [nome] of CHIAMANTI) assert.deepEqual(argomentiDi(nome), nome === 'startCustomSession' ? [{ primoInvio: true }] : [], nome);
-  for (const nome of ['resumeSession', 'runDirectShell']) assert.deepEqual(argomentiDi(nome), [{ continua: true }], `${nome}: a resume`);
+  assert.deepEqual(argomentiDi('runDirectShell'), [{ continua: true }], 'runDirectShell: a resume');
+  for (const giroArrivato of [true, false]) assert.deepEqual(argomentiDi('resumeSession', { giroArrivato }), [{ continua: true, giroArrivato }], 'resumeSession: a resume');
   assert.equal(PASSA_CHIUDE, true, 'passaASessione keeps its own FE-003 closing (a selection-mode click returns before the generation)');
 });
 
@@ -191,7 +192,7 @@ test('G5-5 a resume of the open chat (continua: true) keeps its side view open, 
   clic(bottone(m1, 'Apri a lato'));
   const prima = lato(h);
   assert.ok(prima);
-  h.genera(argomentiDi('resumeSession'));
+  h.genera(argomentiDi('resumeSession', { giroArrivato: false }));
   assert.equal(lato(h) === prima, true, 'the same side view is still open');
   clic(opzione(h.colonna.querySelector('.gu-lato .gu-lato__corpo'), 'Fermati qui'));
   assert.deepEqual(h.inviati.map((x) => [x.chat, x.azione.chiave]), [['s1', 'posto:m1@0#prossimo']]);

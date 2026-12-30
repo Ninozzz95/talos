@@ -66,7 +66,7 @@
       #talosAvvio{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;
         background-color:var(--talos-background, #1e1f22);
         background-image:radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--talos-accent, #c08b3c) 12%, transparent), transparent 60%);
-        transition:opacity .3s ease}
+        transition:opacity .12s ease}
       #talosAvvio[data-uscita="si"]{opacity:0;pointer-events:none}
       /* ⛔ Sull'ATTRIBUTO, non su `prefers-color-scheme`: la scelta salvata batte quella di sistema,
          come in `applicaThemeDesktop`. Il ponte qui sopra ha già stampato l'attributo.
@@ -74,53 +74,20 @@
          su carta lo stesso velo d'accento pesa di più. */
       :root[data-theme="light"] #talosAvvio{background-color:var(--talos-background, #ece9e2);
         background-image:radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--talos-accent, #c08b3c) 10%, transparent), transparent 60%)}
-      :root[data-theme="light"] #talosAvvio .avvio-parola{color:var(--talos-text, #2b2a27)}
-      #talosAvvio .avvio-marchio{position:absolute;top:50%;left:50%;width:125px;height:125px;transform:translate(-50%,-50%)}
-      /*
-       * ⛔⛔⛔ SEI STRATI HTML, non sei elementi dentro UN SVG — ed è la differenza fra liscio e no.
-       *   Misurato sui pixel dipinti: con gli elementi dentro l'SVG restava **un buco da 209 ms**
-       *   DENTRO la coreografia, anche facendola partire a thread libero, perché il long task del
-       *   boot arriva dopo. Ricerca 11/09/2026 (Lighthouse «Avoid non-composited animations»;
-       *   webperf.tips): «SVG-based animations are not accelerated via the Compositor» — nessun
-       *   `will-change` promuove i figli di un SVG.
-       * ⇒ Ogni pezzo del marchio sta in un `div` suo. Un div con `opacity` animata E `will-change`
-       *   ottiene un layer proprio: l'animazione vive sul compositor e un thread occupato non la
-       *   tocca. Il tracciato non cambia di un numero — cambia CHI lo contiene.
-       * ⛔ Il prezzo, dichiarato: i tratti si accendono in dissolvenza invece di CRESCERE dall'alto
-       *   come nel mobile. La crescita vuole `transform: scaleY` sul singolo tratto, e i due bracci
-       *   obliqui sono ruotati, quindi non si può fare sullo strato che li contiene tutti. Ho scelto
-       *   il liscio: l'owner ha chiesto «smooth», e lo scatto era la cosa che si vedeva.
-       */
-      #talosAvvio .avvio-strato{position:absolute;inset:0;opacity:0;will-change:opacity}
-      #talosAvvio .avvio-strato svg{width:100%;height:100%;display:block}
-      #talosAvvio .avvio-hex{opacity:1}
+      /* Owner 20/12/2026, «Logo già intero, subito»: the whole mark from the first frame, no drawing, no animation. ONE still SVG, the very same
+         lines as `desktop/forma-avvio.html` (what the window shows before this page): a test keeps the two equal, so nothing moves between them.
+         The word is an outline (Instrument Sans 600, the brand's fallback that ships with the app): with the web font it would change shape
+         when the font arrives, and the shape of the window may load nothing. */
+      #talosAvvio .avvio-marchio{position:absolute;top:50%;left:50%;width:125px;height:125px;transform:translate(-50%,-50%);overflow:visible}
       #talosAvvio .hex{stroke:var(--talos-accent,#c08b3c);stroke-opacity:.18}
       /* ⛔ 11/09 sera, owner: in CHIARO l'esagono al 18% dell'accento oro sparisce sulla carta — «rafforza il
-         contrasto in chiaro, scuro invariato». Stessa formula già usata per la tinta della scena in chiaro
-         (accento mescolato col fondo scuro), e opacità raddoppiata: solo sotto `data-theme="light"`. */
+         contrasto in chiaro, scuro invariato»: accento mescolato col fondo scuro, e opacità raddoppiata. */
       :root[data-theme="light"] #talosAvvio .hex{stroke:color-mix(in srgb, var(--talos-accent,#c08b3c) 72%, #241f19);stroke-opacity:.38}
       #talosAvvio .edge{stroke:var(--talos-accent,#c08b3c)}
       #talosAvvio .node{stroke:var(--talos-accent,#c08b3c);fill:var(--talos-accent,#c08b3c);
         filter:drop-shadow(0 0 9px color-mix(in srgb, var(--talos-accent,#c08b3c) 70%, transparent))}
-      /* La coreografia del mobile, ai suoi stessi rapporti: l'ultimo strato finisce a ~640 ms. */
-      #talosAvvio[data-anima="si"] .avvio-s1{animation:avvioAccendi .4s ease-in-out both}
-      #talosAvvio[data-anima="si"] .avvio-s2{animation:avvioAccendi .4s ease-in-out .06s both}
-      #talosAvvio[data-anima="si"] .avvio-s3{animation:avvioAccendi .4s ease-in-out .12s both}
-      #talosAvvio[data-anima="si"] .avvio-s4{animation:avvioAccendi .4s ease-in-out .18s both}
-      #talosAvvio[data-anima="si"] .avvio-s5{animation:avvioAccendi .4s ease-in-out .24s both}
-      #talosAvvio .avvio-parola{position:absolute;top:calc(50% + 78px);left:50%;transform:translateX(-50%);
-        font-size:1.5rem;font-weight:600;letter-spacing:.35em;padding-left:.35em;color:var(--talos-text,#f3f0e9);
-        animation:avvioParola .3s ease-out .15s both;animation-play-state:paused}
-      #talosAvvio[data-anima="si"] .avvio-parola{animation-play-state:running}
-      @keyframes avvioScorri{0%,10%{transform:scaleY(0);opacity:0}60%,100%{transform:scaleY(1);opacity:1}}
-      @keyframes avvioAccendi{0%,10%{opacity:0}55%,100%{opacity:1}}
-      @keyframes avvioParola{from{opacity:0;transform:translateX(-50%) translateY(6px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
-      /* ⛔ Mirata sui selettori dell'avvio, MAI universale: tre regole universali con `!important`
-         sono già state tolte da questo progetto e sono costate sei cure inutili su un componente sano. */
-      @media (prefers-reduced-motion: reduce){
-        #talosAvvio .avvio-strato,#talosAvvio .avvio-parola{animation:none;opacity:1}
-        #talosAvvio .avvio-parola{transform:translateX(-50%)}
-      }
+      #talosAvvio .avvio-parola{color:var(--talos-text,#f3f0e9);fill:currentColor}
+      :root[data-theme="light"] #talosAvvio .avvio-parola{color:var(--talos-text, #2b2a27)}
     </style>
     <link rel="stylesheet" href="./vendor/xterm/xterm.css">
     <link rel="stylesheet" href="./styles.css">
@@ -130,15 +97,7 @@
      Il tracciato è quello del marchio vero (`control-plane/resources/images/logo-short.svg`,
      viewBox 500×500), copiato dal boot logo del mobile senza cambiarne un numero. -->
 <div data-t-attr="[aria-label]modello.avvio.talosIsStarting" id="talosAvvio" role="status" aria-live="polite" aria-label="Avvio di TALOS">
-  <div class="avvio-marchio">
-    <div class="avvio-strato avvio-hex"><svg viewBox="0 0 500 500" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="hex" stroke-width="12" d="M 218 123.5 L 121.9 179 A 21 21 0 0 0 111.5 197 L 111.5 333 A 21 21 0 0 0 121.9 351 L 239.6 419 A 21 21 0 0 0 260.4 419 L 378.1 351 A 21 21 0 0 0 388.5 333 L 388.5 197 A 21 21 0 0 0 378.1 179 L 282 123.5"/></g></svg></div>
-    <div class="avvio-strato avvio-s1"><svg viewBox="0 0 500 500" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><circle class="node" stroke-width="9" cx="250" cy="105" r="22"/></g></svg></div>
-    <div class="avvio-strato avvio-s2"><svg viewBox="0 0 500 500" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="edge" stroke-width="9" d="M 250 140 L 250 195"/></g></svg></div>
-    <div class="avvio-strato avvio-s3"><svg viewBox="0 0 500 500" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><circle class="node" stroke-width="9" cx="250" cy="225" r="18"/></g></svg></div>
-    <div class="avvio-strato avvio-s4"><svg viewBox="0 0 500 500" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="edge" stroke-width="9" d="M 250 255 L 250 315"/><g transform="translate(250, 225) rotate(45)"><path class="edge" stroke-width="9" d="M 0 32 L 0 95"/></g><g transform="translate(250, 225) rotate(-45)"><path class="edge" stroke-width="9" d="M 0 32 L 0 95"/></g></g></svg></div>
-    <div class="avvio-strato avvio-s5"><svg viewBox="0 0 500 500" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><circle class="node" stroke-width="9" cx="250" cy="338" r="14"/><g transform="translate(250, 225) rotate(45)"><circle class="node" stroke-width="9" cx="0" cy="118" r="14"/></g><g transform="translate(250, 225) rotate(-45)"><circle class="node" stroke-width="9" cx="0" cy="118" r="14"/></g></g></svg></div>
-  </div>
-  <span class="avvio-parola talos-orbitron-brand">TALOS</span>
+  <svg class="avvio-marchio" viewBox="0 0 500 500" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="hex" stroke-width="12" d="M 218 123.5 L 121.9 179 A 21 21 0 0 0 111.5 197 L 111.5 333 A 21 21 0 0 0 121.9 351 L 239.6 419 A 21 21 0 0 0 260.4 419 L 378.1 351 A 21 21 0 0 0 388.5 333 L 388.5 197 A 21 21 0 0 0 378.1 179 L 282 123.5"/><g stroke-width="9"><path class="edge" d="M 250 140 L 250 195"/><path class="edge" d="M 250 255 L 250 315"/><circle class="node" cx="250" cy="105" r="22"/><circle class="node" cx="250" cy="225" r="18"/><circle class="node" cx="250" cy="338" r="14"/><g transform="translate(250, 225) rotate(45)"><path class="edge" d="M 0 32 L 0 95"/><circle class="node" cx="0" cy="118" r="14"/></g><g transform="translate(250, 225) rotate(-45)"><path class="edge" d="M 0 32 L 0 95"/><circle class="node" cx="0" cy="118" r="14"/></g></g></g><path class="avvio-parola" d="M53.2 644.6L53.2 585.3L30.3 585.3L30.3 575.4L88.6 575.4L88.6 585.3L65.7 585.3L65.7 644.6ZM116.3 644.6L141.7 575.4L152.5 575.4L128.6 644.6ZM168.4 644.6L144.6 575.4L155.9 575.4L181.3 644.6ZM129.4 617.4L167.2 617.4L167.2 627.4L129.4 627.4ZM223.5 644.6L223.5 575.4L236 575.4L236 644.6ZM229.5 644.6L229.5 634.7L270 634.7L270 644.6ZM340 645.5Q332.5 645.5 326.1 642.9Q319.8 640.3 315.1 635.5Q310.5 630.7 307.9 624.2Q305.4 617.6 305.4 609.7Q305.4 599.2 309.8 591.3Q314.2 583.4 322 578.9Q329.9 574.5 339.9 574.5Q350 574.5 357.9 578.9Q365.7 583.4 370.1 591.4Q374.5 599.3 374.5 609.8Q374.5 617.7 372 624.2Q369.4 630.7 364.8 635.5Q360.1 640.3 353.8 642.9Q347.4 645.5 340 645.5ZM339.9 635.3Q346.4 635.3 351.3 632.1Q356.3 628.8 359.1 623Q361.8 617.2 361.8 609.6Q361.8 602.1 359.1 596.5Q356.4 590.9 351.4 587.8Q346.5 584.7 339.9 584.7Q333.3 584.7 328.4 587.8Q323.4 590.9 320.8 596.5Q318.1 602 318.1 609.6Q318.1 617.3 320.8 623.1Q323.5 628.8 328.5 632.1Q333.4 635.3 339.9 635.3ZM444 645.4Q431 645.4 423.2 639.4Q415.5 633.4 414.2 622.5L426.2 622.5Q427 628.8 431.8 632.3Q436.6 635.8 444.4 635.8Q450.8 635.8 454.2 633.5Q457.6 631.1 457.6 626.9Q457.6 623.2 455.5 620.8Q453.4 618.5 448.4 617.1L436 613.4Q426.4 610.5 422 605.8Q417.5 601.1 417.5 594Q417.5 588 420.6 583.6Q423.7 579.2 429.3 576.8Q434.9 574.4 442.4 574.4Q453.9 574.4 460.8 580Q467.6 585.6 468.6 595.2L456.6 595.2Q455.5 589.5 451.8 586.7Q448 584 441.7 584Q436.1 584 432.9 586.2Q429.6 588.4 429.6 592.2Q429.6 595.4 431.6 597.6Q433.6 599.8 438.9 601.5L451.6 605.3Q461.1 608.1 465.4 612.9Q469.7 617.7 469.7 625.1Q469.7 634.9 463 640.1Q456.2 645.4 444 645.4Z"/></svg>
 </div>
 
 <svg width="0" height="0" class="talos-sprite" aria-hidden="true">
@@ -289,6 +248,8 @@
   <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></symbol>
   <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M4.929 4.929 19.07 19.071"/></symbol>
   <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><path stroke-width="2.6" d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></symbol>
   <symbol id="i-corner-up" viewBox="0 0 24 24"><path d="M14 9 9 4 4 9"/><path d="M20 20h-7a4 4 0 0 1-4-4V4"/></symbol>
   <symbol id="i-clipboard-list" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></symbol>
   <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
@@ -305,6 +266,7 @@
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-diff" viewBox="0 0 24 24"><path d="M12 3v18M5 8h6M5 16h6M13 12h6"/></symbol>
   <symbol id="i-quadrato" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/></symbol>
+  <symbol id="i-segno" viewBox="0 0 24 24"><path d="M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/></symbol>
 </svg>
 <!-- Application markup. Owned source; historical mockups cannot regenerate this file. -->
 <div class="talos-shell" data-c="AppShell">
@@ -673,12 +635,6 @@ tests/session-registry.test.mjs:12  guardiaDiStallo(registro, SOGLIE_STALLO_PRED
           <span data-t="modello.chat.turn741S" class="talos-mono talos-muted" data-run-meta>giro 7 · 41 s</span>
           <button data-t="modello.chat.stop" type="button" class="talos-button talos-button--secondary talos-button--sm stop-run"><svg class="i i--sm"><use href="#i-stop"/></svg>Ferma <span class="talos-kbd">Esc</span></button>
         </div>
-        <div class="talos-queue" data-c="MessageQueue">
-          <span data-t="modello.chat.1Queued" class="talos-badge talos-badge--sm" data-coda-conteggio>1 in coda</span>
-          <span data-t="modello.chat.thenUpdateTheLedger" class="talos-queue__text" data-coda-testo>«Poi aggiorna il ledger con i numeri veri» — parte alla fine di questo giro</span>
-          <button data-t="modello.chat.steerNow" data-t-attr="[title]modello.chat.bringsItIntoThe" type="button" class="talos-button talos-button--secondary talos-button--sm" data-coda-invia title="Lo porta dentro il giro in corso, come correzione">Indirizza ora</button>
-          <button data-t="modello.chat.unstage" type="button" class="talos-button talos-button--ghost talos-button--sm" data-coda-togli>Togli</button>
-        </div>
         <div data-t-attr="[aria-label]modello.chat.messageAttachments" class="talos-allegati" data-c="Attachments" role="group" aria-label="Allegati del messaggio" hidden>
           <span data-t="modello.chat.1Attachment" class="talos-badge talos-badge--sm" data-allegati-conteggio>1 allegato</span>
           <ul class="talos-allegati__lista" data-allegati-lista></ul>
@@ -704,7 +660,7 @@ tests/session-registry.test.mjs:12  guardiaDiStallo(registro, SOGLIE_STALLO_PRED
         <div class="talos-question-dock" data-c="UserQuestionDock" id="userQuestionDock" hidden></div>
         <form class="talos-composer" data-c="Composer" id="composerForm">
           <button data-t-attr="[aria-label]modello.chat.resizeTheComposerDouble;[title]modello.chat.dragToResizeDouble" type="button" class="talos-resizer talos-resizer--composer" id="composerResizeHandle" aria-label="Ridimensiona il composer (doppio clic per la misura normale)" title="Trascina per ridimensionare · doppio clic per la misura normale"></button>
-          <textarea data-t-attr="[placeholder]modello.chat.writeEnterSteersThe;[aria-label]modello.chat.message" class="talos-composer__input" id="composerInput" rows="1" placeholder="Scrivi… Invio indirizza il giro in corso, Ctrl+Invio accoda" aria-label="Messaggio"></textarea>
+          <textarea data-t-attr="[placeholder]app.composer.placeholder;[aria-label]modello.chat.message" class="talos-composer__input" id="composerInput" rows="1" placeholder="Scrivi… Invio manda, Maiusc+Invio va a capo" aria-label="Messaggio"></textarea>
           <div class="talos-composer__bar">
             <button type="button" data-t-attr="[aria-label]modello.chat.addContext;[title]modello.chat.addContextFilesImages" class="talos-composer__attach" data-c="AttachButton" aria-label="Aggiungi contesto" id="capabilityBtn" title="Aggiungi contesto: file, immagini, screenshot"><svg class="i"><use href="#i-plus"/></svg></button>
             <!-- ⭐⭐⭐ BC-15, 11/09/2026 — «Migliora il prompt». Sta QUI, accanto al «+», perché le
@@ -733,7 +689,6 @@ tests/session-registry.test.mjs:12  guardiaDiStallo(registro, SOGLIE_STALLO_PRED
             <span data-t-attr="[title]modello.chat.howMuchThisSession;[aria-label]modello.chat.sessionSpend" class="talos-badge talos-badge--lg" data-c="Chip" data-runtime-costo title="Quanto è costata finora questa sessione, stimato sui token contati" aria-label="Spesa della sessione"><span data-t="modello.chat.session" class="talos-chip__label">Sessione</span> <span class="talos-mono talos-measure--estimate">$0,08</span></span>
             <!-- 16/12/2026, 029 fase 1b: la riga del consumo (bozzetto B): token, memoria riusata, consigli; al clic il pannello a destra -->
             <button data-t-attr="[title]consumo.riga.titolo" type="button" class="talos-badge talos-badge--lg talos-consumo-riga" data-c="Chip" id="consumoRiga" aria-expanded="false" aria-controls="consumoPannello" data-disclosure-propria title="Consumo della sessione" hidden></button>
-            <button data-t="modello.chat.redirect" data-t-attr="[title]modello.chat.stopAtTheNext" type="button" class="talos-button talos-button--secondary talos-button--sm" id="redirectRunButton" hidden title="Interrompi al prossimo punto sicuro e applica questa correzione">Reindirizza</button>
             <!-- 11/10/2026, «Continue with ChatGPT» (linee guida OpenAI: «display Using ChatGPT plan near the composer or model selector»;
                  owner: solo la pastiglia compatta). Compare solo quando il modello della chat è del piano collegato (`piano-chatgpt.js`);
                  il clic apre il pannello con l'uso e «Manage usage». -->
@@ -741,15 +696,11 @@ tests/session-registry.test.mjs:12  guardiaDiStallo(registro, SOGLIE_STALLO_PRED
             <button data-t-attr="[title]modello.chat.voice;[aria-label]modello.chat.voice" type="button" class="talos-composer__attach talos-composer__mic" data-c="IconButton" title="Voce" aria-label="Voce"><svg class="i"><use href="#i-mic"/></svg></button>
             <!-- Owner 29/10/2026 sera, «Stop anche a chat ferma»: la chat ha risposto, i suoi agenti lavorano ancora. Etichetta col numero da `syncRunComposerState`. -->
             <button type="button" class="talos-send is-stop talos-ferma-agenti" data-c="StopAgentsButton" id="fermaAgentiButton" hidden><svg class="i"><use href="#i-stop"/></svg></button>
+            <!-- Riga 316: a giro vivo Stop resta sempre a vista; Invia gli si affianca quando c'è qualcosa da mandare. -->
+            <button data-t-attr="[title]attesa.composer.stop;[aria-label]attesa.composer.stop" type="button" class="talos-send is-stop" data-c="StopButton" id="stopRunButton" title="Ferma" aria-label="Ferma" hidden><svg class="i"><use href="#i-stop"/></svg></button>
             <button data-t-attr="[title]modello.chat.send;[aria-label]modello.chat.send" class="talos-send" data-c="SendButton" title="Invia" aria-label="Invia"><svg class="i"><use href="#i-arrow-up"/></svg></button>
           </div>
         </form>
-        <div data-t-attr="[aria-label]modello.chat.theTurnIsRunning" class="talos-bivio" data-c="SendChoice" role="group" aria-label="Il giro è in corso: scegli cosa fare del messaggio" hidden>
-          <span data-t="modello.chat.theTurnIsRunning2" class="talos-bivio__testo" data-bivio-testo>Il giro è in corso. Questo messaggio lo indirizzo adesso o lo metto in coda?</span>
-          <button data-t="modello.chat.steerNow" type="button" class="talos-button talos-button--secondary talos-button--sm" data-bivio="indirizza">Indirizza ora</button>
-          <button data-t="modello.chat.queue" type="button" class="talos-button talos-button--secondary talos-button--sm" data-bivio="accoda">Accoda <span class="talos-kbd">Ctrl ↵</span></button>
-          <button data-t="modello.chat.cancel" data-t-attr="[aria-label]modello.chat.leaveTheMessageIn" type="button" class="talos-button talos-button--ghost talos-button--sm" data-bivio="annulla" aria-label="Lascia il messaggio nel composer">Annulla</button>
-        </div>
         <!--
           ⛔⛔ 11/09 — SOTTO IL COMPOSER NON SI LEGGE PIÙ NIENTE. Owner, con la sua schermata e una
           freccia sulla riga: «la scritta 87,7k token · 3 giri sotto il composer la puoi rimuovere,
@@ -1726,10 +1677,7 @@ export function registraSessione(sessione) {
 <div class="overlay-layer overlay-layer--modal" id="veloEliminaModello" data-c="OverlayLayer" hidden><div class="talos-dialog talos-dialog--medium" data-c="Dialog" role="dialog" aria-modal="true" aria-labelledby="titoloveloEliminaModello"><button data-t-attr="[aria-label]modello.deleteModel.resizeTheWindowWidth;[title]modello.deleteModel.dragOrUseThe" type="button" class="talos-resizer talos-resizer--dialog talos-resizer--dialog-width" data-c="Resizer" data-dialog-resize="width" aria-label="Ridimensiona larghezza della finestra" title="Trascina o usa le frecce · doppio clic per la misura normale"></button><button data-t-attr="[aria-label]modello.deleteModel.resizeTheWindowHeight;[title]modello.deleteModel.dragOrUseThe" type="button" class="talos-resizer talos-resizer--dialog talos-resizer--dialog-height" data-c="Resizer" data-dialog-resize="height" aria-label="Ridimensiona altezza della finestra" title="Trascina o usa le frecce · doppio clic per la misura normale"></button><button data-t-attr="[aria-label]modello.deleteModel.resizeTheWindowWidth2;[title]modello.deleteModel.dragOrUseThe" type="button" class="talos-resizer talos-resizer--dialog talos-resizer--dialog-both" data-c="Resizer" data-dialog-resize="both" aria-label="Ridimensiona larghezza e altezza della finestra" title="Trascina o usa le frecce · doppio clic per la misura normale"></button><div class="talos-dialog__header"><div class="talos-grow"><span class="talos-eyebrow">TALOS</span><h2 data-t="modello.deleteModel.deleteModel" class="talos-dialog__title" id="titoloveloEliminaModello">Elimina modello</h2></div><button data-t-attr="[aria-label]modello.deleteModel.closeDeleteModel" class="talos-button talos-button--secondary talos-icon-button" data-chiudi="veloEliminaModello" aria-label="Chiudi Elimina modello"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div><div class="talos-dialog__body"><p data-t="modello.deleteModel.removesTheSelectedModel">Rimuove il modello selezionato dal disco. Dovrai scaricarlo di nuovo per usarlo.</p></div><div class="talos-dialog__footer"><button data-t="modello.deleteModel.cancel" class="talos-button talos-button--secondary" data-chiudi="veloEliminaModello">Annulla</button><button data-t="modello.deleteModel.deleteFromDisk" class="talos-button talos-button--danger" data-lab-dialog-action="elimina">Elimina dal disco</button></div></div></div>
 <div class="overlay-layer overlay-layer--modal" id="veloAnnullaDownload" data-c="OverlayLayer" hidden><div class="talos-dialog talos-dialog--medium" data-c="Dialog" role="dialog" aria-modal="true" aria-labelledby="titoloveloAnnullaDownload"><button data-t-attr="[aria-label]modello.cancelDownload.resizeTheWindowWidth;[title]modello.cancelDownload.dragOrUseThe" type="button" class="talos-resizer talos-resizer--dialog talos-resizer--dialog-width" data-c="Resizer" data-dialog-resize="width" aria-label="Ridimensiona larghezza della finestra" title="Trascina o usa le frecce · doppio clic per la misura normale"></button><button data-t-attr="[aria-label]modello.cancelDownload.resizeTheWindowHeight;[title]modello.cancelDownload.dragOrUseThe" type="button" class="talos-resizer talos-resizer--dialog talos-resizer--dialog-height" data-c="Resizer" data-dialog-resize="height" aria-label="Ridimensiona altezza della finestra" title="Trascina o usa le frecce · doppio clic per la misura normale"></button><button data-t-attr="[aria-label]modello.cancelDownload.resizeTheWindowWidth2;[title]modello.cancelDownload.dragOrUseThe" type="button" class="talos-resizer talos-resizer--dialog talos-resizer--dialog-both" data-c="Resizer" data-dialog-resize="both" aria-label="Ridimensiona larghezza e altezza della finestra" title="Trascina o usa le frecce · doppio clic per la misura normale"></button><div class="talos-dialog__header"><div class="talos-grow"><span class="talos-eyebrow">TALOS</span><h2 data-t="modello.cancelDownload.cancelDownload" class="talos-dialog__title" id="titoloveloAnnullaDownload">Annulla download</h2></div><button data-t-attr="[aria-label]modello.cancelDownload.closeCancelDownload" class="talos-button talos-button--secondary talos-icon-button" data-chiudi="veloAnnullaDownload" aria-label="Chiudi Annulla download"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div><div class="talos-dialog__body"><p data-t="modello.cancelDownload.stopsTheDownloadThe">Interrompe il download. Le parti ricevute restano disponibili per un nuovo tentativo.</p></div><div class="talos-dialog__footer"><button data-t="modello.cancelDownload.continueDownload" class="talos-button talos-button--secondary" data-chiudi="veloAnnullaDownload">Continua download</button><button data-t="modello.cancelDownload.cancelDownload" class="talos-button talos-button--danger" data-lab-dialog-action="annulla">Annulla download</button></div></div></div>
 <div class="overlay-layer overlay-layer--modal" id="veloFileModello" data-c="OverlayLayer" hidden><div class="talos-dialog talos-dialog--medium" data-c="Dialog" role="dialog" aria-modal="true" aria-labelledby="titoloveloFileModello"><button data-t-attr="[aria-label]modello.modelFiles.resizeTheWindowWidth;[title]modello.modelFiles.dragOrUseThe" type="button" class="talos-resizer talos-resizer--dialog talos-resizer--dialog-width" data-c="Resizer" data-dialog-resize="width" aria-label="Ridimensiona larghezza della finestra" title="Trascina o usa le frecce · doppio clic per la misura normale"></button><button data-t-attr="[aria-label]modello.modelFiles.resizeTheWindowHeight;[title]modello.modelFiles.dragOrUseThe" type="button" class="talos-resizer talos-resizer--dialog talos-resizer--dialog-height" data-c="Resizer" data-dialog-resize="height" aria-label="Ridimensiona altezza della finestra" title="Trascina o usa le frecce · doppio clic per la misura normale"></button><button data-t-attr="[aria-label]modello.modelFiles.resizeTheWindowWidth2;[title]modello.modelFiles.dragOrUseThe" type="button" class="talos-resizer talos-resizer--dialog talos-resizer--dialog-both" data-c="Resizer" data-dialog-resize="both" aria-label="Ridimensiona larghezza e altezza della finestra" title="Trascina o usa le frecce · doppio clic per la misura normale"></button><div class="talos-dialog__header"><div class="talos-grow"><span class="talos-eyebrow">TALOS</span><h2 data-t="modello.modelFiles.repositoryFiles" class="talos-dialog__title" id="titoloveloFileModello">File del repository</h2></div><button data-t-attr="[aria-label]modello.modelFiles.closeRepositoryFiles" class="talos-button talos-button--secondary talos-icon-button" data-chiudi="veloFileModello" aria-label="Chiudi File del repository"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div><div class="talos-dialog__body"><p data-t="modello.modelFiles.revisionToCheckBefore" class="talos-muted">Revisione da verificare prima del download</p><div class="talos-card talos-list"><button data-t="modello.modelFiles.qwen38bQ4K" class="talos-list-row" data-lab-file="0"><svg class="i" aria-hidden="true"><use href="#i-doc"/></svg> Qwen3-8B-Q4_K_M.gguf · 5,2 GB</button><button data-t="modello.modelFiles.qwen38bQ80" class="talos-list-row" data-lab-file="1"><svg class="i" aria-hidden="true"><use href="#i-doc"/></svg> Qwen3-8B-Q8_0.gguf · 8,5 GB</button><button data-t="modello.modelFiles.qwen38bF16Gguf" class="talos-list-row" data-lab-file="2"><svg class="i" aria-hidden="true"><use href="#i-doc"/></svg> Qwen3-8B-F16.gguf · 16,4 GB</button></div></div><div class="talos-dialog__footer"><span data-t="modello.modelFiles.demonstrationDataNoReal" class="talos-dialog__footer-note">Dati dimostrativi · nessuna operazione reale</span></div></div></div>
-    <!-- vendor: il terminale vero (xterm) e il colore del codice (Prism), come nella app originale -->
-    <script src="./vendor/xterm/xterm.js"></script>
-    <script src="./vendor/xterm/addon-fit.js"></script>
-    <script src="./vendor/xterm/addon-webgl.js"></script>
+    <!-- Terminal scripts are loaded by avvio-xterm.js on first use. -->
     <script src="./vendor/prism/prism.js"></script>
     <script type="module" src="./app.js"></script>
   </body>

@@ -24,14 +24,29 @@ test('rows carry the schedule phrase, mode, runs left; the old format is flagged
 });
 
 test('add makes a v2 entry: instructions, the kernel\'s schedule, the mode as the store\'s word, a name from the instructions',async()=>{
-  const f=fakeStore();const facade=createAutomationFacade({projectRoot:'/p',dataRoot:'/d',repoRoot:'/r'},{loadAutomationStore:async()=>f.store as any});
+  const f=fakeStore();const facade=createAutomationFacade({projectRoot:'/p',dataRoot:'/d',repoRoot:'/r'},{loadAutomationStore:async()=>f.store as any,atTerminal:()=>true});
   const row=await facade.add({instructions:'  check the build  ',when:'every 30m',folder:'C:/p'});
-  assert.deepEqual(f.created[0],{nome:'check the build',istruzioni:'check the build',cartella:'C:/p',permessi:'Workspace write',coordinazione:false,pianificazione:{tipo:'ogni-n-minuti',minuti:30},origine:{tipo:'interfaccia'}});
+  assert.deepEqual(f.created[0],{nome:'check the build',istruzioni:'check the build',cartella:'C:/p',permessi:'Workspace write',coordinazione:false,pianificazione:{tipo:'ogni-n-minuti',minuti:30},origine:{tipo:'interfaccia',daDispositivo:false}});
   assert.equal(row.schedule,'every 30m');
   await facade.add({instructions:'x',when:'daily 08:00',folder:'C:/p',mode:'bypassPermissions',model:'zai:glm-5.3-flash',repeat:3,coordination:true,timezone:'UTC',name:'Named'});
-  assert.deepEqual(f.created[1],{nome:'Named',istruzioni:'x',cartella:'C:/p',modello:'zai:glm-5.3-flash',permessi:'Full access',coordinazione:true,pianificazione:{tipo:'giornaliera',ora:'08:00'},fusoOrario:'UTC',ripeti:3,origine:{tipo:'interfaccia'}});
+  assert.deepEqual(f.created[1],{nome:'Named',istruzioni:'x',cartella:'C:/p',modello:'zai:glm-5.3-flash',permessi:'Full access',coordinazione:true,pianificazione:{tipo:'giornaliera',ora:'08:00'},fusoOrario:'UTC',ripeti:3,origine:{tipo:'interfaccia',daDispositivo:false}});
   await assert.rejects(facade.add({instructions:'   ',when:'every 30m',folder:'C:/p'}),{code:'AUTOMATION_INSTRUCTIONS_REQUIRED'});
   assert.equal(nameFromInstructions('a'.repeat(80)).length,60);
+});
+
+/* Row 130: `talos automation add` run by a program (a command of the model, a script) has no terminal of a person: who wrote it stays unsaid. */
+test('add marks the entry as the person\'s only with a real terminal on both sides; without one the author stays unknown',async()=>{
+  const kept=[process.stdin,process.stdout].map(s=>[s,Object.getOwnPropertyDescriptor(s,'isTTY')] as const);
+  const set=(input:unknown,output:unknown)=>{Object.defineProperty(process.stdin,'isTTY',{value:input,configurable:true,writable:true});Object.defineProperty(process.stdout,'isTTY',{value:output,configurable:true,writable:true});};
+  try{
+    for(const[input,output,origin]of[
+      [undefined,undefined,{tipo:'interfaccia'}],[true,undefined,{tipo:'interfaccia'}],[undefined,true,{tipo:'interfaccia'}],[true,true,{tipo:'interfaccia',daDispositivo:false}],
+    ]as const){
+      const f=fakeStore();const facade=createAutomationFacade({projectRoot:'/p',dataRoot:'/d',repoRoot:'/r'},{loadAutomationStore:async()=>f.store as any});
+      set(input,output);await facade.add({instructions:'x',when:'every 30m',folder:'C:/p'});
+      assert.deepEqual(f.created[0].origine,origin,`stdin ${input}, stdout ${output}`);
+    }
+  }finally{for(const[stream,before]of kept){if(before)Object.defineProperty(stream,'isTTY',before);else delete(stream as any).isTTY;}}
 });
 
 test('edit changes only what it is told; the old format refuses edit, history and run, and can be deleted',async()=>{

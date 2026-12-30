@@ -208,6 +208,7 @@ export default {
   'contesto.cacheMotivoAttrezziCaricati': 'sono stati caricati strumenti nuovi',
   'contesto.cacheMotivoSistema': 'sono cambiate le istruzioni',
   'contesto.cacheMotivoCompattazione': 'la conversazione è stata compattata o riscritta',
+  'contesto.cacheMotivoStoriaRiscritta': 'uscite o giri vecchi sono stati accorciati, senza riassunto',
   'contesto.cacheMotivoPausa': 'è scaduta dopo una pausa',
   'contesto.cacheMotivoSconosciuto': 'il fornitore non ha detto perché',
   'contesto.cacheMotivoFornitore': 'la richiesta è andata a un altro fornitore',

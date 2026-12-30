@@ -1,3 +1,4 @@
+import { completaAzioni, pesoAzioniRinviate } from '../../src/components/azioni-di-replay.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -7,6 +8,7 @@ import TESTI_CHAT from '../../src/i18n/testi/chat.js';
 import { bollaPerLaRigiocata } from '../../src/components/bolla-della-persona.js';
 import { EVENTI_DELL_ASSISTENTE } from '../../src/components/pannello/a-lato.js';
 import { leggiAvvisoFileComputerUse } from '../../src/components/avviso-file-computer-use.js';
+import { eRispostaTardiva } from '../../src/components/carte-aperte-durante-il-lavoro.js';
 
 /*
  * ⭐⭐ BUG-24, 06/10/2026 — IL BANCO DELLA FINESTRA DI REPLAY (Mosse 1 del dossier
@@ -147,6 +149,7 @@ function bancoFinestra({ generation = 7, inRigiocata = true, autoFollow = true, 
   const radice = { querySelector: (s) => (s === '#conversation' ? colonna : null) };
   const contesto = {
     window: { requestAnimationFrame: () => 1, cancelAnimationFrame() {} },
+    pesoAzioniRinviate,
     cimaInCoda: null,
     colonnaConversazione: (r) => r?.querySelector('#conversation') ?? null,
     ROOT: () => radice,
@@ -599,7 +602,7 @@ function bancoCambioSessione(b) {
     risorseProcessi: { timer: 0, inVolo: false, letture: 2, vivi: 0, agganciato: true }, // C1 (10/10/2026): CPU e memoria, la lettura riparte al cambio
     $: (selector) => selector === '#conversation' ? b.colonna : null,
   });
-  b.colonna.classList = { remove: niente };
+  b.colonna.classList = { remove: niente, contains: () => false };
   b.colonna.replaceChildren = () => { b.colonna.children = []; };
   for (const nome of ['chiudiGrafoAgenti', 'chiudiLettoreFile', 'chiudiConversazioneFiglia',
     'aggiornaAvanzamentoContesto', 'nascondiAttesaRisposta', 'cancellaRenderMessaggiStreaming',
@@ -754,7 +757,7 @@ function bancoCustodeRipristino({ tabindex = null, velata = false } = {}) {
   /* A1-R2 (07/10/2026): sotto il velo i gesti della persona non contano. Le prove dei gesti parlano di una chat VISIBILE, quindi il
      banco parte senza velo; chi prova il velo lo chiede (`velata: true`). */
   const classes = new Set(velata ? ['is-restoring'] : []);
-  const colonna = { childElementCount: 0, lastElementChild: null,
+  const colonna = { childElementCount: 0, lastElementChild: null, querySelectorAll: () => [],
     classList: { remove: (name) => classes.delete(name), contains: (name) => classes.has(name) } };
   const attributes = new Map(tabindex === null ? [] : [['tabindex', String(tabindex)]]);
   const scroller = { scrollHeight: 2000, clientHeight: 800, dataset: {}, nodeType: 1, tagName: 'DIV',
@@ -769,6 +772,7 @@ function bancoCustodeRipristino({ tabindex = null, velata = false } = {}) {
   const b = {
     $: (selector) => selector === '#conversation' ? colonna : null,
     scrollerConversazione: () => scroller,
+    completaAzioni,
     assicuraCaricamentoCronologia() {},
     testiDelVelo: [], aggiornaTestoCaricamentoLungo(_conversazione, eventi) { b.testiDelVelo.push(eventi); }, // A1-R2
     uscite: [], uscitaVisibile: false, velaRipristinati: 0, // A1-R2: l'uscita offerta dopo 15 s di silenzio vero
@@ -782,6 +786,7 @@ function bancoCustodeRipristino({ tabindex = null, velata = false } = {}) {
     fermaRiarmoRuotaConversazione: null,
     CONVERSATION_FOLLOW_EPSILON_PX: 2,
     calcolaSpazioCodaConversazione: () => 0, chiaveStrutturaleSpazioCoda: () => 'layout',
+    vistaCarta: { sistema: () => null }, portaAllaCarta: () => false, // 27/12/2026: nessuna carta aspetta in questo banco (la regola: carta-in-attesa.test.mjs)
     aggiornaSpazioCodaConversazione() {}, aggiornaPiedeChatDaStato() {},
     runRealeAttivo: () => false,
     fondoConversazioneInVista: () => scroller.scrollHeight - scroller.clientHeight - top <= 40,
@@ -1153,6 +1158,7 @@ function bancoBolleRigiocate({ restoring = false, differito = false } = {}) {
   const conversation = { classList: { contains: c => c === 'is-restoring' && restoring },
     querySelectorAll: () => [] };
   const b = {
+    fermaFondoRipristino: null,
     state: { model: 'modello-fixture', realSession: { generation: 7, inRigiocata: true,
       deferHistoricalRendering: differito, bollaDaMostrare: null, taskBubbleMostrata: false,
       sequenzeViste: new Set(), redirectInvalidatedIds: new Set(), eventiAttrezzi: [],
@@ -1174,6 +1180,8 @@ function bancoBolleRigiocate({ restoring = false, differito = false } = {}) {
     fermaFondoRipristino: () => { counts.stopped += 1; },
     scrollStreamingOutput: () => { counts.writer += 1; },
     eventoPerLoSchermo: event => event, providerRetryUi: { evento() {} },
+    messaggiInAttesa: { disegna() {}, segnaLetto() {}, consegna: (voci) => voci ?? [] }, // riga 316: le sue prove in `messaggi-in-attesa.test.mjs`
+    renderizzaBannerCoda() {},
     ponteBolla: { evento() {} }, // FE-070 (05/11): il ponte verso il canale della bolla ha le sue prove (`ponte-bolla.test.mjs`)
     // row 247 (0.2.8): handleRealEvent hands every event to the chat's edit wait (its tests are in blocchi-modifica-028); the harness
     // lacked it and B24-44..47 died with «modificaDellaChat is not defined» on the CI of PR 126. sessioneDegliEventi is null outside a run.
@@ -1198,7 +1206,7 @@ function bancoBolleRigiocate({ restoring = false, differito = false } = {}) {
     // 29/10/2026 (owner, CONTRATTO-CONTROLLO-SPENTO): la riga del controllo delle scritture spento, nello stesso gestore
     leggiControlloSpento: () => null, aggiornaRigaControlloSpento: () => null,
     // decisione 374 giro 4 (bug24): la riga delle impostazioni del computer use rimesse; il lettore è quello VERO, la riga si conta al confine
-    leggiAvvisoFileComputerUse, aggiornaRigaAvvisoFileComputerUse: (colonna, valore, o) => { righeAvvisoCu.push({ colonna, valore, sessionId: o?.sessionId }); return null; },
+    apiAnnullaFile: () => ({}), leggiAvvisoFileComputerUse, aggiornaRigaAvvisoFileComputerUse: (colonna, valore, o) => { righeAvvisoCu.push({ colonna, valore, sessionId: o?.sessionId }); return null; },
     document: {}, inserisciRigaCompattazione() {},
     chiamataDeiPassi: () => false, // FE-008 (unione del 03/11): la lista dei Passi ha le sue prove; qui nessun evento è dei Passi
     aggiornaAvvisoSogliaContesto() {}, accendiRagionamentiApertiDopoLaStoria() {},
@@ -1222,7 +1230,7 @@ function bancoBolleRigiocate({ restoring = false, differito = false } = {}) {
     aggiornaServerLocali: async () => {}, // owner 27/10/2026: al confine della storia si rilegge lo stato vivo dei server locali
     sommaUsage: () => ({}), aggiornaUsageSessione() {},
     giroPianoProposto: false, legacyPlanCard: null, svuotaSuggerimentoComposer() {},
-    syncRunComposerState() {}, segnaTappaLatenza() {}, mostraRisultatoDelega: () => false, mostraDialogoAgente: () => false, eDialogoAgente: () => false,
+    syncRunComposerState() {}, segnaTappaLatenza() {}, mostraRisultatoDelega: () => false, mostraDialogoAgente: () => false, eDialogoAgente: () => false, eRispostaTardiva,
     segnaGiroNellaSpine() {}, mostraAttesaRisposta() {}, nascondiAttesaRisposta() {},
     programmaRenderAlberoReale() {}, programmaAggiornamentoElencoSessioniReali() {},
     // 24/10/2026, rami: le frecce ‹ n / N › a storia disegnata e il giro della domanda (la finestra dei rami, non questo contratto)
@@ -1868,8 +1876,7 @@ test('A1R2-03 GESTI-SOTTO-IL-VELO: rotella, tasti e scroll durante l attesa non 
   assert.equal(h.custode.disconnected, false, 'sotto il velo la persona non ha niente da leggere: il custode resta');
   assert.equal(h.b.streamingAutoFollow, true, 'e il seguito del fondo resta acceso');
   assert.equal(h.b.streamingUserScrollHold, false);
-  h.frame();
-  assert.equal(h.scroller.scrollTop, h.scroller.scrollHeight - h.scroller.clientHeight, 'il custode riporta al fondo, sotto il velo');
+  h.frame(); // 21/12: coperta la colonna non si impagina e non ha un fondo da tenere; il fondo si prende alla scoperta
   h.b.state.realSession.inRigiocata = false;
   h.advance(200);
   assert.equal(h.classes.has('is-restoring'), false);
@@ -1972,4 +1979,91 @@ test('TROVA-B24-01 RIGIOCATA CHE RIPARTE DOPO UN SALTO DELLA RICERCA: la chat to
   c.state.realSession.inRigiocata = false;
   montaEvento(c);
   assert.equal(c.saltiRichiusi, 1, 'dal vivo la coda cresce e il salto della persona resta');
+});
+
+/* ── APERTURA A FREDDO DELLE CHAT LUNGHE (21/12/2026), lotto 1: il velo cade al confine della storia, non al tic dopo ── */
+test('B24-80 VELO-AL-CONFINE: a storia finita il velo cade subito, in fondo, senza aspettare il timer', () => {
+  const h = bancoCustodeRipristino({ velata: true });
+  h.b.fermaFondoRipristino.storiaFinita?.();
+  assert.equal(h.classes.has('is-restoring'), true, 'a storia ancora in arrivo il velo resta');
+  h.resizeContent(9000);
+  h.b.state.realSession.inRigiocata = false;
+  h.b.fermaFondoRipristino.storiaFinita?.();
+  assert.equal(h.classes.has('is-restoring'), false, 'il velo cade nell istante del confine');
+  assert.equal(h.scroller.scrollTop, 9000 - 800, 'e la chat si vede già in fondo');
+  assert.equal(h.intervals.size, 0, 'la rete da 200 ms ha finito il suo lavoro');
+  const scritture = h.writes;
+  h.b.fermaFondoRipristino.storiaFinita?.();
+  assert.equal(h.writes, scritture, 'un secondo confine (riconnessione) non rifà la scoperta');
+});
+
+test('B24-81 VELO-AL-CONFINE: una generazione vecchia non scopre la chat nuova, e la rete resta', () => {
+  const vecchia = bancoCustodeRipristino({ velata: true });
+  const storiaFinita = vecchia.b.fermaFondoRipristino.storiaFinita;
+  assert.equal(typeof storiaFinita, 'function', 'il custode si fa avvisare dal confine');
+  vecchia.b.state.realSession.generation = 8;
+  vecchia.b.state.realSession.inRigiocata = false;
+  storiaFinita();
+  assert.equal(vecchia.classes.has('is-restoring'), true, 'il velo della chat nuova non si tocca');
+  const sola = bancoCustodeRipristino({ velata: true });
+  sola.b.state.realSession.inRigiocata = false;
+  sola.advance(200);
+  assert.equal(sola.classes.has('is-restoring'), false, 'senza avviso la rete da 200 ms scopre lo stesso');
+});
+
+test('B24-82 VELO-AL-CONFINE: il confine avvisa il custode per ULTIMO, dopo tutti i disegni della storia', () => {
+  const h = bancoBolleRigiocate({ differito: true });
+  const avvisi = [];
+  h.b.fermaFondoRipristino = Object.assign(() => {}, { storiaFinita: () => avvisi.push({
+    inRigiocata: h.b.state.realSession.inRigiocata, colorati: h.counts.colorati, segmenti: h.counts.segmenti,
+    inspector: h.counts.inspector, testata: h.counts.testata, piede: h.counts.piede }) });
+  h.b.handleRealEvent({ type: 'CUSTOM', name: 'talos.fine-rigiocata' }, 7);
+  assert.deepEqual(avvisi, [{ inRigiocata: false, colorati: 1, segmenti: 1, inspector: 1, testata: 1, piede: 1 }]);
+});
+
+/* ── Lotto 3: sotto il velo niente impaginazione, e la finestra dei turni lavora solo ai confini di turno ── */
+test('B24-83 SOTTO-IL-VELO: mutazioni e scroll a zero non leggono, non scrivono e non spengono il seguito', () => {
+  const h = bancoCustodeRipristino({ velata: true });
+  let letture = 0; let altezza = 2000;
+  Object.defineProperty(h.scroller, 'scrollHeight', { get() { letture += 1; return altezza; }, set(v) { altezza = v; } });
+  for (let i = 0; i < 20; i += 1) { h.requestBottom(); h.humanScroll(0); h.emit('scroll'); h.frame(); }
+  assert.equal(letture, 0, 'nessuna lettura del layout mentre la storia arriva');
+  assert.equal(h.writes, 0, 'nessuna scrittura dello scorrimento');
+  assert.equal(h.b.streamingAutoFollow, true, 'la colonna nascosta torna a zero: non è la persona, la finestra resta accesa');
+  altezza = 9000;
+  h.b.state.realSession.inRigiocata = false;
+  h.b.fermaFondoRipristino.storiaFinita();
+  h.emit('scroll');
+  assert.equal(h.classes.has('is-restoring'), false);
+  assert.equal(h.scroller.scrollTop, 9000 - 800, 'scoperta la chat, il fondo è quello vero');
+  assert.equal(h.b.streamingAutoFollow, true);
+});
+
+test('B24-84 SOTTO-IL-VELO: chi ferma il ripristino a metà trova la chat in fondo, non in cima', () => {
+  const h = bancoCustodeRipristino({ velata: true });
+  h.b.fermaFondoRipristino();
+  assert.equal(h.classes.has('is-restoring'), false);
+  assert.equal(h.scroller.scrollTop, 2000 - 800);
+  const visibile = bancoCustodeRipristino();
+  visibile.b.fermaFondoRipristino();
+  assert.equal(visibile.writes, 0, 'su una chat già visibile fermarsi non muove niente');
+});
+
+test('B24-85 FINESTRA-AI-CONFINI: gli eventi dentro lo stesso turno non ricontano i turni', () => {
+  const c = bancoFinestra({ generation: 7, inRigiocata: true, peso: 100, pavimento: 3, pagina: 100 });
+  let conteggi = 0;
+  const vera = c.colonna;
+  const spia = new Proxy(vera, { get(t, k) { if (k === 'children') conteggi += 1; const v = Reflect.get(t, k, t); return typeof v === 'function' ? v.bind(t) : v; } });
+  c.colonnaConversazione = () => spia;
+  for (let i = 1; i <= 10; i += 1) {
+    vera.append(turnoFinto({ nome: `g${i}`, nodi: 60, altezza: 100 }));
+    for (let k = 0; k < 50; k += 1) c.aggiornaFinestraReplay();
+  }
+  assert.ok(conteggi <= 10, `un conteggio per turno, non per evento: ${conteggi} su 500 eventi`);
+  assert.ok(c.turniFuoriFinestra.length > 0, 'e la finestra smonta come prima');
+});
+
+test('B24-86 SOTTO-IL-VELO: il foglio salta l impaginazione del contenuto coperto', () => {
+  const foglio = readFileSync(new URL('../../src/styles/index.css', import.meta.url), 'utf8');
+  assert.match(foglio, /^#conversation\.is-restoring\{content-visibility:hidden\}/m);
 });

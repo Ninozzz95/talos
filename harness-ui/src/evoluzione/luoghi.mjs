@@ -23,8 +23,7 @@ export const REGIONI_DI_TALOS = Object.freeze(['talos:finestra', 'talos:barra', 
 export const LUOGHI_FUORI_DAL_REGISTRO = Object.freeze(['talos:modo-sicuro', 'talos:prima-accensione']);
 /** Le difese: sul posto e sulla misura si decide, sull'aspetto no. */
 const DIFESE = Object.freeze({ 'talos:carte': ['disposizione', 'sposta'], 'talos:segno': ['disposizione', 'sposta'] });
-const TIPI_DI_POSTO = new Set(['voce', 'pagina', 'pannello', 'impostazioni', 'chat', 'comando', 'home', 'barra-del-titolo', 'barra-di-stato', 'finestra', 'regione',
-  'libero']);
+import { TIPI_DI_POSTO } from '../kernel/contratto-creazioni.mjs';
 const LUOGO = /^(?:talos:[a-z][a-z0-9-]*(?:\/[a-z0-9][a-z0-9-]*)*|creazione:crz_[0-9A-Za-z]{6,40}\/[A-Za-z_][A-Za-z0-9_]{0,63}|libero)$/u;
 
 /** Un registro nuovo, con le parti di TALOS già dentro. */
@@ -50,7 +49,7 @@ export function creaRegistroDeiLuoghi() {
     elenco: () => [...luoghi.keys()],
     /** Un posto del manifesto (`schema.mjs`, `POSTO`): il tipo noto, ogni luogo nominato esistente. */
     controllaPosto(posto) {
-      if (!posto || typeof posto !== 'object' || !TIPI_DI_POSTO.has(posto.tipo)) return no('postoNonValido', 'tipo');
+      if (!posto || typeof posto !== 'object' || !TIPI_DI_POSTO.includes(posto.tipo)) return no('postoNonValido', 'tipo');
       for (const k of ['luogo', 'dopo', 'prima']) if (posto[k] !== undefined && !esiste(posto[k])) return no('postoNonValido', k);
       return { ok: true };
     },

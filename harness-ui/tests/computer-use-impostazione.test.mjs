@@ -15,7 +15,7 @@ import { creaImpostazioneComputerUse, SCHEMA_IMPOSTAZIONE_COMPUTER_USE } from '.
 import { porteDelComputerUse, TESTO_COMPUTER_USE_SPENTO } from '../src/computer-use/interruttore.mjs';
 import { createHttpApp } from '../src/http-app.mjs';
 import { creaOperazioni } from '../src/remoto/operazioni.mjs';
-import { cartaAncheInAccessoPieno } from '../src/kernel/impostazioni-app.mjs';
+import { cartaSoloDellaPersona } from '../src/kernel/impostazioni-app.mjs';
 import { creaServizioImpostazioni } from '../src/impostazioni/servizio-impostazioni.mjs';
 import { creaCopiaFinestra } from '../src/impostazioni/copia-finestra.mjs';
 import { creaFontiDelServer } from '../src/impostazioni/fonti-impostazioni.mjs';
@@ -46,18 +46,18 @@ test('CU-SET-01: di serie SPENTO (decisione 310); la scelta salvata vince anche 
   const c = cartella(t);
   const file = join(c, '.computer-use-impostazione.json');
   assert.equal(creaImpostazioneComputerUse({ file }).acceso(), false, 'di serie spento (decisione 310): nessuna scelta salvata, nessun computer use');
-  assert.deepEqual(await creaImpostazioneComputerUse({ file }).leggi(), { acceso: false }, 'e la schermata legge spento');
+  assert.deepEqual(await creaImpostazioneComputerUse({ file }).leggi(), { acceso: false, disegni: true }, 'e la schermata legge spento, coi disegni pronti (owner 28/12/2026)');
   assert.equal(creaImpostazioneComputerUse({ file, diSerie: false }).acceso(), false);
   assert.equal(creaImpostazioneComputerUse({ file, diSerie: 'true' }).acceso(), false, 'un valore di serie strano non accende');
   const imp = creaImpostazioneComputerUse({ file, diSerie: true });
-  assert.deepEqual(await imp.leggi(), { acceso: true });
+  assert.deepEqual(await imp.leggi(), { acceso: true, disegni: true });
   assert.equal(existsSync(file), false, 'leggere non scrive');
-  assert.deepEqual(await imp.scrivi({ acceso: false }), { acceso: false });
+  assert.deepEqual(await imp.scrivi({ acceso: false }), { acceso: false, disegni: true });
   assert.equal(imp.acceso(), false, 'vale dalla chiamata dopo');
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { schema: SCHEMA_IMPOSTAZIONE_COMPUTER_USE, acceso: false });
   const dopoIlRiavvio = creaImpostazioneComputerUse({ file, diSerie: true });
   assert.equal(dopoIlRiavvio.acceso(), false, 'la scelta salvata vince sul valore di serie');
-  assert.deepEqual(await dopoIlRiavvio.leggi(), { acceso: false });
+  assert.deepEqual(await dopoIlRiavvio.leggi(), { acceso: false, disegni: true });
   await dopoIlRiavvio.scrivi({ acceso: true });
   assert.equal(dopoIlRiavvio.acceso(), true);
   assert.equal(creaImpostazioneComputerUse({ file, diSerie: false }).acceso(), true, 'riacceso dalla persona: il valore di serie spento non conta');
@@ -89,7 +89,7 @@ test('CU-SET-03: un file illeggibile non decide per la persona: vale il valore d
     const avvisi = [];
     const imp = creaImpostazioneComputerUse({ file, diSerie, avvisa: (m) => avvisi.push(m) });
     assert.equal(imp.acceso(), diSerie, testo);
-    assert.deepEqual(await creaImpostazioneComputerUse({ file, diSerie, avvisa: () => {} }).leggi(), { acceso: diSerie }, `${testo} (leggi)`);
+    assert.deepEqual(await creaImpostazioneComputerUse({ file, diSerie, avvisa: () => {} }).leggi(), { acceso: diSerie, disegni: true }, `${testo} (leggi)`);
     assert.equal(avvisi.length, 1, testo);
     assert.match(avvisi[0], /unreadable/u);
   }
@@ -107,10 +107,10 @@ test('CU-SET-04: la rotta GET/POST — un campo solo, sì o no; 503 senza magazz
   const imp = creaImpostazioneComputerUse({ file: join(c, 'imp.json'), diSerie: true });
   const chiedi = await server(t, { impostazioneComputerUse: imp });
   const prima = await chiedi(URL_IMP);
-  assert.deepEqual([prima.stato, prima.json?.data], [200, { acceso: true }]);
+  assert.deepEqual([prima.stato, prima.json?.data], [200, { acceso: true, disegni: true }]);
   const spegni = await chiedi(URL_IMP, 'POST', { acceso: false });
   assert.equal(spegni.stato, 200);
-  assert.deepEqual(spegni.json.data, { acceso: false });
+  assert.deepEqual(spegni.json.data, { acceso: false, disegni: true });
   assert.equal(imp.acceso(), false);
   assert.equal((await chiedi(URL_IMP)).json.data.acceso, false);
   for (const male of [{ acceso: 'true' }, { acceso: true, schema: 'x' }, {}, { acceso: 0 }, [true]]) {
@@ -172,7 +172,7 @@ test('CU-SET-05: dal vivo l\'ospite rilegge l\'interruttore a OGNI chiamata; spe
   assert.match((await fisso.perNucleo.ospiteComputerUseFn('computer_use', { task: 'x' }, { fase: 'esegui', sessione })).testo, /not available on this computer/u);
 });
 
-test('CU-SET-06: app_settings — la voce tools.computerUse è del gruppo sicurezza (la carta c\'è sempre, anche in accesso pieno) e scrive lo stesso magazzino; di serie spenta', async (t) => {
+test('CU-SET-06: app_settings — la voce tools.computerUse è del gruppo sicurezza (la carta c\'è fuori dall\'accesso pieno, owner 20/12/2026) e scrive lo stesso magazzino; di serie spenta', async (t) => {
   const c = cartella(t);
   const imp = creaImpostazioneComputerUse({ file: join(c, 'imp.json') });
   assert.equal(imp.acceso(), false, 'di serie spento');
@@ -190,7 +190,7 @@ test('CU-SET-06: app_settings — la voce tools.computerUse è del gruppo sicure
       changes: [{ key: 'tools.computerUse', value: valore }] };
     const carta = await fn('app_settings', arg, { fase: 'anteprima', toolCallId: id });
     assert.equal(carta.carta, true, `la carta c'è sempre (${valore})`);
-    assert.equal(cartaAncheInAccessoPieno(carta.azione), true, `anche in accesso pieno: il modello non lo accende da solo (${valore})`);
+    assert.equal(cartaSoloDellaPersona(carta.azione), true, `quella carta la approva solo la persona, mai un sì automatico (${valore})`);
     assert.deepEqual(carta.azione.cambi.map((x) => [x.chiave, x.prima, x.dopo, x.gruppo]), [['tools.computerUse', !valore, valore, 'sicurezza']]);
     assert.equal(imp.acceso(), !valore, 'la carta da sola non cambia niente');
     const fatto = await fn('app_settings', arg, { fase: 'esegui', toolCallId: id });

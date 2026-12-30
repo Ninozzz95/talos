@@ -55,7 +55,7 @@ test('RIP-01 dal gancio del kernel: foto prima di scrivere, impronta dopo; annul
     const esito = await b.finta.input.hookFn({ tipo: 'pre_tool_call', azione: 'scrivi', argomenti: { percorso: 'a.txt' }, giro: 1 });
     assert.equal(esito?.consentito, true, 'il gancio risponde come prima');
     await writeFile(join(b.progetto, 'a.txt'), 'dopo\n');
-    await b.finta.input.hookFn({ tipo: 'post_tool_call', azione: 'scrivi', esito: 'ok', giro: 1 });
+    await b.finta.input.hookFn({ tipo: 'post_tool_call', azione: 'scrivi', esito: 'written: a.txt', giro: 1 });
     const el = await b.registro.puntiDiRipristinoDi(b.sessionId);
     assert.deepEqual(el.punti.map((p) => [p.turno, p.annullabile]), [[1, true]]);
     assert.ok(Number.isSafeInteger(el.punti[0].seqAvvio) && el.punti[0].seqAvvio >= 1, 'il punto sa a quale messaggio a schermo appartiene (giro:<sequenza>)');
@@ -71,6 +71,27 @@ test('RIP-01 dal gancio del kernel: foto prima di scrivere, impronta dopo; annul
     assert.equal((await readFile(join(b.progetto, 'a.txt'), 'utf8')), 'prima\n');
   } finally { await b.via(); }
 });
+
+for (const [nome, esito, diTalos] of [
+  ['NO CHANGE', 'NO CHANGE. a.txt already has this content.', false],
+  ['AMBIGUOUS', 'AMBIGUOUS. The text appears 2 times in a.txt.', false],
+  ['written', 'written: a.txt', true],
+]) {
+  test(`RIP-01-bis dal gancio del kernel, esito «${nome}»: il file ${diTalos ? 'è di TALOS e si rimette' : 'cambiato dalla persona resta suo'}`, async () => {
+    const b = await banco();
+    try {
+      await b.finta.input.hookFn({ tipo: 'pre_tool_call', azione: 'scrivi', argomenti: { percorso: 'a.txt' }, giro: 1 });
+      await writeFile(join(b.progetto, 'a.txt'), 'nuovo\n');
+      await b.finta.input.hookFn({ tipo: 'post_tool_call', azione: 'scrivi', esito, giro: 1 });
+      b.finta.concludi();
+      await b.registro.attendiAssestamento?.(b.sessionId);
+      const ant = await b.registro.anteprimaAnnulla(b.sessionId, 1);
+      assert.deepEqual(ant.ripristina.map((x) => x.percorso), diTalos ? ['a.txt'] : []);
+      await b.registro.annullaModifiche(b.sessionId, 1);
+      assert.equal(await readFile(join(b.progetto, 'a.txt'), 'utf8'), diTalos ? 'prima\n' : 'nuovo\n');
+    } finally { await b.via(); }
+  });
+}
 
 test('RIP-02 al contrario: un attrezzo che NON scrive non fa foto', async () => {
   const b = await banco();
@@ -147,7 +168,7 @@ async function primoGiroCheScrive(b) {
   const hook = b.finta.giro(0).input.hookFn;
   await hook({ tipo: 'pre_tool_call', azione: 'scrivi', argomenti: { percorso: 'a.txt' }, giro: 1 });
   await writeFile(join(b.progetto, 'a.txt'), 'dopo\n');
-  await hook({ tipo: 'post_tool_call', azione: 'scrivi', esito: 'ok', giro: 1 });
+  await hook({ tipo: 'post_tool_call', azione: 'scrivi', esito: 'written: a.txt', giro: 1 });
   b.finta.concludi(0);
   await b.registro.attendiAssestamento?.(b.sessionId);
 }
@@ -204,7 +225,7 @@ test('RIP-08 il turno della richiesta non conta: anche se il modello vi ha già 
     const giro = b.finta.giro(1).input;
     await giro.hookFn({ tipo: 'pre_tool_call', azione: 'scrivi', argomenti: { percorso: 'b.txt' }, giro: 1 });
     await writeFile(join(b.progetto, 'b.txt'), 'scritto in questo turno\n');
-    await giro.hookFn({ tipo: 'post_tool_call', azione: 'scrivi', esito: 'ok', giro: 1 });
+    await giro.hookFn({ tipo: 'post_tool_call', azione: 'scrivi', esito: 'written: b.txt', giro: 1 });
     const anteprima = await giro.onAnnullaFileFn('file_changes_undo', {}, { fase: 'anteprima' });
     assert.deepEqual(anteprima.azione.ripristina.map((x) => x.percorso).sort(), ['a.txt', 'b.txt'], 'dal punto del turno 1: tutto ciò che è venuto dopo');
   } finally { await b.via(); }

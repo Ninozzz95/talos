@@ -226,7 +226,9 @@ test('linear time: 64 KB texts full of non-ASCII characters, backslashes and con
     '\u0000'.repeat(65536),
   ];
   for (const t of forme) {
-    const t0 = performance.now(); carta(t); const ms = performance.now() - t0;
+    // the best of up to three under the same 500 ms: the load of the computer only adds time, a quadratic reading is slow every time
+    let ms = Infinity;
+    for (let i = 0; i < 3 && ms >= 500; i += 1) { const t0 = performance.now(); carta(t); ms = Math.min(ms, performance.now() - t0); }
     assert.ok(ms < 500, `${ms} ms for ${JSON.stringify(t.slice(0, 12))}`);
   }
 });

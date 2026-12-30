@@ -11,7 +11,7 @@ import {findNestedRepositories,resolveWorkspaceIdentity} from '../../src/securit
 
 const BACKSLASH=String.fromCharCode(92);
 
-function io(){const out:string[]=[];const err:string[]=[];return{out,err,api:{writeOut:(s:string)=>out.push(s),writeErr:(s:string)=>err.push(s),stdinIsTTY:false,stdoutIsTTY:false,readStdin:async()=>''}};}
+function io(){const out:string[]=[];const err:string[]=[];return{out,err,api:{writeOut:(s:string)=>out.push(s),writeErr:(s:string)=>err.push(s),stdinIsTTY:true,stdoutIsTTY:true,readStdin:async()=>'',readLine:async()=>'y'}};}
 function context(projectRoot:string,trustRoot:string){const x=io();return{x,ctx:{invocation:{outputFormat:'json'},io:x.api,projectRoot,repoRoot:projectRoot,paths:{trust:{projects:trustRoot}},createRuntimeContext:async()=>{throw new Error('runtime must not start');}} as any};}
 function lastJson(x:ReturnType<typeof io>){return JSON.parse(x.out.pop()!);}
 async function exists(pathname:string){try{await access(pathname);return true;}catch{return false;}}

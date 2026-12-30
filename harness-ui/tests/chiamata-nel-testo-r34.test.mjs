@@ -193,22 +193,26 @@ test('R34-14 il predicato «modello locale» segue il REGISTRO (niente elenco a 
   for (const m of ['z-ai/glm-5.3-flash', 'chatgpt:gpt-6-luna', 'openrouter:qwen/qwen3.7-flash', '', null]) assert.equal(eModelloLocale(m), false, String(m))
 })
 
-test('R34-16 condizione del Mobile: il registro dei fornitori (ora importato dal nucleo, che gira anche sul telefono) è una TABELLA pura — niente env, file o import al caricamento', async () => {
+test('R34-16 condizione del Mobile: il registro dei fornitori (ora importato dal nucleo, che gira anche sul telefono) è una TABELLA pura — niente env, file o rete al caricamento, e importa solo tabelle pure di `fornitori/`', async () => {
   const { readFileSync } = await import('node:fs')
-  const codiceDi = (rel) => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '').replace(/(^|[^:])\/\/.*$/gmu, '$1')
-  const VIETATO = /\bprocess\.|\brequire\(|\bimport\(|\bDeno\.|\bfetch\(/u
-  const codice = codiceDi('provider-registry.mjs')
-  /* 0b8282c08 (Tencent) and da95d31e3 (its error class) split the table: the registry may import these two pieces and nothing else,
-     and each of them passes the whole check the registry passed before, «no import» included. */
-  const PEZZI = ['./fornitori/errore-registro.mjs', './fornitori/tencent.mjs']
-  const importati = [...codice.matchAll(/(?:\bfrom|(?:^|;)\s*import)\s*['"]([^'"]+)['"]/gmu)].map((m) => m[1]).sort()
-  assert.deepEqual(importati, PEZZI, 'nessun altro import')
-  assert.doesNotMatch(codice, VIETATO, 'niente ambiente, file o rete')
-  for (const pezzo of PEZZI) {
-    const suo = codiceDi(pezzo.slice(2))
-    assert.doesNotMatch(suo, /(?:^|;)\s*import\b|\bfrom\s*['"]/mu, `${pezzo}: nessun import`)
-    assert.doesNotMatch(suo, VIETATO, `${pezzo}: niente ambiente, file o rete`)
+  /* 0b8282c08 (18/12) e da95d31e3 (19/12): due pezzi della tabella stanno in `fornitori/`. La regola vale per tutta la catena degli import. */
+  const visti = new Set()
+  const controlla = (url) => {
+    if (visti.has(url.href)) return
+    visti.add(url.href)
+    const codice = readFileSync(url, 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '').replace(/(^|[^:])\/\/.*$/gmu, '$1')
+    assert.doesNotMatch(codice, /\bprocess\.|\brequire\(|\bimport\(|\bDeno\.|\bfetch\(/u, `niente ambiente, file o rete: ${url.pathname}`)
+    const importi = [...codice.matchAll(/^\s*(?:import|export)\s(?:[^'";]*?\sfrom\s*)?['"]([^'"]+)['"]/gmu)].map((m) => m[1])
+    assert.equal(importi.length, (codice.match(/^\s*import\s|^\s*export\s[^'";=(]*\sfrom\s/gmu) ?? []).length, 'ogni import è stato letto')
+    for (const da of importi) {
+      assert.match(da, /^\.\/(?:fornitori\/)?[a-z-]+\.mjs$/u, `solo pezzi della tabella: ${da}`)
+      const figlio = new URL(da, url)
+      assert.match(figlio.pathname, /\/src\/fornitori\/[a-z-]+\.mjs$/u, `solo pezzi della tabella: ${da}`)
+      controlla(figlio)
+    }
   }
+  controlla(new URL('../src/provider-registry.mjs', import.meta.url))
+  assert.ok(visti.size >= 3, 'la catena è stata seguita davvero')
 })
 
 test('R34-15 un falso attacco presto in una risposta lunghissima: oltre 64 KB il trattenuto torna testo, niente resta in memoria', async () => {

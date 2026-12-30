@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { descriviCoda, descriviDialogoAgente } from '../../src/components/coda-messaggi.js';
+import { descriviDialogoAgente, descriviVoceDiCoda } from '../../src/components/coda-messaggi.js';
 
 /*
  * ⛔⛔ A12 (08/10/2026, bugfixer) — il messaggio di un agente all'altro (domanda della figlia, domanda del padre, risposta della
@@ -41,14 +41,14 @@ test('A12-04 — AL CONTRARIO: un contratto illeggibile o di un altro schema non
   assert.equal(descriviDialogoAgente('ciao', { sessioneId: PADRE }), null);
   assert.equal(descriviDialogoAgente(`frase\n${JSON.stringify({ schema: 'talos.subagent-result.v1', requestId: 'x', questionUntrusted: 'q', direction: 'child-to-parent' })}`), null);
   assert.equal(descriviDialogoAgente(messaggio('di-lato', 'q')), null);
-  const persona = descriviCoda({ voci: [{ id: 'a', testo: 'poi aggiorna il README', immagini: 0 }] });
-  assert.equal(persona.testo, '«poi aggiorna il README»', 'il messaggio della persona in coda è cambiato');
+  const persona = descriviVoceDiCoda({ id: 'a', testo: 'poi aggiorna il README', immagini: 0 });
+  assert.equal(persona.testo, 'poi aggiorna il README', 'il messaggio della persona in coda è cambiato');
 });
 
-test('A12-05 — il banner della coda: la domanda di un agente in coda si legge come tale, senza il suo testo tecnico', () => {
-  const d = descriviCoda({ voci: [{ id: 'c1', testo: messaggio('child-to-parent', 'Quale file leggo prima?'), immagini: 0, origine: 'agent-dialogue', childId: FIGLIA }] }, { sessioneId: PADRE });
+test('A12-05 — i messaggi in attesa: la domanda di un agente in coda si legge come tale, senza il suo testo tecnico', () => {
+  const d = descriviVoceDiCoda({ id: 'c1', testo: messaggio('child-to-parent', 'Quale file leggo prima?'), immagini: 0, origine: 'agent-dialogue', childId: FIGLIA }, { sessioneId: PADRE });
   assert.equal(d.testo, 'Domanda del sotto-agente · «Quale file leggo prima?»');
-  senzaTecnica(`${d.testo} ${d.titoloTesto}`);
-  const rotto = descriviCoda({ voci: [{ id: 'c2', testo: 'An agent\'s question {rotto', immagini: 0, origine: 'agent-dialogue', childId: FIGLIA }] }, { sessioneId: PADRE });
+  senzaTecnica(d.testo);
+  const rotto = descriviVoceDiCoda({ id: 'c2', testo: 'An agent\'s question {rotto', immagini: 0, origine: 'agent-dialogue', childId: FIGLIA }, { sessioneId: PADRE });
   assert.equal(rotto.testo, 'Messaggio di un altro agente', 'un contratto rotto mostra il suo testo tecnico o virgolette vuote');
 });

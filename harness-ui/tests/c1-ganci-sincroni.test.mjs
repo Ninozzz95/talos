@@ -146,6 +146,71 @@ test('C1-GANCI-09: AL CONTRARIO: Stop while the hooks fail stays a Stop: no turn
   assert.equal(righeDelRipiego(ricevuti).length, 0);
 });
 
+/* Same family as R116-11: the kernel reads the workspace context before it announces the turn, so RunStarted comes AFTER avviaSessioneFn returns.
+   A row about a turn waits for that RunStarted; a turn that never announces itself takes its rows with it. */
+function nucleoLento(contextHooksFn, storie = []) {
+  const stato = { muto: false, giro: 0 };
+  const registro = createSessionRegistry({
+    avviaSessioneFn: async (input) => {
+      const giro = (stato.giro += 1); const muto = stato.muto; const storia = storie[giro - 1] ?? [];
+      await passa(10);
+      if (muto) throw new Error('the workspace context could not be read');
+      input.onEvento({ type: 'RunStarted', threadId: 't', runId: `r${giro}` });
+      input.onEvento({ type: 'RunFinished', runId: `r${giro}`, outcome: { type: 'success' } });
+      return { ok: true, esito: { comeFinita: 'concluso', messaggiFinali: [{ role: 'user', content: 'c' }, ...storia, { role: 'assistant', content: 'r' }] } };
+    },
+    preparaEsecuzioneFn: preparaEsecuzioneFinta, modello: 'm', chiave: 'k', motoreContestoPerNuoveFn: () => 'engine', giroUsaIlMotoreFn: giroUsaIlMotore({}), contextHooksFn,
+  });
+  const { sessionId } = registro.avvia('task-vero'); const ricevuti = [];
+  registro.iscriviti(sessionId, (e) => ricevuti.push(e));
+  return { registro, sessionId, ricevuti, stato };
+}
+/** For each matching row, the runId of the turn it was written in (the last RunStarted before it). */
+const giroDelleRighe = (eventi, scegli) => eventi.flatMap((e, i) => (scegli(e) ? [eventi.slice(0, i).findLast((x) => x.type === 'RunStarted')?.runId ?? null] : []));
+const eRipiego = (e) => e.name === 'talos.compattazione' && e.value?.motivo === 'ripiego';
+const eRecupero = (e) => e.type === 'StateDelta' && e.delta?.[0]?.path === '/recuperoCronologia';
+const CHIAMATA_ROTTA = [{ role: 'assistant', content: '', tool_calls: [{ id: 'a1', type: 'function', function: { name: 'leggi', arguments: '{"percorso":' } }] }, { role: 'tool', tool_call_id: 'a1', content: 'x' }];
+
+test('RIGHE-DOPO-INIZIO-01: the broken hooks line waits for a late RunStarted, on the first turn and on a resumed one', async () => {
+  const codici = ['CTX_A', 'CTX_B'];
+  const { registro, sessionId, ricevuti } = nucleoLento(async () => { throw archivioRotto(codici.shift()); });
+  await passa(80); registro.resume(sessionId, 'ancora'); await passa(80);
+  assert.deepEqual(giroDelleRighe(ricevuti, eRipiego), ['r1', 'r2']);
+});
+
+test('RIGHE-DOPO-INIZIO-02: a turn that fails before its RunStarted drops the line; the next turn says it once, as its own', async () => {
+  const { registro, sessionId, ricevuti, stato } = nucleoLento(async () => { if (stato.giro === 0) return undefined; throw archivioRotto('CTX_A'); });
+  await passa(80); stato.muto = true; registro.resume(sessionId, 'ancora'); await passa(80);
+  assert.deepEqual(giroDelleRighe(ricevuti, eRipiego), [], 'the turn never started: no line in the turn before');
+  stato.muto = false; registro.resume(sessionId, 'ancora'); await passa(80);
+  assert.equal(stato.giro, 3);
+  assert.deepEqual(giroDelleRighe(ricevuti, eRipiego), ['r3'], 'not lost, and not doubled');
+});
+
+test('RIGHE-DOPO-INIZIO-03: the recovered history row belongs to the resumed turn', async () => {
+  const { registro, sessionId, ricevuti } = nucleoLento(async () => undefined, [CHIAMATA_ROTTA]);
+  await passa(80); registro.resume(sessionId, 'ancora'); await passa(80);
+  assert.deepEqual(giroDelleRighe(ricevuti, eRecupero), ['r2']);
+  assert.equal(ricevuti.find(eRecupero).delta[0].value.chiamate, 1);
+});
+
+test('RIGHE-DOPO-INIZIO-03b: the other way round: a resumed turn that never starts leaves its recovered history row nowhere', async () => {
+  const { registro, sessionId, ricevuti, stato } = nucleoLento(async () => undefined, [CHIAMATA_ROTTA]);
+  await passa(80); stato.muto = true; registro.resume(sessionId, 'ancora'); await passa(80);
+  assert.equal(stato.giro, 2);
+  stato.muto = false; registro.resume(sessionId, 'ancora'); await passa(80);
+  assert.equal(stato.giro, 3);
+  /* The repaired history is already saved by the failed turn: the third turn repairs nothing, and must not inherit the row. */
+  assert.deepEqual(giroDelleRighe(ricevuti, eRecupero), []);
+});
+
+test('RIGHE-DOPO-INIZIO-04: the other way round: healthy hooks and a clean history write no row', async () => {
+  const { registro, sessionId, ricevuti } = nucleoLento(async () => undefined);
+  await passa(80); registro.resume(sessionId, 'ancora'); await passa(80);
+  assert.equal(ricevuti.filter((e) => e.type === 'RunStarted').length, 2);
+  assert.equal(ricevuti.some((e) => eRipiego(e) || eRecupero(e)), false);
+});
+
 test('C1-GANCI-06: giroUsaIlMotore is the same rule as the runtime: stamp by default, list in the trial', () => {
   const diSerie = giroUsaIlMotore();
   assert.equal(diSerie('a', { motoreContesto: 'engine' }), true);

@@ -193,15 +193,15 @@ test('029-C15 cloud deferred calls with a valid conditional schema keep their ap
   assert.deepEqual(executed, [{ title: 'one' }, { title: 'two' }]);
 });
 
-test('029-C16 cloud retains broken JSON repair, non-object history and the missing inner arguments fallback', async t => {
+test('029-C16 cloud repairs broken JSON only in the history, keeps non-object history and the missing inner arguments fallback', async t => {
   const { hooks, requests, outcomes } = await run(t, [
     call('a', 'elenca', '{"depth":'), call('b', 'elenca', '[]'), call('c', 'tool_call', '{"name":"elenca"}'),
     call('d', 'leggi', '{"percorso":'),
   ], { modello: 'cloud-fixture', bridge: true, content: 'looking' });
-  assert.deepEqual(hooks, ['elenca', 'elenca', 'elenca', 'leggi']);
+  assert.deepEqual(hooks, ['elenca', 'elenca'], 'the two cut calls (a, d) never start');
   const history = requests[1].messages.find(m => m.tool_calls).tool_calls;
   assert.deepEqual(history.map(c => c.function.arguments), ['{}', '[]', '{"name":"elenca"}', '{}']);
-  assert.match(outcomes.at(-1).content, /INCOMPLETE/);
+  assert.deepEqual(outcomes.map(o => /INCOMPLETE/.test(o.content)), [true, false, false, true]);
 });
 
 test('029-C17 cloud stream ignores a null placeholder before the real arguments', async t => {

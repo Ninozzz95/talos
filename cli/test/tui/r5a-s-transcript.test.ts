@@ -29,7 +29,7 @@ test('S3 Q-R5-4/E9: a compaction is named — engine, what was summarized, token
     'Context compacted by the Context Engine at 50% of the window: 12 earlier messages summarized · 66k → 8.2k tokens · /context');
   assert.equal(compactionNoticeText({engine:'kernel',messagesSummarized:1,tokensBefore:null,tokensAfter:null}),
     /* 0.6.13 (22/10/2026): the desktop adapter's simple compaction, no longer every 8 model calls */
-    'Context compacted by the kernel (at 75% of the window, or at context.compactAtTokens when that is lower or the window is unknown; 200,000 tokens by default): 1 earlier message summarized · token counts not reported · /context');
+    'Context compacted by the kernel (at 75% of the window, or at context.compactAtTokens when that is lower; 200,000 tokens only when the model window is unknown): 1 earlier message summarized · token counts not reported · /context');
   /* E1: an unknown count is said to be unknown, never 0 */
   const unknown=compactionNoticeText({engine:'kernel',messagesSummarized:null,tokensBefore:9800,tokensAfter:null});
   assert.match(unknown,/earlier messages summarized · 9\.8k tokens before · /u);assert.doesNotMatch(unknown,/\b0\b/u);

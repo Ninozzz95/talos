@@ -80,6 +80,18 @@ export function cookieValido(valore, gettone) {
   return comeGettone || comeDerivato;
 }
 
+/** ⭐ 04/9, W1-10 — legge un cookie dall'intestazione grezza; nessuna dipendenza, nessun parsing oltre il nome cercato. */
+export function leggiCookie(req, nome) {
+  const grezzo = req?.headers?.cookie;
+  if (typeof grezzo !== 'string' || grezzo === '') return null;
+  for (const parte of grezzo.split(';')) {
+    const i = parte.indexOf('=');
+    if (i === -1) continue;
+    if (parte.slice(0, i).trim() === nome) return parte.slice(i + 1).trim();
+  }
+  return null;
+}
+
 /**
  * Il lasciapassare di UNA pagina di un server locale: lo dà solo chi ha il cookie, vale solo per quell'indirizzo e solo su quel nome del server, non apre nient'altro.
  * ⛔ S1 della CLI, 03/11/2026: il nome sta nella firma perché la pagina legge il suo `pass` nell'indirizzo. Senza, lo riportava sul nome della finestra con una navigazione da
@@ -142,7 +154,7 @@ const CARTELLA_ANDROID = new RegExp(`${RADICE_ANDROID}(?:[./]|$)`, 'iu');
 const PROVE_ANDROID = /^\/data\/(?:data|user\/\d+)\/ai\.talos\.dev\/files\/kernel-r4-prova(?:\/|$)/u;
 
 /** Le forme di Windows che dicono lo stesso disco: `\\?\C:\…`, `\\?\UNC\localhost\c$\…`, `\\localhost\c$\…`, `\\127.0.0.1\c$\…`. */
-function discoLocaleWindows(cartella) {
+export function discoLocaleWindows(cartella) {
   const s = cartella.replaceAll('/', '\\').replace(/^\\\\\?\\UNC\\/iu, '\\\\').replace(/^\\\\[?.]\\/u, '');
   const amministrativa = /^\\\\(?:localhost|127\.0\.0\.1|\[?::1\]?|\.)\\([a-z])\$(\\.*)?$/iu.exec(s);
   return amministrativa ? `${amministrativa[1]}:${amministrativa[2] ?? '\\'}` : s;

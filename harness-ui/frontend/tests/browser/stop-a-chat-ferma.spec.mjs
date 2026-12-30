@@ -63,7 +63,7 @@ const fermaAgenti = (page) => page.locator('#fermaAgentiButton');
 
 test('SAF-UI-01 chat ferma con 2 agenti al lavoro: accanto a Invia lo Stop «Ferma i 2 agenti», e il clic li ferma subito con figlie:tutte', async ({ page }) => {
   const conto = await apri(page);
-  await expect(page.locator('.send-btn')).not.toHaveClass(/is-stop/);
+  await expect(page.locator('#stopRunButton')).toBeHidden();
   await expect(fermaAgenti(page)).toBeVisible();
   await expect(fermaAgenti(page)).toHaveAttribute('aria-label', 'Ferma i 2 agenti');
   await page.screenshot({ path: 'artifacts/stop-a-chat-ferma/chiaro.png' });

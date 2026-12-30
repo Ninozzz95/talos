@@ -32,10 +32,10 @@ export function projectTrustFailure(assessment:ProjectTrustAssessment):Error{
       ?`${code}: TALOS did not load project instructions or executable resources because this folder is not trusted. ${reviewInstruction}`
       :`${code}: TALOS did not start because this folder is not trusted. Trust it with \`talos project trust\`, or start \`talos\` here and answer the question.`)
     :assessment.reason==='RESOURCE_SCRIPTS_NOW_PINNED'
-      ?`${code}: TALOS now also checks the scripts that this project's hooks and MCP servers run, and they were never reviewed (${assessment.reason}). The settings you trusted did not change. ${reviewInstruction}`
+      ?`${code}: TALOS now also checks the scripts that this project's hooks and MCP servers run and the package settings (such as .npmrc) that its MCP servers read, and they were never reviewed (${assessment.reason}). The settings you trusted did not change. ${reviewInstruction}`
       :`${code}: the trusted project snapshot changed (${assessment.reason}). TALOS did not load the changed snapshot. ${reviewInstruction}`;
   /* third review of 0.6.8 (F4): the headline is the same for both; the advice says the true reason when only the scripts are new */
-  const hint=assessment.reason==='RESOURCE_SCRIPTS_NOW_PINNED'?"TALOS now also checks the scripts that this project's hooks and MCP servers run, and they were never reviewed; the settings you trusted did not change. Review them with `talos project status`, then trust the project again with `talos project trust`.":undefined;
+  const hint=assessment.reason==='RESOURCE_SCRIPTS_NOW_PINNED'?"TALOS now also checks the scripts that this project's hooks and MCP servers run and the package settings (such as .npmrc) that its MCP servers read, and they were never reviewed; the settings you trusted did not change. Review them with `talos project status`, then trust the project again with `talos project trust`.":undefined;
   return Object.assign(new Error(message),{code,reason:assessment.reason,projectIdentity:assessment.workspace.identityHash,...(hint?{hint}:{})});
 }
 

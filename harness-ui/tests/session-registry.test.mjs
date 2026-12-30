@@ -643,8 +643,8 @@ test('⭐⭐⭐ elencaHooks: torna ogni hook con il suo VERO stato di fiducia', 
   assert.equal(esito.ok, true);
   assert.equal(esito.errore, null);
   assert.deepEqual(esito.hooks, [
-    { id: 'audit', eventi: ['pre_tool_call'], fidato: true },
-    { id: 'notifica', eventi: ['session_end'], fidato: false },
+    { id: 'audit', eventi: ['pre_tool_call'], comando: 'echo a', impronta: 'hash-a', fidato: true },
+    { id: 'notifica', eventi: ['session_end'], comando: 'echo b', impronta: 'hash-b', fidato: false },
   ]);
   finta.concludi({ type: 'RunFinished', threadId: 't1', runId: 'r1' });
 });
@@ -682,7 +682,9 @@ test('⭐⭐⭐ fidaHook: rilegge hooks.json e fida con l\'hash VERO letto da di
   });
   const { sessionId } = registro.avvia('task-vero');
 
-  const esito = await registro.fidaHook(sessionId, 'audit');
+  for (const mostrata of [undefined, {}, { impronta: 'hash-di-prima' }]) assert.equal((await registro.fidaHook(sessionId, 'audit', mostrata)).code, 'HOOK_CHANGED');
+  assert.equal(chiamate.length, 0);
+  const esito = await registro.fidaHook(sessionId, 'audit', { impronta: 'hash-vero-dal-disco' });
 
   assert.deepEqual(esito, { ok: true });
   assert.equal(chiamate.length, 1);
@@ -735,8 +737,9 @@ test('⭐⭐⭐ elencaServerMcp: torna ogni server con il suo VERO stato di fidu
   assert.equal(esito.ok, true);
   assert.equal(esito.errore, null);
   assert.deepEqual(esito.server, [
-    { id: 'filesystem', comando: 'npx', argomenti: ['-y', 'x'], allowlist: ['read_file'], fidato: true, connessione: null },
-    { id: 'altro', comando: 'npx', argomenti: [], allowlist: ['y'], fidato: false, connessione: null },
+    { id: 'filesystem', comando: 'npx', argomenti: ['-y', 'x'], allowlist: ['read_file'], impronta: 'hash-a', fidato: true, connessione: null },
+    { id: 'altro', comando: 'npx', argomenti: [], allowlist: ['y'], impronta: 'hash-b', fidato: false, connessione: null,
+      noteFiducia: [{ frase: 'TALOS does not check what is inside this package, and it may change after you say yes.', fraseChiave: 'server.mcp.notice.packageNotChecked', fraseParams: {} }] },
   ]);
   finta.concludi({ type: 'RunFinished', threadId: 't1', runId: 'r1' });
 });
@@ -801,7 +804,7 @@ test('⛔ AL CONTRARIO — elencaServerMcp su un id inesistente: NOT_FOUND', asy
   assertRifiuto(esito, 'NOT_FOUND', 'session-not-found');
 });
 
-test('⭐⭐⭐ fidaServerMcp: rilegge .harness-ui-mcp.json e fida con l\'hash VERO letto da disco, mai uno passato dal chiamante', async () => {
+test('⭐⭐⭐ fidaServerMcp: rilegge .harness-ui-mcp.json e fida l\'hash VERO letto da disco solo se è quello mostrato; se no MCP_CHANGED', async () => {
   const finta = sessioneControllabile();
   const server = { id: 'filesystem', comando: 'npx', argomenti: [], allowlist: ['read_file'], hash: 'hash-vero-dal-disco' };
   const chiamate = [];
@@ -812,7 +815,9 @@ test('⭐⭐⭐ fidaServerMcp: rilegge .harness-ui-mcp.json e fida con l\'hash V
   });
   const { sessionId } = registro.avvia('task-vero');
 
-  const esito = await registro.fidaServerMcp(sessionId, 'filesystem');
+  for (const mostrata of [undefined, {}, { impronta: 'hash-di-prima' }]) assert.equal((await registro.fidaServerMcp(sessionId, 'filesystem', mostrata)).code, 'MCP_CHANGED');
+  assert.equal(chiamate.length, 0);
+  const esito = await registro.fidaServerMcp(sessionId, 'filesystem', { impronta: 'hash-vero-dal-disco' });
 
   assert.deepEqual(esito, { ok: true });
   assert.equal(chiamate.length, 1);
@@ -4979,7 +4984,7 @@ test('DELEGA DURABILE: se la madre conclude prima della figlia, il risultato amm
     await registro.attendiAssestamento(padreId);
     await attendiScritture({ cartellaStore });
 
-    assert.deepEqual(registro.statoCoda(padreId), { ok: true, voci: [], inPausa: false });
+    assert.deepEqual(registro.statoCoda(padreId), { ok: true, voci: [], inPausa: false, revisione: registro.statoCoda(padreId).revisione });
     const record = vistaNelFormatoDiPrima(readFileSync(join(cartellaStore, `${padreId}.jsonl`), 'utf8').trim().split(/\r?\n/u).map((riga) => JSON.parse(riga)));
     const finali = record.filter((riga) => riga.tipo === 'messaggi-finali').at(-1)?.messaggiFinali ?? [];
     const risultati = finali.filter((messaggio) => messaggio?.talosOrigin === 'delegation-notice' && String(messaggio.content).includes('talos.subagent-result.v1'));
@@ -5217,7 +5222,7 @@ test('INVIA CODA: delega su madre attiva conserva provenienza su RedirectApplied
 
 test('INVIA CODA: fallimento della prova durevole non avvia il redirect e non rimuove la voce', async () => {
   const finta = sessioneControllabile();
-  let negaRedirect = false;
+  let nega = false;
   const registro = createSessionRegistry({
     cartellaStore: '/store-finto',
     avviaSessioneFn: finta.avviaSessioneFn,
@@ -5225,12 +5230,12 @@ test('INVIA CODA: fallimento della prova durevole non avvia il redirect e non ri
     modello: 'm', chiave: 'k', cartellaEsisteFn: () => true,
     registraRigaFn: async () => {},
     registraRigaSyncFn: ({ record }) => {
-      if (negaRedirect && record?.type === 'RunRedirectRequested') throw new Error('ENOSPC');
+      if (nega && record?.tipo === 'coda') throw new Error('ENOSPC'); // riga 316, N1c: a giro vivo la prova durevole è la riga della coda
     },
   });
   const { sessionId } = registro.avvia('task-vero');
   const id = registro.accodaMessaggio(sessionId, 'resta in coda').coda.voci[0].id;
-  negaRedirect = true;
+  nega = true;
 
   const esito = await registro.inviaDallaCoda(sessionId, id);
 
@@ -5247,12 +5252,13 @@ test('INVIA CODA: Stop prima dell’applicazione rimette la voce nella FIFO in p
   const id = registro.accodaMessaggio(sessionId, 'non perdermi').coda.voci[0].id;
 
   assert.equal((await registro.inviaDallaCoda(sessionId, id)).ok, true);
-  assert.deepEqual(registro.statoCoda(sessionId).voci, [], 'durante il redirect la voce non resta duplicata nel pannello');
+  assert.deepEqual(registro.statoCoda(sessionId).voci, [{ id, testo: 'non perdermi', immagini: 0, urgente: true }], 'riga 316, N1c: aspetta in testa, una volta sola, finché il modello non la legge');
   assert.equal(registro.ferma(sessionId), true);
   assert.deepEqual(registro.statoCoda(sessionId), {
     ok: true,
     voci: [{ id, testo: 'non perdermi', immagini: 0 }],
     inPausa: true,
+    revisione: registro.statoCoda(sessionId).revisione,
   });
   finta.concludi({ type: 'RunError', code: 'stopped' }, { ok: false, esito: { comeFinita: 'fermato', messaggiFinali: [{ role: 'user', content: 'c' }] } });
 });
@@ -5423,7 +5429,7 @@ test('⛔ svuotaCoda: rimosso:false su una coda già vuota, mai un errore — e 
 
   /* ⭐ 14/09 — la risposta porta anche `coda` (la coda è della sessione e si annuncia a ogni finestra): l'intento di
      questa prova non cambia, cambia solo la forma esatta della risposta. */
-  assert.deepEqual(registro.svuotaCoda(sessionId), { ok: true, rimosso: false, coda: { voci: [], inPausa: false } });
+  assert.deepEqual(registro.svuotaCoda(sessionId), { ok: true, rimosso: false, coda: { voci: [], inPausa: false, revisione: registro.statoCoda(sessionId).revisione } });
   assertRifiuto(registro.svuotaCoda('fantasma'), 'NOT_FOUND', 'session-not-found');
   finta.concludi({ type: 'RunFinished', threadId: 't1', runId: 'r1' });
 });
@@ -5956,8 +5962,8 @@ test('⭐⭐⭐ elencaPlugin: torna ogni plugin con il suo VERO stato di fiducia
   assert.equal(esito.errore, null);
   assert.deepEqual(esito.falliti, [], 'nessun pacchetto guasto in questo caso');
   assert.deepEqual(esito.plugin, [
-    { id: 'esempio', nome: 'esempio', descrizione: 'un plugin di prova', hooks: [], tools: pluginA.tools, fidato: true, motivo: 'fidato', frase: null, fraseChiave: null, avvisi: [] },
-    { id: 'altro', nome: 'altro', descrizione: 'un altro plugin', hooks: [], tools: [], fidato: false, motivo: 'contenuto-cambiato', frase: 'Il contenuto di questo plugin è cambiato da quando l\'hai approvato.', fraseChiave: null, avvisi: [] },
+    { id: 'esempio', nome: 'esempio', descrizione: 'un plugin di prova', hooks: [], tools: pluginA.tools, impronta: 'hash-a', fidato: true, motivo: 'fidato', frase: null, fraseChiave: null, avvisi: [] },
+    { id: 'altro', nome: 'altro', descrizione: 'un altro plugin', hooks: [], tools: [], impronta: 'hash-b', fidato: false, motivo: 'contenuto-cambiato', frase: 'Il contenuto di questo plugin è cambiato da quando l\'hai approvato.', fraseChiave: null, avvisi: [] },
   ]);
   finta.concludi({ type: 'RunFinished', threadId: 't1', runId: 'r1' });
 });
@@ -6063,7 +6069,9 @@ test('⭐⭐⭐ fidaPlugin: rilegge .harness-ui-plugins/ e fida con l\'hash VERO
   });
   const { sessionId } = registro.avvia('task-vero');
 
-  const esito = await registro.fidaPlugin(sessionId, 'esempio');
+  for (const mostrata of [undefined, {}, { impronta: 'hash-di-prima' }]) assert.equal((await registro.fidaPlugin(sessionId, 'esempio', mostrata)).code, 'PLUGIN_CHANGED');
+  assert.equal(chiamate.length, 0);
+  const esito = await registro.fidaPlugin(sessionId, 'esempio', { impronta: 'hash-vero-dal-disco' });
 
   assert.deepEqual(esito, { ok: true });
   assert.equal(chiamate.length, 1);
@@ -11550,7 +11558,7 @@ test('REV-SESSION-READY-34 — DUE domande in coda quando il padre chiude: si an
   const seconda = finta.run(2).input.askParentFn('Quale cartella devo usare?');
   await unGiro();
   finta.concludi(0, { type: 'RunFinished', runId: 'r1' }, { ok: true, esito: { comeFinita: 'concluso', messaggiFinali: storiaDelGiro(1) } });
-  const esiti = await Promise.all([prima, seconda].map((p) => Promise.race([p, new Promise((r) => setTimeout(() => r('appesa'), 1000))])));
+  const esiti = await Promise.all([prima, seconda].map((p) => { let sveglia; return Promise.race([p, new Promise((r) => { sveglia = setTimeout(() => r('appesa'), 10_000); })]).finally(() => clearTimeout(sveglia)); }));
   assert.deepEqual(esiti.map((e) => e?.status ?? e), ['cancelled', 'cancelled']);
   await registro.attendiAssestamento(parentId);
   finta.concludi(1, { type: 'RunFinished', runId: 'r2' });

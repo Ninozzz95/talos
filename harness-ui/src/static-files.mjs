@@ -93,6 +93,13 @@ const STATIC_ASSETS = Object.freeze({
   '/lettore-foglio.js': { file: 'lettore-foglio.js', contentType: 'text/javascript; charset=utf-8' },
   '/lettore-ospite-documento.js': { file: 'lettore-ospite-documento.js', contentType: 'text/javascript; charset=utf-8' },
   '/lettore-ospite-presentazione.js': { file: 'lettore-ospite-presentazione.js', contentType: 'text/javascript; charset=utf-8' },
+  /* Evolution on request (0.2.10): the Evolution piece and its styles, fetched by `app.js` only when Evolution is on. */
+  '/evoluzione-pezzo.js': { file: 'evoluzione-pezzo.js', contentType: 'text/javascript; charset=utf-8' },
+  '/evoluzione-pezzo.css': { file: 'evoluzione-pezzo.css', contentType: 'text/css; charset=utf-8' },
+  /* Weight of `app.js` (0.2.10): the canvas scenes of the desktop background and Theme Studio, and the Italian dictionary,
+     fetched by address (`motion/scene-a-richiesta.js`, `components/lingua.js`). */
+  '/desktop-scenes.js': { file: 'desktop-scenes.js', contentType: 'text/javascript; charset=utf-8' },
+  '/lingua-it.js': { file: 'lingua-it.js', contentType: 'text/javascript; charset=utf-8' },
   /* ATLAS F3 (27/09/2026, owner: la card della Libreria come il mobile, «prima pagina con pdf.js»): pdfjs-dist 6.3.289
      (Apache-2.0), vendorizzato come elk; la libreria si carica per indirizzo solo quando una card PDF entra in vista, e il
      worker lo apre lei (`GlobalWorkerOptions.workerSrc`). Stessa origine: lo ammettono `script-src 'self'` e, in assenza di

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TALOS</title>
+<link rel="stylesheet" href="pannello.css">
+<script type="module" src="pannello.mjs"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="sprite" aria-hidden="true">
+<symbol id="brand" viewBox="0 0 500 500">
+  <g stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 218 123.5 L 121.9 179 A 21 21 0 0 0 111.5 197 L 111.5 333 A 21 21 0 0 0 121.9 351 L 239.6 419 A 21 21 0 0 0 260.4 419 L 378.1 351 A 21 21 0 0 0 388.5 333 L 388.5 197 A 21 21 0 0 0 378.1 179 L 282 123.5" stroke-width="12" opacity="0.18" />
+    <path d="M 250 140 L 250 195" stroke-width="9" />
+    <path d="M 250 255 L 250 315" stroke-width="9" />
+    <circle cx="250" cy="105" r="22" stroke-width="9" fill="currentColor" />
+    <circle cx="250" cy="225" r="18" stroke-width="9" fill="currentColor" />
+    <circle cx="250" cy="338" r="14" stroke-width="9" fill="currentColor" />
+    <g transform="translate(250, 225) rotate(45)">
+      <path d="M 0 32 L 0 95" stroke-width="9" />
+      <circle cx="0" cy="118" r="14" stroke-width="9" fill="currentColor" />
+    </g>
+    <g transform="translate(250, 225) rotate(-45)">
+      <path d="M 0 32 L 0 95" stroke-width="9" />
+      <circle cx="0" cy="118" r="14" stroke-width="9" fill="currentColor" />
+    </g>
+  </g>
+</symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+<symbol id="i-shield-question" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M9.1 9a3 3 0 0 1 5.82 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18Z"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1 0l2.8-2.8a5 5 0 0 0-7-7L11.5 4.6"/><path d="M14 11a5 5 0 0 0-7.1 0L4.1 13.8a5 5 0 0 0 7 7l1.4-1.4"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3 7.8 7.5 9.5 4.5-1.7 7.5-4.9 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-5"/></symbol>
+<symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 4.2 2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z"/><path d="M12 9.5v4.5M12 17.2v.1"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.7 14a9 9 0 0 1-10.9-11 9.2 9.2 0 1 0 10.9 11Z"/></symbol>
+<symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.2 7M3 4v7h7"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M19 4H5a2 2 0 0 0-2 2v14l4.8-3H19a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z"/><path d="M7.5 9h9m-9 4H13"/></symbol>
+<symbol id="i-unplug" viewBox="0 0 24 24"><path d="m3 3 18 18M2 8a18 18 0 0 1 3-1.6M9 5.2A17 17 0 0 1 22 8M5 12q2-1.5 4.5-2m4.7.2a10 10 0 0 1 4.8 2M8.5 16a5 5 0 0 1 7 0M12 20v.2"/></symbol>
+<symbol id="i-desktop" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8m-4-3v3"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></symbol>
+<symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+<symbol id="i-wait" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></symbol>
+<symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11 11 20a5.7 5.7 0 0 1-8-8l9-9a4 4 0 0 1 5.7 5.6l-9.2 9.1a2.1 2.1 0 0 1-3-3L14 6.3"/></symbol>
+<symbol id="i-arr" viewBox="0 0 24 24"><path d="M3 12h17m-6-6 6 6-6 6"/></symbol>
+<symbol id="i-block" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none"/></symbol>
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#becbc4"/><stop offset=".52" stop-color="#f0d7ac"/><stop offset="1" stop-color="#e1ae6b"/></linearGradient>
+ <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".4" stop-color="white"/></linearGradient>
+ <mask id="blend"><path fill="url(#fade)" d="M0 0H204V100H0Z"/></mask>
+ <path id="pine" d="M0 0 -3 8 -1.6 8 -5 14 -3 14 -7 21 -4 21 -9 30 -1 30 -1 35 1 35 1 30 9 30 4 21 7 21 3 14 5 14 1.6 8 3 8Z"/>
+ <symbol id="valley" viewBox="0 0 204 100" preserveAspectRatio="xMaxYMid slice">
+  <g mask="url(#blend)">
+   <path fill="url(#sky)" d="M0 0H204V100H0Z"/>
+   <circle cx="109" cy="31" r="17" fill="#fff1bc"/>
+   <path d="M6 48 53 24 60 28 65 25 86 43 99 40 127 54 178 80H0Z" fill="#98a7a4"/>
+   <path d="m46 32 7-8 7 4 5-3 16 15-16-9-5 3-8-5Z" fill="#f3e7d0"/>
+   <path d="m74 59 44-27 4 1 13-9 6 3 18-21 7 8 4-2 24 22 10 2v56H74Z" fill="#6c8385"/>
+   <path d="m113 42 21-14 4 4 21-26 7 8 4-2 21 21-21-13-3 4-6-7-4 6-4-2-5 9-9 4-1 6-6-8Z" fill="#f5eee0"/>
+   <path d="M157 22 142 47l-24 13 13-19 6-2 7-9Zm12-2-4 15-14 14 7-23 4-7 5 6Z" fill="#556f74"/>
+   <path d="M0 45 39 35 55 38 94 58 111 53 126 57 143 49 151 50 176 36 182 38 204 26V100H0" fill="#4a696b"/>
+   <path d="M9 45 51 56 74 52 114 66l43-8 47-8v50H0Z" fill="#80958a"/>
+   <path d="M67 100 204 82V40c-28 4-53 21-70 29Z" fill="#304e50"/>
+   <path d="M32 100Q55 72 114 71L174 70 204 77V100" fill="#bac3ab"/>
+   <path d="M71 95 126 81 173 81" fill="none" stroke="#f0d7a7" stroke-width="2"/>
+   <g fill="#203f41">
+    <use href="#pine" transform="translate(193 8) scale(1.7)"/><use href="#pine" transform="translate(178 27) scale(1.15)"/><use href="#pine" transform="translate(168 41) scale(.8)"/>
+    <use href="#pine" transform="translate(53 38) scale(.9)"/><use href="#pine" transform="translate(42 26) scale(1.6)"/>
+   </g>
+   <path d="M50 71H191V96H176V86a9 9 0 0 0-18 0v14h-6V86a9 9 0 0 0-18 0v14h-6V86a9 9 0 0 0-18 0v14h-6V86a9 9 0 0 0-18 0v14H50" fill="#775644"/>
+   <path d="M50 71H191" stroke="#283c3a" stroke-width="2"/>
+   <path d="M61 69V58h71q8 0 17 9l-2 2Z" fill="#f8efdc"/>
+   <path d="M62 61h71q5 0 9 4H62Z" fill="#374b4c"/>
+   <path d="M61 67h86" stroke="#be542d" stroke-width="2"/>
+   <path d="M70 60v6m8-6v6m8-6v6m8-6v6m8-6v6m8-6v6m8-6v6m8-6v6m7-5 3 5" stroke="#f8efdc" stroke-width="1.6"/>
+   <path d="M91 59v10m32-10v10" stroke="#314040"/>
+   <path d="M0 62q59-6 110 38H0Zm121 38 83-40v40" fill="#284742"/>
+   <g fill="#1b3533">
+    <use href="#pine" transform="translate(178 52) scale(1.5)"/><use href="#pine" transform="translate(161 63) scale(1.2)"/><use href="#pine" transform="translate(200 35) scale(2.2)"/>
+    <use href="#pine" transform="translate(65 48) scale(1.3)"/><use href="#pine" transform="translate(78 61) scale(.95)"/>
+   </g>
+  </g>
+ </symbol>
+</defs>
+</svg>
+<main class="panel"></main>
+<div class="sr" role="status"></div>
+</body>
+</html>

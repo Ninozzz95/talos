@@ -1382,7 +1382,7 @@ export function creaApprovazione({ badge = t('chat.approval.requestsToWrite'), b
  * L'esito di una richiesta di approvazione: toglie i pulsanti e mette una riga sua, col tono giusto.
  * Prima l'esito veniva concatenato in coda alla frase del perché — si leggeva come parte del comando.
  */
-export function segnaEsitoApprovazione(scheda, { approvato = false, altrove = false, ambito = null, motivo = null } = {}, opzioni = {}) {
+export function segnaEsitoApprovazione(scheda, { approvato = false, altrove = false, scaduta = false, ambito = null, motivo = null } = {}, opzioni = {}) {
   if (!scheda) return null;
   const documentObj = opzioni.document || scheda.ownerDocument || globalThis.document;
   scheda.querySelector('.talos-approval__foot')?.remove();
@@ -1401,7 +1401,7 @@ export function segnaEsitoApprovazione(scheda, { approvato = false, altrove = fa
   const esito = approvato
     ? (ambito === 'cartella' ? t('chat.approval.allowedInFolder') : ambito === 'strumento' ? t('chat.approval.allowedForTool') : ambito === 'risposta' ? t('chat.approval.group.allowedAll') : t('chat.common.approved'))
     : modificata ? t('chat.approval.editedByYou')
-      : fermata ? t('chat.approval.stopped')
+      : fermata ? t('chat.approval.stopped') : scaduta && !motivo ? t('errori.APPROVAL_NOT_PENDING.title') // riga 316: superata da un messaggio e mai scelta, non è un no della persona
         /* compiti lunghi, A e B (owner 13/11/2026 04:35): il no a tutte le chiamate della carta, e il no allo strumento fino al prossimo messaggio */
         : !motivo && ambito === 'strumento' ? t('chat.approval.noToToolOutcome')
           : !motivo && ambito === 'risposta' ? t('chat.approval.group.deniedAll')

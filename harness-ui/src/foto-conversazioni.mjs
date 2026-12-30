@@ -19,6 +19,9 @@ import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:
 import { join } from 'node:path';
 import { creaArchivioFoto, DISCO_MINIMO, MINIMO_TOKEN, stessaIdentita } from './archivio-foto.mjs';
 import { scriviAtomico } from './research-store.mjs';
+import { creaSchedaInRam, RAM_MINIMA, testoDellaRichiesta } from './scheda-in-ram.mjs';
+
+export { cediScheda } from './scheda-in-ram.mjs';
 
 export const SCHEMA_INDICE_FOTO = 'talos.engine-snapshots.v1';
 const FILE_INDICE = 'indice.json';
@@ -45,12 +48,13 @@ export function nomeDellaFoto(modello, sessione) {
  * @param {object} o
  * @param {string} o.cartella  the same folder llama-server got as `--slot-save-path`
  * @param {{ stato(): { state, fotoAttive, processo, modelId }, slot(azione: 'save'|'restore', filename: string): Promise<object> }} o.motore
+ *   plus the optional `cedi(signal)`: the engine keeps in RAM what is on the slot (`cediScheda`), and `ramDellaCache` in the state
  * @param {(modelId: string) => Promise<object|null>|object|null} o.identita  `identitaFoto(...)` of the open model, null = unknown (no snapshot)
  * @param {() => number} o.tettoConversazioni  bytes, 0 = off («Memoria delle conversazioni»)
  * @param {() => number} o.discoLibero  bytes free on the disk of `cartella`
  */
 export async function creaFotoConversazioni({ cartella, motore, identita, migrazioneVerificata = () => false, tettoConversazioni = () => 8 * 1024 ** 3, discoLibero = () => Infinity,
-  adesso = () => Date.now(), avvisa = (m) => console.warn(m), tettoAttesaMs = 1_000, pid = process.pid, vivo = processoVivo } = {}) {
+  adesso = () => Date.now(), avvisa = (m) => console.warn(m), tettoAttesaMs = 1_000, ramDelMotore = undefined, ramLibera = undefined, pid = process.pid, vivo = processoVivo } = {}) {
   if (typeof cartella !== 'string' || !cartella) throw new TypeError('creaFotoConversazioni: cartella is required');
   const percorso = (file) => join(cartella, file);
   /*
@@ -99,22 +103,19 @@ export async function creaFotoConversazioni({ cartella, motore, identita, migraz
 
   let coda = Promise.resolve();
   const inFila = (lavoro) => { const p = coda.then(lavoro, lavoro); coda = p.catch(() => {}); return p; };
-  let residente = null; // la conversazione che sta sulla scheda adesso
-  let processoNoto = null;
+  let residente = null, processoNoto = null; // la conversazione che sta sulla scheda adesso, e il processo del motore
   /* Revisione avversaria del 1/11: l'ORDINE in cui le richieste arrivano al motore, che le esegue una alla volta nell'ordine d'arrivo
      (llama.cpp `server-queue.cpp:41`, `:148`). `residenteOrdine` = l'ordine della richiesta che ha messo `residente` sulla scheda;
      `ultimaScaduta` = l'ordine dell'ultima richiesta passata oltre il tetto, cioè arrivata al motore SENZA passare dalla fila. */
-  let ordine = 0;
-  let residenteOrdine = 0;
+  let ordine = 0, residenteOrdine = 0;
   const dimenticate = new Set(); // conversazioni cancellate: mai più una foto loro
-  let ultimaScaduta = 0;
+  let ultimaScaduta = 0; const ram = creaSchedaInRam({ adesso, ramLibera, ramDelMotore: () => ramDelMotore ?? motore.stato()?.ramDellaCache ?? RAM_MINIMA }); // 21/12/2026, `ram`: who has in the engine a state newer than its snapshot
 
   /** the engine as it is now, or why there is nothing to do */
   const motoreAdesso = () => {
-    let s = null;
-    try { s = motore.stato(); } catch { s = null; }
-    if (!s || s.state !== 'ready' || !s.fotoAttive || !s.modelId) return null;
-    if (s.processo !== processoNoto) { processoNoto = s.processo; residente = null; } // un processo nuovo ha la scheda vuota
+    let s = null; try { s = motore.stato(); } catch { s = null; }
+    if (!s || s.state !== 'ready' || !s.fotoAttive || !s.modelId) { ram.azzera(); return null; }
+    if (s.processo !== processoNoto) { processoNoto = s.processo; residente = null; ram.azzera(true); } // un processo nuovo ha la scheda vuota
     return s;
   };
   /* revisione 1/11, nota 5: fra la lettura dello stato e la richiesta il motore può essere stato riaperto (un altro modello con la stessa
@@ -194,40 +195,40 @@ export async function creaFotoConversazioni({ cartella, motore, identita, migraz
      * Before the message goes to the engine. `{ esito, ms? }`: 'rimessa' (restore_ms of the engine, and how long the wait for a save in
      * progress took), 'gia-sulla-scheda', 'assente', 'identita-diversa', 'spenta', 'motore-senza-foto', 'non-riuscita'.
      */
-    primaDelGiro(sessione, { modello = null } = {}) {
-      const chiesta = adesso();
+    primaDelGiro(sessione, { modello = null, richiesta = null, segnale = null } = {}) {
+      const chiesta = adesso(), testo = richiesta && tetto() > 0 ? testoDellaRichiesta(richiesta) : null;
       /* Mobile 1/11: un messaggio arrivato durante un salvataggio aspetta al più `tettoAttesaMs`. Oltre, va senza rimettere niente: il
          motore lo esegue comunque dopo il salvataggio (un lavoro alla volta), e dopo quel giro la scheda è di questa conversazione. */
       let scaduta = false;
-      let mioOrdine = 0;
-      let timer = null;
+      let mioOrdine = 0, timer = null;
       const lavoro = inFila(async () => {
         clearTimeout(timer);
         if (scaduta) {
           /* revisione 1/11: la scheda è sua solo se nessuna richiesta è arrivata al motore DOPO di lei (una rimessa ancora in fila davanti) */
           const s = motoreAdesso();
-          if (s && (!modello || modello === s.modelId) && mioOrdine > residenteOrdine) { residente = sessione || null; residenteOrdine = mioOrdine; }
+          ram.azzera(); if (s && (!modello || modello === s.modelId) && mioOrdine > residenteOrdine) { residente = sessione || null; residenteOrdine = mioOrdine; }
           return { esito: 'attesa-scaduta' };
         }
         const e = await corpo();
         /* la richiesta di questa conversazione parte adesso, al ritorno: è lei l'ultima arrivata al motore */
-        if (!['altro-motore', 'motore-senza-foto'].includes(e.esito)) residenteOrdine = ++ordine;
-        return e;
+        if (['altro-motore', 'motore-senza-foto', 'fermata'].includes(e.esito)) return e;
+        residenteOrdine = ++ordine; if (!testo) ram.azzera(); // snapshots off: no text stays in this process
+        return { ...e, ripresi: ram.occupa(sessione, testo, { rimessa: e.esito === 'rimessa' }) }; // `ripresi`: who sends the request gives it the counts of the answer, null = not wanted
       });
       async function corpo() {
         const attesaMs = adesso() - chiesta;
         const s = motoreAdesso();
         if (!s) return { esito: 'motore-senza-foto', attesaMs };
+        if (segnale?.aborted) return { esito: 'fermata', attesaMs }; // stopped while waiting: it never reaches the engine
         if (modello && modello !== s.modelId) return { esito: 'altro-motore', attesaMs }; // Ollama o un altro modello: non è questa scheda
         /* una richiesta che non è di una conversazione (un riassunto di fondo, un passo senza sessione) occupa la scheda lo stesso */
         if (!sessione) { residente = null; return { esito: 'senza-conversazione', attesaMs }; }
         if (residente === sessione) return { esito: 'gia-sulla-scheda', attesaMs };
-        residente = sessione; // dopo questo giro la scheda è sua, rimessa o no
+        const cEra = residente; residente = sessione; // dopo questo giro la scheda è sua, rimessa o no
         if (await liberaSeSpenta()) return { esito: 'spenta', attesaMs };
-        const nome = nomeDellaFoto(s.modelId, sessione);
-        if (!voci[nome]) return { esito: 'assente', attesaMs };
-        let id = null;
-        const prima = fermo(s);
+        const nome = nomeDellaFoto(s.modelId, sessione); if (!voci[nome]) return { esito: 'assente', attesaMs };
+        if (ram.meglioDellaFoto(sessione, testo, voci[nome])) return { esito: 'nella-ram-del-motore', attesaMs };
+        const prima = fermo(s); let id = null;
         try { id = await identita(s.modelId); } catch { id = null; }
         if (motoreCambiato(prima)) { residente = null; return { esito: 'motore-cambiato', attesaMs }; } // revisione 1/11, nota 5
         const d = archivio(tetto()).daRimettere(nome, id);
@@ -235,6 +236,9 @@ export async function creaFotoConversazioni({ cartella, motore, identita, migraz
           if (d.cancella?.length) { for (const n of d.cancella) await togli(n); await salvaIndice(); }
           return { esito: d.motivo === 'assente' ? 'assente' : 'identita-diversa', attesaMs };
         }
+        const chiesto = await ram.cedi(motore, voci[nome], { sessione, testo, segnale });
+        if (segnale?.aborted) { residente = chiesto ? null : cEra; return { esito: 'fermata', attesaMs }; } // Stop: no restore, and whose the slot is stays a doubt
+        if (chiesto && motoreCambiato(prima)) { residente = null; return { esito: 'motore-cambiato', attesaMs }; }
         try {
           const r = await motore.slot('restore', `${nome}.bin`);
           await salvaIndice(); // `usata` è cambiata: la meno usata va via per prima
@@ -242,8 +246,7 @@ export async function creaFotoConversazioni({ cartella, motore, identita, migraz
         } catch (e) {
           /* Mobile 4: un file che manca o che il motore rifiuta non è un errore del giro; si butta e la conversazione si rilegge */
           avvisa(`[snapshots] restore failed (${e?.code ?? e?.message}): the conversation is read again from the start`);
-          await togli(nome);
-          await salvaIndice();
+          await togli(nome); await salvaIndice();
           return { esito: 'non-riuscita', attesaMs };
         }
       }
@@ -301,7 +304,7 @@ export async function creaFotoConversazioni({ cartella, motore, identita, migraz
         const quanti = noti ? Math.trunc(Number(token)) : Math.trunc(Number(r?.n_saved));
         const chiave = String(quanti);
         const a = archivio(tetto()).ammetti({ nome, tipo: 'conversazione', bytes, identita: id, chiave, discoLibero: libero, token: quanti });
-        if (!a.scrivi) { await via(temporaneo); return { esito: a.motivo }; }
+        if (!a.scrivi) { if (a.motivo === 'uguale') ram.dimentica(sessione); await via(temporaneo); return { esito: a.motivo }; }
         for (const n of a.cancella) await togli(n);
         try { await rename(percorso(temporaneo), percorso(`${nome}.bin`)); } catch (e) {
           avvisa(`[snapshots] the snapshot cannot be put in place (${e?.code})`);
@@ -312,7 +315,7 @@ export async function creaFotoConversazioni({ cartella, motore, identita, migraz
         const dopo = archivio(tetto());
         dopo.registra({ nome, tipo: 'conversazione', bytes, identita: id, chiave, sessione });
         voci = dopo.voci(); // `registra` scrive nel suo indice, non nell'oggetto da cui è nato
-        await salvaIndice();
+        await salvaIndice(); ram.dimentica(sessione); // the snapshot is as new as the slot
         return { esito: 'salvata', ms: Number(r?.timings?.save_ms) || null, bytes };
       });
     },
@@ -325,12 +328,13 @@ export async function creaFotoConversazioni({ cartella, motore, identita, migraz
       return inFila(async () => {
         const sue = Object.entries(voci).filter(([, v]) => v.sessione === sessione).map(([n]) => n);
         for (const n of sue) await togli(n);
-        if (residente === sessione) residente = null;
+        ram.dimentica(sessione, true); if (residente === sessione) residente = null;
         if (sue.length) await salvaIndice();
         return sue.length;
       });
     },
 
+    testiRicordati: () => ram.ricordate(), // how many conversation texts this process keeps (`scheda-in-ram.mjs`)
     /** For the settings card and the bench: bytes on disk by kind. */
     occupato() {
       const somma = (tipo) => Object.values(voci).filter((v) => !tipo || v.tipo === tipo).reduce((s, v) => s + (Number(v.bytes) || 0), 0);

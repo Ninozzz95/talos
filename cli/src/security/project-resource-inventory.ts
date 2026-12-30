@@ -22,7 +22,7 @@ export const RUNTIME_STATE_PREFIX='.talos/processi-sfondo/';
 type Kind=ExecutableResourceIdentity['kind'];
 type Candidate={kind:Kind;id:string;path:string;semanticContent?:string;legacyFingerprint?:string;beforeScriptsContent?:string};
 async function entryKind(pathname:string):Promise<'file'|'directory'|'symlink'|null>{try{const value=await lstat(pathname);if(value.isSymbolicLink())return'symlink';if(value.isFile())return'file';if(value.isDirectory())return'directory';return null;}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return null;throw error;}}
-function fail(code:string):never{throw Object.assign(new Error(code),{code});}
+function fail(code:string,message=code):never{throw Object.assign(new Error(message),{code});}
 function relativeId(root:string,pathname:string){return path.relative(root,pathname).split(path.sep).join('/');}
 async function walkFiles(root:string,accept:(pathname:string)=>boolean):Promise<string[]>{
   const rootKind=await entryKind(root);if(rootKind===null)return[];if(rootKind==='symlink')fail('RESOURCE_DIRECTORY_SYMLINK_UNSUPPORTED');if(rootKind!=='directory')return[];
@@ -84,7 +84,7 @@ type SharedScriptRule={
   MAX_SCRIPT_FOLDER_FILES:number;
   referencedScripts(workspace:WorkspaceIdentity,tokens:readonly string[],options?:RuleOptions):Promise<ScriptRow[]>;
   hookSemanticContent(workspace:WorkspaceIdentity,row:{eventi:readonly string[];comando:string},options?:RuleOptions):Promise<SemanticContent>;
-  mcpSemanticContent(workspace:WorkspaceIdentity,row:{comando:string;argomenti:readonly string[];allowlist:readonly string[]},options?:RuleOptions):Promise<SemanticContent>;
+  mcpSemanticContent(workspace:WorkspaceIdentity,row:McpRowSettings,options?:RuleOptions):Promise<SemanticContent>;
 };
 let sharedRule:Promise<SharedScriptRule>|null=null;
 /* a failed load is not remembered: the next trust check tries again instead of failing for the rest of the process */
@@ -118,8 +118,40 @@ export type SemanticContent={content:string;beforeScriptsContent?:string};
 export async function hookSemanticContent(workspace:WorkspaceIdentity,row:{eventi:readonly string[];comando:string}):Promise<SemanticContent>{
   return(await scriptRule()).hookSemanticContent(workspace,{eventi:row.eventi,comando:row.comando},{realpath});
 }
-export async function mcpSemanticContent(workspace:WorkspaceIdentity,row:{comando:string;argomenti?:readonly string[];allowlist:readonly string[]}):Promise<SemanticContent>{
-  return(await scriptRule()).mcpSemanticContent(workspace,{comando:row.comando,argomenti:row.argomenti??[],allowlist:row.allowlist},{realpath});
+/* L4 of the MCP plan (22/12/2026): a connector is a program (`comando`) or an address (`url`), as the kernel's registry reads it. */
+export type McpLocalSettings={comando:string;argomenti?:readonly string[];allowlist:readonly string[]};
+export type McpRemoteSettings={url:string;trasporto?:'http'|'sse';allowlist:readonly string[]};
+export type McpRowSettings=McpLocalSettings|McpRemoteSettings;
+export async function mcpSemanticContent(workspace:WorkspaceIdentity,row:McpRowSettings):Promise<SemanticContent>{
+  return(await scriptRule()).mcpSemanticContent(workspace,'url'in row
+    ?{url:row.url,...(row.trasporto?{trasporto:row.trasporto}:{}),allowlist:row.allowlist}
+    :{comando:row.comando,argomenti:row.argomenti??[],allowlist:row.allowlist},{realpath});
+}
+/* What makes a remote row valid is decided in ONE place, the kernel's mcp-trasporto-remoto.mjs (it loads no SDK); it is read only when
+   a row has an address. Its sentences never carry the address's parameters or credentials. A failed load is not remembered, and it is
+   an error of its own, never a malformed row. */
+type RemoteRule={leggiVoceRemota(row:unknown):{url:string;trasporto?:'http'|'sse'};indirizzoPerLoSchermo(url:unknown):string};
+let sharedRemoteRule:Promise<RemoteRule>|null=null;
+function remoteRule():Promise<RemoteRule>{return sharedRemoteRule??=(importTalosModule(findTalosRepoRoot(),'mcp-trasporto-remoto.mjs') as Promise<RemoteRule>).catch(error=>{sharedRemoteRule=null;throw error;});}
+/** The address as a person may see it: the kernel's rule too (the names of the parameters, never their values, and no key in the path); '' when it is not one. */
+export async function shownMcpAddress(url:unknown):Promise<string>{return(await remoteRule()).indirizzoPerLoSchermo(url);}
+/* the ids the terminal can use: the same rule as `serverId` in mcp-facade.ts, so a row the list leaves out is never a resource */
+const MCP_ROW_ID=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,120}$/u;
+/** The settings of one row of an MCP file, for the inventory and for the MCP facade. A bad row, with an address or with a program, is
+    discarded alone, with its reason, as the kernel does (`url: null` is an absent address): it never refuses the rows beside it. */
+export async function mcpRowSettings(row:any):Promise<McpRowSettings|{discarded:string}>{
+  if(!row||typeof row!=='object')return{discarded:'is not an object'};
+  if(typeof row.id!=='string'||!row.id)return{discarded:'has no "id"'};
+  if(!MCP_ROW_ID.test(row.id)||row.id.includes('..'))return{discarded:'has an "id" the terminal cannot use: up to 121 letters, numbers and . _ : - were expected'};
+  const allowlist=row.allowlist;const args=row.argomenti??[];let remote:{url:string;trasporto?:'http'|'sse'}|null=null;
+  if(row.url!==undefined&&row.url!==null){const rule=await remoteRule();try{remote=rule.leggiVoceRemota(row);}catch(error){return{discarded:error instanceof Error?error.message:String(error)};}}
+  else{
+    if(typeof row.comando!=='string'||!row.comando)return{discarded:'has neither a "comando" (a program) nor a "url" (an address)'};
+    if(!Array.isArray(args)||!args.every((arg:unknown)=>typeof arg==='string'))return{discarded:'has an invalid "argomenti": a list of texts was expected'};
+  }
+  if(!Array.isArray(allowlist)||!allowlist.length||!allowlist.every((tool:unknown)=>typeof tool==='string'&&tool.length>0))
+    return{discarded:'has no valid "allowlist": at least one tool name was expected'};
+  return remote?{url:remote.url,...(remote.trasporto?{trasporto:remote.trasporto}:{}),allowlist:[...allowlist]}:{comando:row.comando,argomenti:[...args],allowlist:[...allowlist]};
 }
 /* F-H-001: every place the kernel reads (PROJECT_CONFIG_FILES, in its order); an id already found in an earlier file is the
    kernel's, so a later file's entry with that id is not a resource. Ids stay unique inside one file, as before. */
@@ -137,8 +169,17 @@ async function mcpCandidates(workspace:WorkspaceIdentity,candidates:Candidate[])
   for(const relative of PROJECT_CONFIG_FILES.mcp){
     const pathname=path.join(workspace.canonicalRoot,relative);const kind=await entryKind(pathname);if(kind===null)continue;if(kind!=='file'&&kind!=='symlink')fail('RESOURCE_CONFIG_MALFORMED');
     let data:any;try{data=JSON.parse(await safeConfigText(workspace,pathname));}catch(error){if((error as any)?.code==='RESOURCE_OUTSIDE_WORKSPACE')throw error;fail('RESOURCE_CONFIG_MALFORMED');}
-    if(!data||!Array.isArray(data.server))fail('RESOURCE_CONFIG_MALFORMED');const seen=new Set<string>();const legacyFingerprint=(await fingerprintExecutableResource({workspace,kind:'mcp',id:relative,path:pathname})).fingerprint;
-    for(const row of data.server){const id=uniqueId(row?.id,seen);const args=row?.argomenti??[];if(typeof row?.comando!=='string'||!row.comando||!Array.isArray(args)||!args.every((arg:unknown)=>typeof arg==='string')||!Array.isArray(row?.allowlist)||!row.allowlist.length||!row.allowlist.every((tool:unknown)=>typeof tool==='string'&&tool.length>0))fail('RESOURCE_CONFIG_MALFORMED');if(taken.has(id))continue;taken.add(id);const semantic=await mcpSemanticContent(workspace,{comando:row.comando,argomenti:args,allowlist:row.allowlist});candidates.push({kind:'mcp',id,path:pathname,semanticContent:semantic.content,legacyFingerprint,...(semantic.beforeScriptsContent!==undefined?{beforeScriptsContent:semantic.beforeScriptsContent}:{})});}
+    if(!data||!Array.isArray(data.server))fail('RESOURCE_CONFIG_MALFORMED');const legacyFingerprint=(await fingerprintExecutableResource({workspace,kind:'mcp',id:relative,path:pathname})).fingerprint;
+    for(const row of data.server as any[]){
+      /* a discarded row is never started, so it is not a resource; it keeps its id, and the same id further on, in this file or in a
+         later one, does not start in its place */
+      const id=row?.id;if(typeof id!=='string'||!id||taken.has(id))continue;taken.add(id);
+      const settings=await mcpRowSettings(row);if('discarded'in settings)continue;
+      /* the scripts it runs cannot be read: discarded too, as in the kernel (a rule that does not load stays an error of its own) */
+      await scriptRule();let semantic:SemanticContent;try{semantic=await mcpSemanticContent(workspace,settings);}catch{continue;}
+      /* the whole-file fingerprint of the first trust format predates remote rows: it never covers one */
+      candidates.push({kind:'mcp',id,path:pathname,semanticContent:semantic.content,...('url'in settings?{}:{legacyFingerprint}),...(semantic.beforeScriptsContent!==undefined?{beforeScriptsContent:semantic.beforeScriptsContent}:{})});
+    }
   }
 }
 

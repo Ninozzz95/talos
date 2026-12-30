@@ -26,9 +26,8 @@ before(async()=>{
   server=net.createServer(socket=>{opened.push(socket);socket.on('error',()=>{});});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
   profile=createProfile({name:'s64',files:{'README.md':'# demo\n'},providerUrl:`http://127.0.0.1:${(server.address() as net.AddressInfo).port}`,extraEnv:{}});
-  for(const args of [['model','use',FAKE_MODEL_ID,'--scope','user'],['project','trust','--include-nested']]){
-    const r=await profile.talos(args);if(r.status!==0)throw new Error(`${args.join(' ')} failed (${r.status}): ${r.stdout}${r.stderr}`);
-  }
+  const r=await profile.talos(['model','use',FAKE_MODEL_ID,'--scope','user']);if(r.status!==0)throw new Error(`model use failed (${r.status}): ${r.stdout}${r.stderr}`);
+  await profile.trustProject();
 });
 after(async()=>{for(const socket of opened)socket.destroy();await new Promise(resolve=>server.close(resolve));profile?.dispose();});
 

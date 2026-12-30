@@ -79,23 +79,24 @@ async function giroDalTesto({ nome, argomenti, livello = 'scrittura-progetto', o
   return chieste
 }
 
-for (const livello of ['accesso-pieno', 'scrittura-progetto']) {
-  test(`CS-01 [${livello}] app_settings di SICUREZZA scritta come testo: dopo la carta del testo arriva alla persona anche la carta sempre`, async () => {
-    const o = ospite(cartaImpostazioni('sicurezza'))
-    const chieste = await giroDalTesto({ nome: 'app_settings', livello, opzioniOspite: { onImpostazioniFn: o.fn },
-      argomenti: { action: 'set', changes: [{ key: 'conversation.permissions', value: 'fullAccess' }], expected_revision: 10000 } })
-    assert.deepEqual(chieste.map((a) => a.tipo), ['chiamata-dal-testo', 'app_settings'], `carte mostrate: ${JSON.stringify(chieste.map((a) => a.tipo))}`)
-    assert.equal(chieste[1][CARTA_SEMPRE], true, 'la carta sempre porta il suo segno')
-    assert.ok(o.fasi.some((f) => f.fase === 'esegui'), 'col sì della persona il cambio parte')
-  })
+/* owner 20/12/2026: in accesso completo la carta delle impostazioni (sicurezza e aggiornamenti) non c'è più; resta SOLO quella della
+ * chiamata scritta come testo, e il cambio parte. Nel progetto restano due carte, la seconda col segno CARTA_SEMPRE. */
+for (const [livello, attese] of [['accesso-pieno', ['chiamata-dal-testo']], ['scrittura-progetto', ['chiamata-dal-testo', 'app_settings']]]) {
+  const quante = attese.length === 1 ? 'solo la carta del testo' : 'dopo la carta del testo arriva alla persona anche la carta sempre'
+  for (const [prova, gruppo, cambio] of [
+    ['CS-01', 'sicurezza', { key: 'conversation.permissions', value: 'fullAccess' }],
+    ['CS-01b', 'aggiornamenti', { key: 'updates.automatic', value: false }],
+  ]) {
+    test(`${prova} [${livello}] app_settings (${gruppo}) scritta come testo: ${quante}`, async () => {
+      const o = ospite(cartaImpostazioni(gruppo))
+      const chieste = await giroDalTesto({ nome: 'app_settings', livello, opzioniOspite: { onImpostazioniFn: o.fn },
+        argomenti: { action: 'set', changes: [cambio], expected_revision: 10000 } })
+      assert.deepEqual(chieste.map((a) => a.tipo), attese, `carte mostrate: ${JSON.stringify(chieste.map((a) => a.tipo))}`)
+      if (attese.length === 2) assert.equal(chieste[1][CARTA_SEMPRE], true, 'la carta sempre porta il suo segno')
+      assert.ok(o.fasi.some((f) => f.fase === 'esegui'), 'il cambio parte')
+    })
+  }
 }
-
-test('CS-01b app_settings degli AGGIORNAMENTI (D7) scritta come testo: anche lei arriva alla persona', async () => {
-  const o = ospite(cartaImpostazioni('aggiornamenti'))
-  const chieste = await giroDalTesto({ nome: 'app_settings', livello: 'accesso-pieno', opzioniOspite: { onImpostazioniFn: o.fn },
-    argomenti: { action: 'set', changes: [{ key: 'updates.automatic', value: false }], expected_revision: 10000 } })
-  assert.deepEqual(chieste.map((a) => a.tipo), ['chiamata-dal-testo', 'app_settings'])
-})
 
 test('CS-02 (Performance) dopo il sì alla carta del testo una carta NORMALE riceve ancora il sì da sola: una carta sola alla persona', async () => {
   const o = ospite(cartaImpostazioni('costo'))

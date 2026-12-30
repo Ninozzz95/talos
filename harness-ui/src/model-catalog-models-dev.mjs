@@ -123,7 +123,7 @@ function normalizza(m, record, metadati) {
  */
 export function createModelsDevCatalog({
   cartellaStore, url = URL_PREDEFINITO, fetchFn = globalThis.fetch, clock = () => new Date(),
-  ttlMs = TTL_MS, retryMs = RINVIO_MS, timeoutMs = 15_000, fsImpl = {},
+  ttlMs = TTL_MS, retryMs = RINVIO_MS, timeoutMs = 15_000, fsImpl = {}, fuoriLinea = false,
 } = {}) {
   let indirizzo;
   try { indirizzo = new URL(url); } catch { throw new ModelsDevCatalogError('Invalid catalog address.', 'CONFIG_INVALID'); }
@@ -179,6 +179,8 @@ export function createModelsDevCatalog({
 
   async function aggiorna(forza) {
     await leggiDisco();
+    // Cura 029: con TALOS_OFFLINE nessuna richiesta, nemmeno forzata; risponde la copia, o la riserva di createProviderModelCatalog.
+    if (fuoriLinea) { if (!copia) throw erroreSenzaCopia(); return true; }
     const ora = clock().getTime();
     const etaVerifica = copia ? eta(ora, copia.verificatoAlle) : null;
     if (!forza && !copia && ora < riprovaAlle) throw erroreSenzaCopia();

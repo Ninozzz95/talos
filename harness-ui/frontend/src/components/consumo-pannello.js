@@ -12,6 +12,7 @@
  * CSP: niente `innerHTML` e niente `style` nel markup; si costruisce col DOM e le misure passano dal CSSOM.
  */
 import { t, tn, linguaCorrenteDiT } from './lingua.js';
+import { titoloDiscendenti } from './consumo-sessione.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const tc = (k, p) => t(`consumo.${k}`, p);
@@ -138,7 +139,8 @@ const riuso = (x) => { const ing = (Number(x?.nonInCache) || 0) + (Number(x?.cac
 export function vistaConsumo(rapporto, { nomeModello = (x) => x, nomeAgente = (id) => String(id).slice(0, 8) } = {}) {
   if (!rapporto || typeof rapporto !== 'object') return null;
   const tot = rapporto.totali ?? {};
-  const totale = somma(tot);
+  const tutti = rapporto.complessivo; // riga 89: coi sotto-agenti a ogni profondità; un server di prima non lo manda
+  const totale = tutti && typeof tutti === 'object' ? (Number(tutti.prompt) || 0) + (Number(tutti.completion) || 0) : somma(tot);
   const chiamate = Number(rapporto.chiamate ?? rapporto.riassunto?.chiamate) || 0;
   const tasso = percento(rapporto.tassoCache ?? rapporto.tassoCacheLocale); // cura 0.2.9: senza cloud, la memoria riusata dei motori locali
   const contesto = Number.isFinite(rapporto.contesto?.ultimo) ? rapporto.contesto.ultimo : null; // l'ultima richiesta, mai la somma
@@ -196,12 +198,18 @@ export function vistaConsumo(rapporto, { nomeModello = (x) => x, nomeAgente = (i
 
   const prima = rapporto.riassunto?.primaAlle;
   const ultima = rapporto.riassunto?.ultimaAlle;
-  const costoDichiarato = fmtCosto(rapporto.costoDichiarato ?? rapporto.riassunto?.costoDichiarato);
+  /* Cura 0.2.10: le richieste senza i token del fornitore (fermate, flussi interrotti) si dicono; mai uno 0 o un costo al loro posto. */
+  const scartati = Number(rapporto.eventiScartati) || 0;
+  const fermati = Number(rapporto.fermati) || 0;
+  const senzaMisura = !scartati ? '' : [tn('consumo.dopo.senzaMisuraOne', 'consumo.dopo.senzaMisuraMany', scartati),
+    ...(fermati ? [tn('consumo.dopo.fermateOne', 'consumo.dopo.fermateMany', fermati)] : [])].join(' · ');
+  const nienteNumeri = !chiamate && scartati > 0;
+  const costoDichiarato = nienteNumeri ? null : fmtCosto(rapporto.costoDichiarato ?? rapporto.riassunto?.costoDichiarato);
   return {
-    chiamate, totale, tasso, contesto,
+    chiamate, totale, tasso, contesto, senzaMisura, nienteNumeri, titoloAgenti: titoloDiscendenti(rapporto.discendenti),
     tono: consigli.length ? 'att' : 'ok',
     frase: consigli.length ? tn('consumo.riga.consigliOne', 'consumo.riga.consigliMany', consigli.length) : t('consumo.riga.tuttoBene'),
-    richieste: tn('consumo.dopo.richiesteOne', 'consumo.dopo.richiesteMany', chiamate, { durata: durata(prima, ultima) }),
+    richieste: nienteNumeri ? '' : [tn('consumo.dopo.richiesteOne', 'consumo.dopo.richiesteMany', chiamate, { durata: durata(prima, ultima) }), senzaMisura].filter(Boolean).join(' · '),
     costo: costoDichiarato,
     consigli, perdite, care, agenti, barre, segni,
     esatti: [
@@ -251,9 +259,11 @@ export const titoloCare = (v) => (v.care.length ? tn('consumo.sez.careOne', 'con
  */
 export function riassunto(doc, v, { aCapo = false } = {}) {
   const r = box(doc, 'span', 'riassunto');
+  if (v.nienteNumeri) { r.append(el(doc, 'span', 'tok', v.senzaMisura)); return r; }
   const tok = box(doc, 'span', 'tok');
   // cura 0.2.9: «contesto» = l'ultima richiesta; la somma di tutte le richieste dice «in tutto», in un pezzo che il piede stretto nasconde
   const tot = box(doc, 'span', 'tot');
+  if (v.titoloAgenti) tot.setAttribute('title', v.titoloAgenti);
   tot.append(el(doc, 'b', 'mono', fmtCorto(v.totale)), ' ', el(doc, 'span', 'muted', t('consumo.riga.inTutto')));
   if (v.contesto == null) tok.append(tot);
   else { tot.prepend(sep(doc)); tok.append(el(doc, 'b', 'mono', fmtCorto(v.contesto)), ' ', el(doc, 'span', 'muted', t('consumo.riga.contesto')), tot); }
@@ -265,22 +275,26 @@ export function riassunto(doc, v, { aCapo = false } = {}) {
   const frase = box(doc, 'span', `frase ${v.tono}`);
   const pallino = box(doc, 'span', v.tono === 'att' ? 'pallino att' : 'pallino');
   pallino.setAttribute('aria-hidden', 'true');
-  frase.append(pallino, el(doc, 'span', 'frase-testo', v.frase)); // il testo in un elemento: nel piede stretto cede e resta il pallino
+  frase.append(pallino, el(doc, 'span', 'frase-testo', aCapo ? v.frase : fraseRiga(v))); // il testo in un elemento: nel piede stretto cede e resta il pallino
   if (!aCapo) { r.append(tok, sep(doc), anello, riu, sep(doc), frase); return r; }
   const pezzo = (...figli) => { const p = box(doc, 'span', 'pezzo'); p.append(sep(doc), ...figli); return p; };
   r.append(tok, pezzo(anello, riu), pezzo(frase));
   return r;
 }
 
-/** La riga nel piede: nascosta finché la sessione non ha almeno una richiesta. */
+/* Nel piede la frase porta in coda le richieste senza misura; nel pannello e nella pagina stanno accanto a `richieste`. */
+const fraseRiga = (v) => (v.senzaMisura ? `${v.frase} · ${v.senzaMisura}` : v.frase);
+
+/** La riga nel piede: nascosta finché la sessione non ha almeno una richiesta, misurata o no. */
 export function disegnaRiga(bottone, vista) {
   if (!bottone) return;
   const doc = bottone.ownerDocument;
-  if (!vista || !vista.chiamate) { bottone.hidden = true; bottone.replaceChildren(); return; }
+  if (!vista || (!vista.chiamate && !vista.senzaMisura)) { bottone.hidden = true; bottone.replaceChildren(); return; }
   bottone.hidden = false;
   bottone.replaceChildren(riassunto(doc, vista));
   bottone.setAttribute('title', t('consumo.riga.titolo'));
-  bottone.setAttribute('aria-label', t(vista.contesto == null ? 'consumo.riga.ariaTotale' : 'consumo.riga.aria', { contesto: fmtToken(vista.contesto), token: fmtToken(vista.totale), riusata: vista.tasso == null ? t('consumo.riga.nessunDato') : `${vista.tasso}%`, frase: vista.frase }));
+  if (vista.nienteNumeri) { bottone.setAttribute('aria-label', t('consumo.riga.ariaSenzaMisura', { frase: vista.senzaMisura })); return; }
+  bottone.setAttribute('aria-label', t(vista.contesto == null ? 'consumo.riga.ariaTotale' : 'consumo.riga.aria', { contesto: fmtToken(vista.contesto), token: fmtToken(vista.totale), riusata: vista.tasso == null ? t('consumo.riga.nessunDato') : `${vista.tasso}%`, frase: fraseRiga(vista) }));
 }
 
 function tuttoBene(doc, testo) {
@@ -473,7 +487,8 @@ export function disegnaPannello(aside, vista, stato = {}) {
     corpo.append(msg);
   } else {
     suRiga.append(riassunto(doc, vista, { aCapo: true }), el(doc, 'span', 'dopo', vista.costo ? `${vista.richieste} · ${t('consumo.dopo.costo', { costo: vista.costo })}` : vista.richieste));
-    corpo.append(
+    if (vista.nienteNumeri) corpo.append(el(doc, 'p', 'spiega', t('consumo.pannello.senzaMisura')));
+    else corpo.append(
       sezione(doc, 'consigli', t('consumo.sez.consigli'), vista.consigli.length || '', elencoConsigli(doc, vista), aperte.consigli),
       sezione(doc, 'tempo', t('consumo.sez.tempo'), '', [grafico(doc, vista)], aperte.tempo),
       sezione(doc, 'perdite', t('consumo.sez.perdite'), vista.perdite.length, elencoPerdite(doc, vista), aperte.perdite),

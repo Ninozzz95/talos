@@ -91,7 +91,7 @@ test('B1 a kernel that does not know the option (older, or a fixture) still work
 test('B1 every call that names one session restores exactly that session\'s family, never the archive',async()=>{
   const calls:Array<[string,unknown[]]>=[
     ['setReasoningEffort',['sZ','high']],['setSessionModel',['sZ','m2']],['setPermissionMode',['sZ','plan']],['resume',['sZ','go']],['fork',['sZ']],
-    ['deleteSession',['sZ']],['queueMessage',['sZ','hello']],['unqueueMessage',['sZ','q1']],['steer',['sZ','now']],['compact',['sZ']],['shell',['sZ','ls']],['contextStatus',['sZ']],
+    ['deleteSession',['sZ']],['queueMessage',['sZ','hello']],['unqueueMessage',['sZ','q1']],['sendQueuedMessage',['sZ','q1']],['editQueuedMessage',['sZ',{id:'q1',action:'open'}]],['reorderQueuedMessages',['sZ',{ids:['q1'],revision:1}]],['steer',['sZ','now']],['compact',['sZ']],['shell',['sZ','ls']],['contextStatus',['sZ']],
   ];
   for(const [name,args] of calls){
     const f=fake();const r:any=createSessionFacade(f.registry,{model:'m'});

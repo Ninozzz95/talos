@@ -63,14 +63,15 @@ const TAG_GRUPPO = { sicurezza: 'security', costo: 'cost', aggiornamenti: 'updat
  *   cambio. Accanto a `origine` (che dice chi l'ha CHIESTO: il modello, e il dispositivo del giro), nella ricevuta e nell'evento
  *   `talos.impostazioni-sessione`, MAI nel testo letto dal modello (Performance 2):
  *   · `{ tipo: 'finestra-pc' }` / `{ tipo: 'dispositivo', dispositivoId }` — li stampa la ROTTA `POST …/approve` (http-app.mjs);
+ *   · `{ tipo: 'terminale' }` (riga 316, F2a) — la persona al terminale: lo dice solo chi chiama il registro nello stesso processo (la CLI);
  *   · `{ tipo: 'nessuno', motivo: 'accesso-pieno' }` — la carta non c'era (il nucleo lo dice con `senzaCarta`);
- *   · `null` — una risposta senza la rotta (una regola, un'automazione, la CLI): mai dedotto «finestra-pc» (CLI b).
+ *   · `null` — una risposta di chi non lo dice (una regola, un'automazione): mai dedotto «finestra-pc» (CLI b).
  */
 const CONFERMA_SENZA_CARTA = Object.freeze({ tipo: 'nessuno', motivo: 'accesso-pieno' });
 /** La forma ammessa di `confermatoDa`, ricopiata campo per campo; ogni altra cosa è `null`. */
 export function confermatoDaValido(grezzo) {
   if (!grezzo || typeof grezzo !== 'object') return null;
-  if (grezzo.tipo === 'finestra-pc') return { tipo: 'finestra-pc' };
+  if (grezzo.tipo === 'finestra-pc' || grezzo.tipo === 'terminale') return { tipo: grezzo.tipo };
   if (grezzo.tipo === 'dispositivo') return { tipo: 'dispositivo', dispositivoId: typeof grezzo.dispositivoId === 'string' && grezzo.dispositivoId ? grezzo.dispositivoId.slice(0, 200) : null };
   return null;
 }
@@ -1150,8 +1151,8 @@ export function creaServizioImpostazioni({ fonti = {}, copiaFinestra = null, pre
    *   · Revisione della CLI, F1 (02/11/2026 notte, S2 provato): `serveLaCarta` lo mette la ROTTA quando il server gira SENZA gettone
    *     (avvii da sorgente come il 4174). Lì la guardia della finestra si fida di `Origin` e `Sec-Fetch-Site`, che un programma locale
    *     scrive come vuole — anche un comando lanciato dal modello nella sua shell. ⇒ Le voci dei gruppi a carta sempre si trattano come
-   *     dal dispositivo: `PC_CONFIRMATION_REQUIRED`, niente scritto, e la finestra manda `/settings` al modello, che passa dalla carta
-   *     (decisione del Desktop: la persona ottiene comunque il cambio, con la carta). Il motivo `card-required` lo distingue dal ponte.
+   *     dal dispositivo: `PC_CONFIRMATION_REQUIRED`, niente scritto, e la finestra manda `/settings` al modello (decisione del Desktop): lì la carta c'è,
+   *     tranne in accesso completo (owner 20/12/2026: cambio subito, avviso e «Annulla»), dove quindi non è una conferma. Il motivo `card-required` lo distingue dal ponte.
    *     Fonti (02/11/2026): CVE-2026-55532 (securelayer7.net, PraisonAI: «start the server with --api-key» contro l'Origin falsificato);
    *     Hermes `hermes_cli/web_server.py:220-224` (clone 2026-11-01): un gettone di sessione per processo, messo nell'HTML della pagina.
    */

@@ -157,7 +157,7 @@ test('COSTO-S2-02 — al contrario: un vero cambio delle istruzioni SENZA riassu
   const prima = conCache(imp(base))
   assert.equal(motivoDellaCacheRicominciata(prima, imp([{ role: 'system', content: 'Other.' }, ...base.slice(1)])), 'sistema')
   assert.equal(motivoDellaCacheRicominciata(prima, imp([{ role: 'system', content: 'Other.' }, ...base.slice(1), { role: 'user', content: 'ancora' }])), 'sistema', 'la storia che cresce non è un riassunto')
-  assert.equal(motivoDellaCacheRicominciata(prima, imp([base[0], { role: 'user', content: '## Summary' }])), 'compattazione', 'il riassunto da solo, come oggi')
+  assert.equal(motivoDellaCacheRicominciata(prima, imp([base[0], { role: 'user', content: RIASSUNTO_DEL_MOTORE }])), 'compattazione', 'il riassunto da solo (cura 029: un riassunto vero)')
   assert.equal(motivoDellaCacheRicominciata(prima, imp(base)), null, 'niente cambiato, niente da dire')
 })
 

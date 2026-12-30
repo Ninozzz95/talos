@@ -8,8 +8,11 @@ import { readFileSync } from 'node:fs';
 
 const CATALOGO = readFileSync(new URL('./catalogo-modelli-fisso.json', import.meta.url), 'utf8');
 
-export async function catalogoModelliFisso(page) {
+/** `altri`: modelli in più per la prova, nella forma del catalogo (`{ id, nome, … }`). */
+export async function catalogoModelliFisso(page, altri = []) {
+  const corpo = JSON.parse(CATALOGO);
+  corpo.data.modelli.push(...altri);
   await page.route((url) => url.pathname === '/api/v1/models', (r) => (r.request().method() === 'GET'
-    ? r.fulfill({ status: 200, contentType: 'application/json', body: CATALOGO })
+    ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(corpo) })
     : r.fallback()));
 }

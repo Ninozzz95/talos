@@ -16,8 +16,15 @@ mock.timers.enable({ apis: ['setTimeout'] });
 
 const ascoltatori = new Map();
 const bersaglio = (nome) => ({
-  addEventListener: (tipo, fn) => { const chiave = `${nome}:${tipo}`; ascoltatori.set(chiave, [...(ascoltatori.get(chiave) ?? []), fn]); },
-  removeEventListener: () => {},
+  addEventListener(tipo, fn, { signal } = {}) {
+    const chiave = `${nome}:${tipo}`;
+    ascoltatori.set(chiave, [...(ascoltatori.get(chiave) ?? []), fn]);
+    signal?.addEventListener('abort', () => this.removeEventListener(tipo, fn), { once: true });
+  },
+  removeEventListener(tipo, fn) {
+    const chiave = `${nome}:${tipo}`;
+    ascoltatori.set(chiave, (ascoltatori.get(chiave) ?? []).filter((f) => f !== fn));
+  },
 });
 const lancia = (nome, tipo) => { for (const fn of ascoltatori.get(`${nome}:${tipo}`) ?? []) fn({ type: tipo }); };
 
@@ -28,11 +35,11 @@ let prossimoId = 1;
 let adesso = 1000;
 globalThis.requestAnimationFrame = (fn) => { const id = prossimoId++; fotogrammi.set(id, fn); return id; };
 globalThis.cancelAnimationFrame = (id) => { fotogrammi.delete(id); };
-function giraFotogrammi(quanti) {
+function giraFotogrammi(quanti, passo = 34) {
   for (let i = 0; i < quanti; i += 1) {
     const coda = [...fotogrammi.values()];
     fotogrammi.clear();
-    adesso += 34;
+    adesso += passo;
     for (const fn of coda) fn(adesso);
   }
 }
@@ -92,11 +99,13 @@ globalThis.document = {
   querySelector: () => null,
 };
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => '', color: '' });
-globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+globalThis.matchMedia = () => ({ matches: false, ...bersaglio('media') });
 globalThis.ResizeObserver = class { constructor(richiamo) { richiamiResize.push(richiamo); } observe() {} disconnect() {} };
 globalThis.MutationObserver = class { observe() {} disconnect() {} };
 
-const { initTalosDesktopBackground } = await import('../../src/motion/desktop-background.js');
+const { initTalosDesktopBackground, registraScene } = await import('../../src/motion/desktop-background.js');
+/* 0.2.10: the scenes are the piece `/desktop-scenes.js`; `main.js` hands them over before the start, so does this test. */
+registraScene((await import('../../src/motion/desktop-scenes.js')).TALOS_DESKTOP_SCENES);
 const api = initTalosDesktopBackground();
 const disegni = () => api.status().stages[0].draws;
 
@@ -237,6 +246,133 @@ test('SFONDO-FUOCO-11: lo sfondo spento mentre la scena è ferma per il fuoco to
   assert.equal(api.status().running, true);
 });
 
+test('SFONDO-ADATTIVO-01: durante la lettura restano movimento e qualità, con un terzo dei disegni e la stessa fase della scena', () => {
+  const cerca = document.querySelector;
+  document.querySelector = (s) => s === '#schermoChat .talos-conversation__column' ? { querySelector: () => ({}) } : null;
+  function misura(modo, gestoTardivo = false) {
+    radice.dataset.talosMotionMode = modo;
+    api.refresh();
+    giraFotogrammi(1);
+    const prima = disegni();
+    giraFotogrammi(173, 1000 / 60);
+    if (gestoTardivo) lancia('document', 'keydown'); // 83 ms dopo l'ultimo disegno a 10 FPS
+    giraFotogrammi(7, 1000 / 60);
+    const stato = api.status();
+    assert.equal(stato.chatHasMessages, true);
+    assert.equal(stato.stages[0].status, 'animating');
+    assert.equal(stato.stages[0].tier, 'balanced');
+    return { disegni: disegni() - prima, firma: firma(disegniVeri().at(-1)) };
+  }
+  try {
+    giraFotogrammi(120, 1000 / 60); // finestra in primo piano, nessun gesto da almeno 2 s
+    const normale = misura('complex');
+    const lettura = misura('adaptive');
+    assert.equal(normale.disegni, 90);
+    assert.equal(lettura.disegni, 30, '10 disegni/s mentre si legge');
+    assert.equal(lettura.firma, normale.firma, 'dopo 3 secondi la scena deve avere percorso la stessa distanza');
+    assert.equal(misura('adaptive', true).firma, normale.firma, 'anche il gesto tra due disegni conserva la fase');
+  } finally {
+    document.querySelector = cerca;
+    delete radice.dataset.talosMotionMode;
+    api.refresh();
+  }
+});
+
+test('SFONDO-ADATTIVO-02: ogni gesto ripristina subito il ritmo normale, anche dopo più cicli di lettura', () => {
+  for (const tipo of ['pointermove', 'pointerdown', 'keydown', 'input', 'wheel']) {
+    giraFotogrammi(120, 1000 / 60);
+    const prima = disegni();
+    giraFotogrammi(60, 1000 / 60);
+    assert.equal(disegni() - prima, 10, `lettura prima di ${tipo}`);
+    const fermo = disegni();
+    lancia('document', tipo);
+    giraFotogrammi(30, 1000 / 60);
+    assert.equal(disegni() - fermo, 15, `risposta al gesto ${tipo}`);
+    assert.equal(fotogrammi.size, 1, 'un solo ciclo di disegno');
+    assert.equal(letturePerTimer(1000), 0);
+  }
+});
+
+test('SFONDO-ADATTIVO-03: il gesto non riattiva una scena in pausa, statica, spenta o nascosta', () => {
+  for (const modo of ['simple', 'static', 'off', 'adaptive']) {
+    radice.dataset.talosMotionMode = modo;
+    document.body.classList[modo === 'adaptive' ? 'add' : 'remove']('background-motion-paused');
+    api.refresh();
+    giraFotogrammi(120, 1000 / 60);
+    const prima = disegni();
+    lancia('document', 'input');
+    giraFotogrammi(60, 1000 / 60);
+    assert.equal(disegni() - prima, modo === 'simple' ? 30 : 0, modo);
+  }
+  document.body.classList.remove('background-motion-paused');
+  delete radice.dataset.talosMotionMode;
+  api.refresh();
+  document.hidden = true;
+  lancia('document', 'visibilitychange');
+  lancia('document', 'pointerdown');
+  assert.equal(fotogrammi.size, 0);
+  assert.equal(letturePerTimer(2000), 0);
+  document.hidden = false;
+  lancia('document', 'visibilitychange');
+  assert.equal(api.status().running, true);
+});
+
+test('P6-VELO Forge riusa il gradiente della colonna finché non cambia la geometria', () => {
+  const cerca = chat.querySelector;
+  const colonna = elemento('div');
+  let left = 100.125;
+  colonna.getBoundingClientRect = () => ({ left, right: 699.875, width: 699.875 - left });
+  chat.querySelector = s => s === '.talos-conversation__column' ? colonna : null;
+  radice.dataset.talosScene = 'forge';
+  window.devicePixelRatio = 1.25;
+  const inizio = disegniTela.length;
+  const gradienti = () => disegniTela.slice(inizio).flat().filter(c => /^createLinearGradient\([^,]+,0\.0000,.*?,0\.0000\)$/u.test(c));
+  try {
+    api.refresh();
+    const prima = disegni();
+    giraFotogrammi(6, 100);
+    assert.equal(disegni() - prima, 6);
+    assert.equal(gradienti().length, 1);
+    left = 150;
+    richiamiResize[0]();
+    giraFotogrammi(2, 100);
+    assert.deepEqual(gradienti(), [
+      'createLinearGradient(20.1250,0.0000,779.8750,0.0000)',
+      'createLinearGradient(70.0000,0.0000,779.8750,0.0000)',
+    ]);
+  } finally {
+    window.devicePixelRatio = 1;
+    delete radice.dataset.talosScene;
+    chat.querySelector = cerca;
+    api.refresh();
+  }
+});
+
+test('P6-COSTO il p95 ordina solo su richiesta e considera le ultime 120 durate', t => {
+  let letture = 0;
+  t.mock.method(performance, 'now', () => {
+    const giro = Math.floor(letture / 2);
+    const costo = giro < 6 ? 15 : (giro - 5) / 10;
+    return giro * 50 + (letture++ % 2 ? costo : 0);
+  });
+  const ordina = Array.prototype.sort;
+  let ordinamenti = 0;
+  Array.prototype.sort = function (confronta) {
+    if (this.length === 120) ordinamenti++;
+    return ordina.call(this, confronta);
+  };
+  try {
+    giraFotogrammi(126, 100);
+    assert.equal(letture, 252);
+    assert.equal(ordinamenti, 0);
+    assert.equal(api.status().p95, 11.5);
+    assert.equal(api.status().p95, 11.5);
+    assert.equal(ordinamenti, 1);
+  } finally { Array.prototype.sort = ordina; }
+  giraFotogrammi(1, 100);
+  assert.equal(api.status().p95, 11.6);
+});
+
 test('SFONDO-FUOCO-05: il «movimento ridotto» resta sopra a tutto: tornare alla finestra non fa ripartire la scena', () => {
   radice.classList.add('reduce-motion');
   fuoco = true;
@@ -246,4 +382,10 @@ test('SFONDO-FUOCO-05: il «movimento ridotto» resta sopra a tutto: tornare all
   lancia('window', 'focus');
   assert.equal(api.status().running, true, 'tolto il movimento ridotto, il ritorno alla finestra la fa ripartire');
   api.destroy();
+});
+
+test('SFONDO-ADATTIVO-04: destroy rimuove anche i gestori dei gesti e del fuoco', () => {
+  assert.deepEqual([...ascoltatori].filter(([, lista]) => lista.length).map(([nome]) => nome), []);
+  assert.equal(fotogrammi.size, 0);
+  assert.equal(letturePerTimer(2000), 0);
 });

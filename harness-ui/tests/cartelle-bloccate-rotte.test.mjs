@@ -36,7 +36,7 @@ test('BLOC-H-02 una sessione aperta dal dispositivo nasce del dispositivo; dal P
   const b = banco();
   await b.chiama({ metodo: 'POST', percorso: '/api/v1/sessions/custom', corpo: { cartellaId: 'p1', consegna: 'x' }, ...DAL_PAD });
   await b.chiama({ metodo: 'POST', percorso: '/api/v1/sessions/custom', corpo: { cartellaId: 'p1', consegna: 'x' }, origine: 'pc' });
-  assert.deepEqual(b.chiamate, [['avviaLibero', 'pad-1'], ['avviaLibero', undefined]]);
+  assert.deepEqual(b.chiamate, [['avviaLibero', 'pad-1'], ['avviaLibero', null]]);
 });
 
 test('BLOC-H-03 un client non può dichiararsi dispositivo dal corpo: il campo nel corpo non arriva al registro', async () => {

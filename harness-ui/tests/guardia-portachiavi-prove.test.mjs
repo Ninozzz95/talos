@@ -274,7 +274,10 @@ test('P045-14 — cura dell\'avvio: the shell preloads the guard right after the
   const percorsi = { root: radice, server: join(radice, 'server.mjs'), bootstrap: join(radice, 'desktop', 'child-bootstrap.mjs') };
   const avvio = creaAvvioFiglio({ execPath: process.execPath, percorsi, port: 49999, token: 'a'.repeat(64), reportFile: join(radice, '.prove', 'x.json'), dataDir: join(radice, '.prove') });
   const atteso = new URL('../src/guardia-portachiavi-prove.avvio.mjs', import.meta.url).href;
-  assert.deepEqual(avvio.args, ['--import', pathToFileURL(percorsi.bootstrap).href, '--import', atteso, percorsi.server], 'bootstrap first (its tests read args[1]), then the guard, then the server');
+  const evoluzione = pathToFileURL(join(radice, 'src', 'evoluzione', 'avvio-desktop.mjs')).href; // EV-1 cablaggio E: Evolution registers here, PC shell only
+  assert.deepEqual(avvio.args, ['--import', pathToFileURL(percorsi.bootstrap).href, '--import', atteso, percorsi.server], 'Evolution off (the default): bootstrap first (its tests read args[1]), then the guard, then the server, as in the candidate before the merge');
+  const accesa = creaAvvioFiglio({ execPath: process.execPath, percorsi, port: 49999, token: 'a'.repeat(64), reportFile: join(radice, '.prove', 'x.json'), dataDir: join(radice, '.prove'), evoluzione: true });
+  assert.deepEqual(accesa.args, ['--import', pathToFileURL(percorsi.bootstrap).href, '--import', atteso, '--import', evoluzione, percorsi.server], 'Evolution on: its registration sits after the guard, before the server');
   assert.ok(existsSync(fileURLToPath(atteso)));
   assert.equal(new URL('./src/guardia-portachiavi-prove.avvio.mjs', pathToFileURL(percorsi.server)).href, atteso, 'the server\'s own third import is the same module: one read');
   assert.equal(avvio.options.windowsHide, true);

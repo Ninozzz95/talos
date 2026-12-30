@@ -17,7 +17,8 @@
  * «Segui il sistema» che non viene ricordato al riavvio — qui la preferenza vive nello store dell'aspetto.
  */
 import EN from '../i18n/en.js';
-import { TESTI } from '../i18n/testi/index.js';
+import { TESTI, aggiungiTesti } from '../i18n/testi/index.js';
+import { PEZZI_DELLE_LINGUE } from '../i18n/lingue-a-richiesta.js';
 
 export const LINGUE = Object.freeze(['sistema', 'it', 'en']);
 /* La lingua delle chiavi VECCHIE (la frase italiana come chiave, stile gettext): resta finché il cricchetto del cancello non
@@ -57,6 +58,80 @@ export const DIZIONARIO = Object.freeze({
 });
 
 export const NOMI_LINGUA = Object.freeze({ it: 'italiano', en: 'English' });
+
+/* ---------- the languages on request (0.2.10, weight of `app.js`) ---------- */
+
+/*
+ * The build of `app.js` defines `__TALOS_LINGUE_A_RICHIESTA__` (`scripts/build.mjs`): the languages whose dictionary is NOT in the
+ *   bundle and arrives as a piece by address (`PEZZI_DELLE_LINGUE`, `i18n/lingue-a-richiesta.js`). Everywhere else (Node tests, the
+ *   bubble, the sign) the name is not defined and every language is already whole. Same idea as goose
+ *   (`ui/desktop/src/i18n/index.ts:104-113`, English in the code, every other catalogue a dynamic `import()`).
+ */
+/* global __TALOS_LINGUE_A_RICHIESTA__ */
+const LINGUE_FUORI_DAL_BUNDLE = typeof __TALOS_LINGUE_A_RICHIESTA__ !== 'undefined' && Array.isArray(__TALOS_LINGUE_A_RICHIESTA__) ? __TALOS_LINGUE_A_RICHIESTA__ : [];
+let daCaricare = new Set(LINGUE_FUORI_DAL_BUNDLE);
+const importaDiSerie = (indirizzo) => import(indirizzo); // a variable on purpose: esbuild would inline a path it can resolve
+let importaPezzo = importaDiSerie;
+const inCorso = new Map();
+
+/** Whether the dictionary of `lingua` is whole (in the bundle, or its piece already arrived). */
+export function linguaPronta(lingua) { return !daCaricare.has(lingua); }
+
+/**
+ * Loads the piece of `lingua` once (concurrent calls share the promise) and adds its entries to `TESTI`. A failure is not
+ *   remembered: the next call tries again. Resolves `true`; rejects when the piece is missing, empty or unreachable.
+ */
+export function caricaLingua(lingua) {
+  if (!daCaricare.has(lingua)) return Promise.resolve(true);
+  if (inCorso.has(lingua)) return inCorso.get(lingua);
+  const promessa = (async () => {
+    const indirizzo = PEZZI_DELLE_LINGUE[lingua];
+    if (!indirizzo) throw new Error(`no piece for the language "${lingua}"`);
+    const voci = (await importaPezzo(indirizzo))?.default;
+    if (!voci || typeof voci !== 'object' || !Object.keys(voci).length) throw new Error(`the piece of the language "${lingua}" is empty`);
+    aggiungiTesti(lingua, voci);
+    daCaricare.delete(lingua);
+    return true;
+  })().finally(() => inCorso.delete(lingua));
+  inCorso.set(lingua, promessa);
+  return promessa;
+}
+
+/** For the tests only: which languages are «on request» and how a piece is imported (no argument = back to the defaults). */
+export function impostaLingueARichiesta({ lingue = LINGUE_FUORI_DAL_BUNDLE, importa = importaDiSerie } = {}) {
+  daCaricare = new Set(lingue);
+  inCorso.clear();
+  importaPezzo = importa;
+}
+
+/** The key of the desktop settings in `localStorage` (the same as `DESKTOP_SETTINGS_KEY` in `legacy/app.js`). */
+export const CHIAVE_IMPOSTAZIONI_DESKTOP = 'talos.harness.desktop.settings.v1';
+
+/**
+ * The language the page will start in, chosen as `applicaAspettoDesktop` chooses it: the pseudo-language from the anchor, then
+ *   the saved `appearance.uiLanguage`, then the browser languages, then English. `salvate` is the raw stored text: unreadable
+ *   counts as not saved (Hermes `apps/desktop/src/i18n/context.tsx:191`: a saved choice wins over the machine).
+ */
+export function linguaDiAvvio({ salvate = null, lingueBrowser = [], ancora = '' } = {}) {
+  let preferenza;
+  try { const archivio = JSON.parse(salvate ?? 'null'); preferenza = archivio?.appearance?.uiLanguage ?? archivio?.uiLanguage; } catch { preferenza = undefined; }
+  return linguaDaIndirizzo(ancora) ?? risolviLingua(preferenza, lingueBrowser);
+}
+
+/**
+ * Called by `main.js` BEFORE the monolith is imported: when the start language is on request its piece is awaited here, so
+ *   the first paint is already in that language and no screen ever shows English first. A failure is logged and the start
+ *   goes on: `applicaLingua` keeps the language it has and tries again, never a raw key.
+ */
+export async function preparaLinguaDiAvvio({ finestra = globalThis } = {}) {
+  let salvate = null;
+  try { salvate = finestra.localStorage?.getItem(CHIAVE_IMPOSTAZIONI_DESKTOP) ?? null; } catch { salvate = null; }
+  const navigatore = finestra.navigator || {};
+  const lingua = linguaDiAvvio({ salvate, lingueBrowser: navigatore.languages || [navigatore.language], ancora: finestra.location?.hash });
+  try { await caricaLingua(lingua); } catch (errore) { console.warn('[TALOS] language piece not loaded at start:', errore); }
+  if (linguaPronta(lingua)) impostaLingua(lingua); // the monolith's own module-level `t()` calls already speak it
+  return lingua;
+}
 
 /**
  * La pseudo-lingua dall'àncora dell'indirizzo (strato 3 del cancello, 03/10/2026): `#lingua=qps` e nient'altro. Torna
@@ -203,7 +278,19 @@ function ricorda(el, dove, valore) {
   scrittoDaQui.set(el, voce);
 }
 
+let ultimaRichiesta = null;
 export function applicaLingua(root, lingua) {
+  /* 0.2.10: a language whose piece has not arrived yet is NOT applied half-way (English mixed with the few resident Italian
+     entries): the screen keeps the language it has, the piece is fetched, and the switch happens in one go — only if nobody asked
+     for another language meanwhile (EN→IT→EN quickly must end in English). */
+  ultimaRichiesta = lingua;
+  if (!linguaPronta(lingua)) {
+    caricaLingua(lingua).then(
+      () => { if (ultimaRichiesta === lingua) applicaLingua(root, lingua); },
+      (errore) => console.warn('[TALOS] language piece not loaded:', errore),
+    );
+    return 0;
+  }
   const d = DIZIONARIO[lingua] || DIZIONARIO[LINGUA_PREDEFINITA];
   const radice = root.documentElement || root;
   radice.setAttribute('lang', lingua);

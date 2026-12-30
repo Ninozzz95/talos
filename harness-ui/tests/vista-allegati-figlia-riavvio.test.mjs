@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
+import { skipWithoutUploadHelper } from './aiuto/upload-helper.mjs';
 
 const chiamate = new Map();
 let nChiamata = 0;
@@ -123,7 +124,7 @@ const leggi = (riferimento) => [['leggi', { percorso: '$TALOS_ALLEGATI/nota.txt'
 const legge = (esiti, chi) => esiti.forEach((e, i) => assert.match(e, /contenuto della nota/u, `${chi}, forma ${i + 1}: ${e.slice(0, 160)}`));
 const rifiuta = (esiti, chi) => esiti.forEach((e, i) => { assert.doesNotMatch(e, /contenuto della nota/u, `${chi}, forma ${i + 1}`); assert.match(e, RIFIUTO, `${chi}, forma ${i + 1}: ${e.slice(0, 160)}`); });
 
-test('FIGLIA-RIAVVIO-01 madre + figlia delegata con la vista sul disco, poi riavvio: la madre e la figlia leggono il proprio allegato nelle due forme', { skip: process.platform !== 'win32' && 'vista e comandi di Windows' }, async (t) => {
+test('FIGLIA-RIAVVIO-01 madre + figlia delegata con la vista sul disco, poi riavvio: la madre e la figlia leggono il proprio allegato nelle due forme', { skip: process.platform !== 'win32' ? 'vista e comandi di Windows' : skipWithoutUploadHelper() }, async (t) => {
   const b = await banco(t);
   const M = await b.avvia();
   const nota = await b.salva('nota.txt', 'contenuto della nota');
@@ -144,7 +145,7 @@ test('FIGLIA-RIAVVIO-01 madre + figlia delegata con la vista sul disco, poi riav
   legge(await b.giro(M, leggi(nota.percorso)), 'madre dopo l eliminazione della figlia');
 });
 
-test('FIGLIA-RIAVVIO-02 madre + fork con la vista, poi riavvio: madre e fork leggono (le chat legate restano nella famiglia)', { skip: process.platform !== 'win32' && 'vista e comandi di Windows' }, async (t) => {
+test('FIGLIA-RIAVVIO-02 madre + fork con la vista, poi riavvio: madre e fork leggono (le chat legate restano nella famiglia)', { skip: process.platform !== 'win32' ? 'vista e comandi di Windows' : skipWithoutUploadHelper() }, async (t) => {
   const b = await banco(t);
   const M = await b.avvia();
   const nota = await b.salva('nota.txt', 'contenuto della nota');
@@ -158,7 +159,7 @@ test('FIGLIA-RIAVVIO-02 madre + fork con la vista, poi riavvio: madre e fork leg
   legge(await b.giro(F, leggi(nota.percorso)), 'fork dopo il riavvio');
 });
 
-test('FIGLIA-RIAVVIO-03 al contrario: un collegamento estraneo in più, o una scelta salvata che dice un allegato che la figlia non ha, non contano', { skip: process.platform !== 'win32' && 'vista e comandi di Windows' }, async (t) => {
+test('FIGLIA-RIAVVIO-03 al contrario: un collegamento estraneo in più, o una scelta salvata che dice un allegato che la figlia non ha, non contano', { skip: process.platform !== 'win32' ? 'vista e comandi di Windows' : skipWithoutUploadHelper() }, async (t) => {
   /* id fissati: l allegato non dato alla figlia (`altro`) viene prima nell elenco dell archivio */
   const b = await banco(t, ['b'.repeat(24), 'a'.repeat(24)]);
   const M = await b.avvia();
@@ -192,7 +193,7 @@ test('FIGLIA-RIAVVIO-03 al contrario: un collegamento estraneo in più, o una sc
   legge(await b.giro(C, leggi(nota.percorso)), 'figlia, tolto il falso');
 });
 
-test('FIGLIA-RIAVVIO-04 `sceltaDellaMadre` mai alla cieca: stesso elenco in ogni voce, l allegato nel proprio elenco, ogni allegato dell elenco la nomina', async (t) => {
+test('FIGLIA-RIAVVIO-04 `sceltaDellaMadre` mai alla cieca: stesso elenco in ogni voce, l allegato nel proprio elenco, ogni allegato dell elenco la nomina', { skip: skipWithoutUploadHelper() }, async (t) => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'talos-scelta-madre-')));
   t.after(() => rimuoviCartellaDiProva(base));
   const ids = ['a'.repeat(24), 'b'.repeat(24), 'c'.repeat(24)];

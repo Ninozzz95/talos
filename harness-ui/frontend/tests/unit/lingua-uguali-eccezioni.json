@@ -107,6 +107,8 @@
   "chat.chatgptAccess.seconds",
   "chat.cloudAgent.cost",
   "chat.cloudAgent.tokensOne",
+  "evoluzione.appearance.icon.server",
+  "evoluzione.card.tokensOne",
   "chat.context.live.durationHours",
   "chat.context.live.durationMinutes",
   "chat.context.live.durationSeconds",

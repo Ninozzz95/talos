@@ -25,11 +25,11 @@ test('each decision reaches the kernel in its own words, with the hash of the pl
   await runtime.answerPlan('s-1',{requestId:'r-1',hash:HASH,decision:'keep-planning',feedback:'smaller steps'});
   await runtime.answerPlan('s-1',{requestId:'r-1',hash:HASH,decision:'keep-planning'});
   assert.deepEqual(calls,[
-    ['s-1',{requestId:'r-1',hash:HASH,decisione:'procedi-con-conferma'}],
-    ['s-1',{requestId:'r-1',hash:HASH,decisione:'procedi-accetta-modifiche'}],
-    ['s-1',{requestId:'r-1',hash:HASH,decisione:'conversazione-pulita'}],
-    ['s-1',{requestId:'r-1',hash:HASH,decisione:'continua-a-pianificare',feedback:'smaller steps'}],
-    ['s-1',{requestId:'r-1',hash:HASH,decisione:'continua-a-pianificare'}],
+    ['s-1',{requestId:'r-1',hash:HASH,decisione:'procedi-con-conferma'},{origine:{tipo:'pc'}}],
+    ['s-1',{requestId:'r-1',hash:HASH,decisione:'procedi-accetta-modifiche'},{origine:{tipo:'pc'}}],
+    ['s-1',{requestId:'r-1',hash:HASH,decisione:'conversazione-pulita'},{origine:{tipo:'pc'}}],
+    ['s-1',{requestId:'r-1',hash:HASH,decisione:'continua-a-pianificare',feedback:'smaller steps'},{origine:{tipo:'pc'}}],
+    ['s-1',{requestId:'r-1',hash:HASH,decisione:'continua-a-pianificare'},{origine:{tipo:'pc'}}],
   ]);
 });
 

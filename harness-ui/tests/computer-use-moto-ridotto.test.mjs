@@ -17,6 +17,7 @@ import { createHttpApp } from '../src/http-app.mjs';
 import { NOME_COMPUTER_USE } from '../src/kernel/talosHarness.mjs';
 import { creaOspiteComputerUse } from './freno-finto-029.mjs';
 import { EVENTI } from '../src/computer-use/ciclo.mjs';
+import { DURATA_VOLO_MS } from '../src/computer-use/volo-del-cursore.mjs'; // owner 19/12: volo corto, il valore di serie condiviso col ciclo
 import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 async function registroCon(t) {
@@ -111,14 +112,15 @@ test('MR-03 filo intero registro → attrezzo → ciclo con la porta in forma di
   const s = await porta();
   assert.equal(typeof s.motoRidotto, 'function', 'la forma che dà il registro');
   const fatto = [SCRIVI, { done: { success: true, note: 'typed' } }];
-  assert.deepEqual(await durateDelCompito(s, fatto), [850], 'di serie il cursore vola');
+  /* owner 19/12: volo corto. Di serie il cursore vola per DURATA_VOLO_MS (prima: 850). */
+  assert.deepEqual(await durateDelCompito(s, fatto), [DURATA_VOLO_MS], 'di serie il cursore vola');
   assert.deepEqual(registro.impostaMotoRidotto(sessionId, true), { aggiornata: true });
   assert.deepEqual(await durateDelCompito(s, fatto), [0], 'col movimento ridotto della persona il cursore non vola');
   /* un valore storto si ferma al registro e non cambia la scelta di prima */
   assert.equal(registro.impostaMotoRidotto(sessionId, 'si').code, 'QUERY_INVALID');
   assert.deepEqual(await durateDelCompito(s, fatto), [0], 'resta ridotto');
   assert.deepEqual(registro.impostaMotoRidotto(sessionId, false), { aggiornata: true });
-  assert.deepEqual(await durateDelCompito(s, fatto), [850]);
+  assert.deepEqual(await durateDelCompito(s, fatto), [DURATA_VOLO_MS]);
 });
 
 test('MR-04 la porta della funzione si rilegge a ogni passo: «Riduci movimento» acceso a metà compito vale dal passo dopo', async (t) => {

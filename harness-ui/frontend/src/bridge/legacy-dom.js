@@ -158,13 +158,6 @@ export function montaPonteLegacy(documentObj = document) {
   for (const turno of chat.querySelectorAll('.talos-conversation__column > .talos-turn')) turno.remove();
   const piede = uno(chat, '.talos-chat-foot');
   battezza(uno(piede, '.talos-status-strip'), { classi: ['run-strip'] });
-  const coda = uno(piede, '.talos-queue');
-  battezza(coda, { id: 'queuedMessage', classi: ['queued-message'] });
-  battezza(uno(coda, '.talos-queue__text'), { id: 'queuedMessageText' });
-  // ⛔ 14/09: per ATTRIBUTO, non «il primo pulsante» — «Indirizza ora» sta prima di «Togli» e se lo sarebbe preso.
-  battezza(uno(coda, '[data-coda-togli]'), { id: 'cancelQueued' });
-  battezza(uno(coda, '[data-coda-invia]'), { id: 'inviaQueued' });
-  coda.hidden = true;
   const compositore = uno(piede, '#composerForm');
   battezza(uno(compositore, '.talos-send[data-c="SendButton"]'), { classi: ['send-btn'] }); // 29/10: solo Invia, non lo Stop degli agenti accanto
   battezza(uno(compositore, '.talos-composer__mic'), { classi: ['composer-mic'] }); // 05/9 Fase 2: ChatFooter — il microfono dell'originale (dettatura)

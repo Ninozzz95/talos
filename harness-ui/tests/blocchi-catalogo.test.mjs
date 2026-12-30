@@ -4,6 +4,9 @@ import test from 'node:test';
 
 import { CATALOGO, CODICI_DEL_ROTTO, LINGUA_DEL_RECINTO, TIPI, TIPI_INTERATTIVI, VERSIONE_DEL_CATALOGO, ripiegoTestuale } from '../src/blocchi/catalogo.mjs';
 import { leggi } from '../src/blocchi/lettore.mjs';
+import { scriviSorgente } from '../src/blocchi/versioni.mjs';
+import { senzaTetti } from '../src/evoluzione/catalogo-base.mjs';
+import { validaDato } from '../src/evoluzione/compilatore.mjs';
 import { TETTO_TOKEN_DEL_PROMPT, promptDelCatalogo, stimaToken } from '../src/blocchi/prompt-del-catalogo.mjs';
 
 const fixture = (nome) => readFileSync(new URL(`./fixtures/blocchi/${nome}.txt`, import.meta.url), 'utf8');
@@ -232,8 +235,55 @@ test('UIG-9.2 i blocchi v1 si leggono esattamente come nel catalogo v1 (lettore,
   }
   for (const [tipo, schema] of Object.entries(foto.schemi)) {
     const v = CATALOGO[tipo];
-    assert.deepEqual(JSON.parse(JSON.stringify({ componente: v.componente, limiti: v.limiti, argomenti: v.argomenti })), schema, tipo);
+    /* riga 248: l'unica aggiunta agli schemi v1 è il campo facoltativo `valuta` delle colonne; tutto il resto è la fotografia */
+    const senzaValuta = (_, x) => (Array.isArray(x) ? x.filter((c) => !(c?.nome === 'valuta' && c.obbligatorio === false)) : x);
+    assert.deepEqual(JSON.parse(JSON.stringify({ componente: v.componente, limiti: v.limiti, argomenti: v.argomenti }), senzaValuta), schema, tipo);
   }
+});
+
+// ---- Riga 248: la valuta viene dai dati ----
+const CON_VALUTA = {
+  tabella: [(v) => `root = Tabella("t", null, [{id: "a", titolo: "A", tipo: "soldi"${v}}], [[1200]])`, (b) => b.colonne[0]],
+  cursore: [(v) => `root = Cursore("c", null, {id: "k", etichetta: "K", min: 0, max: 5, passo: 1${v}}, [{id: "v", titolo: "V"}], [[10]], "v * k", "soldi")`, (b) => b.cursore],
+  metriche: [(v) => `root = Metriche("m", null, [{nome: "A", valore: 12, formato: "soldi"${v}}, {nome: "B", valore: 2}])`, (b) => b.voci[0]],
+};
+
+test('248 valuta: un codice di tre lettere si legge (in maiuscolo) e si riscrive uguale; assente resta assente', () => {
+  for (const [tipo, [sorgente, dove]] of Object.entries(CON_VALUTA)) {
+    for (const [scritto, letto] of [['EUR', 'EUR'], ['usd', 'USD'], ['JPY', 'JPY']]) {
+      const r = leggi(sorgente(`, valuta: "${scritto}"`));
+      assert.equal(r.stato, 'completo', `${tipo} ${scritto}`);
+      assert.equal(dove(r.blocco).valuta, letto, `${tipo} ${scritto}`);
+      assert.deepEqual(leggi(scriviSorgente(r.blocco)).blocco, r.blocco, `${tipo}: riscritto e riletto`);
+    }
+    const senza = leggi(sorgente(''));
+    assert.equal(senza.stato, 'completo');
+    assert.equal('valuta' in dove(senza.blocco), false, tipo);
+  }
+});
+
+test('248 valuta: un codice non valido non rompe il blocco, il campo cade e resta il numero', () => {
+  for (const [tipo, [sorgente, dove]] of Object.entries(CON_VALUTA)) {
+    for (const v of ['"euro"', '"€"', '""', '"E1R"', '5', 'null', 'true', '["EUR"]']) {
+      const r = leggi(sorgente(`, valuta: ${v}`));
+      assert.equal(r.stato, 'completo', `${tipo} ${v}`);
+      assert.equal('valuta' in dove(r.blocco), false, `${tipo} ${v}`);
+    }
+  }
+});
+
+test('248 valuta: il compilatore delle superfici conosce il campo (mai erroreInterno né campoFuoriSchema)', () => {
+  const schema = senzaTetti(CATALOGO.tabella.argomenti.find((a) => a.nome === 'colonne').schema);
+  for (const valuta of ['EUR', 'usd', 'euro']) validaDato([{ id: 'a', titolo: 'A', tipo: 'soldi', valuta }], schema, 'colonne');
+});
+
+test('248 prompt: la valuta solo se i dati la dicono, mai indovinata; c\'è anche senza clic', () => {
+  for (const opzioni of [{}, { clic: false }]) {
+    const p = promptDelCatalogo(opzioni);
+    assert.match(p, /valuta\?: string/u);
+    assert.match(p, /`valuta`.*ISO.*only if the data states it.*never guess/u);
+  }
+  assert.equal(promptDelCatalogo({ tipi: ['avviso'] }).includes('valuta'), false, 'solo dove serve');
 });
 
 // ---- UIG-9.1 (ledger G-C): i limiti dei tipi v2, ai due bordi — il bordo giusto si legge, quello fuori rompe col suo codice ----

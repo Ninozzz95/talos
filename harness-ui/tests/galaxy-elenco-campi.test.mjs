@@ -202,7 +202,7 @@ test('GALAXY-ELENCO-07 contratto: i campi nuovi vengono DOPO tutti i vecchi, i v
     const ultimaVecchia = chiavi.indexOf('giriFermati');
     assert.ok(ultimaVecchia > 0, 'premessa: giriFermati è l\'ultimo campo di oggi');
     for (const c of CAMPI_NUOVI) if (c in r) assert.ok(chiavi.indexOf(c) > ultimaVecchia, `${c} dopo i campi di oggi`);
-    assert.deepEqual(chiavi.slice(ultimaVecchia + 1).filter((c) => !CAMPI_NUOVI.includes(c)), [], 'nessun altro campo nuovo');
+    assert.deepEqual(chiavi.slice(ultimaVecchia + 1).filter((c) => !CAMPI_NUOVI.includes(c)), ['discendenti'], 'one more field only, and after the old ones: the usage of the sub-agents (0.2.10)');
   }
   const ra = righe.find((r) => r.sessionId === a);
   assert.deepEqual([ra.inAttesaApprovazione, ra.conclusa, ra.ultimoEsito], [true, false, null]);

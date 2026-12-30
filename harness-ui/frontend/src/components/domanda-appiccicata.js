@@ -99,13 +99,51 @@ export function saltoAllegatiSopra({ altoTurno, altoCorpo, respiro = 6 }) {
   return Number.isFinite(salto) && salto > 0 ? salto : 0;
 }
 
+/** Le letture di una domanda (nessuna scrittura): quanto è alta la sua fascia ferma, che sia ferma adesso o no. */
+function misureFerma(turno, { finestra, scorrevole, spostamentoFermo }) {
+  const messaggio = turno.querySelector(':scope > .talos-message--user');
+  const bolla = messaggio?.querySelector(':scope > .talos-message__body');
+  /* una domanda di sole immagini nasconde la bolla (`disegnaChipAllegati`): la fascia prende la galleria, tagliata uguale */
+  const corpo = (bolla && !bolla.hidden) ? bolla : (turno.querySelector('.talos-image-gallery, .talos-allegati-chip') || bolla);
+  if (!corpo) return null;
+  /*
+   * ⛔ R-41 (31/10/2026, traccia a 300 giri con Performance): PRIMA tutte le letture, POI tutte le scritture. Prima il messaggio e le
+   *   azioni si rileggevano DOPO aver scritto le variabili e `scroll-padding-top`, e ogni rilettura forzava ricalcolo dello stile e
+   *   layout (510 layout, 897 ricalcoli dentro `misura` nella traccia: ~1,5 ms a passaggio di domanda). Le variabili scritte da `misura`
+   *   cambiano solo la PITTURA (clip, maschera, `::after` assoluto, barre ferme del codice: domanda-appiccicata.css), mai il riquadro
+   *   del messaggio o delle azioni ⇒ leggerli prima dà gli stessi numeri.
+   */
+  const rTurno = turno.getBoundingClientRect();
+  const rCorpo = corpo.getBoundingClientRect();
+  const stile = finestra.getComputedStyle(corpo);
+  const riga = corpo.querySelector('p, pre') || corpo;
+  const stileRiga = finestra.getComputedStyle(riga);
+  const rigaPx = parseFloat(stileRiga.lineHeight) || 1.6 * (parseFloat(stileRiga.fontSize) || 16);
+  const rMessaggio = messaggio?.getBoundingClientRect() ?? null;
+  const azioni = messaggio?.querySelector(':scope > .talos-message__actions') ?? null;
+  const rAzioni = azioni?.getBoundingClientRect() ?? null;
+  const altezzaVista = scorrevole.clientHeight;
+  const sopra = spostamentoFermo(); // legge lo stile calcolato la prima volta: va fra le letture
+  const n = (v) => parseFloat(v) || 0;
+  const { vista, corpo: altoCorpo, lunga } = misuraFascia({
+    altoTurno: rTurno.top, altoCorpo: rCorpo.top, altezzaCorpo: rCorpo.height, rigaPx,
+    bordoAlto: n(stile.borderTopWidth), bordoBasso: n(stile.borderBottomWidth), paddingAlto: n(stile.paddingTop), paddingBasso: n(stile.paddingBottom),
+  });
+  /* FE-065: con miniature o schede SOPRA la bolla, la domanda ferma sale fino alla bolla (`saltoAllegatiSopra`); la fascia visibile
+     è quindi alta `vista - salto`. Senza allegati sopra (o con la bolla nascosta) il salto è 0 e tutto resta com'era. */
+  const allegatiSopra = corpo === bolla && messaggio?.querySelector(':scope > .talos-image-gallery, :scope > .talos-allegati-chip');
+  const salto = allegatiSopra ? saltoAllegatiSopra({ altoTurno: rTurno.top, altoCorpo: rCorpo.top }) : 0;
+  return { messaggio, corpo, rCorpo, rMessaggio, rAzioni, altezzaVista, sopra, vista, altoCorpo, lunga, salto };
+}
+
 /**
  * Collega la domanda appiccicata alla colonna della conversazione. Idempotente.
  * @param {HTMLElement} colonna `#conversation`
- * @returns {{ scollega: () => void, ricalcola: () => void, corrente: () => (HTMLElement|null), conteggi: () => object }}
+ * @returns {{ scollega: () => void, ricalcola: () => void, corrente: () => (HTMLElement|null), conteggi: () => object,
+ *   sciogli: (turno: HTMLElement|null) => void, fasciaPer: (elemento: HTMLElement) => { turno: HTMLElement|null, fascia: number } }}
  */
 export function collegaDomandaAppiccicata(colonna, opzioni = {}) {
-  const nulla = { scollega() {}, ricalcola() {}, corrente: () => null, conteggi: () => ({}) };
+  const nulla = { scollega() {}, ricalcola() {}, corrente: () => null, conteggi: () => ({}), sciogli() {}, fasciaPer: () => ({ turno: null, fascia: 0 }) };
   if (!colonna || colonna.dataset.domandaCollegata === 'si') return nulla;
   const documentObj = colonna.ownerDocument;
   const finestra = documentObj.defaultView || globalThis;
@@ -168,38 +206,9 @@ export function collegaDomandaAppiccicata(colonna, opzioni = {}) {
     const turno = corrente;
     if (!turno?.isConnected) return;
     conteggi.misure += 1;
-    const messaggio = turno.querySelector(':scope > .talos-message--user');
-    const bolla = messaggio?.querySelector(':scope > .talos-message__body');
-    /* una domanda di sole immagini nasconde la bolla (`disegnaChipAllegati`): la fascia prende la galleria, tagliata uguale */
-    const corpo = (bolla && !bolla.hidden) ? bolla : (turno.querySelector('.talos-image-gallery, .talos-allegati-chip') || bolla);
-    if (!corpo) return;
-    /*
-     * ⛔ R-41 (31/10/2026, traccia a 300 giri con Performance): PRIMA tutte le letture, POI tutte le scritture. Prima il messaggio e le
-     *   azioni si rileggevano DOPO aver scritto le variabili e `scroll-padding-top`, e ogni rilettura forzava ricalcolo dello stile e
-     *   layout (510 layout, 897 ricalcoli dentro `misura` nella traccia: ~1,5 ms a passaggio di domanda). Le variabili scritte qui
-     *   cambiano solo la PITTURA (clip, maschera, `::after` assoluto, barre ferme del codice: domanda-appiccicata.css), mai il riquadro
-     *   del messaggio o delle azioni ⇒ leggerli prima dà gli stessi numeri.
-     */
-    const rTurno = turno.getBoundingClientRect();
-    const rCorpo = corpo.getBoundingClientRect();
-    const stile = finestra.getComputedStyle(corpo);
-    const riga = corpo.querySelector('p, pre') || corpo;
-    const stileRiga = finestra.getComputedStyle(riga);
-    const rigaPx = parseFloat(stileRiga.lineHeight) || 1.6 * (parseFloat(stileRiga.fontSize) || 16);
-    const rMessaggio = messaggio?.getBoundingClientRect() ?? null;
-    const azioni = messaggio?.querySelector(':scope > .talos-message__actions') ?? null;
-    const rAzioni = azioni?.getBoundingClientRect() ?? null;
-    const altezzaVista = scorrevole.clientHeight;
-    const sopra = spostamentoFermo(); // legge lo stile calcolato la prima volta: va fra le letture
-    const n = (v) => parseFloat(v) || 0;
-    const { vista, corpo: altoCorpo, lunga } = misuraFascia({
-      altoTurno: rTurno.top, altoCorpo: rCorpo.top, altezzaCorpo: rCorpo.height, rigaPx,
-      bordoAlto: n(stile.borderTopWidth), bordoBasso: n(stile.borderBottomWidth), paddingAlto: n(stile.paddingTop), paddingBasso: n(stile.paddingBottom),
-    });
-    /* FE-065: con miniature o schede SOPRA la bolla, la domanda ferma sale fino alla bolla (`saltoAllegatiSopra`); la fascia visibile
-       è quindi alta `vista - salto`. Senza allegati sopra (o con la bolla nascosta) il salto è 0 e tutto resta com'era. */
-    const allegatiSopra = corpo === bolla && messaggio?.querySelector(':scope > .talos-image-gallery, :scope > .talos-allegati-chip');
-    const salto = allegatiSopra ? saltoAllegatiSopra({ altoTurno: rTurno.top, altoCorpo: rCorpo.top }) : 0;
+    const lette = misureFerma(turno, { finestra, scorrevole, spostamentoFermo });
+    if (!lette) return;
+    const { messaggio, corpo, rCorpo, rMessaggio, rAzioni, altezzaVista, sopra, vista, altoCorpo, lunga, salto } = lette;
     turno.style.setProperty('--talos-domanda-vista', `${vista}px`);
     if (salto) turno.style.setProperty('--talos-domanda-salto', `${salto}px`); else turno.style.removeProperty('--talos-domanda-salto');
     segnaRisposta(turno, vista);
@@ -363,6 +372,26 @@ export function collegaDomandaAppiccicata(colonna, opzioni = {}) {
     if (corrente?.isConnected) osservatore.observe(corrente);
     if (successiva?.isConnected) osservatore.observe(successiva);
     if (!corrente) { const prima = [...colonna.children].find(eDomanda); if (prima) osservatore.observe(prima); }
+    if (sciolta?.isConnected) { osservatore.observe(sciolta); const dopo = domandaSuccessiva(sciolta); if (dopo) osservatore.observe(dopo); }
+  }
+
+  /*
+   * 27/12/2026 — una carta che aspetta la persona non sta mai sotto la domanda ferma (`carta-in-attesa.js`): se le due non ci stanno
+   *   insieme nella vista, la domanda di QUEL turno resta nel flusso finché la carta aspetta; quelle degli altri turni si fermano come sempre.
+   */
+  let sciolta = null;
+  function sciogli(turno) {
+    if ((turno ?? null) === sciolta) return;
+    sciolta = turno ?? null;
+    daOsservare = true;
+    ricalcola();
+  }
+  /** La domanda del turno di `elemento` e quanto coprirebbe da ferma (px dal bordo alto della vista): non dipende da com'è adesso. */
+  function fasciaPer(elemento) {
+    let turno = elemento?.closest?.('.talos-turn') ?? null;
+    while (turno && !eDomanda(turno)) turno = turno.previousElementSibling;
+    const lette = turno ? misureFerma(turno, { finestra, scorrevole, spostamentoFermo }) : null;
+    return { turno, fascia: lette ? Math.max(0, lette.vista - lette.salto + lette.sopra) : 0 };
   }
 
   function ricalcola() {
@@ -394,7 +423,7 @@ export function collegaDomandaAppiccicata(colonna, opzioni = {}) {
     const codaPendente = i >= 0 && domande[i] !== corrente ? codaAllegati(domande[i]) : null;
     attesaCoda(codaPendente && codaPendente.getBoundingClientRect().bottom > riga ? codaPendente : null);
     if (codaPendente && codaPendente.getBoundingClientRect().bottom > riga) i -= 1;
-    imposta(i >= 0 ? domande[i] : null);
+    imposta(i >= 0 && domande[i] !== sciolta ? domande[i] : null);
     /* Buco R2 della revisione del blocco 13 (31/10/2026): se cambia solo l'altezza della vista la domanda non cambia misura e `misura` non
        parte, e il margine dell'osservatore della fascia restava quello vecchio: la domanda dopo prendeva il fondo troppo presto o mai */
     if (corrente && fasciaSopra > 0 && altezzaOra !== altezzaSopra) osservaSopra(fasciaSopra, altezzaOra);
@@ -479,5 +508,7 @@ export function collegaDomandaAppiccicata(colonna, opzioni = {}) {
     corrente: () => corrente,
     conteggi: () => ({ ...conteggi }),
     vaiAllaDomanda,
+    sciogli,
+    fasciaPer,
   };
 }

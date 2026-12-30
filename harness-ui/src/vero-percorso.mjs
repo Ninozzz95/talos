@@ -15,7 +15,8 @@
  *   (`codex-rs/config/src/loader/mod.rs:62`), Hermes `agent/file_safety.py:116` (`Path(...).resolve()`, None when it fails).
  */
 import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, parse, relative, resolve, win32 } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, posix, relative, resolve, win32 } from 'node:path';
+import { JOLLY, combaciatoreDelSegmento } from './combaciatori-di-glob.mjs';
 import { reteEstranea } from './kernel/file-namespace-contract.mjs'; // line 199: the network is recognised from the text
 
 export const SEGMENTO_CORTO = /~\d/u;
@@ -236,6 +237,136 @@ export function nomeLungoDelPosto(posto, { cartella, disco, isPathInside }) {
   }
   const lungo = join(provato, ...segmenti.slice(ultimoCorto + 1));
   return lungo.toLowerCase() === posto.toLowerCase() ? undefined : lungo;
+}
+/** The options of a command that moves (`cd /d`, `Set-Location -Path`): never a name. */
+export const OPZIONE_DELLO_SPOSTAMENTO = /^(?:\/d|--|-(?:path|literalpath|lp|pspath|passthru))$/iu;
+/** Past this many different names in one command the rules ask («troppo complesso») instead of reading them all. */
+export const TETTO_DEI_NOMI = 30_000;
+/**
+ * 0.2.10: the names one piece of a command may open: the piece itself, what stands after a glued option (`-T.netrc`, `-sT.netrc`,
+ * `-InFile:.netrc`), after the first `@` (`@id_rsa`, `nome@id_rsa`), after an initial `+` and around a `+` that splits a name (`copy /b
+ * a.txt+id_rsa`), before the `:` of a volume (`-v ~/.npmrc:/x`), and the path of a `file:` address. Always added, never in place of the
+ * piece. Only for a command: a file tool opens the name as it is written.
+ */
+export function lettureDelPezzo(pezzo) {
+  const p = String(pezzo ?? '');
+  if (/^file:[\\/]/iu.test(p)) {
+    let via = p.replace(/^file:[\\/]+(?:(?:localhost|127\.0\.0\.1)(?=[\\/]))?[\\/]*/iu, '');
+    try { via = decodeURIComponent(via); } catch { /* a wrong `%`: as it is written */ }
+    return [p, /^(?:[A-Za-z]:|[~$%])/u.test(via) ? via : `/${via}`];
+  }
+  if (p.includes('://') || OPZIONE_DELLO_SPOSTAMENTO.test(p) || !/^[+-]|@|[^+]\+[^+]|..:(?:[\\/]|[A-Za-z]:)/su.test(p)) return [p];
+  const lettere = /^-([A-Za-z]+)/u.exec(p)?.[1].length ?? 0;
+  const tagli = [1, 2, 3].filter((k) => k <= lettere).concat(lettere > 3 && /[@~$%\\/]/u.test(p[lettere + 1] ?? '') ? [lettere] : [], (/^-[A-Za-z][\w-]*(?=:)/u.exec(p)?.[0].length ?? []), /^\+../su.test(p) ? 0 : []);
+  const resti = [p, ...tagli.map((k) => p.slice(k + 1))];
+  const dopo = (r) => (/^\w[^@]*@(?:\{[^{},]*\}$|[\w.-]{2,}:[^:])/u.test(r) ? r : r.slice(r.indexOf('@') + 1)); // not `git@host:path` nor `main@{1}`
+  const divisi = new Set([...new Set([...resti, ...resti.map(dopo)])].flatMap((r) => [r, ...r.split(/(?<=[^+])\+(?=[^+])/u)]));
+  return [...new Set([...divisi].flatMap((r) => [r, /^(.{2,}?):(?=[\\/]|[A-Za-z]:)/su.exec(r)?.[1] ?? r]))].filter((r) => r !== '');
+}
+/** The command with the home written `~`, when the name of the home has a space or another sign that splits a command (`C:\Users\Mario Rossi`): so its paths stay whole, also inside nested quotes. */
+export function conLaCasaBreve(comando, home) {
+  if (typeof comando !== 'string' || typeof home !== 'string' || !/[\s;|&<>()`"'=,]/u.test(home)) return comando;
+  const scritta = (t) => [...t].map((c) => (/[\\/]/u.test(c) ? '[\\\\/]{1,2}' : /[A-Za-z0-9]/u.test(c) ? c : `[\\\\^\`]?\\u{${c.codePointAt(0).toString(16)}}`)).join('');
+  const [, disco, resto] = /^(?:([A-Za-z]):)?(.*?)[\\/]*$/su.exec(home);
+  const radice = disco ? `(?:[\\\\/]{2}[?.][\\\\/])?(?:${disco}:|[\\\\/](?:mnt[\\\\/])?${disco})` : '';
+  return comando.replace(new RegExp(`${radice}${scritta(resto)}(?=$|[\\\\/\\s;|&<>()\`"',])`, process.platform === 'win32' ? 'giu' : 'gu'), '~');
+}
+const PAROLA_CHE_SPOSTA = /^(?:(?:cd|chdir)(?=$|[.\\/])|(?:pushd|popd|sl|set-location|push-location|pop-location)$)/iu;
+/**
+ * 0.2.10: does the command read a secret, a credential of the home, a short name or a wildcard that is not on the card, or a name of the card
+ * from another folder (`cd ../altro && cat .env`)? Then the yes is for that command only. The project is not known here (the kernel and the
+ * registry must write the same key), so a relative name is judged as if the command started in the home.
+ */
+export function leggeAltroOltreLaCarta(scritto, percorso, casa, regole) {
+  const comando = conLaCasaBreve(scritto, casa);
+  const espansa = (p) => regole.conLaHomeEspansa(regole.comeDiscoLocale(p, casa), casa);
+  const forma = (p) => { const f = espansa(p).replace(/\\/gu, '/').replace(/^(?:\.\/)+/u, ''); return process.platform === 'win32' ? f.toLowerCase() : f; };
+  const lette = new Map(regole.nomiDelComando(comando).map((l) => [forma(l), l]));
+  const mete = [...new Set(regole.elenchiDelComando(comando).flatMap((e) => e.flatMap((p, i) => (!PAROLA_CHE_SPOSTA.test(p) ? []
+    : /[.\\/]/u.test(p) ? [p.replace(/^[a-z]+/iu, '')] : [e.slice(i + 1, i + 4).find((q) => !OPZIONE_DELLO_SPOSTAMENTO.test(q)) ?? '']))))];
+  if (lette.size > TETTO_DEI_NOMI || mete.length > 16 || mete.some((m) => m === '' || /^-|[$%*?\uE000]/u.test(espansa(m)))) return true; // where it goes is not known
+  /* from a folder, also without the leading `../`: from a project inside the home they lead to the home */
+  const postiDa = (da, p) => regole.lettureDelDisco(espansa(p)).flatMap((l) => [resolve(da, l), ...(l.startsWith('..') ? [resolve(da, l.replace(/^(?:\.\.[\\/]*)+/u, ''))] : [])]);
+  const cartelle = new Set([resolve(casa)]);
+  for (const m of mete) for (const da of [...cartelle]) { postiDa(da, m).forEach((c) => cartelle.add(c)); if (cartelle.size > 64) return true; }
+  if (mete.length > 0 && lette.size * cartelle.size > TETTO_DEI_NOMI) return true;
+  const dellaCarta = new Set(percorso.split(/ (?:→|=) /u).flatMap((p) => [p, ...regole.nomiDelComando(conLaCasaBreve(p, casa))]).map(forma)); // `link → .env` is one file: both names are on the card
+  const altraVia = (f) => mete.length === 1 && f.startsWith('../') && dellaCarta.has(posix.join(forma(mete[0]), f)); // `cd sub && cat ../.env` is the `.env` of the card
+  return [...lette].some(([f, l]) => (dellaCarta.has(f) ? mete.length > 0 && !/^(?:\/|[a-z]:)/iu.test(f)
+    : !altraVia(f) && (regole.classeDelPezzo(l, casa) !== null || SEGMENTO_CORTO.test(l) || regole.eUnGlob(l) || [...cartelle].some((da) => postiDa(da, l).some((posto) => regole.credenzialeSottoLaCasa(posto, casa))))));
+}
+/** An error that is not «it is not there» counts as there: the rules fail closed. */
+const eSulDisco = (p) => { try { lstatSync(p); return true; } catch (errore) { return errore?.code !== 'ENOENT' && errore?.code !== 'ENOTDIR'; } };
+/** POSIX programs whose `*` is opened by bash, or by the programs of Git: it leaves out the names that begin with a dot. */
+const SENZA_I_PUNTI = /^(?:ls|cat|head|tail|wc|du|grep|sort|file|stat|echo|printf|expr|for)$/u;
+/** A block of PowerShell (there `cat` and `ls` are its own): not `${x}`, `{}` nor the braces of bash (`{a,b}`, `{1..3}`). Read without the quoted texts. */
+const BLOCCO = /(?<!\$)\{(?!\}|[^\s{}]*(?:,|\.\.)[^\s{}]*\})/u;
+const TETTO_DELLE_CARTELLE = 64;
+/**
+ * 0.2.10: every name a wildcard of the command may open, nested commands too, whatever the first secret of the command is. A relative one is tried in
+ * the folder of the start and in EVERY folder named by a `cd`, wherever it stands (nested commands, comments, heredocs): the order is not followed.
+ * Accepted limit: with a `cd ~` in the same command a wildcard may ask even if it opens elsewhere.
+ * The credentials of the home are a closed list: each one the wildcard may name is looked for by its own name, and only what stands INSIDE it is read
+ * from the disk (`oltre`: a limit was reached there). Then (`altri`) the names of a secret, since a link may lead there: these are read from the disk,
+ * within the same time.
+ */
+export function nomiDaiJolly(comando, { home, grafie, voci, altri, regole: r, cartella, luoghi }) {
+  const win = process.platform === 'win32';
+  const conIPunti = /\b(?:powershell|pwsh|iex|invoke-expression)\b|dotglob|glob_?dots|globignore/iu.test(comando); // there `cat` and `ls` are of PowerShell
+  const [nomi, testi, parole, cartelle] = [new Set(), [[comando, 0]], new Set(), new Set(luoghi?.cartelle ?? [])];
+  let oltre = false;
+  for (const [testo, livello] of testi) { // it grows with the nested commands
+    const t = r.senzaCorpiDiHeredoc(testo);
+    if (livello > 0) r.nomiDelComando(testo).forEach((n) => nomi.add(n));
+    /* the text around has already read the plain `cd` of a nested command, not the ones with quotes: these start from every folder known so far */
+    const somma = livello > 0 && /["']|\\ /u.test(testo) ? [...cartelle] : [];
+    for (const c of r.luoghiDelComando(testo, { cartella, home, somma }).cartelle) if (cartelle.size < TETTO_DELLE_CARTELLE) cartelle.add(c);
+    const blocco = conIPunti || BLOCCO.test(t.replace(/'[^']*'|"[^"]*"/gu, ''));
+    const lette = [{}, ...(/[\\%!]/u.test(t) ? [{ barraDiWindows: true, variabiliDiCmd: true }] : [])].flatMap((g) => r.paroleDellaShell(t, g)).filter((p) => !p.chiamata && !r.stampaSoltanto(p.comando));
+    for (const { testo: p, comando: chi } of lette) {
+      const punti = win && (blocco || p.includes('(') || !SENZA_I_PUNTI.test(r.nomeDelComando(chi)));
+      (p.includes('{') ? r.formeDellaParola(p).parole : [p]).flatMap(lettureDelPezzo).filter(r.eUnGlob).forEach((l) => parole.add(`${punti ? 1 : 0}${l}`));
+    }
+    const interpreti = r.comandiDegliInterpreti(t);
+    const interni = [...r.sostituzioniDiComando(t), ...interpreti];
+    if (interpreti.troppi || (livello > 3 && interni.length > 0)) oltre ||= /[*?[{]|[^\s'"\\<]['"\\]+[^\s'"\\]/u.test(t); // a name written plainly is already among the words of the command
+    else testi.push(...interni.map((i) => [i, livello + 1]));
+  }
+  const dove = { cartella, luoghi: { ...luoghi, dischi: luoghi?.dischi ?? [], cartelle: [...cartelle] }, casa: home, seguiIlCd: true, radiceDelDisco: true };
+  const posti = new Set();
+  for (const chiave of parole) {
+    const parola = chiave.slice(1);
+    if (parola.includes(JOLLY) && parola.replace(/[*?[\]/\uE000]/gu, '').length <= 1) continue;
+    for (const p of r.lettureDelDisco(r.comeDiscoLocale(parola, home)).map((l) => r.conLaHomeEspansa(l, home))) {
+      if (p === '' || p.includes('://') || eDiRete(p)) continue;
+      r.postiPossibili(p, dove).forEach((posto) => posti.add(chiave[0] + (win ? posto.replaceAll('\\', '/') : posto)));
+    }
+  }
+  const segmenti = (p) => p.split(/[\\/]+/u).filter(Boolean);
+  const credenziali = grafie.flatMap((c) => voci.map((v) => `${win ? c.replaceAll('\\', '/') : c}/${v}`)).map((intera) => [intera, segmenti(intera)]);
+  const bilancio = { cartelle: 0, nomi: 0, cache: new Map(), orologio: () => performance.now(), scadenza: performance.now() + 100 };
+  const espandi = (posto, puntiNascosti) => r.candidatiDelGlob(posto, { home, elenca: r.elencaDalDisco, puntiNascosti, bilancio });
+  const proprie = new Set();
+  for (const posto of posti) {
+    const s = segmenti(posto.slice(1));
+    const combacia = s.map((x) => combaciatoreDelSegmento(x, posto[0] === '1'));
+    for (const [intera, v] of credenziali) {
+      if (s.length < v.length || !v.every((n, i) => combacia[i](n))) continue;
+      const resto = s.slice(v.length).join('/');
+      const nome = resto === '' ? intera : `${intera}/${resto}`;
+      if (!r.eUnGlob(resto)) { if (!proprie.has(nome) && eSulDisco(nome)) proprie.add(nome); continue; }
+      const { candidati, troppe, illeggibile } = espandi(nome, posto[0] === '1');
+      oltre ||= troppe || illeggibile;
+      candidati.forEach((c) => proprie.add(c));
+    }
+  }
+  [...proprie].sort().forEach((n) => nomi.add(n));
+  const scaduto = () => bilancio.orologio() > bilancio.scadenza;
+  if (altri) for (const posto of posti) {
+    if (scaduto()) break;
+    for (const c of espandi(posto.slice(1), posto[0] === '1').candidati) { if (scaduto()) break; if (r.classeDelPezzo(c, home) !== null) nomi.add(c); }
+  }
+  return { nomi: [...nomi], oltre };
 }
 /** The long spelling of a folder that may be short (the project, the home); as written when there is nothing to add or it cannot be proved. */
 export const cartellaLunga = (p, disco, isPathInside) => (typeof p === 'string' && p !== '' ? nomeLungoDelPosto(resolve(p), { cartella: p, disco, isPathInside }) ?? p : p);

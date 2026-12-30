@@ -28,7 +28,7 @@ for (const modo of ['dark', 'light']) {
       const r = window.__talosHarnessUiRuntime;
       for (const e of lista) r.handleRealEvent(e, r.realSessionState.generation);
     }, lista);
-    const stop = (page) => page.locator('.send-btn.is-stop');
+    const stop = (page) => page.locator('#stopRunButton:not([hidden])'); // riga 316: lo stop ha il suo pulsante
 
     async function prepara(page, id, { fermata = false } = {}) {
       const base = { taskId: 'workspace', modello: MODELLO, avviataAlle: '2026-09-14T08:00:00.000Z', interrotta: false, usage: null, inAttesaApprovazione: false };

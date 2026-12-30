@@ -11,7 +11,7 @@ export default {
     'activity.arg.programma': 'programma',
     'tools.name.workflowRun': 'avvio di un workflow',
     'tools.name.workflowGuide': 'guida ai workflow',
-    'tools.description.workflowRun': 'Fa lavorare più agenti insieme con un programma scritto dal modello: TALOS prima lo prova a vuoto, poi mostra una carta con le fasi, il numero di agenti e il costo previsto.',
+    'tools.description.workflowRun': 'Fa lavorare più agenti insieme con un programma scritto dal modello: TALOS prima lo prova a vuoto, poi mostra una carta con le fasi, il numero di agenti e il costo previsto. Con l’Accesso pieno parte senza chiedere.',
     'tools.description.workflowGuide': 'Legge come si scrive il programma di un workflow: funzioni, esempi e limiti.',
   },
   en: {
@@ -20,7 +20,7 @@ export default {
     'activity.arg.programma': 'program',
     'tools.name.workflowRun': 'starting a workflow',
     'tools.name.workflowGuide': 'workflow guide',
-    'tools.description.workflowRun': 'Puts several agents to work together with a program written by the model: TALOS first tries it without starting anything, then shows a card with the phases, the number of agents and the expected cost.',
+    'tools.description.workflowRun': 'Puts several agents to work together with a program written by the model: TALOS first tries it without starting anything, then shows a card with the phases, the number of agents and the expected cost. With Full access it starts without asking.',
     'tools.description.workflowGuide': 'Reads how to write the program of a workflow: functions, examples and limits.',
   },
 };

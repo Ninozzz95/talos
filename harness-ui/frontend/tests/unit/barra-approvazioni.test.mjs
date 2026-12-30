@@ -122,6 +122,61 @@ test('BAR-13 il clic passa ciò che la persona ha letto, e un secondo clic in co
   assert.equal(bottone(b.nodo, 'Consenti tutte').disabled, false, 'il ridisegno riapre');
 });
 
+/** Le altezze di un browser: 40 px la riga, 30 per richiesta. */
+function conMisure(b) {
+  let larga = 600; let letture = 0;
+  Object.defineProperty(b.nodo, 'offsetWidth', { get: () => larga });
+  Object.defineProperty(b.nodo, 'offsetHeight', { get: () => { letture += 1; return 40 + 30 * b.nodo.querySelectorAll('li').length; } });
+  return { allarga: (v) => { larga = v; }, letture: () => letture };
+}
+
+test('BAR-15 stretta: una riga sola con la frase e un solo «Vedi», che porta alla prima; «Consenti tutte» solo coi dati davanti', () => {
+  const { b, viste } = barra();
+  assert.equal(b.misura(), null, 'nascosta: niente da misurare');
+  b.aggiorna(vociDellaBarra([SCRIVI, SHELL, MODIFICA]));
+  b.stringi(true);
+  assert.equal(b.nodo.textContent, '3 richieste in attesaVedi');
+  assert.equal(b.nodo.querySelectorAll('button').length, 1);
+  clic(bottone(b.nodo, 'Vedi'));
+  assert.deepEqual(viste, ['a']);
+  b.aggiorna(vociDellaBarra([SHELL, MODIFICA]));
+  assert.equal(b.nodo.textContent, '2 richieste in attesaVedi', 'un ridisegno resta nella forma in cui è');
+  b.stringi(false);
+  assert.match(b.nodo.textContent, /git push origin main/u);
+  assert.ok(bottone(b.nodo, 'Consenti tutte (1)'));
+  b.stringi(true); b.aggiorna(vociDellaBarra([])); b.aggiorna(vociDellaBarra([SCRIVI, MODIFICA]));
+  assert.ok(bottone(b.nodo, 'Consenti tutte (2)'), 'sparita e tornata: di serie è intera');
+});
+
+test('BAR-16 da stretta sa quanto è alta da intera, e la rimisura solo se cambia', () => {
+  const { b } = barra(); const m = conMisure(b);
+  b.aggiorna(vociDellaBarra([SHELL, MODIFICA]));
+  assert.deepEqual(b.misura(), { adesso: 100, intera: 100 });
+  b.stringi(true);
+  const prima = m.letture();
+  assert.deepEqual(b.misura(), { adesso: 40, intera: 100 });
+  assert.equal(m.letture() - prima, 1, 'stessa larghezza: solo la riga');
+  b.aggiorna(vociDellaBarra([SHELL, SCRIVI, MODIFICA]));
+  assert.deepEqual(b.misura(), { adesso: 40, intera: 130 });
+  m.allarga(300); b.misura();
+  assert.equal(b.nodo.textContent, '3 richieste in attesaVedi', 'misurata e rimessa in una riga');
+});
+
+test('BAR-17 il fuoco passa a un «Vedi», mai a «Consenti tutte»', () => {
+  const { b } = barra(); const doc = b.nodo.ownerDocument;
+  b.aggiorna(vociDellaBarra([SCRIVI, SHELL]));
+  bottone(b.nodo, 'Consenti tutte').focus();
+  b.stringi(true);
+  assert.equal(doc.activeElement, bottone(b.nodo, 'Vedi'));
+  conMisure(b); b.misura();
+  assert.equal(doc.activeElement, bottone(b.nodo, 'Vedi'), 'la misura lo rimette dov\'era');
+  b.stringi(false);
+  assert.equal(doc.activeElement, bottone(b.nodo, 'Vedi'));
+  const altrove = doc.createElement('button'); doc.body.append(altrove); altrove.focus();
+  b.stringi(true);
+  assert.equal(doc.activeElement, altrove, 'chi sta altrove ci resta');
+});
+
 test('BAR-14 la chat è cablata; gli stili ci sono; la frase dice quante e quante restano', () => {
   const app = readFileSync(new URL('../../src/legacy/app.js', import.meta.url), 'utf8');
   assert.match(app, /card\._approvabileFuori = evento\.approvabileFuori === true/u);

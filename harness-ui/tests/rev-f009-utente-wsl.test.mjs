@@ -307,11 +307,11 @@ test('F009-19: lo store vale «accesa» senza file e su un file rotto, e rifiuta
     const cartella = mkdtempSync(join(tmpdir(), 'talos-f009-store-'))
     t.after(() => rimuoviCartellaDiProva(cartella))
     const file = join(cartella, '.preferenze-wsl.json')
-    const store = createPreferenzeWslStore({ file, statoFn: async (p) => ({ disponibile: true, utenteUsato: p.usaUtenteNormale ? 'mario' : 'root' }) })
+    const store = createPreferenzeWslStore({ file, statoFn: async (p) => ({ disponibile: true, utenteUsato: p.usaUtenteNormale ? 'mario' : 'root' }), utenteWindowsFn: () => 'Mario' })
     assert.deepEqual(store.leggi(), { usaUtenteNormale: true })
     assert.deepEqual(store.imposta({ usaUtenteNormale: false }), { usaUtenteNormale: false })
     assert.deepEqual(createPreferenzeWslStore({ file }).leggi(), { usaUtenteNormale: false }, 'sopravvive al riavvio')
-    assert.deepEqual(await store.stato(), { preferenze: { usaUtenteNormale: false }, wsl: { disponibile: true, utenteUsato: 'root' } })
+    assert.deepEqual(await store.stato(), { preferenze: { usaUtenteNormale: false }, wsl: { disponibile: true, utenteUsato: 'root' }, utenteWindows: 'Mario' }) // riga 9: il nome di Windows per il nome Linux proposto
     for (const sbagliato of [undefined, 'false', 0, null]) assert.throws(() => store.imposta({ usaUtenteNormale: sbagliato }), { code: 'QUERY_INVALID' })
     const { writeFileSync } = await import('node:fs')
     writeFileSync(file, '{ rotto')
@@ -389,7 +389,7 @@ test('D41-03: senza un utente normale nella distro la carta dice il perché, e i
     const [domanda] = chieste
     assert.equal(domanda.wslRoot.fraseChiave, 'server.approval.wslRoot.noNormalUser')
     assert.deepEqual(domanda.wslRoot.fraseParams, { linux: 'Linux (WSL, Ubuntu)', utente: 'root' })
-    assert.equal(domanda.wslRoot.frase, 'This command would run in Linux (WSL, Ubuntu) as root, because this Linux has no normal user, and TALOS does not create one by itself. As root it can change the whole Linux system and write to the Windows disks. A yes applies to this chat, unless you choose only this time. To stop this question, create a normal user: the Linux user section of the session permissions shows how.')
+    assert.equal(domanda.wslRoot.frase, 'This command would run in Linux (WSL, Ubuntu) as root, because this Linux has no normal user, and TALOS does not create one by itself. As root it can change the whole Linux system and write to the Windows disks. A yes applies to this chat, unless you choose only this time. To stop this question, create a normal user: «Create user» below opens the Windows terminal with the command, and you type the password there.')
     assert.equal(domanda.wslRoot.nessunUtenteNormale, true)
     assert.equal(consensiSessione.rootWsl, true)
 })

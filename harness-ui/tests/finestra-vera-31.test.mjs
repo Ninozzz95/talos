@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { createServer as creaServerTcp } from 'node:net';
 import { createServer } from 'node:http';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -275,6 +275,30 @@ test('R31-09 (punto 9, Q4): con una finestra di lavoro scelta la politica dice `
   assert.equal(politica.triggerTokens, 300_000);
   assert.equal(politica.windowTokens, 1_000_000);
   assert.equal(Object.hasOwn(politica, 'engineCeiling'), false);
+}));
+
+test('R31-09c (0.2.10): la politica dice `workingWindowChosen` solo se la finestra di lavoro che decide l\'ha scelta la persona', senzaTetto(async (t) => {
+  const V4 = 'deepseek/deepseek-v4-pro';
+  const imp = createImpostazioniContesto({ file: join(cartella(t, 'chi-sceglie'), 'impostazioni-contesto.json'), avvisa: () => {}, finestraVeraFn: async () => 1_000_000 });
+  /* lo stesso cablaggio di server.mjs, controllato qui sotto sul suo testo */
+  const opzioni = { finestraTokenFn: () => 1_000_000, fonteFinestraFn: () => 'catalogo',
+    finestraDiLavoroFn: (m) => imp.finestraDiLavoroDelGiro(m), finestraDiLavoroSceltaFn: (m) => imp.finestraDiLavoroPer(m) };
+  const automatica = (await giroSpiato(opzioni, V4)).politica;
+  assert.deepEqual([automatica.windowSource, automatica.workingWindowTokens], ['working-window', 400_000], 'la mette TALOS');
+  assert.equal(Object.hasOwn(automatica, 'workingWindowChosen'), false, 'nessuno ha scelto');
+  /* la persona sceglie: anche lo stesso numero dell'Automatica e una scelta sua */
+  for (const token of [400_000, 600_000]) {
+    await imp.scrivi({ finestreDiLavoro: { [V4]: token } });
+    const scelta = (await giroSpiato(opzioni, V4)).politica;
+    assert.deepEqual([scelta.windowSource, scelta.workingWindowTokens, scelta.workingWindowChosen], ['working-window', token, true]);
+  }
+  /* senza la seconda funzione, o se lancia, non si afferma una scelta */
+  for (const finestraDiLavoroSceltaFn of [null, () => { throw new Error('rotta'); }]) {
+    const muta = (await giroSpiato({ ...opzioni, finestraDiLavoroSceltaFn }, V4)).politica;
+    assert.equal(muta.workingWindowTokens, 600_000);
+    assert.equal(Object.hasOwn(muta, 'workingWindowChosen'), false);
+  }
+  assert.match(readFileSync(new URL('../server.mjs', import.meta.url), 'utf8'), /finestraDiLavoroSceltaFn: \(modello\) => impostazioniContesto\?\.finestraDiLavoroPer\?\.\(modello\) \?\? null/u);
 }));
 
 test('R31-09b (punto 9): in «Automatica» il telefono dice il vero «75% della finestra del modello», mai un falso «tetto dell\'installazione»', senzaTetto(async () => {

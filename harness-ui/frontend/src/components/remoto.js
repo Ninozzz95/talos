@@ -96,7 +96,7 @@ export function dettaglioTelefono(v, { lingua = 'it', ora = Date.now() } = {}) {
  * telefono» e la scelta «Fuori casa» con «Cambia». `onRevoca(id)`, `onCollega()`, `onCambiaRelay()` li dà chi ospita.
  */
 export function disegnaTelefoni(contenitore, stato, {
-  onRevoca, onCollega, onCambiaRelay, lingua = 'it', ora = Date.now(), document: doc = globalThis.document,
+  onRevoca, onCollega, onCambiaRelay, onCambiati = null, lingua = 'it', ora = Date.now(), document: doc = globalThis.document,
   /* R5.12: `cartelleDi[id]` = le cartelle consentite del dispositivo (array), null se non si sono lette, assente se non ancora chieste */
   cartelleDi = null, onRevocaCartella = null, onSbloccaCartella = null, onAggiungiCartella = null,
 } = {}) {
@@ -129,6 +129,21 @@ export function disegnaTelefoni(contenitore, stato, {
   const collega = pulsante(doc, 'primary', t(vivi.length ? 'remoto.list.connectAnother' : 'remoto.list.connectFirst'), 'remotoCollegaAltro');
   collega.addEventListener('click', () => onCollega?.());
   const pezzi = [elenco, collega];
+  if (stato.cambiati) { // riga 132: i dati cambiati fuori da TALOS restano fuori uso finché la persona non sceglie qui
+    const c = stato.cambiati, cambiati = nodo(doc, 'div', 'talos-remoto-relay'), testo = nodo(doc, 'div'), righe = [t('remoto.changed.body')];
+    cambiati.dataset.remotoCambiati = '';
+    const telefoni = c.telefoni?.map((v) => [v.nome || t('remoto.confirm.unnamed'), v.codice, Number.isFinite(v.collegatoAlle) && t('remoto.list.since', { date: dataBreve(v.collegatoAlle, lingua) })].filter(Boolean).join(' · '));
+    const cartelle = (lista) => lista?.map((v) => `${v.percorso} · ${v.dispositivo}`), tolte = c.tolte?.length ? cartelle(c.tolte) : null;
+    for (const [chiave, voci] of [['phones', telefoni], ['folders', cartelle(c.consensi)], ['blocked', cartelle(c.bloccate)], ['unblocked', tolte]]) if (voci) righe.push(t(`remoto.changed.${chiave}`), ...(voci.length ? voci : ['—']));
+    for (const [chiave, vale] of [['unblockedUnknown', c.tolteIgnote], ['settings', c.impostazioni], ['closed', c.chiusi], ['ifKept', c.chiusi && c.tieni], ['cannotKeep', !c.tieni], ['alsoPhones', !c.telefoni]]) if (vale) righe.push(t(`remoto.changed.${chiave}`));
+    testo.append(...righe.map((riga) => nodo(doc, 'div', null, riga))); cambiati.append(testo);
+    for (const [tieni, chiave] of [[true, 'keep'], [false, 'remove']].filter(([x]) => !x || c.tieni)) {
+      const scelta = pulsante(doc, 'secondary', t(`remoto.changed.${chiave}`), 'remotoCambiatiScelta');
+      scelta.addEventListener('click', () => onCambiati?.(tieni, c.visto));
+      cambiati.append(scelta);
+    }
+    pezzi.unshift(cambiati);
+  }
   if (stato.relay) {
     const relay = nodo(doc, 'div', 'talos-remoto-relay');
     relay.append(nodo(doc, 'span', 'td-subtle', t('remoto.list.relayLabel')), nodo(doc, 'span', null, stato.relay.modo === 'proprio' ? t('remoto.list.relayOwn', { url: stato.relay.url }) : t('remoto.list.relayN0')));

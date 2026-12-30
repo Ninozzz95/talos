@@ -1,0 +1,15 @@
+/* Aspetto · dettagli e foglio da telefono del 14/12. */
+.evo-gestione .evo-errore-nome:empty { display:none; }
+.evo-gestione .evo-errore-nome { margin-top:4px; }
+.evo-griglia-icone { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+.evo-griglia-icone .evo-tb { justify-content:center; min-height:52px; }
+.evo-griglia-icone .evo-icona { width:20px; height:20px; }
+@media (max-width:860px) {
+  .evo-foglio-icone, .evo-foglio-icone::backdrop { position:absolute; }
+  .evo-foglio-icone .evo-corpo { padding:14px 14px 18px; }
+}
+.evo-ordinabile { touch-action:none; user-select:none; }
+.evo-barra__testa.evo-ordinabile { cursor:grab; }
+.evo-ordinabile:focus-visible { outline:2px solid var(--talos-ring); outline-offset:-2px; }
+.evo-ordine-prima { box-shadow:inset 0 2px var(--talos-accent); }
+.evo-ordine-dopo { box-shadow:inset 0 -2px var(--talos-accent); }

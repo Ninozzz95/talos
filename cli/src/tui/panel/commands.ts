@@ -2,7 +2,7 @@
  * Stage 7.3 (owner 01/10 «ogni comando deve avere il suo pannello»; the approved mockup's PANELS, MOCKUP-FASE-UI-2026-10-01.html:
  * 569-605). The commands' sheets: each builds its panel from the product's real state with the mockup's words, and turns the
  * sheet's effects into ONE action TALOS carries out (the app does it; this file decides nothing else). A command given its
- * argument still acts at once (`/busy steer`, `/effort high`, `/rename Name`); the sheet is for the command alone. As in the
+ * argument still acts at once (`/busy end`,`/effort high`, `/rename Name`); the sheet is for the command alone. As in the
  * mockup a list opens on its first row; the ● says which one is in use.
  */
 import {truncateMiddle} from '../text-width.ts';
@@ -11,6 +11,8 @@ import {bar,CHART_FULL,type ChartMode} from '../charts.ts';
 import type {UsageHistory} from '../../sessions/usage-record.ts';
 import {usageByDayRows,usageByModelRows,usageCalendarRows,usageDayStep,usageEmptyRows} from './usage-page.ts';
 import {SESSION_FILTERS,sessionMark,sessionStateText,sessionStateWord,type SessionState} from '../session-state.ts';
+import {trustConsentLines,type TrustConsent,type TrustKind} from '../../commands/trust-confirm.ts';
+export {trustAsker} from './trust-ask.ts';
 import {CAPABILITY_TABS,capabilityDetail,capabilityItems,capabilityToolsTop,type CapabilityData,type CapabilityTab} from './capability-page.ts';
 import {AUTOMATION_FILTERS,automationCalendarRows,automationDetail,automationItems,automationMatches,reviewOf,type AutomationFilter,type AutomationsData} from './automations-page.ts';
 import {FORGE_FILTERS,forgeDetail,forgeItems,forgeMatch,previousRevision,type ForgeData} from './forge-page.ts';
@@ -24,7 +26,7 @@ import {boardCardAt,boardFilterRow,boardLaneRows,boardMatches,boardMove,boardTab
 import {contextCompactionItems,contextFactItems,contextHeadRows,contextKeptRows,contextOverviewRows,contextOwnSettingsRows,contextVersionItems,type ContextPageData} from './context-page.ts';
 import {t,tn,type MessageId} from '../../i18n/index.ts';
 import {BUG_KINDS,bugKindLabel,type BugKind,type BugReport} from '../../report/bug-report.ts';
-import type {UiBusyInput} from '../../config/types.ts';
+import {BUSY_MODES,type BusyMode} from '../busy-input.ts';
 import {askDelete,diffFileRows,fit,listItems,one,S,startEdit,trunc,wrap,type DiffFile,type PanelBody,type ListBody,type Panel,type PanelItem,type PanelKey,type PanelStep,type ProgressStep,type SegRow} from './sheet.ts';
 import {loadingRow} from './loading.ts';
 import {KEYBINDINGS,type Keybinding} from '../keybindings.ts';
@@ -41,14 +43,15 @@ import {settingsStep,type SettingsState} from './settings-sheet.ts';
 import {patchOf} from '../diff-files.ts';
 import {markdownRows} from './markdown-rows.ts';
 
-export type SheetName='git'|'capability'|'automations'|'forge'|'research'|'projects'|'doctor'|'devices'|'processes'|'board'|'shelf'|'context'|'usage'|'home'|'leave'|'loading'|'library'|'memory'|'permissions'|'ruleScope'|'clear'|'queue'|'copy'|'diff'|'help'|'tasks'|'notes'|'busy'|'plan'|'retry'|'rename'|'effort'|'history'|'resume'|'fork'|'export'|'undo'|'compact'|'model'|'provider'|'setup'|'settings'|'bug'|'bugConfirm';
-export type SheetState={name:SheetName;panel:Panel;/* what the sheet acts on, kept from when it opened */context?:{text?:string;drafts?:readonly EditorDraft[];renaming?:string;project?:string;turns?:readonly SessionTurn[];points?:readonly UndoPoint[];models?:readonly ModelRow[];providers?:readonly ProviderView[];model?:ModelView&{current:string|null;providerLabel:string;effort:string;scale:readonly string[];notice?:string};setup?:SetupState;settings?:SettingsState;/* stage 7.14: the queued message being edited, '' for a new one */queueEdit?:string;/* stage 7.15: what each /copy row copies */bodies?:readonly string[];/* stage 7.16: the files of /diff's Now tab */diffFiles?:readonly DiffFile[];/* stage 7.19: the item whose title is being edited, '' for a new one */editing?:string;
+export type SheetName='git'|'capability'|'automations'|'forge'|'research'|'projects'|'doctor'|'devices'|'processes'|'board'|'shelf'|'context'|'usage'|'home'|'leave'|'loading'|'library'|'memory'|'permissions'|'ruleScope'|'clear'|'queue'|'copy'|'diff'|'help'|'tasks'|'notes'|'busy'|'plan'|'retry'|'rename'|'effort'|'history'|'resume'|'fork'|'export'|'undo'|'compact'|'model'|'provider'|'setup'|'settings'|'bug'|'bugConfirm'|'trustConfirm';
+export type SheetState={name:SheetName;panel:Panel;/* what the sheet acts on, kept from when it opened */context?:{text?:string;drafts?:readonly EditorDraft[];renaming?:string;project?:string;turns?:readonly SessionTurn[];points?:readonly UndoPoint[];models?:readonly ModelRow[];providers?:readonly ProviderView[];model?:ModelView&{current:string|null;providerLabel:string;effort:string;scale:readonly string[];notice?:string};setup?:SetupState;settings?:SettingsState;/* stage 7.14: the queued message being edited, '' for a new one */queueEdit?:string;/* row 316, T3: the kernel message whose edit waits for the kernel's answer; the keys typed wait too */queueWait?:string;/* stage 7.15: what each /copy row copies */bodies?:readonly string[];/* stage 7.16: the files of /diff's Now tab */diffFiles?:readonly DiffFile[];/* stage 7.19: the item whose title is being edited, '' for a new one */editing?:string;
   /* stage 7.21: the rule waiting for where to save it, and the /permissions sheet Esc goes back to */pendingRule?:{rule:string;effect:'allow'|'ask'|'deny'};back?:SheetState;
   /* row 86, lot L5: the report /bug prepared, read again by the answer (Yes opens its link, Save writes its file) */bugReport?:{report:BugReport;preview:string};
+  /* 22/12/2026: what the trust question is about, with the fingerprint on the screen */trustConfirm?:{family:TrustKind;id:string;shown:string};
   /* stage 7.21: the rules and decisions /permissions lists, by row */rules?:readonly RuleView[];recent?:readonly RecentView[];
   /* stage 7.22: the rows of /memory's Project and You tabs */memories?:readonly (readonly MemoryRow[])[];/* C8 */capability?:{data:CapabilityData};/* C9 */automations?:{data:AutomationsData;now:number};automationEdit?:{id:string|null;stage:'what'|'when';instructions?:string};forge?:{data:ForgeData};research?:{data:ResearchData};/* C11b */projects?:{rows:readonly ProjectRow[];current:string};doctor?:{report:DoctorReport|null};devices?:{data:DevicesData};devicesRevoke?:string;processes?:{data:ProcessesData};processesStopAll?:boolean;researchCancel?:string|undefined;/* C6 */resume?:{rows:readonly ResumeRow[];options:ResumeOptions};board?:{rows:readonly BoardRow[];filter:number;pick:BoardPick;table:number;glyph:string;unicode:boolean};/* C5 */usage?:{history:UsageHistory|null;day:number;mode:ChartMode;now:Date;report?:readonly string[]|null};/* C4 */contextPage?:{data:ContextPageData;mode:ChartMode;asking:boolean};/* FE-052 */shelf?:{paint:ShelfPaint;pick:ShelfPick;current?:string;here?:string;folders?:readonly string[];how?:NewSessionHow;picks?:NewSessionPicks|null};/* the page shown while a command reads */loading?:boolean;/* a row of the page still working: the screen redraws it each tick (not a loading page) */ticking?:boolean}};
 export type SheetAction=
-  |{kind:'busy';mode:UiBusyInput;notice:string}
+  |{kind:'busy';mode:BusyMode;notice:string}
   |{kind:'plan';on:boolean;notice:string}
   |{kind:'retry';edit:boolean;text:string}
   |{kind:'rename';name:string;notice:string}
@@ -70,7 +73,7 @@ export type SheetAction=
   |{kind:'gitReload'}
   /* stage 7.13: /clear */
   |{kind:'clearScreen'}|{kind:'newConversation'}
-  |{kind:'usageSession'}|{kind:'capability';tab:number;verb:string;id:string}
+  |{kind:'usageSession'}|{kind:'capability';tab:number;verb:string;id:string;/* R5: the connector's fingerprint on the page */shown?:string|null}
   |{kind:'processes';verb:'stop'|'stopAll'|'reread';sessionId?:string;toolCallId?:string}
   |{kind:'devices';verb:'pair'|'revoke';id?:string}
   |{kind:'doctor';verb:'recheck'|'export';id?:string}
@@ -87,12 +90,12 @@ export type SheetAction=
   |{kind:'noteAttach';id:string}|{kind:'noteAdd';title:string}|{kind:'noteEdit';id:string;title:string}|{kind:'noteOpen';id:string}|{kind:'noteDelete';id:string}
   |{kind:'taskDone';id:string;done:boolean}|{kind:'taskAdd';title:string}|{kind:'taskEdit';id:string;title:string}|{kind:'taskDelete';id:string}
   /* row 86, lot L5: /bug */
-  |{kind:'bugPreview';report:BugKind;title:string;description:string}|{kind:'bugOpen';report:BugReport}|{kind:'bugSave';report:BugReport}
-  |{kind:'queueSend';id:string}|{kind:'queueMove';id:string}|{kind:'queueAdd';text:string}|{kind:'queueEdit';id:string;text:string}|{kind:'queueDelete';id:string};
+  |{kind:'bugPreview';report:BugKind;title:string;description:string}|{kind:'bugOpen';report:BugReport}|{kind:'bugSave';report:BugReport}|{kind:'trustYes';family:TrustKind;id:string;shown:string}
+  |{kind:'queueSend';id:string}|{kind:'queueMove';id:string;by:-1|1}|{kind:'queueAdd';text:string}|{kind:'queueOpen';id:string}|{kind:'queueEdit';id:string;text:string}|{kind:'queueDelete';id:string};
 
-const BUSY_MODES:readonly UiBusyInput[]=['queue','steer','interrupt'];
-export function busySheet(current:UiBusyInput):SheetState{
-  return{name:'busy',panel:one(t('panel.busy.title'),t('panel.busy.sub'),{kind:'list',sel:0,radio:true,twoLine:true,enter:t('panel.enter.use'),
+export function busySheet(current:BusyMode):SheetState{
+  return{name:'busy',panel:one(t('panel.busy.title'),'',{kind:'list',sel:0,radio:true,twoLine:true,enter:t('panel.enter.use'),
+    top:w=>[...wrap(t('panel.busy.sub'),Math.max(10,w-4)).map(line=>[S(`  ${line}`,'dim')] as SegRow),[S('')]],
     items:BUSY_MODES.map(mode=>({label:t(`panel.busy.${mode}`),desc:t(`panel.busy.${mode}.desc`),current:mode===current}))})};
 }
 export function planSheet(planOn:boolean):SheetState{
@@ -108,26 +111,46 @@ export function clearSheet(name:string|null):SheetState{
 }
 /** Stage 7.14 (mockup queue; Codex #28864 and Claude Code #48802: each queued message edited, moved or removed on its own,
  *  #22895: an edit keeps its place): the messages waiting for the turn to end, in the order they go. */
-/* F-Q1: `inTurn` — waiting in the kernel's queue, it goes in after the current step; it has no «move up» (owner 03/10) */
-export type QueuedView={id:string;kind:'prompt'|'command'|'slash';text:string;inTurn?:boolean};
-export function queueSheet(entries:readonly QueuedView[],{sel=0}:{sel?:number}={}):SheetState{
-  return{name:'queue',panel:one(t('panel.queue.title'),t('panel.queue.sub'),{kind:'list',sel:Math.max(0,Math.min(sel,entries.length-1)),empty:t('panel.queue.empty'),enter:t('panel.queue.send'),
-    keys:[...(entries.some(entry=>!entry.inTurn)?[{key:'u',label:t('panel.queue.up')}]:[]),{key:'n',label:t('panel.queue.new'),adds:true},{key:'e',label:t('panel.queue.edit')},{key:'d',label:t('panel.queue.delete')}],
-    items:entries.map(entry=>({id:entry.id,label:entry.text.replace(/\s+/gu,' ').trim(),...(entry.inTurn?{badge:t('panel.queue.inTurn')}:{})}))})};
+/* F-Q1: `inTurn` — waiting in the kernel's queue, it goes in after the current step; row 316, T5: `movable` when the kernel takes a new order */
+/* row 316: `answer` — a late answer in a paused queue: Enter sends it, nothing here changes, moves or deletes it */
+export type QueuedView={id:string;kind:'prompt'|'command'|'slash'|'answer';text:string;inTurn?:boolean;movable?:boolean};
+/** Row 316, T5: `u` and `j`, offered on the rows that have another one of the same queue to change place with. */
+function queueMoveKeys(entries:readonly QueuedView[]):PanelKey[]{
+  const own=entries.filter(entry=>!entry.inTurn),kernel=entries.filter(entry=>entry.inTurn&&entry.movable);
+  const ids=new Set([own,kernel].flatMap(queue=>queue.length>1?queue.map(entry=>entry.id):[]));
+  const forItem=(item:PanelItem)=>ids.has(item.id??'');
+  return ids.size?[{key:'u',label:t('panel.queue.up'),forItem},{key:'j',label:t('panel.queue.down'),forItem}]:[];
 }
+/* row 316: `atEnd` — the computer's setting: the messages TALOS keeps are read when the work is done, not after the step */
+export function queueSheet(entries:readonly QueuedView[],{sel=0,atEnd=false}:{sel?:number;atEnd?:boolean}={}):SheetState{
+  const sub=t(entries.length&&entries.every(entry=>!entry.inTurn)?'panel.queue.sub':atEnd?'panel.queue.sub.end':'panel.queue.sub.step');
+  return{name:'queue',panel:one(t('panel.queue.title'),sub,{kind:'list',sel:Math.max(0,Math.min(sel,entries.length-1)),empty:t('panel.queue.empty'),enter:t('panel.queue.send'),
+    keys:[...queueMoveKeys(entries),{key:'n',label:t('panel.queue.new'),adds:true},{key:'e',label:t('panel.queue.edit'),forItem:isMessage},{key:'d',label:t('panel.queue.delete'),forItem:isMessage}],
+    items:entries.map(entry=>({id:entry.id,label:entry.text.replace(/\s+/gu,' ').trim(),...(entry.inTurn&&entry.kind!=='answer'?{badge:t(atEnd?'panel.queue.inTurnEnd':'panel.queue.inTurn')}:{})}))})};
+}
+/* row 316: a late answer waits in a paused queue: Enter sends it, nothing else touches it */
+const isMessage=(item:PanelItem):boolean=>!item.id?.startsWith('answer:');
 function queueStep(sheet:SheetState,step:PanelStep,next:SheetState):{sheet:SheetState|null;action:SheetAction|null}{
   const effect=step.effect;
+  if('item' in effect&&effect.item&&!isMessage(effect.item)&&effect.kind!=='enter'&&!(effect.kind==='key'&&effect.key==='n'))return{sheet:next,action:null};
   if(effect.kind==='enter')return{sheet:null,action:{kind:'queueSend',id:effect.item.id!}};
   if(effect.kind==='key'){
     if(effect.key==='n')return{sheet:{...next,panel:startEdit(step.panel,t('panel.queue.newLabel')),context:{...sheet.context,queueEdit:''}},action:null};
     if(!effect.item)return{sheet:next,action:null};
-    if(effect.key==='u')return{sheet:next,action:effect.item.id?.startsWith('kernel:')?null:{kind:'queueMove',id:effect.item.id!}};
+    if(effect.key==='u'||effect.key==='j'){
+      const body=step.panel.tabs[0]!.body,key=body.kind==='list'?body.keys?.find(row=>row.key===effect.key):undefined;
+      return{sheet:next,action:key?.forItem?.(effect.item)?{kind:'queueMove',id:effect.item.id!,by:effect.key==='u'?-1:1}:null};
+    }
+    /* row 316, T3: a message of the kernel's queue is held first; its editor opens on the kernel's answer (tui/queue-edit.ts) */
+    if(effect.key==='e'&&effect.item.id?.startsWith('kernel:'))return{sheet:{...next,context:{...sheet.context,queueWait:effect.item.id}},action:{kind:'queueOpen',id:effect.item.id}};
     if(effect.key==='e')return{sheet:{...next,panel:startEdit(step.panel,t('panel.queue.editLabel'),effect.item.label),context:{...sheet.context,queueEdit:effect.item.id!}},action:null};
     if(effect.key==='d')return{sheet:{...next,panel:askDelete(step.panel)},action:null};
   }
   if(effect.kind==='edited'){
     const text=effect.value.trim(),id=sheet.context?.queueEdit;const {queueEdit:_done,...context}=sheet.context??{};const left={...next,context};
     if(!text||id===undefined)return{sheet:left,action:null};
+    /* row 316, T3: the editor stays, with its text, until the kernel has saved it */
+    if(id.startsWith('kernel:'))return{sheet:{...next,panel:{...next.panel,edit:sheet.panel.edit??null},context:{...context,queueEdit:id,queueWait:id}},action:{kind:'queueEdit',id,text}};
     return{sheet:left,action:id?{kind:'queueEdit',id,text}:{kind:'queueAdd',text}};
   }
   if(effect.kind==='delete')return{sheet:next,action:{kind:'queueDelete',id:effect.item.id!}};
@@ -674,6 +697,22 @@ export function bugConfirmSheet(report:BugReport):SheetState{
   return{name:'bugConfirm',context:{bugReport:{report,preview}},panel:{title:t('panel.bug.confirm.title'),sub:t('panel.bug.sub'),tab:0,page:true,
     tabs:[{name:t('panel.bug.confirm.tab'),body:answer},{name:t('panel.bug.confirm.preview'),body:full}]}};
 }
+/** 22/12/2026: the question before a connector, a hook or an extension is trusted inside the CLI: the same lines as `talos … trust`, with «No»
+ *  first and selected; the yes carries the fingerprint on the screen, and the facade refuses any other. */
+export function trustConfirmSheet(family:TrustKind,card:TrustConsent):SheetState{
+  const shown=trustConsentLines(family,card);
+  const answer:ListBody={kind:'list',sel:0,twoLine:true,enter:t('screen.trustAsk.enter'),
+    top:w=>[...shown.flatMap(line=>wrap(line,Math.max(10,w-4)).map(part=>[S(part)])),[S('')]],
+    items:[{id:'no',label:t('screen.trustAsk.no'),desc:t('screen.trustAsk.no.desc')},{id:'yes',label:t('screen.trustAsk.yes'),desc:t('screen.trustAsk.yes.desc')}]};
+  return{name:'trustConfirm',context:{trustConfirm:{family,id:card.id,shown:card.fingerprint}},panel:{title:t('screen.trustAsk.title'),sub:t('screen.trustAsk.sub'),tab:0,page:true,
+    tabs:[{name:t('screen.trustAsk.tab'),body:answer}]}};
+}
+function trustConfirmStep(sheet:SheetState,step:PanelStep,next:SheetState):{sheet:SheetState|null;action:SheetAction|null}{
+  if(step.effect.kind!=='enter')return{sheet:next,action:null};
+  const asked=sheet.context?.trustConfirm;
+  if(!asked||step.effect.item.id!=='yes')return{sheet:null,action:{kind:'notice',text:t('screen.trustAsk.kept')}};
+  return{sheet:null,action:{kind:'trustYes',...asked}};
+}
 function bugStep(sheet:SheetState,step:PanelStep,next:SheetState):{sheet:SheetState|null;action:SheetAction|null}{
   const effect=step.effect;
   if(sheet.name==='bug')return effect.kind==='submit'?{sheet:null,action:bugChoice(step.panel)}:{sheet:next,action:null};
@@ -879,7 +918,11 @@ function capabilityStep(sheet:SheetState,step:PanelStep,next:SheetState):{sheet:
   if(effect.kind==='enter'&&name==='connectors')return{sheet:next,action:{kind:'capability',tab,verb:'probe',id:effect.item.id!}};
   if(effect.kind!=='key'||!effect.item)return{sheet:next,action:null};
   const verb=CAPABILITY_KEYS[name].find(([key])=>key===effect.key)?.[2];
-  return{sheet:next,action:verb?{kind:'capability',tab,verb,id:effect.item.id!}:null};
+  if(!verb)return{sheet:next,action:null};
+  const id=effect.item.id!;
+  if(name!=='connectors'||verb!=='trust')return{sheet:next,action:{kind:'capability',tab,verb,id}};
+  const shown=sheet.context?.capability?.data.connectors.find(row=>row.id===id)?.trust.currentFingerprint??null;
+  return{sheet:next,action:{kind:'capability',tab,verb,id,shown}};
 }
 /* review 01/11 (ALTO 1): a list with a filter shows only the rows of that filter, and its `sel` counts in them; the row to keep is found
    there, never by its place among all the rows (else the next key acts on another row) */
@@ -1151,6 +1194,7 @@ export function sheetStep(sheet:SheetState,step:PanelStep):{sheet:SheetState|nul
   if(sheet.name==='resume')return resumeStep(sheet,step,next);
   if(sheet.name==='export')return exportStep(step,next);
   if(sheet.name==='bug'||sheet.name==='bugConfirm')return bugStep(sheet,step,next);
+  if(sheet.name==='trustConfirm')return trustConfirmStep(sheet,step,next);
   if(sheet.name==='undo')return undoStep(sheet,step,next);
   if(sheet.name==='model')return modelStep(sheet,step);
   if(sheet.name==='provider')return providerStep(sheet,step,next);

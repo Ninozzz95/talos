@@ -10,6 +10,7 @@ type KernelMasks={
   oscuraFormeDiSegreto?:(text:string,options?:{soloLaChiave:boolean;shell?:string})=>string;
   eIlComando?:(name:string)=>boolean;
   AVVISO_LETTURA_DUBBIA?:string;
+  AVVISO_ESECUZIONE?:string;
 };
 async function loadMasks():Promise<KernelMasks|null>{
   try{
@@ -19,16 +20,28 @@ async function loadMasks():Promise<KernelMasks|null>{
 }
 export const kernelMasks=await loadMasks();
 
-/** Only the kernel understands command syntax. Never expose a raw command when the masks are unavailable. */
-export function maskApprovalCommand(text:string,exact:(value:string)=>string,shell?:string,forDisplay=true):string{
-  if(!kernelMasks?.oscuraFormeDiSegreto||!kernelMasks.eIlComando)return '[redacted]';
-  if(!forDisplay)return exact(kernelMasks.comandoPerIlRegistro?.(text,shell)??'[redacted]');
-  const masked=kernelMasks.oscuraFormeDiSegreto(text,{soloLaChiave:true,...(shell?{shell}:{})});
-  /* The kernel puts a sentence of its own, in the desktop's language, above a command its card cannot read to the end (a line break inside
-     quotes for cmd). Here it is said in English and on the command's own line, so it adds no line break of its own to the card. */
-  const notice=kernelMasks.AVVISO_LETTURA_DUBBIA?`${kernelMasks.AVVISO_LETTURA_DUBBIA}\n`:'';
-  if(notice&&masked.startsWith(notice)&&!text.startsWith(notice))return unreadCommandPrefix()+exact(masked.slice(notice.length));
-  return exact(masked);
+/* The kernel puts its own Italian sentence on the first line of a command it cannot read to the end (an open quote, a line break in
+   one). The PC translates it on its card; here it is said in English, and it is never a part of the command. */
+const unreadNotice=()=>t('approval.command.unread')+' ';
+export function withoutUnreadNotice(text:string):string{const notice=unreadNotice();return text.startsWith(notice)?text.slice(notice.length):text;}
+/** The two notices the kernel adds to a command, in English and once, also on a second pass. A sentence that was already in the
+ * command stays as it was typed; `kernelRead` says the kernel had masked that text before, so its notices are not the user's. */
+export function kernelNoticesInEnglish(masked:string,original:string,kernelRead=false):string{
+  const unread=kernelMasks?.AVVISO_LETTURA_DUBBIA,runs=kernelMasks?.AVVISO_ESECUZIONE;
+  let text=masked;
+  if(unread&&text.startsWith(unread+'\n')&&(kernelRead||!original.startsWith(unread+'\n')))
+    text=(withoutUnreadNotice(original)===original?unreadNotice():'')+text.slice(unread.length+1);
+  if(runs&&(kernelRead||!original.includes(runs))){
+    const said=' '+t('approval.command.executed');
+    text=text.replaceAll(runs+said,runs).replaceAll(runs,said);
+  }
+  return text;
 }
-/** What stands before a command the card cannot read to the end. */
-export function unreadCommandPrefix():string{return `${t('approval.unreadCommand')} `;}
+
+/** Only the kernel understands command syntax. Never expose a raw command when the masks are unavailable. */
+export function maskApprovalCommand(text:string,exact:(value:string)=>string,shell?:string,forDisplay=true,kernelRead=false):string{
+  if(!kernelMasks?.oscuraFormeDiSegreto||!kernelMasks.eIlComando)return '[redacted]';
+  const masked=forDisplay?kernelMasks.oscuraFormeDiSegreto(text,{soloLaChiave:true,...(shell?{shell}:{})})
+    :kernelMasks.comandoPerIlRegistro?.(text,shell)??'[redacted]';
+  return exact(kernelNoticesInEnglish(masked,text,kernelRead));
+}

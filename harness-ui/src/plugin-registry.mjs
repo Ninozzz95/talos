@@ -37,6 +37,7 @@ import { createReadStream, promises as fsp } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { POSIZIONI_CONFIGURAZIONE } from './configurazione-progetto.mjs';
+import { consensiSalvati, consensoPer, fidatoAltrove, salvaConsenso } from './fiducia-per-progetto.mjs';
 import { EVENTI_VALIDI } from './hook-registry.mjs';
 import { parseProcessCommand } from './process-policy.mjs';
 
@@ -779,11 +780,13 @@ function percorsoTrust(cartellaTrust, pluginId) {
 const CHIAVI_TRUST_PLUGIN = Object.freeze({
   'regola-precedente': 'server.plugin.trust.previousRule',
   'contenuto-cambiato': 'server.plugin.trust.contentChanged',
+  'altro-progetto': 'server.plugin.trust.otherProject',
 });
 const FRASI_TRUST_PLUGIN = Object.freeze({
   'mai-approvato': null, // niente da spiegare: è il caso normale, la UI offre «Fida» e basta.
   'regola-precedente': "This plugin was approved when the check only looked at its manifest. It now covers all of its files: approve it again.",
   'contenuto-cambiato': "The content of this plugin has changed since you approved it.",
+  'altro-progetto': 'You trusted this plugin before, but not for this project. Trust now counts for one project at a time.',
   fidato: null,
 });
 
@@ -800,25 +803,23 @@ const FRASI_TRUST_PLUGIN = Object.freeze({
  * la regola è scritta, non lasciata a un corollario.)
  * ⛔ Non lancia mai: un archivio assente o illeggibile è «non fidato», esattamente come prima.
  *
- * @returns {Promise<{fidato:boolean, motivo:'fidato'|'mai-approvato'|'regola-precedente'|'contenuto-cambiato', frase:string|null}>}
+ * @returns {Promise<{fidato:boolean, motivo:'fidato'|'mai-approvato'|'regola-precedente'|'contenuto-cambiato'|'altro-progetto', frase:string|null}>}
  */
-export async function statoTrustPlugin({ cartellaTrust, pluginId, hash }, deps = {}) {
-  const readFileFn = deps.readFileFn ?? fsp.readFile;
+export async function statoTrustPlugin({ cartellaTrust, pluginId, hash, cartella }, deps = {}) {
   const esito = (motivo) => ({ fidato: motivo === 'fidato', motivo, frase: FRASI_TRUST_PLUGIN[motivo], fraseChiave: CHIAVI_TRUST_PLUGIN[motivo] ?? null });
-  let testo;
+  const attuale = (consenso) => consenso.schema === SCHEMA_TRUST_PLUGIN;
+  let consensi; let qui;
   try {
-    testo = await readFileFn(percorsoTrust(cartellaTrust, pluginId), 'utf8');
+    consensi = await consensiSalvati(percorsoTrust(cartellaTrust, pluginId), deps);
+    qui = consensoPer(consensi, cartella, deps);
   } catch {
-    return esito('mai-approvato');
+    return esito('mai-approvato'); // un nome o un progetto che non si risolve non autorizza e non accusa nessuno
   }
-  let dati;
-  try {
-    dati = JSON.parse(testo);
-  } catch {
-    return esito('mai-approvato'); // un archivio illeggibile non autorizza e non accusa nessuno
-  }
-  if (dati?.schema !== SCHEMA_TRUST_PLUGIN) return esito('regola-precedente');
-  return esito(dati.hash === hash ? 'fidato' : 'contenuto-cambiato');
+  if (qui === undefined && fidatoAltrove(consensi, hash, attuale)) return esito('altro-progetto');
+  const salvato = qui ?? consensi; // a yes saved before the project was part of it still tells the person WHY it no longer counts
+  if (typeof salvato.hash !== 'string') return esito('mai-approvato');
+  if (!attuale(salvato)) return esito('regola-precedente');
+  return esito(qui !== undefined && salvato.hash === hash ? 'fidato' : 'contenuto-cambiato');
 }
 
 /**
@@ -828,24 +829,18 @@ export async function statoTrustPlugin({ cartellaTrust, pluginId, hash }, deps =
  * avrebbe reso fidato TUTTO, perché un oggetto è sempre vero e quei due chiamanti scrivono
  * `if (!fidato)`. Una sola verità: la calcola `statoTrustPlugin`, questa la restringe.
  */
-export async function verificaTrustPlugin({ cartellaTrust, pluginId, hash }, deps = {}) {
-  return (await statoTrustPlugin({ cartellaTrust, pluginId, hash }, deps)).fidato;
+export async function verificaTrustPlugin({ cartellaTrust, pluginId, hash, cartella }, deps = {}) {
+  return (await statoTrustPlugin({ cartellaTrust, pluginId, hash, cartella }, deps)).fidato;
 }
 
 /**
  * Stesso comportamento esatto di fidaServerMcp/fidaHook — chiamata SOLO da un'azione owner esplicita.
  * ⛔ CLI-REQ-02: scrive anche `schema`, così la prossima lettura sa con quale regola è stata data
  * questa fiducia. Senza, ogni approvazione fatta prima di oggi arriverebbe alla persona con
- * l'aspetto esatto di una manomissione.
+ * l'aspetto esatto di una manomissione. `cartella`: il progetto che dichiara il plugin; il sì vale solo lì.
  */
-export async function fidaPlugin({ cartellaTrust, pluginId, hash }, deps = {}) {
-  const mkdirFn = deps.mkdirFn ?? fsp.mkdir;
-  const writeFileFn = deps.writeFileFn ?? fsp.writeFile;
-  await mkdirFn(cartellaTrust, { recursive: true });
-  await writeFileFn(
-    percorsoTrust(cartellaTrust, pluginId),
-    JSON.stringify({ schema: SCHEMA_TRUST_PLUGIN, hash, fidatoIl: new Date().toISOString() }),
-    'utf8',
-  );
+export async function fidaPlugin({ cartellaTrust, pluginId, hash, cartella }, deps = {}) {
+  const consenso = { schema: SCHEMA_TRUST_PLUGIN, hash, fidatoIl: new Date().toISOString() };
+  await salvaConsenso(percorsoTrust(cartellaTrust, pluginId), consenso, cartella, deps);
   return { fidato: true };
 }

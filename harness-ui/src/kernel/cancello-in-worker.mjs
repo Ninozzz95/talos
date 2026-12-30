@@ -25,6 +25,7 @@
 import { Worker } from 'node:worker_threads'
 import { fileURLToPath } from 'node:url'
 import { tettoCancello } from './dist/kernelPerIlBanco.js'
+import { guardaMemoriaDelWorker } from './guardia-memoria-worker.mjs'
 
 export const PERCORSO_DEL_CANCELLO_WORKER = fileURLToPath(new URL('./cancello-worker.mjs', import.meta.url))
 /* Come `INATTIVITA_CANCELLO_MS` di kernelPerIlBanco.js: dopo 10 minuti fermi la cache del compilatore si svuotava già; ora se ne va
@@ -94,11 +95,14 @@ function nasci(cartelleLib) {
     /* ⛔ Sempre l'ingresso accanto a questo modulo, mai un percorso dall'ambiente (revisione della CLI 30/10: una variabile che sceglie
        il file del worker è un gancio che ESEGUE codice con i diritti del processo, e un ospite che caricasse il `.env` di un progetto
        trasformerebbe «apri questo repo» in «esegui questo file»). Chi impacchetta mette `cancello-worker.mjs` accanto al nucleo. */
+    const limiteMb = limiteMemoriaWorkerMb()
     const worker = new Worker(PERCORSO_DEL_CANCELLO_WORKER, {
         workerData: { cartelleLib },
-        resourceLimits: { maxOldGenerationSizeMb: limiteMemoriaWorkerMb() },
+        resourceLimits: { maxOldGenerationSizeMb: limiteMb },
     })
     const c = { worker, pendenti: new Map(), prossimo: 0, sveglia: null, chiusoDaNoi: false }
+    /* CW-07: un --max-old-space-size del processo scavalca resourceLimits; la guardia tiene il tetto e chiude come una caduta vera */
+    guardaMemoriaDelWorker(worker, limiteMb, () => { stato.ultimoErrore = 'ERR_WORKER_OUT_OF_MEMORY'; worker.terminate().catch(() => {}) })
     worker.unref()
     worker.on('message', (m) => {
         const p = c.pendenti.get(m?.id)

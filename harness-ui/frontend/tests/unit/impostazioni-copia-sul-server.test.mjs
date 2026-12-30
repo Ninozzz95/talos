@@ -98,7 +98,8 @@ test('COPIA-F-12: un salvataggio che non cambia i valori non scrive; un cambio v
   assert.equal(f.posts.length, 0, 'niente è cambiato: niente scrittura');
   f.stato.aspetto.themePreset = 'calm';
   f.copia.dopoCambioDellaPersona();
-  await new Promise((r) => setTimeout(r, 20));
+  for (const fine = Date.now() + 5_000; Date.now() < fine && f.posts.length < 1;) await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setTimeout(r, 20)); // the answer of the server is noted before the next change
   assert.equal(f.posts.length, 1);
   assert.equal(f.posts[0].corpo.valori.themePreset, 'calm');
   f.copia.dopoCambioDellaPersona();
@@ -109,7 +110,8 @@ test('COPIA-F-12: un salvataggio che non cambia i valori non scrive; un cambio v
 test('COPIA-F-04: dopo i cambi della persona la copia parte una volta sola', async () => {
   const f = finestraFinta();
   for (let i = 0; i < 5; i++) f.copia.dopoCambioDellaPersona();
-  await new Promise((ok) => setTimeout(ok, 30));
+  for (const fine = Date.now() + 5_000; Date.now() < fine && f.posts.length < 1;) await new Promise((ok) => setTimeout(ok, 5));
+  await new Promise((ok) => setTimeout(ok, 30)); // the time for a second one to show itself
   assert.equal(f.posts.length, 1);
 });
 

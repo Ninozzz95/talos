@@ -161,6 +161,9 @@ export function modelloCarta({ panoramica = null, aiutanti = new Map(), stima = 
     progresso: typeof g.progress === 'number' ? g.progress : null,
   }));
   const errore = (finitoIlRun && statoRun !== 'succeeded' && statoRun !== 'succeeded_with_set_aside') || (esito && esito.stato !== 'succeeded');
+  // the clock of a run that is over stops at its last helper's end (the server's `conclusaAlle`), it does not run on after a reload
+  const fini = [...aiutanti.values()].map((a) => Date.parse(a.agente?.conclusaAlle ?? '')).filter(Number.isFinite);
+  const fine = (stato === 'finito' || stato === 'forzato') && aperti === 0 && fini.length > 0 ? Math.min(ora, Math.max(...fini)) : ora;
   return {
     stato,
     secondi,
@@ -170,7 +173,7 @@ export function modelloCarta({ panoramica = null, aiutanti = new Map(), stima = 
     conti: Object.fromEntries(['done', 'working', 'waiting', 'closing', 'stopped', 'capped', 'forced', 'notStarted', 'failed']
       .map((s) => [s, quanti(s)]).filter(([, n]) => n > 0)),
     fasi,
-    durataMs: Number.isFinite(avviataAlle) ? Math.max(0, ora - avviataAlle) : null,
+    durataMs: Number.isFinite(avviataAlle) ? Math.max(0, fine - avviataAlle) : null,
     ritorno: stato === 'finito' || stato === 'forzato' ? { testo: esito?.riassunto ?? null, codice: esito?.codice ?? null } : null,
   };
 }
@@ -183,3 +186,6 @@ export function tonoGrafo(stato) {
 export function tonoCarta(stato) {
   return { done: 'ok', working: 'run', closing: 'warn', capped: 'warn', forced: 'bad', failed: 'bad' }[stato] ?? '';
 }
+
+/** The overview says the run is over (nothing will change any more). */
+export const runFinito = (panoramica) => TERMINALI.has(panoramica?.status);

@@ -1,4 +1,5 @@
 @import './cu-approvato.css';
+@import './tela.css'; /* riga 311: la tela sullo schermo */
 /*
  * FE-070: la pagina del segno. Copiato dal bozzetto approvato (`bozzetto-computer-use-pc/index.html:849-904`): cursore, anello, mouse preso, bordo «TALOS guarda».
  * Il movimento del cursore non è più una `transition`: lo fa la Web Animations API con la stessa durata e lo stesso andamento, all'orologio dell'annuncio.

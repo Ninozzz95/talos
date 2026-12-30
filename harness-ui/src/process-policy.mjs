@@ -9,9 +9,9 @@
  */
 import { createHash } from 'node:crypto';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 export const DEFAULT_ENV_ALLOWLIST = Object.freeze([
   'PATH', 'Path', 'PATHEXT', 'SystemRoot', 'WINDIR', 'COMSPEC',
@@ -31,6 +31,114 @@ function isInside(root, candidate) {
   const difference = relative(resolve(root), resolve(candidate));
   return difference === ''
     || (difference !== '..' && !difference.startsWith(`..${sep}`) && !isAbsolute(difference));
+}
+
+/*
+ * ⛔ EV-1, lotto D (forma FORMA-CODICE-EV1-027-2026-12-06.md, riga 52): un processo che NOMINA una cartella «mai scrivibile»
+ * (di Evolution: `<dati>/evoluzione`) non parte: `MAI_SCRIVIBILE_DAL_MODELLO`, prima di `spawn`. Si guardano la cartella di
+ * lavoro, l'eseguibile e ogni argomento (anche la parte dopo `=`), risolti dalla cartella di lavoro, a nome e a percorso vero
+ * (una giunzione non la scavalca), più la radice scritta per intero nel testo. Il confronto è sul percorso assoluto, mai sul nome
+ * di un segmento. Spento, cioè di serie, l'elenco è vuoto e la politica resta quella di oggi. Lo stesso codice di
+ * `path-policy.mjs` (`MAI_SCRIVIBILE_DAL_MODELLO`); questo modulo resta senza import del nucleo dei percorsi.
+ */
+export const MAI_SCRIVIBILE_DAL_MODELLO = 'MAI_SCRIVIBILE_DAL_MODELLO';
+
+const piegaDelSistema = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+const daRete = (p) => /^[\\/]{2}(?![?.][\\/])/u.test(p);
+
+/** Il percorso vero anche di ciò che non esiste ancora: si risale al primo antenato esistente. Un posto in rete resta com'è scritto. */
+function percorsoVeroAncheSeManca(assoluto) {
+  if (daRete(assoluto)) return assoluto;
+  const resto = [];
+  let corrente = assoluto;
+  try {
+    while (!existsSync(corrente)) {
+      const padre = dirname(corrente);
+      if (padre === corrente) return assoluto;
+      resto.unshift(basename(corrente));
+      corrente = padre;
+    }
+    return resolve(realpathSync.native(corrente), ...resto);
+  } catch {
+    return assoluto;
+  }
+}
+
+/** Le grafie in cui Windows apre la stessa cosa: senza `\\?\\` / `\\.\\` e senza punti e spazi in coda a ogni pezzo. */
+function grafieDelPercorso(valore) {
+  const grafie = new Set([valore]);
+  if (process.platform === 'win32') {
+    const senzaDispositivo = valore.replace(/^[\\/]{2}[?.][\\/]/u, '');
+    grafie.add(senzaDispositivo);
+    for (const g of [valore, senzaDispositivo]) grafie.add(g.split(/([\\/])/u).map((pezzo) => (pezzo === '.' || pezzo === '..' ? pezzo : pezzo.replace(/[. ]+$/u, ''))).join(''));
+  }
+  return [...grafie].filter((g) => g !== '');
+}
+
+function radiciMaiScrivibili(maiScrivibili) {
+  if (!Array.isArray(maiScrivibili)) throw new ProcessPolicyError('maiScrivibili must be a list of absolute paths', 'POLICY_INVALID');
+  const radici = [];
+  for (const voce of maiScrivibili) {
+    if (typeof voce !== 'string' || voce === '' || voce.includes('\0') || !isAbsolute(voce)) {
+      throw new ProcessPolicyError('maiScrivibili must be a list of absolute paths', 'POLICY_INVALID');
+    }
+    const scritta = resolve(voce);
+    for (const forma of [scritta, percorsoVeroAncheSeManca(scritta)]) {
+      if (!radici.some((r) => r.forma === forma)) radici.push({ forma, voce });
+    }
+  }
+  return radici;
+}
+
+function menzioneDiUnaRadice(testo, radici) {
+  const piega = (s) => piegaDelSistema(String(s).replaceAll('\\', '/').replace(/\/{2,}/gu, '/'));
+  const t = piega(testo);
+  for (const { forma, voce } of radici) {
+    const base = piega(forma).replace(/\/+$/u, '');
+    if (base === '' || base === '/') continue;
+    const disco = /^([a-z]):(\/.*)$/iu.exec(base);
+    const grafie = disco ? [base, `/${disco[1].toLowerCase()}${disco[2]}`, `/mnt/${disco[1].toLowerCase()}${disco[2]}`] : [base];
+    for (const grafia of grafie) {
+      for (let da = t.indexOf(grafia); da !== -1; da = t.indexOf(grafia, da + 1)) {
+        const prima = da === 0 ? '' : t[da - 1];
+        if (prima !== '' && /[A-Za-z0-9_]/u.test(prima)) continue;
+        if (!disco && prima !== '' && /[-./]/u.test(prima)) continue;
+        if (/^(?:[A-Za-z0-9_$-]|\.+[A-Za-z0-9_$-])/u.test(t.slice(da + grafia.length))) continue;
+        return voce;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * La cartella «mai scrivibile» che un processo nomina (`{ codice, radice }`) o `null`. Pura nelle regole, legge il disco solo per i
+ * percorsi veri, e solo con un elenco non vuoto.
+ */
+export function processoNominaUnMaiScrivibile({ command, args = [], cwd, maiScrivibili } = {}) {
+  if (!Array.isArray(maiScrivibili) || maiScrivibili.length === 0) return null;
+  const radici = radiciMaiScrivibili(maiScrivibili);
+  const base = typeof cwd === 'string' && isAbsolute(cwd) ? resolve(cwd) : null;
+  const valori = [];
+  if (base) valori.push(base);
+  for (const v of [command, ...(Array.isArray(args) ? args : [])]) {
+    if (typeof v !== 'string' || v === '') continue;
+    valori.push(v);
+    const uguale = v.indexOf('=');
+    if (uguale !== -1 && uguale < v.length - 1) valori.push(v.slice(uguale + 1));
+  }
+  const dentro = (candidato) => radici.find(({ forma }) => isInside(forma, candidato));
+  for (const valore of valori) {
+    const scritta = menzioneDiUnaRadice(valore, radici);
+    if (scritta) return { codice: MAI_SCRIVIBILE_DAL_MODELLO, radice: scritta };
+    for (const grafia of grafieDelPercorso(valore)) {
+      if (!isAbsolute(grafia) && !base) continue;
+      const assoluto = isAbsolute(grafia) ? resolve(grafia) : resolve(base, grafia);
+      const trovata = dentro(assoluto) ?? dentro(percorsoVeroAncheSeManca(assoluto));
+      if (trovata) return { codice: MAI_SCRIVIBILE_DAL_MODELLO, radice: trovata.voce };
+    }
+  }
+  return null;
 }
 
 function executableKey(command) {
@@ -194,8 +302,12 @@ export function createProcessPolicy({
    *   apposta un programma CHE LA PERSONA DEVE VEDERE lo dichiara qui, per nome, alla nascita della politica.
    */
   finestreVisibili = false,
+  /* EV-1, lotto D: cartelle assolute che nessun processo può nominare (vedi `processoNominaUnMaiScrivibile`). Di serie vuoto. */
+  maiScrivibili = [],
 } = {}) {
   if (typeof finestreVisibili !== 'boolean') throw new ProcessPolicyError('finestreVisibili must be a boolean', 'POLICY_INVALID');
+  if (!Array.isArray(maiScrivibili) || maiScrivibili.length > 0) radiciMaiScrivibili(maiScrivibili);
+  const elencoMaiScrivibili = Object.freeze([...(Array.isArray(maiScrivibili) ? maiScrivibili : [])]);
   const approved = new Set(allowedExecutables.map((value) => executableKey(value)));
   if (cwdRoot !== null && (typeof cwdRoot !== 'string' || !isAbsolute(cwdRoot))) {
     throw new ProcessPolicyError('Invalid working folders root', 'CWD_ROOT_INVALID');
@@ -218,6 +330,10 @@ export function createProcessPolicy({
     if (options.shell === true) throw new ProcessPolicyError('Commands through a shell are not allowed', 'SHELL_NOT_ALLOWED');
     const cwd = validateCwd(options.cwd, cwdRoot);
     validateTimeout(options.timeout);
+    if (elencoMaiScrivibili.length > 0) {
+      const nominata = processoNominaUnMaiScrivibile({ command, args, cwd, maiScrivibili: elencoMaiScrivibili });
+      if (nominata) throw new ProcessPolicyError('The command names a folder the model can never write', MAI_SCRIVIBILE_DAL_MODELLO);
+    }
     return {
       command,
       args,

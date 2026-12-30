@@ -1,0 +1,61 @@
+/* EV1-WOW (c): le creazioni di Evolution (bozzetto-evolution-schermo-2026-12-14: «A» barra, «B» carta). Classi evo-; transizioni 160-220 ms, nessuna con «riduci movimento». */
+.evo-cornice { margin: 8px 0; border: 1px dashed var(--talos-border, #8886); border-radius: 10px; overflow: hidden; background: var(--talos-panel-soft); }
+.evo-striscia { padding: 4px 10px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; background: var(--talos-accent-soft, #6b8cff22); color: var(--talos-muted); }
+.evo-corpo { padding: 10px 12px; }
+.evo-nota { margin: 0; padding: 6px 12px 8px; font-size: 12px; color: var(--talos-muted); }
+.evo-prova .evo-pulsante { pointer-events: none; opacity: .7; }
+.evo-pagina__titolo { margin: 0 0 8px; font-size: 15px; }
+.evo-colonna, .evo-griglia { display: grid; gap: 8px; }
+.evo-riga, .evo-campo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.evo-pagina, .evo-carta__righe dd { min-width: 0; overflow-wrap: anywhere; }
+.evo-versione, .evo-corpo { overflow-x: auto; }
+.evo-tabella { width: 100%; border-collapse: collapse; font-size: 13px; }
+.evo-tabella caption { text-align: left; font-weight: 600; padding-bottom: 4px; }
+.evo-tabella th, .evo-tabella td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--talos-border, #8884); }
+.evo-azioni { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.evo-pulsante, .evo-carta button, .evo-barra button, .evo-vista button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--talos-border, #8886); background: var(--talos-panel-soft); color: inherit; cursor: pointer; }
+.evo-nuovo { outline: 2px solid var(--talos-accent, #6b8cff); outline-offset: 2px; border-radius: 6px; animation: evo-compare 200ms ease-out; }
+@keyframes evo-compare { from { opacity: .35; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.evo-finita .evo-nuovo { outline-color: transparent; transition: outline-color 200ms ease-out; }
+.evo-versione .evo-tabella .evo-nuovo { background: var(--talos-accent-soft, #6b8cff33); outline-offset: -2px; }
+
+.evo-carta { margin: 8px 0; padding: 12px 14px; border: 1px solid var(--talos-border, #8886); border-radius: 12px; background: var(--talos-panel-soft); }
+.evo-carta__titolo { font-weight: 600; padding-block: 6px; margin-bottom: 2px; overflow-wrap: anywhere; }
+/* Come nella modifica in linea, la domanda torna nel flusso durante il consenso.
+   Il titolo precede i permessi e non si sovrappone né a loro né all'anteprima. */
+#conversation:has(.evo-carta__bottoni) > .talos-turn[data-domanda-corrente] { position: relative; top: auto; }
+.talos-conversation:has(.evo-carta__bottoni) { scroll-padding-top: 8px !important; }
+.evo-carta__consenso { margin-top: 8px; }
+.evo-carta__dettagli code { display: block; }
+.evo-carta__righe { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 8px; font-size: 13px; }
+.evo-carta__righe dt { color: var(--talos-muted); }
+.evo-carta__righe dd { margin: 0; }
+.evo-carta__dettagli { font-size: 12px; margin-bottom: 8px; }
+.evo-carta__dettagli code { word-break: break-all; }
+.evo-carta__bottoni { display: flex; gap: 8px; justify-content: flex-end; }
+.evo-carta__attiva:not(:disabled) { background: var(--talos-accent, #6b8cff); color: var(--talos-text-on-accent); border-color: transparent; }
+.evo-carta button:disabled { opacity: .5; cursor: default; }
+
+.evo-barra { margin: 10px 8px; }
+.evo-barra__testa { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--talos-muted); margin-bottom: 4px; }
+.evo-barra__voce { display: flex; align-items: center; gap: 6px; }
+.evo-barra__apri { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; border: 0 !important; }
+.evo-barra__annulla { font-size: 12px !important; padding: 2px 8px !important; }
+:root.td-drawer-open .talos-menu-azioni.evo-menu { z-index: calc(var(--talos-z-tooltip) + 3); }
+
+.evo-vista { position: fixed; z-index: 1000; top: 64px; right: 16px; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 96px); overflow: auto; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--talos-border, #8886); background: var(--talos-panel); box-shadow: 0 12px 32px #0004; animation: evo-entra 180ms ease-out; }
+.evo-vista__testa { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.evo-errore { color: var(--talos-danger, #c33); font-size: 13px; }
+@keyframes evo-entra { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+.evo-avviso .talos-toolbar { flex-wrap: wrap; }
+.evo-avviso .talos-button { white-space: normal; height: auto; }
+
+@media (max-width: 640px) {
+  .evo-vista { top: auto; bottom: 0; right: 0; left: 0; width: 100%; max-height: 80vh; border-radius: 14px 14px 0 0; }
+  .evo-carta__righe { grid-template-columns: 1fr; gap: 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .evo-nuovo, .evo-vista { animation: none; }
+  .evo-finita .evo-nuovo { transition: none; }
+}

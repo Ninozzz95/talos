@@ -32,6 +32,8 @@ export function datiEstensione(tipo,v){
  if(tipo==='plugins'){r.righe=[[t('modelli.extensions.tools'),String(v.tools?.length??0)],[t('modelli.extensions.hook'),String(v.hooks?.length??0)]];for(const strumento of v.tools||[])r.righe.push([strumento.nome,strumento.descrizione+' · '+strumento.comando]);for(const h of v.hooks||[])r.righe.push([h.id,eventi(h.eventi)+' · '+h.comando]);}
  if(tipo==='hooks')r.righe=[[t('modelli.extensions.when'),eventi(v.eventi)],[t('modelli.extensions.command'),t('modelli.extensions.commandHidden')]];
  if(skill){r.righe=[[t('modelli.extensions.loading'),t('modelli.extensions.onRequest')],[t('modelli.extensions.fullInstructions'),t('modelli.extensions.instructionsFile')]];/* REV-B 2 (16/12): da quale cartella viene, se il server lo dice */if(typeof v.percorso==='string'&&v.percorso)r.righe.push([t('modelli.extensions.skillFolder'),v.percorso]);}
+ /* 22/12/2026: what the person should know before the yes (the package is not checked), after the reason if there is one */
+ if(tipo==='mcp'&&v.noteFiducia?.length)r.frase=[r.frase,...v.noteFiducia.map(n=>String(testoDelCampo(n,'frase')).trim())].filter(Boolean).join(' ');
  if(tipo==='mcp'&&v.connessione?.esito==='non-partito'){r.stato=t('modelli.extensions.notStarted');r.attenzione=true;}
  return r;
 }

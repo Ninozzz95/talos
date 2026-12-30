@@ -1,6 +1,7 @@
 import type {CommandContext} from './context.ts';
 import {assertNoUnknownOptions,takeFlag,writeValue} from './context.ts';
-import {createTrustAuthority,type FolderTrustDecision,type TrustAuthoritySnapshot} from '../security/trust-authority.ts';
+import {confirmProjectTrust,type ProjectTrustRow} from './trust-confirm.ts';
+import {assertNestedConsent,createTrustAuthority,type FolderTrustDecision,type TrustAuthoritySnapshot} from '../security/trust-authority.ts';
 import {t} from '../i18n/index.ts';
 import {inertProjectTrustText} from '../tui/project-trust-prompt.ts';
 
@@ -15,6 +16,7 @@ function publicSnapshot(value:TrustAuthoritySnapshot,folder:FolderTrustDecision)
     folder:{decided:folder.decided,source:folder.source,path:folder.path,sessionOnly:folder.sessionOnly}
   };
 }
+const currentRows=(value:TrustAuthoritySnapshot):ProjectTrustRow[]=>value.resources.flatMap(row=>row.current?[row.current]:[]);
 /** `deps.homeDir` exists for tests: which folder counts as the home folder (default: the user's home). */
 export async function runProjectCommand(ctx:CommandContext,args0:string[],deps:{homeDir?:string}={}):Promise<number>{
   const args=[...args0];const operation=args.shift()??'status';
@@ -32,7 +34,9 @@ export async function runProjectCommand(ctx:CommandContext,args0:string[],deps:{
       writeValue(ctx,publicSnapshot(before,folder),sessionLine);return 0;
     }
     if(before.trusted&&folder.decided){writeValue(ctx,publicSnapshot(before,folder),before.migrationRequired?`Project already trusted; run talos project migrate-trust to migrate the legacy store explicitly\n`:`Project already trusted ${before.workspace.canonicalRoot}\n`);return 0;}
-    const verified=await authority.trustProject({expected:before,includeNested});
+    assertNestedConsent(before,includeNested);
+    const shown=await confirmProjectTrust(ctx.io,before.workspace.canonicalRoot,async()=>({rows:currentRows(before),value:before}));
+    const verified=await authority.trustProject({expected:shown,includeNested});
     writeValue(ctx,await view(verified),`Trusted project ${verified.workspace.canonicalRoot}\n`);return 0;
   }
   if(operation==='revoke'){
@@ -44,13 +48,17 @@ export async function runProjectCommand(ctx:CommandContext,args0:string[],deps:{
     if(before.storeSchema!=='v1'){
       writeValue(ctx,await view(before),before.storeSchema==='v2'?'Project trust store is already v2; no migration was performed\n':'No legacy trust record to migrate\n');return 0;
     }
-    const migrated=await authority.migrateLegacy({includeNested});
+    assertNestedConsent(before,includeNested);
+    const shown=await confirmProjectTrust(ctx.io,before.workspace.canonicalRoot,async()=>({rows:currentRows(before),value:before}));
+    const migrated=await authority.migrateLegacy({expected:shown,includeNested});
     writeValue(ctx,await view(migrated),`Project trust store migrated to v2; rollback backup: ${await authority.migrationBackupPath()}\n`);return 0;
   }
   if(operation==='rollback-trust-migration'){
     const before=await authority.inspect();
     if(!before.rollbackAvailable){writeValue(ctx,await view(before),'No migration rollback backup is available\n');return 0;}
-    const rolledBack=await authority.rollbackMigration();
+    /* the rows are those of the earlier record, the ones the rollback trusts again: they may differ from the files of today */
+    const expectedText=await confirmProjectTrust(ctx.io,before.workspace.canonicalRoot,async()=>{const earlier=await authority.rollbackPreview();return{rows:earlier.resources,value:earlier.text};});
+    const rolledBack=await authority.rollbackMigration({expectedText});
     writeValue(ctx,await view(rolledBack),`Rolled project trust store back to legacy v1\n`);return 0;
   }
   throw new Error(`Unsupported project operation: ${operation}`);

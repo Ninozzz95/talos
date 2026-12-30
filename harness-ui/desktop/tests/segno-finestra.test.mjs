@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  INDIRIZZO_RIPIEGO, MESSAGGIO_ASSENTE, creaSegnoFinestre, indirizzoSegno, opzioniFinestraSegno, schermoFisico, windowsVecchio,
+  INDIRIZZO_RIPIEGO, MESSAGGIO_ASSENTE, PRELOAD_SEGNO, creaSegnoFinestre, indirizzoSegno, opzioniFinestraSegno, schermoFisico, windowsVecchio,
 } from '../segno-finestra.mjs';
 import { BASE, PRINCIPALE, SECONDO, dipFisico, finti, prossimoGiro, aspetta, vivi } from './fixtures/segno-finestre-finte.mjs';
 
@@ -32,9 +32,9 @@ test('SEGNO-FINESTRA-02 la finestra: trasparente, senza cornice, senza fuoco, so
     [false, true, false, true, true, false, false, false, false]);
   assert.equal(o.backgroundColor, '#00000000');
   assert.equal(o.paintWhenInitiallyHidden, true, 'giro 6: nascosta e appena nata disegna, se no il primo battito non arriva mai');
-  assert.deepEqual(o.webPreferences, { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, spellcheck: false });
+  assert.deepEqual(o.webPreferences, { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, spellcheck: false, preload: PRELOAD_SEGNO });
   assert.equal('partition' in o.webPreferences, false, 'senza partition cookie e BroadcastChannel della bolla non si vedono');
-  assert.equal('preload' in o.webPreferences, false, 'niente ipc');
+  assert.match(o.webPreferences.preload, /segno-preload\.cjs$/u, 'riga 311: solo il preload minimo della X (segno-tela-x.test.mjs)');
   const f = finti();
   const segno = creaSegnoFinestre({ ...f.dipendenze, accesa: true, vecchio: false });
   await segno.aggiorna(BASE, 1);
@@ -205,6 +205,19 @@ test('SEGNO-FINESTRA-07 Windows 10 prima della 2004: niente finestre, e la bolla
   const nuovo = creaSegnoFinestre({ ...g.dipendenze, accesa: true, vecchio: false });
   nuovo.bollaPronta();
   assert.equal(g.bolla.messaggi.length, 0);
+});
+
+test('SEGNO-FINESTRA-07b l avviso «cursore assente» torna a ogni compito, una volta per compito: la bolla nuova non l ha mai sentito', () => {
+  const f = finti(); f.bolla.riesce = true;
+  const segno = creaSegnoFinestre({ ...f.dipendenze, accesa: false, vecchio: true });
+  for (let compito = 1; compito <= 3; compito += 1) {
+    segno.accendi(true);
+    segno.bollaPronta(); segno.bollaPronta(); // la pagina ricaricata a metà non lo ripete
+    assert.equal(f.bolla.messaggi.length, compito, `compito ${compito}`);
+    segno.accendi(false);
+    segno.bollaPronta();
+    assert.equal(f.bolla.messaggi.length, compito, 'a riposo niente');
+  }
 });
 
 test('SEGNO-FINESTRA-08 ripiego (c): la pagina chiede con window.open, il guscio risponde col cursore vero in pixel fisici globali, a tutte le pagine pronte, al più ogni 100 ms', async () => {

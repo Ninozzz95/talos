@@ -225,7 +225,7 @@ test('EVA-15: i numeri stanno in un posto solo e sono quelli della forma', () =>
   assert.deepEqual({ ...TETTI }, {
     riparazioni: 2, erroriPerQuarantena: 3, finestraErroriMs: 600_000, caricamentiPerBuona: 3, versioniPrimaDellArchivio: 50,
     magazzinoByte: 5 * 1024 ** 3, avvisoMagazzino: 0.8, lettureInsiemePerCreazione: 4, lettureInsiemeInTutto: 16, tokenDelPrompt: 1500,
-    ritmoAnteprimaMs: 33, caratteriDiRisorsa: 16 * 1024 ** 2, profonditaDiRisorsa: 256, espansioniDiRisorsa: 10_000, msDiCompilazione: 2_000,
+    ritmoAnteprimaMs: 33, caratteriDiRisorsa: 16 * 1024 ** 2, profonditaDiRisorsa: 256, espansioniDiRisorsa: 10_000, msDiCompilazione: 2_000, recordByte: 1024 ** 2,
   });
   assert.ok(Object.isFrozen(TETTI));
 });

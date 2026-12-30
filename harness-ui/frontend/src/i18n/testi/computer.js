@@ -455,6 +455,8 @@ export default {
     'settings.label': 'Lascia che TALOS usi questo computer',
     /* decisione 331 (07/11/2026), terzo giro: l'aiuto non ripete la spiegazione (programmi, clic, tastiera) né apre ancora con «TALOS» */
     'settings.help': 'Vede lo schermo e agisce solo dopo che approvi ogni compito. È un’anteprima: spenta di serie, la accendi solo tu. Spenta, il modello non ha lo strumento.',
+    'settings.drawingsLabel': 'Disegni sullo schermo',
+    'settings.drawingsHelp': 'Mentre TALOS usa il computer vedi il bordo della finestra, i segni e la barra con «Ferma». Esc ferma sempre TALOS, anche con i disegni spenti.',
     'settings.notSaved': 'Non salvato: l’interruttore è tornato com’era. Riprova.',
     'settings.unavailable': 'Questa impostazione ora non è disponibile.',
   },
@@ -905,6 +907,8 @@ export default {
     'settings.description': 'TALOS opens programs, clicks, types and scrolls on this PC to finish a task for you. You can press Stop at any moment.',
     'settings.label': 'Let TALOS use this computer',
     'settings.help': 'It sees your screen and acts only after you approve each task. It’s a preview: off by default, only you can turn it on. Turned off, the model doesn’t have the tool.',
+    'settings.drawingsLabel': 'Drawings on the screen',
+    'settings.drawingsHelp': 'While TALOS uses the computer you see the window border, the marks and the bar with "Stop". Esc always stops TALOS, even with the drawings off.',
     'settings.notSaved': 'Not saved: the switch is back where it was. Try again.',
     'settings.unavailable': 'This setting is not available right now.',
   },

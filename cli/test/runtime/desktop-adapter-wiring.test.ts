@@ -161,12 +161,12 @@ test('the registry gets the window and output limit of the model a turn sends to
   assert.equal(seen.registry.finestraTokenFn('no-provider'),null);
 });
 
-test('a turn carries the window, the output limit and the default cap of 200,000',async()=>{
+test('a turn carries the window, the output limit, and no written cap: the window decides (row 31, Q2)',async()=>{
   const {turn}=await compose({models:KNOWN});
   const sent=await turn({modello:'openrouter:test/small',finestraToken:null});
   assert.equal(sent.finestraToken,50_000,'read again when the registry did not know it at the start of the turn');
   assert.equal(sent.limiteUscitaToken,4_000);
-  assert.equal(sent.tettoCompattazioneToken,200_000);
+  assert.equal(sent.tettoCompattazioneToken,10_000_000,'the 200,000 left the default road: the core decides from the window, as on the PC');
 });
 
 test('a window the registry already gave is kept',async()=>{
@@ -247,7 +247,8 @@ test('/compact: nothing sent and nothing compacted (too short to summarise) stay
 
 /* r4 ac98c6588: the registry's own threshold (the end-of-turn summary) takes the same cap as the turn */
 test('the registry gets the same cap as the turn, read synchronously',async()=>{
-  assert.equal((await compose({models:KNOWN})).seen.registry.tettoCompattazioneFn('openrouter:test/small'),200_000);
+  assert.equal((await compose({models:KNOWN})).seen.registry.tettoCompattazioneFn('openrouter:test/small'),10_000_000,'unset: the window decides, as on the PC');
+  assert.equal((await compose({models:KNOWN})).seen.registry.tettoCompattazioneFn('openrouter:test/none'),null,'unset, window unknown: the kernel keeps its own 200,000');
   assert.equal((await compose({models:KNOWN,context:{compactAtTokens:30_000}})).seen.registry.tettoCompattazioneFn('openrouter:test/small'),30_000);
   const none=(await compose({models:KNOWN,context:{compactAtTokens:null}})).seen.registry;
   assert.equal(none.tettoCompattazioneFn('openrouter:test/small'),10_000_000,'no cap, window known: the window decides');

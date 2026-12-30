@@ -12,7 +12,8 @@ import { test } from 'node:test';
 import { approveDefinition, createDefinition, createRun, createWorkflowStore } from '../src/workflow/store.mjs';
 import { approveWorkflowProposal, proposeWorkflowFromTool, workflowIdForToolCall } from '../src/workflow/planning-control.mjs';
 import { startWorkflowRun } from '../src/workflow/run-control.mjs';
-import { rimuoviCartellaDiProva, rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.mjs';
+// The start-up check of the server runs short commands inside `root`: when the server is killed they need a moment to let the folder go.
+import { rimuoviCartellaDiProvaQuandoLibera } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
 const definition = JSON.parse(await readFile(new URL('./fixtures/workflow/records/definition-record-v1.json', import.meta.url), 'utf8'));
@@ -106,7 +107,7 @@ test('WF-HTTP-SERVER-COMPOSITION-MISWIRE / WORKSPACE-ROOT-SHAPE: true server boo
       workspaceBaselineId: null, workspaceBaselineHash: null },
   } });
   await store.close();
-  t.after(() => rimuoviCartellaDiProva(root));
+  t.after(() => rimuoviCartellaDiProvaQuandoLibera(root));
   for (let bootNumber = 0; bootNumber < 2; bootNumber += 1) {
     const server = await boot(root, await availablePort());
     try {
@@ -123,7 +124,7 @@ test('WF-HTTP-SERVER-COMPOSITION-MISWIRE / WORKSPACE-ROOT-SHAPE: true server boo
 test('WF-SESSION-PROPOSE-APPROVE-RESTART: real server creates proposal through model tool without Store seed', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'talos-workflow-server-proposal-'));
   for (const name of ['workspace', 'sessions', 'desktop']) mkdirSync(join(root, name));
-  t.after(() => rimuoviCartellaDiProva(root));
+  t.after(() => rimuoviCartellaDiProvaQuandoLibera(root));
   const core = structuredClone(coreV1);
   core.schema = 'talos.workflow-definition-core.v2';
   core.definitionSchemaVersion = 2;
@@ -213,7 +214,7 @@ test('WF-SESSION-PROPOSE-APPROVE-RESTART: real server creates proposal through m
 test('WF-SESSION-DRAFT-PROPOSE: il modello propone una bozza, il server vero la compila e la pubblica, senza avviarla', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'talos-workflow-server-draft-'));
   for (const name of ['workspace', 'sessions', 'desktop']) mkdirSync(join(root, name));
-  t.after(() => rimuoviCartellaDiProva(root));
+  t.after(() => rimuoviCartellaDiProvaQuandoLibera(root));
   const draft = {
     title: 'Revisione dei test', objective: 'Capire quali moduli non hanno test.',
     phases: [{ id: 'raccolta', label: 'Raccolta' }, { id: 'sintesi', label: 'Sintesi' }],
@@ -310,7 +311,7 @@ test('WF-SESSION-DRAFT-PROPOSE: il modello propone una bozza, il server vero la 
 test('F3-41b WF-SERVER-COMPOSES-SCHEDULER: the real server starts a prepared v2 run after recovery, and leaves alone a run it cannot execute', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'talos-workflow-server-scheduler-'));
   for (const name of ['workspace', 'sessions', 'desktop']) mkdirSync(join(root, name));
-  t.after(() => rimuoviCartellaDiProvaAttesa(root));
+  t.after(() => rimuoviCartellaDiProvaQuandoLibera(root));
   const sessionId = randomUUID();
   writeFileSync(join(root, 'sessions', `${sessionId}.jsonl`), `${JSON.stringify({
     tipo: 'intestazione', sessionId, taskId: 'task-vero', cartella: join(root, 'workspace'),

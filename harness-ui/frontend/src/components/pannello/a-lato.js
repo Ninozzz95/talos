@@ -105,6 +105,21 @@ const STRUMENTI = Object.freeze([
 const NON_PUO = Object.freeze(['write', 'run', 'sendContents', 'message', 'stop', 'secrets']);
 const SVG = 'http://www.w3.org/2000/svg';
 
+/* Una lettura alla volta per chat: chi chiede mentre una è in volo ne vuole UNA in più, non una a testa. Aprendo una chat di 500 giri la
+   rigiocata ne chiedeva 501 insieme (27/12): riempivano le connessioni del browser e il messaggio appena inviato aspettava in fondo alla fila. */
+function unaAllaVolta(leggi) {
+  const inLettura = new Map();
+  return (id) => {
+    const corsa = inLettura.get(id) ?? { ancora: false, fine: null };
+    if (corsa.fine) { corsa.ancora = true; return corsa.fine; }
+    inLettura.set(id, corsa);
+    corsa.fine = (async () => {
+      try { do { corsa.ancora = false; await leggi(id); } while (corsa.ancora); } finally { inLettura.delete(id); }
+    })();
+    return corsa.fine;
+  };
+}
+
 /**
  * @param {{ document: Document, sessione: () => (string|null), chiedi: Function, trasforma: Function, apriSessione: Function, durata?: Function,
  *           quandoCorre?: Function, testoConsumo: (usage: object) => string, testoErrore: (errore: unknown) => string,
@@ -456,7 +471,7 @@ export function creaChatALato(o) {
   }
 
   /* ---------------------------------------------------------------- azioni ------------------------------------------------------------------ */
-  async function carica(id) {
+  const carica = unaAllaVolta(async (id) => {
     if (typeof o.carica !== 'function') return;
     let letto = null;
     try { letto = await o.carica(id); } catch { letto = null; }
@@ -481,7 +496,7 @@ export function creaChatALato(o) {
     if ('carta' in letto) stato.carta = cartaValida(letto.carta);
     stato.caricato = true;
     if (o.sessione() === id) disegna();
-  }
+  });
 
   async function spedisci(id, domanda) {
     const stato = statoDi(id);

@@ -134,6 +134,9 @@ export function avvolgiAdattatoreKeyring(keyring, scope, { delPacchetto = server
  *     diventava «nessuna chiave» (segnalato da Nino2, CLI, 14/10: `system-keyring.ts` aveva la stessa forma), e un `remove`
  *     fallito risultava riuscito mentre la chiave RESTAVA nel portachiavi. I chiamanti hanno già il loro `try/catch` e il loro
  *     codice (`PROVIDER_STORE_UNAVAILABLE`, `SEARCH_STORE_UNAVAILABLE`, «not readable from the keychain», la pulizia li elenca).
+ *   - ⛔ 22/12/2026: in @napi-rs/keyring 1.3.0 (`src/entry.rs`) `deletePassword()` answers `false` for EVERY error, a refusal of Windows
+ *     too, and `getPassword()` answers `null`: only the constructor and `setPassword` throw. `remove` hands that boolean over: `false` is
+ *     «absent or refused», and who must know which one lists again (`src/pulizia-dati.mjs`).
  * ⛔⛔ P045 (11/11/2026): a TEST RUN never gets here. Before the import, `guardia-portachiavi-prove.mjs` looks for the explicit mark
  *   (a test variable, the test hook, or a test-runner ancestor; never a folder): with a mark the real module is NOT imported and the
  *   caller gets `KEYRING_TEST_PROFILE` (the server logs one line and runs without a keychain). `segno` and `importa` are for the tests.
@@ -150,7 +153,7 @@ export async function creaAdattatorePortachiaviSistema({ env = process.env, segn
     ...(typeof findCredentials === 'function' ? { elenca: (servizio) => findCredentials(servizio).map((c) => c.account) } : {}),
     get: (servizio, account) => new Entry(servizio, account).getPassword() || null,
     set: (servizio, account, valore) => new Entry(servizio, account).setPassword(valore),
-    remove: (servizio, account) => { new Entry(servizio, account).deletePassword(); },
+    remove: (servizio, account) => new Entry(servizio, account).deletePassword(),
   });
 }
 

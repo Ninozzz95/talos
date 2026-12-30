@@ -115,7 +115,8 @@ async function giro(cartella, comandi, permessiScelto, risposta = false) {
 
 const LIVELLI = [['On request', 'su-richiesta'], ['Workspace write', 'scrittura-progetto'], ['Full access', 'accesso-pieno']];
 for (const [permessi, livello] of LIVELLI) {
-  test(`ganci dal terminale, ${permessi}: una carta della persona per ognuno dei 4 comandi della sonda; col no niente cambia`, { skip: !gitPresente && 'git assente' }, async () => {
+  /* owner 20/12/2026: in Accesso pieno i comandi dei ganci non chiedono più (avviso con «Annulla»); la prova di quel livello è qui sotto */
+  if (livello !== 'accesso-pieno') test(`ganci dal terminale, ${permessi}: una carta della persona per ognuno dei 4 comandi della sonda; col no niente cambia`, { skip: !gitPresente && 'git assente' }, async () => {
     const cartella = progetto();
     const config = readFileSync(join(cartella, '.git', 'config'), 'utf8');
     const esito = await giro(cartella, SONDA, permessi);
@@ -141,6 +142,15 @@ for (const [permessi, livello] of LIVELLI) {
   });
 }
 
+test('ganci dal terminale, Full access: nessuna carta dei ganci per i 4 comandi della sonda, e girano (owner 20/12/2026)', { skip: !gitPresente && 'git assente' }, async () => {
+  const cartella = progetto();
+  const esito = await giro(cartella, SONDA, 'Full access'); // chi risponde dice no: se una carta arrivasse il comando non girerebbe
+  assert.equal(esito.livello, 'accesso-pieno');
+  assert.deepEqual(esito.carte.map((a) => a.comando), []);
+  assert.match(readFileSync(join(cartella, '.git', 'config'), 'utf8'), /hooksPath = tools\/hooks/u);
+  assert.equal(existsSync(join(cartella, '.git', 'hooks', 'pre-commit')), true);
+});
+
 test('ganci dal terminale, On request: col sì una carta sola per comando, non due', { skip: !gitPresente && 'git assente' }, async () => {
   const cartella = progetto();
   const esito = await giro(cartella, SONDA, 'On request', true);
@@ -157,6 +167,10 @@ for (const [permessi] of LIVELLI) {
     const comando = 'git -c core.fsmonitor=./talos-gancio-assente status';
     const esito = await giro(cartella, [comando], permessi, true);
     // fsmonitor runs a program: second card since round 4
+    if (permessi === 'Full access') { // owner 20/12/2026: la 46 non chiede più, quella del programma da avviare resta
+      assert.deepEqual(esito.per(comando).map((a) => a.ganciDiGit === true), [false]);
+      return;
+    }
     assert.equal(esito.per(comando).length, 2, permessi);
     assert.equal(esito.per(comando)[0].ganciDiGit, true);
     assert.notEqual(esito.per(comando)[1].ganciDiGit, true, 'la seconda carta non è un altra 46');

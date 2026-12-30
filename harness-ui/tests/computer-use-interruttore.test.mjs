@@ -68,8 +68,8 @@ test('INTERRUTTORE-01: la funzione è nella versione (decisione 129), la scelta 
   assert.equal(chiamate.length, 1, 'una sola chiamata a porteDelComputerUse');
   /* Decisioni 374 e 245. Il ponte facoltativo riceve lo stesso interruttore della persona e lo stesso registro. */
   assert.match(srv, /const chrome = process\.platform === 'win32' && estensioneChrome\(\) \? creaPonteChrome\(\) : null;/u);
-  assert.equal(srv.split("porteDelComputerUse({ fileLuoghi: percorsoDatiDesktop('.computer-use-luoghi.json'), acceso: impostazioneComputerUse.acceso, custode: custodeFileComputerUse, chrome })").length - 1, 1,
-    'file dei luoghi, lettura dal vivo, custode e solo il ponte Chrome dietro il suo flag');
+  assert.equal(srv.split("porteDelComputerUse({ fileLuoghi: percorsoDatiDesktop('.computer-use-luoghi.json'), acceso: impostazioneComputerUse.acceso, disegni: impostazioneComputerUse, custode: custodeFileComputerUse, chrome })").length - 1, 1,
+    'file dei luoghi, lettura dal vivo, disegni sullo schermo (owner 28/12/2026), custode e solo il ponte Chrome dietro il suo flag');
   const codiceSrv = srv.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/(^|[^:'"`])\/\/.*$/gmu, '$1');
   /* decisione 310: l'unico `acceso:` del server è la lettura dal vivo; mai un `true` scritto a mano */
   assert.deepEqual(codiceSrv.match(/\bacceso\s*:[^,}]*/gu), ['acceso: impostazioneComputerUse.acceso'], 'il server non accende il computer use');
@@ -195,7 +195,8 @@ test('INTERRUTTORE-05: il ciclo, le protezioni e il rilevatore non li importa ne
   const ps = readFileSync(join(QUI, '..', '..', 'scripts', 'prepara-monorepo-pubblico.ps1'), 'utf8');
   const blocco = ps.match(/\$script:inclusioni = @\(([\s\S]*?)\n\)/u);
   assert.ok(blocco, 'elenco delle inclusioni trovato');
-  const voci = [...blocco[1].matchAll(/'([^']+)'/gu)].map((m) => m[1]);
+  // comment lines go first: a lone apostrophe in one of them would pair with the quotes of the real entries
+  const voci = [...blocco[1].replace(/^\s*#.*$/gmu, '').matchAll(/'([^']+)'/gu)].map((m) => m[1]);
   assert.ok(voci.includes('harness-ui/src'), 'l\'elenco letto è quello vero');
   assert.deepEqual(voci.filter((v) => v === 'native' || v.startsWith('native/') || v === '.' || v === '*').sort(), SOLO_QUESTI);
 });

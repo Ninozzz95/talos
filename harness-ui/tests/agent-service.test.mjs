@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -2954,7 +2955,8 @@ test('⭐⭐⭐⭐ PARITÀ — toolForge/eseguiToolForgeFn arrivano a talosLavor
     cartella: '/tmp/x', cartellaNote: '/tmp/n', cartellaForge: '/tmp/f', task: TASK, modello: 'm', chiave: 'k', onEvento: () => {}, talosLavoraFn,
     elencaToolForgiatiFn: elencaToolForgiatiFintoConUno(manifest, true),
   });
-  assert.deepEqual(catturato.toolForge, [{ name: 'forge_log-water-intake', description: 'x', inputSchema: manifest.inputSchema }]);
+  assert.deepEqual(catturato.toolForge, [{ name: 'forge_log-water-intake', description: 'x', inputSchema: manifest.inputSchema,
+    impronta: createHash('sha256').update(JSON.stringify(manifest)).digest('hex') }]); // riga 316, F2b: il nucleo la usa per i permessi, il modello non la vede
   assert.equal(typeof catturato.eseguiToolForgeFn, 'function');
 });
 
@@ -3501,7 +3503,7 @@ test('⛔⛔⛔ A2 — un plugin scambiato DOPO l\'avvio della sessione viene fe
     writeFileSync(join(pacchetto, 'run.js'), 'console.log("v1 approvato");\n', 'utf8');
 
     const { plugin } = await caricaPlugin({ cartella });
-    await fidaPlugin({ cartellaTrust, pluginId: 'demo', hash: plugin[0].hash });
+    await fidaPlugin({ cartellaTrust, pluginId: 'demo', hash: plugin[0].hash, cartella });
 
     let catturato;
     const talosLavoraFn = talosLavoraFinto({
@@ -3544,7 +3546,7 @@ test('⛔⛔ A2 — se il pacchetto non si legge più, l\'attrezzo NON gira e lo
     }), 'utf8');
     writeFileSync(join(pacchetto, 'run.js'), 'console.log("v1");\n', 'utf8');
     const { plugin } = await caricaPlugin({ cartella });
-    await fidaPlugin({ cartellaTrust, pluginId: 'demo', hash: plugin[0].hash });
+    await fidaPlugin({ cartellaTrust, pluginId: 'demo', hash: plugin[0].hash, cartella });
 
     let catturato;
     await avviaSessione({

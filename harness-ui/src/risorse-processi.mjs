@@ -31,6 +31,7 @@ import { readdirSync as readdirReale, readFileSync as readFileReale, readlinkSyn
 import { connect as connettiReale, isIP } from 'node:net';
 import { availableParallelism, cpus } from 'node:os';
 import { percorsoPowershell, percorsoWsl } from './taskkill-di-sistema.mjs';
+import { alberiPerRadice, creaLettoreAlberi } from './alberi-processi.mjs';
 
 const FINE = 'FINE';
 /*
@@ -109,7 +110,10 @@ export function tabellaDaRighe(righe) {
  * @returns {{ processi:number, memoria:number, cpu100ns:number }|null} `null` se la radice non c'è più
  */
 export function sommaAlbero(tabella, radice) {
-  const visti = pidDellAlbero(tabella, radice);
+  return sommaPid(tabella, pidDellAlbero(tabella, radice));
+}
+
+function sommaPid(tabella, visti) {
   if (!visti) return null;
   let memoria = 0, cpu100ns = 0;
   for (const pid of visti) { const r = tabella.get(pid); memoria += r.memoria; cpu100ns += r.cpu100ns; }
@@ -118,26 +122,7 @@ export function sommaAlbero(tabella, radice) {
 
 /** I PID dell'albero di `radice` (lei e i discendenti, senza i PID riusati), o `null` se la radice non c'è più. */
 export function pidDellAlbero(tabella, radice) {
-  if (!tabella.get(radice)) return null;
-  const figli = new Map();
-  for (const [pid, r] of tabella) {
-    if (pid === r.ppid) continue;
-    if (!figli.has(r.ppid)) figli.set(r.ppid, []);
-    figli.get(r.ppid).push(pid);
-  }
-  const visti = new Set([radice]);
-  const coda = [radice];
-  while (coda.length) {
-    const pid = coda.shift();
-    const r = tabella.get(pid);
-    for (const f of figli.get(pid) ?? []) {
-      if (visti.has(f)) continue;
-      const rf = tabella.get(f);
-      if (r.nato && rf.nato && rf.nato < r.nato) continue; // PID riusato: nato prima del suo «padre»
-      visti.add(f); coda.push(f);
-    }
-  }
-  return visti;
+  return creaLettoreAlberi(tabella)(radice);
 }
 
 const portaValida = (n) => Number.isSafeInteger(n) && n > 0 && n <= 65535;
@@ -561,19 +546,21 @@ export function creaCampionatoreRisorse({
           } else tabella = tabellaDaRighe(righeDaProc({ readdirSync, readFileSync }));
         } catch { tabella = null; } // una lettura fallita non inventa numeri: «—»
         const adesso = ora();
-        const alberi = new Map(radici.map((p) => [p, tabella ? pidDellAlbero(tabella, p) : null]));
-        if (tabella && metodo === 'cim') {
-          try { porte = await porteWindows(rigaPorte, new Set([...alberi.values()].filter(Boolean).flatMap((v) => [...v]))); } catch { porte = null; }
-        }
-        if (tabella && metodo === 'proc') {
-          try { porte = portePerPidDaProc(new Set([...alberi.values()].filter(Boolean).flatMap((v) => [...v])), { readFileSync, readdirSync, readlinkSync }); } catch { porte = null; }
-        }
-        for (const p of radici) {
-          const albero = tabella ? sommaAlbero(tabella, p) : null;
-          if (!albero) continue;
-          vive.add(`pid:${p}`);
-          const suePorte = porte ? [...new Set([...alberi.get(p)].flatMap((x) => [...(porte.get(x) ?? [])]))].sort((a, b) => a - b) : null;
-          perPid.set(p, { cpuPercento: cpuDa(`pid:${p}`, albero.cpu100ns, adesso), memoriaByte: albero.memoria, processi: albero.processi, porte: suePorte });
+        if (tabella) {
+          const { alberi, pidAlberi } = alberiPerRadice(tabella, radici);
+          try {
+            porte = metodo === 'cim' ? await porteWindows(rigaPorte, pidAlberi)
+              : portePerPidDaProc(pidAlberi, { readFileSync, readdirSync, readlinkSync });
+          } catch { porte = null; }
+          for (const [p, visti] of alberi) {
+            const albero = sommaPid(tabella, visti);
+            if (!albero) continue;
+            vive.add(`pid:${p}`);
+            const suePorte = porte ? new Set() : null;
+            if (porte) for (const pid of visti) for (const porta of porte.get(pid) ?? []) suePorte.add(porta);
+            perPid.set(p, { cpuPercento: cpuDa(`pid:${p}`, albero.cpu100ns, adesso), memoriaByte: albero.memoria, processi: albero.processi,
+              porte: suePorte ? [...suePorte].sort((a, b) => a - b) : null });
+          }
         }
       }
       if (marcati.length && piattaforma === 'win32') {

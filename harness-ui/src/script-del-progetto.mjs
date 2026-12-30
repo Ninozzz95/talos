@@ -39,6 +39,7 @@
 import { createHash } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
+import { configurazioniDelLanciatore } from './lanciatore-connettore.mjs';
 
 /** Quanti file di UNA cartella di script entrano al massimo; oltre, una riga lo dice. */
 export const MAX_SCRIPT_FOLDER_FILES = 10_000;
@@ -416,6 +417,11 @@ export async function hookSemanticContent(workspace, row, opzioni) {
   return scripts.length ? { content: JSON.stringify({ eventi: row.eventi, comando: row.comando, scripts }), beforeScriptsContent: before } : { content: before };
 }
 export async function mcpSemanticContent(workspace, row, opzioni) {
+  /* riga 117, L4 (22/12/2026): un server remoto non esegue script; `trasporto` assente è diverso da uno scritto (può ripiegare) */
+  if (row.url !== undefined) return { content: JSON.stringify({ url: row.url, trasporto: row.trasporto ?? null, allowlist: row.allowlist }) };
   const args = row.argomenti ?? []; const scripts = await referencedScripts(workspace, [row.comando, ...args], opzioni); const before = JSON.stringify({ comando: row.comando, argomenti: args, allowlist: row.allowlist });
+  /* R1 (22/12/2026): the launcher's settings in the project root; without them the content is the one of before, byte for byte */
+  const lanciatore = await configurazioniDelLanciatore(workspace.canonicalRoot, row.comando, args);
+  if (lanciatore.length) return { content: JSON.stringify({ comando: row.comando, argomenti: args, allowlist: row.allowlist, ...(scripts.length ? { scripts } : {}), lanciatore }), beforeScriptsContent: before };
   return scripts.length ? { content: JSON.stringify({ comando: row.comando, argomenti: args, allowlist: row.allowlist, scripts }), beforeScriptsContent: before } : { content: before };
 }

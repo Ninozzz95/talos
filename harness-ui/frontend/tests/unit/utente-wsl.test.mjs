@@ -40,8 +40,14 @@ test('WSL-T-01: la macchina dell owner — root, dischi senza permessi Linux, e 
   assert.equal(t.visibile, true);
   assert.equal(t.chi, 'In Linux i comandi girano come root (Ubuntu)');
   assert.equal(t.dischi, '/mnt/c, /mnt/d sono i dischi di Windows: nessun isolamento, e lì i permessi Linux non valgono. Se un comando gira come root senza la tua approvazione, TALOS te lo chiede prima: solo questa volta, o per questa chat.');
-  assert.equal(t.nota, 'Vale per tutte le sessioni. Ubuntu non ne ha uno. Per crearlo, da un terminale di Windows:');
-  assert.equal(t.comando, 'wsl -d Ubuntu -u root adduser <nome>');
+  assert.equal(t.nota, 'Vale per tutte le sessioni. Ubuntu non ne ha uno: crealo qui sotto.');
+  /* Riga 9 (owner 19/12/2026): il comando ha il nome proposto, mai il segnaposto, e il blocco «Crea utente» ha distro e nome di Windows. */
+  assert.equal(t.comando, 'wsl -d Ubuntu -u root --exec sh -c "adduser user && usermod -aG sudo user"');
+  assert.doesNotMatch(t.comando, /<nome>|<name>/u);
+  assert.deepEqual(t.crea, { distro: 'Ubuntu', nomeWindows: null });
+  const conNome = testiUtenteWsl({ ...STATO_VERO, utenteWindows: 'Antonino' });
+  assert.equal(conNome.comando, 'wsl -d Ubuntu -u root --exec sh -c "adduser antonino && usermod -aG sudo antonino"');
+  assert.deepEqual(conNome.crea, { distro: 'Ubuntu', nomeWindows: 'Antonino' });
   assert.equal(t.acceso, true);
 });
 
@@ -70,7 +76,8 @@ test('WSL-T-03: un dato che manca non si inventa', () => {
   assert.equal(giaNormale.nota, 'Vale per tutte le sessioni. In Ubuntu l’utente predefinito non è root: non cambia niente.');
   const misto = testiUtenteWsl({ wsl: { ...STATO_VERO.wsl, montaggi: [{ montaggio: '/mnt/c', metadata: false }, { montaggio: '/mnt/d', metadata: true }] } });
   assert.match(misto.dischi, /^\/mnt\/c, \/mnt\/d sono i dischi di Windows: nessun isolamento; su \/mnt\/c i permessi Linux non valgono\./);
-  assert.equal(comandoPerCreareUtente('Debian'), 'wsl -d Debian -u root adduser <nome>');
+  assert.equal(comandoPerCreareUtente('Debian', 'Mario Rossi'), 'wsl -d Debian -u root --exec sh -c "adduser mario-rossi && usermod -aG sudo mario-rossi"');
+  assert.equal(giaNormale.crea, null, 'con un utente normale il blocco «Crea utente» non c è');
 });
 
 test('WSL-T-04: l esito dice «come root» quando il kernel lo scrive, e legge ancora le etichette di prima', () => {
@@ -106,8 +113,8 @@ test('WSL-T-EN: in inglese le frasi sono intere e il plurale lo sceglie il numer
     const t = testiUtenteWsl(STATO_VERO);
     assert.equal(t.chi, 'In Linux, commands run as root (Ubuntu)');
     assert.equal(t.dischi, '/mnt/c, /mnt/d are the Windows disks: no isolation, and Linux permissions do not apply there. If a command runs as root without your approval, TALOS asks you first: only this time, or for this chat.');
-    assert.equal(t.nota, 'Applies to all sessions. Ubuntu does not have one. To create it, from a Windows terminal:');
-    assert.equal(t.comando, 'wsl -d Ubuntu -u root adduser <name>');
+    assert.equal(t.nota, 'Applies to all sessions. Ubuntu does not have one: create it below.');
+    assert.equal(t.comando, 'wsl -d Ubuntu -u root --exec sh -c "adduser user && usermod -aG sudo user"');
     const uno = testiUtenteWsl({ ...STATO_VERO, wsl: { ...STATO_VERO.wsl, montaggi: [{ montaggio: '/mnt/c', metadata: true }] } });
     assert.match(uno.dischi, /^\/mnt\/c is the Windows disk: no isolation\./u);
     const alcuni = testiUtenteWsl({ ...STATO_VERO, wsl: { ...STATO_VERO.wsl, montaggi: [{ montaggio: '/mnt/c', metadata: true }, { montaggio: '/mnt/d', metadata: false }] } });

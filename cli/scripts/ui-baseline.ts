@@ -57,9 +57,8 @@ const fake=await startFakeProvider();
 const sink=await startRefusingSink();
 const profile=createProfile({name:'ui-baseline',files:{'README.md':'# demo\n','src/index.js':'console.log(1)\n','src/util.js':'export const util=1;\n'},providerUrl:fake.url,extraEnv:sinkEnv(sink)});
 try{
-  for(const step of [['model','use',FAKE_MODEL_ID,'--scope','user'],['project','trust','--include-nested']]){
-    const r=await profile.talos(step);if(r.status!==0)throw new Error(`${step.join(' ')} failed (${r.status}): ${r.stdout}${r.stderr}`);
-  }
+  const use=await profile.talos(['model','use',FAKE_MODEL_ID,'--scope','user']);if(use.status!==0)throw new Error(`model use failed (${use.status}): ${use.stdout}${use.stderr}`);
+  await profile.trustProject();
 
   /* ---- startup: launch → first paint → idle composer, the first run cold ---- */
   /* `skipBoot:false` is what a person gets: nobody presses a key to skip the boot animation they have never seen. */

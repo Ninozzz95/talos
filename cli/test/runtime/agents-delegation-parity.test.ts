@@ -15,11 +15,16 @@ import {pathToFileURL} from 'node:url';
 import {REPO_ROOT} from '../provider/first-run-fixture.ts';
 import {kernelAgentsDelegation} from '../../src/runtime/agents-options.ts';
 import {createFolderTrustCache} from '../../src/runtime/folder-trust.ts';
+import {removeTemp,withCleanup} from '../support/remove-temp.ts';
 
 const kernel=(file:string)=>import(pathToFileURL(path.join(REPO_ROOT,'harness-ui','src',file)).href);
 const PROFILE=(name:string,tools='leggi, cerca')=>`---\nname: ${name}\ndescription: Reviews the code for bugs.\ntools: ${tools}\neffort: high\n---\nRead only the files you are asked about.\n`;
 const call=(name:string,args:Record<string,unknown>)=>({id:`c-${Math.random().toString(36).slice(2,10)}`,type:'function',function:{name,arguments:JSON.stringify(args)}});
-const temp=(t:any,prefix:string)=>{const d=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),prefix)));t.after(()=>fs.rmSync(d,{recursive:true,force:true}));return d;};
+/* `t.after` runs its hooks in the order they were registered, and the folders are made first: one hook, registries first, folders last. */
+const closing:Array<()=>Promise<void>>=[],folders:string[]=[];
+const closeAll=async()=>{for(const close of closing.splice(0))await close();};
+const removeAll=async()=>{for(const folder of folders.splice(0))await removeTemp(folder);};
+const temp=(t:any,prefix:string)=>{const d=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),prefix)));if(folders.push(d)===1)t.after(()=>withCleanup(closeAll,removeAll));return d;};
 
 type Ctx={ids:string[];starts:any[]};
 /* The ten typical delegation tasks: each is the list of calls the model makes in one turn (built when the turn reaches it). */
@@ -54,7 +59,7 @@ async function lane(t:any,{options,project,ask=false}:{options:Record<string,unk
     },
     ...options,
   });
-  t.after(async()=>{for(const s of starts){try{s.stop();}catch{/* already closed */}}try{await registry.chiudi?.({attesaMassimaMs:2_000});}catch{/* cleanup anyway */}});
+  closing.push(async()=>{for(const s of starts){try{s.stop();}catch{/* already closed */}}await registry.chiudi?.({attesaMassimaMs:2_000});});
   registry.avviaLibero({cartellaLibera:project,consegna:'delega',permessi:'On request'});
   const mother=starts[0].input;
   const ctx:Ctx={ids:[],starts};

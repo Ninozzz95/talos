@@ -64,7 +64,7 @@ test('R2 D: every error the app shows goes through describeError/errorViewLines 
   assert.match(screenErrorText({code:'PROVIDER_STORE_UNAVAILABLE'},'Key test',{note:t('screen.provider.keyNotSaved')}).split('\n')[0],/The key was not saved\.$/u);
   assert.doesNotMatch(screenErrorText({code:'PROVIDER_STORE_UNAVAILABLE'},'Key test'),/raw kernel text/u,'a code-only error carries no message');
   /* No handler builds its own "… failed: <message>" line any more, and none prints a bare code in parentheses. */
-  const inline=[...appSource.matchAll(/addLocal\((?:[^;]*?)(?:error instanceof Error\?error\.message|error\?\.message|errorCode\(error\)|String\(error\))/gu)].map(match=>match[0].slice(0,120));
+  const inline=[...appSource.matchAll(/addLocal\((?:[^;]*?)(?:error instanceof Error\?error\.message|error\?\.message|error\??\.code(?!\s*===)|errorCode\(error\)|String\(error\))/gu)].map(match=>match[0].slice(0,120));
   assert.deepEqual(inline,[],`handlers that print the raw error:\n${inline.join('\n')}`);
 });
 

@@ -7,7 +7,7 @@
  *   · una `BrowserWindow` trasparente per schermo, grande quanto lo schermo, che carica `${base}/segno.html?fx=&fy=&fw=&fh=&scala=`: il rettangolo dello schermo
  *     in pixel FISICI (`screen.dipToScreenRect`, solo Windows; altrove DIP × scaleFactor) e la sua scala. Una per schermo e non una sola su tutto lo schermo virtuale
  *     (cua, `overlay.rs:5-6`): con scale diverse una finestra sola avrebbe una scala sola, e la pagina disegnerebbe storto sull'altro schermo;
- *   · come la bolla: senza preload e senza `partition` (stesso cookie e stesso `BroadcastChannel('talos-bolla')`), carica DOPO la principale, ricarica quando cambia la
+ *   · come la bolla: senza `partition` (riga 311: con un preload MINIMO, solo `talosTela.togli()` per la X della pillola, `segno-preload.cjs`) (stesso cookie e stesso `BroadcastChannel('talos-bolla')`), carica DOPO la principale, ricarica quando cambia la
  *     generazione del server, si mostra solo con una pagina arrivata con 200 che batte (giro 5), la navigazione resta sull'origine;
  *   · PRIMA di `showInactive`: `setIgnoreMouseEvents(true)` (i clic passano alla finestra sotto: Hermes `main.ts:12681-12690`, «una finestra trasparente che prende il
  *     mouse mangia i clic del desktop»), `setAlwaysOnTop(true,'screen-saver')` (Hermes `hud-overlay.ts:20-21`), `setContentProtection(true)` (WDA_EXCLUDEFROMCAPTURE:
@@ -28,16 +28,24 @@
  *   (setContentProtection, showInactive, focusable) via Context7; Hermes `hud-overlay.ts:20-21`, `main.ts:12636-12690`, `wake-indicator-window.ts:65-117`;
  *   UI-TARS `ScreenMarker.ts:47-67,223-245`; cua `overlay.rs:5-6,562-563,1508-1517`; Claude in Chrome `agent-visual-indicator.js` (pointer-events:none, z-index massimo).
  *
- * ⛔ Spento di serie: lo stesso cancello della bolla (`--talos-bolla`), finché il computer use non è montato.
+ * Owner 28/12/2026 («Interruttore, acceso»): le finestre nascono quando un compito comincia e si distruggono alla fine (`accendi`, deciso da
+ *   `disegni-computer-use.mjs`); a riposo non ce n'è nessuna. `--talos-bolla` le tiene sempre, per le prove.
  */
 
 import { release } from 'node:os';
+import { fileURLToPath } from 'node:url';
 
 export const INDIRIZZO_RIPIEGO = 'talos-segno:ripiego';
 /** Giro 5 della bolla (owner 14/11): il battito della pagina del segno, dopo il disegno (`frontend/src/segno.js`, `creaBattito`; stesso valore in `bolla-messaggi.js`). */
 export const INDIRIZZO_BATTITO = 'talos-segno:battito';
 /** Ogni quanto batte la pagina (lo stesso numero della pagina, `bolla-messaggi.js` MS_BATTITO). */
 export const MS_BATTITO = 500;
+/* Riga 311 (PC 0.2.10, owner 20/12 «X subito nella 0.2.10»): la X della pillola. Il preload MINIMO espone solo `talosTela.togli()` (segno-preload.cjs);
+   la pagina dice con `window.open` (la stessa porta senza ponte del battito) quando il mouse entra e esce dalla X: solo lì la finestra prende i clic. */
+export const CANALE_TELA_TOGLI = 'talos-tela:togli';
+export const INDIRIZZO_X_SOPRA = 'talos-segno:x-sopra';
+export const INDIRIZZO_X_FUORI = 'talos-segno:x-fuori';
+export const PRELOAD_SEGNO = fileURLToPath(new URL('./segno-preload.cjs', import.meta.url));
 /** Senza battito per tanto, la pagina è ferma: il segno si spegne e torna il cursore dell'aiutante. Sta sotto un passo del compito (una foto, una risposta
     del modello e il volo del cursore da 250 a 850 ms; i tetti del ciclo danno 6 s a passo, misurati 8 s il 10/11) e lascia 3 battiti persi prima di spegnere
     (una pausa del renderer non lo spegne). Electron dice `unresponsive` solo dopo 5 s (Hermes `hud-close.ts:7-10`): il battito arriva prima. */
@@ -114,7 +122,7 @@ export function opzioniFinestraSegno(confini) {
        aspetta i fotogrammi, che in una finestra mai mostrata non arrivano (misurato dal vivo il 14/11): `creaBattito` parte anche dai timer */
     paintWhenInitiallyHidden: true,
     /* l'animazione del cursore non rallenta mentre la principale è sotto o ridotta (Hermes `main.ts:12672`) */
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, spellcheck: false }, // cura 029 privacy (b): nessun dizionario dalla rete
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, spellcheck: false, preload: PRELOAD_SEGNO }, // cura 029 privacy (b): nessun dizionario dalla rete
   };
 }
 
@@ -132,27 +140,40 @@ const codicePosta = (messaggio) => `postMessage(${JSON.stringify(messaggio)}, lo
 /**
  * @param {{ accesa: boolean, BrowserWindow: Function, screen: object, registro: (riga: string) => void, postaNellaBolla: (messaggio: object) => boolean,
  *   piattaforma?: string, vecchio?: boolean, ritardoRicostruisci?: number, intervalloRipiego?: number, adesso?: () => number,
- *   quandoCambia?: (acceso: boolean) => void, msPaginaPronta?: number, msSenzaBattito?: number }} o
+ *   quandoCambia?: (acceso: boolean) => void, msPaginaPronta?: number, msSenzaBattito?: number, ipcMain?: object, togliTela?: () => void }} o
  */
-export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, postaNellaBolla, piattaforma = process.platform, vecchio = windowsVecchio(piattaforma, release()), ritardoRicostruisci = 200, intervalloRipiego = 100, adesso = Date.now, quandoCambia = () => {}, msPaginaPronta = MS_PAGINA_PRONTA, msSenzaBattito = MS_SENZA_BATTITO }) {
+export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, postaNellaBolla, piattaforma = process.platform, vecchio = windowsVecchio(piattaforma, release()), ritardoRicostruisci = 200, intervalloRipiego = 100, adesso = Date.now, quandoCambia = () => {}, msPaginaPronta = MS_PAGINA_PRONTA, msSenzaBattito = MS_SENZA_BATTITO, ipcMain = null, togliTela = () => {} }) {
   /* solo Windows: altrove `dipToScreenRect` non c'è (finestra e ripiego userebbero conversioni diverse) e Linux non ha `setContentProtection` */
   const fuoriWindows = piattaforma !== 'win32';
   const daArgomento = accesa;
-  let hud = false;
+  let hud = false; let compito = false;
+  /* il segno serve finché UNO lo chiede: la riga di comando, un compito in corso (`accendi`) o la barra approvata (`modalitaHud`) */
+  function regola() {
+    accesa = daArgomento || compito || hud;
+    if (accesa) return true;
+    clearTimeout(timer);
+    clearTimeout(timerPronta);
+    if (ascolta) for (const e of EVENTI_SCHERMO) screen.removeListener(e, suSchermo);
+    ascolta = false;
+    distruggi();
+    caricata = null;
+    ricalcola();
+    return false;
+  }
   function modalitaHud(si) {
     if (chiuso || hud === si) return;
     hud = si;
-    accesa = daArgomento || si;
-    if (!accesa) {
-      clearTimeout(timer);
-      clearTimeout(timerPronta);
-      if (ascolta) for (const e of EVENTI_SCHERMO) screen.removeListener(e, suSchermo);
-      ascolta = false;
-      distruggi();
-      caricata = null;
-      ricalcola();
-    } else if (!si) postaHud(null);
+    if (regola() && !si) postaHud(null);
   }
+  /** Owner 28/12/2026: acceso solo mentre un compito è in corso (`disegni-computer-use.mjs`). Spento non resta nessuna finestra. */
+  function accendi(si) {
+    if (chiuso || compito === si) return;
+    compito = si;
+    if (!si) avvisata = false; // ogni compito ha una bolla nuova, che non sa niente: l'avviso si ridà
+    regola();
+  }
+  /** Può vedersi in questo avvio? Falso su Windows vecchio, senza protezione dalle catture, con la pagina mancata o da spento. */
+  const usabile = () => accesa === true && !vecchio && !fuoriWindows && !chiuso && !rifiutata && !paginaMancata;
   function postaHud(stato) {
     for (const v of voci) {
       if (!v.pronta || v.finestra.isDestroyed()) continue;
@@ -170,13 +191,44 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
   let ascolta = false; let chiuso = false; let timer = null; let ultimoRipiego = -Infinity; let avvisata = false;
   /** Protezione dalle catture rifiutata su uno schermo: il segno resta spento per tutto l'avvio, su tutti gli schermi (la bolla dice «assente»). */
   let rifiutata = false;
-  /** Che cosa dire alla bolla, una volta per avvio: Windows vecchio, o la protezione rifiutata. */
+  /** Che cosa dire alla bolla, una volta per compito: Windows vecchio, o la protezione rifiutata. */
   let assente = vecchio ? MESSAGGIO_ASSENTE : null;
   /* Giro 4 della bolla (controllore CU, 13/11): la pagina del segno è mancata su uno schermo (HTTP diverso da 200, caricamento della cornice principale fallito,
      processo della pagina morto, mai pronta in `msPaginaPronta`). Il segno non si vede: spento per tutto l'avvio su tutti gli schermi, come con la protezione
      rifiutata, e `acceso()` falso. Prima restava vero: il server teneva l'aiutante con `--no-overlay` e sullo schermo non c'era nessun cursore. */
   let paginaMancata = false;
   let timerPronta = null; let tentativo = 0;
+  /** Riga 311: i server con una tela viva (disegni sullo schermo, `{ tipo: 'tela', viva }`). Senza, la X non fa niente e i clic passano sempre. */
+  const conLaTela = new Set();
+
+  /** La finestra torna a lasciar passare i clic (uscita dalla X, finestra nascosta, tela finita, X premuta). */
+  function passante(v) {
+    if (!v.presa) return;
+    v.presa = false;
+    if (!v.finestra.isDestroyed()) v.finestra.setIgnoreMouseEvents(true, { forward: true });
+  }
+  /** Il mouse è sopra la X: solo allora, con una tela viva e la finestra mostrata, la finestra prende i clic (e il clic non arriva all'app sotto). */
+  function sopraLaX(v) {
+    if (chiuso || conLaTela.size === 0 || !v.mostrata || v.presa || v.finestra.isDestroyed()) return;
+    v.presa = true;
+    v.finestra.setIgnoreMouseEvents(false);
+  }
+  /** Un server dice se la sua tela ha disegni (`chi` = il figlio). Nessuna tela viva: tutte le finestre tornano passanti. */
+  function tela(viva, chi = AIUTANTE_SOLO) {
+    if (viva === true && !chiuso) conLaTela.add(chi); else conLaTela.delete(chi);
+    if (conLaTela.size === 0) for (const v of voci) passante(v);
+  }
+  /** `talosTela.togli()` dalla pagina: solo dalla cornice principale di una NOSTRA finestra, sulla nostra origine, e solo con una tela viva. Vero se passa. */
+  function togliDallaPagina(evento) {
+    const v = voci.find((x) => !x.finestra.isDestroyed() && x.finestra.webContents === evento?.sender);
+    const cornice = v?.finestra.webContents.mainFrame;
+    if (!v || !cornice || evento.senderFrame !== cornice || !stessaOrigine(cornice.url, base) || chiuso || conLaTela.size === 0) return false;
+    for (const x of voci) passante(x);
+    togliTela();
+    return true;
+  }
+  const suTogli = (evento) => { togliDallaPagina(evento); };
+  ipcMain?.on?.(CANALE_TELA_TOGLI, suTogli);
 
   /**
    * Giro 5 della bolla: lo stato si ricalcola a OGNI cambio (battito, battito perso, pagina, schermi, protezione, chiusura, aiutante). Acceso = acceso di serie,
@@ -197,7 +249,7 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
     const mostra = ora && !aiutanteConCursore;
     for (const v of voci) {
       if (v.finestra.isDestroyed()) continue;
-      if (mostra && !v.mostrata) { v.mostrata = true; v.finestra.showInactive(); } else if (!mostra && v.mostrata) { v.mostrata = false; v.finestra.hide(); }
+      if (mostra && !v.mostrata) { v.mostrata = true; v.finestra.showInactive(); } else if (!mostra && v.mostrata) { v.mostrata = false; passante(v); v.finestra.hide(); }
     }
     if (ora === statoAcceso) return;
     statoAcceso = ora;
@@ -275,7 +327,7 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
     }
     /* creata in DIP sullo schermo principale, poi rimessa al suo posto: con scale diverse la prima misura può sbagliare (Hermes `hud-ipc.ts:223`, setBounds) */
     finestra.setBounds({ ...display.bounds });
-    const voce = { finestra, schermo, id: display.id, pronta: false, battito: false, battuta: false, mostrata: false, timerBattito: null };
+    const voce = { finestra, schermo, id: display.id, pronta: false, battito: false, battuta: false, mostrata: false, presa: false, timerBattito: null };
     const wc = finestra.webContents;
     /* giro 5: la pagina bloccata (Electron, dopo circa 5 s senza risposta del renderer; Hermes `hud-close.ts:7-10`, «nobody acts on»): spento subito, senza
        aspettare il termine del battito. `responsive` da solo non lo riaccende: serve il battito, cioè il disegno */
@@ -309,6 +361,8 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
     wc.setWindowOpenHandler(({ url }) => {
       if (url === INDIRIZZO_BATTITO) batte(voce);
       else if (url === INDIRIZZO_RIPIEGO) setImmediate(ripiego);
+      else if (url === INDIRIZZO_X_SOPRA) sopraLaX(voce);
+      else if (url === INDIRIZZO_X_FUORI) passante(voce);
       return { action: 'deny' };
     });
     wc.on('will-navigate', (evento, destinazione) => { if (!stessaOrigine(destinazione, base)) evento.preventDefault(); });
@@ -345,7 +399,7 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
 
   /** Dopo la principale, alla stessa generazione: crea se serve, ricarica solo se il server è cambiato. Vero se ha caricato. */
   async function aggiorna(nuovaBase, nuovaGenerazione) {
-    if (!accesa || vecchio || fuoriWindows || chiuso || rifiutata || paginaMancata) return false;
+    if (!usabile()) return false;
     indirizzoSegno(nuovaBase, { fx: 0, fy: 0, fw: 1, fh: 1, scala: 1 }); // un indirizzo non locale non apre niente, nemmeno le finestre
     base = nuovaBase; generazione = nuovaGenerazione;
     if (!ascolta) { ascolta = true; for (const e of EVENTI_SCHERMO) screen.on(e, suSchermo); }
@@ -376,7 +430,7 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
 
   /** Il cursore vero, in pixel fisici globali, a tutte le pagine pronte. Al più ogni `intervalloRipiego` ms: tutte le pagine chiedono allo stesso evento. */
   function ripiego() {
-    if (!accesa || vecchio || fuoriWindows || chiuso || rifiutata || paginaMancata) return false;
+    if (!usabile()) return false;
     const ora = adesso();
     if (ora - ultimoRipiego < intervalloRipiego) return false;
     ultimoRipiego = ora;
@@ -391,7 +445,7 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
     return true;
   }
 
-  /** La pagina della bolla è pronta: su Windows vecchio le si dice, una volta per avvio, che il cursore di TALOS non si vede. */
+  /** La pagina della bolla è pronta: su Windows vecchio le si dice, una volta per compito, che il cursore di TALOS non si vede. */
   function bollaPronta() {
     if (!accesa || !assente || avvisata) return;
     avvisata = postaNellaBolla(assente) === true;
@@ -414,6 +468,9 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
 
   function chiudi() {
     chiuso = true;
+    ipcMain?.removeListener?.(CANALE_TELA_TOGLI, suTogli);
+    conLaTela.clear();
+    for (const v of voci) passante(v);
     ricalcola(); // si nasconde, e se era acceso il server lo sa una volta
     clearTimeout(timer); timer = null;
     clearTimeout(timerPronta); timerPronta = null;
@@ -424,5 +481,5 @@ export function creaSegnoFinestre({ accesa, BrowserWindow, screen, registro, pos
   /** Sopra-talos: le finestre del segno, che lasciano passare i clic; il server le salta nel controllo «sopra-talos» (`attrezzo.mjs`). */
   function finestre() { return voci.filter((v) => !v.finestra.isDestroyed()).map((v) => idNativo(v.finestra)).filter((n) => n !== null); }
 
-  return { aggiorna, ripiego, bollaPronta, chiudi, acceso, aiutante, finestre, modalitaHud, postaHud };
+  return { aggiorna, ripiego, bollaPronta, chiudi, acceso, aiutante, finestre, modalitaHud, accendi, usabile, postaHud, tela, togliDallaPagina };
 }

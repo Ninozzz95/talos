@@ -135,8 +135,8 @@ export function creaPaginaConsumo({
       const fascia = box(doc, 'div', 'fascia');
       fascia.append(riassunto(doc, v, { aCapo: true }), box(doc, 'span', 'spazio'),
         el(doc, 'span', 'dopo', v.costo ? `${v.richieste} · ${t('consumo.dopo.costo', { costo: v.costo })}` : v.richieste));
-      const griglia = box(doc, 'div', 'griglia');
-      griglia.append(
+      const griglia = v.nienteNumeri ? el(doc, 'p', 'spiega', t('consumo.pannello.senzaMisura')) : box(doc, 'div', 'griglia');
+      if (!v.nienteNumeri) griglia.append(
         carta(doc, 'tempo', 'w4', t('consumo.sez.tempo'), '', t('consumo.board.tempoSpiega'), [grafico(doc, v, { w: 720, h: 190 })]),
         carta(doc, 'consigli', 'w2', t('consumo.sez.consigli'), v.consigli.length || '', t('consumo.board.consigliSpiega'), elencoConsigli(doc, v)),
         carta(doc, 'perdite', 'w2', t('consumo.sez.perdite'), v.perdite.length, t('consumo.board.perditeSpiega'), elencoPerdite(doc, v)),

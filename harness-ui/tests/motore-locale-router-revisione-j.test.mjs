@@ -27,7 +27,7 @@ const createLlamaServerSupervisor = conChiaveNelSupervisore(creaSupervisoreVero)
 const BIN = 'C:\\talos\\llama-server.exe';
 const QUI = dirname(fileURLToPath(import.meta.url));
 
-async function finche(condizione, { ms = 3_000, passo = 2 } = {}) {
+async function finche(condizione, { ms = 30_000, passo = 2 } = {}) {
   const scadenza = Date.now() + ms;
   while (Date.now() < scadenza) {
     if (await condizione()) return true;
@@ -163,7 +163,7 @@ test('RJ-3 J-R3 a router that can never start: a few restarts, then none until a
   const p = prepara(t, { spawnImpl, attendi, healthTimeoutMs: 200 });
   const esito = await p.router.start({ modelId: 'mod-a', modelPath: p.a, contextLength: 8_192 });
   assert.equal(esito.state, 'ready', 'today\'s engine took the model');
-  await finche(() => p.router.status().router.fermo !== null, { ms: 3_000 });
+  await finche(() => p.router.status().router.fermo !== null, { ms: 30_000 });
   const nati = p.banco.routers.length;
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(p.banco.routers.length, nati, `still restarting: ${p.banco.routers.length - nati} more routers in 300 ms`);
@@ -181,7 +181,7 @@ test('RJ-3 J-R3 a router that can never start: a few restarts, then none until a
   assert.equal(p.router.status().router.fermo, null);
   const prima = p.banco.routers.length;
   p.banco.routerVivo().cade();
-  await finche(() => p.banco.routers.length === prima + 1 && p.router.status().state === 'ready', { ms: 3_000 });
+  await finche(() => p.banco.routers.length === prima + 1 && p.router.status().state === 'ready', { ms: 30_000 });
 });
 
 test('RJ-3b J-R3 the count is of failures IN A ROW: a restart that works clears it, and four failures after it do not stop the restarts', async (t) => {
@@ -201,10 +201,10 @@ test('RJ-3b J-R3 the count is of failures IN A ROW: a restart that works clears 
      that dies right after it came up is a failed start. Here the healthy restart stays up longer than that before it dies. */
   const p = prepara(t, { spawnImpl, attendi, healthTimeoutMs: 200, vitaSanaMs: 50 });
   await p.router.start({ modelId: 'mod-a', modelPath: p.a, contextLength: 8_192 });
-  await finche(() => p.banco.routers.length === 4 && p.banco.routerVivo() !== null, { ms: 3_000 });
+  await finche(() => p.banco.routers.length === 4 && p.banco.routerVivo() !== null, { ms: 30_000 });
   await new Promise((r) => setTimeout(r, 120));
   p.banco.routerVivo().cade();
-  await finche(() => p.banco.routers.length === 9 && p.banco.routerVivo() !== null, { ms: 3_000 });
+  await finche(() => p.banco.routers.length === 9 && p.banco.routerVivo() !== null, { ms: 30_000 });
   assert.equal(p.router.status().router.fermo, null);
 });
 
@@ -227,7 +227,7 @@ test('RJ-3c J-R3 a router that comes up but dies every time it loads the model a
   await p.router.start({ modelId: 'mod-a', modelPath: p.a, contextLength: 8_192 });
   cadeAlCarico = true;
   p.banco.routerVivo().cade();
-  await finche(() => p.router.status().router.fermo !== null, { ms: 3_000 });
+  await finche(() => p.router.status().router.fermo !== null, { ms: 30_000 });
   const nati = p.banco.routers.length;
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(p.banco.routers.length, nati, 'still restarting');

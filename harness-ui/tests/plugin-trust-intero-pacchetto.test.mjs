@@ -70,13 +70,13 @@ async function hashDi(cartella) {
 /** Approva il pacchetto com'è ADESSO, e torna la cartella di fiducia. */
 async function approvaAdesso(cartella) {
   const cartellaTrust = mkdtempSync(join(tmpdir(), 'talos-plugin-trust-'));
-  await fidaPlugin({ cartellaTrust, pluginId: 'demo', hash: await hashDi(cartella) });
+  await fidaPlugin({ cartellaTrust, pluginId: 'demo', hash: await hashDi(cartella), cartella });
   return cartellaTrust;
 }
 
 /** `true` se il pacchetto com'è adesso risulta ancora fidato con quella cartella di fiducia. */
 async function ancoraFidato(cartella, cartellaTrust) {
-  return verificaTrustPlugin({ cartellaTrust, pluginId: 'demo', hash: await hashDi(cartella) });
+  return verificaTrustPlugin({ cartellaTrust, pluginId: 'demo', hash: await hashDi(cartella), cartella });
 }
 
 test('⛔⛔⛔ CLI-REQ-02 — riscrivere UN BYTE di run.js dopo l\'approvazione toglie la fiducia, e il cancello non offre più niente', async () => {
@@ -893,7 +893,7 @@ test('⛔⛔⛔ G4-A3 — l\'id viaggia nella MAPPA, non si ricava dal nome espo
   const cartellaTrust = mkdtempSync(join(tmpdir(), 'talos-g4-trust-'));
   try {
     const { plugin } = await caricaPlugin({ cartella });
-    await fidaPlugin({ cartellaTrust, pluginId: 'demo', hash: plugin[0].hash });
+    await fidaPlugin({ cartellaTrust, pluginId: 'demo', hash: plugin[0].hash, cartella });
     const preparato = await preparaToolPluginPerSessione({ cartella, cartellaTrust });
     assert.equal(typeof preparato.pluginIdDiTool, 'function');
     assert.equal(preparato.pluginIdDiTool(preparato.toolPlugin[0].nome), 'demo');

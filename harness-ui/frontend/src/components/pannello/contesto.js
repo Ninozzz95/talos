@@ -53,7 +53,7 @@ const LEVA = Object.freeze({ tools: 'mcp', mcp: 'mcp', conversation: 'riassumi' 
 const CHIAVI_MOTIVO_CACHE = Object.freeze({
   modello: 'pannello.contesto.cacheMotivoModello', attrezzi: 'pannello.contesto.cacheMotivoAttrezzi',
   'attrezzi-caricati': 'pannello.contesto.cacheMotivoAttrezziCaricati', sistema: 'pannello.contesto.cacheMotivoSistema',
-  compattazione: 'pannello.contesto.cacheMotivoCompattazione', pausa: 'pannello.contesto.cacheMotivoPausa',
+  compattazione: 'pannello.contesto.cacheMotivoCompattazione', 'storia-riscritta': 'pannello.contesto.cacheMotivoStoriaRiscritta', pausa: 'pannello.contesto.cacheMotivoPausa',
   sconosciuto: 'pannello.contesto.cacheMotivoSconosciuto',
   /* decisione 183 (04/11/2026): «sconosciuto» resta per gli eventi già scritti; il nucleo ora dice chi l'ha persa */
   fornitore: 'pannello.contesto.cacheMotivoFornitore', 'persa-dal-fornitore': 'pannello.contesto.cacheMotivoPersaDalFornitore',

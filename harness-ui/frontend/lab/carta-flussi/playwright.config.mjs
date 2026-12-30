@@ -5,7 +5,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: '.',
-  testMatch: ['inquadrature.spec.mjs'],
+  testMatch: ['inquadrature.spec.mjs', 'luoghi.spec.mjs'],
   timeout: 60_000,
   forbidOnly: true,
   retries: 0,

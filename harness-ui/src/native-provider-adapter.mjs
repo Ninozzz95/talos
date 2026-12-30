@@ -1,8 +1,3 @@
-import { generateText, streamText, jsonSchema, stepCountIs } from 'ai';
-import { createAnthropic } from '@ai-sdk/anthropic';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { createOpenAI } from '@ai-sdk/openai';
-
 import { ID_NATIVI_SDK, fornitore } from './provider-registry.mjs';
 import { tokenDaCache, tokenScrittiInCache } from './usage-cache.mjs';
 import { argomentiVuoti } from './argomenti-vuoti.mjs';
@@ -385,8 +380,7 @@ export function fetchInModoPro(fetchFn) {
   };
 }
 
-export async function nativeProviderResponse({ provider, model, modoRagionamento = null, apiKey, baseURL, body, fetchFn = fetch, signal, soloCompilazione = false }) {
-  signal?.throwIfAborted();
+async function preparaSdkNativo(provider, apiKey) {
   /* ⛔ 12/09 — P-A: la mappa resta (un pacchetto npm non si deriva da un dato), ma il registro
      dichiara CHI passa di qui: se le due divergono, si ferma subito invece di costruire un client
      per un fornitore che il resto del sistema instrada altrove. Il test di parità le confronta. */
@@ -395,14 +389,32 @@ export async function nativeProviderResponse({ provider, model, modoRagionamento
   const wireAnthropic = record?.wire === 'anthropic-messages';
   // 11/10/2026: il piano ChatGPT è lo stesso SDK e lo stesso wire di OpenAI; cambia chi paga (il Bearer è il token del piano).
   const wireResponses = record?.wire === 'openai-responses';
-  const factory = wireAnthropic ? createAnthropic : wireResponses ? createOpenAI : { gemini: createGoogleGenerativeAI }[provider];
-  if (!factory || !ID_NATIVI_SDK.includes(provider)) throw new Error('Native provider not recognized.');
+  if (!ID_NATIVI_SDK.includes(provider) || (!wireAnthropic && !wireResponses && provider !== 'gemini')) {
+    throw new Error('Native provider not recognized.');
+  }
   if (wireAnthropic && (typeof apiKey !== 'string' || !apiKey.trim())) {
     throw Object.assign(new Error(`The key for ${record.etichetta} is missing.`), { code: 'PROVIDER_KEY_MISSING' });
   }
+  // Il registro serve anche all'avvio. Gli import letterali limitano i moduli ai trasporti noti.
+  // Node riusa gli stessi moduli anche per invii concorrenti.
+  const [ai, { attrezziPerLoSdk }, factory] = await Promise.all([
+    import('ai'),
+    import('./native-provider-tools.mjs'),
+    wireAnthropic ? import('@ai-sdk/anthropic').then(m => m.createAnthropic)
+      : wireResponses ? import('@ai-sdk/openai').then(m => m.createOpenAI)
+        : import('@ai-sdk/google').then(m => m.createGoogleGenerativeAI),
+  ]);
+  return { ai, attrezziPerLoSdk, factory, record, wireAnthropic, wireResponses };
+}
+
+export async function nativeProviderResponse({ provider, model, modoRagionamento = null, apiKey, baseURL, body, fetchFn = fetch, signal, soloCompilazione = false }) {
+  signal?.throwIfAborted();
+  const { ai, attrezziPerLoSdk, factory, record, wireAnthropic, wireResponses } = await preparaSdkNativo(provider, apiKey);
+  signal?.throwIfAborted();
+  const { generateText, streamText, stepCountIs } = ai;
   const credenziale = wireAnthropic && record.auth.tipo === 'bearer' ? { authToken: apiKey } : { apiKey };
   /* S5: solo la Gemini nativa; la compilazione locale (conteggio dei token, `context-provider-adapter.mjs`) resta il corpo dell'SDK. */
-  const fetchDelFiloBase = factory === createGoogleGenerativeAI && !soloCompilazione ? fetchGeminiSenzaConservazione(fetchFn) : fetchFn;
+  const fetchDelFiloBase = provider === 'gemini' && !soloCompilazione ? fetchGeminiSenzaConservazione(fetchFn) : fetchFn;
   const fetchDelFiloScelto = wireResponses && modoRagionamento === 'pro' ? fetchInModoPro(fetchDelFiloBase) : fetchDelFiloBase;
   const segnoDelRifiuto = { rifiuto: false, categoria: null }; // A1 giro 2: il rifiuto visto sul filo grezzo di Anthropic
   const fetchDelFilo = wireAnthropic && !soloCompilazione ? fetchCheVedeIlRifiuto(fetchDelFiloScelto, segnoDelRifiuto) : fetchDelFiloScelto;
@@ -416,7 +428,7 @@ export async function nativeProviderResponse({ provider, model, modoRagionamento
      (`codex-rs/core/src/tools/handlers/multi_agents_spec.rs:92`). Gli altri fili non conoscono il campo e restano com'erano. */
   const alias = aliasDelFilo((body.tools ?? []).map(t => t.function.name), wireResponses);
   const sulFilo = (nome) => alias.verso.get(nome) ?? nome;
-  const tools = Object.fromEntries((body.tools ?? []).map(t => [sulFilo(t.function.name), { description: t.function.description, inputSchema: jsonSchema(t.function.parameters), ...(wireResponses ? { strict: false } : {}) }]));
+  const tools = attrezziPerLoSdk(body, { provider, wireResponses, sulFilo });
   const effort = body.reasoning_effort ?? body.reasoning?.effort;
   /* P1 della ricognizione (21/10/2026): verso OpenAI con la chiave API la `prompt_cache_key` partiva solo col piano ChatGPT
      (`chatgpt-richiesta.mjs:58-63`); OpenAI sceglie la macchina della cache per quella chiave («requests are routed to a machine based on

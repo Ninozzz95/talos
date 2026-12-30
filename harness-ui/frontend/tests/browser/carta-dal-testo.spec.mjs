@@ -290,5 +290,29 @@ for (const modo of ['light', 'dark']) {
       await expect(carta(page)).toHaveCount(1);
       await expect(notaEmulata(page)).toHaveCount(0);
     });
+
+    /* Row 34 (22/12/2026): a network model in full access that wrote the call as an `<invoke>`. The kernel sends the text without the call,
+       then the card: the page shows the card with the person's two choices and never the raw call. */
+    test('E1-CARTA-08 — a call written as an invoke, network model, full access: the card is there and the raw call is not', async ({ page }) => {
+      const traffico = await prepara(page, 'en');
+      await page.evaluate(({ id }) => {
+        const r = window.__talosHarnessUiRuntime;
+        r.passaASessione(id, 'workspace', 'Carta dal testo', 'z-ai/glm-5.3-flash', { conclusa: false, modello: 'z-ai/glm-5.3-flash', permessi: 'Full access' });
+      }, { id: SESSIONE });
+      await manda(page, [
+        { type: 'TextMessageStart', messageId: 'inv-1', role: 'assistant', _sequenza: 2 },
+        { type: 'TextMessageContent', messageId: 'inv-1', delta: 'I write the file.\n\n', _sequenza: 3 },
+        { type: 'TextMessageEnd', messageId: 'inv-1', _sequenza: 4 },
+        { type: 'ApprovalRequested', requestId: 'inv-req-8', azione: SCRIVI, _sequenza: 5 },
+      ]);
+      await expect(carta(page)).toHaveCount(1);
+      await expect(page.locator('#conversation')).toContainText('I write the file.');
+      await expect(page.locator('#conversation')).not.toContainText('<invoke');
+      await expect(carta(page).locator('.talos-approval__foot button')).toHaveText(['Allow once', 'Deny']);
+      expect(traffico.approve).toEqual([]);
+      await carta(page).getByRole('button', { name: 'Allow once' }).click();
+      await expect.poll(() => traffico.approve.length).toBe(1);
+      expect(traffico.approve[0].approvato).toBe(true);
+    });
   });
 }

@@ -19,6 +19,8 @@ export type QuestionCardState={
   /* stage 6b: the task of the sub-agent that asks; absent for the main session's own question */
   asker?:string;
   requestId:string;questions:CardQuestion[];deadline:number|null;
+  /* row 316: TALOS read a message and went on, the question is still open (question-aside.ts) */
+  deferred?:true;
   qi:number;sel:number;review:boolean;
   answers:Record<string,string|string[]>;picks:Record<string,string[]>;skipped:string[];notes:Record<string,string>;
   /* `back`: the free-text answer being written when Tab opened the note, given back when the note closes (review 1) */
@@ -169,6 +171,7 @@ export function cardKeyOf(ch:string,key:Record<string,unknown>):CardKey|null{
   if(key.rightArrow)return{name:'right'};
   if(key.backspace||key.delete||ch==='\x7f'||ch==='\b')return{name:'backspace'};
   if(ch==='\x1d'||(key.ctrl&&ch===']'))return{name:']',ctrl:true};
+  if(ch==='\x18'||(key.ctrl&&!key.meta&&(ch==='x'||ch==='X')))return{name:'x',ctrl:true};
   if(key.ctrl||key.meta||!ch||/[\x00-\x1f\x7f]/u.test(ch))return null;
   if(ch===' ')return{name:'space',text:' '};
   return{name:[...ch].length===1?ch:'text',text:ch};
@@ -177,11 +180,11 @@ export function cardKeyOf(ch:string,key:Record<string,unknown>):CardKey|null{
 /* Every key of a terminal chunk, in order. Under load several keys arrive in one chunk and Ink names none of them (measured in
    the gate 02/10: «\tkeep» — a Tab glued to the letters typed after it — was dropped whole, the note never opened). A chunk of
    one character, or one Ink named with ctrl/meta, is one key; a longer one is read byte by byte: ESC [A-D arrows, a lone ESC,
-   TAB, CR, DEL/BS, GS (ctrl+]); other control bytes are dropped, never typed; text is one key per character, so a number
+   TAB, CR, DEL/BS, GS (ctrl+]), CAN (ctrl+x); other control bytes are dropped, never typed; text is one key per character, so a number
    still picks its option. */
-const CHUNK_KEYS=/\x1b\[[ABCD]|\x1b|\r\n?|[\t\x7f\x08\x1d]|[\x00-\x1f]|[^\x00-\x1f\x7f]/gu;
+const CHUNK_KEYS=/\x1b\[[ABCD]|\x1b|\r\n?|[\t\x7f\x08\x18\x1d]|[\x00-\x1f]|[^\x00-\x1f\x7f]/gu;
 const CHUNK_NAMES:Record<string,CardKey>={'\x1b[A':{name:'up'},'\x1b[B':{name:'down'},'\x1b[C':{name:'right'},'\x1b[D':{name:'left'},
-  '\x1b':{name:'escape'},'\r':{name:'return'},'\r\n':{name:'return'},'\t':{name:'tab'},'\x7f':{name:'backspace'},'\x08':{name:'backspace'},'\x1d':{name:']',ctrl:true}};
+  '\x1b':{name:'escape'},'\r':{name:'return'},'\r\n':{name:'return'},'\t':{name:'tab'},'\x7f':{name:'backspace'},'\x08':{name:'backspace'},'\x1d':{name:']',ctrl:true},'\x18':{name:'x',ctrl:true}};
 export function cardKeysOf(ch:string,key:Record<string,unknown>):CardKey[]{
   if(typeof ch!=='string'||[...ch].length<=1||key.ctrl||key.meta){const one=cardKeyOf(ch??'',key);return one?[one]:[];}
   const keys:CardKey[]=[];

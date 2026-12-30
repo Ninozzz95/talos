@@ -25,6 +25,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { promises as fsp, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, resolve, sep } from 'node:path';
+import { inParte, nonProtetto } from './dispositivi.mjs';
 import { firmaDelFile } from './firma-file.mjs';
 import { creaLucchettoFraProcessi } from '../lucchetto-fra-processi.mjs';
 
@@ -62,6 +63,13 @@ const dentro = (percorso, cartella) => {
   return p === c || p.startsWith(c.endsWith(sep) ? c : c + sep);
 };
 
+/** Aggiunge UN blocco al dispositivo, una volta sola; una cartella sparita dal disco non si può bloccare. */
+function segnaBlocco(bloccate, dispositivoId, vera, at) {
+  if (vera === null) throw errore('NOT_FOUND', 'This folder no longer exists.');
+  const blocchi = bloccate[dispositivoId] ?? (bloccate[dispositivoId] = []);
+  if (!blocchi.some((b) => chiave(b.percorso) === chiave(vera))) blocchi.push({ percorso: vera, at });
+}
+
 /**
  * `fileConsensi`, `fileSegreto`: nella cartella dei dati. `sessionRegistry`: per le cartelle recenti e per la cartella di una
  * sessione. `cartelleAmmesse`: l'elenco esplicito dell'amministratore (`TALOS_HARNESS_UI_PROJECT_DIRS`), consentito a tutti i
@@ -91,7 +99,7 @@ export function creaCartelleDeiDispositivi({
     throw errore('REMOTE_FOLDERS_FILE', 'The device folders need their data files.');
   }
   const conLucchetto = typeof lucchetto === 'function' ? lucchetto
-    : fs === fsp ? creaLucchettoFraProcessi({ file: `${fileConsensi}.lock`, attesaMs: ATTESA_LUCCHETTO_CONSENSI_MS, scadenzaMs: SCADENZA_LUCCHETTO_CONSENSI_MS,
+    : fs === fsp || fs.fraProcessi ? creaLucchettoFraProcessi({ file: `${fileConsensi}.lock`, attesaMs: ATTESA_LUCCHETTO_CONSENSI_MS, scadenzaMs: SCADENZA_LUCCHETTO_CONSENSI_MS,
       codice: 'REMOTE_STORE_BUSY', messaggio: 'Another TALOS window is changing the device folders: try again in a moment.' })
       : (lavoro) => lavoro();
   let segreto = null;
@@ -130,7 +138,7 @@ export function creaCartelleDeiDispositivi({
     const esegui = () => conLucchetto(async () => {
       if (typeof fs.stat === 'function') await leggiConsensi();
       inScrittura += 1;
-      try { return await lavoro(); } finally { inScrittura -= 1; }
+      try { return await lavoro(); } catch (e) { firmaLetta = null; throw e; } finally { inScrittura -= 1; } // riga 132: non salvato ⇒ si rilegge il disco
     });
     const prossimo = coda.then(esegui, esegui);
     coda = prossimo.catch(() => {});
@@ -217,10 +225,10 @@ export function creaCartelleDeiDispositivi({
        blocco in più (si toglie con «Sblocca»), mai uno in meno. */
     if (fileBloccate) {
       const conBlocchi = Object.fromEntries(Object.entries(bloccate).filter(([, voci]) => voci.length));
-      await scriviAtomico(fileBloccate, JSON.stringify({ v: VERSIONE, dispositivi: conBlocchi }, null, 1));
+      await scriviAtomico(fileBloccate, JSON.stringify({ v: VERSIONE, dispositivi: conBlocchi }, null, 1)).catch(nonProtetto); // riga 132: scritti; se la voce ancora non si salva lo dicono i consensi
     }
     await scriviAtomico(fileConsensi, JSON.stringify({ ...altreChiavi, v: VERSIONE, dispositivi: consensi,
-      ...(Object.keys(sessioniChat).length ? { sessioniChat } : {}) }, null, 1));
+      ...(Object.keys(sessioniChat).length ? { sessioniChat } : {}) }, null, 1)).catch((e) => { throw fileBloccate ? inParte(e) : e; });
     firmaLetta = await firmaDeiDue(); // il file ora è il nostro: nessuna rilettura per una scrittura propria
   };
 
@@ -625,10 +633,7 @@ export function creaCartelleDeiDispositivi({
         const tramite = vera === null ? null
           : resto.map((v) => ({ v, r: reale(v.percorso) })).find(({ r }) => r !== null && dentro(vera, r))
             ?? ammessi().filter((a) => dentro(vera, a)).map((a) => ({ v: { percorso: a }, r: a }))[0] ?? null;
-        if (tramite) {
-          const blocchi = bloccate[dispositivoId] ?? (bloccate[dispositivoId] = []);
-          if (!blocchi.some((b) => chiave(b.percorso) === chiave(vera))) blocchi.push({ percorso: vera, at: clock() });
-        }
+        if (tramite) segnaBlocco(bloccate, dispositivoId, vera, clock());
         await salvaConsensi();
         return tramite
           ? { revocata: true, bloccata: true, tramite: { cartellaId: idDi(tramite.v.percorso), nome: basename(tramite.r) || tramite.r },

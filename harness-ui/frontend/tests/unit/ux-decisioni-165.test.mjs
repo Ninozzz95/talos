@@ -25,16 +25,14 @@ test('UXD165-02 — «Seguito» in italiano, «Follow-up» in inglese: testata, 
   try {
     impostaLingua('it');
     assert.equal(t('chat.child.followUp'), 'Seguito');
-    assert.equal(t('app.composer.followUpRedirect'), 'Scrivi il seguito… Invio indirizza, Ctrl+Invio accoda');
-    assert.equal(t('app.composer.followUpChoose'), 'Scrivi il seguito… Invio per scegliere, Ctrl+Invio accoda');
-    assert.equal(t('app.queue.followUpQueued'), 'Il seguito è già in coda');
-    assert.match(t('app.queue.noActiveSessionBody'), /^Il seguito si mette in coda/u);
+    // riga 316 (owner 24/12/2026): a giro vivo il campo non fa più scegliere, e il banner della coda non c'è più
+    assert.equal(t('attesa.composer.live'), 'Scrivi pure: TALOS legge e continua');
     assert.equal(t('app.transcript.queuedFollowUp'), '⏭️ **Seguito dalla coda:**');
     const italiano = Object.values(AREE).flatMap((area) => Object.values(area.it ?? {})).filter((v) => typeof v === 'string');
     assert.deepEqual(italiano.filter((v) => /follow-up/iu.test(v)), [], 'AL CONTRARIO: «follow-up» inglese in un testo italiano');
     impostaLingua('en');
     assert.equal(t('chat.child.followUp'), 'Follow-up');
-    assert.equal(t('app.composer.followUpRedirect'), 'Write a follow-up… Enter redirects, Ctrl+Enter queues');
+    assert.equal(t('attesa.composer.live'), 'Keep writing: TALOS reads it and carries on');
     assert.equal(t('app.transcript.queuedFollowUp'), '⏭️ **Follow-up from the queue:**');
   } finally { impostaLingua('it'); }
 });

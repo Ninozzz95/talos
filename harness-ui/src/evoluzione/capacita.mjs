@@ -20,21 +20,8 @@
 
 export const ID_CATALOGO_CAPACITA = 'talos:capacita/1';
 
-const lettura = Object.freeze({ tipo: 'lettura', esce: false, interna: false, bersaglio: false });
-/** @type {Readonly<Record<string, { tipo: string, esce: boolean, interna: boolean, bersaglio: boolean, rete?: boolean }>>} */
-export const CAPACITA = Object.freeze({
-  'tasks.list': lettura, 'notes.list': lettura, 'memory.search': lettura,
-  'library.list': lettura, 'sessions.list': lettura, 'projects.list': lettura, 'automations.status': lettura,
-  'web.get': Object.freeze({ tipo: 'lettura', esce: true, interna: false, bersaglio: false, rete: true }),
-  'mcp.read': Object.freeze({ tipo: 'lettura', esce: true, interna: false, bersaglio: true }),
-  'files.read': lettura,
-  ...Object.fromEntries(['tasks.create', 'tasks.setStatus', 'notes.create', 'notes.update', 'memory.create']
-    .map((n) => [n, Object.freeze({ tipo: 'scrittura', esce: false, interna: true, bersaglio: false })])),
-  'chat.send': Object.freeze({ tipo: 'messaggio', esce: false, interna: false, bersaglio: false }),
-  'link.open': Object.freeze({ tipo: 'navigazione', esce: true, interna: false, bersaglio: false }),
-  'tool.run': Object.freeze({ tipo: 'scrittura', esce: true, interna: false, bersaglio: true }),
-  'mcp.call': Object.freeze({ tipo: 'scrittura', esce: true, interna: false, bersaglio: true }),
-});
+import { CAPACITA, ATTREZZI_AMMESSI } from '../kernel/contratto-creazioni.mjs';
+export { CAPACITA, ATTREZZI_AMMESSI };
 
 /** @param {unknown} nome */
 export function capacitaDi(nome) {
@@ -57,19 +44,6 @@ export function nomeDiUnaCategoriaVietata(nome) {
   if (FUORI_PREFISSI.some((p) => n.startsWith(p))) return true;
   return FUORI_PAROLE.some((p) => n.includes(p));
 }
-
-/**
- * Gli attrezzi che una creazione può chiamare, per capacità; il nome si confronta com'è, senza grafie alternative.
- * `tool.run`: gli attrezzi del nucleo che leggono i dati di TALOS (`kernel/talosHarness.mjs`, nomi degli attrezzi), e nient'altro.
- */
-export const ATTREZZI_AMMESSI = Object.freeze({
-  'tool.run': Object.freeze(['time_now', 'notes_find', 'notes_read', 'tasks_find', 'memory_find', 'library_find', 'library_read', 'conversation_search',
-    'research_find', 'research_read', 'goal_status', 'automation_list', 'automation_runs']),
-  'mcp.call': Object.freeze([]),
-  /* `mcp.read`: le letture dei server MCP di riferimento, ora (`time`) e grafo della memoria (`memory`), senza rete né file; come
-     `tools.include` di Hermes, chi non è nell'elenco non esiste. */
-  'mcp.read': Object.freeze(['get_current_time', 'read_graph', 'search_nodes', 'open_nodes']),
-});
 
 /**
  * Vero se un attrezzo è fuori per costruzione (regola 2), anche se il manifesto lo dichiara: per `tool.run`, `mcp.call` e `mcp.read` ogni
@@ -106,7 +80,12 @@ export function controllaCapacitaDichiarate(dichiarate) {
     }
   };
   (Array.isArray(dichiarate?.legge) ? dichiarate.legge : []).forEach((v, i) => voce(v, i, 'legge', ['lettura']));
-  (Array.isArray(dichiarate?.fa) ? dichiarate.fa : []).forEach((v, i) => voce(v, i, 'fa', ['scrittura', 'messaggio', 'navigazione']));
+  const idAzioni = new Set();
+  (Array.isArray(dichiarate?.fa) ? dichiarate.fa : []).forEach((v, i) => {
+    if (idAzioni.has(v?.id)) errori.push({ codice: 'azioneDuplicata', percorso: `/capacita/fa/${i}/id`, messaggio: 'Each action needs a unique id.' });
+    idAzioni.add(v?.id);
+    voce(v, i, 'fa', ['scrittura', 'messaggio', 'navigazione']);
+  });
   return errori;
 }
 

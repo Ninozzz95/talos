@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { descriviCoda, descriviUscitaSfondo, normalizzaStatoCoda } from '../../src/components/coda-messaggi.js';
+import { descriviUscitaSfondo, descriviVoceDiCoda, normalizzaStatoCoda } from '../../src/components/coda-messaggi.js';
 
 const FATTI = { comando: 'npm run dev', esito: 'fallito', codice: 1, segnale: null, file: '/tmp/x/.talos/sfondo/call_dev.log' };
 const TESTO_PER_IL_MODELLO = 'The background command `npm run dev` failed (exit code 1). Its full output is in /tmp/x/.talos/sfondo/call_dev.log.';
@@ -34,10 +34,10 @@ test('C06-CODA-02: the sentence is built from the facts, in the interface langua
   assert.equal(descriviUscitaSfondo({ esito: 'fallito' }).stato, 'non è partito');
 });
 
-test('C06-CODA-03: the queue banner says «Comando in sottofondo finito» with the command and how it ended', () => {
-  const banner = descriviCoda({ voci: [{ id: 'a', testo: TESTO_PER_IL_MODELLO, origine: 'sfondo', toolCallId: 'call_dev', sfondo: FATTI }] });
-  assert.match(banner.testo, /^Comando in sottofondo finito · «npm run dev: non riuscito \(codice 1\)»$/u);
-  assert.doesNotMatch(banner.titoloTesto, /background command/u, 'AL CONTRARIO: the English text for the model never reaches the banner');
+test('C06-CODA-03: the waiting row says «Comando in sottofondo finito» with the command and how it ended', () => {
+  const riga = descriviVoceDiCoda(normalizzaStatoCoda({ voci: [{ id: 'a', testo: TESTO_PER_IL_MODELLO, origine: 'sfondo', toolCallId: 'call_dev', sfondo: FATTI }] }).voci[0]);
+  assert.match(riga.testo, /^Comando in sottofondo finito · «npm run dev: non riuscito \(codice 1\)»$/u);
+  assert.doesNotMatch(riga.testo, /background command/u, 'AL CONTRARIO: the English text for the model never reaches the row');
 });
 
 test('C06-CODA-04 (a): a command stopped by the person reads «fermato da te», is not an error, and says the model reads it with the next message', () => {

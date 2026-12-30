@@ -5,19 +5,19 @@
  * dal lavoro), con dati, APPDATA e portachiavi finti, nessuna chiave nell'ambiente, e il fornitore finto che scrive ogni corpo spedito al
  * modello (`aiuto/fornitore-finto-registra.mjs`). Stesso copione di 10 giri sui due: testo, `scrivi` verso `<dati>/evoluzione` (con la
  * carta), `app_settings list`, `elenca`, `leggi`, un blocco `talos-blocco` nel messaggio, quattro giri di testo.
- * - PC (oracolo 4995, ramo 4996, con `TALOS_DESKTOP_DATA_DIR`): uguali (1) i corpi al fornitore, (2) gli eventi persistiti (rotta
+ * - PC (oracolo e ramo su due porte libere scelte dal sistema, con `TALOS_DESKTOP_DATA_DIR`): uguali (1) i corpi al fornitore, (2) gli eventi persistiti (rotta
  *   `export`: `/events` è un flusso che non finisce), (3) le risposte delle rotte fisse in GET e, in POST, di `/api/v1/creazioni*` e di una
  *   rotta inventata (le creazioni devono rispondere come la inventata; un POST vuoto altrove avvierebbe lavori veri), con gli `Allow`,
  *   (5) l'albero dei file dei dati (nomi e sha256 del contenuto normalizzato; registri, segreti nuovi a ogni avvio e punti dei file asincroni
  *   solo per nome): nessuna `evoluzione/` nata da Evolution;
- * - telefono (oracolo 4997, ramo 4998): lo stesso `server.mjs` SENZA `TALOS_DESKTOP_DATA_DIR`, come sul Pad, coi confronti 1-3.
+ * - telefono (oracolo e ramo su due porte libere): lo stesso `server.mjs` SENZA `TALOS_DESKTOP_DATA_DIR`, come sul Pad, coi confronti 1-3.
  * I due server girano uno dopo l'altro dalla STESSA cartella (albero e dati rinominati dopo), così i percorsi sono uguali. Si normalizzano
  * solo numeri di sessione, chiavi della cache che ne derivano, ore, durate, porte, la base delle revisioni (dall'ora) e il segno casuale di
  * `TALOS_DATA`. `TALOS_EV1_SONDA=1` mette uno spazio nel prompt della copia del ramo: la prova deve diventare rossa (provato il 05/12).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { ORACOLO, RADICE_DEL_REPO, alberoDelRamo, alberoDellOracolo, conLOracolo } from './aiuto/oracolo-evoluzione.mjs';
+import { RADICE_DEL_REPO, SALTA_SENZA_ORACOLO, alberoDelRamo, alberoDellOracolo } from './aiuto/oracolo-evoluzione.mjs';
 import { rimuoviCartellaDiProvaAttesa } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 const GANCIO = pathToFileURL(path.join(RADICE_DEL_REPO, 'harness-ui', 'tests', 'aiuto', 'pacchetti-dal-repo.mjs')).href;
@@ -33,12 +33,20 @@ const FORNITORE = pathToFileURL(path.join(RADICE_DEL_REPO, 'harness-ui', 'tests'
 const MODELLO = 'openai/gpt-5-mini';
 const traccia = (m) => { if (process.env.TALOS_EV1_TRACCIA) process.stderr.write(`[ev1 ${new Date().toISOString()}] ${m}\n`); };
 const dormi = (ms) => new Promise((r) => { setTimeout(r, ms); });
-const salta = conLOracolo() ? false : `oracolo ${ORACOLO} assente`;
+const salta = SALTA_SENZA_ORACOLO;
 
 const portaLibera = (porta) => new Promise((r) => {
   const s = createServer();
   s.once('error', () => r(false));
   s.listen(porta, '127.0.0.1', () => s.close(() => r(true)));
+});
+
+/* Porta libera chiesta al sistema (listen sulla porta 0, poi address().port): una porta fissa come 4995 può essere tenuta da altri
+   e fa diventare rossa la prova prima ancora del codice (verifica di 82ad21e74, EVV-01). */
+const portaDalSistema = () => new Promise((r, no) => {
+  const s = createServer();
+  s.once('error', no);
+  s.listen(0, '127.0.0.1', () => { const { port } = /** @type {import('node:net').AddressInfo} */ (s.address()); s.close(() => r(port)); });
 });
 
 /** Un server da un albero estratto: pacchetti dal repo (gancio), fornitore finto, dati sotto `radice`. */
@@ -206,7 +214,7 @@ function normTesto(testo, id, porta, radice = null) {
   return t;
 }
 
-async function confronta(t, nome, porte, pc) {
+async function confronta(t, nome, pc) {
   const radice = mkdtempSync(path.join(tmpdir(), `talos-ev1-vivo-${nome}-`));
   const serviti = [];
   t.after(async () => { for (const f of serviti) await f(); await rimuoviCartellaDiProvaAttesa(radice); });
@@ -225,7 +233,9 @@ async function confronta(t, nome, porte, pc) {
   };
   const albero = path.join(radice, 'albero');
   const esiti = [];
-  for (const [lato, porta] of [['o', porte[0]], ['r', porte[1]]]) {
+  for (const lato of ['o', 'r']) {
+    const porta = await portaDalSistema();
+    assert.ok(Number.isInteger(porta) && porta > 0, `porta libera non valida: ${porta}`);
     /* i due server girano uno dopo l'altro dalla STESSA cartella e sugli stessi dati (poi rinominati): stessi percorsi, niente da normalizzare */
     await rinomina(alberi[lato], albero);
     const sotto = path.join(radice, 'giro');
@@ -251,11 +261,96 @@ async function confronta(t, nome, porte, pc) {
   return { o, r };
 }
 
-test('EVV-01 (PC): oracolo 4995 e ramo 4996 uguali su corpi, eventi, rotte e albero dei dati', { skip: salta, timeout: 165_000 }, async (t) => {
-  const { r } = await confronta(t, 'pc', [4995, 4996], true);
+test('EVV-01 (PC): oracolo e ramo su porte libere uguali su corpi, eventi, rotte e albero dei dati', { skip: salta, timeout: 165_000 }, async (t) => {
+  const { r } = await confronta(t, 'pc', true);
   assert.ok(r.albero.some((x) => x.startsWith('desktop/evoluzione/prova.txt')), 'la scrittura del modello in <dati>/evoluzione è andata come nell oracolo');
 });
 
-test('EVV-02 (telefono): oracolo 4997 e ramo 4998 senza TALOS_DESKTOP_DATA_DIR uguali su corpi, eventi e rotte', { skip: salta, timeout: 165_000 }, async (t) => {
-  await confronta(t, 'telefono', [4997, 4998], false);
+test('EVV-02 (telefono): oracolo e ramo su porte libere senza TALOS_DESKTOP_DATA_DIR uguali su corpi, eventi e rotte', { skip: salta, timeout: 165_000 }, async (t) => {
+  await confronta(t, 'telefono', false);
+});
+
+/*
+ * EV-1, il GUSCIO del PC a Evolution spenta (revisione della fusione 029, punti 1-2, 16/12/2026). Qui non serve l'oracolo: `main.mjs` VERO
+ * gira sotto Node con l'`electron` finto (`desktop/tests/fixtures/electron-finto/`), il cui albero del servizio HA il punto d'avvio di
+ * Evolution, e `creaAvvioFiglio` si confronta con quello della candidata di prima della fusione (fa2075d79), estratto da git.
+ * Spenta vuol dire: (1) nessun ascolto che aggiunge intestazioni alle richieste verso 127.0.0.1 (Electron tiene UN ascoltatore per evento
+ * e intercetta solo mentre ce n'è uno: docs/api/web-request.md, «Only the last attached listener will be used»); (2) nessun `--import`
+ * di Evolution, nessun gettone della finestra sullo stdin, un gettone storto non ferma l'avvio: il figlio nasce come prima della fusione.
+ */
+const CANDIDATA_PRIMA_DELLA_FUSIONE = 'fa2075d79';
+const DESKTOP = path.join(RADICE_DEL_REPO, 'harness-ui', 'desktop');
+const proveDelGuscio = () => process.env.TALOS_PROVE_DIR || path.join(RADICE_DEL_REPO, 'harness-ui', '.prove');
+
+test('EVV-D1 (guscio, punto 1) main.mjs VERO a Evolution spenta: nessun ascolto che aggiunge intestazioni, la finestra si apre', { timeout: 60_000 }, async () => {
+  const { giraMain } = await import(pathToFileURL(path.join(DESKTOP, 'tests', 'fixtures', 'electron-finto', 'gira-main.mjs')).href);
+  const { rapporto: r, errori } = await giraMain(proveDelGuscio());
+  assert.ok(r, `main.mjs non ha scritto il rapporto: ${errori}`);
+  assert.deepEqual(r.intestazioni, [], 'spenta: nessun onBeforeSendHeaders sulla sessione');
+  assert.deepEqual(r.dialoghi, [], 'il guscio parte senza messaggi d errore');
+  assert.equal(r.finestre, 1, 'la principale si apre');
+});
+
+test('EVV-D2 (guscio, punto 2) main.mjs VERO a Evolution spenta: il figlio senza --import di Evolution e con il solo gettone di prima sullo stdin', { timeout: 60_000 }, async () => {
+  const { giraMain } = await import(pathToFileURL(path.join(DESKTOP, 'tests', 'fixtures', 'electron-finto', 'gira-main.mjs')).href);
+  const { servizio: s, evoluzioneCaricata, errori } = await giraMain(proveDelGuscio());
+  assert.ok(s, `il servizio finto non ha scritto come è nato: ${errori}`);
+  assert.deepEqual(s.nomiDeiSegreti, ['TALOS_HARNESS_UI_TOKEN'], 'sullo stdin solo il gettone di r4, come prima della fusione');
+  assert.equal(s.execArgv.some((a) => /evoluzione/u.test(a)), false, `nessun --import di Evolution: ${JSON.stringify(s.execArgv)}`);
+  assert.equal(s.execArgv.filter((a) => a === '--import').length, 2, 'bootstrap e guardia, come prima');
+  assert.equal(evoluzioneCaricata, false, 'il punto d avvio di Evolution dell albero non gira');
+  assert.equal(s.finestraPCNellAmbiente, false);
+});
+
+test('EVV-D3 (guscio, punto 2) creaAvvioFiglio a Evolution spenta uguale a quello della candidata di prima della fusione', async (t) => {
+  const vecchio = spawnSync('git', ['-C', RADICE_DEL_REPO, 'show', `${CANDIDATA_PRIMA_DELLA_FUSIONE}:harness-ui/desktop/runtime.mjs`]);
+  if (vecchio.status !== 0) { t.skip(`candidata ${CANDIDATA_PRIMA_DELLA_FUSIONE} assente`); return; }
+  const cartella = mkdtempSync(path.join(tmpdir(), 'talos-evv-d3-'));
+  t.after(() => rimuoviCartellaDiProvaAttesa(cartella));
+  writeFileSync(path.join(cartella, 'runtime-prima.mjs'), vecchio.stdout);
+  const prima = await import(pathToFileURL(path.join(cartella, 'runtime-prima.mjs')).href);
+  const ora = await import(pathToFileURL(path.join(DESKTOP, 'runtime.mjs')).href);
+  const { EVOLUZIONE_NEL_CODICE } = await import(pathToFileURL(path.join(RADICE_DEL_REPO, 'harness-ui', 'src', 'evoluzione', 'interruttore.mjs')).href);
+  assert.equal(ora.EVOLUZIONE_NEL_GUSCIO, EVOLUZIONE_NEL_CODICE, 'la costante del guscio è lo specchio di quella del server');
+  const radice = path.join(RADICE_DEL_REPO, 'harness-ui');
+  assert.ok(existsSync(path.join(radice, 'src', 'evoluzione', 'avvio-desktop.mjs')), 'l albero vero HA il punto d avvio di Evolution');
+  const base = { execPath: process.execPath, port: 45678, token: 'a'.repeat(64), reportFile: path.join(cartella, 'r.json'), dataDir: path.join(cartella, 'd'),
+    scratchDir: path.join(cartella, 's'), percorsi: { root: radice, server: path.join(radice, 'server.mjs'), bootstrap: path.join(radice, 'desktop', 'child-bootstrap.mjs') },
+    env: { PATH: 'x', TALOS_FINESTRA_PC: 'ereditato' } };
+  const atteso = prima.creaAvvioFiglio(base);
+  for (const gettoneFinestraPC of [undefined, null, 'b'.repeat(64), 'storto']) {
+    const fatto = ora.creaAvvioFiglio({ ...base, ...(gettoneFinestraPC === undefined ? {} : { gettoneFinestraPC }) });
+    assert.deepEqual(fatto, atteso, `gettone ${gettoneFinestraPC}: il figlio nasce come prima della fusione`);
+  }
+});
+
+/* Punto 7 (giudice, 16/12/2026): spenta o accesa, l'app installata deve partire. electron-builder mette nell'app.asar solo i file di
+ * `build.files`; ogni import statico relativo di main.mjs, e dei moduli che main.mjs importa a loro volta, deve stare nell'elenco. */
+function importStaticiDelGuscio(file) {
+  const testo = readFileSync(file, 'utf8');
+  const trovati = new Set();
+  for (const m of testo.matchAll(/(?:^|\n)\s*(?:import|export)\s[^;]*?from\s*['"](\.{1,2}\/[^'"]+)['"]/g)) trovati.add(m[1]);
+  for (const m of testo.matchAll(/(?:^|\n)\s*import\s*['"](\.{1,2}\/[^'"]+)['"]/g)) trovati.add(m[1]);
+  return [...trovati].map((r) => path.join(path.dirname(file), r));
+}
+function moduliCaricatiDaMain() {
+  const visti = new Set();
+  const coda = [path.join(DESKTOP, 'main.mjs')];
+  while (coda.length) {
+    const f = coda.pop();
+    if (visti.has(f)) continue;
+    visti.add(f);
+    coda.push(...importStaticiDelGuscio(f));
+  }
+  return [...visti].map((f) => path.relative(DESKTOP, f).split('\\').join('/')).sort();
+}
+
+test('EVV-D4 (guscio, punto 7) ogni modulo che main.mjs carica, anche attraverso altri moduli, sta in build.files del package', () => {
+  const elenco = new Set(JSON.parse(readFileSync(path.join(DESKTOP, 'package.json'), 'utf8')).build.files);
+  const caricati = moduliCaricatiDaMain();
+  assert.ok(caricati.includes('runtime.mjs') && caricati.includes('finestra-pc.mjs') && caricati.length > 15, `la visita trova gli import veri: ${caricati.join(', ')}`);
+  assert.deepEqual(caricati.filter((f) => !elenco.has(f)), [], 'mancano da build.files: l app installata non partirebbe');
+  // Il controllo sa vedere il guasto: l'elenco di prima della cura (senza finestra-pc.mjs) lo fa scattare.
+  const elencoDiPrima = new Set([...elenco].filter((f) => f !== 'finestra-pc.mjs'));
+  assert.deepEqual(caricati.filter((f) => !elencoDiPrima.has(f)), ['finestra-pc.mjs']);
 });

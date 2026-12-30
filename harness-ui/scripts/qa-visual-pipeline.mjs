@@ -3378,8 +3378,9 @@ const SCENARI = {
     await p.attendi(300);
     await p.screenshot('banner-coda-visibile', { nota: 'atteso: banner "Follow-up in coda" col testo del secondo messaggio, NESSUN bubble ancora per quel testo' });
 
-    const bannerVisibile = await p.cdp.evaluate("document.querySelector('#queuedMessage')?.classList.contains('show')");
-    const bannerTesto = await p.testo('#queuedMessageText');
+    // Riga 316: il banner non c'è più, le voci stanno in fondo alla chat, nel gruppo dopo `.conversation`.
+    const bannerVisibile = await p.cdp.evaluate("Boolean(document.querySelector('.talos-attesa:not([hidden]) .talos-attesa__riga'))");
+    const bannerTesto = await p.testo('.talos-attesa__elenco');
     const chatPrimaDelDelivered = await p.testo('.conversation');
     if (!bannerVisibile) {
       p.difetto('il banner "Follow-up in coda" NON è visibile dopo l\'invio del secondo messaggio — atteso show=true (se il primo turno era già concluso, vedi la nota sopra su inCorsoAllInvio)', { severita: 'blocco' });
@@ -3394,7 +3395,7 @@ const SCENARI = {
     await p.attendiTestoStabile('.conversation', { giriStabili: 6, intervalMs: 2000, timeoutMs: 180000 });
     await p.screenshot('conclusa', { nota: 'atteso: bubble del secondo messaggio in chat, banner sparito, risposta finale del modello dopo il secondo turno' });
 
-    const bannerVisibileDopo = await p.cdp.evaluate("document.querySelector('#queuedMessage')?.classList.contains('show')");
+    const bannerVisibileDopo = await p.cdp.evaluate("Boolean(document.querySelector('.talos-attesa:not([hidden]) .talos-attesa__riga'))");
     const chatFinale = await p.testo('.conversation');
     if (bannerVisibileDopo) {
       p.difetto('il banner è ANCORA visibile dopo la conclusione — la coda locale non si è svuotata, o QueuedMessageDelivered non è mai arrivato', { severita: 'blocco' });

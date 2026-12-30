@@ -25,6 +25,7 @@ import {
 
 // ⭐ Stesso principio di workspace-tree.test.mjs: una cartella VERA su
 // disco, nessun mock del filesystem per le operazioni base.
+const FUORI = `talos-fuori-${process.pid}-${Date.now()}.txt`; // a name of this run: a stray `fuori.txt` in the temp folder of the PC turned these tests red
 function sessioneVera() {
   const radice = mkdtempSync(join(tmpdir(), 'talos-files-'));
   writeFileSync(join(radice, 'a.txt'), 'contenuto di a');
@@ -258,14 +259,14 @@ test('⛔⛔⛔ creaFileWorkspace: un nome con traversal (".." o "/") viene RIFI
   const radice = sessioneVera();
   try {
     await assert.rejects(
-      creaFileWorkspace({ cartella: radice, nome: '../fuori.txt', bytes: new Uint8Array([1]) }),
+      creaFileWorkspace({ cartella: radice, nome: `../${FUORI}`, bytes: new Uint8Array([1]) }),
       (e) => e instanceof WorkspaceFileError,
     );
     await assert.rejects(
       creaFileWorkspace({ cartella: radice, nome: 'sub/dentro.txt', bytes: new Uint8Array([1]) }),
       (e) => e instanceof WorkspaceFileError,
     );
-    assert.ok(!existsSync(join(radice, '..', 'fuori.txt')));
+    assert.ok(!existsSync(join(radice, '..', FUORI)));
   } finally {
     rimuoviCartellaDiProva(radice);
   }
@@ -464,10 +465,10 @@ test('⛔⛔⛔ creaVoceWorkspace: AL CONTRARIO, un nome con traversal viene RIF
   const radice = sessioneVera();
   try {
     await assert.rejects(
-      creaVoceWorkspace({ cartella: radice, percorsoBase: '', nome: '../fuori.txt', tipo: 'file' }),
+      creaVoceWorkspace({ cartella: radice, percorsoBase: '', nome: `../${FUORI}`, tipo: 'file' }),
       (e) => e instanceof WorkspaceFileError,
     );
-    assert.ok(!existsSync(join(radice, '..', 'fuori.txt')));
+    assert.ok(!existsSync(join(radice, '..', FUORI)));
   } finally {
     rimuoviCartellaDiProva(radice);
   }

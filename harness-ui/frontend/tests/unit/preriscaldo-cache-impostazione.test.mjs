@@ -80,6 +80,35 @@ test('PCI-02 spegnere scrive il booleano sul server e lo annuncia; un salvataggi
   assert.equal(annunci.length, 2, 'un rifiuto non annuncia nulla');
 });
 
+/* FORME-07 (28/12/2026): tre carte si mettono da sé prima della ricerca, ognuna quando risponde il suo server. L'ordine a schermo è UNO,
+   chiunque risponda prima: si provano tutti e sei gli ordini di arrivo, con le risposte trattenute e lasciate andare una alla volta. */
+const CARTE_DA_SE = ['tools-computer-use', 'tools-code-mode', 'tools-cache-prewarm'];
+const INDIRIZZI = { '/api/v1/computer-use/settings': CARTE_DA_SE[0], '/api/v1/code-mode-settings': CARTE_DA_SE[1], '/api/v1/cache-prewarm-settings': CARTE_DA_SE[2] };
+const permuta = (v) => (v.length < 2 ? [v] : v.flatMap((x, i) => permuta([...v.slice(0, i), ...v.slice(i + 1)]).map((r) => [x, ...r])));
+for (const arrivo of permuta(CARTE_DA_SE)) {
+  test(`PCI-04 l'ordine delle carte non dipende da chi risponde prima: ${arrivo.map((c) => c.slice(6)).join(', ')}`, async () => {
+    impostaLingua('it');
+    const { doc, pannello } = finestra();
+    const cancelli = {};
+    const fetchFn = async (url) => {
+      const carta = INDIRIZZI[url];
+      assert.ok(carta, `lettura inattesa: ${url}`);
+      await new Promise((apri) => { cancelli[carta] = apri; });
+      return { ok: true, status: 200, json: async () => ({ ok: true, data: { acceso: true } }) };
+    };
+    (await import('../../src/components/computer-use-impostazione.js')).montaComputerUseImpostazione({ documento: doc, fetchFn });
+    (await import('../../src/components/codemode-impostazione.js')).montaCodeModeImpostazione({ documento: doc, fetchFn });
+    await monta({ documento: doc, fetchFn });
+    const visti = () => pannello.childNodes.map((n) => n.dataset.settingsCard);
+    for (const [i, carta] of arrivo.entries()) {
+      cancelli[carta]();
+      await attesa(); await attesa();
+      const montate = arrivo.slice(0, i + 1);
+      assert.deepEqual(visti(), [...CARTE_DA_SE.filter((c) => montate.includes(c)), 'tools-search'], `dopo l'arrivo di ${carta}`);
+    }
+  });
+}
+
 test('PCI-03 i testi della carta esistono in italiano e in inglese', async () => {
   const { TESTI } = await import('../../src/i18n/testi/index.js');
   for (const lingua of ['it', 'en']) {

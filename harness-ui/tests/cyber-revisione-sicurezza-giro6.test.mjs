@@ -111,6 +111,9 @@ test('giro 6 (L-01, L-02): l esito della revisione dice che sono controllati sol
   assert.match(TESTI.it['github.commit.reviewScope'], /push/u);
   assert.match(TESTI.en['github.commit.reviewScope'], /only the commits made by TALOS/u);
   assert.match(TESTI.en['github.commit.reviewScope'], /push/u);
+  /* 0.2.10: dice anche dove vanno le modifiche. Il revisore chiede al modello della chat (http-app.mjs, `revisoreSicurezza`) */
+  assert.match(TESTI.it['github.commit.reviewScope'], /inviate al modello scelto nella chat.*stesso dispositivo di TALOS, restano lì/u);
+  assert.match(TESTI.en['github.commit.reviewScope'], /sent to the model chosen in the chat.*same device as TALOS, they stay there/u);
   const scheda = readFileSync(new URL('../frontend/src/components/scheda-github.js', import.meta.url), 'utf8');
   assert.match(scheda, /if \(frase\) avvisa\(frase, t\("github\.commit\.reviewScope"\)\);/u);
 });

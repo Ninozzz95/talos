@@ -39,7 +39,7 @@ function server(stato = { acceso: true }) {
   s.fetchFn = async (url, opzioni = {}) => {
     chiamate.push({ url, metodo: opzioni.method ?? 'GET', corpo: opzioni.body ? JSON.parse(opzioni.body) : null });
     if (s.rotto || (opzioni.method === 'POST' && s.rifiuta)) return { ok: false, status: 503, json: async () => ({ ok: false, error: { code: 'COMPUTER_USE_SETTINGS_UNAVAILABLE' } }) };
-    if (opzioni.method === 'POST') stato = JSON.parse(opzioni.body);
+    if (opzioni.method === 'POST') stato = { ...stato, ...JSON.parse(opzioni.body) }; // un campo per volta, come la rotta (owner 28/12/2026)
     return { ok: true, status: 200, json: async () => ({ ok: true, data: { ...stato } }) };
   };
   s.chiamate = chiamate;
@@ -80,10 +80,12 @@ test('CU-IMP-01 la riga sta nel pannello degli strumenti dopo «Tieni sveglio il
   assert.match(riga.querySelector('.talos-setting__help').textContent, /approvi ogni compito/u);
   assert.match(riga.querySelector('.talos-setting__help').textContent, /anteprima: spenta di serie, la accendi solo tu/u);
   assert.deepEqual(srv.chiamate.map((c) => [c.url, c.metodo]), [['/api/v1/computer-use/settings', 'GET']]);
-  for (const chiave of ['settings.title', 'settings.label', 'settings.help', 'settings.notSaved', 'settings.unavailable', 'settings.preview']) {
+  for (const chiave of ['settings.title', 'settings.label', 'settings.help', 'settings.notSaved', 'settings.unavailable', 'settings.preview', 'settings.drawingsLabel', 'settings.drawingsHelp']) {
     assert.equal(typeof TESTI.en[`computer.${chiave}`], 'string', `en ${chiave}`);
     assert.equal(typeof TESTI.it[`computer.${chiave}`], 'string', `it ${chiave}`);
   }
+  assert.match(TESTI.it['computer.settings.drawingsHelp'], /Esc ferma sempre TALOS, anche con i disegni spenti/u, 'chi spegne i disegni sa come fermarlo');
+  assert.match(TESTI.en['computer.settings.drawingsHelp'], /Esc always stops TALOS, even with the drawings off/u);
 });
 
 test('CU-IMP-02 accendere e spegnere passa dal server; un salvataggio rifiutato rimette l\'interruttore com\'era e lo dice', async () => {
@@ -127,6 +129,74 @@ test('CU-IMP-03 la rotta che non risponde spegne la riga e lo dice; riaprire la 
   assert.equal(interruttore.disabled, false);
   assert.equal(interruttore.checked, true);
   assert.equal(srv.chiamate.filter((c) => c.metodo === 'GET').length, 2);
+});
+
+/* Decisione dell'owner 28/12/2026, «Interruttore, acceso»: la seconda riga della carta */
+const rigaDisegni = (pannello) => {
+  const riga = pannello.querySelector('[data-setting-row="computerUseDrawings"]');
+  return { riga, etichetta: riga.querySelector('label.talos-setting__label'), aiuto: riga.querySelector('.talos-setting__help'), interruttore: riga.querySelector('input.talos-switch') };
+};
+
+test('CU-IMP-07 «Disegni sullo schermo»: stessa forma della riga sopra, accesa di serie anche con una risposta senza il campo, coi testi nelle due lingue', async () => {
+  impostaLingua('it');
+  const { doc, pannello, lingua } = finestra();
+  montaComputerUseImpostazione({ documento: doc, fetchFn: server({ acceso: true }).fetchFn });
+  await attesa();
+  const { riga, etichetta, aiuto, interruttore } = rigaDisegni(pannello);
+  const sopra = pannello.querySelector('[data-setting-row="computerUseToggle"]');
+  assert.equal(riga.parentNode.childNodes.indexOf(riga), riga.parentNode.childNodes.indexOf(sopra) + 1, 'subito sotto l\'interruttore dell\'uso del computer');
+  const altro = sopra.querySelector('input.talos-switch');
+  assert.equal(riga.className, sopra.className);
+  for (const a of ['type', 'role']) assert.equal(interruttore.getAttribute(a), altro.getAttribute(a), a);
+  assert.equal(etichetta.getAttribute('for'), interruttore.getAttribute('id'));
+  assert.equal(interruttore.getAttribute('aria-describedby'), aiuto.getAttribute('id'));
+  assert.notEqual(interruttore.getAttribute('id'), altro.getAttribute('id'));
+  assert.deepEqual([interruttore.checked, interruttore.disabled], [true, false], 'accesa di serie');
+  assert.deepEqual([etichetta.textContent, aiuto.textContent],
+    ['Disegni sullo schermo', 'Mentre TALOS usa il computer vedi il bordo della finestra, i segni e la barra con «Ferma». Esc ferma sempre TALOS, anche con i disegni spenti.']);
+  assert.deepEqual([TESTI.it['computer.common.stop'], TESTI.en['computer.common.stop']], ['Ferma', 'Stop'], 'la parola del pulsante vero della barra');
+  impostaLingua('en');
+  for (const f of lingua) f();
+  assert.deepEqual([etichetta.textContent, aiuto.textContent],
+    ['Drawings on the screen', 'While TALOS uses the computer you see the window border, the marks and the bar with "Stop". Esc always stops TALOS, even with the drawings off.']);
+  impostaLingua('it');
+});
+
+test('CU-IMP-08 spegnerli manda solo il loro campo; un salvataggio rifiutato li rimette com\'erano e lo dice solo nella loro riga', async () => {
+  impostaLingua('it');
+  const { doc, pannello } = finestra();
+  const srv = server({ acceso: true, disegni: true });
+  montaComputerUseImpostazione({ documento: doc, fetchFn: srv.fetchFn });
+  await attesa();
+  const { aiuto, interruttore } = rigaDisegni(pannello);
+  const sopra = pannello.querySelector('[data-setting-row="computerUseToggle"]');
+  interruttore.checked = false;
+  interruttore.dispatchEvent(new Event('change'));
+  await attesa();
+  assert.deepEqual(srv.chiamate.at(-1), { url: '/api/v1/computer-use/settings', metodo: 'POST', corpo: { disegni: false } });
+  assert.equal(interruttore.checked, false);
+  assert.equal(sopra.querySelector('input.talos-switch').checked, true, 'l\'uso del computer resta acceso');
+  srv.rifiuta = true;
+  interruttore.checked = true;
+  interruttore.dispatchEvent(new Event('change'));
+  await attesa();
+  assert.equal(interruttore.checked, false, 'lo stato lo scrive solo il server');
+  assert.equal(aiuto.textContent, TESTI.it['computer.settings.notSaved']);
+  assert.equal(sopra.querySelector('.talos-setting__help').textContent, TESTI.it['computer.settings.help']);
+});
+
+test('CU-IMP-09 con l\'uso del computer spento la riga c\'è ma non si tocca, e la scelta salvata si vede; riacceso, torna viva', async () => {
+  impostaLingua('it');
+  const { doc, pannello } = finestra();
+  montaComputerUseImpostazione({ documento: doc, fetchFn: server({ acceso: false, disegni: false }).fetchFn });
+  await attesa();
+  const { interruttore } = rigaDisegni(pannello);
+  assert.deepEqual([interruttore.disabled, interruttore.checked], [true, false]);
+  const sopra = pannello.querySelector('input.talos-switch');
+  sopra.checked = true;
+  sopra.dispatchEvent(new Event('change'));
+  await attesa();
+  assert.deepEqual([interruttore.disabled, interruttore.checked], [false, false], 'accendere l\'uso del computer non riaccende i disegni');
 });
 
 /* Decisione 331 (07/11/2026), secondo giro: tre mutanti del revisore del codice sopravvivevano (M03 id del segno tolto, M05 conteggio

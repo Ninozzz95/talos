@@ -232,7 +232,7 @@ export default defineConfig({
   // L3-11 (D13, 13/10/2026): le sonde scritte per il 4174 restano fuori, anche con TALOS_HARNESS_UI_BASE_URL; rientrano solo con
   // TALOS_SONDE_4174=1 (`tests/browser/sonde-4174.mjs`). `testIgnore` e non `grepInvert`: un --grep-invert da riga di comando lo
   // sostituirebbe.
-  testIgnore: ['lab-bootstrap.spec.mjs', '_confronto-exa.spec.mjs', '_confronto-fase1.spec.mjs', ...ignoraSonde4174()],
+  testIgnore: ['**/evoluzione-wow.spec.mjs', 'lab-bootstrap.spec.mjs', '_confronto-exa.spec.mjs', '_confronto-fase1.spec.mjs', ...ignoraSonde4174()],
   timeout: 30_000,
   expect: { timeout: 5_000 },
   fullyParallel: false,

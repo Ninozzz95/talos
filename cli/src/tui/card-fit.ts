@@ -12,7 +12,9 @@ const indentOf=(row:CardRow)=>{const text=textOf(row).replace(/^│/u,'');return
 
 export function fitCardRows(rows:readonly CardRow[],height:number):CardRow[]{
   if(rows.length<=height||height<3)return[...rows];
-  const last=rows.length-1;const keep=new Set([0,last]);
+  /* row 316: the rows that say how to leave the card or come back to it (`pin`) stay with the title and the closing row */
+  const last=rows.length-1;const pinned=rows.flatMap((row,index)=>index>0&&index<last&&row.some(segment=>segment.pin)?[index]:[]).slice(-(height-2));
+  const keep=new Set([0,last,...pinned]);
   /* the choices, each with the rows that belong to it */
   const groups:number[][]=[];
   rows.forEach((row,index)=>{
@@ -20,13 +22,13 @@ export function fitCardRows(rows:readonly CardRow[],height:number):CardRow[]{
     if(row.some(segment=>segment.action))groups.push([index]);
     else if(groups.length&&groups.at(-1)!.at(-1)===index-1&&textOf(row).trim()!=='│'&&indentOf(row)>=DESCRIPTION_FROM)groups.at(-1)!.push(index);
   });
-  let room=height-2;
+  let room=height-2-pinned.length;
   const take=(group:readonly number[])=>{for(const index of group)keep.add(index);room-=group.length;};
   const fits=(group:readonly number[]|undefined)=>group!==undefined&&group.length<=room;
   const selected=Math.max(0,groups.findIndex(group=>textOf(rows[group[0]!]!).includes(' › ')));
   if(groups[selected]){
     /* the selected choice comes first, cut to its own row if even that is too tall */
-    const own=groups[selected];take(own.length<=room?own:own.slice(0,1));
+    const own=groups[selected];take(own.length<=room?own:own.slice(0,room>0?1:0));
     for(let step=1,open=true;open;step+=1){
       open=false;
       if(fits(groups[selected+step])){take(groups[selected+step]!);open=true;}

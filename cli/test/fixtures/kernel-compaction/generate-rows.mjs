@@ -11,10 +11,11 @@
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { removeTemp, withCleanup } from '../../support/remove-temp.ts';
 
 const root = process.argv[2];
 const out = process.argv[3];
@@ -56,7 +57,7 @@ const COMPACTION = (row) => typeof row?.tipo === 'string' && row.tipo.startsWith
 /* judge v1610 (v1607): every folder made here is removed at the end of the run, whatever happens (one run had left 51 in the owner's TEMP) */
 const folders = [];
 const folder = (prefix) => { const made = mkdtempSync(join(tmpdir(), prefix)); folders.push(made); return made; };
-const removeFolders = () => { for (const made of folders.splice(0)) rmSync(made, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); };
+const removeFolders = async () => { for (const made of folders.splice(0)) await removeTemp(made); };
 const base = (cap, window) => ({ cartella: folder('talos-kernel-rows-'), modello: 'z-ai/glm-5.3-flash', chiave: 'fake',
   contestoDelProgetto: 'Project files:\n', scartoMisurato: 0, ...(cap ? { tettoCompattazioneToken: cap } : {}), ...(window ? { finestraToken: window } : {}) });
 
@@ -113,13 +114,13 @@ const SCENES = [
   ['adopted-after-refusal-cap-8k', () => refusedWithPrepared(8_000)],
 ];
 const scenes = {};
-try {
+await withCleanup(async () => {
   for (const [name, make] of SCENES) {
     if (only.size && !only.has(name)) continue;
     const [key, value] = await scene(name, await make());
     scenes[key] = value;
   }
-} finally { removeFolders(); }
+}, removeFolders);
 const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
 const sha = (p) => createHash('sha256').update(readFileSync(join(root, p))).digest('hex');
 const fixture = {

@@ -26,8 +26,8 @@ async function talos(args:string[],extra:Record<string,string>={}){
 }
 /* Judge v1534/v1579 («one line», step 3): `-p` runs the folder's code, so in a folder nobody decided it stops on trust
    (PROJECT_TRUST_REQUIRED, cure b) before it reaches the credential store or the key; doctor and `provider test` do not. Each `-p`
-   below runs after the folder is decided, as a person would; `talos project trust` says «already trusted» the second time. */
-async function decided(){const r=await profile.talos(['project','trust','--include-nested'],60_000);assert.equal(r.status,0,`project trust failed: ${r.stdout}${r.stderr}`);}
+   below runs after the folder is decided. */
+async function decided(){await profile.trustProject();}
 function json(stdout:string){try{return JSON.parse(stdout);}catch{throw new Error(`not JSON: ${stdout.slice(0,400)}`);}}
 
 test('s16 · the acceptance profile is a test profile on the memory store',()=>{

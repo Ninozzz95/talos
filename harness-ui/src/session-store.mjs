@@ -1504,39 +1504,28 @@ export function avanziDellaRinumerazione({ cartellaStore, sessionId, nomi = [] }
 }
 
 /*
- * ⭐⭐⭐ 24/09/2026 — F2-bis, corsia A: IL JOURNAL SI LEGGE A STREAM, RIGA PER RIGA. Fino a stamattina
- * `leggiRegistro` faceva `readFile(percorso, 'utf8')` + `split('\n')`: TUTTO il file in una stringa, poi tutte
- * le righe, poi tutti i record, vivi insieme (RSS 4,4× la taglia del file, banco F2 §2.7). E una stringa V8
- * non supera 2^29-24 caratteri (~512 MiB): col formato di oggi il replay MORIVA a ~218 turni con
- * «Invalid string length» (3 giri su 3 a 300 turni, banco F2 §2.7) e il riavvio del 4174 perdeva la sessione
- * («lettura-fallita» in `ripristina`), senza che nessun test lo dicesse. Oltre c'era il muro di `fs.readFile`
- * a 2 GiB (`ERR_FS_FILE_TOO_LARGE`; doc Node v24 `errors`, letta il 24/09/2026 via ctx7
- * `/websites/nodejs_latest-v24_x_api`: «consider using fs.createReadStream() to read the file in chunks»).
- *
- * ⇒ Qui una sola strada per tutti: `leggiRegistroAStream` (la porta per il registro, corsia B) consegna ogni
- *   record a `perRiga` appena la sua riga è parsata e lo lascia andare; `leggiRegistro` è la stessa lettura
- *   con un `perRiga` che accumula — stesso contratto di prima (array, `riparazione` non enumerabile), ma il
- *   muro della stringa non c'è più. Forma presa dalla doc Node v24 `readline` (letta il 24/09/2026 via ctx7):
- *   `createInterface({ input: createReadStream(...), crlfDelay: Infinity })` + evento `'line'` + attesa
- *   della chiusura — «Performance is not on par with the traditional 'line' event API. Use 'line' instead for
- *   performance-sensitive applications» (§ `rl[Symbol.asyncIterator]()`), e «The 'line' event is also emitted
- *   if new data has been read from a stream and that stream ends without a final end-of-line marker» — per
- *   questo l'ultima riga spezzata ARRIVA come riga, e la coda incerta si riconosce dall'ultimo byte del file
- *   letto PRIMA di aprire lo stream, non dal lettore. ⛔ La doc dice anche che «Errors in the input stream are
- *   not forwarded» dall'iteratore: qui l'errore dello stream si ascolta a mano e diventa `SESSION_STORE_READ_FAILED`.
- * ⛔ Lo stream si apre con `end: dimensione - 1` (inclusivo): la lettura vede la fotografia del file al via,
- *   coerente con l'ultimo byte già guardato, anche se qualcosa lo allunga nel frattempo.
- * ⭐ Lo stesso nei concorrenti (letti nel codice, 24/09/2026): Hermes legge i JSONL di Claude/Codex riga per
- *   riga (`hermes_cli/foreign_sessions.py:49-56` `for line in f: … json.loads(line)`), mai il file intero.
- *
- * Contratto di `perRiga(record, { indice, byte })`: SINCRONA (il ritorno si guarda solo per `false` =
- * «fermati qui», che chiude lo stream e ritorna `interrotta:true`); `byte` è la taglia della riga in UTF-8
- * SENZA il fine riga; un'eccezione di `perRiga` ferma la lettura e arriva al chiamante così com'è, senza
- * toccare il file. Un errore lo si lancia; un lavoro asincrono lo si accumula e lo si fa dopo.
- * ⛔ 22/10/2026: NON più `readline`, che spezzava anche su U+2028 e U+2029 (vedi `rigaDelGiornale`): le righe si dividono a mano
- *   SOLO su `\n`, togliendo un `\r` finale (parità con `crlfDelay: Infinity` e con lo `split('\n')` di prima). L'ultima riga senza
- *   `\n` arriva lo stesso come riga, come faceva `readline` (la coda incerta la dice l'ultimo byte, guardato prima).
+ * F2-bis (24/09/2026). Un journal può superare i limiti di una stringa V8 e di readFile.
+ * Un solo parser per entrambi i lettori. perRiga è sincrona, false interrompe la lettura,
+ * un'eccezione arriva al chiamante senza riparare. La lunghezza in byte esclude il fine riga.
+ * Solo LF separa le righe, con CR facoltativo. U+2028 e U+2029 devono restare nel testo.
+ * P9. Fino a un blocco si leggono i byte osservati allo stat, l'ultimo compreso. Oltre, o con uno stream iniettato, la verifica resta separata.
  */
+const BLOCCO_DIARIO = 64 * 1024;
+
+async function leggiBloccoDiario(percorso, dimensione) {
+  const blocco = Buffer.allocUnsafe(dimensione);
+  const fh = await fsp.open(percorso, 'r'); // never a synchronous open here: velocita-zero-sync counts them
+  try {
+    let letti = 0;
+    while (letti < dimensione) {
+      const { bytesRead } = await fh.read(blocco, letti, dimensione - letti, letti);
+      if (bytesRead === 0) throw erroreCodaIncerta();
+      letti += bytesRead;
+    }
+    return blocco;
+  } finally { await fh.close(); }
+}
+
 function inCodaDelPercorso(percorso, lavoro) {
   const precedente = codeDiScrittura.get(percorso) ?? Promise.resolve();
   const corrente = precedente.catch(() => {}).then(lavoro);
@@ -1557,15 +1546,22 @@ async function leggiAStreamInterna(percorso, sessionId, perRiga, deps = {}, cart
     throw erroreDiLettura(errore);
   }
   if (dimensione === 0) return { record: 0, byte: 0, riparazione: null, interrotta: false };
-  let terminato;
-  try { terminato = leggiByteDa(percorso, dimensione - 1, 1)[0] === 10; }
-  catch (errore) { throw erroreDiLettura(errore); }
+  let terminato, blocco;
+  try {
+    if (dimensione <= BLOCCO_DIARIO && !deps.createReadStreamFn) blocco = await leggiBloccoDiario(percorso, dimensione);
+    terminato = (blocco ?? leggiByteDa(percorso, dimensione - 1, 1)).at(-1) === 10;
+  } catch (errore) {
+    // The file got shorter between its size and the read, and no record was handed out yet: start over, once.
+    if (errore?.code === 'SESSION_STORE_AMBIGUOUS' && !deps.riletto) return leggiAStreamInterna(percorso, sessionId, perRiga, { ...deps, riletto: true }, cartellaStore);
+    throw erroreDiLettura(errore);
+  }
 
   let indice = 0;
   let letti = 0;
   let rottaPendente = false; // una riga non parsabile: è un crash a metà append solo se resta l'ULTIMA
   let fermata = null;        // { errore } | { interrotta: true }
-  const input = createReadStreamFn(percorso, { encoding: 'utf8', end: dimensione - 1 });
+  const input = blocco ? Readable.from(blocco.toString('utf8'))
+    : createReadStreamFn(percorso, { encoding: 'utf8', end: dimensione - 1 });
   const ferma = (esito) => {
     if (fermata) return;
     fermata = esito;

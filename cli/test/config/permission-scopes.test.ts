@@ -74,7 +74,7 @@ async function originsRows(paths:unknown,project:string){
   /* F-P-004 (09/10/2026): `config origins` shows what a session applies, and a session applies the project's file only in a
      trusted project; these scopes are read as a trusted project's, as a session would. */
   const home=path.join(project,'..','home');fs.mkdirSync(home,{recursive:true});
-  assert.equal(await runProjectCommand({invocation:{outputFormat:'json'},io:{writeOut(){},writeErr(){},stdinIsTTY:false,stdoutIsTTY:false,readStdin:async()=>''},projectRoot:project,paths} as never,['trust'],{homeDir:home}),0);
+  assert.equal(await runProjectCommand({invocation:{outputFormat:'json'},io:{writeOut(){},writeErr(){},stdinIsTTY:true,stdoutIsTTY:true,readStdin:async()=>'',readLine:async()=>'y'},projectRoot:project,paths} as never,['trust'],{homeDir:home}),0);
   const code=await runConfigCommand({invocation:{outputFormat:'json'},io:{writeOut:(text:string)=>out.push(text),writeErr(){},stdinIsTTY:false,stdoutIsTTY:false,readStdin:async()=>''},projectRoot:project,paths} as never,['origins']);
   assert.equal(code,0);
   return JSON.parse(out.join('')) as Array<{path:string;value:unknown;origin:unknown}>;

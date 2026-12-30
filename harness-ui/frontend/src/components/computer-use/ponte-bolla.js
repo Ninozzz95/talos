@@ -20,6 +20,7 @@
  *   scelte; Ferma e messaggio solo per la sessione detta alla bolla o una che il ponte segue. Una scelta che vuole l'elenco aperto resta nella chat.
  */
 import { CANALE_BOLLA, leggiMessaggio } from './bolla-protocollo.js';
+import { creaRipresa } from './ripresa-bolla.js';
 /* Giro 4 della bolla (13/11, CU-23): la pagina principale monta del computer use SOLO questo ponte (FE-070). Il movimento ridotto che dice al server (reperto 17)
    passa di qui, non da un secondo import della regia. */
 export { motoRidottoDa } from './bolla-messaggi.js';
@@ -28,6 +29,7 @@ const SEGNALE = 'talos.computer-use-sessione';
 const FINE_STORIA = 'talos.fine-rigiocata';
 const COMPUTER_USE_CONCLUSO = new Set(['talos.computer-use-esito', 'talos.computer-use-fermato']);
 const testoPieno = (v) => typeof v === 'string' && v.length > 0;
+const fai = (f, ...a) => { try { f?.(...a); } catch { /* l'azione dice da sé il suo errore */ } };
 /* Revisione delle cure piccole, difetto 1: quante posizioni di chat dimenticate si ricordano (la più vecchia esce per prima). */
 const RICORDO_MASSIMO = 50;
 
@@ -51,7 +53,7 @@ export function creaPonteBolla({ apri = (nome) => new BroadcastChannel(nome), as
   let assente = false;
   let sessioneDellaBolla = null;
   /** requestId → { sessione, chiave, scelte }: le carte mostrate alla bolla e non ancora risolte */
-  const carte = new Map();
+  const carte = new Map(); const ripresa = creaRipresa();
   /** id → { ultima: sequenza più alta vista o null, giro, computerUse, caduta: l'ascolto è caduto e non si riapre finché non si rivede dal vivo, lasciata: orologio } */
   const chat = new Map();
   /** id → ultima sequenza vista, delle chat dimenticate più di recente: al massimo RICORDO_MASSIMO, in ordine d'inserimento (MDN `Map`). */
@@ -72,9 +74,9 @@ export function creaPonteBolla({ apri = (nome) => new BroadcastChannel(nome), as
     return s;
   };
 
-  const fai = (f, ...a) => { try { f?.(...a); } catch { /* l'azione dice da sé il suo errore */ } };
   function dallaBolla(m) {
     if (!azioni || !m || typeof m !== 'object') return;
+    if (m.tipo === 'pronta') { const r = ripresa.messaggio((id) => carte.has(id)); if (r) canale.postMessage(r); return; }
     if (m.tipo === 'risposta') {
       const c = testoPieno(m.id) ? carte.get(m.id) : null;
       if (!c || typeof m.valore !== 'string' || !c.scelte.has(m.valore)) return;
@@ -98,7 +100,7 @@ export function creaPonteBolla({ apri = (nome) => new BroadcastChannel(nome), as
       sessioneDellaBolla = sessione;
       canale.postMessage({ tipo: 'sessione', sessionId: sessione });
     }
-    canale.postMessage(messaggio);
+    canale.postMessage(ripresa.segna(messaggio, sessioneDellaBolla));
   }
 
   /** Dal vivo verso la bolla: il computer use, e la sua carta finché il server non la risolve (risolta da qui, dalla chat o da un altro schermo). */
@@ -110,7 +112,7 @@ export function creaPonteBolla({ apri = (nome) => new BroadcastChannel(nome), as
       carte.set(evento.requestId, { sessione, chiave: c.chiave, scelte: new Set(c.opzioni.map((o) => o.label)) });
       manda({ tipo: 'domanda', id: evento.requestId, porta: 'domanda', dati: { testo: c.testo, opzioni: c.opzioni } }, sessione);
     } else if (evento.type === 'UserQuestionResolved' && carte.delete(evento.requestId)) manda({ tipo: 'chiudi-domanda', id: evento.requestId }, sessione);
-    else if (evento.type === 'RunFinished' || evento.type === 'RunError') for (const [id, k] of carte) if (k.sessione === sessione) carte.delete(id);
+    else if (evento.type === 'RunFinished' || evento.type === 'RunError') { ripresa.dimentica(sessione ?? sessioneDellaBolla); for (const [id, k] of carte) if (k.sessione === sessione) carte.delete(id); }
   }
 
   /** Aggiorna gli indicatori della sessione. Falso se la sequenza è già passata (doppione da non inoltrare). */
@@ -233,7 +235,7 @@ export function creaPonteBolla({ apri = (nome) => new BroadcastChannel(nome), as
         const s = spenta === null ? null : chat.get(spenta);
         if (s) { s.giro = false; s.computerUse = false; }
         scegli();
-        if (spenta !== null) dimentica(spenta);
+        if (spenta !== null) { dimentica(spenta); ripresa.dimentica(spenta); }
         return;
       }
       scegli();

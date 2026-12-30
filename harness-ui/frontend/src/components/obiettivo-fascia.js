@@ -331,6 +331,7 @@ export function aggiornaFasciaObiettivo(fascia, { obiettivo, tetti = null, scelt
   fascia.dataset.stato = stato;
   const [primo, ...resto] = pezziDellaTestata(obiettivo, tetti);
   fascia.forte.textContent = [primo, ...resto].join(' · ');
+  fascia.forte.title = obiettivo.ciclo?.token > 0 ? t('consumo.agenti.compresi') : ''; // riga 89
   fascia.corto.textContent = senzaInganni(obiettivo.testo);
   fascia.corto.title = senzaInganni(obiettivo.testo);
   fascia.riprendiEl.hidden = !(stato === 'in-pausa' || stato === 'bloccato');

@@ -143,14 +143,14 @@ import { execFile } from 'node:child_process';
 import { ARGOMENTI_DIFF_SICURI, argomentiGitSicuri } from './kernel/git-sicuro.mjs';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { rm, stat, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import { isPathInside } from './path-policy.mjs';
 import { indirizziPerIlDispositivo, indirizzoPerIlDispositivo } from './remoto/indirizzo-git.mjs';
 import { createProcessPolicy } from './process-policy.mjs';
-import { cartellaScratchAttesa } from './scratch.mjs';
+import { cartellaScratchAttesa, fuoriDaOgniDeposito, radiceScratch } from './scratch.mjs';
 import { ogniResolveFermaGit } from './git-sonda-resolve.mjs'; import { accessoEffettivo, aiutantiDaFissare, elencoENomi, improntaFuoriDalDeposito, motivoUnico, nienteInviato, perche, rifiutoDelControllo, rifiutoPerLeImpostazioni } from './git-invio-accesso.mjs'; import { valoriPerLaCarta } from './git-invio-carta.mjs';
 
 /**
@@ -301,9 +301,10 @@ function nomiDeiGanci(stdout) {
  * o la riscrive, manca la prova col nonce e l'invio non torna mai ok.
  */
 async function preparaGanciDInvio(quanti) {
-  const cartella = (await mkdtemp(join(tmpdir(), 'talos-invio-'))).replace(/\\/gu, '/');
-  await writeFile(`${cartella}/pre-push`, ['#!/bin/sh', controlloDInvioSh(quanti, null), 'talos_invio "$@"', ''].join('\n'), { mode: 0o700 });
-  return { cartella, via: () => rm(cartella, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {}) };
+  const cartella = (await cartellaScratchAttesa('talos-invio-')).replace(/\\/gu, '/');
+  const via = () => rm(cartella, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {});
+  try { await writeFile(`${cartella}/pre-push`, ['#!/bin/sh', controlloDInvioSh(quanti, null), 'talos_invio "$@"', ''].join('\n'), { mode: 0o700 }); } catch (errore) { await via(); throw errore; }
+  return { cartella, via };
 }
 /** A2 giro 17 (Z1): le righe di stderr scritte da git e dai ganci locali; quelle `remote:` le scrive il remoto e non contano. */
 const righeLocaliDi = (stderr) => String(stderr ?? '').split('\n').map((l) => l.replace(/\r$/u, '')).filter((l) => !l.startsWith('remote:'));
@@ -1153,8 +1154,8 @@ export function creaServizioGit({
       allowedExecutables: ['git'],
       cwdRoot: cartella,
       /* A2 giro 17: gli indirizzi controllati dell'invio arrivano al gancio di TALOS nell'ambiente (`TALOS_INVIO_<i>`), mai in un file */
-      envAllowlist: ambiente ? [...AMBIENTE_REMOTO, ...Object.keys(ambiente).filter((k) => /^(TALOS_INVIO_(\d{1,3}|PROVA)|GIT_ALLOW_PROTOCOL|GIT_CEILING_DIRECTORIES)$/u.test(k))]
-        : [...AMBIENTE_GIT, ...Object.keys(ambienteLocale ?? {}).filter((k) => k === 'GIT_CEILING_DIRECTORIES')],
+      envAllowlist: ambiente ? [...AMBIENTE_REMOTO, ...Object.keys(ambiente).filter((k) => /^(TALOS_INVIO_(\d{1,3}|PROVA)|GIT_ALLOW_PROTOCOL|GIT_CEILING_DIRECTORIES|GIT_DIR)$/u.test(k))]
+        : [...AMBIENTE_GIT, ...Object.keys(ambienteLocale ?? {}).filter((k) => k === 'GIT_CEILING_DIRECTORIES' || k === 'GIT_DIR')],
     });
     return new Promise((esci) => {
       const figlio = policy.execFile('git', argomenti, {
@@ -1468,16 +1469,15 @@ export function creaServizioGit({
   async function segretiPrimaDellInvio(cartella, sha, indirizzi, chiaviDelDeposito, chiaviFuori, ambienteDiRete) {
     const suTutti = [];
     const irraggiungibili = []; const fermi = []; // fermi: git morto da solo prima della rete (git-invio-accesso.mjs), o null
-    /* giro 25 (M2, M3): per un indirizzo http(s) `--get-url` e `ls-remote` girano in una cartella NEUTRA appena creata, con
-       GIT_CEILING_DIRECTORIES sul genitore: git non trova nessun deposito e legge solo system, global e la riga di comando (le chiavi
-       fissate). Un insteadOf o una chiave http scritti nel deposito durante il controllo non agiscono: il controllo e il push usano lo
+    /* giro 25 (M2, M3): per un indirizzo http(s) `--get-url` e `ls-remote` girano in una cartella NEUTRA appena creata (`fuoriDaOgniDeposito`):
+       git legge solo system, global e la riga di comando (le chiavi fissate). Un insteadOf o una chiave http scritti nel deposito durante il controllo non agiscono: il controllo e il push usano lo
        stesso indirizzo, e nessuna chiave a percorso del deposito (sslCAPath, sslCert...) entra nel viaggio di rete del controllo. */
-    const neutra = indirizzi.some((u) => ['http', 'https'].includes(protocolloDi(u))) ? (await mkdtemp(join(tmpdir(), 'talos-controllo-'))).replace(/\\/gu, '/') : null;
+    const neutra = indirizzi.some((u) => ['http', 'https'].includes(protocolloDi(u))) ? (await cartellaScratchAttesa('talos-controllo-')).replace(/\\/gu, '/') : null;
     try {
     for (const u of indirizzi) {
       const fuori = neutra && ['http', 'https'].includes(protocolloDi(u));
       const [dovePer, chiavi] = fuori ? [neutra, chiaviFuori] : [cartella, chiaviDelDeposito]; // 0.2.9: fuori dal deposito, l'impronta di fuori
-      const soffitto = fuori ? { GIT_CEILING_DIRECTORIES: dirname(neutra) } : null;
+      const soffitto = fuori ? fuoriDaOgniDeposito(neutra) : null;
       /* A2 giro 13 pezzo 3 (B2): `ls-remote <indirizzo>` riscrive l'indirizzo con url.<base>.insteadOf, `push` no (l'indirizzo d'invio
          e gia quello finale): se la riscrittura porta altrove, quel remoto non si puo interrogare e si fa come se non avesse nulla. */
       const dove = await git(dovePer, [...chiavi, 'ls-remote', '--get-url', '--', u], { tollera: true, ambiente: soffitto });
@@ -2874,7 +2874,7 @@ export function creaServizioGit({
            vince sulla configurazione), e cosi sshCommand se il deposito ne ha uno; ogni altro cambio del programma dopo il push non torna ok. */
         const nonce = randomBytes(16).toString('hex');
         const gancio = `talos-invio-${nonce.slice(0, 8)}`;
-        const nessunaCartella = join(tmpdir(), `talos-nessun-gancio-${nonce}`).replace(/\\/gu, '/');
+        const nessunaCartella = join(radiceScratch(), `talos-nessun-gancio-${nonce}`).replace(/\\/gu, '/');
         /* A2 giro 18 (A2): se git ha i ganci da configurazione lo dice la sua VERSIONE, mai il deposito. Con git 2.54+ e la lista dei
            ganci illeggibile (un `hook.<n>.event` senza comando la fa uscire 128) l'invio NON parte: un ripiego sul file lascerebbe girare
            i ganci da configurazione. Il file serve solo a un git che davvero non li conosce. */

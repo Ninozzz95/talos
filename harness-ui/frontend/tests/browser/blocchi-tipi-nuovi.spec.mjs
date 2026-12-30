@@ -8,7 +8,7 @@ import { expect, test } from '@playwright/test';
 
 const ID = 'chat-blocchi-v2';
 const RECINTO = (corpo) => `Ecco:\n\n\`\`\`talos-blocco\n${corpo}\n\`\`\`\n\nFine.`;
-const CURSORE = 'root = Cursore("sconto", "Sconto sui modelli in rete", {id: "sconto", etichetta: "Sconto sui modelli in rete", min: 0, max: 60, passo: 5, valore: 30}, [{id: "voce", titolo: "Voce"}, {id: "spesa", titolo: "Spesa"}], [["Modelli in rete", 412], ["Elettricità", 180.5]], "spesa * (1 - sconto / 100)", "soldi")';
+const CURSORE = 'root = Cursore("sconto", "Sconto sui modelli in rete", {id: "sconto", etichetta: "Sconto sui modelli in rete", min: 0, max: 60, passo: 5, valore: 30, valuta: "EUR"}, [{id: "voce", titolo: "Voce"}, {id: "spesa", titolo: "Spesa"}], [["Modelli in rete", 412], ["Elettricità", 180.5]], "spesa * (1 - sconto / 100)", "soldi")';
 const METRICHE = 'root = Metriche("mese", "Ottobre", [{nome: "Spesa di ottobre con un nome lungo che deve restare intero", valore: 675.3, formato: "soldi", verso: "su", nota: "+12% su settembre"}, {nome: "Richieste", valore: 214}])';
 const CONFRONTO = 'root = Confronto("dove", null, [{nome: "In rete", pro: ["Modelli più grandi", "Niente da installare"], contro: ["Costa a ogni richiesta"]}, {nome: "Locale", pro: ["Privato"]}, {nome: "Ibrido", pro: ["Il meglio dei due"], contro: ["Più da configurare"]}])';
 const DIAGRAMMA = 'root = Diagramma("giro", "Il giro", [{id: "m", testo: "Messaggio"}, {id: "k", testo: "Kernel"}, {id: "t", testo: "Attrezzi"}, {id: "r", testo: "Risposta"}], [{da: "m", a: "k"}, {da: "k", a: "t", testo: "chiama"}, {da: "t", a: "k"}, {da: "k", a: "r"}])';
@@ -46,7 +46,9 @@ test('UIG-7.R1 il cursore si muove col mouse e con le frecce, il risultato cambi
   const totale = blocco.locator('.gu-totale');
   await expect(totale).toHaveText('Totale: 414,75 €');
   const richieste = [];
-  page.on('request', (r) => { if (!r.url().includes('/events')) richieste.push(`${r.method()} ${r.url()}`); });
+  // the page's own notification poll can land here by chance: it is not the slider's
+  const delProgramma = (r) => r.url().includes('/events') || (r.method() === 'GET' && new URL(r.url()).pathname === '/api/v1/notifications');
+  page.on('request', (r) => { if (!delProgramma(r)) richieste.push(`${r.method()} ${r.url()}`); });
   const input = blocco.locator('input[type=range]');
   await input.focus();
   await page.keyboard.press('ArrowRight'); // passo 5: 30 → 35

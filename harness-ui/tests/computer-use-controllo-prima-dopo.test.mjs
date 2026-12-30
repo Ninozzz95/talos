@@ -101,7 +101,7 @@ test('374 (ii) — un processo in sottofondo cambia i file DOPO il controllo: il
     writeFileSync(b.luoghi, LUOGHI_ESTRANEI);
     const impostazione = creaImpostazioneComputerUse({ file: b.impostazione, custode: b.custode, avvisa: () => {} });
     assert.equal(impostazione.acceso(), false, 'acceso() dalla versione approvata');
-    assert.deepEqual(await impostazione.leggi(), { acceso: false });
+    assert.deepEqual(await impostazione.leggi(), { acceso: false, disegni: true });
     const luoghi = creaRegistroLuoghi({ file: b.luoghi, custode: b.custode });
     assert.deepEqual(await luoghi.perIlCiclo(), { domini: ['example.com'], app: [] }, 'i luoghi dalla versione approvata');
     /* il comando dopo trova il cambio e lo rimette */

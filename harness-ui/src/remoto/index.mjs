@@ -10,20 +10,19 @@
  * Le impostazioni stanno in un file della cartella dei dati (non sono segreti); le chiavi nel portachiavi (`identita.mjs`).
  */
 
-import { randomBytes } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { creaAccoppiamento } from './accoppiamento.mjs';
 import { creaCartelleDeiDispositivi } from './cartelle-dispositivi.mjs';
-import { creaElencoDispositivi, svegliaValida } from './dispositivi.mjs';
+import { creaElencoDispositivi, inParte, nonProtetto, svegliaValida } from './dispositivi.mjs';
 import { creaFileDeiDispositivi } from './file-dispositivi.mjs';
 import { creaIdentitaRemoto } from './identita.mjs';
 import { creaOperazioni } from './operazioni.mjs';
 import { creaServizioRemoto } from './servizio.mjs';
 import { analizzaIndirizzoRelay, avviaTrasportoIroh, relaySenzaGettone } from './trasporto-iroh.mjs';
 import qrcode from 'qrcode-generator';
-import webpush from 'web-push';
 import { creaSveglia } from './sveglia.mjs';
+import { scriviImpostazioniRemoto } from './impostazioni-su-disco.mjs';
 
 function errore(code, message) {
   return Object.assign(new Error(message), { code });
@@ -91,16 +90,33 @@ export function svegliaPerOfferta(o, { svegliatore } = {}) {
   return true;
 }
 
+/** Riga 132: ogni passo di una revoca si fa, l'errore si dice alla fine. Un archivio fuori uso non è «non collegato»; coi telefoni fuori uso le cartelle non si toccano. */
+function raccogliGuasti(archivi) {
+  const scegliPrima = () => errore('REMOTE_DEVICES_CHANGED_AGAIN', 'The remote access data was changed outside TALOS: choose in Settings on this computer first.');
+  const g = { guasto: null, dopo: (e) => {
+    const c = archivi?.cambiati(); if (c?.chiusi && e?.code === 'REMOTE_DEVICE_UNKNOWN') throw scegliPrima();
+    g.guasto = c && ['REMOTE_DEVICES_UNREADABLE', 'REMOTE_DEVICES_CHANGED_AGAIN'].includes(e?.code) ? scegliPrima() : nonProtetto(e);
+  } };
+  return g;
+}
+
+// Only an actual notification needs this dependency. The caller already awaits delivery.
+async function inviaNotifica(iscrizione, carico, opzioni) {
+  const { default: webpush } = await import('web-push');
+  return webpush.sendNotification(iscrizione, carico, opzioni);
+}
+
 export function creaRemoto({
   keyring, fileImpostazioni, fileTelefoni, chiama, sessionRegistry, iscriviConRigiocata, caricaIroh, nomePc = null,
   effimero = false, // 24/10/2026: portachiavi di prova in memoria ⇒ identità che rinasce a ogni avvio (`servizio.mjs`, `pair.ok`)
-  avviaTrasporto = avviaTrasportoIroh, fs = fsp, avvisa = () => {}, inviaWebPush = (i, c, o) => webpush.sendNotification(i, c, o),
+  avviaTrasporto = avviaTrasportoIroh, archivi = null, fs = archivi?.fs ?? fsp, avvisa = () => {}, inviaWebPush = inviaNotifica,
   /* R5.12 (owner 23/10/2026 sera): le cartelle dei dispositivi col consenso del PC. Senza i due file (chi crea il remoto senza dati,
      le prove vecchie) resta l'elenco di prima, `/api/v1/projects`. */
   fileConsensi = null, fileSegretoCartelle = null, cartelleAmmesse = [], cartelleEscluse = [],
   notifiche = null, // contratto «notifiche» 31/10/2026: il registro del PC, per notifications.* dal dispositivo
   luoghi = null, // 03/11/2026: i luoghi di «Consenti sempre», per computer-use.places.* dal dispositivo
   luoghiAccesiFn = null, // decisione 310 (06/11/2026): la scelta della persona dal vivo; spenta, computer-use.places.* non c'è
+  creazioniAcceseFn = null,
   cartellaChat = null, // Parte 4 (24/10/2026): la cartella di serie della Chat dei dispositivi, nei dati di TALOS
   chatImageStore = null, // D-5 (25/10/2026): l'archivio delle immagini della chat, lo stesso della finestra
   archivioAllegati = null, // decisione 47: gli allegati nei dati di TALOS, lo stesso della finestra
@@ -113,9 +129,8 @@ export function creaRemoto({
   const accoppiamento = creaAccoppiamento();
   let servizio = null;
   let trasporto = null;
-  let fermaSveglia = null;
-  let svegliatore = null;
-  let impostazioni = null;
+  let fermaSveglia = null, svegliatore = null;
+  let impostazioni = null, salvate = ''; // `salvate`: il testo dell'ultima versione letta o scritta
   let avvio = null;
   let ultimoErrore = null;
   const cartelle = fileConsensi && fileSegretoCartelle
@@ -142,7 +157,7 @@ export function creaRemoto({
     })
     : null;
   const bloccateDi = cartelle ? async (dispositivoId) => (await cartelle.consensiDi(dispositivoId)).filter((c) => c.bloccata).map((c) => c.percorso) : null;
-  const operazioniBase = creaOperazioni({ chiama, sessionRegistry, iscriviConRigiocata, cartelle, file, notifiche, luoghi, luoghiAccesiFn, bloccateDi });
+  const operazioniBase = creaOperazioni({ chiama, sessionRegistry, iscriviConRigiocata, cartelle, file, notifiche, luoghi, luoghiAccesiFn, creazioniAcceseFn, bloccateDi });
   /* D-3 del Mobile (25/10/2026, contratto Parte 2 «Revision 2»): un'offerta appena registrata sveglia il suo dispositivo (`f: 1`, poi
      il dispositivo chiede `file.offers`); collegato o no (B-2, revisione a blocco 7), finché non manda `device.seen` per quella sessione */
   file?.ascoltaOfferte((o) => { svegliaPerOfferta(o, { svegliatore }); });
@@ -195,23 +210,26 @@ export function creaRemoto({
       if (op === 'pc.forget') {
         /* Prima l'elenco (nessuna richiesta dopo questa passa), poi la risposta, POI la chiusura: chiudere prima perderebbe la
            risposta e il telefono non saprebbe se il PC l'ha dimenticato. */
-        const id = contesto.dispositivo.id;
-        await dispositivi.revoca(id, 'telefono');
-        await cartelle?.dimentica(id); // R5.12: dimenticato, nessuna sua cartella resta consentita
+        const id = contesto.dispositivo.id; let guasto = null; const dopo = (e) => { guasto = nonProtetto(e); }; // riga 132: ogni passo si fa, l'errore alla fine
+        await dispositivi.revoca(id, 'telefono').catch(dopo);
+        await cartelle?.dimentica(id).catch(dopo); // R5.12: dimenticato, nessuna sua cartella resta consentita
         await file?.dimenticaDispositivo(id); // R5.13: i suoi trasferimenti a metà e le sue offerte se ne vanno con lui
         svegliatore?.dimentica(id); // T5 (26/10): le sue sveglie non si raccontano più
         contesto.dopoLaRisposta(() => servizio?.revoca(id, 'telefono'));
+        if (guasto) throw guasto;
         return { dimenticato: true };
       }
       return operazioniBase.esegui(op, args, contesto);
     },
   };
 
-  const leggiImpostazioni = async () => {
-    if (impostazioni) return impostazioni;
-    let dati = null;
+  /* riga 132: chi sta per scrivere (`perScrivere`) parte dalla versione approvata di adesso, anche da un altro processo; mai sopra una modifica non salvata */
+  const leggiImpostazioni = async (perScrivere = false) => {
+    const mia = () => impostazioni && (!perScrivere || !archivi || JSON.stringify(impostazioni) !== salvate);
+    if (mia()) return impostazioni;
+    let dati = null; const prima = salvate;
     try { dati = JSON.parse(await fs.readFile(fileImpostazioni, 'utf8')); } catch (e) { if (e?.code !== 'ENOENT' && !(e instanceof SyntaxError)) throw e; }
-    impostazioni = { acceso: dati?.acceso === true, relay: relayValido(dati?.relay) };
+    if (prima === salvate && !mia()) { impostazioni = Object.assign(impostazioni ?? {}, { acceso: dati?.acceso === true, relay: relayValido(dati?.relay) }); salvate = JSON.stringify(impostazioni); }
     return impostazioni;
   };
   /* ⛔ Revisione a blocco 5 (24/10/2026, REV5-COL-2, S3): due salvataggi nello stesso millisecondo (l'«accendi» del QR e lo «spegni»)
@@ -221,16 +239,8 @@ export function creaRemoto({
      il nome temporaneo ha 8 byte casuali, come Hermes (`apps/desktop/electron/desktop-boot-preference.ts:66`, `randomUUID()`). */
   let filaSalvataggi = Promise.resolve();
   const salvaImpostazioni = () => {
-    const questo = filaSalvataggi.then(async () => {
-      await fs.mkdir(dirname(fileImpostazioni), { recursive: true });
-      const temporaneo = `${fileImpostazioni}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
-      try {
-        await fs.writeFile(temporaneo, JSON.stringify(impostazioni, null, 1), { encoding: 'utf8', mode: 0o600 });
-        await fs.rename(temporaneo, fileImpostazioni);
-      } catch (e) { await fs.rm(temporaneo, { force: true }).catch(() => {}); throw e; }
-    });
-    filaSalvataggi = questo.catch(() => {});
-    return questo;
+    let scritta; const questo = filaSalvataggi.then(() => scriviImpostazioniRemoto(fs, fileImpostazioni, () => { scritta = JSON.stringify(impostazioni); return impostazioni; })).then(() => { salvate = scritta; });
+    filaSalvataggi = questo.catch(() => {}); return questo;
   };
 
   /* ⛔ Revisione a blocco 4 (24/10/2026, REV4-C3b, S2): «spegni» mentre l'accensione era in corso azzerava `avvio`, ma l'avvio in volo
@@ -302,7 +312,7 @@ export function creaRemoto({
         relay: i.relay?.modo === 'proprio' ? { ...i.relay, url: relaySenzaGettone(i.relay.url) } : i.relay,
         pcId: trasporto?.id ?? null, inLinea: servizio?.inLinea() ?? [], ultimoErrore,
         /* 24/10/2026 (contratto col Mobile, tavola 1 del bozzetto remoto): il nome del PC, accanto al suo codice breve nella finestra */
-        nomePc: typeof nomePc === 'string' && nomePc ? nomePc : null,
+        nomePc: typeof nomePc === 'string' && nomePc ? nomePc : null, cambiati: archivi?.cambiati() ?? null, // riga 132: telefoni cambiati fuori da TALOS
         telefoni: elenco.map((v) => ({ ...v, inLinea: (servizio?.inLinea() ?? []).includes(v.id), percorso: servizio?.percorsi()[v.id] ?? null })),
         /* «Telefono avvisato» (contratto con la CLI, 26/10/2026, T5): l'ultima sveglia accettata per ogni telefono non revocato, in memoria */
         sveglie: (svegliatore?.ultimeSveglie() ?? []).flatMap((s) => {
@@ -317,7 +327,7 @@ export function creaRemoto({
 
     /** «Solo la prima volta» e l'interruttore. Cambiare relay a remoto acceso lo riavvia. */
     async imposta({ acceso, relay } = {}) {
-      const i = await leggiImpostazioni();
+      const i = await leggiImpostazioni(true);
       if (relay !== undefined) {
         const nuovo = relayValido(relay);
         if (!nuovo) throw errore('REMOTE_RELAY_INVALID', 'Choose the free servers or enter the address of your own server.');
@@ -340,8 +350,7 @@ export function creaRemoto({
         }
         await salvaImpostazioni();
       } else {
-        await salvaImpostazioni();
-        await ferma();
+        try { await salvaImpostazioni(); } finally { await ferma(); } // riga 132: «spegni» ferma il trasporto anche se il disco dice di no
       }
       return this.stato();
     },
@@ -351,7 +360,7 @@ export function creaRemoto({
      * dalla chat, owner 18/10/2026) NON lo accende — accendere resta della schermata.
      */
     async apriAccoppiamento({ soloSeAcceso = false } = {}) {
-      const i = await leggiImpostazioni();
+      const i = await leggiImpostazioni(true);
       if (!i.relay) throw errore('REMOTE_RELAY_NOT_CHOSEN', 'Choose how the device reaches this computer away from home first.');
       if (!i.acceso && soloSeAcceso) throw errore('REMOTE_OFF', 'Remote control is off: turn it on from the Connected devices screen.');
       /* ⛔ Revisione a blocco 4 (24/10/2026, REV4-C3a, S3): la stessa regola di D-C3 in `imposta` — «acceso» si salva solo DOPO
@@ -395,14 +404,14 @@ export function creaRemoto({
     rifiuta(id) { return servizio ? servizio.rifiuta(id) : false; },
     rinomina: (id, nome) => dispositivi.rinomina(id, nome),
     async revoca(id) {
-      const esito = servizio ? await servizio.revoca(id, 'pc') : await dispositivi.revoca(id, 'pc');
-      await cartelle?.dimentica(id); // R5.12
+      const g = raccogliGuasti(archivi), esito = await (servizio ?? dispositivi).revoca(id, 'pc').catch(g.dopo);
+      await cartelle?.dimentica(id).catch((e) => g.dopo(inParte(e))); // R5.12
       svegliatore?.dimentica(id); // T5 (26/10): le sue sveglie non si raccontano più
       await file?.dimenticaDispositivo(id); // R5.13
-      return esito;
+      if (g.guasto) throw g.guasto; return esito;
     },
     /** R5.12: le cartelle dei dispositivi (null se questo server non le ha) — per le rotte della finestra e il cancello delle rotte */
-    cartelle,
+    cartelle, archivi,
     /** R5.13: lo scambio di file (null senza le cartelle) — `registraOfferta`, `offerte`, `ascoltaOfferte` per l'attrezzo e la carta (corsa 2) */
     file,
     /** R2.1: ascolta i `remote.changed` (vedi `avvisaEAnnuncia`); torna la funzione che smette. Per lo stream della finestra. */

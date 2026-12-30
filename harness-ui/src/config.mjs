@@ -698,6 +698,7 @@ export function loadConfig(
     modelsDevUrl: parseModelsDevUrl(env.TALOS_HARNESS_UI_MODELS_DEV_URL),
     /* 0.2.2 (SignPath, brief «rete spegnibile»): `off` spegne il catalogo pubblico di OpenRouter e lo tiene spento (`catalogo-pubblico.mjs`) */
     catalogoPubblicoSpento: parseCatalogoPubblico(env.TALOS_HARNESS_UI_CATALOGO_PUBBLICO) || fuoriLineaDallAmbiente(env.TALOS_OFFLINE),
+    fuoriLinea: fuoriLineaDallAmbiente(env.TALOS_OFFLINE), // cura 029: models.dev resta senza rete
     claudeCodeEsterno: env.TALOS_HARNESS_UI_CLAUDE_CODE_ESTERNO === '1' && !fuoriLineaDallAmbiente(env.TALOS_OFFLINE),
     llamaServerPath: parseLlamaServerPath(env.TALOS_LLAMA_SERVER_PATH, moduleUrl, sondaMotore),
     llamaServerFallbackPath: typeof env.TALOS_LLAMA_SERVER_FALLBACK_PATH === 'string' && env.TALOS_LLAMA_SERVER_FALLBACK_PATH.trim()

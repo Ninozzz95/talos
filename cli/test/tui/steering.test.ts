@@ -47,6 +47,42 @@ test('M3-E RED — explicit cancel cannot dispatch queued work through the redir
   assert.equal(f.states.some((row:any)=>row.status==='cancelled'),true);
 });
 
+test('row 316: a queued message sent now that opens the next turn goes before what waits in the CLI queue; one sent elsewhere does not hold it',async()=>{
+  for(const mine of[true,false]){
+    const f=fixture();const asked:string[]=[];
+    Object.assign(f.runtime,{queueMessage:async()=>({items:[],paused:false}),unqueueMessage:async()=>true,sendQueuedMessage:async(_id:string,id:string)=>{asked.push(id);return{status:'taken'};}});
+    f.controller.attach('s1');await f.controller.queueReady();await f.controller.send('!npm test',{model:'m',running:true});
+    f.emit({type:'CUSTOM',name:'talos.coda',value:{voci:[{id:'q1',testo:'now',immagini:0}],inPausa:false}});
+    if(mine)assert.deepEqual(await f.controller.steerKernelQueued('q1'),{status:'taken'});
+    assert.deepEqual([f.steers,f.cancels],[[],[]]);
+    f.emit({type:'RunRedirectRequested',redirectId:'r9',testo:'now',codaId:'q1'});
+    assert.deepEqual(f.states.map((row:any)=>row.status),mine?['requested']:[],`mine ${mine}`);
+    if(!mine)continue;
+    f.emit({type:'CUSTOM',name:'talos.coda',value:{voci:[],inPausa:false}});
+    f.emit({type:'RunFinished',threadId:'s1',runId:'old'});await tick();
+    assert.deepEqual(f.controller.queue().map((row:any)=>row.text),['npm test'],'the command still waits');
+    f.emit({type:'RunRedirectApplied',redirectId:'r9',testo:'now',codaId:'q1'});assert.equal(f.states.at(-1)?.status,'applied');
+  }
+});
+
+test('row 316: a message sent now and read in the live turn, or no longer queued, is forgotten; one still queued is not',async()=>{
+  const queue=(...ids:string[])=>({type:'CUSTOM',name:'talos.coda',value:{voci:ids.map(id=>({id,testo:'now',immagini:0})),inPausa:false}});
+  const cases:Array<[string,any,string[]]>=[
+    ['read in the turn',{type:'QueuedMessageDelivered',testo:'now',codaId:'q1'},[]],
+    ['no longer queued',queue('q2'),[]],
+    ['another one read',{type:'QueuedMessageDelivered',testo:'now',codaId:'q2'},['requested']],
+    ['still queued',queue('q1'),['requested']],
+  ];
+  for(const [name,event,expected] of cases){
+    const f=fixture();
+    Object.assign(f.runtime,{queueMessage:async()=>({items:[],paused:false}),unqueueMessage:async()=>true,sendQueuedMessage:async()=>({status:'taken'})});
+    f.controller.attach('s1');await f.controller.queueReady();f.emit(queue('q1','q2'));
+    assert.deepEqual(await f.controller.steerKernelQueued('q1'),{status:'taken'},name);
+    f.emit(event);f.emit({type:'RunRedirectRequested',redirectId:'r9',testo:'now',codaId:'q1'});
+    assert.deepEqual(f.states.map((row:any)=>row.status),expected,name);
+  }
+});
+
 test('M3-E RED — inactive or shell steering is rejected without calling runtime steer or consuming queue',async()=>{
   const f=fixture();f.controller.attach('s1');await f.controller.queueReady();await f.controller.send('queued',{model:'m',running:true});
   const inactive=await f.controller.steer('change',{running:false});

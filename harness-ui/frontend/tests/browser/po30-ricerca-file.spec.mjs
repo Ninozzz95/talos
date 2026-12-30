@@ -125,3 +125,56 @@ test('PO30-AGENTI-01 — la riga dice chi sta toccando il file, e il segno apre 
   await expect(page.locator('[data-c="DettaglioAgente"]'), 'il segno deve aprire il dettaglio dell’agente').toBeVisible();
   await expect(page.locator('[data-c="DettaglioAgente"] .talos-agente__nome')).toHaveText('sistema il readme');
 });
+
+test('P4-FILE — il filtro lascia intatti gli altri nomi e una freccia sposta un solo punto di tabulazione', async ({ page }) => {
+  await scena(page, { risposta: UNO });
+  const righe = page.locator('#alberoFile .ft-row');
+  await expect(righe).toHaveCount(2);
+  const scritture = await page.evaluate(() => {
+    const albero = document.querySelector('#alberoFile');
+    const righe = albero.querySelectorAll('.ft-row');
+    const filtro = document.querySelector('#fileTreeFilter');
+    const nome = [...righe].find(r => r.textContent.includes('README')).querySelector('.ft-name');
+    const originale = nome.firstChild;
+    const cerca = testo => {
+      filtro.value = testo;
+      filtro.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    cerca('s');
+    const segno = albero.querySelector('.ft-name mark')?.textContent;
+    cerca('sr');
+    cerca('');
+    const osservatore = new MutationObserver(() => {});
+    osservatore.observe(albero, { attributes: true, attributeFilter: ['tabindex'], subtree: true });
+    righe[0].focus();
+    righe[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    const cambi = osservatore.takeRecords().length;
+    osservatore.disconnect();
+    return { segno, intatto: nome.firstChild === originale, cambi };
+  });
+  expect(scritture.segno).toBe('s');
+  expect.soft(scritture.intatto).toBe(true);
+  expect(scritture.cambi).toBeLessThanOrEqual(2);
+  await expect(righe.nth(1)).toBeFocused();
+  await expect(page.locator('#alberoFile .ft-row[tabindex="0"]')).toHaveCount(1);
+  await expect(page.locator('#alberoFile .ft-name mark')).toHaveCount(0);
+});
+
+test('P4-FILE — cambiare il filtro durante una rinomina conserva il nome e il nuovo segno', async ({ page }) => {
+  const errori = [];
+  page.on('pageerror', e => errori.push(e.name));
+  await scena(page, { risposta: UNO });
+  const riga = page.locator('#alberoFile .ft-row', { hasText: 'README' });
+  await riga.focus();
+  await page.keyboard.press('F2');
+  await expect(page.locator('#alberoFile .ft-rename')).toBeFocused();
+  // La casella sostituisce temporaneamente il nome, anche mentre si attende il server.
+  await page.locator('#fileTreeFilter').evaluate(campo => {
+    campo.value = 'r';
+    campo.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.keyboard.press('Escape');
+  expect(errori).toEqual([]);
+  await expect(riga.locator('.ft-name')).toHaveText('README.md');
+  await expect(riga.locator('.ft-name mark')).toHaveText('R');
+});

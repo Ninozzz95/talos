@@ -48,9 +48,10 @@ after(async()=>{for(const t of sessions)await t.close();await fake?.close();awai
 /** A profile whose model is the fake Moonshot's, with `key` in the environment and approved. */
 async function keyProfile(name:string,key:string):Promise<Profile>{
   const profile=createProfile({name,files:{'README.md':'# demo\n'},extraEnv:{...sinkEnv(sink),MOONSHOT_API_KEY:key}});profiles.push(profile);
-  for(const args of [['model','use',MODEL,'--scope','user'],['provider','configure','kimi','--endpoint',`${fake.url}/v1`],['provider','env-key','kimi','--use'],['project','trust','--include-nested']]){
+  for(const args of [['model','use',MODEL,'--scope','user'],['provider','configure','kimi','--endpoint',`${fake.url}/v1`],['provider','env-key','kimi','--use']]){
     const r=await profile.talos(args);if(r.status!==0)throw new Error(`${args.join(' ')} failed (${r.status}): ${r.stdout}${r.stderr}`);
   }
+  await profile.trustProject();
   return profile;
 }
 const badge=(text:string)=>/\bkimi: (verified|not verified|checking…)/u.exec(text)?.[1]??null;

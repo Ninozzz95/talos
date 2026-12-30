@@ -78,20 +78,20 @@ test('TEL-K-02 — l\'elenco non chiede niente; il QR e la revoca passano dalla 
   assert.match(no.esito('c'), /^DECLINED\. The person said no/u)
 })
 
-test('TEL-K-03 — Accesso pieno (owner 18/10): la revoca senza carta, il QR CON la carta, sempre', async (t) => {
+test('TEL-K-03 — Accesso pieno (owner 18/10): la revoca senza carta, il QR CON la carta se l\'ospite non dà il segno nuovo (20/12)', async (t) => {
   const c = cartella(t)
   const pieno = { livelloAccesso: 'accesso-pieno' }
   const revoca = await giro(c, [chiama('a', 'remote_phone_revoke', { phone: 'abcd1234' })], { ospite: OSPITE, risposta: true, extra: pieno })
   assert.deepEqual(revoca.domande, [])
   assert.match(revoca.esito('a'), /Full access: done without asking the person\./u)
   const qr = await giro(c, [chiama('b', 'remote_phone_pair', {})], { ospite: OSPITE, risposta: false, extra: pieno })
-  assert.equal(qr.domande.length, 1, 'la carta del QR c\'è anche in Accesso pieno')
+  assert.equal(qr.domande.length, 1, 'senza il segno dell\'ospite (senzaCartaInPieno) la carta del QR resta')
   assert.deepEqual(qr.ospite.map(([, , f]) => f), ['anteprima'])
   assert.match(qr.esito('b'), /^DECLINED\. The person said no/u)
-  /* R5.14 (owner 23/10/2026, seconda tornata): accendere e spegnere il remoto dal modello, carta SEMPRE, anche in Accesso pieno */
+  /* R5.14 (owner 23/10/2026, seconda tornata): accendere e spegnere il remoto dal modello, carta anche in Accesso pieno. Superata il 20/12/2026 (owner): con senzaCartaInPieno non chiede più, vedi pieno-telefoni.test.mjs; qui l'ospite non lo dà */
   for (const on of [true, false]) {
     const acc = await giro(c, [chiama('d', 'remote_control', { on })], { ospite: OSPITE, risposta: false, extra: pieno })
-    assert.equal(acc.domande.length, 1, `la carta di remote_control on=${on} c'è anche in Accesso pieno`)
+    assert.equal(acc.domande.length, 1, `la carta di remote_control on=${on} resta senza il segno dell'ospite`)
     assert.deepEqual(acc.ospite.map(([, , f]) => f), ['anteprima'])
     assert.match(acc.esito('d'), /^DECLINED\. The person said no/u)
   }

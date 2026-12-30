@@ -27,7 +27,12 @@ test('B1-01 SEGNAVIA: l osservatore della conversazione MARCA, il fotogramma agg
   const collega = corpo(CRONOLOGIA, 'export function collegaCronologia(');
   /* 22/10/2026 (streaming fluido): l'osservatore marca solo i cambi di FORMA della conversazione (un turno che nasce o se ne va,
      un segno di giro); il testo che cresce dentro una risposta non rifà le voci. Il disegno resta uno per fotogramma. */
-  assert.match(collega, /new finestra\.MutationObserver\(\(lista\) => \{\s*if \(!cambiaForma\(lista\)\) return;\s*vociInCache = null;\s*programmaAggiornamento\(\);/);
+  const osservatore = collega.match(/const osservatore = new finestra\.MutationObserver\(\(lista\) => \{[^]*?\n  \}\);/)?.[0];
+  assert.ok(osservatore, 'osservatore di forma della conversazione');
+  assert.match(osservatore, /for \(const r of lista\) \{\s*if \(!cambiaForma\(r, conversazione\)\) continue;\s*cambia = true;/);
+  assert.match(osservatore, /if \(!cambia\) return;\s*memoria\.scorda\(\);\s*programmaAggiornamento\(\);/);
+  assert.match(corpo(CRONOLOGIA, 'function memoriaVoci('), /scorda[^\n]*=>[^\n]*= null/, 'scorda svuota davvero le voci tenute');
+  assert.doesNotMatch(osservatore, /aggiornaCronologia\(/, 'nessun disegno sincrono durante il lotto');
   assert.match(collega, /const programmaAggiornamento = \(\) => \{\s*if \(aggiornamentoInCoda !== null\) return;/);
   assert.doesNotMatch(collega, /MutationObserver\(\(\) => \{ aggiornaCronologia\(/, 'al contrario: nessun aggiornamento sincrono per lotto');
   assert.doesNotMatch(collega, /voci\.forEach\(\(v, i\) => \{ if \(v\.elemento\.getBoundingClientRect\(\)/, 'al contrario: niente lettura di geometria per OGNI turno a ogni scorrimento');

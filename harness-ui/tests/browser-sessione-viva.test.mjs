@@ -51,7 +51,7 @@ function cdpFinto({ risposte = {} } = {}) {
   };
 }
 
-function gestoreFinto({ cdp = cdpFinto(), trovato = { percorso: 'C:/chrome.exe', canale: 'chrome' }, orologio, inattivitaMs } = {}) {
+function gestoreFinto({ cdp = cdpFinto(), trovato = { percorso: 'C:/chrome.exe', canale: 'chrome' }, orologio, inattivitaMs, intervallo, fermaIntervallo } = {}) {
   const chiusure = [];
   const g = creaGestoreBrowserVivo({
     trovaFn: () => trovato,
@@ -61,6 +61,8 @@ function gestoreFinto({ cdp = cdpFinto(), trovato = { percorso: 'C:/chrome.exe',
     cartellaProfilo: 'C:/temp/profilo-di-prova',
     orologio,
     inattivitaMs,
+    intervallo,
+    fermaIntervallo,
   });
   return { g, cdp, chiusure };
 }
@@ -89,12 +91,45 @@ test('VINCOLO 1 · i cookie non passano da una sessione all’altra: un CONTESTO
   assert.equal(creaScheda.parametri.browserContextId, 'ctx-1', 'la scheda deve nascere DENTRO il contesto, o l’isolamento non c’è');
 });
 
-test('VINCOLO 1, al contrario: un Chromium che non offre i contesti non impedisce di navigare', async () => {
-  const cdp = cdpFinto({ risposte: { 'Target.createBrowserContext': () => { throw new Error('non supportato'); } } });
-  const { g } = gestoreFinto({ cdp });
-  const esito = await g.apri('sessione-A', 'https://example.org');
-  assert.equal(esito.isolata, false, 'lo dice, invece di fingere un isolamento che non c’è');
-  assert.equal(esito.url, 'https://example.org/', 'l’indirizzo torna normalizzato dal browser, con la barra finale');
+/*
+ * ⛔ 20/12/2026 (browser, fase 1, punto 6) — questa prova prima ACCETTAVA il ripiego: se `Target.createBrowserContext` falliva, la
+ *   pagina si apriva lo stesso nel contesto comune, con `isolata: false`. Comune vuol dire gli stessi cookie e accessi per tutte le
+ *   sessioni. Adesso non si apre: il contesto separato è il confine, non un di più.
+ */
+for (const [caso, risposta] of [
+  ['lancia', () => { throw new Error('non supportato'); }],
+  ['risponde senza identificativo', () => ({})],
+]) {
+  test(`VINCOLO 1, al contrario: se il contesto separato ${caso}, la pagina NON si apre in quello comune`, async () => {
+    const cdp = cdpFinto({ risposte: { 'Target.createBrowserContext': risposta } });
+    const { g, chiusure } = gestoreFinto({ cdp });
+    await assert.rejects(() => g.apri('sessione-A', 'https://example.org'), (e) => {
+      assert.equal(e.code, 'BROWSER_VIVO_SENZA_ISOLAMENTO');
+      return true;
+    });
+    const metodi = cdp.inviati.map((c) => c.metodo);
+    assert.equal(metodi.includes('Target.createTarget'), false, 'nessuna scheda nasce fuori dal suo contesto');
+    assert.equal(metodi.includes('Page.navigate'), false, 'e nessun indirizzo parte');
+    assert.equal(g.stato().schede.length, 0);
+    assert.deepEqual(chiusure, ['browser'], 'il Chromium acceso per nessuno si richiude');
+  });
+}
+
+test('ISOLAMENTO: il guasto di una sessione non chiude la pagina di un’altra; e un contesto senza scheda non resta in giro', async () => {
+  let rotto = null;
+  const cdp = cdpFinto({ risposte: {
+    'Target.createBrowserContext': () => { if (rotto === 'contesto') throw new Error('no'); return { browserContextId: 'ctx-1' }; },
+    'Target.createTarget': () => { if (rotto === 'scheda') throw new Error('no target'); return { targetId: 'tg-1' }; },
+  } });
+  const { g, chiusure } = gestoreFinto({ cdp });
+  await g.apri('sessione-A', 'https://example.org');
+  rotto = 'contesto';
+  await assert.rejects(() => g.apri('sessione-B', 'https://example.org'), { code: 'BROWSER_VIVO_SENZA_ISOLAMENTO' });
+  rotto = 'scheda';
+  await assert.rejects(() => g.apri('sessione-B', 'https://example.org'), /no target/);
+  assert.equal(cdp.inviati.filter((c) => c.metodo === 'Target.disposeBrowserContext').length, 1, 'il contesto creato per niente si butta');
+  assert.deepEqual(g.stato().schede.map((x) => x.sessionId), ['sessione-A']);
+  assert.deepEqual(chiusure, []);
 });
 
 test('VINCOLO 2 · una scheda che muore là fuori sparisce dalla mappa, senza che nessuno le parli', async () => {
@@ -173,6 +208,51 @@ test('GESTO IGNOTO: si rifiuta con un nome, non con un errore generico', async (
     assert.match(e.message, /telepatia/);
     return true;
   });
+});
+
+/* 20/12/2026 (browser, fase 1, punto 2): dieci minuti per chi ha solo guardato, un'ora per chi ha cliccato o scritto. */
+const MINUTO = 60 * 1000;
+
+test('SCADENZA: 10 minuti se la persona non ha mai interagito, 60 se ha cliccato o scritto; la rotella non conta', async () => {
+  for (const [gesto, vivaA, mortaA] of [
+    [null, 9, 11],
+    [{ tipo: 'rotella', x: 1, y: 1, dy: 10 }, 9, 11],
+    [{ tipo: 'clic', x: 1, y: 1 }, 59, 61],
+    [{ tipo: 'tasto', chiave: 'a', testo: 'a' }, 59, 61],
+  ]) {
+    let adesso = 1_000_000;
+    const { g } = gestoreFinto({ orologio: () => adesso });
+    await g.apri('sessione-A', 'https://example.org');
+    if (gesto) await g.gesto('sessione-A', gesto);
+    const inizio = adesso;
+    adesso = inizio + vivaA * MINUTO;
+    assert.deepEqual(await g.raccogliScadute(), [], `${gesto?.tipo ?? 'nessun gesto'}: a ${vivaA} minuti è ancora viva`);
+    adesso = inizio + mortaA * MINUTO;
+    assert.deepEqual(await g.raccogliScadute(), ['sessione-A'], `${gesto?.tipo ?? 'nessun gesto'}: a ${mortaA} minuti è chiusa`);
+    await g.spegni();
+  }
+});
+
+test('SCADENZA: la pagina orfana di una finestra morta si chiude DA SÉ, senza che nessuno ne apra un’altra', async () => {
+  let adesso = 1_000_000;
+  let giro = null;
+  const fermati = [];
+  const { g, chiusure } = gestoreFinto({ orologio: () => adesso, intervallo: (fn) => { giro = fn; return { unref() {} }; }, fermaIntervallo: (id) => { fermati.push(id); } });
+  await g.apri('sessione-A', 'https://example.org');
+  const ferma = await g.segui('sessione-A', () => {});
+  assert.equal(typeof giro, 'function', 'senza un controllo periodico la scadenza non la guarda nessuno');
+  adesso += 120 * MINUTO; // una pagina ferma non manda fotogrammi, ma la persona la sta guardando
+  await giro();
+  assert.equal(g.stato().schede.length, 1, 'finché qualcuno la segue non scade');
+  await ferma(); // la finestra è morta: il server vede chiudersi la risposta, e nessun segnale di uscita è arrivato
+  adesso += 9 * MINUTO;
+  await giro();
+  assert.equal(g.stato().schede.length, 1, 'il conto parte da quando nessuno guarda più');
+  adesso += 2 * MINUTO;
+  await giro();
+  assert.equal(g.stato().schede.length, 0);
+  assert.deepEqual(chiusure, ['browser'], 'col suo Chromium');
+  assert.equal(fermati.length, 1, 'senza pagine il controllo si spegne');
 });
 
 test('LA SCADENZA PREDEFINITA è dichiarata, non nascosta in un numero magico', () => {

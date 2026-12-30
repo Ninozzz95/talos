@@ -222,6 +222,7 @@ export const ELENCO_DELLO_STATO = Object.freeze([
   riga(`${H}generation-idle.mjs`, 'socketUsati', D, 'i socket su cui e gia partita una richiesta; insieme debole, nessun dato di chat'),
   riga(`${H}generation-idle.mjs`, 'giroInPartenza', D, 'la richiesta che parte in questo passo, azzerata subito dopo; nessun dato di chat'),
   riga(`${H}generation-idle.mjs`, 'socketOsservati', D, 'una volta per processo: il canale diagnostico di undici e gia ascoltato'),
+  riga(`${H}ascolto-anticipato.mjs`, 'inCorso', D, 'il solo ascolto anticipato di questo avvio del server, consegnato all applicazione; nessun dato di chat'),
   riga(`${H}guardia-portachiavi-prove.mjs`, 'letturaInCorso', D, 'guardia del portachiavi delle prove, una per processo'),
   riga(`${H}guardia-portachiavi-prove.mjs`, 'decisione', D, 'guardia del portachiavi delle prove, una per processo'),
   riga(`${H}library-store.mjs`, 'lucchettiVoce', D, FILA),
@@ -233,6 +234,8 @@ export const ELENCO_DELLO_STATO = Object.freeze([
   riga(`${H}pty-terminal.mjs`, 'nodePty', D, PIGRO),
   riga(`${H}public-problem.mjs`, 'diagnostics', D, 'riferimento del Dottore -> dettaglio di un errore, per chi lo apre dal suo link'),
   riga(`${H}remoto/binding.mjs`, 'memoria', D, PIGRO),
+  riga(`${H}remoto/computer-in-uso.mjs`, 'inCorso', D, 'quanti passi di uso del computer girano ora su questa macchina, di ogni chat: ferma la conferma del codice; un numero, nessun dato di chat'),
+  riga(`${H}remoto/computer-in-uso.mjs`, 'ultimoPasso', D, 'ora dell ultimo passo di uso del computer su questa macchina: un clic puo ancora arrivare; un numero, muore al riavvio'),
   riga(`${H}remoto/elevazione.mjs`, 'memoria', D, 'la risposta di questo processo sull elevazione, chiesta una volta'),
   riga(`${H}research/deposito-a-pezzi.mjs`, 'code', D, FILA),
   riga(`${H}research-orchestrator.mjs`, 'DETTAGLI_RICERCA', D, 'tabella fissa delle frasi'),
@@ -302,7 +305,7 @@ export const ELENCO_DELLO_STATO = Object.freeze([
   riga(`${K}talosHarness.mjs`, 'testiDeiDocumenti', D, 'elenco 22/11 DUREVOLE APPOSTA: testo per file e data, della macchina'),
   riga(`${K}talosHarness.mjs`, 'ripgrepRisolto', D, 'elenco 22/11 DUREVOLE APPOSTA: dove sta ripgrep sulla macchina'),
   riga(`${K}talosHarness.mjs`, 'distroWslCache', D, 'elenco 22/11 DUREVOLE APPOSTA: la distro WSL della macchina'),
-  riga(`${K}talosHarness.mjs`, 'fattiWslCache', D, 'elenco 22/11 DUREVOLE APPOSTA: fatti WSL della macchina'),
+  riga(`${K}utente-wsl.mjs`, 'fattiWslCache', D, 'elenco 22/11 DUREVOLE APPOSTA: fatti WSL della macchina (riga 9: la mappa vive in utente-wsl.mjs, dimenticaFattiWsl la svuota dopo «Crea utente»)'),
   riga(`${K}talosHarness.mjs`, 'cartelleLibCalcolate', D, 'cartelle delle librerie del programma, calcolate una volta'),
   riga(`${K}talosHarness.mjs`, 'valoriTraVirgolette', D, 'appoggio di una lettura, acceso e spento dentro la stessa chiamata (rev11)'),
   riga(`${K}talosHarness.mjs`, 'variabiliDiPowerShell', D, 'appoggio di una lettura, acceso e spento dentro la stessa chiamata (rev12)'),
@@ -400,6 +403,24 @@ export const ELENCO_DELLO_STATO = Object.freeze([
   riga(`${C}tui/event-adapter.ts`, 'approvalCommands', S, 'chiave debole sull evento della carta: muore con la carta'),
   riga(`${C}tui/event-adapter.ts`, 'approvalViews', S, 'chiave debole sull evento della carta: muore con la carta'),
   riga(`${C}tui/overlays/approval-dialog.ts`, 'commandChoices', S, 'chiave debole sull azione mostrata dalla carta: muore con la carta'),
+  // Righe del 19/12 (cura 0210, dopo l unione di Evolution): lette alla fonte, dichiarate per ciò che il codice FA oggi. Solo elenco.
+  // —— il firmatore di Evolution: tutto del processo (di QUESTO avvio), niente di una chat, niente sul disco ——
+  riga(`${H}evoluzione/firmatore.mjs`, 'vivi', D, 'processi dell aiutante di Windows vivi; tolti alla fine o alla fermata, uccisi all uscita di node; nessun dato di chat'),
+  riga(`${H}evoluzione/firmatore.mjs`, 'uscitaArmata', D, 'segno una tantum: l uscita di node che ferma gli aiutanti è armata una volta per processo'),
+  riga(`${H}evoluzione/firmatore.mjs`, 'condiviso', D, 'l aiutante di Windows condiviso, uno per processo, creato alla prima chiamata e mai rimesso a null; codice, non dati di una chat'),
+  riga(`${H}evoluzione/firmatore.mjs`, 'RIFIUTATO_IN_QUESTO_AVVIO', D, 'per cartella dei dati: il TPM ha rifiutato in questo avvio; tolto quando il TPM risponde sano, muore al riavvio, mai sul disco'),
+  riga(`${H}evoluzione/firmatore.mjs`, 'SOFTWARE_SCELTO', D, 'per cartella dei dati: il ripiego software scelto dalla persona (conferma: true) per questo avvio; tolto con «riprova» o col TPM sano, muore al riavvio, mai sul disco'),
+  riga(`${H}evoluzione/firmatore.mjs`, 'CHIAVI_TPM_PROVATE', D, 'per cartella dei dati: chiavi pubbliche dispositivo:… rese dal TPM in questo avvio; quelle di una cartella tolte a una prova del TPM fallita lì (tutte, se la cartella manca), muoiono al riavvio'),
+  // —— la porta di Evolution nel nucleo ——
+  riga(`${H}porta-evoluzione.mjs`, 'registrate', D, 'porte di Evolution registrate UNA volta dal guscio del PC prima del server (seconda volta rifiutata), mai tolte; cablaggio uguale per ogni chat'),
   // —— sfondo per lo schermo (giudice 19/12 13:22) ——
   riga(`${H}sfondo-per-lo-schermo.mjs`, 'GIA_COPERTI', D, 'come cache: testo coperto per comando, svuotata a 256 voci; mai una chat'),
+  // —— blocco 0.2.10: fiducia per progetto, identità di git in WSL, connettori remoti ——
+  riga(`${H}fiducia-per-progetto.mjs`, 'WORKTREE_DELLE_FIGLIE', D, 'per percorso: di quale progetto è il worktree di una figlia, confrontato con l identità della cartella; muore al riavvio, mai sul disco'),
+  riga(`${H}fiducia-per-progetto.mjs`, 'CODE', D, 'coda delle scritture per file della fiducia; la voce si toglie quando la scrittura finisce'),
+  riga(`${H}kernel/identita-git-wsl.mjs`, 'lette', D, 'come cache a tempo: nome ed email di git per cartella WSL; mai una chat'),
+  riga(`${H}mcp-trasporto-remoto.mjs`, 'STATI', D, 'WeakMap per collegamento a un connettore remoto: muore col collegamento'),
+  riga(`${H}mcp-trasporto-remoto.mjs`, 'VISTI', D, 'WeakMap per errore già tradotto: muore con l errore'),
+  riga(`${H}mcp-trasporto-remoto.mjs`, 'PERSE', D, 'WeakSet degli errori «sessione persa» del connettore: muore con l errore'),
+  riga(`${C}security/project-resource-inventory.ts`, 'sharedRemoteRule', D, 'il modulo della regola sui connettori remoti, caricato una volta per processo (rimesso a null se il caricamento fallisce); codice, non dati di una chat'),
 ]);

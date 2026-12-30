@@ -54,6 +54,7 @@ import { etichettaSandbox } from './kernel/etichetta-sandbox.mjs'; // BLOCCO 6 (
 import { creaFileWorkspace as creaFileWorkspaceReale, WorkspaceFileError } from './workspace-files.mjs';
 import { talosSafeFileStem } from './document-filename.mjs'; // owner 26/09: una cartella nel titolo di un documento si ripulisce come un nome di file
 import { preparaToolMcpPerSessione as preparaToolMcpPerSessioneReale } from './mcp-session.mjs';
+import { conGuardiaMcp, preparaMcpDelTurno } from './guardia-mcp-sessione.mjs';
 import { skillDaOffrire as caricaSkillReale } from './skill-registry.mjs';
 import { schemaIngressoAttrezzo } from './tool-schema-normalize.mjs';
 import {
@@ -129,6 +130,7 @@ import { preparaToolPluginPerSessione as preparaToolPluginPerSessioneReale } fro
 import { eseguiHook as eseguiHookReale } from './hook-registry.mjs';
 import { oscuraFormeDiSegreto } from './forme-di-segreto.mjs'; // PERF R-34: il frammento della chiamata nel testo, prima del giornale
 import { dettaglioPerLEvento } from './sistema-unico.mjs'; // cura 0.2.9: il dettaglio coperto del fornitore nel RunError («Dettagli tecnici»)
+import { ospitiFacoltativi } from './agent-service-ospiti.mjs'; // ospiti facoltativi inoltrati al kernel
 import { creaBattitoDelRagionamento } from './kernel/riga-del-ragionamento.mjs'; // revisione D R1 (30/10): il battito col titolo, calcolato qui una volta
 import {
   artifactCreated,
@@ -259,7 +261,11 @@ function esitoInEventoFinale({ threadId, runId, esito }) {
  *   tornare — un chiamante HTTP/SSE non deve gestire due canali di errore
  *   diversi (eccezione E RunError) per la stessa cosa.
  */
-export async function avviaSessione({
+export async function avviaSessione(opzioni) {
+  return conGuardiaMcp(avviaSessioneDentro, opzioni);
+}
+
+async function avviaSessioneDentro({
   cartella, task, modello, chiave, comandoProva,
   /*
    * ⛔ BUG-5 (05/10/2026) — il cavo che mancava: il registro (`conCompattazione`, session-registry.mjs) passa
@@ -375,8 +381,8 @@ export async function avviaSessione({
    *   stanno `.harness-ui-library/` e `.harness-ui-research/`. Il registro la dà (`datiDi(voce)`), il server
    *   la fa puntare alla cartella dati dell'app (`src/cartella-dati-progetto.mjs`).
    * ⛔ Una funzione e non un valore: si risolve solo quando un attrezzo della Libreria o il deposito del
-   *   rapporto la usa, così il giro parte senza un `await` in più (chi chiama conta su RunStarted già nel
-   *   buffer al ritorno). Assente ⇒ `cartella`, cioè il comportamento di prima per ogni chiamante che non la
+   *   rapporto la usa, così il giro parte senza un `await` in più. (RunStarted NON è nel buffer al ritorno:
+   *   prima si legge il contesto della cartella con un'attesa; chi scrive righe sul giro usa `righeDopoInizio`.) Assente ⇒ `cartella`, cioè il comportamento di prima per ogni chiamante che non la
    *   passa (i test, il banco).
    */
   cartellaDatiProgettoFn = null,
@@ -523,7 +529,7 @@ export async function avviaSessione({
    * Questo file resta un adattatore, non un secondo posto dove la
    * regola potrebbe divergere in silenzio.
    */
-  livelloAccesso, chiediApprovazioneFn,
+  livelloAccesso, chiediApprovazioneFn, permessoTardivo, // riga 316, N1e-E5c
   /*
    * ⭐⭐⭐ FASE B (28/8) — stesso principio di `livelloAccesso`/
    * `chiediApprovazioneFn`: inoltrato senza logica propria, la semantica
@@ -581,11 +587,12 @@ export async function avviaSessione({
    * mai arrivato fin qui — aggiunto nello stesso commit del resto della
    * fase, non un secondo giro.
    */
-  codaMessaggiFn,
+  codaMessaggiFn, correzioneDelGiro, // riga 316: la coda e la correzione di «Invia ora», inoltrate com'è
   cartellaPagineWeb, // politica di taglio di `naviga` (owner 01/10/2026): la cartella delle pagine della sessione, inoltrata com'è al kernel
   cartellaIncollati, // §4.2 regola K (owner 22/10/2026): la cartella delle copie intere delle richieste accorciate, inoltrata com'è
   cartellaUscite, // M8 (owner 11/12/2026): la cartella delle uscite lunghe salvate intere, inoltrata com'è
   ricercheInCorso, // F001b (owner 01/10/2026): il registro delle ricerche che continuano della sessione, inoltrato com'è al kernel
+  maiScrivibili, // punto 13 della revisione (16/12/2026): le cartelle che il modello non scrive mai, inoltrate tal quali al kernel
   percorsiBloccatiFn, // owner 27/10/2026: le cartelle bloccate per il dispositivo del giro, inoltrate tal quali al kernel
   preferenzeWslFn, consensiSessione, // F009 (owner 01/10/2026): preferenza utente WSL e consenso root della sessione, inoltrati tal quali al kernel
   casaLinuxSessione, // Fase B (owner 01/10/2026): la casa Linux della sessione, inoltrata com'è al kernel
@@ -616,7 +623,7 @@ export async function avviaSessione({
   onWorkflowFn,
   /* G1 flows L2, card 029 round 4 (18/12/2026, live test BLOCKER): the host of workflow_run/workflow_guide, forwarded as is (the
      registry gives it only to a root with TALOS_FLUSSI_DEL_PROGRAMMA on). Without this line the kernel never offered workflow_run. */
-  onFlussoFn,
+  onFlussoFn, flussiFn,
   /* Automazioni a due porte (08/10/2026): il canale degli attrezzi `automation_*`, inoltrato com'è (lo lega il registro). */
   onAutomazioneFn,
   /* 0.1.25 (owner 09/10/2026): il canale degli attrezzi `provider_*` (fornitori esclusi), inoltrato com'è (lo lega il registro). */
@@ -639,6 +646,9 @@ export async function avviaSessione({
      (li lega il registro, solo alla radice con qualcuno davanti e l'interruttore acceso) */
   onLuoghiFn,
   onComputerUseFn,
+  /* EV-1 lotto F: l'ospite delle creazioni e l'origine del giro, solo dal registro del PC; assenti ⇒ niente passa */
+  onCreazioniFn,
+  origineDelGiro,
   /*
    * ⛔⛔ Rilievo 3 (piano 0.1.19 §1.7, 28/09) — il canale di `request_plan_mode`: inoltrato così
    *   com'è (il registro lo costruisce: accoda il cambio del modo, la patch va a fine giro).
@@ -688,6 +698,9 @@ export async function avviaSessione({
   cartellaTrustMcp,
   /* ⛔ 02/10/2026 — elicitation MCP: chi risponde alle richieste dei server (il registro, solo se c'è una persona). */
   onElicitazioneMcp,
+  /* VELOCITÀ V1 (18/12/2026): la cache dei client MCP della sessione (`mcp-cache.mjs`), dal registro. Opzionale: senza, ogni turno
+     accende e chiude i suoi server come prima (CLI, prove, chi non la passa). */
+  cacheMcp = null,
   preparaToolMcpPerSessioneFn = preparaToolMcpPerSessioneReale,
   /*
    * ⭐⭐⭐ 29/8 — FASE F (Skills). Piu' semplice di toolMcp sopra: una
@@ -841,7 +854,7 @@ export async function avviaSessione({
   cartellaForge,
   elencaToolForgiatiFn = elencaToolForgiatiReale,
   installaToolForgiatoFn = installaToolForgiatoReale,
-}) {
+}, guardiaMcp = { chiudi: null, affidata: false }) {
   const threadId = randomUUID();
   const runId = randomUUID();
   segnaTappa(runId, null, 'sessione-inizio');
@@ -1018,28 +1031,10 @@ export async function avviaSessione({
    * ⭐⭐⭐ 29/8 — FASE E: DOPO RunStarted (sincrono, sopra), PRIMA di
    * talosLavoraFn (sotto) — vedi la doc sul parametro `cartellaTrustMcp`.
    */
-  let toolMcp;
-  let chiamaToolMcpFn;
-  let chiudiMcp = async () => {};
-  if (cartellaTrustMcp && !solaLetturaDelega) {
-    segnaTappa(runId, null, 'mcp-inizio');
-    const preparato = await preparaToolMcpPerSessioneFn({ cartella, cartellaTrust: cartellaTrustMcp, ...(typeof onElicitazioneMcp === 'function' ? { onElicitazione: onElicitazioneMcp } : {}) });
-    toolMcp = preparato.toolMcp;
-    chiamaToolMcpFn = preparato.chiamaToolMcpFn;
-    chiudiMcp = preparato.chiudiTutti;
-    segnaTappa(runId, null, 'mcp-fine', { server: Array.isArray(preparato.esiti) ? preparato.esiti.length : 0 });
-    /*
-     * ⛔ Owner 17/10/2026 («Avviso in chat + stato in Estensioni»): i server che non partivano finivano in `falliti` e qui si
-     *   scartavano in silenzio — la persona non sapeva che un suo server era giù, né perché. Come Codex («MCP client for `x`
-     *   failed to start: …», `tui/src/chatwidget/tests/mcp_startup.rs:536-565`) l'esito di ogni server diventa un evento DUREVOLE:
-     *   la chat dice chi non parte (una volta, finché l'esito non cambia), la scheda Estensioni lo rilegge accanto al server.
-     *   Non blocca niente: la sessione prosegue con i server che sono partiti. Una delega in modifica o un passo di Workflow avviano
-     *   MCP anche loro (solo le deleghe limitate lo saltano, `delegation-contract.mjs:22-24`): l'evento va nella LORO sessione.
-     */
-    if (Array.isArray(preparato.esiti) && preparato.esiti.length > 0) {
-      await onEvento({ type: 'CUSTOM', name: 'talos.mcp-avvio', value: { id: randomUUID(), esiti: preparato.esiti } }, { durable: true });
-    }
-  }
+  const { toolMcp, chiamaToolMcpFn, chiudiMcp } = await preparaMcpDelTurno({
+    cartella, cartellaTrustMcp, solaLetturaDelega, onElicitazioneMcp, cacheMcp, segnaleStop,
+    preparaFn: preparaToolMcpPerSessioneFn, onEvento, runId, guardia: guardiaMcp,
+  });
 
   /*
    * ⭐⭐⭐ 29/8 — FASE F (Skills). Nessun gate (a differenza di MCP
@@ -1137,7 +1132,7 @@ export async function avviaSessione({
         let stato;
         try {
           const hash = await improntaPacchettoPlugin({ cartella, pluginId });
-          stato = await statoTrustPlugin({ cartellaTrust: cartellaTrustPlugin, pluginId, hash });
+          stato = await statoTrustPlugin({ cartellaTrust: cartellaTrustPlugin, pluginId, hash, cartella });
         } catch (errore) {
           /* Un pacchetto che non si legge più non autorizza: si dice, non si esegue. */
           return `⛔ I can no longer check the files of this plugin, so I am not running it. (${errore?.message ?? 'read failed'})`;
@@ -1200,6 +1195,7 @@ export async function avviaSessione({
 
   let toolForge;
   let eseguiToolForgeFn;
+  guardiaMcp.affidata = true; // da qui la chiusura di MCP la fa il `finally` qui sotto
   try {
     const installati = solaLetturaDelega ? [] : await elencaToolForgiatiFn({ cartella: cartellaForge });
     const abilitati = installati.filter((t) => t.abilitato);
@@ -1220,7 +1216,7 @@ export async function avviaSessione({
          * ⇒ Il difetto era nostro e vecchio: l'ha scoperto il primo motore
          * abbastanza severo da leggere quello schema davvero.
          */
-        inputSchema: schemaIngressoAttrezzo(t.manifest.inputSchema),
+        inputSchema: schemaIngressoAttrezzo(t.manifest.inputSchema), impronta: createHash('sha256').update(JSON.stringify(t.manifest)).digest('hex'), // F2b: solo per i permessi
       }));
       eseguiToolForgeFn = async (nome, argomenti) => {
         const manifest = manifestPerNome.get(nome);
@@ -2799,7 +2795,7 @@ export async function avviaSessione({
         return typeof onRicercaCerca === 'function' ? onRicercaCerca(argomenti) : 'deep research is not configured on this harness.';
       case 'conversation_search':
         return typeof conversazioniFn === 'function' ? conversazioniFn(argomenti) : 'conversations are not available on this harness.';
-      default: throw new Error(`no section reader for ${nome}`);
+      case 'card_title': { const [leggi, cartella] = { notes: [leggiNotaFn, cartellaNote], tasks: [leggiAttivitaFn, cartellaAttivita], memory: [leggiMemoriaFn, cartellaMemoria] }[argomenti.section]; return (await leggi({ cartella, id: argomenti.id }))?.titolo; } default: throw new Error(`no section reader for ${nome}`); // card_title: riga 95, un file solo, per la carta (`frasi-della-carta.mjs`)
     }
   };
   /* ⭐ 27/09/2026, punto 1 («memoria come Hermes»): il blocco per il prompt di una sessione NUOVA. Una ripresa e una figlia non
@@ -3011,15 +3007,8 @@ export async function avviaSessione({
       /* Performance (30/10): col runId del giro, così il banco allinea la riga del riassunto alla talos.compattazione dello stesso giro */
       onConsumoDiServizio: async valore => onEvento({ type: 'CUSTOM', name: 'consumo-di-servizio', value: { ...valore, runId } }, { durable: true }),
       strumentiEstesi, ricercaWeb, richiediRicercaFn, onArtefatto, onAggiornaArtefatto, onDocumento, onImmagine, modelloPlanner,
-      ...(typeof guardaImmagineFn === 'function' ? { onGuardaImmagine: guardaImmagineFn, vedeImmaginiFn } : {}), // owner 27/10/2026, view_image
-      ...(typeof segretiConosciutiFn === 'function' ? { segretiConosciutiFn } : {}), // blocco 6, giro 2: le chiavi per valore, foto del web
-      ...(typeof apriPaginaLocaleFn === 'function' ? { apriPaginaLocaleFn, vedeImmaginiFn } : {}), // owner 27/10/2026, local_page
-      ...(typeof leggiPaginaBrowserFn === 'function' ? { leggiPaginaBrowserFn } : {}), // decisione 201, browser_page
-      ...(paginaBrowser !== undefined ? { paginaBrowser } : {}), // decisione 201: la nota della pagina, solo se il messaggio la porta
-      ...(typeof motoreInCaricamentoFn === 'function' ? { motoreInCaricamentoFn } : {}), // 01/11/2026: «while the model was still loading»
-      ...(typeof prezzoDelModelloFn === 'function' ? { prezzoDelModelloFn } : {}), // decisioni 57 e 144: i dollari sulla carta della ricerca
-      /* computer use (04/11/2026): il nucleo lo offre solo se il modello vede le immagini, quindi `vedeImmaginiFn` va con l'ospite */
-      ...(typeof onComputerUseFn === 'function' ? { onComputerUseFn, vedeImmaginiFn } : {}),
+      ...ospitiFacoltativi({ guardaImmagineFn, vedeImmaginiFn, segretiConosciutiFn, apriPaginaLocaleFn, leggiPaginaBrowserFn, paginaBrowser,
+        motoreInCaricamentoFn, prezzoDelModelloFn, onComputerUseFn, onCreazioniFn, origineDelGiro }), // `agent-service-ospiti.mjs`
       ...(ponteAcceso ? { attrezziDifferiti } : {}), // 19/10: `true` o `'essenziali'` (il modello locale del telefono), inoltrato com'è
       ...(ricercaDavanti === true ? { ricercaDavanti: true } : {}), // ricerca a due porte, 01/11/2026
       ...(strumentiDaSoli === true ? { strumentiDaSoli: true } : {}), // lavoro 11, strumenti usati da soli
@@ -3029,14 +3018,14 @@ export async function avviaSessione({
       // la cache della corsa e la finestra della pagina le costruisce `research-orchestrator.mjs`
       // («raccolta viva»). Assenti ⇒ il kernel si comporta esattamente come ieri.
       cacheWeb, onPaginaLetta,
-      livelloAccesso, modalitaOperativa, chiediApprovazioneFn, chiediDomandaFn, figliaChiedeAllaPersona, fileAdottatiDallaPersona, presentaPianoFn,
+      livelloAccesso, modalitaOperativa, chiediApprovazioneFn, ...(permessoTardivo ? { permessoTardivo } : {}), chiediDomandaFn, figliaChiedeAllaPersona, fileAdottatiDallaPersona, presentaPianoFn,
       ...(typeof testoDellaPersona === 'string' ? { testoDellaPersona } : {}),
       ...(senzaIstruzioniDelProgetto === true ? { senzaIstruzioniDelProgetto: true } : {}), // le sezioni: `runtime-owner-adapter.mjs`
       ...(Number.isSafeInteger(giriMassimi) && giriMassimi > 0 ? { _giriMassimiInterno: giriMassimi } : {}), // /goal G5
       agentRole, askParentFn, answerChildQuestionFn, askChildFn, answerParentQuestionFn, onWorkflowPlanPropose, listChildrenFn, stopChildFn, pauseChildFn, resumeChildFn, retryChildFn,
       ...(typeof steerChildFn === 'function' ? { steerChildFn } : {}), ...(typeof continueChildFn === 'function' ? { continueChildFn } : {}),
       modalitaOperativaCorrenteFn, figliViviAllAvvio, permessiCorrentiFn,
-      hookFn: hookFnConPlugin, permessiPerAttrezzo, onDelega, coordinazioneFn, agentiDelegaFn, codaMessaggiFn,
+      hookFn: hookFnConPlugin, permessiPerAttrezzo, onDelega, coordinazioneFn, agentiDelegaFn, codaMessaggiFn, correzioneDelGiro,
       /* A13 (owner 10/10/2026, «Sì, come nella CLI»): i GIRI IN TONDO anche sul desktop — la stessa chiamata con lo stesso risultato
          dalla 2ª volta arriva al modello come una nota, alla 5ª si chiede alla persona (carta «giri-in-tondo», session-registry);
          senza nessuno che risponda il giro si ferma col suo motivo. Visto dal vivo: gpt-5-nano, 82 `leggi` identiche di fila. */
@@ -3049,7 +3038,7 @@ export async function avviaSessione({
       onMemoriaCerca, onMemoriaScrivi, onMemoriaAggiorna, onMemoriaElimina,
       onLetturaSezione, memorieNelPrompt, // 27/09/2026, decisione owner: le letture delle sezioni e le memorie nel prompt
       onWorkflowFn, // F-012 (piano 0.1.19 §1.5): i tre attrezzi dei run, inoltrato com'è
-      ...(typeof onFlussoFn === 'function' ? { onFlussoFn } : {}), // card 029 round 4: workflow_run's host, forwarded as is; absent ⇒ absent
+      ...(typeof onFlussoFn === 'function' ? { onFlussoFn, flussiFn } : {}), // card 029 round 4: workflow_run's host and its pieces (20/12/2026), forwarded as they are; absent ⇒ absent
       onAutomazioneFn, // automazioni a due porte (08/10/2026): inoltrato com'è
       onFornitoriFn, // 0.1.25: i fornitori esclusi, inoltrato com'è
       onImpostazioniFn, // Fase 8 (01/11/2026): `app_settings`, inoltrato com'è (lezione del 17/10: un'opzione nuova lungo tutto il filo)
@@ -3081,6 +3070,7 @@ export async function avviaSessione({
       consensiSessione,
       casaLinuxSessione,
       ...(typeof percorsiBloccatiFn === 'function' ? { percorsiBloccatiFn } : {}),
+      ...(Array.isArray(maiScrivibili) && maiScrivibili.length > 0 ? { maiScrivibili } : {}),
       /* L1 (owner 20/10/2026 sera, «Percorso vero a tutti»): la nota «dove sei» e gli alias del percorso (`kernel/dove-sei.mjs`);
          il kernel la ignora in una sessione mobile. */
       doveNelPrompt: true,

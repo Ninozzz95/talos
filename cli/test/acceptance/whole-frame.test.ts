@@ -59,6 +59,22 @@ test('toComposer with whole:true returns the whole frame, and without it keeps t
   }finally{await t.close();}
 });
 
+/* 0.2.10 (26/12): on the checks' machine the event loop stood still for longer than PAINT_GAP_MS with the tail already due, and the clock
+   alone called that silence. The stall is made here by hand, so the class does not depend on how fast the machine is. */
+test('a machine that stands still is not a quiet pty: what came meanwhile is read before the frame is judged',async()=>{
+  const fake=scriptedPty();const t=session(fake);
+  try{
+    fake.send(`${BSU} TALOS  ~/project${ESU}`);await t.settled();
+    const seen=toComposer(t,{whole:true});
+    fake.send(`${BSU}${top}${ESU}`);
+    const sent=later(9,()=>fake.send(tail));
+    await Promise.resolve(); // the top of the frame is now in the emulator's queue: it is judged as soon as the machine moves again
+    for(const until=Date.now()+PAINT_GAP_MS*2;Date.now()<until;);
+    assert.match((await seen).text,modelRow);
+    await sent;
+  }finally{await t.close();}
+});
+
 test('wholeFrame is not looser: a frame that stays without its footer is returned as it is, and the scenario\'s check still fails',async()=>{
   const fake=scriptedPty();const t=session(fake);
   try{

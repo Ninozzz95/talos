@@ -6,8 +6,26 @@
  * 90 % of the window and the configured limit (codex-rs/protocol/src/openai_models.rs:525); Hermes: thresholds per model over
  * the input budget (agent/context_compressor.py:2864). Below the cap nothing changes: 0.5 and 0.49, as before.
  */
+/* Row 31, Q2 (owner 11/12/2026): the fixed 200,000 leaves the default road. It stays only as the threshold of an UNKNOWN window
+   (the kernel's own `TETTO_TOKEN_DEFAULT`, compattazione-desktop.mjs); a known window compacts by the core's `calcolaSoglie`, the
+   PC's function: 75 % of the smaller of the real window and the working window, less the request's reserve. */
 export const DEFAULT_COMPACT_AT_TOKENS=200_000;
 export const COMPACT_AT_RANGE:readonly [number,number]=Object.freeze([8_000,10_000_000]) as readonly [number,number];
+
+/** `context.compactAtTokens` as read: unset is no written cap, as `null` (row 31, Q2); a written number is a cap that only lowers. */
+export function configuredCompactAt(value:number|null|undefined):number|null{
+  return Number.isSafeInteger(value)&&Number(value)>0?Number(value):null;
+}
+
+/**
+ * The kernel's cap (`tettoCompattazioneToken`) for a written cap and the model's real window. No written cap on a known window is the
+ * top of the range, so the core's `calcolaSoglie` decides from the window as on the PC (and a stray `TALOS_COMPACTION_TOKEN_CAP` in
+ * the terminal cannot take over); on an unknown window null, and the kernel keeps its own 200,000.
+ */
+export function kernelCapFor(cap:number|null,windowTokens:number|null|undefined):number|null{
+  const known=Number.isSafeInteger(windowTokens)&&Number(windowTokens)>0;
+  return cap??(known?COMPACT_AT_RANGE[1]:null);
+}
 const HALF=0.5;
 const floor4=(value:number)=>Math.floor(value*10_000)/10_000;
 

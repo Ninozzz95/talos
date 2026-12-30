@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {t} from '../i18n/index.ts';
 import {readdir,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {CliPaths} from '../paths.ts';
@@ -96,6 +97,14 @@ function fingerprintSummary(snapshot:TrustAuthoritySnapshot,id:string):PluginFin
     removedPaths:rows.filter(row=>row.state==='removed').map(row=>row.relativePath).sort()
   };
 }
+/** what the person reads before the yes: the name, the words of the extension, each command it brings, and the fingerprint of its files */
+function consentView(plugin:PluginRow,snapshot:TrustAuthoritySnapshot,redactor:{text(value:string):string}){
+  const fingerprint=fingerprintSummary(snapshot,plugin.id).currentSetDigest;
+  if(!fingerprint)fail('PLUGIN_NOT_FOUND');
+  const runs=[...(plugin.hooks??[]),...(plugin.tools??[])].map((row:any)=>String(row?.comando??'')).filter(Boolean);
+  return{id:plugin.id,what:redactor.text(String(plugin.nome??plugin.id)),fingerprint,
+    notes:[...(plugin.descrizione?[redactor.text(String(plugin.descrizione))]:[]),...runs.map(what=>t('screen.trustAsk.runs',{what:redactor.text(what)}))]};
+}
 function quarantineView(value:TrustQuarantineRecord|null):PluginView['quarantine']{
   return value?{
     active:true,reason:value.reason??null,quarantinedAt:value.quarantinedAt??null,reviewedFingerprint:value.reviewedFingerprint??null
@@ -146,7 +155,7 @@ export function createPluginFacade(input:PluginFacadeInput,deps:PluginFacadeDepe
     if(!plugin.hash)fail('PLUGIN_COMPATIBILITY_HASH_MISSING');
     const root=await compatibilityRoot();
     await rm(join(root,pluginId(plugin.id)+'.json'),{force:true});
-    await(await registry()).fidaPlugin({cartellaTrust:root,pluginId:plugin.id,hash:plugin.hash});
+    await(await registry()).fidaPlugin({cartellaTrust:root,pluginId:plugin.id,hash:plugin.hash,cartella:input.projectRoot});
   }
   const untrustCompatibility=deps.untrustCompatibility??defaultUntrustCompatibility;
   const trustCompatibility=deps.trustCompatibility??defaultTrustCompatibility;
@@ -273,15 +282,17 @@ export function createPluginFacade(input:PluginFacadeInput,deps:PluginFacadeDepe
 
   return{
     async list():Promise<PluginView[]>{
-      const state=await knownState();
-      return Promise.all([...state.byId.keys()].sort().map(id=>view(id,state)));
+      const state=await knownState();return Promise.all([...state.byId.keys()].sort().map(id=>view(id,state)));
     },
-    async trust(id:string){
+    async forConsent(id:string){return consentView(await targetLoaded(id),await authority.inspect(),redactor);},
+    /* `shown` is the fingerprint of the files the person was looking at; a yes to anything else is refused before any trust file is written. */
+    async trust(id:string,shown:string|null|undefined){
       const plugin=await targetLoaded(id);
       const reviewed=await authority.inspect();
       const review=pluginReviewFromSnapshot(reviewed,plugin.id);
       const guard=await scanPlugin(plugin,review);
       if(guard.verdict==='dangerous')fail('PLUGIN_DANGEROUS','PLUGIN_DANGEROUS',{guard});
+      if(!shown||shown!==fingerprintSummary(reviewed,plugin.id).currentSetDigest)fail('PLUGIN_CHANGED');
       const result=await authority.trustScope({kind:'plugin',id:plugin.id},{expected:reviewed});
       await trustCompatibility(plugin);
       return{ok:true,id:plugin.id,changed:result.changed,guard,snapshot:result.snapshot};

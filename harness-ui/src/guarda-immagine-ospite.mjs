@@ -58,8 +58,9 @@ export async function ridimensionatoreDisponibile() {
  * La funzione `onGuardaImmagine` del nucleo: `({ percorso, percorsoMostrato, segnale }) => { ok, esito, immagine? }`. `percorso` è già
  * assoluto e già passato dal cancello del nucleo. `chatImageStore.upload({ nome, dataUrl })` → `{ id }` (64 hex), il riferimento.
  */
-export function creaGuardaImmagine({ chatImageStore, ridimensionaFn = null, statFn = stat, readFileFn = readFile }) {
+export function creaGuardaImmagine({ chatImageStore, ridimensionaFn = null, trovaRidimensionatore = null, statFn = stat, readFileFn = readFile }) {
   if (!chatImageStore || typeof chatImageStore.upload !== 'function') throw new TypeError('creaGuardaImmagine needs the chat image store.');
+  let ricerca = null; // asked once
   /* 0.2.4, blocco 6: `byte` = un'immagine già scaricata dal nucleo (`view_image { url }`, filtro di `naviga`): niente disco, il resto uguale */
   return async ({ percorso, percorsoMostrato, segnale, byte: giaScaricati } = {}) => {
     const detto = String(percorsoMostrato ?? percorso ?? '');
@@ -76,6 +77,7 @@ export function creaGuardaImmagine({ chatImageStore, ridimensionaFn = null, stat
       segnale?.throwIfAborted?.();
       byte = new Uint8Array(await readFileFn(percorso));
     }
+    if (trovaRidimensionatore) ridimensionaFn = await (ricerca ??= trovaRidimensionatore()); // 20/12/2026, fast start: ~35 ms of native library, at the first image and not at every start
     const intestazione = leggiIntestazioneImmagine(byte);
     const decisione = decidiImmagine({ byte, intestazione, sappiamoRidimensionare: typeof ridimensionaFn === 'function' });
     if (decisione.esito === 'rifiuta') {

@@ -107,13 +107,13 @@ function rottaFinta(forka) {
 }
 
 test('RAMI-H1 la rotta del PC: senza corpo come sempre; col punto, il taglio e chi è il padre; immagini senza percorsi del PC', async () => {
-  const r = rottaFinta((id, opzioni) => (opzioni
+  const r = rottaFinta((id, opzioni) => (opzioni?.primaDelGiro
     ? { sessionId: 'ramo-1', taglio: { primaDelGiro: opzioni.primaDelGiro, messaggio: 'guarda', allegati: [{ id: 'img1', nome: 'a.png', tipo: 'image/png', url: '/api/v1/chat-images/abc', percorso: 'C:\\Users\\x\\a.png' }] } }
     : { sessionId: 'ramo-0' }));
   assert.deepEqual((await r.pc()).dati, { sessionId: 'ramo-0' });
-  assert.deepEqual(r.chiamate.at(-1), ['s-1'], 'senza corpo `forka` riceve solo l\'id, come prima');
+  assert.deepEqual(r.chiamate.at(-1), ['s-1', { dispositivoDelGiro: null }], 'senza corpo `forka` riceve l\'id e chi lo chiede');
   const { dati } = await r.pc({ primaDelGiro: 'r2' });
-  assert.deepEqual(r.chiamate.at(-1), ['s-1', { primaDelGiro: 'r2' }]);
+  assert.deepEqual(r.chiamate.at(-1), ['s-1', { primaDelGiro: 'r2', dispositivoDelGiro: null }]);
   assert.deepEqual(dati, { sessionId: 'ramo-1', forkDa: 's-1', forkPrimaDelGiro: 'r2',
     taglio: { primaDelGiro: 'r2', messaggio: 'guarda', allegati: [{ id: 'img1', nome: 'a.png', url: '/api/v1/chat-images/abc', tipo: 'image/png' }] } });
   assert.equal(JSON.stringify(dati).includes('Users'), false);
@@ -141,7 +141,7 @@ test('RAMI-R1 dal dispositivo: un punto storto si ferma prima del consenso; col 
     cartellePiuUsate: () => [{ percorso: avm, conteggio: 1, ultimaVolta: '2026-10-24T10:00:00.000Z' }],
     elenca: () => [{ sessionId: 's-1' }], esiste: (id) => id === 's-1',
     async cartellaPerChatFile(id) { return id === 's-1' ? { ok: true, cartella: avm } : { code: 'NOT_FOUND' }; },
-    forka: (...args) => { chiamate.push(args); return args[1] ? { sessionId: 'ramo', taglio: { primaDelGiro: args[1].primaDelGiro, messaggio: 'm' } } : { sessionId: 'intero' }; },
+    forka: (...args) => { chiamate.push(args); return args[1]?.primaDelGiro ? { sessionId: 'ramo', taglio: { primaDelGiro: args[1].primaDelGiro, messaggio: 'm' } } : { sessionId: 'intero' }; },
   };
   const cartelle = creaCartelleDeiDispositivi({ fileConsensi: join(dati, 'remoto', 'consensi.json'), fileSegreto: join(dati, 'remoto', 'segreto'),
     sessionRegistry, cartelleAmmesse: [], cartelleEscluse: [dati] });
@@ -157,8 +157,8 @@ test('RAMI-R1 dal dispositivo: un punto storto si ferma prima del consenso; col 
   await chiama({ metodo: 'POST', percorso: '/api/v1/remote/phones/dispositivo-A1/folders', corpo: { percorso: avm }, origine: 'pc' });
   const r = await operazioni.esegui('session.fork', { sessionId: 's-1', primaDelGiro: 'r2' }, contesto);
   assert.deepEqual([r.sessionId, r.forkDa, r.forkPrimaDelGiro, r.taglio?.messaggio], ['ramo', 's-1', 'r2', 'm']);
-  assert.deepEqual(chiamate.at(-1), ['s-1', { primaDelGiro: 'r2' }]);
+  assert.deepEqual(chiamate.at(-1), ['s-1', { primaDelGiro: 'r2', dispositivoDelGiro: 'dispositivo-A1' }]);
   assert.deepEqual(await operazioni.esegui('session.fork', { sessionId: 's-1' }, contesto), { sessionId: 'intero' }, 'senza punto: come prima');
-  assert.deepEqual(chiamate.at(-1), ['s-1']);
+  assert.deepEqual(chiamate.at(-1), ['s-1', { dispositivoDelGiro: 'dispositivo-A1' }]);
   rimuoviCartellaDiProva(radice);
 });

@@ -314,7 +314,7 @@ export function messaggioLavoroProtetto(azione, dellaPersona) {
     let copia
     try { copia = join(radiceScratch(), 'talos-committed') } catch { copia = '../talos-committed' } // un TALOS_SCRATCH_DIR storto non toglie il rifiuto
     return `REFUSED. Nothing was run: \`${azione.forma}\` would ${VERBI[azione.tipo]} changes you did not make in this session — `
-        + `${dellaPersona.length} file(s) the person changed and has not committed: ${mostrati}. Do not hide, overwrite or discard the person's work. `
+        + `${dellaPersona.length} file(s) with uncommitted changes by the person or by a command: ${mostrati}. Do not hide, overwrite or discard that work. `
         + `To read a file as committed, run \`${git} show "HEAD:${primo}"\`${dellaPersona.length > 1 ? ' (the same for the others)' : ''}; `
         + `to work on the committed code, use a separate copy: \`${git} worktree add "${copia}" HEAD\` (then \`${git} worktree remove "${copia}"\`); `
         + 'to undo only your own edits, edit those files back. If the person asked for this, tell them it was stopped and let them run it or commit first.'
@@ -322,10 +322,10 @@ export function messaggioLavoroProtetto(azione, dellaPersona) {
 
 /* ── R-26 B: chi ha scritto cosa ────────────────────────────────────────────────────────────────────────────────────────── */
 const TEMPO_GIT_MS = 10_000
-async function eseguiGit(cwd, argomenti) {
+export async function eseguiGit(cwd, argomenti, ambiente = {}) {
     /* ⛔ 31/10/2026 (PROPOSTA-GIT-SICURO): `git status` esegue le chiavi e i ganci che la cartella porta con sé (misurato): qui si
        spengono. Se Git non sa dire quali sono, la chiamata vale come «git non ha risposto», mai come una lettura senza cura. */
-    const base = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
+    const base = { ...process.env, ...ambiente, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
     const sicuro = await ambienteGitSicuro(cwd, base)
     if (!sicuro) return { codice: -1, stdout: '', errore: new Error('git could not say which commands the folder configuration carries') }
     return new Promise((fine) => {

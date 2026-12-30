@@ -36,6 +36,5 @@ export const report={
   'screen.bug.tooLong':'The report is too long for a link: save it as a file and attach it on GitHub.',
   'screen.bug.refused':'This link is not the TALOS report page, so it was not opened.',
   'screen.bug.saved':'Report saved: {path}',
-  'screen.bug.saveFailed':'The report could not be saved: {reason}',
   'screen.bug.secretsUnavailable':'The report was not prepared: the saved keys could not be read, so TALOS cannot check that none of them is in the text. Try again.',
 } as const;

@@ -14,6 +14,10 @@ export default {
     'handoff.returned': 'Control returned · paused',
     /* quarto giro del computer use, parte 2 (voce 9): la scritta sul bordo della finestra guardata */
     'mark.notice': 'TALOS is using the computer · Esc to stop', // M-1: the same words as the Italian one
+    /* the pill of the canvas on the screen (`tela.js`, row 311): words of the approved mockup */
+    'canvas.pointing': 'TALOS is pointing',
+    'canvas.escToClear': 'to clear',
+    'canvas.clearAll': 'Clear all drawings',
   },
   it: {
     'checkout.waiting': 'In attesa della tua scelta',
@@ -24,5 +28,8 @@ export default {
     'handoff.notice': 'Controlli tu · TALOS non guarda',
     'handoff.returned': 'Controllo restituito · in pausa',
     'mark.notice': 'TALOS sta usando il computer · Esc per fermare',
+    'canvas.pointing': 'TALOS sta indicando',
+    'canvas.escToClear': 'per togliere',
+    'canvas.clearAll': 'Togli tutti i disegni',
   },
 };

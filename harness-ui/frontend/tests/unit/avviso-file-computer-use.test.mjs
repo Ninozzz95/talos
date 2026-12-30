@@ -99,7 +99,7 @@ test('FCU-UI-04 la trascrizione dice la stessa riga; la chat la disegna nella co
   impostaLingua('en');
   assert.deepEqual(trascriviEventoInterno(evento(), {}), { testo: 'Computer use settings changed outside TALOS were set aside' });
   const app = readFileSync(join(QUI, '..', '..', 'src', 'legacy', 'app.js'), 'utf8');
-  assert.match(app, /const avvisoFileComputerUse = leggiAvvisoFileComputerUse\(evento\);\n\s*if \(avvisoFileComputerUse\) \{\n\s*const colonna = colonnaConversazione\(ROOT\(\)\);\n\s*if \(colonna && state\.realSession\.id\) aggiornaRigaAvvisoFileComputerUse\(colonna, avvisoFileComputerUse, \{ sessionId: state\.realSession\.id, document, inserisci: inserisciRigaCompattazione \}\);\n\s*return;/u);
+  assert.match(app, /const avvisoFileComputerUse = leggiAvvisoFileComputerUse\(evento\);\n\s*if \(avvisoFileComputerUse\) \{\n\s*const colonna = colonnaConversazione\(ROOT\(\)\);\n\s*if \(colonna && state\.realSession\.id\) aggiornaRigaAvvisoFileComputerUse\(colonna, avvisoFileComputerUse, \{ sessionId: state\.realSession\.id, document, inserisci: inserisciRigaCompattazione, annulla: apiAnnullaFile \}\);\n\s*return;/u);
 });
 
 /* Giro 3 (decisione 387, B4): le prove che uccidono i mutanti del revisore B rimasti vivi (F01-F06, F08). */

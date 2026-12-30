@@ -210,7 +210,7 @@ function copertoDa(elenco, file) {
    (runtime.mjs, `join(appPath, 'child-bootstrap.mjs')`); lo stesso per l'icona del vassoio (main.mjs, `new Tray(join(…, 'talos-tray.png'))`).
    La prova legge anche i `join(app.getAppPath()|appPath, …)` veri dei moduli: un file letto così e non elencato qui è rosso.
    `package.json` electron-builder lo spedisce sempre, ma il guscio lo legge per percorso e l'elenco lo nomina: resta qui. */
-const CARICATI_PER_PERCORSO = Object.freeze(['package.json', 'child-bootstrap.mjs', 'assets/talos.png', 'assets/talos-tray.png', 'assets/aggiornamenti-pubblica.pem']);
+const CARICATI_PER_PERCORSO = Object.freeze(['package.json', 'child-bootstrap.mjs', 'forma-avvio.html', 'assets/talos.png', 'assets/talos-tray.png', 'assets/aggiornamenti-pubblica.pem']);
 
 // L'intero controllo, su un albero qualunque: la prova lo lancia sui file veri, 08b su un albero finto (così ogni ramo ha un rosso).
 function problemiDelPacchetto(files, caricati, { leggi, esiste }) {
@@ -322,7 +322,8 @@ test('DISINSTALLA-SCRATCH-02 — «Sì, elimina i dati» porta via anche la sess
   assert.ok(browser > -1, 'la sessione di Chromium in Local non viene tolta con i dati');
   assert.ok(esito > -1 && esito < browser && browser < unInstall.indexOf('${Else}', esito), 'solo nel ramo di successo');
   // Owner 12/10/2026: la domanda è una frase per lingua (`TalosDomandaDati`, in `customHeader`), non più un testo nella macro.
-  assert.match(corpoMacro('customUnInit'), /MessageBox [^\n]*"\$\(TalosDomandaDati\)"/u, 'la domanda non usa la frase per lingua');
+  // Giro 4 Forge (19/12/2026): la frase sta nella pagina dei dati dopo il benvenuto, non più in un MessageBox.
+  assert.match(corpoMacro('customUnWelcomePage'), /NSD_CreateLabel\}[^\n]*"\$\(TalosDomandaDati\)"/u, 'la domanda non usa la frase per lingua');
   const domande = nsh.split('\n').filter((riga) => /^\s*LangString TalosDomandaDati /u.test(riga));
   assert.equal(domande.length, 2, 'la domanda in inglese e in italiano');
   for (const riga of domande) assert.match(riga, /%LOCALAPPDATA%\\TALOS/u, 'la domanda dice anche dove sta la cache del browser');

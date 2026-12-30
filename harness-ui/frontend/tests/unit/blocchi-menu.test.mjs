@@ -516,6 +516,19 @@ test('R-6b l\'accorciatura non spezza mai una coppia di emoji e l\'XML resta val
   }
 });
 
+test('248 l\'immagine esportata scrive la valuta dei dati nella lingua chiesta, e un importo lungo non si taglia mai', () => {
+  const norma = (s) => s.replace(/[\u00A0\u202F]/gu, ' ');
+  const svg = (forma, unita, lingua) => norma(esportaBlocco({ tipo: 'grafico', id: 'g', titolo: 'T', forma, descrizione: 'd', ...(unita ? { unita } : {}), serie: [{ nome: 'S', punti: [{ x: 'a', y: 1234.5 }, { x: 'b', y: 123456789.5 }] }] }, { lingua }).testo);
+  for (const forma of ['barre', 'linee']) {
+    assert.ok(svg(forma, 'USD', 'en').includes('>$123,456,789.50<'), `${forma} en`);
+    assert.ok(svg(forma, 'USD', 'it').includes('>123.456.789,50 USD<'), `${forma} it`);
+  }
+  assert.ok(svg('barre', 'JPY', 'en').includes('>¥123,456,790<'), 'lo yen non ha decimali');
+  assert.ok(svg('torta', 'EUR', 'it').includes('a · 1.234,50 € · '), 'la legenda della torta');
+  assert.ok(svg('barre', null, 'it').includes('>1234,5<'), 'senza unità solo il numero');
+  assert.equal(esportaBlocco({ tipo: 'tabella', id: 't', titolo: 'T', colonne: [{ id: 'a', titolo: 'A', tipo: 'soldi', valuta: 'USD' }], righe: [[1234.5]] }, { lingua: 'it' }).testo.split('\r\n')[1], '1234,5', 'nel CSV un importo resta un numero');
+});
+
 test('R-4d ogni barra sta dentro l\'area del grafico, anche coi negativi (uccide «scala» con lo=0)', () => {
   const svg = svgDelGrafico({ tipo: 'grafico', forma: 'barre', titolo: 't', serie: [{ nome: 'a', punti: [{ x: 'p', y: 10 }, { x: 'q', y: -6 }] }, { nome: 'b', punti: [{ x: 'p', y: -2 }, { x: 'q', y: 4 }] }] });
   const area = { x: 48, y: 48, l: 640 - 48 - 24, a: 360 - 48 - 56 };

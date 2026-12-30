@@ -2,7 +2,7 @@ import {TOOL_PERMISSION_DENIED,type PermissionDenial} from '../../headless/denia
 import {backgroundStopsOf} from '../../headless/background.ts';
 import type {BackgroundStop} from '../../runtime/types.ts';
 import {delegationResultsOf,parseDelegationResult} from './delegation.ts';
-import {kernelQueueOf,queueOriginOf} from '../../runtime/kernel-queue.ts';
+import {isAnswerOrigin,kernelQueueOf,openQuestionsOf,overtakenApprovalOf,queueFactsOf,queueItemFactsOf,queueOriginOf,repeatedApprovalOf} from '../../runtime/kernel-queue.ts';
 import type {CliKernelQueueOrigin} from '../../runtime/types.ts';
 import {createRedactor} from '../../diagnostics/redact.ts';
 import {kernelMasks,maskApprovalCommand} from '../../runtime/secret-masks.ts';
@@ -18,7 +18,7 @@ import {requestTooLargeOf} from '../../runtime/request-too-large.ts';
 import {contextFullOf} from '../../runtime/context-full.ts';
 import {KERNEL_CLASSES} from '../../i18n/kernel-map.ts';
 import {WORKTREE_TO_MERGE_EVENT,worktreeToMergeOf} from '../../runtime/worktree-to-merge.ts';
-import {CLOUD_AGENT_EVENT,cloudAgentOf} from '../../runtime/cloud-agent.ts';
+import {CLOUD_AGENT_EVENT,cloudAgentOf} from '../../runtime/cloud-agent.ts';import {WAITING_LINE_EVENT,waitingLineOf} from '../../runtime/waiting-line.ts';
 /* Owner 11/10/2026: "the person sees why" a hook refused a tool. */
 function hookRefusalText(hookId:string,tool:string|null,reason:string|null):string{
   const base=t(tool?'screen.hooks.refusedTool':'screen.hooks.refused',{hook:hookId||'?',tool:tool??''});
@@ -430,10 +430,10 @@ const CRITICAL_DELETE_WHY:Readonly<Record<string,string>>={radice:'root','primo-
 const PLACE_TYPES:Readonly<Record<string,string>>={file:'file',comando:'command',prove:'tests',ricercaFile:'fileSearch',pagina:'page',ricercaWeb:'webSearch',
   libreria:'library',rapporto:'report',conversazione:'conversation',strumento:'tool',cartella:'folder',progetto:'project',delega:'delegation',
   workflow:'workflow',automazione:'automation',altro:'other'};
-const APPROVAL_REQUIRED_SHAPE:Shape={azione:{as:'action',shape:{
+const APPROVAL_REQUIRED_SHAPE:Shape={rimandabile:'postponable',azione:{as:'action',shape:{
   tipo:'tool',percorso:'path',comando:'command',formato:'format',
   /* R-34 part 2: a local model's call written as text (talosHarness.mjs `verificaChiamataDalTesto`) */
-  semprePersona:'alwaysPerson',nome:'name',
+  semprePersona:'alwaysPerson',nome:'name',datoDellaCarta:'cardDetail', // row 95: the title or text beside the card's sentence (frasi-della-carta.mjs)
   /* 0.6.15 (0614b triage, R12): a write's texts before and proposed (talosHarness.mjs `contenutoPrima`/`contenutoProposto`) */
   contenutoPrima:'contentBefore',contenutoProposto:'proposedContent',
   /* judge v3003: on a secret's card asked before the disk, the texts are the MODEL's (its whole text, or old_string → new_string), not the file read */
@@ -464,6 +464,7 @@ const APPROVAL_REQUIRED_SHAPE:Shape={azione:{as:'action',shape:{
   fileDiControllo:'controlFile',
   /* job 06g-bis: that card is the one of a command changing git hooks or git configuration (`cancelloShellDeiGanciDiGit`) */
   ganciDiGit:'gitHooks',
+  daFiducia:'givesTrust',
   /* A5f: «always» is not enough on this card (session-registry.mjs, C2-a, C2b, `cartaPerFileDiControllo`), read by from-approval.ts */
   sempreNonBasta:'alwaysNotEnough',
   /* desktop 0.2.6, the safety net (9bb0183b0): the exact line and folder «Always for this exact command» would keep, on the card of a shell
@@ -593,20 +594,20 @@ function approvalRequired(original:Record<string,unknown>,cleaned:Record<string,
       action.exactCommand=folder+shown.replace(/[ \t]+$/u,'');
     }
   }
-  function argumentsForCard(raw:unknown,copy:unknown){
+  function argumentsForCard(raw:unknown,copy:unknown,kernelRead:boolean){// kernelRead: the kernel masked them already, its notices are in them
     const args=objectValue(raw),target=objectValue(copy);
     if(!args||!target)return;
     for(const [key,text] of Object.entries(args)){
       if(typeof text!=='string'||!Object.hasOwn(target,key))continue;
       if(kernelMasks?.eIlComando?.(key)??/^(?:cmd|command|comando)$/iu.test(key)){
-        put(target,key,maskApprovalCommand(text,redactor.exact,shell,forDisplay));
+        put(target,key,maskApprovalCommand(text,redactor.exact,shell,forDisplay,kernelRead));
       }
     }
   }
-  argumentsForCard(source.arguments??source.argomenti,action.arguments);
+  argumentsForCard(source.arguments??source.argomenti,action.arguments,KERNEL_MASKED_ARGUMENTS.has(String(source.tipo)));
   const calls=objectValue(source.gruppo)?.chiamate,rows=objectValue(action.gruppo)?.chiamate;
   if(Array.isArray(calls)&&Array.isArray(rows)){
-    calls.forEach((call,i)=>argumentsForCard(objectValue(call)?.argomenti,objectValue(rows[i])?.argomenti));
+    calls.forEach((call,i)=>argumentsForCard(objectValue(call)?.argomenti,objectValue(rows[i])?.argomenti,true));
   }
   return out;
 }
@@ -729,10 +730,10 @@ function requestUsage(value:Record<string,unknown>|null){
 }
 
 /* F-Q1: a queued item as the protocol carries it. Only a person's own words travel as text; a sub-agent's result travels as its
-   parsed fields (never the model-facing preface or JSON), a dialogue message as who sent it; a background command's exit and a
-   workflow run's result as their origin only (the kernel's note is written for the model). */
-function queueItemData(item:{id:string;text:string;images:number;origin:CliKernelQueueOrigin;childId?:string;bubble?:unknown},{summary=false}:{summary?:boolean}={}){
-  const base={id:item.id,origin:item.origin,...(item.childId?{childId:item.childId}:{})};
+   parsed fields (never the model-facing preface or JSON), a dialogue message as who sent it; a background command's exit, a
+   workflow run's result and a late answer to a question as their origin only (the kernel's note is written for the model). */
+function queueItemData(item:{id:string;text:string;images:number;origin:CliKernelQueueOrigin;childId?:string;urgent?:true;editing?:true;bubble?:unknown},{summary=false}:{summary?:boolean}={}){
+  const base={id:item.id,origin:item.origin,...(item.childId?{childId:item.childId}:{}),...queueItemFactsOf(item)};
   /* 0.6.15 T5: a person's queued message keeps its screen copy, so a message sent from a device says so when it is delivered */
   const bubble=item.origin==='person'?objectValue(item.bubble):null;
   if(item.origin==='person')return{...base,text:item.text,images:item.images,...(bubble?{bubble:englishRecord(bubble,BUBBLE_SHAPE)}:{})};
@@ -784,11 +785,11 @@ export function createV2EventBridge(
             data.input={...rest,origin:'delegation',delegationResults:results};
           }
           /* A turn the kernel started to hand over a background command's exit (`origine: 'sfondo'`) or a workflow run's result
-             (`origine: 'workflow'`): its prompt is the kernel's note for the model, never the person's words. */
+             (`origine: 'workflow'`), or a late answer to a question (row 316): its prompt is the kernel's note for the model, never the person's words. */
           const handed=objectValue(data.input);const handedOrigin=queueOriginOf(handed?.origine);
-          if(handed&&(handedOrigin==='background'||handedOrigin==='workflow')){
-            const {prompt:_prompt,shortPrompt:_short,bubble:_bubble,origine:_origin,codaIds,risultatiSfondo:_bg,risultatiWorkflow:_wf,...rest}=handed;
-            data.input={...rest,origin:handedOrigin,...(Array.isArray(codaIds)?{queueIds:codaIds}:{})};
+          if(handed&&(handedOrigin==='background'||handedOrigin==='workflow'||isAnswerOrigin(handedOrigin))){
+            const {prompt:_prompt,shortPrompt:_short,bubble:_bubble,origine:_origin,codaIds,codaId,risultatiSfondo:_bg,risultatiWorkflow:_wf,...rest}=handed;
+            data.input={...rest,origin:handedOrigin,...(Array.isArray(codaIds)?{queueIds:codaIds}:typeof codaId==='string'?{queueIds:[codaId]}:{})};
           }
           return next('run.started',data,'durable');
         }
@@ -843,12 +844,12 @@ export function createV2EventBridge(
           /* Lot 2, point 3: a sub-agent left work in its own worktree; the PC's one line, durable, nothing without branch or folder */
           /* Lot 2, point 2: a task handed to an agent in the cloud, the PC's row (runtime/cloud-agent.ts), durable */
           if(name===CLOUD_AGENT_EVENT){const data=cloudAgentOf(value,objectValue(original.value));return data?next('warning',{...data},'durable'):null;}
-          if(name===WORKTREE_TO_MERGE_EVENT){const data=worktreeToMergeOf(value);return data?next('warning',{...data},'durable'):null;}
+          if(name===WORKTREE_TO_MERGE_EVENT){const data=worktreeToMergeOf(value);return data?next('warning',{...data},'durable'):null;}if(name===WAITING_LINE_EVENT){const data=waitingLineOf(value);return data?next('warning',{...data},'transient'):null;}
           if(name==='talos.richiesta-non-inviata'){const index=countOrNull(value?.indice);return next('request.not_sent',{index,...(typeof value?.at==='string'&&value.at?{at:value.at}:{})},'durable');}
           if(name==='talos.context'&&value?.kind==='context.version.committed')return next('context.compacted',compactionData({versionId:value.versionId},'context-engine'),'durable');
           if(name==='talos.context'&&value?.kind==='context.compaction.cooling')return pausedData(value);
           if(name==='talos.agenti'){const data=agentChangedData(value);return data?next('agent.changed',data,'durable'):null;}
-          if(name==='talos.coda'){const queue=kernelQueueOf(value);return next('queue.changed',{items:queue.items.map(item=>queueItemData(item)),paused:queue.paused},'durable');}
+          if(name==='talos.coda'){const queue=kernelQueueOf(value);return next('queue.changed',{items:queue.items.map(item=>queueItemData(item)),paused:queue.paused,...queueFactsOf(queue)},'durable');} if(name==='talos.permesso-aperto'){const requestId=overtakenApprovalOf(value),again=repeatedApprovalOf(value);return requestId?next('approval.overtaken',{requestId},'durable'):again?next('approval.repeated',{requestId:again},'durable'):null;}
           if(name==='talos.agent-dialogue'&&value){const data=agentDialogueData(value);return data?next('agent.dialogue',data,'durable'):null;}
           if(name==='talos.impostazioni-sessione'&&value){
             const settings=sessionSettingsData(value);if(settings)return next('session.settings.changed',settings,'durable');
@@ -920,7 +921,7 @@ export function createV2EventBridge(
         }
         case 'QueuedMessageDelivered':{
           const origin=queueOriginOf(r.origine);
-          return next('queue.delivered',queueItemData({id:stringValue(r.codaId)??'',text:String(r.testo??''),images:Array.isArray(r.immagini)?r.immagini.length:0,origin,...(stringValue(r.childId)?{childId:stringValue(r.childId)!}:{}),bubble:r.bolla},{summary:true}),'durable');
+          return next('queue.delivered',{...queueItemData({id:stringValue(r.codaId)??'',text:String(r.testo??''),images:Array.isArray(r.immagini)?r.immagini.length:0,origin,...(stringValue(r.childId)?{childId:stringValue(r.childId)!}:{}),bubble:r.bolla},{summary:true}),...openQuestionsOf(r)},'durable');
         }
         case 'RuntimeFallback':
           return next('warning',{message:redactor.text(String(r.message??r.reason??'runtime fallback'))});

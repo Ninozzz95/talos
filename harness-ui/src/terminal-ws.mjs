@@ -18,11 +18,8 @@ import { statSync } from 'node:fs';
 
 import { WebSocketServer } from 'ws';
 
-import { hostAmmesso } from './guardia-origine.mjs';
-import { cookieValido, NOME_COOKIE } from './gettone.mjs';
 import { codificaFrame, decodificaFrame, TIPO_FRAME_CONTROLLO, TIPO_FRAME_DATI } from './pty-terminal.mjs';
-
-const PERCORSO_WS = '/api/v1/terminal/ws';
+import { rifiutaUpgrade } from './rifiuto-upgrade.mjs';
 
 /** Perché una PTY non è partita: la cartella non c'è, non è una cartella, o il sistema ha rifiutato la shell (03/10/2026). */
 export function motivoAvvioFallito(cartella, statFn = statSync) {
@@ -31,15 +28,6 @@ export function motivoAvvioFallito(cartella, statFn = statSync) {
   } catch (errore) {
     return errore?.code === 'ENOENT' || errore?.code === 'ENOTDIR' ? 'folder-missing' : 'spawn-failed';
   }
-}
-
-function leggiCookieGrezzo(grezzo, nome) {
-  if (typeof grezzo !== 'string' || grezzo === '') return null;
-  for (const parte of grezzo.split(';')) {
-    const i = parte.indexOf('=');
-    if (i !== -1 && parte.slice(0, i).trim() === nome) return parte.slice(i + 1).trim();
-  }
-  return null;
 }
 
 /**
@@ -64,36 +52,8 @@ export function creaGestoreTerminaleWs({ registro, originiConsentite, risolviSch
   const wss = new WSS({ noServer: true });
 
   function gestisciUpgrade(req, socket, head) {
-    let url;
-    try {
-      url = new URL(req.url, 'http://localhost');
-    } catch {
-      socket.destroy();
-      return;
-    }
-    if (url.pathname !== PERCORSO_WS) {
-      socket.destroy();
-      return;
-    }
-    // 0.1.25 (owner 09/10/2026) — la stessa guardia dell'Host di `handle()`: l'upgrade non passa da lì, e il DNS rebinding porta
-    // il nome dell'attaccante anche qui (Hermes `host_header_middleware`, GHSA-ppp5-vxwm-4cf7)
-    if (!hostAmmesso(req.headers.host)) {
-      socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-    const origin = req.headers.origin;
-    if (origin && originiConsentite && !originiConsentite.has(origin)) {
-      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-    // ⭐ 04/9, W1-10 — stesso cancello a token di /api/*: senza il cookie talos_token l'upgrade è 401, la PTY non nasce nemmeno.
-    if (token && !cookieValido(leggiCookieGrezzo(req.headers.cookie, NOME_COOKIE), token)) { // a tempo costante, come /api/ (`src/gettone.mjs`)
-      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-      socket.destroy();
-      return;
-    }
+    if (rifiutaUpgrade(req, socket, { originiConsentite, token })) return; // path, Host, Origin, credential, in this order
+    const url = new URL(req.url, 'http://localhost');
     const id = url.searchParams.get('id');
     if (typeof id !== 'string' || id.length === 0 || id.length > 200) {
       socket.destroy();

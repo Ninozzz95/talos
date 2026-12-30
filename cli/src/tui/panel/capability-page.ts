@@ -40,12 +40,12 @@ export function capabilitySkills(loaded:{skills?:unknown;nonFidate?:unknown;erro
   const errors=(Array.isArray(loaded?.errori)?loaded.errori:[]).map((e:any)=>typeof e?.frase==='string'&&e.frase?e.frase:typeof e?.codice==='string'&&e.codice?e.codice:'SKILL_REGISTRY_INVALID');
   return{skills:[...trusted,...rows(loaded?.nonFidate,false).filter(skill=>!shown.has(skill.id))],errors};
 }
-const HEALTH:Record<string,MessageId>={'not-probed':'panel.capability.health.notProbed',healthy:'panel.capability.health.healthy',degraded:'panel.capability.health.degraded',failed:'panel.capability.health.failed'};
+const HEALTH:Record<string,MessageId>={'not-probed':'panel.capability.health.notProbed',healthy:'panel.capability.health.healthy',degraded:'panel.capability.health.degraded',failed:'panel.capability.health.failed',discarded:'panel.capability.health.discarded'};
 
 export function capabilityItems(data:CapabilityData,tab:CapabilityTab):PanelItem[]{
   if(tab==='tools')return(data.tools??[]).map(tool=>({id:tool.name,label:tool.name,meta:t('panel.capability.tokens',{tokens:tool.tokens}),desc:firstLine(tool.description),...(tool.mcp?badge('panel.capability.mcp',['dim']):{})}));
   if(tab==='skills')return data.skills.map(skill=>({id:skill.id,label:skill.name,desc:skill.description??'',meta:skill.where,...(skill.trusted===false?trustBadge(false):{})}));
-  if(tab==='connectors')return data.connectors.map(row=>({id:row.id,label:row.id,desc:[t(HEALTH[row.health.state]??'panel.capability.health.notProbed'),row.health.latencyMs!==null?`${row.health.latencyMs} ms`:'',row.health.message??''].filter(Boolean).join(' · '),...trustBadge(row.trust.trusted)}));
+  if(tab==='connectors')return data.connectors.map(row=>({id:row.id,label:row.id,desc:[t(HEALTH[row.health.state]??'panel.capability.health.notProbed'),row.health.latencyMs!==null?`${row.health.latencyMs} ms`:'',row.launch?.address??'',row.health.message??''].filter(Boolean).join(' · '),...(row.health.state==='discarded'?badge('panel.capability.leftOut',['err']):trustBadge(row.trust.trusted))}));
   if(tab==='plugins')return data.plugins.map(row=>({id:row.id,label:row.name??row.id,desc:row.description??'',...trustBadge(row.trust.effectiveTrusted,row.quarantine.active)}));
   return data.hooks.map(row=>({id:row.id,label:row.id,desc:row.events.join(' · '),meta:row.launch.command,...trustBadge(row.trust.trusted,row.quarantine.active)}));
 }
@@ -64,7 +64,8 @@ export function capabilityDetail(data:CapabilityData,tab:CapabilityTab,id:string
     return[[S(tool.name,'b')],...text(tool.description),[S('')],pair('panel.capability.offered',t('panel.capability.offeredYes'),'ok'),pair('panel.capability.schema',t('panel.capability.tokens',{tokens:tool.tokens})),pair('panel.capability.weight',`${Math.round(tool.tokens/(total||1)*100)}%`),[S('')],[S(t('panel.capability.permissionWhere'),'faint')]];}
   if(tab==='skills'){const skill=data.skills.find(row=>row.id===id);if(!skill)return[];return[[S(skill.name,'b')],...text(skill.description??''),[S('')],pair('panel.capability.where',skill.where)];}
   if(tab==='connectors'){const row=data.connectors.find(value=>value.id===id);if(!row)return[];
-    return[[S(row.id,'b')],pair('panel.capability.health',t(HEALTH[row.health.state]??'panel.capability.health.notProbed')),...(row.health.message?text(row.health.message):[]),pair('panel.capability.server',row.server?`${row.server.name}${row.server.version?` ${row.server.version}`:''}`:t('panel.capability.notProbed')),
+    if(row.health.state==='discarded')return[[S(row.id,'b')],...(row.launch?.address?[pair('panel.capability.address',row.launch.address)]:[]),pair('panel.capability.health',t('panel.capability.health.discarded'),'err'),...text(row.health.message??''),[S('')],...text(t('panel.capability.leftOutHelp'))];
+    return[[S(row.id,'b')],...(row.launch?.address?[pair('panel.capability.address',row.launch.address),pair('panel.capability.transport',t(`screen.mcp.transport.${row.launch.transport??'auto'}`))]:[]),pair('panel.capability.health',t(HEALTH[row.health.state]??'panel.capability.health.notProbed')),...(row.health.message?text(row.health.message):[]),pair('panel.capability.server',row.server?`${row.server.name}${row.server.version?` ${row.server.version}`:''}`:t('panel.capability.notProbed')),
       pair('panel.capability.trust',t(row.trust.trusted?'panel.capability.trusted':'panel.capability.toTrust'),row.trust.trusted?'ok':'warn'),...(row.trust.changed?[[S(t('panel.capability.changed'),'warn')] as SegRow]:[]),
       pair('panel.capability.allowed',row.permission.effectiveTools.length?row.permission.effectiveTools.join(', '):t('panel.capability.noneMeasured'))];}
   if(tab==='plugins'){const row=data.plugins.find(value=>value.id===id);if(!row)return[];

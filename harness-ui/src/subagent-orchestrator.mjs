@@ -26,7 +26,7 @@ import { parse as parsePath } from 'node:path';
 import { creaContrattoDelega, delegaLimitata, leggiContrattoDelega, modalitaDelega } from './delegation-contract.mjs';
 import { AGENTE_TALOS, tipoAgente } from './catalogo-agenti.mjs';
 import { bloccoContrattoForma, messaggioCorrezioneForma, schemaDellaForma, validaForma } from './forma-risultato.mjs';
-import { cartellaNelRepo, sceltaIsolamento } from './worktree-figlia.mjs';
+import { cartellaNelRepo, notaDaUnire, sceltaIsolamento } from './worktree-figlia.mjs';
 import { oscuraPerIlFile } from './kernel/uscita-su-file.mjs';
 
 /* G1 A1: l'agente scelto, come arriva dal registro (`{id, tipo, etichetta}`) o come id nudo; `null` = nessun agente (v1). */
@@ -213,6 +213,13 @@ export function verdettoDelegaDaEventi(eventi, contesto = {}) {
 export const TETTO_RIASSUNTO_DELEGA = 2000;
 /* G1 A2a: the adaptive cap of what reaches the parent (Hermes `agent/subagents/results.py:166-172`: 24000, 0.5, 2000) */
 const TETTO_RIASSUNTO_STATICO = 24_000;
+/* D2: the child's MCP servers run in its worktree, and Windows does not remove the folder of a live process; after this they are killed */
+const ATTESA_SERVER_DELLA_FIGLIA_MS = 5_000;
+/* closes them before the worktree is removed; if this fails the removal is tried anyway, and a refused one keeps the worktree */
+async function concludiSenzaServer(worktreeFiglie, wt, cacheMcp) {
+  try { await cacheMcp?.chiudiEntro(ATTESA_SERVER_DELLA_FIGLIA_MS); } catch { /* see above */ }
+  return worktreeFiglie.concludi(wt);
+}
 const QUOTA_SPAZIO_DEL_PADRE = 0.5;
 const TETTO_RIASSUNTO_MINIMO = 2_000;
 
@@ -947,7 +954,7 @@ export function creaSubagentOrchestrator({
        * Si eredita anche lo sforzo di ragionamento e i permessi: il figlio non è più libero del padre.
        */
       const avviaFiglia = (opzioniExtra = {}) => avviaESeguiFn({
-        taskId: `delega:${sessionPadreId}`,
+        taskId: `delega:${sessionPadreId}`, guidaDellaNascita: 'eredita',
         cartella: cartellaFiglia,
         /* G1 A2b: the child's worktree is a copy of the parent's repository, trusted as the parent's folder is */
         ...(worktree ? { fiduciaDellaMadre: true } : {}),
@@ -1100,7 +1107,7 @@ export function creaSubagentOrchestrator({
     const wt = voceFiglia?.worktreeFiglia;
     if (!worktreeFiglie || !wt || wt.stato !== 'attivo') return null;
     let fine;
-    try { fine = await worktreeFiglie.concludi(wt); } catch { fine = { stato: 'da-unire', commit: null, sporco: null }; }
+    try { fine = await concludiSenzaServer(worktreeFiglie, wt, voceFiglia.cacheMcp); } catch { fine = { stato: 'da-unire', commit: null, sporco: null }; }
     if (fine?.stato === 'rimosso') {
       wt.stato = 'rimosso';
       wt.commit = 0;
@@ -1168,7 +1175,7 @@ export function creaSubagentOrchestrator({
     if (gruppo) esito.gruppo = { id: gruppo.id, nome: gruppo.nome ?? null, totale: gruppo.totale, indice: gruppo.indice };
     if (daUnire) {
       esito.worktree = { stato: 'da-unire', ramo: daUnire.ramo, percorso: daUnire.percorso, commit: daUnire.commit, sporco: daUnire.sporco };
-      const nota = ` The work is NOT merged: it stays on branch ${daUnire.ramo}, in the worktree ${daUnire.percorso}. Review it and merge it into the parent's branch, or tell the person.`;
+      const nota = notaDaUnire(daUnire);
       if (typeof esito.riassunto === 'string' && esito.riassunto) esito.riassunto += nota;
       else esito.motivo = `${typeof esito.motivo === 'string' ? esito.motivo : ''}${nota}`.trim();
     }
@@ -1211,7 +1218,7 @@ export function creaSubagentOrchestrator({
    *   server) e il suo esito torna al padre da `consegnaEsitoFiglia`, come la prima volta.
    *   ⇒ { esito: 'ripresa', childId } | { esito: 'rifiutato', motivo }
    */
-  function riprendiFiglia({ childId, azione, motivo = null, messaggio = null } = {}) {
+  function riprendiFiglia({ childId, azione, motivo = null, messaggio = null, dispositivoDelGiro = undefined } = {}) {
     const voce = typeof childId === 'string' ? sessioni.get(childId) : null;
     if (!voce?.padreId) return { esito: 'rifiutato', motivo: 'not a sub-agent' };
     if (typeof riprendiFn !== 'function') return { esito: 'rifiutato', motivo: 'resuming a sub-agent is not available here' };
@@ -1242,7 +1249,7 @@ export function creaSubagentOrchestrator({
           ? 'You were stopped before you finished. Continue the task from where you stopped: the results of the tools you ran are in this conversation.'
           : 'Your previous turn ended before you finished. Continue the task from where you left off, without repeating what is already done: the results of the tools you ran are in this conversation.')
       : `Your previous attempt at this task did not finish: ${voce.motivoDelega ?? 'it failed'} Try again, and check first what is already done.`;
-    return avviaDiNuovo(voce, childId, azione, consegna, voce.gruppoDelega ?? null);
+    return avviaDiNuovo(voce, childId, azione, consegna, voce.gruppoDelega ?? null, dispositivoDelGiro);
   }
 
   /*
@@ -1250,7 +1257,7 @@ export function creaSubagentOrchestrator({
    *   if the person removed it in the meantime, the child works in the parent folder it came from. Its result is delivered alone
    *   for «continue» (`gruppo: null`): the group it once belonged to has already been delivered.
    */
-  function avviaDiNuovo(voce, childId, azione, consegna, gruppo) {
+  function avviaDiNuovo(voce, childId, azione, consegna, gruppo, dispositivoDelGiro = undefined) {
     const wt = voce.worktreeFiglia;
     let wtPrima = null;
     if (wt && wt.stato === 'da-unire') {
@@ -1265,7 +1272,7 @@ export function creaSubagentOrchestrator({
     }
     const sessionPadreId = voce.padreId;
     const task = voce.task;
-    const avvio = riprendiFn(childId, consegna, {
+    const avvio = riprendiFn(childId, consegna, { ...(dispositivoDelGiro === undefined ? {} : { dispositivoDelGiro }), // the device that started it again (blocked folders)
       onConclusioneFn: (risultatoSessione) => consegnaEsitoFiglia({ sessionPadreId, figlioId: childId, risultatoSessione, task, modalita: modalitaDelega(task), gruppo }),
     });
     if (!avvio || avvio.erroreAvvio) {

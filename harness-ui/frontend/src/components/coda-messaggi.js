@@ -9,30 +9,27 @@
  *   · Hermes desktop, `i18n/en.ts`: «N Queued», «N Queued — paused», «Paused by Stop — resume sending the queued turns»;
  *     e per ogni voce Edit, Steer («redirect the live turn now»), Send, Delete (`queue-panel.tsx`).
  *   · Codex TUI, `pending_input_preview.rs`: «Queued follow-up inputs».
- *   · Da noi il kernel consegna un messaggio in coda quando il modello FINISCE DI RISPONDERE (`talosHarness.mjs`, zero
- *     chiamate): «parte alla fine di questo giro» era vero solo a giro vivo, e falso dopo uno stop.
- *
- * ⛔ Le parole seguono il vocabolario che la persona ha già visto: «Indirizza ora» è il pulsante del bivio dell'Invio
- *   (stesso gesto: il messaggio entra nel giro vivo come correzione); «Invia ora» è il gesto a giro fermo; «Togli» resta.
- * ⛔ Due azioni, non di più: oltre due si va in un menu (regola di casa, 10/09).
- */
-
-/*
- * ⛔ 14/09, giro vero a 1440 px: con un tetto di 60 caratteri la riga si fermava a «…che dica quan…» con spazio libero accanto,
- *   e il titolo ripeteva lo stesso testo tagliato — il messaggio intero non si leggeva da nessuna parte. La riga si accorcia da
- *   sola (ellissi del foglio di stile) alla larghezza che ha; qui restano solo due tetti contro un messaggio lunghissimo nel DOM.
+ * Riga 316 (24/12/2026): il banner sopra il compositore non c'è più. Le voci stanno in fondo alla chat
+ * (`messaggi-in-attesa.js`); qui si dice cosa mostra ognuna.
  */
 import { t } from './lingua.js';
 import { puntoNellaLingua } from './errori.js';
+import { cartaCheTiene, eRispostaTardiva, etichettaDellaRisposta } from './carte-aperte-durante-il-lavoro.js';
 import { STATI_RUN } from './grafo/comuni.js'; // C3b: le parole dello stato del run, le stesse del grafo
 import { parolaDelPasso } from './grafo/tempo.js';
 import { oscuraPerStruttura } from '../condivisi/forme-di-segreto.mjs'; // cura 0.2.9: il comando in sottofondo come la riga dell'attrezzo
-const LUNGHEZZA_ANTEPRIMA = 200;
-const LUNGHEZZA_TITOLO = 1000;
 
-function accorcia(testo, massimo) {
-  const pulito = String(testo ?? '').replace(/\s+/g, ' ').trim();
-  return pulito.length > massimo ? `${pulito.slice(0, massimo - 1).trimEnd()}…` : pulito;
+/**
+ * Ciò che la bolla della persona aggiunge alla voce: la sua frase (C09, 10/10/2026: il testo per il modello porta anche i file allegati) e,
+ * dalla riga 316, i nomi degli allegati. Con soli file la frase è vuota: mai il testo tecnico al suo posto.
+ */
+function dallaBolla(bolla) {
+  const file = (Array.isArray(bolla?.allegati) ? bolla.allegati : []).filter((a) => typeof a?.nome === 'string' && a.nome !== '');
+  const frase = typeof bolla?.testo === 'string' ? bolla.testo : '';
+  return {
+    ...(frase.trim() !== '' || (file.length && typeof bolla?.testo === 'string') ? { mostra: frase } : {}),
+    ...(file.length ? { allegati: file.map((a) => a.nome), immaginiConNome: file.filter((a) => a.tipo === 'immagine').length } : {}),
+  };
 }
 
 /**
@@ -42,71 +39,54 @@ function accorcia(testo, massimo) {
  */
 export function normalizzaStatoCoda(valore) {
   const voci = (Array.isArray(valore?.voci) ? valore.voci : [])
-    .map((v) => (typeof v === 'string' ? { id: null, testo: v, immagini: 0 } : {
+    /* La risposta in ritardo a una carta non è un messaggio: a coda viva parte da sé e si legge nella carta chiusa. In pausa resta ferma, e si
+       vede: con la sola origine, mai col testo scritto per il modello. */
+    .filter((v) => Boolean(valore?.inPausa) || !eRispostaTardiva(v))
+    .map((v) => (typeof v === 'string' ? { id: null, testo: v, immagini: 0 } : eRispostaTardiva(v) ? { id: typeof v.id === 'string' ? v.id : null, testo: '', immagini: 0, origine: v.origine } : {
       id: typeof v?.id === 'string' ? v.id : null,
       testo: typeof v?.testo === 'string' ? v.testo : '',
       immagini: Number.isFinite(v?.immagini) ? v.immagini : 0,
-      // C09 (10/10/2026): la frase della persona, quando il testo per il modello porta anche i file allegati
-      ...(typeof v?.bolla?.testo === 'string' && v.bolla.testo.trim() !== '' ? { mostra: v.bolla.testo } : {}),
+      ...dallaBolla(v?.bolla),
       ...(v?.origine === 'delega' || v?.origine === 'agent-dialogue' ? { origine: v.origine, childId: typeof v.childId === 'string' ? v.childId : null } : {}),
       // C3b (09/10/2026): l'esito di un run Workflow della sessione, col suo runId
       ...(v?.origine === 'workflow' ? { origine: 'workflow', runId: typeof v.runId === 'string' ? v.runId : null } : {}),
       // C06 (10/10/2026): un comando in sottofondo finito, coi suoi fatti (la frase si compone qui, mai dal testo per il modello)
       ...(v?.origine === 'sfondo' ? { origine: 'sfondo', toolCallId: typeof v.toolCallId === 'string' ? v.toolCallId : null, sfondo: v.sfondo && typeof v.sfondo === 'object' ? v.sfondo : null } : {}),
+      // Riga 316 (24/12/2026): qualcuno, qui o in un'altra finestra, la sta correggendo; TALOS aspetta che salvi
+      ...(v?.inModifica === true ? { inModifica: true } : {}),
     }))
-    .filter((v) => v.testo.trim() !== '');
-  return { voci, inPausa: Boolean(valore?.inPausa) && voci.length > 0 };
+    .filter((v) => eRispostaTardiva(v) || v.testo.trim() !== '');
+  const carta = voci.length > 0 ? cartaCheTiene(valore?.aspettaLaCarta) : null; // riga 316, N1e: una carta aperta trattiene il messaggio pronto
+  /* `revisione` la manda solo un server che sa modificare e spostare: se manca, resta assente. */
+  return { voci, inPausa: Boolean(valore?.inPausa) && voci.length > 0, ...(Number.isSafeInteger(valore?.revisione) ? { revisione: valore.revisione } : {}), ...(carta ? { aspettaLaCarta: carta } : {}) };
 }
 
 /**
- * Cosa dice il banner per uno stato della coda. `null` quando non c'è niente in coda: il banner non si mostra.
- * @param {{voci?:Array, inPausa?:boolean}} stato
- * ⛔ 14/09, dalle foto del banner: a 1440×900 con la colonna destra aperta la spiegazione dopo il trattino non si vedeva MAI,
- *   tagliata dai puntini. Un lavoro per elemento: il badge dice lo STATO, il testo mostra il MESSAGGIO, il pulsante dice
- *   l'AZIONE, e la spiegazione (quando parte) va nel titolo — non in una riga che non la può contenere.
- * ⛔ 14/09, seconda foto (1280 px, colonna destra aperta): anche «(+1 altro)» in coda al testo finiva nei puntini, cioè si
- *   perdeva proprio QUANTI messaggi aspettano. Il numero sta nel badge, che non si accorcia, come fa Hermes («N Queued —
- *   paused»); il testo può accorciarsi, perché intero sta nel titolo (`titoloTesto`).
- * @returns {null|{conteggio:string, tono:'neutro'|'attenzione', testo:string, spiegazione:string, titoloTesto:string, azione:string, titoloAzione:string}}
+ * Cosa mostra UNA voce in attesa (riga 316: tutte in fondo alla chat, non più il banner con la prima). Il messaggio della persona è il suo
+ * testo intero, senza virgolette; ciò che arriva da un agente, da un Workflow o da un comando porta la sua origine davanti.
+ * @param {object} voce già passata da `normalizzaStatoCoda`
+ * @returns {{testo:string, immagini:number, allegati:string[]}}
  */
-export function descriviCoda(stato, { giroVivo = false, sessioneId = null } = {}) {
-  const { voci, inPausa } = normalizzaStatoCoda(stato);
-  if (voci.length === 0) return null;
-  const delega = voci[0].origine === 'delega';
-  const risultato = delega ? descriviRisultatoDelega(voci[0].testo, voci[0].childId) : null;
-  /* C3b: l'esito di un Workflow si legge come titolo e stato, mai col suo contratto tecnico */
-  const esitoWorkflow = voci[0].origine === 'workflow' ? descriviEsitoWorkflow(voci[0].testo, voci[0].runId) : null;
-  /* A12: una domanda o una risposta di un agente in coda non si mostra col suo testo tecnico (frase per il modello + JSON). */
-  const dialogo = voci[0].origine === 'agent-dialogue';
-  const parole = dialogo ? descriviDialogoAgente(voci[0].testo, { sessioneId }) : null;
-  const workflow = voci[0].origine === 'workflow';
-  const sfondo = voci[0].origine === 'sfondo'; // C06
-  const origine = delega ? t('chat.queue.agentResultPrefix') : workflow ? t('chat.queue.workflowOutcomePrefix')
-    : sfondo ? t('chat.queue.backgroundEndPrefix')
-    : dialogo ? `${parole?.titolo ?? t('chat.queue.agentMessage')} · ` : '';
-  const testo = risultato ? `${risultato.titolo}: ${risultato.testo}` : esitoWorkflow ? `${esitoWorkflow.titolo}: ${esitoWorkflow.stato}`
-    : workflow ? t('chat.queue.workflow') : sfondo ? descriviUscitaSfondo(voci[0].sfondo).riga
-    : dialogo ? (parole?.testo ?? '') : (voci[0].mostra ?? voci[0].testo);
-  /* A12: un messaggio fra agenti illeggibile non diventa «»: resta il solo titolo, senza virgolette vuote. */
-  const virgolette = (n) => (dialogo && !testo.trim() ? origine.replace(/ · $/u, '') : `${origine}«${accorcia(testo, n)}»`);
-  const anteprima = virgolette(LUNGHEZZA_ANTEPRIMA);
-  const intero = virgolette(LUNGHEZZA_TITOLO);
-  /*
-   * ⛔ 14/09, giro vero (banco 5475): la PAUSA la decide lo stop, l'AZIONE la decide il giro — due fatti diversi. Ripreso il
-   *   giro con «Invia ora», la voce rimasta in pausa diceva «Invia ora» e «Il giro è fermo» mentre il modello lavorava, e
-   *   premerla indirizzava il giro vivo. Hermes mostra «Steer» solo con un turno vivo (`const canSteer = busy && …`) e cambia
-   *   le parole di «Send» con lo stesso `busy` (apps/desktop/src/app/chat/composer/queue-panel.tsx:79 e :118, clone 365e283
-   *   del 02/09/2026, letto il 14/09/2026).
-   */
-  const azione = giroVivo
-    ? { azione: t('chat.queue.steerNow'), titoloAzione: t('chat.queue.steerNowTitle') }
-    : { azione: t('chat.queue.sendNow'), titoloAzione: t('chat.queue.sendNowTitle') };
-  if (inPausa) {
-    const spiegazione = t('chat.queue.pausedExplanation');
-    return { conteggio: t('chat.queue.pausedCount', { n: voci.length }), tono: 'attenzione', testo: anteprima, spiegazione, titoloTesto: `${intero} — ${spiegazione}`, ...azione };
+export function descriviVoceDiCoda(voce, { sessioneId = null } = {}) {
+  const frase = { immagini: Math.max(0, (voce.immagini ?? 0) - (voce.immaginiConNome ?? 0)), allegati: voce.allegati ?? [] }; // un'immagine col nome non si conta due volte
+  if (eRispostaTardiva(voce)) return { testo: etichettaDellaRisposta(voce), ...frase };
+  if (voce.origine === 'delega') {
+    const risultato = descriviRisultatoDelega(voce.testo, voce.childId);
+    return { testo: `${t('chat.queue.agentResultPrefix')}«${risultato ? `${risultato.titolo}: ${risultato.testo}` : voce.testo}»`, ...frase };
   }
-  const spiegazione = t('chat.queue.queuedExplanation');
-  return { conteggio: t('chat.queue.queuedCount', { n: voci.length }), tono: 'neutro', testo: anteprima, spiegazione, titoloTesto: `${intero} — ${spiegazione}`, ...azione };
+  /* C3b: l'esito di un Workflow si legge come titolo e stato, mai col suo contratto tecnico */
+  if (voce.origine === 'workflow') {
+    const esito = descriviEsitoWorkflow(voce.testo, voce.runId);
+    return { testo: `${t('chat.queue.workflowOutcomePrefix')}«${esito ? `${esito.titolo}: ${esito.stato}` : t('chat.queue.workflow')}»`, ...frase };
+  }
+  if (voce.origine === 'sfondo') return { testo: `${t('chat.queue.backgroundEndPrefix')}«${descriviUscitaSfondo(voce.sfondo).riga}»`, ...frase }; // C06
+  /* A12: una domanda o una risposta di un agente non si mostra col suo testo tecnico (frase per il modello + JSON); illeggibile, resta il solo titolo. */
+  if (voce.origine === 'agent-dialogue') {
+    const parole = descriviDialogoAgente(voce.testo, { sessioneId });
+    const titolo = parole?.titolo ?? t('chat.queue.agentMessage'), testo = (parole?.testo ?? '').trim();
+    return { testo: testo ? `${titolo} · «${testo}»` : titolo, ...frase };
+  }
+  return { testo: voce.mostra ?? voce.testo, ...frase };
 }
 
 /*
@@ -117,7 +97,7 @@ export function descriviCoda(stato, { giroVivo = false, sessioneId = null } = {}
  *   prima riga si riconosce nelle sue due forme e si scrive dal dizionario, col punto tradotto da `puntoNellaLingua` (la
  *   stessa tabella della carta d'errore del giro). Il simbolo davanti resta. Una forma che non si riconosce passa com'è.
  */
-const FERMATA_DEL_KERNEL = /^(⛔\s*)?(?:stopped on request|interrotto su richiesta)(?::\s*(.+?))?\s*\.?\s*$/u;
+export const FERMATA_DEL_KERNEL = /^(⛔\s*)?(?:stopped on request|interrotto su richiesta)(?::\s*(.+?))?\s*\.?\s*$/u;
 /* C3 tappa 4 (09/10/2026): la PAUSA di una figlia chiude con la frase gemella del kernel, «⏸ paused on request: before round 3.»
    (talosHarness.mjs, `puntoDiPausa`), che il dettaglio dell'agente mostrava in inglese (foto della tappa 4). Stessa cura. */
 const PAUSA_DEL_KERNEL = /^(⏸\s*)?(?:paused on request)(?::\s*(.+?))?\s*\.?\s*$/u;

@@ -15,7 +15,8 @@ export const STORICO_MASSIMO = 20;
 export const ORIGINI = Object.freeze(['modello', 'vista', 'ritorno']);
 
 const congela = (o) => Object.freeze(o);
-const ora = (quando) => (typeof quando === 'string' && quando ? quando : new Date().toISOString());
+/* a gesture of the person happens now; a version of the model with no date keeps none (row 249: an hour is never made up) */
+const dataDi = (quando, origine) => (typeof quando === 'string' && quando ? quando : origine === 'modello' ? null : new Date().toISOString());
 
 /**
  * The source of a block in the fence language: the inverse of the reader, positional like the catalog (`id`, `titolo`, own fields,
@@ -120,7 +121,7 @@ function voce({ versione, blocco, sorgente, cosa, origine, aVersione, quando }) 
   return congela({
     versione, blocco, sorgente, cosaECambiato: cosa, origine,
     ...(origine === 'ritorno' && Number.isInteger(aVersione) ? { aVersione } : {}),
-    quando: ora(quando),
+    quando: dataDi(quando, origine),
   });
 }
 

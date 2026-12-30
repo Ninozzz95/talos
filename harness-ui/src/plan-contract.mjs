@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import { eRimandata } from './kernel/carta-rimandata.mjs';
+
 /*
  * ⛔ 24/09/2026 — contratto unico del PIANO approvabile (fetta F3-30), decisioni owner 36-39.
  *
@@ -63,6 +65,27 @@ export function validaDecisionePiano(body) {
   return { requestId: body.requestId, decisione: body.decisione, hash: body.hash, ...(feedback ? { feedback } : {}) };
 }
 
+/* Riga 316, N1e-E3: la persona ha scritto mentre il piano aspettava. Il Piano resta attivo e nessuna parola in chat vale come un sì. */
+const PIANO_ANCORA_APERTO = 'The plan is still open: the user has not approved or rejected it. They sent a new message instead: read it and carry on from there. '
+  + 'You are still in Plan mode: do not implement the plan and do not write anything. Nothing they write in the chat approves the plan, only their choice on the plan card does, and it arrives later as its own message. '
+  + 'Do not present the same plan again; if their message changes the plan, call present_plan with the revised plan, which replaces this one.';
+const PIANO_SCELTA_IN_ARRIVO = 'This plan was not shown: the user has just made a choice on the previous plan. It arrives as the next message: read it before presenting another plan. You are still in Plan mode until then.';
+
+/*
+ * La scelta sul piano fatta DOPO, mentre il giro era andato avanti: arriva come messaggio, quindi dice a quale piano risponde e ne porta il
+ * testo (la storia può essere stata riassunta). Ciò che la persona ha chiesto nel frattempo resta valido.
+ */
+export function testoDellaSceltaTardiva(scelta, contenuto) {
+  const inizio = 'The user has now answered the plan that was still waiting for their choice.';
+  if (scelta.decisione === 'conversazione-pulita') {
+    return `${inizio} They approved plan revision ${scelta.revision} (${scelta.hash.slice(0, 19)}…) and moved its implementation to a new, clean conversation. `
+      + 'Do not implement it here: stay in Plan mode and carry on with what they asked after it.';
+  }
+  const esito = esitoPianoPerIlModello(scelta);
+  if (scelta.decisione === 'continua-a-pianificare') return `${inizio} It was plan revision ${scelta.revision} (${scelta.hash.slice(0, 19)}…). ${esito}`;
+  return `${inizio} ${esito} If steps_update is available, call it with the plan's steps. What they asked after the plan still holds.\n\nThe approved plan:\n\n${contenuto}`;
+}
+
 /*
  * Ciò che il MODELLO riceve come esito di `present_plan`. In inglese come gli altri esiti degli attrezzi; dice che cosa è
  * cambiato (modo e permesso) e che cosa fare adesso. Per «procedi» il piano approvato è già nella conversazione (è l'argomento
@@ -73,6 +96,7 @@ export function esitoPianoPerIlModello(scelta, { conPassi = false } = {}) {
   const passi = conPassi ? " Then call steps_update with the plan's steps." : '';
   const rev = Number.isSafeInteger(scelta?.revision) ? ` revision ${scelta.revision}` : '';
   const impronta = typeof scelta?.hash === 'string' ? ` (${scelta.hash.slice(0, 19)}…)` : '';
+  if (eRimandata(scelta)) return JSON.stringify({ ...scelta, message: scelta.sceltaInArrivo ? PIANO_SCELTA_IN_ARRIVO : PIANO_ANCORA_APERTO });
   switch (scelta?.decisione) {
     case 'procedi-con-conferma':
       return `The user approved plan${rev}${impronta}. You are now in Normal mode: every write will ask the user for confirmation. `

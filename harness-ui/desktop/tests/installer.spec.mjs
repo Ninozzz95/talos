@@ -127,7 +127,7 @@ test('R02-INSTALLER — installazione reale, cookie, PTY incluso, motori, persis
     }));
     // 09/11/2026: gemella di R01-GUSCIO (corsa 42660197808, il perché in guscio.spec.mjs): si scrive dopo il primo prompt mostrato
     // e si legge ciò che il terminale mostra, non i byte della PTY (`support.mjs`)
-    assert.equal(await osservaTerminali(pagina), true, 'xterm caricato prima di aprire il Terminale');
+    assert.equal(await osservaTerminali(pagina), true, 'xterm osservato prima di aprire il Terminale');
     await pagina.locator('[data-mode="terminal"]').first().click();
     await finche(async () => (await righeDelTerminale(pagina)).some(riga => riga.trim()), 60000)
       .catch(errore => { throw new Error(`${errore.message} La shell non ha disegnato il primo prompt. Coda del flusso PTY: ${JSON.stringify(output.slice(-1200))}`); });
@@ -140,7 +140,7 @@ test('R02-INSTALLER — installazione reale, cookie, PTY incluso, motori, persis
     await pagina.reload();
     assert.equal(await pagina.evaluate(async () => (await fetch('/api/v1/health')).status), 200);
     // gemella dell'attesa dopo il ricaricamento in guscio.spec.mjs: `exit` solo con la shell riagganciata sullo schermo
-    assert.equal(await osservaTerminali(pagina), true, 'xterm caricato prima di riaprire il Terminale');
+    assert.equal(await osservaTerminali(pagina), true, 'xterm osservato prima di riaprire il Terminale');
     await pagina.locator('[data-mode="terminal"]').first().click();
     await finche(async () => (await righeDelTerminale(pagina)).some(riga => riga.trim()), 60000)
       .catch(errore => { throw new Error(`${errore.message} La shell riagganciata non è comparsa. Controlli: ${JSON.stringify(controlli)}`); });

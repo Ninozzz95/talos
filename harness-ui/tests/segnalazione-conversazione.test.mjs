@@ -9,7 +9,7 @@ import { join, resolve, sep, basename } from 'node:path'
 import { createHttpApp } from '../src/http-app.mjs'
 import {
   ROTTA_CONVERSAZIONE_SEGNALAZIONE as ROTTA, AVVISO_DEL_FILE, componiFileConversazione, nomeDelFileConversazione,
-  cartellaDelleSegnalazioni, validaCorpoConversazione,
+  cartellaDelleSegnalazioni, validaCorpoConversazione, TETTO_FILE_CONVERSAZIONE,
 } from '../src/segnalazione-conversazione.mjs'
 import { scriviConversazione } from '../src/segnalazione-conversazione.mjs'
 import { request } from 'node:http'
@@ -69,6 +69,55 @@ test('SEGN-C3-01 il file nasce SOLO alla chiamata, dentro lo store, con l avviso
   assert.equal(data.troncata, false)
   assert.equal(data.messaggi, 2)
   assert.equal(data.byte, Buffer.byteLength(testo, 'utf8'))
+})
+
+/* Riga 137 (22/12/2026): ogni messaggio passa dalla maschera della segnalazione pubblica, PRIMA del troncamento. */
+const CHIAVE = `sk-ant-api03-${'aB3dE5fG7h'.repeat(5)}`
+const detta = (consegna) => ({ type: 'RunStarted', input: { consegna, autore: 'persona' } })
+const risposta = (id, ...pezzi) => [...pezzi.map((delta) => ({ type: 'TextMessageContent', messageId: id, delta })), { type: 'TextMessageEnd', messageId: id }]
+const scritta = (t, eventi, altro = {}) => {
+  const r = scriviConversazione({ cartella: cartellaTemporanea(t), esportato: { eventi }, ...altro })
+  return { ...r, testo: readFileSync(r.percorso, 'utf8') }
+}
+
+test('RIGA 137 chiave nel testo della persona, del modello e spezzata fra due pezzi: coperta; l avviso lo dice', (t) => {
+  const { testo } = scritta(t, [
+    detta(`la mia e ${CHIAVE} grazie`), ...risposta('m1', `ho usato ${CHIAVE} adesso`), ...risposta('m2', `ecco ${CHIAVE.slice(0, 9)}`, `${CHIAVE.slice(9)} fatto`),
+  ])
+  assert.ok(!testo.includes('sk-ant') && !testo.includes('aB3dE5fG7h'), testo)
+  for (const atteso of ['la mia e [redacted] grazie', 'ho usato [redacted] adesso', 'ecco [redacted] fatto']) assert.ok(testo.includes(atteso), atteso)
+  assert.match(AVVISO_DEL_FILE.it, /chiavi riconosciute.*coperte.*non è una garanzia/u)
+  assert.match(AVVISO_DEL_FILE.en, /keys it recognised.*covered.*not a guarantee/u)
+  assert.ok(testo.includes(AVVISO_DEL_FILE.it))
+})
+
+test('RIGA 137 chiave a cavallo del tetto di 5 MB: coperta prima del taglio, in un tempo largo', (t) => {
+  // il taglio tiene la coda: senza la maschera prima, resterebbe mezza chiave, che nessuna forma riconosce piu
+  const testa = Buffer.byteLength(/^[^]*?\n\n(?=z)/u.exec(componiFileConversazione([{ ruolo: 'user', testo: 'z'.repeat(TETTO_FILE_CONVERSAZIONE) }]).testo)[0])
+  const coda = 'parola comune '.repeat(Math.ceil(TETTO_FILE_CONVERSAZIONE / 14)).slice(0, TETTO_FILE_CONVERSAZIONE - testa - 35)
+  const testo = `${'prima '.repeat(2000)}${CHIAVE} ${coda}`
+  const nudo = componiFileConversazione([{ ruolo: 'user', testo }]).testo
+  assert.ok(nudo.includes('aB3dE5fG7h') && !nudo.includes('sk-ant'), 'il taglio cade davvero dentro la chiave')
+  const inizio = performance.now()
+  const r = scritta(t, [detta(testo)])
+  const ms = performance.now() - inizio
+  assert.equal(r.troncata, true)
+  assert.ok(r.byte <= TETTO_FILE_CONVERSAZIONE)
+  assert.ok(!r.testo.includes('aB3dE5fG7h'), 'nessun pezzo della chiave')
+  assert.ok(r.testo.endsWith(coda.trim().slice(-200) + '\n'), 'la coda resta')
+  assert.ok(ms < 30_000, `${Math.round(ms)} ms per 5 MB`)
+})
+
+test('RIGA 137 una parola sola lunghissima non ferma il server', (t) => {
+  const inizio = performance.now()
+  scritta(t, [detta(`vedi ${'a'.repeat(400_000)} fine`)])
+  assert.ok(performance.now() - inizio < 10_000)
+})
+
+test('RIGA 137 contrario: un testo comune resta byte per byte, percorsi del progetto ed emoji compresi', (t) => {
+  const comune = 'Leggi C:/prova/progetto/src/a.mjs, riga 12: `const x = 1`\r\n\n- è già così — «bene» 👩‍💻 ❤️\n\tif (a) { b() }'
+  const { testo } = scritta(t, [detta(comune), ...risposta('m1', comune)])
+  assert.equal(testo.split(comune).length - 1, 2)
 })
 
 test('SEGN-C3-02 nome con sola data e ora; lingua inglese; nessun titolo né utente', async (t) => {

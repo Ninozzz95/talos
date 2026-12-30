@@ -91,6 +91,8 @@ const ALTRE_LANE = /['"](?:\.\.\/)*(?:control-plane|harness-ui\/src|context-engi
  * `harness-ui/src/computer-use/protezioni.mjs`, con cui il pilota dello schermo si ferma prima di password, pagamenti,
  * cancellazioni e invii come il computer use del PC. Stesse condizioni della seconda: modulo puro senza import, nel nucleo
  * condiviso e confrontato per impronte col PC uscito. Ogni altro file di `computer-use/` resta rosso (LANE-01g).
+ * Una sola riga di import è ammessa dal 22/12/2026 (giudice): la regola «formattare un disco» sta in un modulo accanto, per il
+ * tetto di taglia. LANE-01g accetta quella riga esatta, una volta, e pretende che `formatta-disco.mjs` non importi niente.
  */
 const FILE_CONDIVISO = /(['"])(?:\.\.\/)+harness-ui\/src\/(?:forme-di-segreto|modelli-ritirati|memorie-nel-prompt|kernel\/istruzioni-di-lavoro|kernel\/strumenti-da-soli|kernel\/immagini-della-pagina|kernel\/immagine-da-guardare|kernel\/chiavi-negli-indirizzi|computer-use\/protezioni)\.mjs\1/g
 /*
@@ -263,9 +265,14 @@ describe('LANE-01: il mobile non legge file delle altre lane', () => {
             `import { z } from '${su}${cu}/altre/protezioni.mjs'`,
             `import { w } from '${su}${['harness-ui', 'src'].join('/')}/protezioni.mjs'`,
         ]) expect(nominaAltreLane(riga), riga).toBe(true)
-        // modulo PURO: nessun import, così il telefono non si porta dietro altro del PC
-        const modulo = readFileSync(join(MOBILE, '..', 'harness-ui', 'src', 'computer-use', 'protezioni.mjs'), 'utf8')
-        expect(moduloConDipendenze(modulo)).toBe(false)
+        // modulo PURO: un solo import, quella riga esatta verso un modulo che a sua volta non importa niente, così il telefono non
+        // si porta dietro altro del PC
+        const leggi = (nome: string) => readFileSync(join(MOBILE, '..', 'harness-ui', 'src', 'computer-use', nome), 'utf8')
+        const RIGA_AMMESSA = "import { chiedeDiFormattareUnDisco } from './formatta-disco.mjs'; // riga 290: formattare un disco cancella tutto (modulo PURO accanto)"
+        const righe = leggi('protezioni.mjs').split(/\r?\n/u)
+        expect(righe.filter((riga) => riga === RIGA_AMMESSA)).toHaveLength(1)
+        expect(moduloConDipendenze(righe.filter((riga) => riga !== RIGA_AMMESSA).join('\n'))).toBe(false)
+        expect(moduloConDipendenze(leggi('formatta-disco.mjs'))).toBe(false)
         // cura del revisore (punto 9): anche senza spazi e anche il ri-esporto, che si porta dietro il modulo come un import
         for (const riga of [
             "import { a } from './ciclo.mjs'", "import{a}from'./ciclo.mjs'", "import*as c from'./ciclo.mjs'", "import'./ciclo.mjs'",

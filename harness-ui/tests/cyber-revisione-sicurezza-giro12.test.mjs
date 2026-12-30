@@ -193,10 +193,13 @@ test('giro 12 (I1): dopo il blocco un processo dei ganci rimette main sul segret
   try {
     const n = r.nudo(); r.g('remote', 'add', 'origin', n); r.g('push', '-q', '-u', 'origin', 'main');
     tocca(r); gancio(r.base, 'pre-commit', SEGRETO);
-    gancio(r.base, 'post-commit', 'k=$(git rev-parse HEAD); ( sleep 3; git update-ref refs/heads/main $k ) >/dev/null 2>&1 &');
+    // The process acts when the test says so, after the block: a fixed pause ended before the block on a busy machine, and the block undid it.
+    gancio(r.base, 'post-commit', 'k=$(git rev-parse HEAD); ( n=0; while [ ! -f .git/adesso ] && [ $n -lt 300 ]; do sleep 0.2; n=$((n+1)); done; git update-ref refs/heads/main $k ) >/dev/null 2>&1 &');
     const e = await preparato(servizio(r));
     assert.notEqual(e.ok, true, breve(e));
-    await attendi(5000);
+    assert.equal(refsColSegreto(r).includes('refs/heads/main'), false, 'the block took the secret off main first');
+    writeFileSync(join(r.base, '.git', 'adesso'), 'x');
+    for (const fine = Date.now() + 60_000; Date.now() < fine && !refsColSegreto(r).includes('refs/heads/main');) await attendi(200);
     assert.equal(refsColSegreto(r).includes('refs/heads/main'), true, 'il processo dei ganci ha rimesso main sul segreto');
     const p = await inviaVisto(servizio(r), { sessionId: 's' });
     assert.equal(p.ok, false, breve(p));

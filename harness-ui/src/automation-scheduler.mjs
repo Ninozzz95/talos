@@ -27,9 +27,28 @@ import { randomUUID } from 'node:crypto';
 import { CHIAVE_COORDINAZIONE } from './coordinazione.mjs';
 import { classificaRitardo, graziaSecondi } from './automation-pianificazione.mjs';
 import { consegnaDelGiro, esitoDellaRisposta } from './automation-giro.mjs';
+import { segnoDi } from './automation-store.mjs';
 import { leggiAttesaResetDalCorpo } from './provider-retry.mjs';
 
 const RECUPERO_MASSIMO_MS = 7 * 24 * 3_600_000;
+/** `dispositivoDelGiro` of a run: `null` = the person here wrote it (the mark `false`), an id = that device, `undefined` = a device nobody
+ * can name. No mark is an automation of 0.2.9 or before, maybe a phone's: unknown, as for the conversations. `segnoDi` checks the digest saved with `false`. */
+const chiLHaScritta = (voce) => {
+  const segno = segnoDi(voce);
+  if (typeof segno === 'string' && segno !== '') return segno;
+  return segno === false ? null : undefined;
+};
+/** The stricter of who wrote the automation and who starts this run. `avviataDa` is the same mark: an id = that device, `true` = a device nobody
+ * can name, `false` or nothing = the person here or the schedule, and then the author alone counts. A run carries ONE device: a known author, so
+ * its blocked folders stay closed, otherwise the one that starts it (or that moved it to this time). */
+const diChiEIlGiro = (voce, avviataDa) => {
+  if (typeof avviataDa === 'string' && avviataDa !== '') return chiLHaScritta(voce) ?? avviataDa;
+  return avviataDa === true ? chiLHaScritta(voce) ?? undefined : chiLHaScritta(voce);
+};
+const chiLHaSpostato = ({ spostatoDa, prossimaEsecuzione }) => spostatoDa?.alle === prossimaEsecuzione && spostatoDa?.daDispositivo; // for its own run only
+/** A device other than the known author would start it on the author's files; the computer always can. */
+const rifiutoAdAltri = (voce, chi) => (typeof chi === 'string' && chi !== '' && (chiLHaScritta(voce) ?? chi) !== chi
+  ? { ok: false, code: 'AUTOMATION_OF_ANOTHER_DEVICE', erroreAvvio: 'it belongs to another connected device: start it from the computer or from that device' } : null);
 
 export function createAutomationScheduler({
   store, sessionRegistry, clock = () => new Date(), onEsecuzione = () => {}, onGiroFinito = () => {},
@@ -75,14 +94,14 @@ export function createAutomationScheduler({
   const RAFFREDDAMENTO_APERTURA_MS = [60_000, 300_000, 900_000];
   const raffreddamenti = new Map();
 
-  async function avviaGiroV2(voce, { previstaAlle = null, ritardo = null, manuale = false, contesto = null } = {}) {
+  async function avviaGiroV2(voce, { previstaAlle = null, ritardo = null, manuale = false, contesto = null, avviataDa = false } = {}) {
     if (giroVivo(voce)) return { ok: false, code: 'AUTOMATION_RUN_IN_PROGRESS' };
     inVolo.add(voce.id);
     const runId = randomUUID();
     let avvio;
     try {
       avvio = sessionRegistry.avviaGiroAutomazione({
-        automazioneId: voce.id, runId, cartella: voce.cartella, titolo: voce.nome, modello: voce.modello, permessi: voce.permessi,
+        automazioneId: voce.id, runId, cartella: voce.cartella, titolo: voce.nome, modello: voce.modello, permessi: voce.permessi, dispositivoDelGiro: diChiEIlGiro(voce, avviataDa),
         permessiPerAttrezzo: voce.coordinazione === true ? { [CHIAVE_COORDINAZIONE]: 'sempre' } : {},
         consegna: consegnaDelGiro({ nome: voce.nome, istruzioni: voce.istruzioni, numero: voce.eseguite + 1, contesto, puoCambiareSeStessa }),
       });
@@ -161,7 +180,7 @@ export function createAutomationScheduler({
       await store.saltaGiro(voce.id, { previstaAlle: voce.prossimaEsecuzione, motivo: 'app-chiusa' });
       return;
     }
-    await avviaGiroV2(voce, { previstaAlle: voce.prossimaEsecuzione, ritardo });
+    await avviaGiroV2(voce, { previstaAlle: voce.prossimaEsecuzione, ritardo, avviataDa: chiLHaSpostato(voce) });
   }
 
   /**
@@ -194,7 +213,7 @@ export function createAutomationScheduler({
       // C2b «Coordinazione» (owner 08/10/2026 notte): accesa nella scheda, l'esecuzione nasce col «sempre» sulla chiave della
       //   delega, quindi avvia agenti da sola entro il tetto; spenta (di serie) la carta d'avvio si nega subito, come prima.
       const esito = sessionRegistry.avvia(voce.taskId, {
-        senzaInterfaccia: true,
+        senzaInterfaccia: true, dispositivoDelGiro: null, // the old format is made only on the computer
         ...(typeof voce.modello === 'string' && voce.modello ? { modelloScelto: voce.modello } : {}),
         ...(voce.coordinazione === true ? { permessiPerAttrezzoScelto: { [CHIAVE_COORDINAZIONE]: 'sempre' } } : {}),
       });
@@ -219,13 +238,13 @@ export function createAutomationScheduler({
 
   /**
    * v2, «Esegui ora» (dall'interfaccia o dal modello, con la carta): parte anche da spenta (Hermes: «explicit run remains
-   * available»), mai sopra un giro ancora vivo. `contesto` arriva al modello come dato marcato, non come istruzioni.
+   * available»), mai sopra un giro ancora vivo. `contesto` arriva al modello come dato marcato, non come istruzioni. `avviataDa`: who starts it, said by the server, never by the body.
    */
-  async function eseguiOra(id, { contesto = null } = {}) {
+  async function eseguiOra(id, { contesto = null, avviataDa = false } = {}) {
     const voce = await store.leggi(id);
     if (!voce) return null;
     if (voce.versione !== 2) return { ok: false, code: 'AUTOMATION_LEGACY' };
-    return avviaGiroV2(voce, { manuale: true, contesto });
+    return rifiutoAdAltri(voce, avviataDa) ?? avviaGiroV2(voce, { manuale: true, contesto, avviataDa });
   }
 
   /** v2: ferma il giro in corso (Goose `kill`). `null` se l'automazione non c'è, `{ok:false}` se non c'è un giro vivo. */

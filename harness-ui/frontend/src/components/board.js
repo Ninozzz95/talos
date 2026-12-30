@@ -6,13 +6,13 @@ import { t as traduci, tn, linguaCorrenteDiT, EVENTO_LINGUA } from './lingua.js'
 import { statoSessione, nomeModello, sessioniRadice } from './session-item.js';
 import { compatto as compattoDeiCosti } from './costi-consumo.js';
 // ⛔ 06/9, CB-04: le colonne Giri/Token/Cache promettono la SESSIONE, non l'ultimo invio.
-import { usageDellaSessione, esecuzioniDellaSessione, giriDellaSessione, spiegaGiriFermati } from './consumo-sessione.js';
+import { usageDellaSessione, consumoComplessivo, esecuzioniDellaSessione, giriDellaSessione, spiegaGiriFermati } from './consumo-sessione.js';
 /* Date e numeri nella lingua dell'interfaccia (italiano → it-IT, inglese → en-US), letta a ogni uso. */
 const localeUI = () => (linguaCorrenteDiT() === 'en' ? 'en-US' : 'it-IT');
 const numero = n => new Intl.NumberFormat(localeUI(), {maximumFractionDigits:1}).format(n);
 const conta = n => tn('sezioni.board.count.one','sezioni.board.count.many',n,{n:new Intl.NumberFormat(localeUI()).format(n)});
 const valido = n => typeof n === 'number' && Number.isFinite(n) && n >= 0;
-const totale = s => { const u = usageDellaSessione(s); return valido(u?.prompt_tokens) && valido(u?.completion_tokens) ? u.prompt_tokens + u.completion_tokens : null; };
+const totale = s => consumoComplessivo(s).token; // riga 89: coi sotto-agenti, lo stesso numero del piede
 /* Revisione UX del 04/11/2026, riga 24: oltre il milione la Bacheca restava in migliaia («13.022,3k») mentre i Costi dicono «M». Un
    formato solo, quello della pagina Costi (`costi-consumo.js`, `compatto`); qui resta solo il «—» di un dato che non c'è. */
 const compatto = n => !valido(n) ? '—' : compattoDeiCosti(n);
@@ -103,7 +103,7 @@ export function creaRigaBoard(sessione, {document:doc=globalThis.document,metric
     //    quel dettaglio si leggeva come il consumo di un turno solo, e lo era davvero.
     const invii=esecuzioniDellaSessione(sessione);
     const daInvii=valido(invii) ? ' · '+tn('sezioni.board.tooltip.sendsOne','sezioni.board.tooltip.sendsMany',invii) : '';
-    if (campo==='token' && valido(totale(sessione))) cella.title=traduci('sezioni.board.tooltip.tokens', { count: totale(sessione).toLocaleString(localeUI()) })+daInvii;
+    if (campo==='token' && valido(totale(sessione))) cella.title=traduci('sezioni.board.tooltip.tokens', { count: totale(sessione).toLocaleString(localeUI()) })+daInvii+(consumoComplessivo(sessione).titolo ? ' · '+consumoComplessivo(sessione).titolo : '');
     if (campo==='giri' && t.giri!=='—') cella.title=traduci('sezioni.board.tooltip.turns')+daInvii+(giriDellaSessione(sessione).fermati ? ' · '+spiegaGiriFermati(giriDellaSessione(sessione).fermati) : '');
     if (campo==='primo' && t.primo==='—') cella.title=testoDelCampo(metriche?.primoToken,'motivoAssente') || traduci("sezioni.board.tooltip.timeNotRecorded");
     if (campo==='cache') {

@@ -3,7 +3,7 @@
  *   dalla sua schermata E dalla chat, dietro la carta). Tre attrezzi del modello, accanto a `remote_phones` / `remote_phone_pair` /
  *   `remote_phone_revoke`:
  *   · `remote_phone_folders` — elenca, sola lettura, nessuna carta;
- *   · `remote_phone_folder_allow` — carta SEMPRE, anche in Accesso pieno (come il QR);
+ *   · `remote_phone_folder_allow` — carta; in Accesso pieno non più (owner 20/12/2026, superata la regola del 23/10), se l'ospite dà il segno: pieno-telefoni.test.mjs;
  *   · `remote_phone_folder_revoke` — carta, ma in Accesso pieno niente carta e la nota «Full access: done without asking the person.»
  *     (come `remote_phone_revoke`).
  *   Tre piani: il kernel (offerta, carta, Accesso pieno, rifiuto senza ospite), il registro (l'ospite vero col modulo vero delle
@@ -75,7 +75,7 @@ test('TCA-K-01 — i tre si offrono SOLO con l\'ospite; senza (la CLI) nessuna t
     assert.ok(ATTREZZI_TELEFONI.has(nome), `${nome} in ATTREZZI_TELEFONI`)
     assert.ok(STRUMENTI_ESTESI_PREDEFINITI.includes(nome), `${nome} fra gli estesi predefiniti`)
   }
-  assert.equal(SENZA_CARTA_IN_ACCESSO_PIENO.has('remote_phone_folder_allow'), false, 'consentire chiede SEMPRE')
+  assert.equal(SENZA_CARTA_IN_ACCESSO_PIENO.has('remote_phone_folder_allow'), false, 'fuori da questo elenco: dal 20/12 decide anche il segno dell\'ospite')
   assert.equal(SENZA_CARTA_IN_ACCESSO_PIENO.has('remote_phone_folder_revoke'), true)
 })
 
@@ -96,7 +96,7 @@ test('TCA-K-03 — l\'elenco non chiede; consentire chiede SEMPRE, anche in Acce
   assert.doesNotMatch(elenco.esito('a'), /Full access/u)
   for (const extra of [{}, pieno]) {
     const no = await giro(c, [chiama('b', 'remote_phone_folder_allow', { phone: 'abcd1234', path: c })], { ospite: OSPITE, risposta: false, extra })
-    assert.equal(no.domande.length, 1, `la carta di «consenti» c'è sempre (${JSON.stringify(extra)})`)
+    assert.equal(no.domande.length, 1, `la carta di «consenti» c'è, se l'ospite non dà il segno del 20/12 (${JSON.stringify(extra)})`)
     assert.equal(no.domande[0].tipo, 'remote_phone_folder_allow')
     assert.deepEqual(no.ospite.map(([, , f]) => f), ['anteprima'], 'rifiutata: niente esecuzione')
     assert.match(no.esito('b'), /^DECLINED\. The person said no/u)
@@ -221,7 +221,7 @@ test('TCA-R-02 — consentire: la carta col dispositivo e la cartella; l\'antepr
     assert.equal(a.consensiSulDisco(), null, 'l\'anteprima non scrive niente')
     const fatto = await b.ospite('remote_phone_folder_allow', { phone: 'abcd1234', path: progetto }, { fase: 'esegui', toolCallId: 'call-r02' })
     const [c] = await a.cartelle.consensiDi(ID_PIXEL)
-    assert.equal(fatto.testo, `Allowed "Pixel di Nino " (id abcd1234) to work in "progetto-B" (${c.percorso}): from the device it can read, write and run commands there until the person revokes it.`)
+    assert.equal(fatto.testo, `Allowed "Pixel di Nino " (id abcd1234) to work in "progetto-B" (${c.percorso}): from the device it can read, write and run commands there until the person revokes it. Folder id: ${c.cartellaId}.`)
     assert.equal(c.da, 'chat')
     assert.equal(JSON.parse(a.consensiSulDisco()).dispositivi[ID_PIXEL][0].da, 'chat')
     /* riletto da un modulo nuovo (un riavvio), «chat» resta «chat» */

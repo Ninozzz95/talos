@@ -5,6 +5,7 @@
  *     Processi ma non entra in coda e non sveglia: sarebbe un secondo avviso.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,6 +39,12 @@ async function banco() {
   await mkdir(progetto, { recursive: true });
   await writeFile(join(progetto, 'a.txt'), 'prima\n');
   await writeFile(join(progetto, 'b.txt'), 'della persona\n');
+  /* 0.2.10: `a.txt` è già salvato in git, quindi TALOS che ci scrive sopra non copre un lavoro della persona. Config e HOME finte. */
+  await writeFile(join(radice, 'vuota'), '');
+  Object.assign(process.env, { HOME: radice, USERPROFILE: radice, GIT_CONFIG_GLOBAL: join(radice, 'vuota'), GIT_CONFIG_SYSTEM: join(radice, 'vuota'), GIT_CONFIG_NOSYSTEM: '1' });
+  for (const a of [['init', '-q'], ['add', '.'], ['commit', '-q', '-m', 'base']]) {
+    execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', ...a], { cwd: progetto });
+  }
   const finta = sessioneFinta();
   const punti = creaPuntiDiRipristino({ cartellaDelloStore: async () => join(radice, 'dati') });
   const registro = createSessionRegistry({
@@ -59,7 +66,7 @@ test('R26-FILO-01 il registro dà al kernel che cosa ha scritto l\'agente: il fi
     assert.equal(typeof lavoro, 'function', 'premessa: il registro la passa');
     await b.finta.input.hookFn({ tipo: 'pre_tool_call', azione: 'scrivi', argomenti: { percorso: 'a.txt' }, giro: 1 });
     await writeFile(join(b.progetto, 'a.txt'), 'scritto dall\'agente\n');
-    await b.finta.input.hookFn({ tipo: 'post_tool_call', azione: 'scrivi', esito: 'ok', giro: 1 });
+    await b.finta.input.hookFn({ tipo: 'post_tool_call', azione: 'scrivi', esito: 'written: a.txt', giro: 1 });
     const a = join(b.progetto, 'a.txt'), p = join(b.progetto, 'b.txt');
     assert.deepEqual(await lavoro({ percorsi: [a, p] }), [a]);
     await writeFile(a, 'poi la persona\n');

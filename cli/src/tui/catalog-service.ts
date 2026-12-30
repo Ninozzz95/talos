@@ -384,6 +384,19 @@ export function classifyKeyTest(result:any):{outcome:TuiKeyTestOutcome;httpStatu
 /** Node's fetch with `redirect:'error'` rejects with this cause (measured on Node 24.18: TypeError "fetch failed", cause "unexpected redirect"). */
 function isRefusedRedirect(error:unknown){return /unexpected redirect/u.test(String((error as any)?.cause?.message??''));}
 
+const sameEntry=(a:ProviderStateEntry|undefined,b:ProviderStateEntry|undefined)=>a===b||Boolean(a&&b&&a.state===b.state&&a.verified===b.verified&&a.checkedAt===b.checkedAt&&a.latencyMs===b.latencyMs);
+
+/**
+ * The first stat of `fs.watchFile` is asynchronous: a change written between the reading of the file and that stat becomes the watch's
+ * own starting point, and nobody is ever told. So the content is compared once more, one interval after the watch has started; if the
+ * watch saw the change first there is nothing left to tell. It never holds the process; what it returns stops it.
+ */
+function lookOnceMore(look:()=>void,afterMs:number):()=>void{
+  const timer=setTimeout(()=>{try{look();}catch{/* as in the watch: a file that cannot be read brings nothing */}},afterMs);
+  timer.unref?.();
+  return()=>clearTimeout(timer);
+}
+
 export function createTuiCatalogService(deps:TuiCatalogDeps):TuiCatalogService{
   const labelOf=(id:string)=>providerLabelText(id,String(deps.registry[id]?.etichetta??id));
   const signInProvider=(id:string)=>deps.registry[id]?.auth?.tipo==='oauth-pkce';
@@ -707,7 +720,7 @@ export function createTuiCatalogService(deps:TuiCatalogDeps):TuiCatalogService{
   const stateWatchMs=deps.providerStateWatchMs??1_000;
   let watching:((current:Stats,previous:Stats)=>void)|null=null;
   let fileSeen:Map<string,ProviderStateEntry>|null=null;
-  const sameEntry=(a:ProviderStateEntry|undefined,b:ProviderStateEntry|undefined)=>a===b||Boolean(a&&b&&a.state===b.state&&a.verified===b.verified&&a.checkedAt===b.checkedAt&&a.latencyMs===b.latencyMs);
+  let stopLastLook=():void=>{};
   const readChangedFile=():void=>{
     if(!stateFile||!fileSeen)return;
     const now=readProviderStateSnapshot({file:stateFile}).providers;
@@ -725,10 +738,10 @@ export function createTuiCatalogService(deps:TuiCatalogDeps):TuiCatalogService{
       if(current.mtimeMs===previous.mtimeMs&&current.size===previous.size&&current.ino===previous.ino)return;
       try{readChangedFile();}catch{/* a file that cannot be read brings nothing (readProviderStateSnapshot is fail-closed) */}
     };
-    try{watchFile(stateFile,{persistent:false,interval:stateWatchMs},onStat);watching=onStat;}catch{watching=null;fileSeen=null;}
+    try{watchFile(stateFile,{persistent:false,interval:stateWatchMs},onStat);watching=onStat;stopLastLook=lookOnceMore(readChangedFile,stateWatchMs);}catch{watching=null;fileSeen=null;}
   };
   const stopWatch=():void=>{
-    const onStat=watching;watching=null;fileSeen=null;
+    const onStat=watching;watching=null;fileSeen=null;stopLastLook();
     if(onStat&&stateFile){try{unwatchFile(stateFile,onStat);}catch{/* already gone */}}
   };
   /** True when the entry was written (it is then what is known of `id`). */

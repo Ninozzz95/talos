@@ -81,6 +81,21 @@ test('the controller shows the plan and sends the choice with the hash on screen
   await assert.rejects(c.answerPlan('r-1','ask-before-edits'),{code:'PLAN_NOT_OPEN'});
 });
 
+/* Row 316: the kernel names the plans a delivery left open (`carteAperte`, tipo 'piano'): from there on the end of the turn does not
+   close them, live and from history, and only a refusal that says the kernel no longer holds the plan takes the card away. */
+const read={type:'QueuedMessageDelivered',codaId:'m1',testo:'wait',carteAperte:[{requestId:'r-1',tipo:'piano'}]};
+const over={type:'RunFinished',threadId:'s1',runId:'r1',outcome:{type:'success'},result:{}};
+for(const from of ['live','history'] as const)test(`a plan TALOS read a message past stays open after the turn (${from}); PLAN_NOT_PENDING alone closes it`,async()=>{
+  const events=[{type:'RunStarted',threadId:'s1',runId:'r1'},proposed,read,over];
+  const f=fakeRuntime(from==='history'?events:[],from==='history'?'completed':'running');const shown:Array<PendingTuiPlan|null>=[];const c=controller(f,shown);
+  if(from==='history')await c.initialize({resume:'s1'});else{await c.initialize({initialPrompt:'plan it'});for(const e of events)f.emit(e);}
+  await tick(20);assert.deepEqual([shown.at(-1)?.requestId,shown.at(-1)?.deferred],['r-1',true]);
+  let code='PLAN_STALE';f.r.answerPlan=async()=>{throw Object.assign(new Error(code),{code});};
+  await assert.rejects(c.answerPlan('r-1','ask-before-edits'),{code:'PLAN_STALE'});assert.equal(shown.at(-1)?.requestId,'r-1');
+  code='PLAN_NOT_PENDING';await assert.rejects(c.answerPlan('r-1','ask-before-edits'),{code});assert.equal(shown.at(-1),null);
+  c.close();
+});
+
 test('a refused choice keeps the plan on screen; the end of the run and a close elsewhere take it away',async()=>{
   const f=fakeRuntime();const shown:Array<PendingTuiPlan|null>=[];const c=controller(f,shown);
   f.r.answerPlan=async()=>{throw Object.assign(new Error('stale'),{code:'PLAN_STALE'});};

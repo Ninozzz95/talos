@@ -45,6 +45,7 @@ test('PULIZIA-01 — cancella SOLO il namespace `-desktop`, tombstone per ogni p
       get: (s, a) => m.get(`${s}|${a}`) ?? null,
       set: (s, a, v) => m.set(`${s}|${a}`, v),
       remove: (s, a) => m.delete(`${s}|${a}`),
+      elenca: (s) => [...m.keys()].filter((k) => k.startsWith(`${s}|`)).map((k) => k.slice(s.length + 1)), // like the real adapter
     },
     logger,
   });
@@ -74,11 +75,11 @@ test('PULIZIA-01 — cancella SOLO il namespace `-desktop`, tombstone per ogni p
 test('PULIZIA-02 — portachiavi guasto: fallimento ONESTO per ogni id, nessuna eccezione che sfugga', async () => {
   const righe = [];
   const esito = await puliziaDatiDesktop({
-    keyring: { get: () => null, set: () => { throw new Error('portachiavi bloccato'); }, remove: () => { throw new Error('portachiavi bloccato'); } },
+    keyring: { get: () => null, set: () => { throw new Error('portachiavi bloccato'); }, remove: () => { throw new Error('portachiavi bloccato'); }, elenca: () => { throw new Error('portachiavi bloccato'); } },
     logger: { log: (t) => righe.push(String(t)), error: (t) => righe.push(String(t)) },
   });
   assert.equal(esito.ok, false);
-  assert.equal(esito.errori.length, PROVIDER_IDS.length + FONTI_RICERCA_IDS.length, 'ogni provider e ogni fonte denuncia il guasto');
+  assert.equal(esito.errori.length, PROVIDER_IDS.length + FONTI_RICERCA_IDS.length + 7, 'every provider, every source and each of the 7 services reports the failure');
   // (K4a/K4b: il negozio provider ora dice «keychain» in inglese come quello della ricerca: stesso guasto, stessa parola)
   for (const id of PROVIDER_IDS) assert.ok(esito.errori.some((e) => e.tipo === 'provider' && e.id === id && /keychain/i.test(e.messaggio)));
   for (const id of FONTI_RICERCA_IDS) assert.ok(esito.errori.some((e) => e.tipo === 'ricerca' && e.id === id && /keychain/i.test(e.messaggio)));

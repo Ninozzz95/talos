@@ -19,11 +19,11 @@
  *       sono tutte le combinazioni di QUEI SEI testi, non tutte le stringhe possibili: i sei sono
  *       scelti per coprire le forme che il campo produce (vuoto, soli spazi, messaggio, comando
  *       `!`, comando muto `!!`). Il numero dice quanto guarda — non che guardi tutto;
- *     · il cancello del reindirizzamento su 7 provenienze;
- *     · la visibilità della scorciatoia su 8 combinazioni;
  *     · la cronologia su 13 prove, migrazione e tetto compresi;
- *     · il cablaggio nel monolite VERO su 6 asserzioni + 3 conteggi di chiamate, letti dal testo
- *       di `frontend/src/legacy/app.js`.
+ *     · il cablaggio nel monolite VERO, letto dal testo di `frontend/src/legacy/app.js`.
+ *
+ * Riga 316 (owner 24/12/2026): via il bivio «indirizza o accoda» e il pulsante «Reindirizza». A giro vivo l'Invio accoda sempre,
+ *   anche con una domanda aperta: il cancello del reindirizzamento non serve più, perché dal compositore non ne parte nessuno.
  *
  * ⛔ PROVATO NEL VERSO CHE DEVE FALLIRE, rompendo il codice di produzione e guardando il rosso —
  *   il resoconto della corsia porta i comandi e l'esito di ognuna delle rotture.
@@ -36,10 +36,9 @@ import { fileURLToPath } from 'node:url';
 import { TESTI } from '../frontend/src/i18n/testi/index.js'; // corsia A della lingua (03/10/2026): il sorgente porta le chiavi, le frasi stanno nel dizionario
 
 import {
-  AZIONE_ACCODA, AZIONE_BIVIO, AZIONE_COMANDO, AZIONE_INVIA,
+  AZIONE_ACCODA, AZIONE_COMANDO, AZIONE_INVIA,
   CHIAVE_CRONOLOGIA_V1, CHIAVE_CRONOLOGIA_V2, TETTO_CRONOLOGIA,
-  ORIGINE_SCELTA_ESPLICITA, SCELTA_PREDEFINITA_BIVIO, SELETTORE_SCELTA_PREDEFINITA,
-  creaCronologiaComposer, decidiInvio, mostraPulsanteReindirizzo, reindirizzoConsentito,
+  creaCronologiaComposer, decidiInvio,
 } from '../frontend/src/legacy/invio-durante-il-giro.js';
 
 const QUI = dirname(fileURLToPath(import.meta.url));
@@ -56,15 +55,15 @@ test('⛔ NESSUNO dei 24 ingressi possibili dell Invio produce un reindirizzamen
         const azione = decidiInvio({ testo, giroAttivo, conCtrl });
         visti += 1;
         assert.notEqual(azione, 'indirizza', `«${testo}» giro=${giroAttivo} ctrl=${conCtrl} ha prodotto un reindirizzamento`);
-        assert.ok([AZIONE_COMANDO, AZIONE_ACCODA, AZIONE_BIVIO, AZIONE_INVIA].includes(azione), `azione sconosciuta: ${azione}`);
+        assert.ok([AZIONE_COMANDO, AZIONE_ACCODA, AZIONE_INVIA].includes(azione), `azione sconosciuta: ${azione}`);
       }
     }
   }
   assert.equal(visti, 24, 'la misura deve guardare tutte e 24 le combinazioni, non un sottoinsieme');
 });
 
-test('a giro acceso l Invio APRE IL BIVIO, e Ctrl+Invio accoda diretto', () => {
-  assert.equal(decidiInvio({ testo: 'correggi il test', giroAttivo: true }), AZIONE_BIVIO);
+test('a giro acceso l Invio ACCODA SUBITO, senza domande, e Ctrl+Invio fa lo stesso', () => {
+  assert.equal(decidiInvio({ testo: 'correggi il test', giroAttivo: true }), AZIONE_ACCODA);
   assert.equal(decidiInvio({ testo: 'correggi il test', giroAttivo: true, conCtrl: true }), AZIONE_ACCODA);
 });
 
@@ -79,61 +78,11 @@ test('⛔ un comando ! non è né un indirizzo né una coda, nemmeno a giro acce
   assert.equal(decidiInvio({ testo: '!!npm test', giroAttivo: false }), AZIONE_COMANDO);
 });
 
-test('un campo vuoto a giro acceso non apre nessun bivio', () => {
+test('un campo vuoto a giro acceso non accoda niente', () => {
   assert.equal(decidiInvio({ testo: '', giroAttivo: true }), AZIONE_INVIA);
 });
 
-/* ───────────────────── 2. Il bivio si apre sulla scelta che non fa danno ───────────────────── */
-
-test('⛔ la scelta predefinita del bivio è ACCODA, non INDIRIZZA', () => {
-  assert.equal(SCELTA_PREDEFINITA_BIVIO, 'accoda');
-  assert.equal(SELETTORE_SCELTA_PREDEFINITA, '[data-bivio="accoda"]');
-});
-
-/* ───────────────────── 3. Il cancello: un reindirizzamento vuole una scelta ───────────────── */
-
-test('⛔ il reindirizzamento passa SOLO da una scelta esplicita — 7 provenienze', () => {
-  assert.equal(reindirizzoConsentito(ORIGINE_SCELTA_ESPLICITA), true);
-  const respinte = [undefined, null, '', 'automatico', 'bivio', 'scelta', 0];
-  for (const origine of respinte) {
-    assert.equal(reindirizzoConsentito(origine), false, `«${String(origine)}» non doveva passare`);
-  }
-  assert.equal(respinte.length, 7);
-});
-
-test('R4-ASK-COMPOSER-REDIRECT: origine composer autorizzata solo durante Ask pendente', () => {
-  assert.equal(reindirizzoConsentito('composer-durante-ask', { askPendente: true }), true);
-  assert.equal(reindirizzoConsentito('composer-durante-ask', { askPendente: false }), false);
-  assert.equal(reindirizzoConsentito('composer-durante-ask'), false);
-  assert.equal(decidiInvio({ testo: 'correggi', giroAttivo: true, conCtrl: true }), AZIONE_ACCODA);
-  assert.equal(decidiInvio({ testo: '!npm test', giroAttivo: true }), AZIONE_COMANDO);
-});
-
-/* ───────────────────── 4. La scorciatoia «Reindirizza», dichiarata ───────────────────── */
-
-test('la scorciatoia si mostra solo a giro acceso e con del testo — 8 combinazioni', () => {
-  let visti = 0;
-  for (const giroAttivo of [true, false]) {
-    for (const haTesto of [true, false]) {
-      for (const scorciatoiaAbilitata of [true, false]) {
-        const atteso = scorciatoiaAbilitata && giroAttivo && haTesto;
-        assert.equal(mostraPulsanteReindirizzo({ giroAttivo, haTesto, scorciatoiaAbilitata }), atteso);
-        visti += 1;
-      }
-    }
-  }
-  assert.equal(visti, 8);
-});
-
-test('⛔ spenta la scorciatoia, il pulsante non compare in NESSUNO stato', () => {
-  for (const giroAttivo of [true, false]) {
-    for (const haTesto of [true, false]) {
-      assert.equal(mostraPulsanteReindirizzo({ giroAttivo, haTesto, scorciatoiaAbilitata: false }), false);
-    }
-  }
-});
-
-/* ───────────────────── 5. PO-21 — la freccia in su ───────────────────── */
+/* ───────────────────── 2. PO-21 — la freccia in su ───────────────────── */
 
 function cronologiaFinta(iniziale = {}) {
   const deposito = { ...iniziale };
@@ -247,26 +196,17 @@ test('una cronologia vuota non consuma il tasto', () => {
   assert.equal(cronologia.scorri(-1, { campoVuoto: true }), null);
 });
 
-/* ───────────────────── 6. Il cablaggio nel monolite VERO ───────────────────── */
+/* ───────────────────── 3. Il cablaggio nel monolite VERO ───────────────────── */
 
 test('⛔ il monolite usa la regola estratta, e non una sua copia rimasta indietro', () => {
   assert.ok(MONOLITE.includes("from './invio-durante-il-giro.js'"), 'app.js non importa il modulo estratto');
-  assert.ok(MONOLITE.includes('SELETTORE_SCELTA_PREDEFINITA'), 'il bivio non prende il fuoco dalla scelta predefinita');
-  assert.ok(!/\$\('\[data-bivio="indirizza"\]', bivioInvio\)\?\.focus\(\)/.test(MONOLITE), 'il fuoco è ancora inchiodato su «Indirizza ora»');
-  assert.ok(MONOLITE.includes('mostraPulsanteReindirizzo('), 'la visibilità della scorciatoia non passa dal modulo');
-  assert.ok(MONOLITE.includes('ORIGINE_SCELTA_ESPLICITA'), 'i reindirizzamenti non dichiarano la loro provenienza');
+  assert.ok(MONOLITE.includes('decidiInvio('), 'l Invio non passa dalla regola del modulo');
+  for (const via of ['data-bivio', 'bivioInvio', 'redirectRunButton', 'reindirizzoConsentito']) assert.ok(!MONOLITE.includes(via), `il bivio è ancora nel monolite: ${via}`);
   assert.ok(!MONOLITE.includes('`!${lista[prossimo]}`'), 'la vecchia cronologia rimette ! davanti a ogni voce ripescata');
 });
 
-test('⛔ ogni chiamata al reindirizzamento passa dal cancello', () => {
-  /* Le chiamate legittime sono quelle dentro `chiediReindirizzamento`; fuori di lì nessuno deve
-     poter far partire una POST /redirect senza dichiarare da dove viene. */
-  const chiamate = [...MONOLITE.matchAll(/reindirizzaSessioneReale\(/g)].length;
-  const dichiarazione = [...MONOLITE.matchAll(/async function reindirizzaSessioneReale\(/g)].length;
-  const dalCancello = [...MONOLITE.matchAll(/chiediReindirizzamento\(/g)].length;
-  assert.equal(dichiarazione, 1, 'una sola dichiarazione');
-  assert.ok(dalCancello >= 3, `il cancello deve essere dichiarato e usato dai due punti di scelta (trovati ${dalCancello})`);
-  assert.ok(chiamate <= 2, `reindirizzaSessioneReale è chiamata ${chiamate} volte: deve restare interna al cancello`);
+test('⛔ dal compositore non parte nessun reindirizzamento: la rotta /redirect non si chiama più', () => {
+  for (const via of ['/redirect', 'reindirizzaSessioneReale(', 'chiediReindirizzamento(']) assert.ok(!MONOLITE.includes(via), `il monolite chiama ancora il reindirizzamento: ${via}`);
 });
 
 test('⛔ nessun segnaposto del composer promette che l Invio REINDIRIZZI', () => {
@@ -300,29 +240,9 @@ test('⛔ nessun segnaposto del composer promette che l Invio REINDIRIZZI', () =
   const segnaposto = sorgenti.map(conLeFrasi);
   assert.ok(segnaposto.length >= 1, 'nessun segnaposto trovato: il cancello starebbe guardando il vuoto');
   assert.ok(segnaposto.some((r) => r.includes('Scrivi')), 'il cancello non ha in mano i segnaposto veri del composer');
-  /*
-   * ⛔ 23/09/2026, integrazione R4 — UNA sola eccezione, ed è voluta dall'owner: mentre una domanda
-   *   Ask è in attesa, l'Invio normale del composer indirizza il giro e chiude la domanda
-   *   (`reindirizzoConsentito('composer-durante-ask', { askPendente: true })`, ledger R4
-   *   «R4-ASK-COMPOSER-REDIRECT»). Lì il segnaposto dice il vero. La guardia la toglie SOLO se il
-   *   ramo è davvero condizionato a `domandePendenti.size > 0`, e pretende che l'eccezione esista
-   *   una volta sola: fuori da quel ramo, nessun segnaposto può promettere un reindirizzamento.
-   */
-  /* Senza regex e senza barre rovesce, per la stessa ragione scritta sopra: si confronta per testo. */
-  /* Gli a capo e i rientri non contano: ogni corsa di spazi diventa uno spazio solo. */
-  const compatta = (testo) => testo
-    .split(String.fromCharCode(13)).join(' ')
-    .split(String.fromCharCode(10)).join(' ')
-    .split(' ').filter(Boolean).join(' ');
-  const RAMO_ASK = "domandePendenti.size > 0 ? 'Scrivi il seguito… Invio indirizza, Ctrl+Invio accoda'"; // decisione owner 165: «Seguito»
-  const conRamoAsk = segnaposto.filter((r) => compatta(r).includes(RAMO_ASK));
-  assert.equal(conRamoAsk.length, 1, 'il ramo Ask del segnaposto deve esistere una volta sola, condizionato alla domanda pendente');
-  for (const riga of segnaposto) {
-    const fuoriDalRamoAsk = compatta(riga).replace(RAMO_ASK, '');
-    assert.ok(!fuoriDalRamoAsk.includes('Invio indirizza'), `un segnaposto promette che l'Invio reindirizza: ${riga.trim()}`);
-  }
-  /* E in inglese: fuori dal ramo Ask nessun segnaposto dice «redirects». */
-  for (const k of chiavi.filter((k) => !RAMO_ASK.includes(TESTI.it[k]))) {
+  /* Riga 316 (24/12/2026): cade l'eccezione della domanda aperta (R4-ASK-COMPOSER-REDIRECT). L'Invio accoda anche lì. */
+  for (const riga of segnaposto) assert.ok(!riga.includes('Invio indirizza'), `un segnaposto promette che l'Invio reindirizza: ${riga.trim()}`);
+  for (const k of chiavi) {
     assert.ok(!TESTI.en[k].includes('redirect'), `in inglese un segnaposto promette che l'Invio reindirizza: ${TESTI.en[k]}`);
   }
 });

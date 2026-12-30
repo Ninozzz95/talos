@@ -1,6 +1,6 @@
 /*
  * 14/10/2026, owner: «Tetto di serie, regolabile». Through the REAL composition, kernel and Context Engine on a fake provider
- * (r5a-r-fixture): a model whose window is 1,000,000 tokens is summarised at 200,000 at the latest, not at half its limit; with
+ * (r5a-r-fixture): with a written cap of 200,000 (unset since row 31 Q2: the window decides), a 1M model is summarised at 200,000 at the latest, not at half its limit; with
  * `context.compactAtTokens: null` the 50 % rule of before; a normal window is untouched.
  */
 import assert from 'node:assert/strict';
@@ -37,8 +37,16 @@ async function statusFor(h:any,config:Record<string,unknown>){
   }finally{await context.runtime.close?.();await fake.close();}
 }
 
-test('a 1M window is summarised at 200,000 tokens at the latest',{timeout:180_000},async()=>hermetic(async h=>{
+/* row 31, Q2 (owner 11/12/2026): the fixed 200,000 left the default road; unset, a 1M window keeps the engine's own rule */
+test('a 1M window with no written cap: the engine\'s own 50 % rule, past 200,000',{timeout:180_000},async()=>hermetic(async h=>{
   const status=await statusFor(h,{models:{'deepseek:deepseek-flash':{contextWindow:1_000_000}}});
+  assert.equal(status.available,true);
+  assert.equal(status.autoCompaction.triggerRatio,0.5);
+  assert.ok(status.budget.triggerTokens>200_000,String(status.budget.triggerTokens));
+}));
+
+test('a written cap of 200,000 summarises a 1M window at 200,000 tokens at the latest',{timeout:180_000},async()=>hermetic(async h=>{
+  const status=await statusFor(h,{models:{'deepseek:deepseek-flash':{contextWindow:1_000_000}},context:{compactAtTokens:200_000}});
   assert.equal(status.available,true);
   assert.ok(status.autoCompaction.triggerRatio<0.5,String(status.autoCompaction.triggerRatio));
   assert.ok(status.budget.triggerTokens<=200_000&&status.budget.triggerTokens>199_000,String(status.budget.triggerTokens));

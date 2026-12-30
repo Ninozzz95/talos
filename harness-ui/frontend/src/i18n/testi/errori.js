@@ -1,7 +1,6 @@
 /*
  * Area `errori` — gli errori del SERVER detti dall'interfaccia nella sua lingua, e le spiegazioni del giro (owner 03/10/2026:
- * «ogni singola parola nella app deve essere sia in inglese che in italiano, non negoziabile»; decisione «L'interfaccia, dal
- * codice»). Vedi `index.js`.
+ * «ogni singola parola nella app deve essere sia in inglese che in italiano, non negoziabile»; decisione «L'interfaccia, dal codice»). Vedi `index.js`.
  *
  * Il contratto, in breve:
  *   · il SERVER manda un codice stabile e una frase INGLESE (`message`, `title`, `explanation`, `action`), più `params` se la
@@ -9,17 +8,12 @@
  *     il `message` è per lo sviluppatore, in inglese; RFC 9457: `title`/`detail` si traducono, il `type` no);
  *   · l'INTERFACCIA sceglie il testo dal codice: `errori.<CODICE>.message|title|explanation|action` (lo fa
  *     `testoErroreServer` in `components/errori.js`);
- *   · l'italiano di ogni voce del server è ESATTAMENTE quello che il server mandava prima di questo cambio, spostato parola per
- *     parola; l'inglese di ogni voce è ESATTAMENTE quello che il server manda adesso (lo pretende la prova
- *     `tests/errori-del-server-nel-dizionario.test.mjs`: un inglese che cambiasse da una parte sola lascerebbe la persona con
- *     la frase inglese del server dentro un'interfaccia italiana).
+ *   · l'inglese di ogni voce è ESATTAMENTE quello che il server manda adesso (lo pretende la prova
+ *     `tests/errori-del-server-nel-dizionario.test.mjs`), se no in italiano comparirebbe la frase inglese del server;
  *   · le voci `turno.*` sono le frasi delle carte d'errore del giro (`spiegaErrore`): le stesse chiavi in it ed en.
  *   · (K2, 03/10/2026) le voci `<CODICE>.<motivo>` sono i RIFIUTI DEL REGISTRO DELLE SESSIONI: lo stesso codice (SESSION_NOT_READY,
  *     NOT_FOUND…) copre frasi diverse, e il `reason` che il server manda (kebab-case, inglese) le distingue; qui il motivo ha i
- *     trattini bassi perché la forma delle chiavi non ammette il trattino (`session-not-found` → `NOT_FOUND.session_not_found`).
- *     L'italiano è la frase che il registro diceva prima, parola per parola; l'inglese è `erroreAvvio` di `session-registry.mjs`
- *     (lo pretende `tests/registro-rifiuti-nel-dizionario-desktop.test.mjs`). Le sole tre senza un italiano «di prima» (`fork-not-saved`,
- *     `fork-point-compacted`, `fork-point-not-found`) erano già inglesi: l'italiano è nuovo.
+ *     trattini bassi perché la forma delle chiavi non ammette il trattino (`session-not-found` → `NOT_FOUND.session_not_found`). Inglese: `erroreAvvio` di `session-registry.mjs`.
  */
 export default {
   it: {
@@ -36,7 +30,7 @@ export default {
     'SEARCH_KEY_INVALID.message': 'Chiave di ricerca non valida',
     'SEARCH_ENDPOINT_INVALID.message': 'Indirizzo della fonte non valido',
     'SEARCH_STORE_UNAVAILABLE.message': 'Portachiavi della ricerca non disponibile',
-    'WSL_STORE_UNAVAILABLE.message': 'Preferenze di WSL non disponibili',
+    'WSL_STORE_UNAVAILABLE.message': 'Preferenze di WSL non disponibili', 'WSL_CREATE_USER_TOO_SOON.message': 'Aspetta qualche secondo prima di aprire un altro terminale',
     'CONTEXT_SETTINGS_UNAVAILABLE.message': 'Impostazioni del motore del contesto non disponibili',
     'COMMAND_SETTINGS_UNAVAILABLE.message': 'La scelta di serie su dove girano i comandi non è disponibile',
     'CHAT_SETTINGS_UNAVAILABLE.message': 'L’impostazione dei blocchi vivi nelle risposte non è disponibile',
@@ -200,6 +194,7 @@ export default {
     'AUTOMATION_RUN_IN_PROGRESS.message': 'Un giro di questa automazione è ancora in corso: aspettalo, oppure fermalo',
     'AUTOMATION_NO_RUN_IN_PROGRESS.message': 'Nessun giro di questa automazione è in corso adesso',
     'AUTOMATION_RUN_NOT_STARTED.message': 'Il giro non è partito',
+    'AUTOMATION_OF_ANOTHER_DEVICE.message': 'Questa automazione è di un altro dispositivo collegato: avviala dal computer o da quel dispositivo',
     'CATALOG_UNREACHABLE.message': 'Catalogo modelli non raggiungibile',
     'CATALOG_UPSTREAM_ERROR.message': 'Catalogo modelli non disponibile',
     'CATALOG_CONFIGURATION_REQUIRED.message': 'Configura i modelli o l\'agente esterno in Fornitori e accessi',
@@ -256,6 +251,7 @@ export default {
     'PLUGIN_INVALID.message': 'Configurazione plugin non valida',
     'SKILL_INVALID.message': 'Skill non valida',
     'SKILL_CHANGED.message': 'La skill è cambiata dopo che è stata mostrata',
+    'MCP_CHANGED.message': 'Il connettore è cambiato dopo che è stato mostrato', 'HOOK_CHANGED.message': "L'hook è cambiato dopo che è stato mostrato", 'PLUGIN_CHANGED.message':'Il plugin è cambiato dopo che è stato mostrato', 'TRUST_PROJECT_UNRESOLVED.message': 'Non trovo la cartella del progetto: controlla che esista ancora e riprova', 'TRUST_FILE_UNAVAILABLE.message': 'Il file coi tuoi consensi non si può aprire adesso: chiudi i programmi che lo stanno usando e riprova',
     'SESSION_STILL_RUNNING.message': 'Sessione ancora in corso — fermala prima di eliminarla',
     'WORKFLOW_RUN_NOT_FINISHED.message': 'Un Workflow di questa conversazione è ancora in corso — annullalo prima di eliminarla',
     'BROWSER_VIVO_NON_CONFIGURATO.message': 'Il browser pilotato non è configurato su questo TALOS',
@@ -380,6 +376,7 @@ export default {
     'REMOTE_DEVICE_UNKNOWN.message': 'Questo dispositivo non è collegato a questo computer',
     'REMOTE_DEVICE_BAD.message': 'Il nome del dispositivo non può essere vuoto',
     'REMOTE_DEVICES_UNREADABLE.message': 'L’elenco dei dispositivi collegati non si legge',
+    'REMOTE_FILE_UNREADABLE.message': 'Un file dell’accesso da remoto non si legge o non si può cambiare: niente è stato salvato. Chiudi i programmi che lo usano e riprova', 'REMOTE_FILE_PARTLY_SAVED.message': 'Un file dell’accesso da remoto non si legge o non si può cambiare. Chiudi i programmi che lo usano e riprova', 'REMOTE_DEVICES_CHANGED_AGAIN.message': 'I dati dell’accesso da remoto sono cambiati fuori da TALOS: guarda l’elenco e scegli nelle Impostazioni di questo computer', 'REMOTE_FILES_NOT_PROTECTED.message': 'La modifica è salvata, ma TALOS non ha potuto aggiornare la protezione di questi dati su questo computer: al riavvio, o da un altro TALOS aperto, potrebbe essere annullata o richiesta di nuovo. Riprova tra poco',
     'PAIR_LOCKED.message': 'Troppi tentativi sbagliati: il collegamento di un dispositivo è in pausa per 15 minuti',
     'PAIR_NOT_PENDING.message': 'Questa richiesta è scaduta: mostra un codice nuovo su questo computer',
     'REMOTE_ORIGIN_FORBIDDEN.message': 'I dispositivi si collegano solo dalla finestra di TALOS',
@@ -1184,7 +1181,7 @@ export default {
     'SEARCH_KEY_INVALID.message': 'Invalid search key',
     'SEARCH_ENDPOINT_INVALID.message': 'Invalid source address',
     'SEARCH_STORE_UNAVAILABLE.message': 'Search keychain not available',
-    'WSL_STORE_UNAVAILABLE.message': 'WSL preferences not available',
+    'WSL_STORE_UNAVAILABLE.message': 'WSL preferences not available', 'WSL_CREATE_USER_TOO_SOON.message': 'Wait a few seconds before opening another terminal',
     'CONTEXT_SETTINGS_UNAVAILABLE.message': 'Context engine settings not available',
     'COMMAND_SETTINGS_UNAVAILABLE.message': 'The default for where commands run is not available',
     'CHAT_SETTINGS_UNAVAILABLE.message': 'Live blocks in replies is not available',
@@ -1346,6 +1343,7 @@ export default {
     'AUTOMATION_RUN_IN_PROGRESS.message': 'A run of this automation is still going: wait for it, or stop it',
     'AUTOMATION_NO_RUN_IN_PROGRESS.message': 'No run of this automation is going right now',
     'AUTOMATION_RUN_NOT_STARTED.message': 'The run did not start',
+    'AUTOMATION_OF_ANOTHER_DEVICE.message': 'This automation belongs to another connected device: start it from the computer or from that device',
     'CATALOG_UNREACHABLE.message': 'Model catalog unreachable',
     'CATALOG_UPSTREAM_ERROR.message': 'Model catalog unavailable',
     'CATALOG_CONFIGURATION_REQUIRED.message': 'Set up the models or the external agent in Providers and access',
@@ -1402,6 +1400,7 @@ export default {
     'PLUGIN_INVALID.message': 'Invalid plugin configuration',
     'SKILL_INVALID.message': 'Invalid skill',
     'SKILL_CHANGED.message': 'Skill changed after it was shown',
+    'MCP_CHANGED.message': 'Connector changed after it was shown', 'HOOK_CHANGED.message': 'Hook changed after it was shown', 'PLUGIN_CHANGED.message':'Plugin changed after it was shown', 'TRUST_PROJECT_UNRESOLVED.message': 'The project folder cannot be resolved: check that it still exists and try again', 'TRUST_FILE_UNAVAILABLE.message': 'The file with your approvals cannot be opened right now: close any program using it and try again',
     'SESSION_STILL_RUNNING.message': 'Session still running — stop it before deleting it',
     'WORKFLOW_RUN_NOT_FINISHED.message': 'A Workflow in this conversation is still running — cancel it before deleting it',
     'BROWSER_VIVO_NON_CONFIGURATO.message': 'The driven browser is not set up on this TALOS',
@@ -1526,6 +1525,7 @@ export default {
     'REMOTE_DEVICE_UNKNOWN.message': 'This device is not connected to this computer',
     'REMOTE_DEVICE_BAD.message': 'The device name cannot be empty',
     'REMOTE_DEVICES_UNREADABLE.message': 'The list of connected devices cannot be read',
+    'REMOTE_FILE_UNREADABLE.message': 'A remote access file cannot be read or changed: nothing was saved. Close the programs that use it and try again', 'REMOTE_FILE_PARTLY_SAVED.message': 'A remote access file cannot be read or changed. Close the programs that use it and try again', 'REMOTE_DEVICES_CHANGED_AGAIN.message': 'The remote access data was changed outside TALOS: look at the list and choose in Settings on this computer', 'REMOTE_FILES_NOT_PROTECTED.message': 'The change is saved, but TALOS could not update the protection of this data on this computer: after a restart, or from another open TALOS, it could be undone or asked again. Try again in a moment',
     'PAIR_LOCKED.message': 'Too many wrong attempts: connecting a device is paused for 15 minutes',
     'PAIR_NOT_PENDING.message': 'This request expired: show a new code on this computer',
     'REMOTE_ORIGIN_FORBIDDEN.message': 'Devices can be connected only from the TALOS window',

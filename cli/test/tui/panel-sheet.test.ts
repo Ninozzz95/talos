@@ -21,10 +21,10 @@ const fitTo=(rows:SegRow[],w:number)=>rows.map(row=>{const out:SegRow=[];let n=0
 const LAST='The login e2e test is flaky. Find out why and fix it.';
 /* the mockup's PANELS (MOCKUP-FASE-UI-2026-10-01.html:569-605), in the state of the golden scene */
 const PANELS:Record<string,()=>Panel>={
-  'cmd-busy':()=>one('While TALOS works, Enter…','your choice for this project',{kind:'list',sel:0,radio:true,twoLine:true,enter:'use',items:[
-    {label:'Queues the message',current:true,desc:'sent when the turn ends; see and edit it in /queue'},
-    {label:'Steers the turn',desc:'added to the current turn at its next step'},
-    {label:'Interrupts and sends',desc:'stops the turn, then sends your message'}]}),
+  'cmd-busy':()=>one('Messages while TALOS is working','',{kind:'list',sel:0,radio:true,twoLine:true,enter:'use',top:()=>[[S('  Applies to messages you send with Enter. “Send now” always works.','dim')],[S('')]],items:[
+    {label:'Read as soon as the current step ends',current:true,desc:'the same choice as in the TALOS app on this computer'},
+    {label:'Read when the work is done',desc:'the same choice as in the TALOS app on this computer'},
+    {label:'Interrupts and sends',desc:'stops the turn, then sends your message; only in the terminal'}]}),
   'cmd-effort':()=>one('Reasoning effort','qwen3-coder offers low, medium, high',{kind:'form',sel:0,submit:'Use',fields:[{label:'Effort',type:'slider',options:['low','medium','high'],value:'medium',help:'Higher thinks longer before answering: better on hard problems, slower and pricier.'}],
     after:()=>[[S('')],[S('   low     quick answers, small edits','dim')],[S('   medium  most coding work','dim')],[S('   high    hard bugs, design, long plans','dim')]]}),
   'cmd-plan':()=>one('Plan mode','',{kind:'list',sel:0,radio:true,twoLine:true,enter:'use',top:()=>[[S('  TALOS reads and proposes a plan; it changes nothing until you approve.','dim')],[S('')]],items:[

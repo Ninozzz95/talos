@@ -8,7 +8,7 @@ import {type TuiAppState} from './shell-model.ts';
 import type {TuiState} from './state.ts';
 import {statusBar,type StatusBar,type StatusSafety,type StatusProviderVerification} from './status-bar.ts';
 import type {UsageSnapshot} from '../runtime/usage-snapshot.ts';
-import type {UiBusyInput} from '../config/types.ts';
+import type {BusyEnter} from './busy-input.ts';
 
 export type ShellLayout={
   rows:number;
@@ -64,7 +64,7 @@ export function deriveShellLayout(input:{
   branch:string;
   snapshot?:UsageSnapshot|null;
   safety?:StatusSafety;
-  busyInput?:UiBusyInput;
+  busyInput?:BusyEnter;
   exitHint?:boolean;
   /* owner decision 02/10: the real warnings and errors the console capture counted (console-capture.ts) */
   consoleWarnings?:number;

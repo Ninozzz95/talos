@@ -12,7 +12,9 @@ const NON_PLURALI = new Set(['is', 'was', 'has', 'its', 'this', 'as', 'us', 'yes
   /* R5.12 (23/10): un verbo dopo un nome di dispositivo, «{name} asks to work in this folder» — non è un numero davanti a un plurale */
   'asks',
   /* row 247 (0.2.8, CI of PR 126): «v{n} stays in “Versions”» (blocchi.edit.undone) — {n} is a version's name, «stays» a verb */
-  'stays']);
+  'stays',
+  /* 0.2.10: «The name {host} leads to an address inside your network» (server.mcp.remote.internalName) — {host} is a name, «leads» a verb */
+  'leads']);
 
 export function chiaviPluraleFisso(testiInglesi) {
   return Object.entries(testiInglesi)

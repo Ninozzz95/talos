@@ -61,6 +61,7 @@ export type ProjectTrustInspection={
   resources:ProjectResourceTrustInspection[];
 };
 
+export type TrustRollbackPreview={text:string;resources:Pick<ExecutableResourceIdentity,'kind'|'id'|'relativePath'|'fingerprint'>[]};
 export type ProjectTrustService={
   status(workspace:WorkspaceIdentity):Promise<ProjectTrustState>;
   /** `session` (R4 Q-R4-17): the grant is kept in memory for this process only; nothing is written. */
@@ -76,7 +77,10 @@ export type ProjectTrustService={
   reconcile(workspace:WorkspaceIdentity,resources:readonly ExecutableResourceIdentity[],keys:readonly string[],nestedRepositories?:readonly string[]):Promise<boolean>;
   untrustResources(workspace:WorkspaceIdentity,resources:readonly ExecutableResourceIdentity[],keys:readonly string[],nestedRepositories?:readonly string[]):Promise<boolean>;
   migrate(workspace:WorkspaceIdentity,resources:readonly ExecutableResourceIdentity[],nestedRepositories?:readonly string[]):Promise<boolean>;
-  rollbackMigration(workspace:WorkspaceIdentity):Promise<boolean>;
+  /** `expectedText`: the backup the person was shown; any other text on disk is refused. */
+  rollbackMigration(workspace:WorkspaceIdentity,options?:{expectedText?:string}):Promise<boolean>;
+  /** What the rollback would trust again: the rows of the earlier record, and its exact text. */
+  rollbackPreview(workspace:WorkspaceIdentity):Promise<TrustRollbackPreview>;
   rollbackAvailable(workspace:WorkspaceIdentity):Promise<boolean>;
   migrationBackupPath(workspace:WorkspaceIdentity):string;
 };
@@ -226,6 +230,11 @@ export function createProjectTrustService({trustRoot,clock=()=>new Date().toISOS
     if(session){SESSION_RECORDS.set(sessionKey(trustRoot,workspace),structuredClone(record));return;}
     await atomicWrite(recordPath(trustRoot,workspace),record);
   }
+  async function readLegacyBackup(workspace:WorkspaceIdentity){
+    let text:string;try{text=await readFile(backupPath(trustRoot,workspace),'utf8');}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')fail('TRUST_MIGRATION_ROLLBACK_UNAVAILABLE');throw error;}
+    const record=validateRecord(JSON.parse(text),workspace);if(record.schema!=='talos.cli.project-trust.v1')fail('TRUST_MIGRATION_BACKUP_INVALID');
+    return{text,record};
+  }
   async function isSession(workspace:WorkspaceIdentity){return SESSION_RECORDS.has(sessionKey(trustRoot,workspace));}
   async function ensureV2(workspace:WorkspaceIdentity,resources:readonly ExecutableResourceIdentity[],nestedRepositories:readonly string[]=[]):Promise<TrustRecordV2>{
     const current=await readRecordWithText(trustRoot,workspace);if(!current)fail('PROJECT_TRUST_REQUIRED');
@@ -280,11 +289,15 @@ export function createProjectTrustService({trustRoot,clock=()=>new Date().toISOS
       const inspection=inspectRecord(existing.record,resources,[]);if(!inspection.state.trusted)fail('TRUST_MIGRATION_SNAPSHOT_CHANGED');
       await preserveLegacyBackup(trustRoot,workspace,existing.text);const now=clock();const record:TrustRecordV2={schema:'talos.cli.project-trust.v2',identityHash:workspace.identityHash,canonicalRoot:workspace.canonicalRoot,trustedAt:existing.record.trustedAt,updatedAt:now,rollbackValid:true,nestedRepositories:normalizeNestedRepositories(nestedRepositories),resources:v2Resources(resources,existing.record.trustedAt)};await atomicWrite(recordPath(trustRoot,workspace),record);return true;
     },
-    async rollbackMigration(workspace){
-      const backup=backupPath(trustRoot,workspace);let text:string;try{text=await readFile(backup,'utf8');}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')fail('TRUST_MIGRATION_ROLLBACK_UNAVAILABLE');throw error;}
+    async rollbackPreview(workspace){
+      const{text,record}=await readLegacyBackup(workspace);
+      return{text,resources:Object.entries(record.resources).map(([key,row])=>({...parseResourceKey(key),relativePath:row.relativePath,fingerprint:row.fingerprint}))};
+    },
+    async rollbackMigration(workspace,options={}){
+      const backup=backupPath(trustRoot,workspace);const{text}=await readLegacyBackup(workspace);
+      if(options.expectedText!==undefined&&options.expectedText!==text)fail('PROJECT_TRUST_INVALIDATED');
       const current=await readRecord(trustRoot,workspace);if(!current||current.schema!=='talos.cli.project-trust.v2')fail('TRUST_MIGRATION_ROLLBACK_INVALID');
       if(current.rollbackValid!==true)fail('TRUST_MIGRATION_ROLLBACK_STALE');
-      const parsed=validateRecord(JSON.parse(text),workspace);if(parsed.schema!=='talos.cli.project-trust.v1')fail('TRUST_MIGRATION_BACKUP_INVALID');
       await atomicWriteText(recordPath(trustRoot,workspace),text);await rm(backup,{force:true});return true;
     },
     async rollbackAvailable(workspace){

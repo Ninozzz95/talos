@@ -1,4 +1,8 @@
 import { linguaCorrenteDiT, t as tr } from './lingua.js';
+import { mascheraDelRisultato } from '../condivisi/risultato-per-lo-schermo.mjs';
+
+/* 0.2.10: la pagina si MOSTRA coperta (maschera piena); «Scarica» resta il byte vero, apposta. */
+const VISTA_USCITA = mascheraDelRisultato('process_output', null);
 
 const PAGE_BYTES = 4096;
 const states = new Set(['recording', 'complete', 'limited', 'failed', 'interrupted']);
@@ -113,7 +117,7 @@ export function creaLettoreOutput({receipt, API, fetchFn, signal, document: doc 
       if (p.availableBytes > 0 && !['excluded', 'absent', 'not-applicable'].includes(p.footerStatus)) status.textContent += ` ${tr('processi.output.footerMarker')}`;
       const cifreDellaPagina = {disponibili: p.availableBytes.toLocaleString(localeNumeri()), conservati: p.storedBytes.toLocaleString(localeNumeri()), osservati: p.observedBytes.toLocaleString(localeNumeri())};
       range.textContent = p.bytes ? tr('processi.output.rangeWithBytes', {da: p.offset + 1, a: p.offset + p.bytes, ...cifreDellaPagina}) : tr('processi.output.rangeNoBytes', cifreDellaPagina);
-      code.textContent = p.text === null ? tr('processi.output.pageBinary') : p.text || tr('processi.output.streamEmpty');
+      code.textContent = p.text === null ? tr('processi.output.pageBinary') : VISTA_USCITA(p.text) || tr('processi.output.streamEmpty');
       first.disabled = p.offset === 0; next.disabled = p.nextOffset === null;
       if (p.bytes) download.href = client.rawUrl({stream: select.value, offset: p.offset, limit: p.bytes});
       download.hidden = p.bytes === 0;

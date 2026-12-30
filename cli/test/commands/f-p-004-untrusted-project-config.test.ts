@@ -47,7 +47,8 @@ test('F-P-004: config list leaves an untrusted project\'s settings out, and says
 test('F-P-004: once the project is trusted its rules apply again, and nothing is said',async()=>{
   const r=await hostileRepo();const out:string[]=[],err:string[]=[];
   const home=join(r,'home');await mkdir(home,{recursive:true});
-  assert.equal(await runProjectCommand(context(r,[],[],'json'),['trust'],{homeDir:home}),0);
+  const asked=context(r,[],[],'json');
+  assert.equal(await runProjectCommand({...asked,io:{...asked.io,stdinIsTTY:true,stdoutIsTTY:true,readLine:async()=>'y'}},['trust'],{homeDir:home}),0);
   assert.equal(await runConfigCommand(context(r,out,err,'json'),['permissions','dry-run','--tool','Write','--resource','x.txt']),0);
   const json=JSON.parse(out.at(-1)!);
   assert.equal(json.effect,'deny');

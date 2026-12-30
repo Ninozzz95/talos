@@ -54,7 +54,7 @@ import { comandoCheModifica, comandoFinitoRosso, deveRiaprireSuProvaRossa, eComa
 import { normalizzaMetadatiCattura } from '../process-output-contract.mjs'
 import { creaRegistroLetture, registraLetturaRighe, registraLetturaDentroRiga, registraScritturaPropria, motivoPerNonSovrascrivere, frasePerNonSovrascrivere, serveImpronta, haImpronta, registraImpronta } from '../letture-prima-di-sovrascrivere.mjs' // T25/B09: la lettura prima di sovrascrivere
 import { PROCESS_OUTPUT_ENCODINGS } from '../process-output-encoding.mjs' // OEM36: solo l'elenco; iconv-lite si carica lì, e solo a richiesta
-import { campoSegreto, eIlComando, oscuraFormeDiSegreto, SEGRETO_OSCURATO, formaDiSegretoNelTesto, siNoLeggibile } from '../forme-di-segreto.mjs' // cura gemella 0.2.2 giro 3: gli argomenti sulla carta di un attrezzo di fuori
+import { chiediConLaFrase } from './frasi-della-carta.mjs'; import { campoSegreto, eIlComando, oscuraFormeDiSegreto, SEGRETO_OSCURATO, formaDiSegretoNelTesto, siNoLeggibile } from '../forme-di-segreto.mjs' // cura gemella 0.2.2 giro 3: gli argomenti sulla carta di un attrezzo di fuori
 import { StringDecoder } from 'node:string_decoder'
 import { createParser } from 'eventsource-parser'
 import { leggiAttesaRichiestaDalFornitore, erroreEsitoProviderIncerto, erroreEsitoProviderIncertoEsaurito, erroreNessunaPrimaRispostaEsaurito, leggiRifiutoProvider } from '../provider-retry.mjs'
@@ -67,7 +67,7 @@ import { promptDelCatalogo } from '../blocchi/prompt-del-catalogo.mjs' // FE-003
 import { ATTREZZO_BLOCCO_AGGIORNA, NOME_BLOCCO_AGGIORNA, daJson as richiestaDiBloccoAggiorna, rispostaAlModello as rigaDiBloccoAggiorna } from '../blocchi/aggiorna.mjs' // FE-081: cambiare un blocco vivo per nome
 import { nominaBlocchi } from '../blocchi/versioni.mjs' // FE-081: i nomi bN dei blocchi, dati da TALOS
 import { NOME_PASSI, TETTI_PASSI, applicaPassi, creaContenitorePassi, esitoPassi, leggiArgomentiPassi } from '../passi-del-giro.mjs' // FE-008
-import { CHIAMATA_NEL_TESTO, argomentiDalFrammento, codaChiamataNelTesto, creaFiltroChiamataNelTesto, eModelloLocale } from './chiamata-nel-testo.mjs' // PERF R-34: la chiamata arrivata come testo in coda alla risposta
+import { CHIAMATA_NEL_TESTO, argomentiDalFrammento, codaChiamataNelTesto, creaFiltroChiamataNelTesto, eModelloLocale } from './chiamata-nel-testo.mjs'; import { invokePromuovibile } from './chiamata-invoke-in-coda.mjs' // PERF R-34: la chiamata arrivata come testo in coda alla risposta
 import { PREFISSO_SINTESI_RECINTATA, costruisciBloccoFatti } from './ricarica-post-compact.mjs' // ⭐ 06/10/2026: la ricarica della memoria post-compact (opzione A + C-a + C-b, ricerca 5×5×5×5 §6.4)
 import { createHash, generateKeyPairSync, randomUUID, sign as firmaCrypto, verify as verificaCrypto } from 'node:crypto'
 import { lookup as risolviDns } from 'node:dns'
@@ -101,7 +101,8 @@ import { creaRegistroTentativi } from './registro-tentativi.mjs' // L1 1.2 (26/1
 import { creaFiltroRagionamentoNelTesto, separaRagionamentoNelTesto } from './ragionamento-nel-testo.mjs' // L1 motore locale (20/10/2026): il `<think>` dentro il testo
 import { creaSorveglianzaArgomenti, RITENTATIVI_ARGOMENTI_SENZA_FINE } from './argomenti-senza-fine.mjs' // R-47: la chiamata che si perde in spazi vuoti
 import { DEFINIZIONE_AIUTO, NOME_AIUTO } from './aiuto-talos.mjs'
-import { DEFINIZIONE_IMPOSTAZIONI, NOME_IMPOSTAZIONI, AZIONI_IMPOSTAZIONI_NEL_PIANO, azioneImpostazioni, cartaAncheInAccessoPieno } from './impostazioni-app.mjs' // Fase 8 «Impostazioni dalla chat» (01/11/2026)
+import { PREFISSO_CHIAMATA_EMULATA, NOTA_RICERCA_SENZA_CARTA, avvisoRicercaSenzaCarta, esitoInPieno, ricercaInPieno } from './accesso-pieno-senza-carta.mjs' // owner 20/12/2026
+import { DEFINIZIONE_IMPOSTAZIONI, NOME_IMPOSTAZIONI, AZIONI_IMPOSTAZIONI_NEL_PIANO, azioneImpostazioni, cartaSoloDellaPersona } from './impostazioni-app.mjs' // Fase 8 «Impostazioni dalla chat» (01/11/2026)
 import { dividiPerIlPonte, pesoInToken, budgetElencoDelPonte, cercaAttrezzi, descriviAttrezzi, risolviChiamataDelPonte, argomentiConformi, NOME_CHIAMATA_ATTREZZO, NOME_RICERCA_ATTREZZI, NOME_DESCRIZIONE_ATTREZZI } from './ponte-attrezzi.mjs'
 import { ISTRUZIONI_DI_LAVORO } from './istruzioni-di-lavoro.mjs' // 0.1.54: una fonte col telefono (Chat)
 import { argomentiDelDocumento, attivoPerIlModello, conIlCampoImmagini, conIlQuando, conLaFraseDelPonte, conPreambolo, conScegliere, corpoDellaSkillDelNucleo, skillsConIMezzi } from './strumenti-da-soli.mjs' // lavoro 11 (29/11/2026): strumenti usati da soli
@@ -113,7 +114,9 @@ import { argomentiDelDocumento, attivoPerIlModello, conIlCampoImmagini, conIlQua
  * (solo `node:fs`/`node:os`/`node:path`) come gli altri tre import qui sopra: il kernel resta
  * trasportabile nel bundle del banco.
  */
-import { motivoDaChiedere, eUnFileSegreto, scritturaDiUnaCredenziale, credenzialeDellaCasaLetta, bloccataDa, comandoNominaUnaBloccata, chiaveDelConsensoDi, grafieDelPercorso } from '../path-policy.mjs'
+import { motivoDaChiedere, eUnFileSegreto, scritturaDiUnaCredenziale, credenzialeDellaCasaLetta, bloccataDa, chiaveDelConsensoDi, grafieDelPercorso, MAI_SCRIVIBILE_DAL_MODELLO } from '../path-policy.mjs'
+import { NOME_CREAZIONI, conCreazioni, limitaCreazioni, cambiaUnaFiglia, rifiutoDelGiroCreazione, eseguiCreazioni } from './creazioni-nel-nucleo.mjs'
+import { motivoMaiScrivibileDi, motivoBloccatoDi, bloccatiDelGiroDi, bloccataVistaDaLinuxDi } from './motivi-dei-rifiuti.mjs'
 export { statoDelLanciatore } from './lanciatore-windows.mjs' // §10.6: «nipoti seguiti: sì/no» per la diagnostica
 import { distroPredefinitaDaElenco } from './casa-kali.mjs' // TALOS Cyber B1: la predefinita non è mai TALOS-Kali
 import { lanciaComando } from './lanciatore-windows.mjs' // decisione 374 R1 (owner 1037): su Windows i comandi di shell partono nel Job del lanciatore
@@ -144,6 +147,7 @@ import { TETTO_PAGINA_WEB, paginaTagliataPerIlModello, salvaPaginaIntera, eUnaPa
 import { ATTREZZI_MAI_SALVATI, TETTO_USCITA_INTERA, sogliaDellUscita, budgetDelTurno, dividiIntestazioni, salvaUscitaLunga, RE_CATTURA_TAGLIATA } from './uscita-su-file.mjs' // M8, owner 11/12/2026: uscite lunghe su file
 export { RE_USCITA_SALVATA, sogliaDellUscita, budgetDelTurno } from './uscita-su-file.mjs' // politica di taglio di `naviga`, owner 01/10/2026 «Come Hermes»
 import { collegamentoLinuxSulPercorso, spiegazioneCollegamentoLinux, erroriDiRipgrep, avvisoCollegamentiDiRipgrep } from './collegamento-linux.mjs' // 5a, owner 01/10/2026: collegamenti Linux su un disco di Windows, errore onesto
+import { preludioIdentitaGit } from './identita-git-wsl.mjs' // D1, 21/12/2026: who signs a commit made through WSL. The Windows git identity is the lowest level: project and distro win
 import { worktreeDiWindowsLettoDaLinux, spiegazioneWorktreeWindows } from './worktree-windows.mjs' // F-016, owner 01-02/10/2026: worktree di Windows letto dal git di Linux
 import { formatoEstraibile, estraiTestoDocumento, ErroreEstrazione, MAX_BYTE_DOCUMENTO } from './estrai-documento.mjs' // F-001, owner 01-02/10/2026: leggi estrae il testo di docx/xlsx/pptx/pdf
 import { APERTURA_DATI, avvolgiDati, avvisoSospetto, scansionaIstruzioni, luogoDellaFonte, ISTRUZIONE_CONFINE_DATI, istruzioneConfineDati, SEGNO_ISTRUZIONE_CONFINE, ECCEZIONE_ADOZIONE, SEGNO_ECCEZIONE_ADOZIONE, fileNominatoDallaPersona, testoScrittoDallaPersona, sospettoNeiRisultatiFigli, creaFiltroConfiniNelTesto, togliRigheDiConfineNelTesto } from './confine-dati.mjs' // F-027 / H-02 + H-03, owner 02/10/2026; le righe copiate dal modello, 29/10/2026
@@ -163,7 +167,7 @@ import { notaDoveSei, ultimaNotaDove, aliasDelPercorso, argomentiConAlias } from
 import { homedir, tmpdir } from 'node:os'
 import { LUNGHEZZA_MINIMA_CHIAVE, decodificaPercentoSenzaLanciare, indirizzoConUnaChiave, parolaComune, segnaValoreDaSegreto, valoreDaChiave, valoreDaPercorso, valoreSegnaposto } from './chiavi-negli-indirizzi.mjs' // giudice 10/12/2026: modulo puro, lo stesso del telefono
 import { vistaWindows, vistaLinux } from './percorsi-casa-linux.mjs' // Fase B, owner 01/10/2026: le due viste dello stesso percorso
-import { SCRIPT_FATTI_WSL, leggiFattiWsl, sceltaUtenteWsl, discoDellaCartella, distroSenzaUtenteNormale, comandoChiedeRootWsl } from './utente-wsl.mjs' // F009, owner 01/10/2026: con che utente girano i comandi Linux
+import { SCRIPT_FATTI_WSL, fattiWslCache, leggiFattiWsl, sceltaUtenteWsl, discoDellaCartella, distroSenzaUtenteNormale, comandoChiedeRootWsl } from './utente-wsl.mjs' // F009, owner 01/10/2026: con che utente girano i comandi Linux
 import { notaProgrammaMancante } from './programma-mancante.mjs' // COD-207, 30/10/2026: «"git" is not available in this environment»
 
 /* CodeMode (decisione 265, rifatto sulla 0.2.6 dal prototipo perf/codemode-r4): il nome dell'attrezzo, gli attrezzi chiamabili dentro uno
@@ -173,7 +177,7 @@ export const NOME_SCRIPT = 'run_script'
 export const ATTREZZI_DELLO_SCRIPT = Object.freeze(['leggi', 'cerca', 'elenca', 'shell', 'scrivi', 'file_edit', 'prova', 'process_output', 'web_search', 'naviga', 'time_now'])
 const CHIAMATA_INTERNA = Symbol('chiamata dentro uno script')
 import { conNotaDegliAccorciati } from './avviso-accorciato.mjs' // M2 della cura per Luna 6 (05/11/2026): la nota in coda sugli esiti accorciati
-import { chiaveSempreFlusso, sempreCopreFlusso } from '../workflow/flussi-sempre.mjs' // G1 flussi L2 (d2), 17/12/2026: il «sempre» di un programma
+import { FRASE_CHIAMATA_CORRETTA, FRASE_SFONDO_DEL_MESSAGGIO, NOTA_CONTINUA_DOPO_CORREZIONE, SENTINELLA_CORREZIONE, chiHaMessoInSfondo, eCorrezioneDelGiro, erroreDellaCorrezione } from './correzione-del-giro.mjs'; import { eRimandata, nonEseguitaDopoLaCarta } from './carta-rimandata.mjs'; import { creaPermessoNelNucleo } from './permesso-tardivo-nel-nucleo.mjs' // riga 316, N1b, N1c, N1e
 
 /**
  * ⭐ Ri-esportato per Harness UI (piano elegant-spinning-dongarra.md, §1.3,
@@ -727,26 +731,26 @@ export function creaGuardiaStessoAttrezzo() {
         },
     }
 }
-/* Le forme con cui un esito di TALOS dice «non è riuscito», all'inizio del testo: i rifiuti (REFUSED, anche col codice), i non
-   trovati, gli argomenti non validi, «Nothing was written/done…», gli errori (`error:`, `<attrezzo> failed`, `MCP tool error:`),
-   i blocchi (`blocked:`), i codici `…_INVALID/_UNAVAILABLE/_FAILED…`, gli attrezzi non configurati. ⛔ Le note di TALOS
-   («[TALOS: …», il rifiuto di una chiamata identica) NON sono fallimenti: come `is_guardrail_refusal` di Hermes (`:225-229`),
-   contarle farebbe scattare l'avviso per un rifiuto della guardia stessa. Sono fuori perché nessuna forma qui inizia con «[». */
+/* Le forme con cui un esito di TALOS dice «non è riuscito», all'inizio del testo: i rifiuti (REFUSED, anche col codice), i non trovati, gli argomenti
+   non validi, «Nothing was written/done…», gli errori (`error:`, `<attrezzo> failed`, `MCP tool error:`), i blocchi (`blocked:`), i codici
+   `…_INVALID/_UNAVAILABLE/_FAILED…`, gli attrezzi non configurati. ⛔ Le note di TALOS («[TALOS: …», il rifiuto di una chiamata identica) NON sono
+   fallimenti (come `is_guardrail_refusal` di Hermes, `:225-229`): l'avviso scatterebbe per un rifiuto della guardia. Nessuna forma qui inizia con «[». */
 const INIZIO_DI_UN_FALLIMENTO = /^(?:REFUSED\b|NOT FOUND\b|INVALID\b|FAILED\b|ERROR\b|Error\b|error:|blocked:|Nothing was \w+|MCP tool error:|[a-z][a-z_ ]{0,40} failed\b|[A-Z][A-Z0-9_]*_(?:INVALID|UNAVAILABLE|FAILED|NOT_FOUND|BLOCKED|FORBIDDEN)(?:_[A-Z0-9_]+)?\b)/u
 const ATTREZZO_NON_CONFIGURATO = /^[\w -]{1,60} (?:is|are) not configured on this harness\b|^[\w -]{1,60} not configured on this harness\b|^[\w -]{1,60} is only available inside\b/u
-/* Revisione K (owner 17/10, «Le quattro sì, la navigazione no»): `cerca` senza argomenti, la cartella che `elenca` non apre, l'attrezzo
-   che non c'è in questa sessione (la delega non configurata è sopra, col trattino). Una pagina 404/500 di `naviga` NON conta: come
-   Hermes (`FAILURE_TOLERANT_TOOL_NAMES`, `browser_navigate`), lì un rosso è lavoro normale. */
+/* Revisione K (owner 17/10, «Le quattro sì, la navigazione no»): `cerca` senza argomenti, la cartella che `elenca` non apre, l'attrezzo che non c'è in questa
+   sessione (la delega non configurata è sopra). Una pagina 404/500 di `naviga` NON conta: come Hermes (`FAILURE_TOLERANT_TOOL_NAMES`), lì un rosso è normale. */
 const ALTRI_FALLIMENTI = /^give at least one of |^"[^"\n]*" is not a readable folder of this workspace\.|^[\w-]{1,80} is not available in this session\./u
 export function esitoFallito(esito) {
     const testo = String(esito ?? '').trimStart()
     return INIZIO_DI_UN_FALLIMENTO.test(testo) || ATTREZZO_NON_CONFIGURATO.test(testo) || ALTRI_FALLIMENTI.test(testo)
 }
+/* 0.2.10: un file è stato SCRITTO solo se l'esito lo dice (dopo eventuali note di TALOS): «non fallito» non basta (AMBIGUOUS, NO CHANGE…). Legata ai testi veri da scrittura-riuscita.test.mjs. */
+const SCRITTURA_RIUSCITA = /^(?:(?:\[TALOS\]|Note: "[^"\n]*" was read as )[^\n]*\n\n)*(?:written|appended to|edited): /u
+export function scritturaRiuscita(esito) {
+    return typeof esito === 'string' && SCRITTURA_RIUSCITA.test(esito) && !esito.includes('the verification re-read could not confirm it')
+}
 export function notaStessoAttrezzo(nome, volte) {
-    return `[TALOS: "${nome}" has failed ${volte} times in a row in this turn. This looks like a loop. Do not switch to text-only`
-        + ' replies; read the latest error and check your assumptions before retrying. Try different arguments, a narrower path or'
-        + ' query, or a different tool that can make progress. If the blocker is outside your control, say so after one diagnostic'
-        + ' attempt instead of repeating the same failing path.]'
+    return `[TALOS: "${nome}" has failed ${volte} times in a row in this turn. This looks like a loop. Do not switch to text-only replies; read the latest error and check your assumptions before retrying. Try different arguments, a narrower path or query, or a different tool that can make progress. If the blocker is outside your control, say so after one diagnostic attempt instead of repeating the same failing path.]`
 }
 
 /*
@@ -1025,7 +1029,7 @@ export const deveRiaprireSuComandoRosso = ({ comandoRosso, fileModificati, giaRi
     && String(testo ?? '').trim() !== ''
 
 /* PERF R-34 (owner 30/10/2026): la chiamata arrivata come testo in coda alla risposta (vedi `chiamata-nel-testo.mjs`) non si esegue mai
-   per un modello in rete: si toglie e si chiede di rifarla, al più RIPRESE_CHIAMATA_NEL_TESTO volte di fila. Nota di TALOS (prefisso
+   per un modello in rete (tranne la forma `invoke`, riga 34, solo col sì sulla carta): si toglie e si chiede di rifarla, al più RIPRESE_CHIAMATA_NEL_TESTO volte di fila. Nota di TALOS (prefisso
    «[TALOS:», `eNotaDiTalos`): va solo al modello — la CLI non disegna `messaggi` (cli/src/tui/event-adapter.ts:165-168, misurato dalla CLI). */
 export const RIPRESE_CHIAMATA_NEL_TESTO = 1
 export const NOTA_CHIAMATA_NEL_TESTO = '[TALOS: your last tool call arrived as plain text inside your answer, not as a tool call, so it was NOT run. If you still need it, call the tool again now with a real tool call; otherwise give your final answer.]'
@@ -1113,7 +1117,7 @@ export const RILASCIO_DOPO_PAUSA_MS = 300
 
 const usaMotoreLocale = modello => typeof modello === 'string' && /^(?:locale-ospite|local):/u.test(modello) // come `motoreAPostoUnico`
 
-export async function consumaFlussoSSE(response, onDelta, { segnaleStop, ripetizioniMassime = RIPETIZIONI_IDENTICHE_MASSIME, onChiamataCompleta, inattivitaDatiMs = leggiInattivitaDatiMs(), nomiAttrezzi = null, motoreLocale = false } = {}) {
+export async function consumaFlussoSSE(response, onDelta, { segnaleStop, ripetizioniMassime = RIPETIZIONI_IDENTICHE_MASSIME, onChiamataCompleta, inattivitaDatiMs = leggiInattivitaDatiMs(), nomiAttrezzi = null, motoreLocale = false, correzioneDelGiro = null } = {}) {
     /*
      * ⛔⛔ STREAM-JSON-INTERO (08/10/2026, bugfixer; trovato indagando BC76-07) — un fornitore, un proxy o un server locale che
      *   IGNORA `stream: true` e risponde con un `application/json` COMPLETO. Qui sotto non diventava nessun evento: «flusso finito
@@ -1237,10 +1241,13 @@ export async function consumaFlussoSSE(response, onDelta, { segnaleStop, ripetiz
     /* R1-R: la lettura in corso NON si butta quando vince la pausa — la si riprende al giro dopo (un pezzo perso sarebbe peggio della
        parola mancante). Si libera solo quando il suo pezzo è arrivato. */
     let letturaInCorso = null
+    /* 316 N1b: la correzione è un'altra voce della gara. Una risposta già finita (o rifiutata) non si taglia: è arrivata tutta. */
+    const taglio = correzioneDelGiro?.apriFlusso(() => Boolean(finishReason || streamCompleted || ripetizione || erroreFornitore || rifiutoDelModello || categoriaRifiuto)) ?? null
     const leggiInGara = () => {
         letturaInCorso ??= lettore.read()
         const corse = [letturaInCorso]
         if (abortito) corse.push(abortito)
+        if (taglio) corse.push(taglio.taglio)
         let timer = null
         let timerPausa = null
         if (ultimoDatoAlle !== null && Number.isFinite(inattivitaDatiMs) && inattivitaDatiMs > 0) {
@@ -1273,28 +1280,13 @@ export async function consumaFlussoSSE(response, onDelta, { segnaleStop, ripetiz
     }
 
     /*
-     * ⛔⛔⛔ DOVE FINISCE UN PEZZO — 11/09/2026, il difetto GEMELLO della valanga,
-     * nello stesso assemblatore, misurato con un finto backend locale e non dedotto
-     * (`tests/kernel-loop-locale-e-stop.test.mjs`).
-     *
-     * `pezzo.index ?? 0` dava per buono l'unico contratto che i server locali NON
-     * rispettano. Tre forme, tutte e tre documentate a monte nel 2026, tutte e tre
-     * riprodotte qui prima di toccare una riga:
-     *   · `index` ASSENTE — ollama/ollama #7881, «OpenAI-compatible API tool calls
-     *     have no index». MISURATO: tre attrezzi DIVERSI (`elenca`, `leggi`,
-     *     `cerca`) collassavano tutti sulla posizione 0 e uscivano come UNA
-     *     chiamata di nome «elencaleggicerca», con i tre JSON incollati uno dietro
-     *     l'altro. Non una chiamata sbagliata: tre chiamate distrutte.
-     *   · `index` presente ma SEMPRE 0 — ollama/ollama #15457 e #15497 (2026):
-     *     «all tool call chunks have index: 0 … the second tool call either gets
-     *     merged into the first or silently dropped, causing 100% failure rate on
-     *     any task requiring multiple tool calls in one response». MISURATO: stesso
-     *     collasso, «elencaleggi».
-     *   · `index` che non parte da 0 — BerriAI/litellm #32759 (Bedrock Mantle
-     *     comincia da 1), vercel/ai #18333. MISURATO: `toolCalls[1]` senza
-     *     `toolCalls[0]` lasciava un BUCO nell'array, e un buco arriva fino a
-     *     `for (const c of chiamate)` come `undefined`: la riga dopo legge
-     *     `c.function` e il giro muore con un TypeError che non nomina niente.
+     * ⛔⛔⛔ DOVE FINISCE UN PEZZO — 11/09/2026, misurato con un finto backend locale (`tests/kernel-loop-locale-e-stop.test.mjs`).
+     * `pezzo.index ?? 0` dava per buono l'unico contratto che i server locali NON rispettano. Tre forme, tutte riprodotte:
+     *   · `index` ASSENTE (ollama/ollama #7881): tre attrezzi DIVERSI collassavano sulla posizione 0 e uscivano come UNA chiamata
+     *     di nome «elencaleggicerca», coi tre JSON incollati;
+     *   · `index` presente ma SEMPRE 0 (ollama/ollama #15457 e #15497, 2026): stesso collasso;
+     *   · `index` che non parte da 0 (BerriAI/litellm #32759, vercel/ai #18333): un BUCO nell'array arrivava a
+     *     `for (const c of chiamate)` come `undefined`, e il giro moriva con un TypeError.
      *
      * ⇒ L'indice del server smette di essere la posizione nel NOSTRO array e
      * diventa una CHIAVE. La posizione la decidiamo noi: densa, in ordine di
@@ -1450,7 +1442,9 @@ export async function consumaFlussoSSE(response, onDelta, { segnaleStop, ripetiz
     try {
     for (;;) {
         const datiPrima = datiVisti
-        const letto = await leggiInGara()
+        let letto = await leggiInGara()
+        if (taglio?.tagliato()) throw erroreDellaCorrezione() // prima di ogni pezzo già in mano: dopo il taglio non entra più niente
+        if (letto === SENTINELLA_CORREZIONE) letto = SENTINELLA_FERMATO // lo Stop è arrivato insieme al taglio: vince lui
         if (letto === SENTINELLA_PAUSA) {
             const fuori = filtroDelleChiamate.rilascia()
             if (fuori) { content += fuori; onDelta?.({ tipo: 'testo', delta: fuori }) }
@@ -1479,6 +1473,7 @@ export async function consumaFlussoSSE(response, onDelta, { segnaleStop, ripetiz
         eventi = []
         parser.feed(decoder.decode(value, { stream: true }))
         for (const evento of eventi) {
+            if (taglio?.tagliato()) break
             const dati = evento.data.trim()
             if (dati === '[DONE]') { streamCompleted = true; break }
             let pacchetto = null
@@ -1583,7 +1578,7 @@ export async function consumaFlussoSSE(response, onDelta, { segnaleStop, ripetiz
             if (ripetizione) break
         }
         if (datiVisti !== datiPrima) ultimoDatoAlle = Date.now()
-        if (ripetizione || streamCompleted) {
+        if ((ripetizione || streamCompleted) && !taglio?.tagliato()) {
             /* ⛔ Chiudere la connessione è la cura, non un dettaglio: la fonte dice che quella valanga è «bounded only by max_tokens or client timeout» — se il client non chiude, il server continua a generare copie. */
             await lettore.cancel().catch(() => { /* il flusso è comunque abbandonato: un cancel che lancia non cambia il verdetto */ })
             break
@@ -1595,10 +1590,12 @@ export async function consumaFlussoSSE(response, onDelta, { segnaleStop, ripetiz
     }
     } catch (errore) {
         svuotaAllaFineInterrotta() // R1-R: prima di qualunque uscita, anche lo Stop
+        if (taglio?.tagliato()) errore = erroreDellaCorrezione() // anche se nello stesso istante è caduta la rete: chi ha chiesto il taglio lo ha avuto
+        taglio?.chiudi()
         // Preserve the reader's diagnostics; orchestration owns the recovery decision.
-        if (errore?.fermatoSuRichiesta || segnaleStop?.aborted) throw errore
+        if (errore?.fermatoSuRichiesta || (segnaleStop?.aborted && !eCorrezioneDelGiro(errore))) throw errore
         const chiamateInCorso = toolCalls.some(Boolean)
-        if (chiamateInCorso) annullaAnnunciate(0, errore?.argomentiSenzaFine ? '⛔ The model filled this call with blank space: it was not run.' : '⛔ The connection to the provider dropped before this call was complete: it was not run.')
+        if (chiamateInCorso) annullaAnnunciate(0, eCorrezioneDelGiro(errore) ? FRASE_CHIAMATA_CORRETTA : errore?.argomentiSenzaFine ? '⛔ The model filled this call with blank space: it was not run.' : '⛔ The connection to the provider dropped before this call was complete: it was not run.')
         await lettore.cancel().catch(() => {})
         if (errore && typeof errore === 'object') {
             errore.parziale = { content: !vistoUnDelta && typeof messaggioIntero?.content === 'string' ? togliRigheDiConfineNelTesto(separaRagionamentoNelTesto(messaggioIntero.content).testo) : content, chiamateInCorso } // D4 (revisione 20/10): niente `<think>` nel frammento rimesso in storia
@@ -1606,7 +1603,7 @@ export async function consumaFlussoSSE(response, onDelta, { segnaleStop, ripetiz
         }
         /* A1 giro 2 (15/12/2026): un segnale di rifiuto GIÀ arrivato vince su ciò che si rompe dopo (connessione caduta, niente evento
            finale, pacchetto illeggibile): è un rifiuto, mai un esito incerto da reinviare. Una chiamata sola, come il rifiuto pulito. */
-        if (rifiutoDelModello || categoriaRifiuto || eRifiutoDelModello({ finishReason, nativeFinishReason })) {
+        if (!eCorrezioneDelGiro(errore) && (rifiutoDelModello || categoriaRifiuto || eRifiutoDelModello({ finishReason, nativeFinishReason }))) {
             const rifiuto = erroreRifiutoDelModello({ categoria: categoriaRifiuto })
             rifiuto.parziale = errore?.parziale ?? { content, chiamateInCorso }
             rifiuto.usage = usage
@@ -1615,6 +1612,7 @@ export async function consumaFlussoSSE(response, onDelta, { segnaleStop, ripetiz
         }
         throw errore
     } finally {
+        taglio?.chiudi()
         if (sveglia) segnaleStop?.removeEventListener?.('abort', sveglia)
     }
     {
@@ -1629,8 +1627,8 @@ export async function consumaFlussoSSE(response, onDelta, { segnaleStop, ripetiz
         if (!ragionamentoNativo) reasoning = ragionamentoDalTesto
         const finaleConfini = filtroDeiConfini.scrivi(coda.testo) + filtroDeiConfini.chiudi()
         /* con chiamate STRUTTURATE nella stessa risposta R-34 non interviene: il trattenuto torna testo com'era */
-        const chiusaChiamate = (() => { const prima = filtroDelleChiamate.scrivi(finaleConfini); const c = filtroDelleChiamate.chiudi(); return c.tolta && toolCalls.some(Boolean) ? { testo: prima + c.grezzo, tolta: null } : { testo: prima + c.testo, tolta: c.tolta } })()
-        if (chiusaChiamate.tolta) chiamataTolta = chiusaChiamate.tolta // PERF R-34: il giro la vede sulla risposta
+        const chiusaChiamate = (() => { const prima = filtroDelleChiamate.scrivi(finaleConfini); const c = filtroDelleChiamate.chiudi(finishReason === 'length'); return c.tolta && toolCalls.some(Boolean) ? { testo: prima + c.grezzo, tolta: null, interrotta: c.interrotta } : { testo: prima + c.testo, tolta: c.tolta, interrotta: c.interrotta } })()
+        if (chiusaChiamate.interrotta) onDelta?.({ tipo: 'chiamata-nel-testo-interrotta', ...chiusaChiamate.interrotta }); if (chiusaChiamate.tolta) chiamataTolta = chiusaChiamate.tolta // PERF R-34: il giro la vede sulla risposta
         const finale = chiusaChiamate.testo
         if (finale) { content += finale; onDelta?.({ tipo: 'testo', delta: finale }) }
     }
@@ -2476,7 +2474,8 @@ export function messaggioArgomentiAssenti(attrezzo, { troncati = false, campo = 
                 ? 'If the content is long, send a first part now and add each next part with mode:"append" on the SAME `percorso` — never a second, numbered file.'
                 : attrezzo === 'file_edit'
                     ? 'Send `percorso`, `old_string` and `new_string` again. Nothing was changed.'
-                    : 'Nothing was read and nothing changed.')
+                    : ['leggi', 'view_image', 'shell'].includes(attrezzo) ? 'Nothing was read and nothing changed.'
+                        : 'Nothing was run and nothing changed. If the arguments are long, split the work into several smaller calls.')
     }
     /*
      * ⛔ PO-12 — i campi di `file_edit` hanno le LORO frasi, e non riusano quelle di `scrivi`:
@@ -2566,7 +2565,7 @@ function caratteriDelMessaggio(m) {
  * messaggi di sistema di testa, e un'impronta per messaggio della storia (senza le note in coda alla richiesta, che non si salvano).
  * Motivi, nell'ordine in cui si cercano: 'modello' · 'attrezzi' (o 'attrezzi-caricati' se il ponte ha solo AGGIUNTO in coda: la CLI
  * li tiene distinti, perché quella rottura non la causa nessuno) · 'sistema' · 'compattazione' (la storia di prima non è più un
- * prefisso di questa: riassunta o riscritta) · 'pausa' (stessa impronta, il fornitore rilegge 0 dopo averne riletti, ed è passata la
+ * prefisso di questa, con un riassunto nuovo) · 'storia-riscritta' (lo stesso, senza riassunto) · 'pausa' (stessa impronta, il fornitore rilegge 0 dopo averne riletti, ed è passata la
  * durata del marcatore) · 'sconosciuto' (lo stesso, ma prima della durata).
  * Decisione 183 (owner 04/11/2026): «sconosciuto» non lo dice più nessuno. Stessa impronta e cache a 0 prima della durata vuol dire che
  * la richiesta è uscita IDENTICA (misurato: il risveglio dopo un comando in sottofondo allunga la richiesta di prima byte per byte) e a
@@ -2715,14 +2714,14 @@ export function motivoDellaCacheRicominciata(prima, adesso, { tokenDaCache = nul
        (`core/cache-stats.ts:113-118`: dopo una compattazione «The context legitimately changed») e Hermes (`agent/compaction_events.py:150-151`). */
     /* ⛔ Ultimo giro (controllore 11/11 10:45, owner 10:48): testa e storia possono cambiare insieme anche SENZA riassunto (un giro
        abbandonato tolto, un'uscita di attrezzo accorciata, mentre le istruzioni cambiano): lì la causa da dire è «sistema». Con la testa
-       cambiata, «compattazione» solo se nella storia c'è un riassunto che prima non c'era. Con la testa uguale, una storia riscritta resta
-       «compattazione» (la parola dice «compattata o riscritta»), come prima. */
+       cambiata, «compattazione» solo se nella storia c'è un riassunto che prima non c'era. Cura 029 (chat ciao-27: 26 «compattazione», 2
+       riassunti): con la testa uguale e nessun riassunto nuovo la storia è solo riscritta (uscite accorciate, giri tolti): «storia-riscritta». */
     const sistemaCambiato = prima.sistema !== adesso.sistema
     const storiaRiscritta = !(prima.messaggi ?? []).every((h, i) => adesso.messaggi[i] === h)
     if (storiaRiscritta) {
-        if (!sistemaCambiato) return 'compattazione'
         const giaVisti = new Set(prima.messaggi ?? [])
-        return (adesso.riassunti ?? []).some((h) => !giaVisti.has(h)) ? 'compattazione' : 'sistema'
+        if ((adesso.riassunti ?? []).some((h) => !giaVisti.has(h))) return 'compattazione'
+        return sistemaCambiato ? 'sistema' : 'storia-riscritta'
     }
     if (sistemaCambiato) return 'sistema'
     if (Number(prima.tokenDaCache) > 0 && tokenDaCache === 0) {
@@ -2910,6 +2909,7 @@ async function chiamaConRitentaBase({
        Solo il ciclo di `talosLavora` lo passa, e solo per un modello di OpenRouter: diventa `provider.ignore` («List of provider slugs to
        skip for this request», docs «Provider routing», lette il 04/11/2026). Vuoto o assente ⇒ il corpo di sempre, byte per byte. */
     fornitoriDaEvitare = null,
+    correzioneDelGiro = null, // 316 N1b: solo il ciclo di `talosLavora` lo passa
 }) {
     if (attesaRitentaMassimaMs !== undefined && !(typeof attesaRitentaMassimaMs === 'number' && Number.isFinite(attesaRitentaMassimaMs) && attesaRitentaMassimaMs >= 0)) {
         throw Object.assign(new Error('The cap on the wait between attempts must be a finite, non-negative number of milliseconds.'), { code: 'RETRY_CAP_INVALID' })
@@ -3035,7 +3035,7 @@ async function chiamaConRitentaBase({
         })
         if (r.ok) {
             if (inStreaming) {
-                const { scelta, usage, ripetizione, finishReason, nativeFinishReason, erroreFornitore, fornitoreAValle, timings, rifiutoDelModello, categoriaRifiuto } = await consumaFlussoSSE(r, onDelta, { segnaleStop, ...(onChiamataCompleta ? { onChiamataCompleta } : {}),
+                const { scelta, usage, ripetizione, finishReason, nativeFinishReason, erroreFornitore, fornitoreAValle, timings, rifiutoDelModello, categoriaRifiuto } = await consumaFlussoSSE(r, onDelta, { segnaleStop, correzioneDelGiro, ...(onChiamataCompleta ? { onChiamataCompleta } : {}),
                     motoreLocale: usaMotoreLocale(modello),
                     /* PERF R-34: il filtro del flusso vale per tutti — dalla parte 2 (30/10) anche per i modelli locali, la cui coda si
                        promuove col permesso della persona nel giro: il markup non va mai a schermo */
@@ -5345,12 +5345,12 @@ const ATTREZZI_ESTESI = [
      */
     { ...DEFINIZIONE_IMPOSTAZIONI },
     /*
-     * ⭐ R5.12 — LA SECONDA PORTA dei telefoni collegati (owner 18/10/2026: «Elenca, apre il QR, revoca»; «Carta sempre, anche in
-     *   Accesso pieno» per il QR). Il kernel delega a `onTelefoniFn(nome, argomenti, {fase, toolCallId})`, con le due fasi delle
+     * ⭐ R5.12 — LA SECONDA PORTA dei telefoni collegati (owner 18/10/2026: «Elenca, apre il QR, revoca»; «Carta sempre» per il
+     *   QR, superata in Accesso completo: owner 20/12/2026). Il kernel delega a `onTelefoniFn(nome, argomenti, {fase, toolCallId})`, con le due fasi delle
      *   automazioni: senza, gli attrezzi NON ESISTONO. Al modello solo nome, stato, ultimo contatto e un id corto: mai chiavi,
      *   gettoni, iscrizioni Web Push o il codice di 6 cifre (richiesta della CLI del 18/10). Accendere il remoto e scegliere il
      *   relay restano della schermata. Hermes (`gateway/pairing.py:1-7`, solo CLI) e Claude Code (Remote Control è un comando della
-     *   persona) non danno niente al modello: qui il modello propone e la persona decide sulla carta.
+     *   persona) non danno niente al modello: qui il modello propone e la persona decide: sulla carta, o col livello che ha scelto.
      */
     {
         name: 'remote_phones',
@@ -5361,23 +5361,23 @@ const ATTREZZI_ESTESI = [
     {
         name: 'remote_phone_pair',
         description: 'Show the person a QR code in the chat to pair a new device, ONLY when the person asks to connect a device. The person '
-            + 'always confirms on a card first, then scans the code with the device and confirms the 6-digit code on this computer. '
-            + 'You never see the code or the link. If remote control is off, the same card asks the person to turn it on (and how devices '
-            + 'reach this computer away from home); it stays off if they say no.',
+            + 'confirms on a card first, except in Full access, then always scans the code with the device and confirms the 6-digit code on '
+            + 'this computer. You never see the code or the link. If remote control is off, this also turns it on; a card asks how devices '
+            + 'reach this computer away from home if the person never chose it.',
         input_schema: { type: 'object', properties: {}, required: [] },
     },
     /*
      * ⭐ R5.14 (owner 23/10/2026 sera, corretto subito dopo: «ogni funzionalità… invocarla dalla chat col modello stesso») — accendere e
-     *   spegnere il controllo remoto dal modello, con la carta SEMPRE, anche in Accesso pieno (seconda tornata del 23/10: apre una porta
-     *   a un altro apparecchio). Il modello propone il ponte; l'indirizzo e il gettone di un server proprio li scrive la persona sulla
+     *   spegnere il controllo remoto dal modello, con la carta tranne in Accesso completo (owner 20/12/2026, supera la seconda tornata
+     *   del 23/10); la scelta del ponte, se manca, si chiede sempre. Il modello propone il ponte; l'indirizzo e il gettone di un server proprio li scrive la persona sulla
      *   carta e non passano mai dal kernel. Claude Code: `/remote-control` lo accende la persona, con una conferma una tantum (docs
-     *   «remote-control», lette il 24/10/2026); qui il modello può chiederlo e la persona decide ogni volta.
+     *   «remote-control», lette il 24/10/2026); qui il modello può chiederlo.
      */
     {
         name: 'remote_control',
         description: 'Turn remote control on or off, ONLY when the person asks. On: paired devices can reach this computer and work here '
             + 'as the person does, Full access included. Off: they cannot reach it until it is on again; they stay paired. The person '
-            + 'always confirms on a card, also in Full access. To pair a new device use remote_phone_pair instead.',
+            + 'confirms on a card, except in Full access. To pair a new device use remote_phone_pair instead.',
         input_schema: { type: 'object', properties: {
             on: { type: 'boolean', description: 'true to turn it on, false to turn it off' },
             relay: { type: 'string', enum: ['free', 'own'], description: 'only when turning on, and only if the person said it: how devices '
@@ -5395,9 +5395,9 @@ const ATTREZZI_ESTESI = [
     },
     /*
      * ⭐ R5.12 (owner 23/10/2026) — le CARTELLE dei dispositivi dalla chat: un dispositivo lavora in una cartella del PC solo col
-     *   consenso del PC (`harness-ui/src/remoto/cartelle-dispositivi.mjs`). Elencare è una lettura; consentire chiede SEMPRE sulla
-     *   carta, anche in Accesso pieno (come il QR: dà a un altro apparecchio leggere, scrivere ed eseguire qui); revocare ha la carta
-     *   tranne in Accesso pieno (come la revoca del dispositivo). Al modello solo nome, id e percorso delle cartelle GIÀ consentite
+     *   consenso del PC (`harness-ui/src/remoto/cartelle-dispositivi.mjs`). Elencare è una lettura; consentire, sbloccare e
+     *   revocare hanno la carta tranne in Accesso completo (owner 20/12/2026, supera il «sempre» del 23/10; mai dal giro di un
+     *   dispositivo). Al modello solo nome, id e percorso delle cartelle GIÀ consentite
      *   (o di quella che chiede): mai il segreto degli id, chiavi, gettoni o il codice di 6 cifre.
      */
     {
@@ -5411,8 +5411,8 @@ const ATTREZZI_ESTESI = [
     {
         name: 'remote_phone_folder_allow',
         description: 'Allow a paired device to work in a folder of this computer (read, write and run commands there from the device), '
-            + 'ONLY when the person asks. Use the short id from remote_phones and the full path of an existing folder. The person always '
-            + 'confirms on a card first, Full access too. The folders of TALOS itself cannot be given to a device.',
+            + 'ONLY when the person asks. Use the short id from remote_phones and the full path of an existing folder. The person '
+            + 'confirms on a card first, except in Full access. The folders of TALOS itself cannot be given to a device.',
         input_schema: { type: 'object', properties: {
             phone: { type: 'string', description: 'the short id from remote_phones' },
             path: { type: 'string', description: 'the full (absolute) path of the folder on this computer' },
@@ -5428,13 +5428,13 @@ const ATTREZZI_ESTESI = [
             folder: { type: 'string', description: 'the folder id from remote_phone_folders, or the full path of an allowed folder' },
         }, required: ['phone', 'folder'] },
     },
-    /* Owner 27/10/2026 (contratto cartelle bloccate, giro 2, B4 — due porte): sbloccare ALLARGA l'accesso, quindi la carta c'è sempre,
-       come per consentire; e solo da una conversazione del PC: un dispositivo non sblocca le proprie cartelle. */
+    /* Owner 27/10/2026 (contratto cartelle bloccate, giro 2, B4 — due porte): sbloccare ALLARGA l'accesso: la carta c'è tranne in
+       Accesso completo (owner 20/12/2026), come per consentire; e solo da una conversazione del PC: un dispositivo non sblocca le proprie cartelle. */
     {
         name: 'remote_phone_folder_unblock',
         description: 'Unblock a folder that is BLOCKED for a paired device (remote_phone_folders lists it on a «BLOCKED» line), ONLY when the '
             + 'person asks. The device can then reach it again through the folders it is allowed; the folder is not allowed by itself. The '
-            + 'person always confirms on a card first, Full access too. Only from a conversation on this computer, never from a device\'s turn.',
+            + 'person confirms on a card first, except in Full access. Only from a conversation on this computer, never from a device\'s turn.',
         input_schema: { type: 'object', properties: {
             phone: { type: 'string', description: 'the short id from remote_phones' },
             folder: { type: 'string', description: 'the folder id of the BLOCKED folder from remote_phone_folders, or its full path' },
@@ -5642,8 +5642,8 @@ const ATTREZZI_ESTESI = [
         name: 'workflow_run',
         description: 'Run a workflow program you write: a short JavaScript program that starts several agents (in parallel, in a '
             + 'pipeline, in phases) and combines their results. First call workflow_guide if you have not written one in this '
-            + 'conversation. TALOS checks the program with a dry run and shows the person a card with the phases, how many agents '
-            + 'and the cost range before anything starts. The program must begin with export const meta = { name, description, '
+            + 'conversation. TALOS checks the program with a dry run, then the person approves a card with the phases, how many agents '
+            + 'and the cost range; with Full access it starts without asking. The program must begin with export const meta = { name, description, '
             + 'maxAgents }.',
         input_schema: { type: 'object', properties: {
             programma: { type: 'string', description: 'the program text: export const meta = { name, description, maxAgents } and then the body (agent, parallel, pipeline, phase, log, args, budget)' },
@@ -5716,6 +5716,13 @@ export const ATTREZZI_WORKFLOW = new Set(['workflow_status', 'workflow_output', 
  *   Ordine fisso: gli ultimi due di ATTREZZI_ESTESI, il lancio prima della guida (prefisso della cache stabile).
  */
 export const ATTREZZI_FLUSSI = Object.freeze(['workflow_run', 'workflow_guide'])
+/* KERNEL-BOUNDARY, 20/12/2026: i pezzi dei flussi li dà l'ospite (`flussiFn` accanto a `onFlussoFn`), perché il nucleo è anche della CLI e del
+   telefono. È una copia fissata una volta; se manca l'ospite, l'oggetto o UN pezzo è `null`: attrezzi nascosti e chiamata rifiutata, mai avviata. */
+function flussiDellOspite(onFlussoFn, flussiFn) {
+    const { provaASecco, chiaveSempreFlusso, sempreCopreFlusso, flussoInAccessoPieno, cartaAccessoPieno, notaAccessoPieno } = (typeof onFlussoFn === 'function' && flussiFn) || {}
+    if (![provaASecco, chiaveSempreFlusso, sempreCopreFlusso, flussoInAccessoPieno].every((f) => typeof f === 'function') || ![cartaAccessoPieno, notaAccessoPieno].every((t) => typeof t === 'string' && t !== '')) return null
+    return Object.freeze({ provaASecco, chiaveSempreFlusso, sempreCopreFlusso, flussoInAccessoPieno, cartaAccessoPieno, notaAccessoPieno })
+}
 /* Codice stabile del rifiuto finché prova a secco, carta e lancio non arrivano (pezzi c e d del lotto L2). */
 export const CODICE_FLUSSO_NON_ANCORA = 'WORKFLOW_RUN_NOT_AVAILABLE_YET'
 /* La guida di `workflow_guide`, in tre parti: i nomi seguono il recinto (`src/workflow/recinto-prelude.mjs`, `programma-host.mjs:14`,
@@ -5770,9 +5777,7 @@ export const ATTREZZI_FORNITORI = new Set(['provider_exclusions_list', 'provider
  *   Come fanno gli altri: Claude Code bypassPermissions (docs «permissions»), Hermes yolo (`tools/approval.py:483-488`), Codex
  *   `AskForApproval::Never` (`protocol/src/protocol.rs:1003-1005`): nessuna domanda in quella modalità.
  */
-export const SENZA_CARTA_IN_ACCESSO_PIENO = new Set([...ATTREZZI_AUTOMAZIONI, 'computer_use_places_remove', 'provider_exclude', 'provider_allow', 'local_model_window', 'local_model', 'file_changes_undo', 'remote_phone_revoke', 'remote_phone_folder_revoke', 'remote_device_send_file', NOME_IMPOSTAZIONI]) // Fase 8 (01/11): solo fuori dai gruppi sicurezza e aggiornamenti (`cartaAncheInAccessoPieno`) · R5.11: owner 18/10, «senza carta, come la legge» · R5.12 cartelle: owner 23/10 · R5.13: owner 24/10, la carta dell'invio come le altre · computer use 03/11: togliere un luogo ricordato
-// ⛔ R5.12 (owner 18/10/2026): `remote_phone_pair` NON sta qui — la carta del QR c'è sempre, anche in Accesso pieno (seconda eccezione dopo `chatgpt_account`)
-// ⛔ R5.12 (owner 23/10/2026): nemmeno `remote_phone_folder_allow` — consentire una cartella a un dispositivo chiede sempre
+export const SENZA_CARTA_IN_ACCESSO_PIENO = new Set([...ATTREZZI_AUTOMAZIONI, 'computer_use_places_remove', 'provider_exclude', 'provider_allow', 'local_model_window', 'local_model', 'file_changes_undo', 'remote_phone_revoke', 'remote_phone_folder_revoke', 'remote_device_send_file', NOME_IMPOSTAZIONI]) // tutti i gruppi: owner 20/12/2026, con l'avviso e «Annulla» (prima, dal 01/11, non sicurezza e aggiornamenti) · R5.11: owner 18/10, «senza carta, come la legge» · R5.12 cartelle: owner 23/10 · R5.13: owner 24/10, la carta dell'invio come le altre · computer use 03/11: togliere un luogo ricordato · ⛔ QR, controllo remoto e cartelle NON stanno qui: solo col segno dell'ospite (`accesso-pieno-senza-carta.mjs`, owner 20/12/2026)
 
 /** Che cosa la carta avrebbe segnalato, detto nell'esito quando in Full access la carta non c'è. Vuoto se non c'era niente. */
 export function notaSenzaCarta(azione) {
@@ -5855,6 +5860,8 @@ export function validaArgomentiSegnalazione(argomenti) {
 export const ATTREZZI_LUOGHI = new Set(['computer_use_places_list', 'computer_use_places_remove'])
 /** 04/11/2026 (decisione 129): l'attrezzo del computer use, che passa da `onComputerUseFn`. Fuori da ATTREZZI_PIANO e dalla carta generica. */
 export const NOME_COMPUTER_USE = 'computer_use'
+/** EV-1 lotto F: l'attrezzo delle creazioni e il suo cancello stanno in `creazioni-nel-nucleo.mjs` (cricchetto delle taglie) */
+export { NOME_CREAZIONI, AZIONI_CREAZIONI, DEFINIZIONE_CREAZIONI } from './creazioni-nel-nucleo.mjs'
 /** R5.12 (owner 18/10/2026): i telefoni collegati dalla chat, che passano da `onTelefoniFn`. */
 export const ATTREZZI_TELEFONI = new Set(['remote_phones', 'remote_phone_pair', 'remote_phone_revoke', 'remote_phone_folders', 'remote_phone_folder_allow', 'remote_phone_folder_revoke', 'remote_phone_folder_unblock', 'remote_control', 'remote_device_send_file']) // R5.12 cartelle: owner 23/10 · R5.14: remote_control · R5.13: mandare un file (24/10)
 /** 19/10/2026: la riga della lingua del solo profilo del telefono. SUPERATA il 28/10 da `rigaLinguaDelleRisposte` (sotto): resta perché
@@ -9275,7 +9282,7 @@ export const FRASI_DI_PERMESSO = Object.freeze({
     'server.approval.outsideProject.read.unverified': 'It could not be verified where «{percorso}» ends up: the command may read outside the project. With «Writes to the project» this needs your yes.',
     'server.approval.wslRoot.user': "This command would run in {linux} as {utente}. With this session's permissions commands run without asking, but as {utente} it can change the whole Linux system and write to the Windows disks. A yes applies to this chat, unless you choose only this time.",
     'server.approval.wslRoot.commandChoosesRoot': "This command asks to run in {linux} as {utente}, by its own choice. As {utente} it can change the whole Linux system and write to the Windows disks. A yes applies to this chat, unless you choose only this time.",
-    'server.approval.wslRoot.noNormalUser': "This command would run in {linux} as {utente}, because this Linux has no normal user, and TALOS does not create one by itself. As {utente} it can change the whole Linux system and write to the Windows disks. A yes applies to this chat, unless you choose only this time. To stop this question, create a normal user: the Linux user section of the session permissions shows how.",
+    'server.approval.wslRoot.noNormalUser': "This command would run in {linux} as {utente}, because this Linux has no normal user, and TALOS does not create one by itself. As {utente} it can change the whole Linux system and write to the Windows disks. A yes applies to this chat, unless you choose only this time. To stop this question, create a normal user: «Create user» below opens the Windows terminal with the command, and you type the password there.",
     'server.approval.wslRoot.unverifiedUser': "This command would run in {linux}, and the user could not be verified: it could be root, which can change the whole Linux system and write to the Windows disks. With this session's permissions commands run without asking. A yes applies to this chat, unless you choose only this time.",
     'server.approval.network.sessionFolder': "The session folder is on a network computer ({ospite}): opening its files sends your Windows credentials to that computer. If you allow it, it applies to the whole session.",
     'server.approval.network.link': 'It wants to {cosa} through a link ({collegamento}) that leads to a network computer ({ospite}): just opening it sends your Windows credentials to that computer. It needs your yes.',
@@ -9492,7 +9499,7 @@ const NOTA_SFONDO_OUTPUT = '⏳ The command keeps running in the background (it 
  *  a inizio contenuto per segnare la riga «in sfondo» nei Processi. Cambiala lì insieme a qui. */
 function testoSfondo({ da, file, mostrato = null, attesaMs = TIMEOUT_SHELL_PREDEFINITO_MS, uscitaParziale = '' }) {
     const secondi = Math.max(1, Math.round(attesaMs / 1000))
-    const chi = da === 'persona'
+    const chi = da === 'messaggio' ? FRASE_SFONDO_DEL_MESSAGGIO : da === 'persona'
         ? 'moved to the background by the person (Processes tab)'
         : da === 'tempo-scaduto'
             ? `timed out after ${secondi} s and was moved to the background instead of being killed`
@@ -9598,10 +9605,9 @@ function creaGestoreSfondo({ p, segnaleSfondo, fileSfondo, cattura = null, eConc
             uscita,
         })
     }
-    if (segnaleSfondo) {
-        if (segnaleSfondo.aborted) sfondaAdesso('persona', 0)
-        else segnaleSfondo.addEventListener('abort', () => { sfondaAdesso('persona', 0) }, { once: true })
-    }
+    const daFuori = () => { sfondaAdesso(chiHaMessoInSfondo(segnaleSfondo), 0) } // la riga dei Processi, o «Invia ora» (riga 316)
+    if (segnaleSfondo?.aborted) daFuori()
+    else segnaleSfondo?.addEventListener('abort', daFuori, { once: true })
     return {
         /** Il timer chiede qui: con la cura attiva sfonda invece di uccidere (torna true se ha preso la mano). */
         alTempoScaduto: (attesaMs) => { if (!concluso && !eConcluso() && segnaleSfondo) { sfondaAdesso('tempo-scaduto', attesaMs); return true } return false },
@@ -10094,8 +10100,7 @@ async function eseguiProva(comando, cartella, { segnaleStop, dove = null, onByte
  */
 let distroWslCache // undefined = non ancora provata, null = nessuna trovata
 /* F009 — i fatti di ogni distro (utente, utente normale, montaggi), per 5 minuti: `useradd` o `wsl.conf` cambiano raramente,
-   e una sonda da ~66 ms (misurata il 01/10/2026) non va spesa a ogni comando. */
-const fattiWslCache = new Map()
+   e una sonda da ~66 ms (misurata il 01/10/2026) non va spesa a ogni comando. La memoria sta in `utente-wsl.mjs` (riga 9). */
 export const DURATA_FATTI_WSL_MS = 5 * 60_000
 
 /*
@@ -11158,7 +11163,7 @@ export async function eseguiComandoSandboxato(comando, cartella, { mobile = fals
         // Il comando resta intatto; LF separa la sintassi del wrapper da quella ricevuta.
         // SHELL05: cwd e dato argv; shift lo rimuove prima del comando della persona.
         const wslRisultato = await eseguiComando(
-            'wsl.exe', argomentiWslPerScript(distro, `${marcatoreProcessi ? `export TALOS_CMD_ID='${marcatoreProcessi}'\n` : ''}cd -- "$1" && {\nshift\n${comando}\n}${tracciaCartella ? codaCheStampaLaCartella(false, marcatoreWsl) : ''}`, [percorsoWsl], { utente: utenteArgv }),
+            'wsl.exe', argomentiWslPerScript(distro, `${marcatoreProcessi ? `export TALOS_CMD_ID='${marcatoreProcessi}'\n` : ''}${await preludioIdentitaGit(cartella, distro, comando)}cd -- "$1" && {\nshift\n${comando}\n}${tracciaCartella ? codaCheStampaLaCartella(false, marcatoreWsl) : ''}`, [percorsoWsl], { utente: utenteArgv }),
             /* ⛔ Il marcatore non si vede nemmeno nei pezzi che escono mentre escono (D-10B). */
             { timeoutMs: attesaMs, segnaleStop, onBytes, controlFooter: tracciaCartella ? { type: 'cwd-marker-v1', stream: 'stdout', marker: marcatoreWsl, prefixBytes: 1 } : null, onPezzo: onPezzo && ((pezzo) => onPezzo({ ...pezzo, testo: staccaCartellaFinale(pezzo.testo, marcatoreWsl).testo })), segnaleSfondo, fileSfondo, inSfondoSubito, tettoUscita },
         )
@@ -11182,8 +11187,7 @@ export async function eseguiComandoSandboxato(comando, cartella, { mobile = fals
         /*
          * ⛔ Qui NON si applica la regola «cartella solo con codice 0» del ramo cmd: la coda POSIX
          *   gira sempre, quindi la cartella al fallimento e' NOSTRA e serve.
-         * ⛔ 17/09, CORRETTO: questa riga diceva ancora che la difesa e' «piu' `command pwd` nella
-         *   coda». Non lo e' piu' — C-2 ha tolto `command`, che e' un builtin ORDINARIO e si copre
+         * ⛔ 17/09: niente `command pwd` nella coda (C-2): `command` e' un builtin ORDINARIO e si copre
          *   con una funzione. Su questa strada le difese sono DUE: il marcatore nuovo a ogni
          *   esecuzione, e la coda che emette il percorso SOLO se `[ -d ]` dice che e' una cartella
          *   (piu' `cartellaFinaleValida` qui sotto, che pretende un percorso assoluto).
@@ -12140,6 +12144,7 @@ export function verificaFirmaRicevuta(ricevuta, chiavePubblica) {
  *   esplicito (legge il contenuto della voce PRIMA di scriverlo altrove).
  */
 const AZIONI_MOBILE_PER_ATTREZZO = {
+    creations: { action: 'write', requiredActions: ['write'] },
     scrivi: { action: 'write', requiredActions: ['write'] },
     // ⭐ PO-12 (13/09/2026) — stessa azione di `scrivi`: e' una scrittura sul workspace. Essendo qui dentro, `attrezziNegatiDalLivello` lo toglie dalla lista sotto 'lettura' e 'ricerca', come tutte le altre scritture.
     file_edit: { action: 'write', requiredActions: ['write'] },
@@ -13074,6 +13079,7 @@ export function attrezziNegatiDalLivello({ livelloAccesso, permessiPerAttrezzo }
      *   togliendolo non cambia l'ordine degli altri, e lo schema CON l'ospite è identico byte per byte a quello SENZA (prova
      *   computer-use-revisione-passo5). Hermes nega il computer use quando il permesso non lo copre (`tools/approval.py:483-487`).
      */
+    negati.add(NOME_CREAZIONI) // il livello nega tutte le mutazioni, anche con un «sempre»
     negati.add(NOME_COMPUTER_USE)
     return negati
 }
@@ -13215,7 +13221,7 @@ function cartelleSenzaSempre() {
    Maven, Gradle e i file di credenziali della casa (.npmrc, .netrc, .git-credentials, .pypirc) */
 const CARTELLE_DELLE_CREDENZIALI = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', '.talos-biglietti',
     '.claude', '.codex', '.config/op', '.cargo', '.terraform.d', '.m2', '.gradle', '.npmrc', '.netrc', '.git-credentials', '.pypirc']
-function letturaSenzaSempre(spazio, cartellaVera, progetto, soloLettura = false) {
+export function letturaSenzaSempre(spazio, cartellaVera, progetto, soloLettura = false) {
     if (cartellaTroppoLarga(spazio, cartellaVera)) return true
     /* giro 3 (punto 4, decisione del giudice): fuori da questo disco (la casa Linux di WSL, \\wsl$, \\wsl.localhost) la casa non si sa
        mappare con sicurezza: per una lettura lì solo «una volta» */
@@ -13544,8 +13550,7 @@ export async function verificaAzioneAutomazione(azione, { chiediApprovazioneFn, 
  */
 /*
  * Revisione avversaria della fase 8, REV8-01 (01/11/2026 notte; OK di CLI, Mobile e Performance) — LA CARTA SEMPRE. Le azioni che
- *   l'owner ha voluto con la carta anche in Accesso pieno (`app_settings` dei gruppi sicurezza e aggiornamenti, D3 e D7; il QR di
- *   `remote_phone_pair`, R5.12; l'uscita da ChatGPT di `chatgpt_account`, 12/10) portano questo segno, e il «sì solo» della chiamata
+ *   l'owner ha voluto davanti alla persona (`app_settings` dei gruppi sicurezza e aggiornamenti, D3 e D7, e il QR di `remote_phone_pair`, R5.12: dal 20/12/2026 non in Accesso pieno; l'uscita da ChatGPT di `chatgpt_account`, 12/10) portano questo segno, e il «sì solo» della chiamata
  *   scritta come testo non lo salta: la carta del testo mostra nome e JSON, non l'avvertenza né le righe prima → dopo. È un SIMBOLO,
  *   non un campo: JSON.stringify e structuredClone saltano le chiavi simbolo (MDN, ricerca del 01/11/2026), quindi non arriva negli
  *   eventi, nel `pending` né sul disco — nessun campo nuovo nel contratto. Lo legge in processo anche il registro (`rispondiApprovazione`:
@@ -13557,7 +13562,8 @@ export const CARTA_SEMPRE = Symbol.for('talos.cartaSempre')
  *  02/11/2026 notte (OK di CLI, Mobile e Performance): anche le cartelle consentite e sbloccate e il controllo remoto, che chiedevano già
  *  in Accesso pieno (R5.12 23/10, R5.14) ma senza segno, quindi il «sì solo» del testo li copriva. Il Mobile: la lista non si tiene a mano
  *  ⇒ ogni attrezzo di quel ramo sta in UNA delle tre classi (`SENZA_CARTA_IN_ACCESSO_PIENO`, questa, `ATTREZZI_SENZA_CARTA_DALL_OSPITE`),
- *  e una prova fallisce se un attrezzo nuovo non è classificato. */
+ *  e una prova fallisce se un attrezzo nuovo non è classificato.
+ *  ⛔ Owner 20/12/2026 (decisione «permessi in accesso completo», supera 18/10 e 23/10 SOLO in Accesso completo): i quattro dei dispositivi lì non chiedono più; quando la carta esce è ancora della persona (`accesso-pieno-senza-carta.mjs`). */
 export const ATTREZZI_CARTA_SEMPRE = Object.freeze(new Set(['remote_phone_pair', 'chatgpt_account', 'remote_phone_folder_allow', 'remote_phone_folder_unblock', 'remote_control']))
 /** E1, revisione avversaria del Desktop D1 (04/11/2026, regola 17; OK di CLI, Mobile e Performance): gli attrezzi che chiedono GIÀ alla
  *  persona con la loro scheda (la domanda, il piano, la carta della ricerca, le carte sempre). La carta emulata davanti sarebbe la seconda
@@ -13637,7 +13643,7 @@ export function chiamataInizialeValida(c) {
 
 /*
  * ⛔⛔ D4 (owner 02/11/2026 sera, registro decisione 35, poi la modifica dopo la ricerca; OK di CLI, Mobile e Performance) — LA CARTA DELLA
- *   RICERCA. Dalla chat una ricerca approfondita parte solo con il sì della persona, a ogni livello d'accesso, una carta per ricerca: domanda
+ *   RICERCA. Dalla chat una ricerca approfondita parte solo col sì della persona, tranne in Accesso pieno (owner 20/12/2026: parte subito, avviso con «Ferma»), una carta per ricerca: domanda
  *   modificabile, profondità, costo stimato, Avvia e Annulla. Gemini e ChatGPT fanno correggere il piano prima di partire; qui si aggiunge il
  *   costo, senza un giro di pianificazione in più. Il costo sta nelle parole (`server.approval.research.*`), un punto solo: questa funzione,
  *   sul piano deterministico dell'orchestratore (`talosResearchPlanFor`, che non costa un token). Decisioni 57 e 144 dell'owner (04/11/2026):
@@ -13714,7 +13720,7 @@ export async function verificaChiamataDalTesto(azione, { chiediApprovazioneFn, s
  *   Il segno può solo AGGIUNGERE una carta: i divieti di oggi (Piano, sola lettura, «nega», segreto, trifecta, fuori dal progetto)
  *   restano sopra e decidono dopo il sì, come per la chiamata scritta come testo (R-34 parte 2).
  */
-export const PREFISSO_CHIAMATA_EMULATA = 'emulata-'
+export { PREFISSO_CHIAMATA_EMULATA }
 export const LETTURE_EMULATE = Object.freeze(new Set(['leggi', 'elenca', 'cerca', 'view_image', 'library_find', 'library_read', NOME_RICERCA_ATTREZZI, NOME_DESCRIZIONE_ATTREZZI, 'time_now',
     /* revisione del Desktop D9 (04/11/2026, regola 17): le letture senza rete che il Piano tratta già come letture; fuori restano la
        rete (`naviga`, `web_search`, `local_page`), le scelte e tutto ciò che scrive */
@@ -15992,6 +15998,7 @@ export async function verificaPermessoScrittura(azione, { livelloAccesso, modali
                 ? 'this command is too complex to check safely (nested shells, or past a limit of the guard): a human confirmation is needed even with an "always" permission'
                 : segreto.perche === 'biglietti'
                 ? 'this command prints an entry ticket for the TALOS server: a human confirmation is needed even with an "always" permission'
+                : segreto.perche === 'credenziale-stampata' ? 'this command prints a credential saved on this computer: a human confirmation is needed even with an "always" permission'
                 : `the path "${segreto.percorso}" belongs to the class of reserved files (keys, credentials, keychains): a human confirmation is needed even with an "always" permission`)
             : fuoriForzaConferma && azione.tipo === 'shell'
             ? `this command ${fuori.verificato ? `writes or deletes outside the session folder (in "${fuori.cartella}")` : `writes somewhere that could not be verified (${fuori.fraseParams?.percorso ?? '?'}), maybe outside the session folder`}: with the project-write policy a human yes is needed`
@@ -16474,9 +16481,9 @@ export function formattaEsitoForge(risultato) {
     return `${risultato.error?.code ?? 'TALOS_FORGE_FAILED'}: ${risultato.error?.message ?? 'the tool failed.'}`
 }
 
-async function chiamaIlModelloConRitenta(modello, chiave, messaggi, fetchDiRete, onDelta, reasoning, attrezziOpenAI = ATTREZZI_OPENAI, segnaleStop, maxOutputTokens, onChiamataCompleta, onRitenta, attesaRitentaMassimaMs, marcatoreDiCache, fornitoriDaEvitare, tentativiMassimi) {
+async function chiamaIlModelloConRitenta(modello, chiave, messaggi, fetchDiRete, onDelta, reasoning, attrezziOpenAI = ATTREZZI_OPENAI, segnaleStop, maxOutputTokens, onChiamataCompleta, onRitenta, attesaRitentaMassimaMs, marcatoreDiCache, fornitoriDaEvitare, tentativiMassimi, correzioneDelGiro) {
     return chiamaConRitenta({
-        modello, chiave, messaggi, attrezzi: attrezziOpenAI, maxOutputTokens,
+        modello, chiave, messaggi, attrezzi: attrezziOpenAI, maxOutputTokens, ...(correzioneDelGiro ? { correzioneDelGiro } : {}),
         ...(tentativiMassimi ? { tentativiMassimi } : {}), // CURA-028 giro 2: la ripresa dopo il 402 in volo è UNA richiesta, senza scala
         ...(fetchDiRete ? { fetchDiRete } : {}),
         ...(onDelta ? { onDelta } : {}),
@@ -16938,9 +16945,9 @@ export async function talosLavora({
     /*
      * G1 flussi L2 (17/12/2026, contratto AVVISO L2 §1-§3) — `onFlussoFn({ fase, programma, argomenti, nome, toolCallId })` è il canale
      *   di `workflow_run`: `fase: 'anteprima'` ⇒ `{ ok, messaggio }` o `{ ok: true, carta, azione }`. Assente ⇒ i due attrezzi dei flussi
-     *   non si offrono. Il pezzo (b) chiede solo l'anteprima; carta e lancio arrivano coi pezzi (c) e (d).
+     *   non si offrono, e lo stesso senza `flussiFn` intero (20/12/2026, `flussiDellOspite`): giro a secco, «sempre» e Accesso pieno.
      */
-    onFlussoFn,
+    onFlussoFn, flussiFn,
     /*
      * ⛔⛔ Automazioni a due porte (owner 08/10/2026 notte) — `onAutomazioneFn(nome, argomenti, {fase, toolCallId})` è il canale
      *   degli attrezzi `ATTREZZI_AUTOMAZIONI`. Due fasi: `anteprima` ⇒ `{ok, carta, azione}` (la bozza normalizzata da mostrare
@@ -16979,6 +16986,8 @@ export async function talosLavora({
     /* 04/11/2026 (decisione 129) — `onComputerUseFn(nome, { task }, { fase, toolCallId, segnale, livelloAccesso })` ⇒ `{ ok, testo }`: il
        computer use. Assente ⇒ l'attrezzo non esiste (la CLI, il telefono, una figlia, nessuno davanti, interruttore spento). */
     onComputerUseFn,
+    onCreazioniFn, // EV-1 lotto F: l'attrezzo `creations` (contratto in `creazioni-nel-nucleo.mjs`)
+    origineDelGiro = null,
     /* Giri in tondo (owner 09/10/2026, lane CLI): la guardia fra un giro e l'altro (`creaGuardiaGiriInTondo`). Spenta di serie. */
     guardiaGiriInTondo = false,
     /* L1 1.2 (owner 26/10/2026; contratto con la CLI `CONTRATTO-FRENO-CICLI-2026-10-26.md`): il registro dei tentativi, che guarda
@@ -17099,18 +17108,13 @@ export async function talosLavora({
      */
     agentiDelegaFn,
     /*
-     * ⭐⭐⭐ FASE D (28/8, piano elegant-spinning-dongarra.md — "Coda: un
-     * messaggio su una sessione ANCORA IN CORSO") — `() => string | null
-     * | undefined`, controllata SOLO nel punto dove il modello avrebbe
-     * concluso da solo (nessuna tool-call nell'ultima risposta): se
-     * torna un testo, diventa un nuovo turno utente e il ciclo
-     * CONTINUA invece di fermarsi — mai a metà di una sequenza di
-     * tool-call già in corso (stesso principio "mai a metà di una
-     * fetch già partita" di `segnaleStop`). Chi implementa decide
-     * l'ordine di consegna (FIFO, un array) — questo file chiama e
-     * basta, non tiene una coda propria.
+     * ⭐⭐⭐ FASE D (28/8, "Coda: un messaggio su una sessione ANCORA IN CORSO") — `() => string | null | undefined`: se torna un
+     * testo, diventa un nuovo turno utente e il ciclo CONTINUA. Si legge a fine turno, dopo gli strumenti (K5) e dopo una correzione,
+     * mai a metà di una sequenza di tool-call. L'ordine lo decide chi implementa: questo file non tiene una coda propria.
      */
     codaMessaggiFn,
+    /* Riga 316, N1b: `creaCorrezioneDelGiro()` di questo giro, o niente. `chiedi()` taglia la sola richiesta in corso (mai il giro). */
+    correzioneDelGiro = null,
     /*
      * ⛔ F-027, estensione (owner 03/10/2026): il sospetto della mappa o della scheda del progetto (`contestoDelProgetto().sospetto`),
      *   passato SOLO nel giro in cui quel preambolo arriva al modello (sessione nuova, o aggiornamento in coda). Accende la stessa
@@ -17158,7 +17162,7 @@ export async function talosLavora({
      * `livelloAccesso`, per singolo attrezzo. Assente = comportamento di
      * oggi, invariato (TALOS-BANCO non lo passa mai).
      */
-    livelloAccesso, chiediApprovazioneFn, permessiPerAttrezzo,
+    livelloAccesso, chiediApprovazioneFn, permessiPerAttrezzo, permessoTardivo = null, // riga 316, N1e-E5c: `{ acceso, consuma, mondoCambia }`
     /* Forma A (revisione del blocco permessi 04/11/2026, A1 e A2): `() => boolean`, il Full access che l'ospite applica da sé (la CLI
        manda «On request»). Arriva al cancello a ogni chiamata (`verificaPermessoScrittura`), che ne fa solo le due carte che il pieno
        aggiunge. Assente ⇒ vale solo `livelloAccesso`, come prima. */
@@ -17373,6 +17377,7 @@ export async function talosLavora({
      *   Si rilegge a ogni attrezzo: una revoca a metà giro conta dall'attrezzo dopo. Se lancia, nessun file si tocca (chiuso a guasto).
      */
     percorsiBloccatiFn = null,
+    maiScrivibili = [], // ⛔ EV-1, punto 13: le cartelle che il modello non scrive MAI (contratto in `creazioni-nel-nucleo.mjs`)
     /*
      * ⛔⛔ Fase B «casa di esecuzione» (owner 01/10/2026) — la casa Linux della SESSIONE (`creaCasaLinuxSessione`, la tiene il
      *   registro). Con lei, su Windows e con WSL, shell E attrezzi dei file lavorano nella stessa casa Linux, anche con
@@ -17417,9 +17422,8 @@ export async function talosLavora({
     if (!cancelloDelleScritture && modalitaOperativa !== 'piano' && livelloAccesso !== 'lettura' && livelloAccesso !== 'ricerca' && typeof cartella === 'string') {
         setImmediate(() => { try { scaldaIlCancello(cartella, { cartelleLib: cartelleLibreriaTs() }) } catch { /* un aiuto di velocità non ferma mai il giro */ } })
     }
-    /* R-34 parte 2: UN sì solo. La chiamata che un modello locale ha scritto come testo e che la persona ha approvato sulla SUA carta
-       (`verificaChiamataDalTesto`) non chiede di nuovo il «chiedi» del suo attrezzo: la carta diceva già cosa parte. I divieti restano
-       (piano, sola lettura, segreti, «nega»): questa porta tocca solo la DOMANDA. */
+    /* R-34 parte 2: UN sì solo. La chiamata scritta come testo e approvata sulla SUA carta (`verificaChiamataDalTesto`) non chiede di nuovo:
+       la carta diceva già cosa parte. I divieti restano (piano, sola lettura, segreti, «nega»): questa porta tocca solo la DOMANDA. */
     const chiediApprovazioneDellOspite = chiediApprovazioneFn
     const approvateDalTesto = new Set()
     const rifiutateDalTesto = new Map() // toolCallId → l'esito per il modello (la persona ha detto no)
@@ -17429,7 +17433,12 @@ export async function talosLavora({
     let chiamataDellaPersona = chiamataInizialeValida(chiamataIniziale) // ricerca a due porte: consumata al primo passo
     /* Revisione del blocco, R1: l'id esatto generato qui sotto. Il prefisso non prova niente: l'id di una chiamata normale lo sceglie il fornitore. */
     let idChiamataDellaPersona = null
-    if (typeof chiediApprovazioneDellOspite === 'function') chiediApprovazioneFn = chiediConUnSiSolo(chiediApprovazioneDellOspite, approvateDalTesto)
+    /* riga 316, N1e-E5c: il sì tardivo, dentro la frase. Le chiamate scritte come testo chiedono all'ospite da sé: lì la carta blocca */
+    let chiamataDellaCarta = null; const permessoDelNucleo = creaPermessoNelNucleo({ permessoTardivo, chiamata: () => chiamataDellaCarta, segnale: segnaleStop, casaLinux: () => inCasaLinux(), improntaDelFile: (p) => improntaDelGiro(p),
+        contesto: () => ({ nessunoDavanti: nessunoDavanti === true, sessioneFiglia: agentRole === 'child', dentroUnoScript: Boolean(chiamataDellaCarta?.di[CHIAMATA_INTERNA]) }),
+        stato: () => ({ cartella, modalita: modalitaOperativa, livello: livelloAccesso, perAttrezzo: permessiPerAttrezzo, consensi: consensiSessione }), posizione: (p) => posizioneDelGiro(p), strumentoDiFuori: (nome) => vociDegliStrumentiMcp.get(nome) ?? vociDegliStrumentiPlugin.get(nome) ?? toolForge?.find((t) => t?.name === nome),
+        ambiente: async () => ({ dove: doveDelGiro() ?? 'automatico', scelto: ambienteDelGiro.dove ?? 'automatico', revisione: ambienteDelGiro.revisione, utenteNormale: (await leggiPreferenzeWsl())?.usaUtenteNormale === true, distro: inCasaLinux() ? casaDelGiro.distro : doveDelGiro() === 'windows' || mobile || process.platform !== 'win32' ? '' : distroWslPredefinita() ?? '' }), percorsoAssoluto: (p) => (inCasaLinux() ? percorsiPosix.resolve(casaDelGiro.radice, linuxDi(p)) : percorsoComeDiscoNode(cartella, p)) })
+    if (typeof chiediApprovazioneDellOspite === 'function') chiediApprovazioneFn = chiediConUnSiSolo(chiediConLaFrase(permessoDelNucleo.ospite(chiediApprovazioneDellOspite), () => chiamataDellaCarta, { onLibreriaOrigine, onLetturaSezione }, segnaleStop), approvateDalTesto) // riga 95: la frase solo se la carta si mostra
     let rifiutiDalTestoNelGiro = 0 // revisione del Desktop S3: al secondo «no» nello stesso giro non si promuove più (niente raffica di carte)
     /* R-21 D2: i secondi già aspettati con `sleep` corti in questo turno */
     let attesiNelTurnoS = 0
@@ -17502,15 +17511,15 @@ export async function talosLavora({
             const toccate = vociToccate(azione, stato.voci, { prefisso: stato.prefisso })
             if (toccate.length === 0) continue
             const assoluti = toccate.map((v) => resolve(stato.radice, v.percorso))
-            const dellOspite = new Set()
+            const dellOspite = new Set(), altrui = new Set() // `altrui`: scritti dall'agente SOPRA un lavoro della persona non ancora in git
             if (typeof lavoroDellAgenteFn === 'function') {
-                try { for (const p of (await lavoroDellAgenteFn({ percorsi: assoluti })) ?? []) dellOspite.add(chiaveDelPercorso(p)) } catch { /* senza ospite, conta il turno */ }
+                try { const r = (await lavoroDellAgenteFn({ percorsi: assoluti })) ?? []; for (const p of r.altrui ?? []) altrui.add(chiaveDelPercorso(p)); for (const p of r) dellOspite.add(chiaveDelPercorso(p)) } catch { /* senza ospite, conta il turno */ }
             }
             const dellaPersona = []
             for (let i = 0; i < toccate.length; i += 1) {
                 const chiave = chiaveDelPercorso(assoluti[i])
                 if (dellOspite.has(chiave)) continue
-                if (scrittiDallAgente.has(chiave) && scrittiDallAgente.get(chiave) !== null && scrittiDallAgente.get(chiave) === await improntaDelFile(assoluti[i])) continue
+                if (!altrui.has(chiave) && scrittiDallAgente.has(chiave) && scrittiDallAgente.get(chiave) !== null && scrittiDallAgente.get(chiave) === await improntaDelFile(assoluti[i])) continue
                 dellaPersona.push(toccate[i].percorso)
             }
             if (dellaPersona.length) return { azione, dellaPersona }
@@ -17955,7 +17964,7 @@ export async function talosLavora({
            dell'esecutore stacca la cattura, apre il file e conclude l'attesa — il processo vive. */
         const sfondo = new AbortController()
         const avvio = registroDellAvvio() // C1 (10/10/2026): lo dice l'esecutore appena lancia la shell (`onAvvio`)
-        const sgancia = typeof registraComandoFermabile === 'function' ? registraComandoFermabile({ toolCallId, ferma: () => ferma.abort(MOTIVO_STOP_DELLA_RIGA), sfonda: () => sfondo.abort(MOTIVO_SFONDO_DELLA_RIGA), pid: avvio.pid, wsl: avvio.wsl }) : null
+        const sgancia = typeof registraComandoFermabile === 'function' ? registraComandoFermabile({ toolCallId, ferma: () => ferma.abort(MOTIVO_STOP_DELLA_RIGA), sfonda: (motivo = MOTIVO_SFONDO_DELLA_RIGA) => sfondo.abort(motivo), pid: avvio.pid, wsl: avvio.wsl }) : null
         return {
             annunciaAvvio: avvio.annuncia,
             segnale: segnaleStop ? AbortSignal.any([segnaleStop, ferma.signal]) : ferma.signal,
@@ -18034,63 +18043,24 @@ export async function talosLavora({
      *   («deny, then ask, then allow»), il percorso chiesto E quello vero (`bloccataDa`, path-policy.mjs).
      */
     const VERBO_BLOCCATO = { leggi: 'read', elenca: 'listed', cerca: 'searched', scrivi: 'written', file_edit: 'changed', shell: 'run' }
-    const bloccatiDelGiro = async () => {
-        if (typeof percorsiBloccatiFn !== 'function') return null
-        try {
-            const elenco = await percorsiBloccatiFn()
-            return Array.isArray(elenco) && elenco.some((p) => typeof p === 'string' && p !== '') ? elenco : null
-        }
-        catch { return 'illeggibile' }
-    }
-    /* La frase senza il «REFUSED.» davanti: il cancello la incolla dopo il suo, i cinque attrezzi la usano dopo il proprio. */
-    const motivoBloccato = async (tipo, percorso) => {
-        const bloccati = await bloccatiDelGiro()
-        if (!bloccati) return null
-        if (bloccati === 'illeggibile') {
-            return 'the folders blocked for the device that sent this turn cannot be read (REMOTE_CONSENTS_UNREADABLE), so no file is touched in this turn. '
-                + 'Do not try another way; tell the person, who can check the remote devices on the computer.'
-        }
-        const esito = tipo === 'shell'
-            ? comandoNominaUnaBloccata(percorso, { cartella, bloccati })
-            : (bloccataDa(percorso, { cartella, bloccati }) ?? (inCasaLinux() ? await bloccataVistaDaLinux(percorso, bloccati) : null))
-        if (!esito) return null
-        if (esito.irrisolvibile) {
-            return `where "${percorso}" really leads cannot be worked out, and this turn has folders blocked for its device: it is not opened. `
-                + 'Use a plain path inside the workspace.'
-        }
-        return `"${percorso}" is inside a folder the person blocked for the device that sent this turn (${esito.radice}). `
-            + 'Do not try another way; if it is needed, ask the person to unblock it on the computer, in that device\'s remote folders.'
-            + (tipo === 'shell' ? ' Note: a command that reaches the folder without naming it is not stopped by this check, so do not try that either.' : '')
-    }
+    const bloccatiDelGiro = () => bloccatiDelGiroDi(percorsiBloccatiFn)
+    /* EV-1, punto 13, e le cartelle bloccate del dispositivo: le due frasi stanno in `motivi-dei-rifiuti.mjs`, lette a ogni chiamata */
+    const motivoMaiScrivibile = (tipo, bersaglio) => motivoMaiScrivibileDi(tipo, bersaglio, { maiScrivibili, cartella })
+    const motivoBloccato = (tipo, percorso) => motivoBloccatoDi(tipo, percorso, { motivoMaiScrivibile, bloccatiDelGiro, cartella, inCasaLinux, bloccataVistaDaLinux })
     /*
      * ⛔ Giudice v2988 (01/12/2026): i «no» che il cancello di `scrivi` e `file_edit` darebbe comunque, con la stessa forma e nello
      *   stesso ordine (`verificaPermessoConBarriera`: prima la cartella bloccata, poi `verificaPermessoScrittura`). Letti a ogni
      *   chiamata: modo e permessi di una figlia cambiano col padre (C2-a). Null ⇒ decide il cancello dopo, come sempre.
      */
     const rifiutoCertoPrimaDelDisco = async (tipo, percorso) => {
+        const maiScrivibile = motivoMaiScrivibile(tipo, percorso)
+        if (maiScrivibile) return { consentito: false, via: 'mai-scrivibile', codice: MAI_SCRIVIBILE_DAL_MODELLO, motivo: maiScrivibile }
         const bloccato = await motivoBloccato(tipo, percorso)
         if (bloccato) return { consentito: false, via: 'cartella-bloccata', motivo: bloccato }
         return rifiutoPrimaDelDisco({ tipo, percorso }, { livelloAccesso, modalitaOperativa, permessiPerAttrezzo, cartella, posizioneFn: posizioneDelGiro })
     }
-    /*
-     * ⛔ Revisione del blocco 11, A-R1 (27/10/2026, trovato provando la cura): nella casa Linux un collegamento creato da WSL (`ln -s`)
-     *   è un punto di rianalisi che Windows non segue, e il percorso vero di `bloccataDa` (lato Windows) lo vedeva come un file
-     *   qualunque: `leggi collegamento.txt`, `elenca cartellacoll` e `file_edit cartellacoll/segreto.txt` leggevano e cambiavano il
-     *   segreto. Il percorso vero lo dice allora Linux (operazione `bloccata` del servente), con le radici nella vista Linux. Chiuso a
-     *   guasto: una casa che non risponde vale «non si sa dove porta».
-     */
-    const bloccataVistaDaLinux = async (percorso, bloccati) => {
-        const linux = vistaLinux(String(percorso ?? ''), casaDelGiro)
-        if (linux === null) return null // un altro computer: da Linux non ci si arriva, e il lato Windows ha già deciso
-        const coppie = bloccati.map((b) => [vistaLinux(b, casaDelGiro), b]).filter(([l]) => typeof l === 'string' && l.startsWith('/'))
-        if (coppie.length === 0) return null
-        try {
-            const esito = await chiamaCasa('bloccata', { radice: casaDelGiro.radice, percorso: linux, bloccati: coppie.map(([l]) => l) })
-            if (!esito) return null
-            return { ...esito, radice: coppie.find(([l]) => l === esito.radice)?.[1] ?? esito.radice }
-        }
-        catch { return { radice: coppie[0][1], irrisolvibile: true } }
-    }
+    /* Revisione del blocco 11, A-R1: nella casa Linux il percorso vero lo dice Linux (`motivi-dei-rifiuti.mjs`) */
+    const bloccataVistaDaLinux = (percorso, bloccati) => bloccataVistaDaLinuxDi(percorso, bloccati, { casaDelGiro, chiamaCasa })
     const controllaPercorsoBloccato = async (tipo, percorso) => {
         const motivo = await motivoBloccato(tipo, percorso)
         return motivo ? `REFUSED. Nothing was ${VERBO_BLOCCATO[tipo] ?? 'touched'}: ${motivo}` : null
@@ -18174,8 +18144,8 @@ export async function talosLavora({
         }
         catch { approvato = false }
         if (approvato === FERMATO) return { via: 'fermato-chiedendo', motivo: `REFUSED. ${MOTIVO_FERMATO_CHIEDENDO} for "${tipo}".` }
-        if (approvato !== true) return { via: 'rete-negata', motivo: `REFUSED. Nothing was ${verbo}: the person did not allow opening the network path "${percorso}".` }
-        if (perLaSessione && consensiSessione) consensiSessione.reteCartella = true
+        const soloOra = approvato?.approvato === true && approvato.soloQuestaVolta === true; if (approvato !== true && !soloOra) return { via: 'rete-negata', motivo: `REFUSED. Nothing was ${verbo}: the person did not allow opening the network path "${percorso}".` }
+        if (perLaSessione && consensiSessione && !soloOra) consensiSessione.reteCartella = true // riga 316: il sì tardivo vale una volta
         reteConsentitaPerChiamata.set(toolCallId, null) // il sì l'ha dato la persona adesso: niente da attribuire
         return null
     }
@@ -18237,12 +18207,13 @@ export async function talosLavora({
         const conSegno = voceInCoda !== null && typeof voceInCoda === 'object' && !Array.isArray(voceInCoda) && Object.hasOwn(voceInCoda, 'testo')
         const messaggioInCoda = conSegno ? voceInCoda.testo : voceInCoda
         messaggi.push({ role: 'user', content: messaggioInCoda })
+        if (conSegno && voceInCoda.pianoDeciso) applicaLaSceltaDelPiano(voceInCoda.pianoDeciso) // riga 316, N1e-E3: il sì arrivato dopo
         /* P018 in 0.2.2, reviewer A RA-08 (13/11/2026): the person spoke again in this turn, so a No they gave earlier is theirs to
            revisit — the same call asks again. ONLY with the person's mark: a child's result, a notice or a background exit (a plain
            string, or an object without `dallaPersona: true`) never forgets it. Like Hermes, which resets its per-turn guardrails when
            the person starts a turn (`agent/turn_context.py:624-631`). */
         /* Long tasks, B: «until your next message» — this is that message (only with the person's mark) */
-        if (conSegno && voceInCoda.dallaPersona === true) { noDelGiro.clear(); noAlloStrumentoDelGiro.clear() }
+        if (conSegno && voceInCoda.dallaPersona === true) { noDelGiro.clear(); noAlloStrumentoDelGiro.clear(); unPassoPerRispondere() }
         /* Decisione 201: una voce della persona entrata in coda dalla finestra del PC porta la sua pagina del Browser (anche `null`):
            la nota, se è cambiata, va subito dopo di lei; e da qui `browser_page` sa che il giro viene dalla finestra. */
         if (conSegno && voceInCoda.dallaPersona === true && Object.hasOwn(voceInCoda, 'paginaBrowser')) {
@@ -18251,7 +18222,7 @@ export async function talosLavora({
             if (nota) messaggi.push({ role: 'system', content: nota })
         }
         sospettoDelGiro ??= sospettoNeiRisultatiFigli(testoDelMessaggio(messaggioInCoda)) // F-027: un risultato sospetto di una figlia
-        if (conSegno && voceInCoda.dallaPersona === true && fileAdottatiDallaPersona) {
+        if (conSegno && voceInCoda.dallaPersona === true && voceInCoda.rispostaAllaDomanda !== true && fileAdottatiDallaPersona) {
             const scritto = testoScrittoDallaPersona(testoDelMessaggio(messaggioInCoda))
             if (scritto.trim() !== '') testoDellaPersonaDelGiro = testoDellaPersonaDelGiro === '' ? scritto : `${testoDellaPersonaDelGiro}\n${scritto}`
         }
@@ -18380,11 +18351,13 @@ export async function talosLavora({
     }
     /* D4: l'esito della carta della ricerca. Revisione del blocco, R15: la ricevuta dice che ha risposto la persona, non «nessun vincolo». */
     const esitoDellaCarta = (verifica) => (verifica.consentito ? { consentito: true, via: 'carta-della-ricerca' } : verifica)
-    const verificaPermessoConBarriera = async (azione, opzioni, { conferma } = {}) => {
+    const verificaPermessoConBarriera = permessoDelNucleo.conPartenza(async (azione, opzioni, { conferma } = {}) => {
         segnaTappa(idSonde, null, 'permesso-inizio')
         /* Owner 27/10/2026: una cartella bloccata per il dispositivo del giro, prima del cancello (vedi `motivoBloccato`) */
         const bersaglioBloccabile = azione?.tipo === 'shell' ? azione.comando : azione?.percorso
         if (typeof bersaglioBloccabile === 'string' && bersaglioBloccabile.trim() !== '') {
+            const maiScrivibile = motivoMaiScrivibile(azione.tipo, bersaglioBloccabile)
+            if (maiScrivibile) return { consentito: false, via: 'mai-scrivibile', codice: MAI_SCRIVIBILE_DAL_MODELLO, motivo: maiScrivibile }
             const bloccato = await motivoBloccato(azione.tipo === 'shell' ? 'shell' : azione.tipo, bersaglioBloccabile)
             if (bloccato) segnaTappa(idSonde, null, 'permesso-fine', { ok: false })
             if (bloccato) return { consentito: false, via: 'cartella-bloccata', motivo: bloccato }
@@ -18437,7 +18410,7 @@ export async function talosLavora({
             const message = errore instanceof Error ? errore.message : String(errore)
             return { consentito: false, via: 'pre-mutation-guard', motivo: `${code}: ${message}` }
         }
-    }
+    })
     // The host owns this callback. A model cannot choose a different execution environment.
     const leggiAmbienteComandi = async () => {
         segnaleStop?.throwIfAborted()
@@ -18513,9 +18486,11 @@ export async function talosLavora({
     })
     const attrezziConAgenti = agentiDelGiro ? conAgentiNellaDelega(attrezziSenzaAgenti, agentiDelGiro, scopiDelGiro) : attrezziSenzaAgenti
     /* G1 A2b: `steer` and `continue` only with the host's channels (the desktop); the CLI and the phone keep child_control as it was */
-    const attrezziBaseGrezzi = typeof steerChildFn === 'function' || typeof continueChildFn === 'function'
+    const attrezziBaseSenzaCreazioni = typeof steerChildFn === 'function' || typeof continueChildFn === 'function'
         ? conCorrezioniDeiFigli(attrezziConAgenti, { steer: typeof steerChildFn === 'function', continua: typeof continueChildFn === 'function' })
         : attrezziConAgenti
+    const attrezziBaseGrezzi = conCreazioni(attrezziBaseSenzaCreazioni, { onCreazioniFn, agentRole })
+    const giroCreazione = origineDelGiro?.tipo === 'creazione'
     /* view_image (owner 27/10/2026): una volta per giro, prima di decidere gli attrezzi; un errore vale «non si sa» ⇒ niente immagini */
     const vedeImmagini = typeof onGuardaImmagine === 'function' && (strumentiEstesi ?? []).includes('view_image') && typeof vedeImmaginiFn === 'function'
         ? (await Promise.resolve().then(() => vedeImmaginiFn(modello)).catch(() => null)) === true
@@ -18539,7 +18514,7 @@ export async function talosLavora({
     })()
     const filterBaseTools = (a, negati = negatiDalLivello) => {
         const name = a.function.name
-        if (negati.has(name)) return false
+        if (negati.has(name) && name !== NOME_CREAZIONI) return false
         if (name === 'process_output' && typeof readProcessOutputFn !== 'function') return false
         if (name === 'present_plan' && (agentRole === 'child' || modalitaOperativa !== 'piano' || typeof presentaPianoFn !== 'function')) return false
         // CLI 6b: alla figlia l'attrezzo solo se ha il canale della persona (l'host la sa mostrare)
@@ -18560,7 +18535,7 @@ export async function talosLavora({
            che non può rispondere non si offre: meglio assente che rotto). */
         if (ATTREZZI_WORKFLOW.has(name) && (agentRole === 'child' || typeof onWorkflowFn !== 'function')) return false
         /* G1 flussi L2 (17/12/2026): il programma di un flusso solo al root e con l'ospite; la guida solo se si offre anche il lancio */
-        if (ATTREZZI_FLUSSI.includes(name) && (agentRole === 'child' || typeof onFlussoFn !== 'function')) return false
+        if (ATTREZZI_FLUSSI.includes(name) && (agentRole === 'child' || !flussiDellOspite(onFlussoFn, flussiFn))) return false
         if (name === 'workflow_guide' && (!(strumentiEstesi ?? []).includes('workflow_run') || negati.has('workflow_run'))) return false
         /* Automazioni a due porte (08/10/2026): come i run dei Workflow — al root, e solo se l'ospite può rispondere */
         if (ATTREZZI_AUTOMAZIONI.has(name) && (agentRole === 'child' || typeof onAutomazioneFn !== 'function')) return false
@@ -18597,7 +18572,7 @@ export async function talosLavora({
         return true
     }
     const attrezziBase = negatiDalLivello.size || needsRoleFilter
-        ? attrezziBaseGrezzi.filter((a) => filterBaseTools(a)) // non passare l'indice di filter come secondo argomento
+        ? attrezziBaseGrezzi.filter((a) => filterBaseTools(a)).map((a) => limitaCreazioni(a, negatiDalLivello)) // non passare l'indice di filter come secondo argomento
         : attrezziBaseGrezzi
     const attrezziMcpOpenAI = toolMcp?.length
         ? toolMcp.map((t) => ({
@@ -18693,17 +18668,22 @@ export async function talosLavora({
     /* CLI 6b: una figlia che può chiedere alla persona non legge più «never ask the user directly» in ask_parent. */
     if (agentRole === 'child' && figliaChiedeAllaPersona && typeof chiediDomandaFn === 'function') attrezziOpenAI = attrezziOpenAI.map((a) => a.function.name === 'ask_parent'
         ? { ...a, function: { ...a.function, description: DESCRIZIONE_ASK_PARENT_CON_PERSONA } } : a)
-    /*
-     * ⛔ 24/09/2026 — dopo il sì al piano la lista si RICOSTRUISCE col livello di permesso nuovo: una sessione in Piano partita in
-     *   sola lettura aveva le scritture negate dal livello, non solo dal Piano; togliere il filtro del Piano non basterebbe.
-     */
+    /* ⛔ 24/09/2026 — dopo il sì al piano la lista si RICOSTRUISCE col livello di permesso nuovo: una sessione in Piano partita in
+       sola lettura aveva le scritture negate dal livello, non solo dal Piano; togliere il filtro del Piano non basterebbe. */
     const attrezziDopoIlPiano = (livelloNuovo) => {
         const negatiNuovi = attrezziNegatiDalLivello({ livelloAccesso: livelloNuovo, permessiPerAttrezzo })
         return [
-            ...attrezziBaseGrezzi.filter((a) => filterBaseTools(a, negatiNuovi)),
+            ...attrezziBaseGrezzi.filter((a) => filterBaseTools(a, negatiNuovi)).map((a) => limitaCreazioni(a, negatiNuovi)),
             ...(attrezziMcpOpenAI ?? []), ...(attrezziPluginOpenAI ?? []), ...(attrezziForgeOpenAI ?? []),
             ...(attrezzoSkillOpenAI ? [attrezzoSkillOpenAI] : []),
         ].filter(filtraContrattoDelega)
+    }
+    const applicaLaSceltaDelPiano = (scelta) => { // come esito della chiamata o dalla coda (riga 316): solo un «procedi» esce dal Piano
+        if (scelta?.decisione !== 'procedi-con-conferma' && scelta?.decisione !== 'procedi-accetta-modifiche') return
+        modalitaOperativa = 'normale'
+        modalitaAllAvvio = 'normale'
+        if (Object.hasOwn(scelta, 'livelloAccesso')) livelloAccesso = scelta.livelloAccesso
+        attrezziOpenAI = attrezziDopoIlPiano(livelloAccesso)
     }
     /* ⭐ C5 attrezzi differiti: `attrezziOpenAI` resta la lista VIVA del giro (Piano, livello, ruolo, delega: tutto come prima);
        al modello parte la sua divisione, che per la stessa lista è lo stesso oggetto ⇒ la richiesta resta uguale fra i giri. */
@@ -18839,7 +18819,7 @@ export async function talosLavora({
      * ⛔ Never grouped (judge v1759 b): a connector tool whose server did not declare it non-destructive (`raggruppabileMcp`), the
      *   critical deletes (shell, not an outside tool) and computer use (its card is the host's, one for each task).
      */
-    let gruppiDiFuoriDellaRisposta = new Map()
+    let gruppiDiFuoriDellaRisposta = new Map(), cartaRimandata = false // riga 316, N1e: in questo passo la persona ha scritto con una domanda aperta
     /**
      * The gate of an outside tool: the action names the kind, who (server or plugin) and the tool; in «Read only» it is «only once»
      *   (`soloUnaVolta`: no «for this tool», the server refuses that scope too) with the sentence that says why it asks.
@@ -19454,6 +19434,7 @@ export async function talosLavora({
     const stessoAttrezzo = guardiaGiriInTondo === true ? creaGuardiaStessoAttrezzo() : null // R-03, stesso interruttore
     const registroDeiTentativi = registroTentativi === true ? creaRegistroTentativi({ modalitaDiScrittura }) : null // L1 1.2, interruttore suo; la tabella dei modi è quella del kernel (revisione R4)
     let fermatoPerGiriInTondo = null
+    let riparazioneCreazioneEsaurita = false
     /*
      * ⭐⭐⭐ BC-10 (13/09/2026) — quante pagine dello STESSO elenco sono già state chieste in
      * QUESTO GIRO, e quante voci ne sono uscite.
@@ -19586,10 +19567,10 @@ export async function talosLavora({
     /*
      * ⭐ FASE K (29/8) — il tetto di QUESTA invocazione: `_giriMassimiInterno`
      * quando presente (solo la chiamata ricorsiva del pre-loop planner
-     * la passa), altrimenti GIRI_MASSIMI di sempre. PARITÀ per ogni
-     * chiamata normale (assente ⇒ stesso valore di prima).
+     * la passa), altrimenti GIRI_MASSIMI di sempre.
      */
-    const giriMassimiEffettivi = _giriMassimiInterno ?? GIRI_MASSIMI
+    let giriMassimiEffettivi = _giriMassimiInterno ?? GIRI_MASSIMI
+    const unPassoPerRispondere = () => { giriMassimiEffettivi = Math.max(giriMassimiEffettivi, giroDelTetto + 2) } // 316 N1c: all'ultimo passo, un messaggio della persona o una correzione ha ancora una richiesta che lo legge; i risultati di sfondo no, o il tetto non varrebbe più
     /* Revisione del bugfixer (16/10/2026, FERMATA-REV-02): uno Stop durante la `capture` iniziale usciva come eccezione (`AbortError`)
        invece di finire «stopped on request»: la chiamata stava fuori dal `try`. Uno Stop si lascia al ciclo qui sotto, che lo dice
        («before round 1»); un errore vero della capture passa com'era. */
@@ -19699,6 +19680,20 @@ export async function talosLavora({
     let esitiIncertiDelGiro = 0
     /* OWN-01: stesso principio, budget a parte (SENZA_PRIMA_RISPOSTA_RITENTABILI_MASSIMI), azzerato dalla stessa consegna. */
     let senzaPrimaRispostaDelGiro = 0
+    /* Tutte le voci in coda, in ordine (K5, dopo gli strumenti; 316 N1b, dopo una correzione). Lo Stop le lascia alla persona. */
+    const consegnaLaCoda = async () => {
+        for (let consegnate = 0, corretto = false; ; consegnate += 1) {
+            if (segnaleStop?.aborted) return consegnate
+            corretto = correzioneDelGiro?.prendiAttesa() === true || corretto // prima di leggere: una correzione che arriva dopo resta in attesa
+            let voce = null
+            try { voce = vocePiena(codaMessaggiFn?.({ traIPassi: true }) ?? null) } catch { /* come a fine turno: una coda che lancia è vuota */ }
+            if (!voce) return consegnate
+            if (corretto) unPassoPerRispondere()
+            if (voce.avvisoDiTalos !== true) { comandoRosso = false; comandiDelGiro.clear() } // R-53: la persona ha parlato, vince lei; un avviso di scadenza no (316)
+            await consegnaVoceInCoda(voce)
+        }
+    }
+    correzioneDelGiro?.collega(segnaleStop)
     for (let giro = 0; giro < giriMassimiEffettivi; giro++) {
         segnaTappa(idSonde, giro, 'giro-inizio')
         giroDelTetto = giro // CONTRATTO-R30-R31: gli eventi della scala portano il giro
@@ -19850,13 +19845,13 @@ export async function talosLavora({
         const osservaChiamataCompleta = ({ indice, nome, argomenti }) => {
             nomiNelloStream[indice] = nome
             for (let k = 0; k <= indice; k += 1) if (!nonFermaLeLetture(nomiNelloStream[k])) return
-            if (partiteNelloStream.size >= MAX_LETTURE_INSIEME || segnaleStop?.aborted) return
+            if (partiteNelloStream.size >= MAX_LETTURE_INSIEME || segnaleStop?.aborted || correzioneDelGiro?.staTagliando()) return
             const calcolo = argomentiConAliasDi(nome, argomenti)
             if (!calcolo) return
             const firma = firmaDellaLettura(nome, argomenti, calcolo)
             if (partiteNelloStream.get(indice)?.firma === firma) return
             const esito = avviaLettura(nome, calcolo.argomenti) // L1: gli stessi argomenti del ramo
-            if (esito) partiteNelloStream.set(indice, { firma, esito })
+            if (esito) { partiteNelloStream.set(indice, { firma, esito }); correzioneDelGiro?.strumentoPartito() }
         }
         /* S4 della CLI (quarta revisione della 0.6.7, 16/10/2026): un Esc mentre TALOS contava la richiesta (o aspettava il motore del
            contesto) diceva «while the model was answering», ma il modello non era ancora stato chiamato. Il segno si accende quando
@@ -19976,7 +19971,7 @@ export async function talosLavora({
                 attesaRitentaMassimaMs,
                 marcatoreDelGiro,
                 fornitoriDaEvitare,
-                ripresaSenzaScala ? 1 : undefined,
+                ripresaSenzaScala ? 1 : undefined, correzioneDelGiro,
             )
             /* Decisione 193, rete di sicurezza (condizione di Performance, 04/11): il conto «ne resta almeno uno» non vede le regole dell'account
                su OpenRouter (dati, fornitori vietati). Se una richiesta con gli evitati del nucleo torna 404 («No endpoints found…», docs
@@ -20116,6 +20111,23 @@ export async function talosLavora({
                             : `while the model was answering, at round ${giro + 1}`
                 break
             }
+            const parzialeInStoria = (parziale) => {
+                if (typeof parziale.content === 'string' && parziale.content.trim()) {
+                    const frammento = { role: 'assistant', content: parziale.content }
+                    messaggi.push(frammento)
+                    onGiro?.({ giro, tipo: 'risposta', risposta: frammento })
+                }
+                /* Niente di visibile (solo ragionamento, o una chiamata a metà già chiusa): nella storia non entra niente,
+                   ma a schermo il ragionamento di questo tentativo si chiude, o resterebbe aperto per sempre. */
+                else onGiro?.({ giro, tipo: 'risposta', risposta: { role: 'assistant', content: '' } })
+            }
+            /* 316 N1b: la persona ha corretto. Non è un guasto: nessun tentativo consumato, il giro va avanti dalla coda. */
+            if (eCorrezioneDelGiro(rotta)) {
+                if (rotta.parziale) parzialeInStoria(rotta.parziale)
+                unPassoPerRispondere(); const consegnate = await consegnaLaCoda()
+                if (consegnate === 0 && rotta.parziale?.content?.trim() && !segnaleStop?.aborted) messaggi.push({ role: 'user', content: NOTA_CONTINUA_DOPO_CORREZIONE })
+                continue
+            }
             /* CONTRATTO-R30-R31 (CLI): un 402 subito dopo un tetto ALZATO è il credito controllato su max_tokens × prezzo — si torna una volta
                al tetto di prima invece di far fallire il giro. Mai dopo un passo che ha solo abbassato il ragionamento. */
             if (rotta?.stato === 402 && rotta?.classe !== 'budget-occupato' // CURA-028 giro 3: il 402 in volo va alla sua ripresa, mai qui
@@ -20163,16 +20175,7 @@ export async function talosLavora({
                Senza testo consegnato il ramo qui sotto lo prenderebbe per un esito incerto e lo reinvierebbe: un rifiuto non si reinvia mai,
                esce com'è, una chiamata sola, come il rifiuto pulito. Col testo già arrivato resta la strada di RETRY-02 (nessun reinvio). */
             if (rotta?.classe === 'rifiuto-del-modello' && !(typeof parziale?.content === 'string' && parziale.content.trim())) throw rotta
-            if (parziale) {
-                if (typeof parziale.content === 'string' && parziale.content.trim()) {
-                    const frammento = { role: 'assistant', content: parziale.content }
-                    messaggi.push(frammento)
-                    onGiro?.({ giro, tipo: 'risposta', risposta: frammento })
-                }
-                /* Niente di visibile (solo ragionamento, o una chiamata a metà già chiusa): nella storia non entra niente,
-                   ma a schermo il ragionamento di questo tentativo si chiude, o resterebbe aperto per sempre. */
-                else onGiro?.({ giro, tipo: 'risposta', risposta: { role: 'assistant', content: '' } })
-            }
+            if (parziale) parzialeInStoria(parziale)
             /* CONTRATTO-R30-R31, caso (b): una chiamata annunciata e tagliata dal TETTO (GLM manda un errore al tetto: lo dicono i token usciti),
                senza testo e senza niente partito — la sua carta è già «annullata» (`tool-annullato`), il rinvio non ha effetti doppi. */
             if (parziale && !(typeof parziale.content === 'string' && parziale.content.trim()) && parziale.chiamateInCorso === true
@@ -20411,29 +20414,30 @@ export async function talosLavora({
          * La sostituzione con `{}` qui sotto resta quella di prima e resta giusta (vedi il blocco
          * sopra: un `{` a meta' rimandato al provider fa HTTP 500 per sempre), ma cancellava anche
          * l'unica informazione che distingue due guasti opposti: «il modello ha sbagliato il nome
-         * del campo» e «il messaggio si e' tagliato a meta'». Senza questo insieme, il ramo
-         * dell'attrezzo puo' solo dire «manca `percorso`» — e a chi e' stato tagliato a meta'
-         * quella frase fa cercare un errore che non ha fatto (misurato: 3 troncamenti su 308
+         * del campo» e «il messaggio si e' tagliato a meta'» (misurato: 3 troncamenti su 308
          * chiamate, es. `call_c741309f96da49718f246d6c`, 2.781 caratteri, stringa non chiusa).
          * Vive un giro solo, come `chiamate`: nessuno stato che sopravviva alla risposta.
+         * 21/12/2026: a cut call NEVER starts, for any tool, remote model or local. It is refused here, by call object and not by id,
+         * before cards, hooks and tool branches: until today only five tools looked at the mark, and every other one ran with `{}`.
          */
         const rifiutiArgomenti = new Map() // by call, even when a provider omits or repeats an id
         const alTetto = tagliatoDalTetto({ finishReason, nativeFinishReason, usage, tettoInviato: tettoInviatoDelGiro })
-        const argomentiTroncati = new Set()
+        let chiamateTagliate = 0
         for (const c of risposta.tool_calls ?? []) {
             const grezzi = c.function?.arguments
             if (!motoreLocale && typeof grezzi !== 'string') continue
             /* ⛔ 08/10/2026 — una chiamata SENZA argomenti arriva dallo stream con zero frammenti: `''`. Non è JSON, ma non è nemmeno
                troncata: è l'oggetto vuoto. Lasciata `''`, la riparazione della ripresa la prendeva per «monca» e la riscriveva in testo
-               (CTX_HISTORY_DIVERGED sulle sessioni native). Entra in storia come `{}` (argomenti-vuoti.mjs: ricerca e prova). */
-            if (argomentiVuoti(grezzi) && !(motoreLocale && alTetto)) { c.function.arguments = ARGOMENTI_NESSUNO; continue }
+               (CTX_HISTORY_DIVERGED sulle sessioni native). Entra in storia come `{}` (argomenti-vuoti.mjs: ricerca e prova).
+               At the output limit the LAST call with zero bytes was opened and never written: that one is cut, not empty. */
+            if (argomentiVuoti(grezzi) && !(alTetto && (motoreLocale || c === risposta.tool_calls.at(-1)))) { c.function.arguments = ARGOMENTI_NESSUNO; continue }
             let dati
             if (typeof grezzi === 'string') {
                 try { dati = JSON.parse(grezzi) }
                 catch {
                     c.function.arguments = ARGOMENTI_NESSUNO
-                    if (motoreLocale || c.id) argomentiTroncati.add(c.id)
-                    if (motoreLocale) rifiutiArgomenti.set(c, messaggioArgomentiAssenti(c.function.name, { troncati: true }))
+                    chiamateTagliate++
+                    rifiutiArgomenti.set(c, messaggioArgomentiAssenti(c.function.name, { troncati: true }))
                     continue
                 }
             }
@@ -20444,7 +20448,7 @@ export async function talosLavora({
         }
         /* CONTRATTO-R30-R31, caso (b) col fine normale: argomenti tagliati dal tetto, nessun testo, niente partito — la chiamata NON parte
            con `{}`: si annulla a schermo (prima del rinvio, la CLI ne ha bisogno) e si rimanda con la scala */
-        if (argomentiTroncati.size > 0 && alTetto && !String(risposta.content ?? '').trim() && partiteNelloStream.size === 0) {
+        if (chiamateTagliate > 0 && alTetto && !String(risposta.content ?? '').trim() && partiteNelloStream.size === 0) {
             for (const [indice, chiamata] of (risposta.tool_calls ?? []).entries()) onDelta?.({ giro, tipo: 'tool-annullato', indice, toolCallId: chiamata.id, nome: chiamata.function?.name, motivo: '⛔ The answer limit cut this tool call before it was complete: this tool did not run.' })
             onGiro?.({ giro, tipo: 'risposta', risposta: { role: 'assistant', content: '' }, ...(usage ? { usage } : {}), ...(conto.giri > 0 ? { totali: { ...conto } } : {}) })
             if (passoDelTetto('attrezzo', usage)) continue
@@ -20474,10 +20478,10 @@ export async function talosLavora({
              * R-34 parte 2 (owner 30/10/2026; PROPOSTA-R34-PARTE-2-2026-10-30.md, sì di Desktop, CLI e Mobile): un modello LOCALE ⇒ la
              *   chiamata si PROMUOVE, ma solo (1) con argomenti che si leggono e reggono lo schema, (2) con la persona davanti adesso
              *   (`personaPresenteFn`, `nessunoDavanti`, `senzaPersona`, figlia), (3) col SUO sì sulla carta, a qualunque livello
-             *   d'accesso. Un ospite senza un client capace risponde `{ nessunaPersona }`. Altrimenti si riprende come in rete.
+             *   d'accesso. Un ospite senza un client capace risponde `{ nessunaPersona }`. Altrimenti si riprende come in rete. Row 34 (22/12): the `invoke` form is for every model, with the same card; without its yes, or if copied, it stays text and is not asked again.
              */
-            if (codaNelTesto && eModelloLocale(modello) && promuoviDalTesto !== true) motivoDellaRipresa = 'decisione-44'
-            else if (codaNelTesto && eModelloLocale(modello)) {
+            if (codaNelTesto && codaNelTesto.forma !== 'invoke' && eModelloLocale(modello) && promuoviDalTesto !== true) motivoDellaRipresa = 'decisione-44'
+            else if (codaNelTesto && (codaNelTesto.forma === 'invoke' ? invokePromuovibile(codaNelTesto, messaggi, attrezziVersoIlModello()) : eModelloLocale(modello))) {
                 const attrezzo = attrezziVersoIlModello().find((a) => (a?.function?.name ?? a?.name) === codaNelTesto.nome)
                 const argomenti = argomentiDalFrammento(codaNelTesto, attrezzo?.function?.parameters ?? attrezzo?.parameters)
                 let presente = nessunoDavanti !== true && senzaPersona !== true && agentRole !== 'child'
@@ -20498,7 +20502,7 @@ export async function talosLavora({
                        il contatore del giro ripartirebbe a ogni giro), e mai uguale a quelli dei fornitori (call_, toolu_…) */
                     const chiamata = { id: `daTesto-${randomUUID().replace(/-/gu, '').slice(0, 12)}-${chiamateDalTesto}`, type: 'function', function: { name: codaNelTesto.nome, arguments: JSON.stringify(argomenti) } }
                     /* Revisione del blocco, R3: la ricerca ha la sua carta, a ogni livello, con la domanda e il costo; la carta del testo prima di lei sarebbe la seconda (regola 17) */
-                    const decisione = codaNelTesto.nome === 'research_start' ? { consentito: true } : await verificaChiamataDalTesto({ tipo: 'chiamata-dal-testo', toolCallId: chiamata.id, nome: codaNelTesto.nome, argomenti,
+                    const decisione = codaNelTesto.nome === 'research_start' && codaNelTesto.forma !== 'invoke' ? { consentito: true } : await verificaChiamataDalTesto({ tipo: 'chiamata-dal-testo', toolCallId: chiamata.id, nome: codaNelTesto.nome, argomenti,
                         ...(codaNelTesto.nome === 'shell' ? shellDellaCarta(comandoDiShell(argomenti)) : {}),
                         ...fraseDiPermesso('server.approval.callFromText', { nome: codaNelTesto.nome }) },
                         { chiediApprovazioneFn: chiediApprovazioneDellOspite, segnaleStop })
@@ -20522,7 +20526,7 @@ export async function talosLavora({
                     ...(fornitoreDiQuestoGiro ? { fornitore: fornitoreDiQuestoGiro } : {}), frammento: promossaDalTesto.c.frammento.slice(0, 4_000) })
                 codaNelTesto = null
             }
-            else if (codaNelTesto && ripreseChiamataNelTestoDiFila >= RIPRESE_CHIAMATA_NEL_TESTO) {
+            else if (codaNelTesto && (codaNelTesto.forma === 'invoke' || ripreseChiamataNelTestoDiFila >= RIPRESE_CHIAMATA_NEL_TESTO)) {
                 /* Mobile 30/10: la seconda coda di fila si LASCIA com'è, come prima di R-34 — mai una risposta vuota senza spiegazione (la
                    riga visibile a schermo aspetta il bozzetto e il sì dell'owner). Dal flusso il frammento era stato trattenuto: si ridà adesso. */
                 if (dalFlusso) {
@@ -20634,6 +20638,7 @@ export async function talosLavora({
              * sta ancora lavorando con gli attrezzi.
              */
             let messaggioInCoda = null
+            const correzioneInAttesa = correzioneDelGiro?.prendiAttesa() === true
             try {
                 messaggioInCoda = rifiutataDopoIlTesto ? null : vocePiena(codaMessaggiFn?.() ?? null)
             }
@@ -20642,10 +20647,11 @@ export async function talosLavora({
                 messaggioInCoda = null
             }
             if (messaggioInCoda) {
-                comandoRosso = false // R-53: la persona ha parlato, vince lei
-                comandiDelGiro.clear()
-                provaRossa = false // R-58, idem
+                /* R-53 e R-58: la persona ha parlato, vince lei. 316: un avviso di scadenza lo scrive TALOS, il rosso resta. */
+                const parlaTalos = messaggioInCoda.avvisoDiTalos === true
+                if (!parlaTalos) { comandoRosso = false; comandiDelGiro.clear(); provaRossa = false }
                 await consegnaVoceInCoda(messaggioInCoda)
+                if (correzioneInAttesa) { unPassoPerRispondere(); await consegnaLaCoda() } // 316 N1b: chi aveva chiesto di correggere non aspetta un'altra risposta
                 continue
             }
             /* R-53 per primo, poi R-58; una ripartenza sola per giro, qualunque sia il motivo. Il testo si sceglie qui, da NOTE_DI_RIPARTENZA. */
@@ -20859,7 +20865,7 @@ export async function talosLavora({
             notaAliasDellaChiamata = null
             // L1 (D2): la lettura del prefisso ha già deciso il suo alias; il ramo usa QUELLO, non un secondo sguardo al disco
             const conAliasQui = nome === c.function?.name && aliasPerChiamata.has(c) ? aliasPerChiamata.get(c)?.alias ?? null : conAlias(nome, argomenti)
-            if (conAliasQui) { argomenti = conAliasQui.argomenti; notaAliasDellaChiamata = conAliasQui.nota }
+            if (conAliasQui) { argomenti = conAliasQui.argomenti; notaAliasDellaChiamata = conAliasQui.nota } chiamataDellaCarta = { di: c, id: c.id, nome, argomenti }
             /*
              * C5, review N3 del bugfixer (10/10/2026) — i hook vedono anche il nome CHIAMATO dal modello (quello delle sue chiamate e
              *   della storia) e, per i tre controlli accorpati, l'azione: `azione` resta quella di sempre (per le ricerche il nome di
@@ -20953,6 +20959,11 @@ export async function talosLavora({
             const bloccatoDallaDelega = !consenteAttrezzoDelega(task, nome)
             const bloccatoDalPiano = modalitaOperativa === 'piano' && !ATTREZZI_PIANO.has(nome)
             const motivoBloccoNamespace = inCasaLinux() ? null : motivoNamespaceDellaChiamata(nome, argomenti)
+            /* EV-1 F2: nei giri nati da una creazione ogni attrezzo che cambia qualcosa chiede il sì sulla sua carta (`creazioni-nel-nucleo.mjs`) */
+            if (giroCreazione && !rifiutoDelPonte && !bloccatoDallaDelega && !bloccatoDalPiano && !motivoBloccoNamespace && (cambiaUnaFiglia(nome, argomenti) || !ATTREZZI_PIANO.has(nome))) {
+                rifiutoDelPonte = await rifiutoDelGiroCreazione({ nome, argomenti, toolCallId: c.id, presente: nessunoDavanti !== true && senzaPersona !== true && agentRole !== 'child', personaPresenteFn,
+                    verifica: verificaChiamataDalTesto, opzioniVerifica: { chiediApprovazioneFn: chiediApprovazioneDellOspite, segnaleStop }, cartaSempre: CARTA_SEMPRE, approvateDalTesto }) ?? rifiutoDelPonte
+            }
             /*
              * E1, decisione 121 — la carta di una chiamata EMULATA (vedi `PREFISSO_CHIAMATA_EMULATA`). Solo se niente la blocca già
              *   (regola 17: nessuna carta per una chiamata che la delega, il Piano o lo spazio dei nomi rifiutano comunque, né per un
@@ -21269,7 +21280,7 @@ export async function talosLavora({
                         }
                     }
                     esito = rifiutoRete ?? (percorso === ''
-                        ? messaggioArgomentiAssenti('leggi', { troncati: argomentiTroncati.has(c.id) })
+                        ? messaggioArgomentiAssenti('leggi')
                         : permessoLettura && !permessoLettura.consentito
                             ? `REFUSED. ${permessoLettura.motivo} The file was not read.`
                             : allegatoCorto !== null && (allegatoCambiato || permessoLetturaSostituito)
@@ -21312,7 +21323,7 @@ export async function talosLavora({
                     const volte = guardateNelGiro.get(chiave) ?? 0
                     erroreTool = true
                     if (rifiutoRete) esito = rifiutoRete
-                    else if (percorso === '') esito = messaggioArgomentiAssenti('view_image', { troncati: argomentiTroncati.has(c.id) })
+                    else if (percorso === '') esito = messaggioArgomentiAssenti('view_image')
                     else if (permessoLettura && !permessoLettura.consentito) esito = `REFUSED. ${permessoLettura.motivo} The image was not opened.`
                     else if (!vedeImmagini) {
                         esito = 'Viewing images is not available here: the model in use cannot see images, or this harness has no image reader.'
@@ -21349,7 +21360,7 @@ export async function talosLavora({
                            niente), quello letto davvero DOPO (giro partito altrove, o la scheda è cambiata): il testo non arriva al modello */
                         const r = typeof paginaBrowser?.url === 'string' && await indirizzoDelTestoConUnaChiave(paginaBrowser.url)
                             ? { ok: false, chiave: true }
-                            : await leggiPaginaBrowserFn({ segnale: segnaleStop })
+                            : (permessoDelNucleo.parte(), await leggiPaginaBrowserFn({ segnale: segnaleStop }))
                         if (r?.chiave === true || (r?.ok === true && await indirizzoDelTestoConUnaChiave(r.url))) esito = FRASE_CHIAVE_NELLA_PAGINA_APERTA
                         else if (r?.ok !== true) esito = `REFUSED. ${String(r?.motivo ?? 'The page could not be read.')}`
                         else {
@@ -21385,7 +21396,7 @@ export async function talosLavora({
                     }
                     else {
                         try {
-                            const r = await apriPaginaLocaleFn({ porta, percorso: percorsoPagina, guarda, segnale: segnaleStop })
+                            permessoDelNucleo.parte(); const r = await apriPaginaLocaleFn({ porta, percorso: percorsoPagina, guarda, segnale: segnaleStop })
                             if (r?.ok !== true) esito = `REFUSED. ${String(r?.motivo ?? 'The page could not be opened.')}`
                             else {
                                 const testa = `LOCAL PAGE :${porta}${percorsoPagina} · ${String(r.url ?? '')}\n`
@@ -21472,7 +21483,6 @@ export async function talosLavora({
                     const contenuto = contenutoDiScrivi(argomenti)
                     const modalita = modalitaDiScrittura(argomenti)
                     const accoda = modalita === 'accoda'
-                    const troncati = argomentiTroncati.has(c.id)
                     let rifiutoSovrascrittura = null // T25/B09
                     let rifiutoRete = null // 01/10/2026: percorsi di rete, decisi prima di qualunque contatto
                     let rifiutoBinario = null // F-001: testo su un documento o un binario
@@ -21480,10 +21490,10 @@ export async function talosLavora({
                     let rifiutoPrimaDelDiscoScrivi = null // giudice v2988: il «no» certo prima di ogni stat
                     let cartaDelSegretoScrivi = null // giudice v2991: la carta del segreto prima di ogni stat
                     if (percorso === '') {
-                        esito = messaggioArgomentiAssenti('scrivi', { troncati })
+                        esito = messaggioArgomentiAssenti('scrivi')
                     }
                     else if (contenuto === undefined) {
-                        esito = messaggioArgomentiAssenti('scrivi', { troncati, campo: 'contenuto' })
+                        esito = messaggioArgomentiAssenti('scrivi', { campo: 'contenuto' })
                     }
                     else if (modalita === null) {
                         /*
@@ -21796,20 +21806,19 @@ export async function talosLavora({
                     const percorso = percorsoDelGiro(percorsoDiFile(argomenti)) // Fase B: la vista Windows per permessi e T25
                     const vecchio = testoDaSostituire(argomenti)
                     const nuovo = testoSostitutivo(argomenti)
-                    const troncati = argomentiTroncati.has(c.id)
                     let rifiutoReteModifica = null // 01/10/2026: percorsi di rete, decisi prima di qualunque contatto
                     let rifiutoBinarioModifica = null // F-001: testo su un documento o un binario
                     let rifiutoCredenzialeModifica = null // owner 16/10/2026 sera: le credenziali della casa
                     let rifiutoPrimaDelDiscoModifica = null // giudice v2988: il «no» certo prima della lettura
                     let cartaDelSegretoModifica = null // giudice v2991: la carta del segreto prima della lettura
                     if (percorso === '') {
-                        esito = messaggioArgomentiAssenti('file_edit', { troncati })
+                        esito = messaggioArgomentiAssenti('file_edit')
                     }
                     else if (vecchio === undefined) {
-                        esito = messaggioArgomentiAssenti('file_edit', { troncati, campo: 'old_string' })
+                        esito = messaggioArgomentiAssenti('file_edit', { campo: 'old_string' })
                     }
                     else if (nuovo === undefined) {
-                        esito = messaggioArgomentiAssenti('file_edit', { troncati, campo: 'new_string' })
+                        esito = messaggioArgomentiAssenti('file_edit', { campo: 'new_string' })
                     }
                     else if ((rifiutoReteModifica = await controllaPercorsoDiRete('file_edit', percorso, c.id))) {
                         esito = rifiutoReteModifica // prima della lettura qui sotto: aprire il file è già il contatto
@@ -22094,7 +22103,7 @@ export async function talosLavora({
                     /* ⛔ F-E-001 (CLI, corsa 0.6.14, 26/10/2026): senza `comando`, o con soli spazi, il comando PARTIVA — sotto Windows
                        `cmd /c ""` esce 0 e il modello leggeva «exit 0» come un comando riuscito. Come `leggi`/`scrivi` senza `percorso`:
                        si dice che manca, e non parte niente (nessun permesso chiesto, nessun processo, nessuna ricevuta). */
-                    esito = messaggioArgomentiAssenti('shell', { troncati: argomentiTroncati.has(c.id), campo: 'comando' })
+                    esito = messaggioArgomentiAssenti('shell', { campo: 'comando' })
                     erroreTool = true
                 }
                 else if (nome === 'shell') {
@@ -23109,6 +23118,7 @@ export async function talosLavora({
                        non dalla sezione (gesto della persona), non senza una persona davanti, non per una domanda che si respinge al modello */
                     const cartaPossibile = !dallaPersona && personaDavanti && (domandaValida || !onRicercaAvvia)
                     const azioneCarta = azioneCartaRicerca(c.id, argomenti, cartaPossibile ? await prezzoDelModelloEntro(prezzoDelModelloFn, modello) : null)
+                    const inPieno = cartaPossibile && ricercaInPieno(onRicercaAvvia, { livelloAccesso, giroCreazione, permessiPerAttrezzo, id: c.id, approvateDalTesto }) // owner 20/12/2026: parte subito, con l'avviso
                     const permesso = !dallaPersona && onRicercaAvvia && !personaDavanti
                         ? { consentito: false, via: 'ricerca-senza-persona', motivo: MOTIVO_RICERCA_SENZA_PERSONA }
                         /* Revisione del blocco, R11 e R12: una domanda vuota o oltre il tetto dello schema non arriva alla persona, si corregge il modello */
@@ -23117,7 +23127,7 @@ export async function talosLavora({
                             { ...(dallaPersona ? { tipo: 'research_start' } : azioneCarta), toolCallId: c.id },
                             { livelloAccesso, modalitaOperativa, chiediApprovazioneFn: chiediCarta, permessiPerAttrezzo, cartella, catena, segnaleStop },
                             /* Le due vie che consentono senza interpellare nessuno (`confermaRootWsl`): lì la carta la chiede questo ramo, una sola */
-                            dallaPersona || !onRicercaAvvia ? {} : { conferma: async (dato) => (dato?.via === 'nessun-vincolo' || dato?.via === 'permesso-per-attrezzo-sempre'
+                            dallaPersona || !onRicercaAvvia || inPieno ? {} : { conferma: async (dato) => (dato?.via === 'nessun-vincolo' || dato?.via === 'permesso-per-attrezzo-sempre'
                                 ? esitoDellaCarta(await verificaAzioneAutomazione({ ...azioneCarta, toolCallId: c.id }, { chiediApprovazioneFn: chiediCarta, segnaleStop })) : null) },
                         )
                     esitoPermessoPerRicevuta = permesso
@@ -23133,6 +23143,7 @@ export async function talosLavora({
                             erroreTool = !risultato.ok
                             esito = String(risultato?.esito ?? (risultato?.ok ? 'started' : 'failed'))
                             if (domandaDellaPersona !== null) esito = `${PREFISSO_DOMANDA_CORRETTA}${domandaDellaPersona}\n${esito}`
+                            if (inPieno && risultato.ok) { esito += notaSenzaCarta() + NOTA_RICERCA_SENZA_CARTA; senzaCartaDellaChiamata = avvisoRicercaSenzaCarta(azioneCarta, argomenti, risultato) }
                         }
                         catch (rotto) {
                             erroreTool = true
@@ -23725,7 +23736,7 @@ export async function talosLavora({
                                negli indirizzi che apre, nel testo che scrive in un browser e in ciò che legge dallo schermo. Funzione che lancia:
                                fonti del nucleo. Un ospite che non la legge (la CLI, il telefono) resta com'era. */
                             // cura dei luoghi, giro 2 (giudice v3147): «apps» solo se è un elenco; senza, l'ospite riceve il solo task come prima
-                            const apps = Array.isArray(argomenti?.apps) ? { apps: argomenti.apps.slice(0, 20) } : {}
+                            const apps = Array.isArray(argomenti?.apps) ? { apps: argomenti.apps.slice(0, 20) } : {}; permessoDelNucleo.parte()
                             const r = await onComputerUseFn(nome, { task, ...apps }, { fase: 'esegui', toolCallId: c.id, segnale: segnaleStop, livelloAccesso,
                                 valoriDelleChiaviFn: () => valoriDelleChiaviNote({ ospiteRottoChiude: false }) })
                             esito = typeof r?.testo === 'string' && r.testo ? r.testo : 'computer_use ended without a result.'
@@ -23762,6 +23773,13 @@ export async function talosLavora({
                         }
                     }
                 }
+                /* EV-1 lotto F: le creazioni (`creazioni-nel-nucleo.mjs`). Revisione fusione 029, punto 4: senza l'ospite (Evolution spenta) il nome non è del nucleo, e risponde come prima della fusione */
+                else if (nome === NOME_CREAZIONI && typeof onCreazioniFn === 'function') {
+                    const fatto = await eseguiCreazioni({ nome, argomenti, agentRole, livelloAccesso, giroCreazione, onCreazioniFn, toolCallId: c.id, segnaleStop, uscitaUtile })
+                    esito = fatto.esito
+                    if (fatto.erroreTool) erroreTool = true
+                    if (fatto.esaurita) riparazioneCreazioneEsaurita = true
+                }
                 else if (ATTREZZI_AUTOMAZIONI.has(nome) || ATTREZZI_FORNITORI.has(nome) || ATTREZZI_OBIETTIVO.has(nome) || ATTREZZI_ANNULLA.has(nome) || ATTREZZI_TELEFONI.has(nome) || ATTREZZI_LUOGHI.has(nome) || nome === NOME_IMPOSTAZIONI) {
                     const fornitori = ATTREZZI_FORNITORI.has(nome)
                     /* Fase 8 (01/11/2026): `app_settings` passa dalla STESSA strada (anteprima, carta, esegui), col suo ospite; mai alle figlie */
@@ -23781,6 +23799,11 @@ export async function talosLavora({
                         erroreTool = true
                         esito = 'REFUSED. In Plan mode app_settings can only list settings. Nothing was changed.'
                     }
+                    /* EV-1 lotto F: un giro nato da un messaggio di una creazione legge le impostazioni e basta, in ogni livello */
+                    else if (impostazioni && giroCreazione && azioneImpostazioni(argomenti) !== 'list') {
+                        erroreTool = true
+                        esito = 'REFUSED. This turn was started by a message from a creation, not by the person: app_settings can only list settings here. Nothing was changed.'
+                    }
                     else if (typeof ospiteFn !== 'function') {
                         erroreTool = true
                         esito = `${nome} is not available in this session.`
@@ -23798,16 +23821,16 @@ export async function talosLavora({
                                 esito = uscitaUtile(anteprima.testo, 16_000, 0.25)
                             }
                             /* Full access non chiede (vedi SENZA_CARTA_IN_ACCESSO_PIENO): il livello è quello riletto per QUESTA chiamata */
-                            /* Fase 8 (D3, D5, D7): per `app_settings` i gruppi sicurezza e aggiornamenti chiedono anche in Accesso pieno */
-                            const senzaCarta = via && Boolean(anteprima.carta) && livelloAccesso === 'accesso-pieno' && SENZA_CARTA_IN_ACCESSO_PIENO.has(nome)
-                                && !(impostazioni && cartaAncheInAccessoPieno(anteprima.azione))
+                            const inPieno = esitoInPieno(nome, anteprima, { livelloAccesso, giroCreazione, permessiPerAttrezzo, id: c.id, approvateDalTesto }) // owner 20/12/2026: i dispositivi
+                            if (inPieno.rifiuto) via = false
+                            const senzaCarta = inPieno.senzaCarta || via && Boolean(anteprima.carta) && livelloAccesso === 'accesso-pieno' && SENZA_CARTA_IN_ACCESSO_PIENO.has(nome) && !giroCreazione // EV-1 lotto F: il sì automatico del pieno vale per la persona, mai per una creazione
                             if (!via && !esitoDallAnteprima) {
                                 erroreTool = true
-                                esito = `REFUSED. ${anteprima?.messaggio ?? (impostazioni ? 'this settings request is not valid.' : fornitori ? 'this provider request is not valid.' : 'this automation request is not valid.')}`
+                                esito = `REFUSED. ${inPieno.rifiuto ?? anteprima?.messaggio ?? (impostazioni ? 'this settings request is not valid.' : fornitori ? 'this provider request is not valid.' : 'this automation request is not valid.')}`
                             }
                             else if (anteprima.carta && !senzaCarta) {
                                 /* REV8-01: la carta sempre porta il suo segno, così il «sì solo» di una chiamata scritta come testo non la salta */
-                                const cartaSempre = impostazioni ? cartaAncheInAccessoPieno(anteprima.azione) : ATTREZZI_CARTA_SEMPRE.has(nome)
+                                const cartaSempre = impostazioni ? cartaSoloDellaPersona(anteprima.azione) : ATTREZZI_CARTA_SEMPRE.has(nome)
                                 const verifica = await verificaAzioneAutomazione({ ...(anteprima.azione ?? {}), tipo: nomeOspite, toolCallId: c.id, ...(cartaSempre ? { [CARTA_SEMPRE]: true } : {}) },
                                     { chiediApprovazioneFn, segnaleStop })
                                 if (!verifica.consentito) {
@@ -23816,7 +23839,7 @@ export async function talosLavora({
                                     esito = `REFUSED. ${verifica.motivo}`
                                 }
                             }
-                            if (via) {
+                            if (via) { permessoDelNucleo.parte()
                                 /* Fase 8, cura 2 (01/11 sera): solo per `app_settings`, l'ospite sa se la carta NON c'era (Accesso pieno) ⇒
                                    «confermato da nessuno»; chi ha detto sì a una carta lo sa chi ospita, per `toolCallId`. Il sì resta `true`. */
                                 const fatto = await ospiteFn(nomeOspite, argomentiOspite, { fase: 'esegui', toolCallId: c.id, ...(impostazioni ? { senzaCarta } : {}) })
@@ -23915,9 +23938,9 @@ export async function talosLavora({
                 }
                 else if (ATTREZZI_FLUSSI.includes(nome)) {
                     /* G1 flussi L2 pezzo (b), 17/12/2026 (contratto AVVISO L2 §1 e §3): la guida è una lettura e risponde anche in Piano;
-                       il lancio in Piano si rifiuta con la forma comune (`rifiutoDellaModalitaPiano`) senza chiamare l'ospite; fuori dal
-                       Piano chiede all'ospite l'anteprima, e finché carta e lancio non arrivano (pezzi c e d) si ferma con un codice fisso. */
-                    if (agentRole === 'child' || typeof onFlussoFn !== 'function') {
+                       il lancio in Piano si rifiuta con la forma comune (`rifiutoDellaModalitaPiano`) senza chiamare l'ospite. */
+                    const flussi = flussiDellOspite(onFlussoFn, flussiFn)
+                    if (agentRole === 'child' || !flussi) {
                         esito = `REFUSED. ${nome} requires the root agent with a workflow program host. Nothing was started.`
                     }
                     else if (nome === 'workflow_guide') {
@@ -23950,20 +23973,16 @@ export async function talosLavora({
                      * G1 flussi L2 pezzo (d2), 17/12/2026 (contratto AVVISO L2 §1, §3, §5; giudice, 5 condizioni). Dopo il primo controllo
                      *   dell'ospite: (1) giro a secco nello stesso recinto QuickJS del run vero, tetti corti (condizione 3: un ciclo infinito è
                      *   un rifiuto motivato, mai un server fermo); (2) senza un ospite che sa avviare (`avvio: true` nell'anteprima) resta il
-                     *   rifiuto «non ancora», senza carta; (3) «sempre» = impronta + cartella risolta + tetti approvati (`flussi-sempre.mjs`,
-                     *   condizione 1): coperto ⇒ 0 carte; altrimenti UNA carta dalla strada delle automazioni (`verificaAzioneAutomazione`), con
-                     *   CARTA_SEMPRE perché un sì automatico non la apra, e con la chiave che il registro scrive se la persona dice «sempre»
-                     *   (pezzo d3); (4) l'avvio all'ospite porta solo programma, argomenti, impronta, stima e chi ha detto sì: nessun consenso
-                     *   per gli attrezzi dei figli (condizione 2), e il nucleo non scrive nei consensi della sessione. Il Piano è già rifiutato
-                     *   sopra, prima dell'ospite, anche per un rilancio coperto da «sempre» (condizione 4).
-                     *   Fonti: hermes-agent-2026-12-02/tools/computer_use/tool.py:87-89; codex-2026-12-02/codex-rs/protocol/src/protocol.rs:4658-4660;
-                     *   claude-code-2026-12-02/CHANGELOG.md:1923.
+                     *   rifiuto «non ancora», senza carta; (3) «sempre» (`flussi-sempre.mjs`, condizione 1) o Accesso pieno ORA (legge dell'owner
+                     *   12/10/2026, `flussi-accesso-pieno.mjs`) ⇒ 0 carte; altrimenti UNA carta (`verificaAzioneAutomazione`), con CARTA_SEMPRE
+                     *   perché un sì automatico non la apra, e con la chiave che il registro scrive se la persona dice «sempre» (pezzo d3);
+                     *   (4) l'avvio porta solo programma, argomenti, impronta, stima e chi ha detto sì: nessun consenso per gli attrezzi dei figli
+                     *   (condizione 2). Il Piano è già rifiutato sopra, anche per un rilancio coperto da «sempre» (condizione 4). Fonti: nei due moduli.
                      */
                     async function lanciaFlussoConCarta(anteprima, toolCallId) {
-                        const { provaASecco } = await import('../workflow/flussi-prova.mjs')
                         const prezzo = typeof anteprima.stimaPerAgenteUsd === 'number' && Number.isFinite(anteprima.stimaPerAgenteUsd) && anteprima.stimaPerAgenteUsd > 0
                             ? { stimaPerAgenteUsd: anteprima.stimaPerAgenteUsd } : {}
-                        const secco = await provaASecco({ programma: argomenti.programma, argomenti: argomenti.argomenti ?? null, ...prezzo, signal: segnaleStop })
+                        const secco = await flussi.provaASecco({ programma: argomenti.programma, argomenti: argomenti.argomenti ?? null, ...prezzo, signal: segnaleStop })
                         if (secco?.ok !== true) {
                             const consiglio = typeof secco?.suggerimento === 'string' && secco.suggerimento ? ` ${secco.suggerimento}` : ''
                             return `REFUSED. The dry run stopped the program [${secco?.motivo ?? 'WORKFLOW_DRY_RUN_FAILED'}]: ${secco?.messaggio ?? 'no reason given'}.${consiglio} Nothing was started.`
@@ -23976,15 +23995,19 @@ export async function talosLavora({
                         }
                         // cura C1 (MEDIO 4a): anche gli argomenti entrano nella chiave del «sempre» (impronta del JSON stabile)
                         const parti = { impronta: secco.impronta, argomenti: argomenti.argomenti ?? null, cartella, agentiMax: secco.agentiMax, maxUsd: secco.costoStimato.maxUsd }
-                        let carta = 'sempre'
-                        if (!sempreCopreFlusso(consensiSessione, parti)) {
+                        const coperto = flussi.sempreCopreFlusso(consensiSessione, parti) === true // solo un `true` vero evita la carta
+                        const adesso = coperto ? {} : flussi.flussoInAccessoPieno({ livelloDelGiro: livelloAccesso, livelloLetto, permessiCorrentiFn, modalitaOperativaCorrenteFn, giroCreazione, segnaleStop })
+                        if (adesso?.rifiuto) return `REFUSED. ${adesso.rifiuto} Nothing was started.`
+                        const pieno = adesso?.pieno === true
+                        let carta = pieno ? flussi.cartaAccessoPieno : 'sempre'
+                        if (!coperto && !pieno) {
                             const azione = { ...(anteprima.azione && typeof anteprima.azione === 'object' ? anteprima.azione : {}), tipo: 'workflow_run', toolCallId,
-                                nome: typeof argomenti.nome === 'string' ? argomenti.nome : undefined, ...riassunto, sempreFlusso: chiaveSempreFlusso(parti), [CARTA_SEMPRE]: true }
+                                nome: typeof argomenti.nome === 'string' ? argomenti.nome : undefined, ...riassunto, sempreFlusso: flussi.chiaveSempreFlusso(parti), [CARTA_SEMPRE]: true }
                             const verifica = await verificaAzioneAutomazione(azione, { chiediApprovazioneFn, segnaleStop })
                             if (!verifica.consentito) return `REFUSED. ${verifica.motivo} Nothing was started.`
                             carta = 'persona'
                         }
-                        const avviato = await onFlussoFn({
+                        permessoDelNucleo.parte(); const avviato = await onFlussoFn({
                             fase: 'avvio', programma: argomenti.programma, argomenti: argomenti.argomenti,
                             nome: typeof argomenti.nome === 'string' ? argomenti.nome : undefined, toolCallId, impronta: secco.impronta, stima, carta,
                         })
@@ -23992,7 +24015,7 @@ export async function talosLavora({
                             const motivo = typeof avviato?.messaggio === 'string' && avviato.messaggio.trim() ? avviato.messaggio : 'the program host did not start the run.'
                             return `REFUSED. ${motivo} Nothing was started.`
                         }
-                        return JSON.stringify({ runId: avviato.runId, stato: typeof avviato.stato === 'string' ? avviato.stato : 'avviato', ...riassunto, carta })
+                        return JSON.stringify({ runId: avviato.runId, stato: typeof avviato.stato === 'string' ? avviato.stato : 'avviato', ...riassunto, carta, ...(pieno ? { nota: flussi.notaAccessoPieno } : {}) })
                     }
                 }
                 else if (nome === 'workflow_plan_propose') {
@@ -24034,8 +24057,8 @@ export async function talosLavora({
                                riceve la storia del giro FINO a questa chiamata (l'assistant con i suoi tool_calls e gli esiti già
                                arrivati) per salvarla: se il processo muore, la risposta data dopo il riavvio riparte da qui.
                                Una copia dell'array: le righe che il giro aggiunge dopo non devono cambiare ciò che si salva. */
-                            const rispostaUtente = await chiediDomandaFn(questions, { toolCallId: c.id, messaggi: [...messaggi] })
-                            esito = JSON.stringify(rispostaUtente)
+                            const rispostaUtente = await chiediDomandaFn(questions, { toolCallId: c.id, messaggi: [...messaggi], rimandabile: true })
+                            esito = JSON.stringify(rispostaUtente); cartaRimandata = eRimandata(rispostaUtente)
                             /* R-53 bis, revisione del Blocco 21: una risposta è un messaggio della persona. Una domanda annullata, saltata o scaduta no. */
                             /* P018 in 0.2.2, reviewer A RA-09: the same holds for the No of the turn (an answer can be «yes, do it») */
                             if (rispostaUtente?.status === 'answered') { comandoRosso = false; comandiDelGiro.clear(); noDelGiro.clear(); noAlloStrumentoDelGiro.clear() } // long tasks, B: an answer is a message of the person
@@ -24048,12 +24071,10 @@ export async function talosLavora({
                     }
                 }
                 else if (nome === 'present_plan') {
-                    /*
-                     * ⛔ 24/09/2026, decisioni owner 36-39 — il giro si ferma sulla scheda del piano; la scelta arriva dal registro.
-                     *   «procedi…»: LO STESSO giro esce dal Piano (modo, livello di permesso, lista degli attrezzi), come ExitPlanMode.
-                     *   «continua a pianificare»: resta in Piano con la correzione. «conversazione pulita»: il lavoro va in una sessione
-                     *   nuova, qui il modello chiude. Il registro riceve la storia fino a questa chiamata per la ripresa dopo un riavvio.
-                     */
+                    /* ⛔ 24/09/2026, decisioni owner 36-39 — il giro si ferma sulla scheda del piano; la scelta arriva dal registro.
+                       «procedi…»: LO STESSO giro esce dal Piano (modo, livello di permesso, lista degli attrezzi), come ExitPlanMode.
+                       «continua a pianificare»: resta in Piano con la correzione. «conversazione pulita»: il lavoro va in una sessione
+                       nuova, qui il modello chiude. Il registro riceve la storia fino a questa chiamata per la ripresa dopo un riavvio. */
                     if (agentRole !== 'child' && modalitaOperativa === 'piano' && typeof presentaPianoFn !== 'function') {
                         esito = 'REFUSED. Nobody can approve a plan in this session: write the full plan in your answer.' // CLI, decima revisione
                     }
@@ -24063,14 +24084,10 @@ export async function talosLavora({
                     else {
                         try {
                             const piano = validaPiano(argomenti?.plan)
-                            const scelta = await presentaPianoFn({ plan: piano, toolCallId: c.id, messaggi: [...messaggi] })
+                            const scelta = await presentaPianoFn({ plan: piano, toolCallId: c.id, messaggi: [...messaggi], rimandabile: true })
                             esito = esitoPianoPerIlModello(scelta, { conPassi: offreIPassi })
-                            if (scelta?.decisione === 'procedi-con-conferma' || scelta?.decisione === 'procedi-accetta-modifiche') {
-                                modalitaOperativa = 'normale'
-                                modalitaAllAvvio = 'normale'
-                                if (Object.hasOwn(scelta, 'livelloAccesso')) livelloAccesso = scelta.livelloAccesso
-                                attrezziOpenAI = attrezziDopoIlPiano(livelloAccesso)
-                            }
+                            cartaRimandata = eRimandata(scelta) // riga 316, N1e-E3: resta in Piano, e prima si legge la persona
+                            applicaLaSceltaDelPiano(scelta)
                         }
                         catch (rotto) {
                             esito = `present_plan failed [${rotto?.code ?? 'PLAN_FAILED'}]: ${rotto instanceof Error ? rotto.message : String(rotto)}`
@@ -24329,7 +24346,7 @@ export async function talosLavora({
                             ...(cartellaEsplicita ? { cartella: argomenti.cartella } : {}), ...(modelloChiesto ? { modello: modelloChiesto } : {}),
                             ...(!compitiDelGruppo && agenteChiesto && agenteChiesto !== 'talos' ? { modello: agenteChiesto } : {}),
                             ...(agentiDellaCarta.length ? { modello: agentiDellaCarta.join(', ') } : {}),
-                        }, { coordinazione, chiediApprovazioneFn, segnaleStop })
+                        }, { coordinazione, chiediApprovazioneFn, segnaleStop }); if (avvio.consentito) permessoDelNucleo.parte()
                         if (!avvio.consentito) {
                             erroreTool = true
                             rifiutoDellaChiamata = datiDelRifiuto({ codice: 'DELEGATION_NOT_ALLOWED', ritentabile: false, motivo: avvio.motivo })
@@ -24608,14 +24625,11 @@ export async function talosLavora({
             }
             } // chiude l'else di motivoBloccoPreHook (vedi sopra, inizio del ciclo)
 
-            /*
-             * ⭐⭐⭐ FASE A (hook) — post_tool_call, notify-only per questa
-             * fetta (stesso principio dei webhook Hermes: "outbound
-             * webhooks cannot block tool calls... the response body is
-             * ignored"). Chiamato per OGNI attrezzo, incluse le letture e
-             * un'azione bloccata dal pre-hook — un ascoltatore vede sempre
-             * l'esito FINALE, mai un buco nella sequenza degli eventi.
-             */
+            /* riga 316, N1e-E5c: carta rimandata. Un punto solo per ogni strumento: né un rifiuto né un no della persona, e le altre chiamate non partono */
+            const rimandata = permessoDelNucleo.esitoDi(c)
+            if (rimandata) { esito = rimandata; erroreTool = false; rifiutoDellaChiamata = null; cartaRimandata = true }
+            /* ⭐⭐⭐ FASE A (hook) — post_tool_call, solo notifica (come i webhook Hermes: "outbound webhooks cannot block tool calls... the
+               response body is ignored"). Per OGNI attrezzo, incluse le letture e un'azione bloccata dal pre-hook: l'esito FINALE, mai un buco. */
             if (hookFn) {
                 try { await hookFn({ tipo: 'post_tool_call', azione: nome, esito, giro, ...perHook }) }
                 catch { /* notify-only: un ascoltatore che lancia non tocca il verdetto già deciso */ }
@@ -24637,11 +24651,9 @@ export async function talosLavora({
             /* il no della persona: DECLINED, e il passo non è un guasto (Tester R2-R4). Revisione del 03/11 pomeriggio, D4: PRIMA delle guardie,
                che leggevano ancora REFUSED (tre no di fila erano «a loop», e la nota delle chiamate identiche rimandava il REFUSED). Per loro
                un no non è un fallimento e nemmeno un passo avanti: non ha cambiato niente. */
-            let dettoNo = false
-            {
-                const no = nome === 'delega_sottotask' ? null : comeNoDellaPersona(typeof esito === 'string' ? esito : null)
-                if (no) { esito = no; erroreTool = false; dettoNo = true }
-            }
+            const no = nome === 'delega_sottotask' ? null : comeNoDellaPersona(typeof esito === 'string' ? esito : null)
+            const dettoNo = Boolean(no || rimandata) // una carta rimandata, per le guardie, conta come il no: niente è cambiato
+            if (no) { esito = no; erroreTool = false }
             const fallitoOsservato = (giriInTondo || stessoAttrezzo || registroDeiTentativi)
                 ? (typeof erroreTool === 'boolean' ? erroreTool : esitoFallito(conConfine(nome, esito, { segna: false })))
                 : Boolean(erroreTool)
@@ -24697,11 +24709,12 @@ export async function talosLavora({
             if (notaStesso) esito = `${esito}\n\n${notaStesso}` // testo di TALOS, dopo il risultato e fuori dal confine (Hermes: in coda)
             if (notaRegistro) esito = `${esito}\n\n${notaRegistro}` // L1 1.2, testo di TALOS in coda, fuori dal confine
             /* C16: testo di TALOS, fuori dal confine dei dati, una volta sola */
-            if (notaPermessiCambiati) { esito = `${notaPermessiCambiati}\n\n${esito}`; notaPermessiCambiati = null }
+            if (notaPermessiCambiati && !rimandata) { esito = `${notaPermessiCambiati}\n\n${esito}`; notaPermessiCambiati = null }
             if (notaAliasDellaChiamata) { esito = `${notaAliasDellaChiamata}\n\n${esito}`; notaAliasDellaChiamata = null } // L1, fuori dal confine
+            if (rimandata) esito = rimandata // N1e-E5c: il testo esatto, senza confine né note; quelle da dire una volta aspettano il prossimo esito
             /* R-21 D3 (owner 29/10/2026 notte, come Claude Code «notified if it exits while you are still working»): la fine di un comando
                in sottofondo di questo turno, detta col primo esito dopo, in coda e fuori dal confine dei dati — una volta sola */
-            if (!c[CHIAMATA_INTERNA]) { // CodeMode: la nota va al modello, non allo script che la butterebbe
+            if (!c[CHIAMATA_INTERNA] && !rimandata) { // CodeMode: la nota va al modello, non allo script che la butterebbe
                 const fini = noteDegliSfondiFiniti()
                 if (fini.length) esito = `${esito}\n\n${fini.join('\n')}`
             }
@@ -24733,13 +24746,13 @@ export async function talosLavora({
                 /* view_image (contratto 27/10/2026, punto 8): l'immagine guardata, per la miniatura nella riga — riferimento, formato e misure,
                    mai i byte; lo stesso evento arriva al dispositivo collegato */
                 ...(immaginiDellaChiamata && !notaRipetizione ? { immagini: immaginiDellaChiamata.map(({ riferimento, mime, larghezza, altezza }) => ({ riferimento, mime, larghezza, altezza })) } : {}) })
-            if (fermatoPerGiriInTondo) return 'ferma'
+            if (fermatoPerGiriInTondo || riparazioneCreazioneEsaurita) return 'ferma'
             return 'avanti'
         }
         /* Long tasks, A: the groups of THIS answer only — a call of another answer never takes their card */
-        gruppiDiFuoriDellaRisposta = gruppiDelleChiamateDiFuori(chiamate.filter(c => !rifiutiArgomenti.has(c)))
+        gruppiDiFuoriDellaRisposta = gruppiDelleChiamateDiFuori(chiamate.filter(c => !rifiutiArgomenti.has(c))); cartaRimandata = false
         caratteriDelleUsciteNelTurno = 0 // M8: il budget delle uscite vale per le chiamate di UNA risposta del modello (Hermes `enforce_turn_budget`)
-        for (const c of chiamate) {
+        for (const c of chiamate) { if (cartaRimandata) { nonEseguitaDopoLaCarta(c, { giro, messaggi, onGiro }); continue } // riga 316, N1e: una per id, e il messaggio entra dopo tutti gli esiti
             segnaTappa(idSonde, giroDelTetto, 'strumento-inizio', { strumento: c.function?.name })
             const passoDelloStrumento = await eseguiChiamata(c)
             segnaTappa(idSonde, giroDelTetto, 'strumento-fine', { strumento: c.function?.name })
@@ -24749,7 +24762,7 @@ export async function talosLavora({
 
         /* Giri in tondo: la persona (o nessuno) ha detto di fermarsi. Le chiamate rimaste hanno comunque il loro esito: la
            conversazione resta valida, come in ogni altro fermo. */
-        if (fermatoPerGiriInTondo) {
+        if (fermatoPerGiriInTondo || riparazioneCreazioneEsaurita) {
             const gia = new Set(messaggi.filter((m) => m.role === 'tool').map((m) => m.tool_call_id))
             for (const c of chiamate) {
                 if (gia.has(c.id)) continue
@@ -24783,18 +24796,11 @@ export async function talosLavora({
 
         /*
          * ⛔⛔⛔ LA RETE DI SICUREZZA, DICHIARATA PER QUELLO CHE È — 08/09/2026.
-         * La causa prima della valanga sta a monte (vedi la doc di
-         * `consumaFlussoSSE`): il decoder del server locale ripete la stessa
-         * chiamata finché qualcuno non chiude la connessione. Da qui non si
-         * cura il modello; si può solo NON far finta di niente. Il flusso è
-         * già stato chiuso a metà, le copie in più non sono entrate in
-         * conversazione, e le prime — che sono lavoro vero — sono state
-         * eseguite. Quello che resta è dirlo, e fermare il giro invece di
-         * rilanciare un contesto pieno di copie identiche (nella sessione
-         * misurata: 398 esiti, UNO SOLO distinto — il carburante perfetto
-         * perché il giro dopo degeneri peggio).
-         * ⛔ Non è un tetto sul numero di attrezzi: un giro con tante chiamate
-         * DIVERSE non passa mai di qui.
+         * La causa prima della valanga sta a monte (vedi la doc di `consumaFlussoSSE`): il decoder del server locale ripete la stessa
+         * chiamata finché qualcuno non chiude la connessione. Il flusso è già stato chiuso a metà, le copie in più non sono entrate in
+         * conversazione, le prime (lavoro vero) sono state eseguite. Resta dirlo, e fermare il giro invece di rilanciare un contesto
+         * pieno di copie identiche (nella sessione misurata: 398 esiti, UNO SOLO distinto).
+         * ⛔ Non è un tetto sul numero di attrezzi: un giro con tante chiamate DIVERSE non passa mai di qui.
          */
         if (ripetizione) {
             risposteRipetuteNelGiro += 1
@@ -24825,21 +24831,7 @@ export async function talosLavora({
          * ⛔ Il blocco di fine turno (zero chiamate, sopra) resta com'è: un messaggio accodato mentre il modello scrive
          *   solo testo esce da lì, una volta sola.
          */
-        if (!segnaleStop?.aborted) {
-            for (;;) {
-                let messaggioInCoda = null
-                try {
-                    messaggioInCoda = vocePiena(codaMessaggiFn?.() ?? null)
-                }
-                catch {
-                    messaggioInCoda = null // stessa disciplina del blocco di fine turno: una coda che lancia è vuota
-                }
-                if (!messaggioInCoda) break
-                comandoRosso = false // R-53: la persona ha parlato, vince lei
-                comandiDelGiro.clear()
-                await consegnaVoceInCoda(messaggioInCoda)
-            }
-        }
+        await consegnaLaCoda()
 
     }
     } catch (errore) {
@@ -24858,7 +24850,7 @@ export async function talosLavora({
         throw errore
     }
     /* R-21 D3: il turno è finito — una fine di sfondo non ancora detta va all'ospite, che la mette in coda (C06) */
-    finally { chiudiGliSfondiDelTurno() }
+    finally { correzioneDelGiro?.finisci(); chiudiGliSfondiDelTurno() }
 
     /*
      * ⛔⛔ LEVA 3: I GIRI CHE FINISCONO, E LO DICONO.
@@ -24891,6 +24883,8 @@ export async function talosLavora({
          * sbagliato — la stessa lezione del 429 letto come «fallito».
          */
         /* Giri in tondo: lo stesso esito della valanga (`ripetizione`), con la frase di QUESTO guasto. */
+        : riparazioneCreazioneEsaurita
+            ? { esito: 'ripetizione', detto: 'Automatic page edits stopped after repeated failures or the repair limit. The draft was not submitted.' }
         : fermatoPerGiriInTondo
             ? {
                 esito: 'ripetizione',

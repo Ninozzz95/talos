@@ -81,6 +81,14 @@ test('CONSUMO-ROTTA: si riconosce solo #/board/consumo, con o senza la sessione;
   assert.equal(leggiRottaConsumo(''), null);
 });
 
+test('CONSUMO-PAGINA-SENZA-MISURA: con sole richieste senza misura la pagina lo dice e non mostra zeri', async () => {
+  const { radice, p } = banco({ leggi: () => ({ chiamate: 0, eventiScartati: 1, fermati: 0, totali: chiamata({}), riassunto: { chiamate: 0 } }) });
+  await p.apri(null);
+  assert.equal(testo(radice.querySelector('.fascia')), '1 richiesta senza misura');
+  assert.match(testo(radice), /TALOS non ha ricevuto i token usati/u);
+  assert.equal(radice.querySelectorAll('.carta').length, 0);
+});
+
 test('CONSUMO-PAGINA: la pagina del bozzetto C, coi dati della rotta, nell ordine delle carte', async () => {
   const { schermo, radice, p, letture } = banco();
   await p.apri(null);

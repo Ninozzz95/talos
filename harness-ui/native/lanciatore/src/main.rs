@@ -20,6 +20,11 @@
 //! ereditabile): un comando non può scrivere righe finte al nucleo. Il nucleo scrive al lanciatore solo sulla maniglia 4 (misurato il
 //! 13/11/2026: il figlio la legge; anche lei non ereditabile, un comando non può chiudere il proprio gruppo per finta), e il lanciatore
 //! risponde `{"ferma":true|false}` sul canale.
+//! ⛔ Limiti scritti (revisione d'attacco del 19/12/2026, solo detti): le maniglie non ereditate NON bastano contro un comando che
+//! vuole mentire. Gira con lo stesso utente del lanciatore, quindi può aprirlo (PROCESS_DUP_HANDLE) e copiarsi canale ed entrata con
+//! `DuplicateHandle`: righe finte al nucleo e «ferma» per finta restano possibili. E il Job senza breakaway non è una gabbia: un
+//! comando esce dal gruppo facendo partire un programma da un altro processo (WMI `Win32_Process.Create`, un'attività pianificata,
+//! un servizio COM fuori processo); lì Stop non arriva. Il Job segue i nipoti onesti, non ferma chi vuole scappare.
 //! Se il Job non si crea, la shell parte lo stesso e la prima riga dice `"nipoti":false` col motivo (ripiego detto). Se il Job
 //! c'è e Windows non crea la shell DENTRO di lui, si risponde `{"errore":"avvio"}` e il nucleo fa partire il comando come prima.
 //! ⛔ La riga `avvio` si scrive PRIMA di far ripartire la shell, e se non si riesce a scriverla la shell non riparte (giro di cura del
@@ -42,14 +47,16 @@ mod win {
     use windows_sys::Win32::System::Environment::GetCommandLineW;
     use windows_sys::Win32::System::IO::{CreateIoCompletionPort, GetQueuedCompletionStatus, OVERLAPPED};
     use windows_sys::Win32::System::JobObjects::{
-        CreateJobObjectW, IsProcessInJob, JobObjectAssociateCompletionPortInformation, JobObjectBasicProcessIdList,
-        JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
-        JOBOBJECT_ASSOCIATE_COMPLETION_PORT, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        CreateJobObjectW, IsProcessInJob, JobObjectAssociateCompletionPortInformation, JobObjectBasicAccountingInformation,
+        JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+        TerminateJobObject, JOBOBJECT_ASSOCIATE_COMPLETION_PORT, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows_sys::Win32::System::Threading::{
         CreateProcessW, DeleteProcThreadAttributeList, ExitProcess, GetExitCodeProcess, GetProcessId, GetProcessTimes, GetStartupInfoW,
-        InitializeProcThreadAttributeList, OpenProcess, ResumeThread, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+        InitializeProcThreadAttributeList, OpenProcess, QueryFullProcessImageNameW, ResumeThread, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
         CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE, PROCESS_INFORMATION,
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
         PROC_THREAD_ATTRIBUTE_JOB_LIST, STARTF_USESHOWWINDOW, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
@@ -343,28 +350,42 @@ mod win {
                     continue;
                 }
                 if riga == b"ferma" {
-                    FERMA_IN_CORSO.store(true, Ordering::SeqCst);
-                    let chiuso = match job {
-                        Some(j) if !guasti::attivo("termina") && TerminateJobObject(j, 1) != 0 => true,
+                    // basso 1 (revisione d'attacco, 19/12/2026): il lucchetto si prende PRIMA di ogni colpo, e il filo principale lo
+                    // prende prima di uscire (`aspetta_ferma`). Prima era un segno messo dopo la lettura: senza Job, la shell uscita da
+                    // sola poteva far uscire il processo a metà di un «ferma» appena letto (presi vivi, risposta persa). Se il filo
+                    // principale l'ha già preso, il processo sta uscendo: questo «ferma» non parte, e il nucleo vede l'uscita.
+                    // basso (rilettura avversaria, 19/12/2026): un lucchetto avvelenato vale «preso», come nel filo principale
+                    let _ferma = FERMA.lock().unwrap_or_else(|e| e.into_inner());
+                    // «Risparmia le finestre» (owner 19/12/2026): le app con una finestra VERA restano, il resto si chiude come prima
+                    let esito = match job {
+                        Some(j) if !guasti::attivo("termina") => ferma_risparmiando_le_finestre(j, GetProcessId(shell)),
+                        _ => None,
+                    };
+                    let chiuso = match (job, &esito) {
+                        (_, Some(e)) => e.chiuso,
+                        (Some(j), None) if !guasti::attivo("termina") && TerminateJobObject(j, 1) != 0 => true,
                         // ⛔ ripiego (cura dei gialli, 13/11/2026): il gruppo che non si chiude da qui si chiude con l'ultima maniglia,
                         // cioè con questo processo, se «muore con me» si riaccende (KILL_ON_JOB_CLOSE, vedi `muore_con_me`)
-                        Some(j) if !guasti::attivo("riaggancia") && muore_con_me(j, true) => {
+                        (Some(j), None) if !guasti::attivo("riaggancia") && muore_con_me(j, true) => {
                             canale.scrivi("{\"ferma\":true}");
                             ExitProcess(1);
                         }
                         // ⛔ terzo ripiego (cura unica dei gialli, 13/11/2026, revisore A): Windows rifiuta anche di rilegare il gruppo.
                         // Prima la risposta era `false` e, dopo «sfondo» (KILL_ON_JOB_CLOSE già tolto), il nucleo chiudeva il lanciatore
                         // e i programmi restavano tutti accesi. Ora si chiudono uno per uno i membri che Windows conferma nel Job.
-                        Some(j) => chiudi_membri_del_job(j),
-                        None => chiudi_albero_senza_job(shell),
+                        (Some(j), None) => chiudi_membri_del_job(j),
+                        (None, None) => chiudi_albero_senza_job(shell),
                     };
                     // solo nelle prove (quinto giro, mutante R-b): la risposta trattenuta, così il filo principale vede SEMPRE il gruppo
                     // vuoto prima che sia scritta, e deve aspettarla (`aspetta_ferma`)
                     if let Some(ms) = guasti::tarda() {
                         std::thread::sleep(Duration::from_millis(ms));
                     }
-                    canale.scrivi(if chiuso { "{\"ferma\":true}" } else { "{\"ferma\":false}" });
-                    FERMA_IN_CORSO.store(false, Ordering::SeqCst);
+                    // medio 3: la risposta dice QUALI app restano aperte (pid, exe, titolo), o che le finestre si sono sacrificate
+                    canale.scrivi(&match &esito {
+                        Some(e) => e.riga(),
+                        None => format!("{{\"ferma\":{chiuso}}}"),
+                    });
                 } else if riga == b"sfondo" {
                     // strada Codex: il nucleo ha mandato il comando in sottofondo, che deve sopravvivere a TALOS chiuso o aggiornato
                     if let Some(j) = job {
@@ -376,16 +397,285 @@ mod win {
         }
     }
 
-    /// ⛔ Il terzo ripiego di «ferma» (cura unica dei gialli, 13/11/2026): né `TerminateJobObject` né «muore con me» riescono. Si legge
-    /// l'elenco dei PID del Job (`JobObjectBasicProcessIdList`: «the process identifier list for a job object», documentazione letta il
-    /// 13/11/2026) e ogni PID si apre e si colpisce SOLO se `IsProcessInJob` dice che quella maniglia è nel NOSTRO Job: un numero
-    /// ridato a un estraneo fra l'elenco e `OpenProcess` non è nel Job e non si tocca. Come Codex (`codex-rs/utils/pty/src/win/job.rs:314`:
-    /// «A listed PID can be reused before OpenProcess. Only signal confirmed job members.»), con un nuovo giro per i figli nati intanto
-    /// (`:288-289`). Questo processo non è nel suo Job (è nel Job del node): non si colpisce mai da solo. Vero se il Job resta vuoto.
-    unsafe fn chiudi_membri_del_job(job: HANDLE) -> bool {
+    /// ⛔ Cura di sicurezza (rilettura avversaria ROSSA, 19/12/2026, alto 1): prima contava come «app» QUALUNQUE finestra di primo
+    /// livello visibile, anche 1x1 fuori schermo, trasparente o velata: bastava per sfuggire allo Stop con tutto l'albero. Ora una
+    /// finestra è VERA solo se la persona la vede davvero: visibile, non di sola console, non finestra degli attrezzi (niente pulsante
+    /// nella barra), non velata (`DWMWA_CLOAKED` == 0), non trasparente (`WS_EX_LAYERED` con alfa almeno `ALFA_MIN`), almeno
+    /// `LATO_MIN` e almeno in parte su un monitor (`MonitorFromRect`). Ogni dubbio (una API che non risponde) vale «non vera»: si chiude.
+    /// ⛔ Giro 3 (rilettura 2, 19/12/2026, M1): una finestra minimizzata NON è vera (prima valeva il suo posto da aperta: invisibile alla
+    /// persona, salvava l'albero); nemmeno una `LWA_COLORKEY` (il colore chiave la rende trasparente senza alfa), né una con una regione
+    /// (`GetWindowRgnBox`) sotto `LATO_MIN`. La misura vale sull'INTERSEZIONE fra finestra, regione e area di lavoro del monitor
+    /// (`GetMonitorInfoW`, `rcWork`): un pixel sullo schermo non basta più. Prezzo scritto: Chrome vero minimizzato si chiude, e la
+    /// risposta lo dice (`minimizzate`, la riga del nucleo lo legge).
+    /// user32 e dwmapi si aprono SOLO qui, allo Stop: ogni avvio del lanciatore resta senza (velocità V1). `None` se non si aprono.
+    pub(crate) struct Finestra {
+        h: usize,
+        pid: u32,
+        titolo: String,
+    }
+    const LATO_MIN: (i32, i32) = (200, 100);
+    const ALFA_MIN: u8 = 64;
+    /// La finestra deve restare vera da quando arriva lo Stop fino a `VISIBILE_DA_MS` dopo (stessa finestra, stesso processo).
+    const VISIBILE_DA_MS: u64 = 3_000;
+    /// L'attesa unica dopo tutti i colpi: chi non è morto entro questo tempo fa scattare `TerminateJobObject` (le finestre si sacrificano).
+    const ATTESA_COLPI_MS: u64 = 500;
+
+    // Le API di Windows che servono a `vera()`, in una struct di puntatori: allo Stop vengono da user32 e dwmapi, nelle prove
+    // (`prove_vera`) da funzioni finte. Stesso codice, nessun cambio di comportamento (cura del mutante «minimizzata», 19/12/2026).
+    type Di = unsafe extern "system" fn(HWND) -> i32;
+    type Testo = unsafe extern "system" fn(HWND, *mut u16, i32) -> i32;
+    type DiChi = unsafe extern "system" fn(HWND, *mut u32) -> u32;
+    type Rett = unsafe extern "system" fn(HWND, *mut RECT) -> i32;
+    type Lungo = unsafe extern "system" fn(HWND, i32) -> i32;
+    type Strato = unsafe extern "system" fn(HWND, *mut u32, *mut u8, *mut u32) -> i32;
+    type Monitor = unsafe extern "system" fn(*const RECT, u32) -> *mut c_void;
+    type Velo = unsafe extern "system" fn(HWND, u32, *mut c_void, u32) -> i32;
+    type InfoMonitor = unsafe extern "system" fn(*mut c_void, *mut InfoDelMonitor) -> i32;
+    #[repr(C)]
+    struct InfoDelMonitor {
+        cb: u32,
+        monitor: RECT,
+        lavoro: RECT,
+        segni: u32,
+    }
+    struct Api {
+        visibile: Di,
+        icona: Di,
+        classe: Testo,
+        testo: Testo,
+        di_chi: DiChi,
+        rett: Rett,
+        lungo: Lungo,
+        strato: Strato,
+        monitor: Monitor,
+        velo: Velo,
+        regione: Rett,
+        info_monitor: InfoMonitor,
+        trovate: Vec<Finestra>,
+        minimizzate: Vec<u32>,
+    }
+    const GWL_EXSTYLE: i32 = -20;
+    const WS_EX_TOOLWINDOW: u32 = 0x80;
+    const WS_EX_LAYERED: u32 = 0x8_0000;
+    const LWA_COLORKEY: u32 = 1;
+    const LWA_ALPHA: u32 = 2;
+    const DWMWA_CLOAKED: u32 = 14;
+    const MONITOR_DEFAULTTONULL: u32 = 0;
+    /// L'intersezione di due rettangoli (vuota se non si toccano: lati negativi tagliati a 0 da `abbastanza`).
+    fn incrocia(a: &RECT, b: &RECT) -> RECT {
+        RECT { left: a.left.max(b.left), top: a.top.max(b.top), right: a.right.min(b.right), bottom: a.bottom.min(b.bottom) }
+    }
+    fn abbastanza(r: &RECT) -> bool {
+        r.right - r.left >= LATO_MIN.0 && r.bottom - r.top >= LATO_MIN.1
+    }
+    unsafe fn vera(a: &Api, h: HWND) -> bool {
+        if (a.visibile)(h) == 0 {
+            return false;
+        }
+        let mut classe = [0u16; 32];
+        let n = (a.classe)(h, classe.as_mut_ptr(), classe.len() as i32).max(0) as usize;
+        let nome = String::from_utf16_lossy(&classe[..n.min(classe.len())]);
+        if nome == "ConsoleWindowClass" || nome == "PseudoConsoleWindow" {
+            return false;
+        }
+        let ex = (a.lungo)(h, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_TOOLWINDOW != 0 {
+            return false;
+        }
+        if ex & WS_EX_LAYERED != 0 {
+            let (mut chiave, mut alfa, mut modi) = (0u32, 0u8, 0u32);
+            // fallisce con UpdateLayeredWindow (alfa per punto, ignoto): non vera
+            // M1: COLORKEY senza alfa sfuggiva al controllo dell'alfa
+            if (a.strato)(h, &mut chiave, &mut alfa, &mut modi) == 0 || modi & LWA_COLORKEY != 0 || (modi & LWA_ALPHA != 0 && alfa < ALFA_MIN) {
+                return false;
+            }
+        }
+        let mut velata = 1u32;
+        if (a.velo)(h, DWMWA_CLOAKED, &mut velata as *mut u32 as *mut c_void, 4) != 0 || velata != 0 {
+            return false;
+        }
+        // M1: minimizzata = invisibile alla persona (il suo posto da aperta non conta più)
+        if (a.icona)(h) != 0 {
+            return false;
+        }
+        let mut r = core::mem::zeroed::<RECT>();
+        if (a.rett)(h, &mut r) == 0 || !abbastanza(&r) {
+            return false;
+        }
+        // M1: una regione (`SetWindowRgn`) taglia ciò che si vede; la sua scatola è relativa all'angolo della finestra.
+        // 0 = ERROR (nessuna regione): vale la finestra intera
+        let mut scatola = core::mem::zeroed::<RECT>();
+        if (a.regione)(h, &mut scatola) != 0 {
+            let spostata = RECT { left: r.left + scatola.left, top: r.top + scatola.top, right: r.left + scatola.right, bottom: r.top + scatola.bottom };
+            r = incrocia(&r, &spostata);
+            if !abbastanza(&r) {
+                return false;
+            }
+        }
+        // M1: almeno LATO_MIN DENTRO l'area di lavoro del monitor che la contiene di più, non un pixel
+        let m = (a.monitor)(&r, MONITOR_DEFAULTTONULL);
+        if m.is_null() {
+            return false;
+        }
+        let mut info = core::mem::zeroed::<InfoDelMonitor>();
+        info.cb = core::mem::size_of::<InfoDelMonitor>() as u32;
+        (a.info_monitor)(m, &mut info) != 0 && abbastanza(&incrocia(&r, &info.lavoro))
+    }
+
+    /// Prove di `vera()` con un'Api finta: una finestra grande, aperta, opaca, dentro l'area di lavoro di un monitor finto (1920x1040).
+    /// Ogni prova cambia UN solo puntatore. Le finestre vere non bastano per la minimizzata: Windows la sposta a (-32000,-32000) e
+    /// la scartano già il lato e il monitor (mutante «minimizzata» vivo al giro 3).
+    #[cfg(test)]
+    mod prove_vera {
+        use super::*;
+        unsafe extern "system" fn si(_: HWND) -> i32 {
+            1
+        }
+        unsafe extern "system" fn no(_: HWND) -> i32 {
+            0
+        }
+        unsafe extern "system" fn classe(_: HWND, _: *mut u16, _: i32) -> i32 {
+            0
+        }
+        unsafe extern "system" fn di_chi(_: HWND, p: *mut u32) -> u32 {
+            *p = 7;
+            1
+        }
+        unsafe extern "system" fn grande(_: HWND, r: *mut RECT) -> i32 {
+            *r = RECT { left: 100, top: 100, right: 900, bottom: 700 };
+            1
+        }
+        unsafe extern "system" fn senza_stile(_: HWND, _: i32) -> i32 {
+            0
+        }
+        unsafe extern "system" fn a_strati(_: HWND, _: i32) -> i32 {
+            WS_EX_LAYERED as i32
+        }
+        unsafe extern "system" fn opaca(_: HWND, _: *mut u32, alfa: *mut u8, modi: *mut u32) -> i32 {
+            *alfa = 255;
+            *modi = LWA_ALPHA;
+            1
+        }
+        unsafe extern "system" fn chiave(_: HWND, k: *mut u32, alfa: *mut u8, modi: *mut u32) -> i32 {
+            *k = 0x00FF_00FF;
+            *alfa = 255;
+            *modi = LWA_COLORKEY;
+            1
+        }
+        unsafe extern "system" fn uno_schermo(_: *const RECT, _: u32) -> *mut c_void {
+            1usize as *mut c_void
+        }
+        unsafe extern "system" fn scoperta(_: HWND, _: u32, v: *mut c_void, _: u32) -> i32 {
+            *(v as *mut u32) = 0;
+            0
+        }
+        unsafe extern "system" fn senza_regione(_: HWND, _: *mut RECT) -> i32 {
+            0
+        }
+        unsafe extern "system" fn regione_piccola(_: HWND, s: *mut RECT) -> i32 {
+            *s = RECT { left: 0, top: 0, right: 10, bottom: 10 };
+            2
+        }
+        unsafe extern "system" fn lavoro(_: *mut c_void, i: *mut InfoDelMonitor) -> i32 {
+            (*i).monitor = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+            (*i).lavoro = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };
+            1
+        }
+        fn aperta() -> Api {
+            Api {
+                visibile: si,
+                icona: no,
+                classe,
+                testo: classe,
+                di_chi,
+                rett: grande,
+                lungo: senza_stile,
+                strato: opaca,
+                monitor: uno_schermo,
+                velo: scoperta,
+                regione: senza_regione,
+                info_monitor: lavoro,
+                trovate: Vec::new(),
+                minimizzate: Vec::new(),
+            }
+        }
+        fn e_vera(a: Api) -> bool {
+            unsafe { vera(&a, 1usize as HWND) }
+        }
+        #[test]
+        fn la_finestra_finta_aperta_e_vera() {
+            assert!(e_vera(aperta()));
+            assert!(e_vera(Api { lungo: a_strati, ..aperta() }), "a strati ma opaca: vera");
+        }
+        #[test]
+        fn minimizzata_non_e_vera_anche_grande_sullo_schermo() {
+            assert!(!e_vera(Api { icona: si, ..aperta() }));
+        }
+        #[test]
+        fn col_colore_chiave_non_e_vera() {
+            assert!(!e_vera(Api { lungo: a_strati, strato: chiave, ..aperta() }));
+        }
+        #[test]
+        fn con_una_regione_piccola_non_e_vera() {
+            assert!(!e_vera(Api { regione: regione_piccola, ..aperta() }));
+        }
+    }
+
+    unsafe fn finestre_vere() -> Option<(Vec<Finestra>, Vec<u32>)> {
+        type Enum = unsafe extern "system" fn(Option<unsafe extern "system" fn(HWND, LPARAM) -> i32>, LPARAM) -> i32;
+        unsafe extern "system" fn una(h: HWND, l: LPARAM) -> i32 {
+            let a = &mut *(l as *mut Api);
+            let mut pid = 0u32;
+            if vera(a, h) && (a.di_chi)(h, &mut pid) != 0 && pid != 0 {
+                // B2: il titolo INTERO (fino a 512): il nucleo copre i segreti e taglia a 80 solo dopo
+                let mut t = [0u16; 512];
+                let n = (a.testo)(h, t.as_mut_ptr(), t.len() as i32).max(0) as usize;
+                let titolo = String::from_utf16_lossy(&t[..n.min(t.len())]);
+                a.trovate.push(Finestra { h: h as usize, pid, titolo });
+            } else if (a.visibile)(h) != 0 && (a.icona)(h) != 0 && ((a.lungo)(h, GWL_EXSTYLE) as u32) & WS_EX_TOOLWINDOW == 0 {
+                // M1: una finestra minimizzata si chiude, e la risposta lo dice
+                if (a.di_chi)(h, &mut pid) != 0 && pid != 0 && !a.minimizzate.contains(&pid) {
+                    a.minimizzate.push(pid);
+                }
+            }
+            1
+        }
+        let apri = |n: &str| LoadLibraryW(con_zero(n.encode_utf16().collect()).as_ptr());
+        let (u, d) = (apri("user32.dll"), apri("dwmapi.dll"));
+        if u.is_null() || d.is_null() {
+            return None;
+        }
+        macro_rules! f {
+            ($m:expr, $n:literal) => {
+                core::mem::transmute(GetProcAddress($m, concat!($n, "\0").as_ptr())?)
+            };
+        }
+        let enumera: Enum = f!(u, "EnumWindows");
+        let mut api = Api {
+            visibile: f!(u, "IsWindowVisible"),
+            icona: f!(u, "IsIconic"),
+            classe: f!(u, "GetClassNameW"),
+            testo: f!(u, "GetWindowTextW"),
+            di_chi: f!(u, "GetWindowThreadProcessId"),
+            rett: f!(u, "GetWindowRect"),
+            lungo: f!(u, "GetWindowLongW"),
+            strato: f!(u, "GetLayeredWindowAttributes"),
+            monitor: f!(u, "MonitorFromRect"),
+            velo: f!(d, "DwmGetWindowAttribute"),
+            regione: f!(u, "GetWindowRgnBox"),
+            info_monitor: f!(u, "GetMonitorInfoW"),
+            trovate: Vec::new(),
+            minimizzate: Vec::new(),
+        };
+        enumera(Some(una), &mut api as *mut Api as LPARAM);
+        Some((api.trovate, api.minimizzate))
+    }
+
+    /// I PID del Job (`JobObjectBasicProcessIdList`), con la lista che cresce finché li contiene tutti. `None` se non si leggono.
+    unsafe fn membri_del_job(job: HANDLE) -> Option<Vec<u32>> {
         const TESTA: usize = core::mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList) / core::mem::size_of::<usize>();
         let mut lista = vec![0usize; 64];
-        for _giro in 0..20 {
+        loop {
             let letto = QueryInformationJobObject(
                 job,
                 JobObjectBasicProcessIdList,
@@ -395,18 +685,301 @@ mod win {
             ) != 0;
             let testa = &*(lista.as_ptr() as *const JOBOBJECT_BASIC_PROCESS_ID_LIST);
             let (assegnati, nella_lista) = (testa.NumberOfAssignedProcesses as usize, testa.NumberOfProcessIdsInList as usize);
-            if !letto || nella_lista < assegnati {
-                if lista.len() >= 1 << 16 {
-                    return false;
-                }
-                let nuova = (lista.len() * 2).max(TESTA + assegnati + 8);
-                lista.resize(nuova, 0);
-                continue;
+            if letto && nella_lista >= assegnati {
+                return Some(lista[TESTA..TESTA + nella_lista].iter().map(|&p| p as u32).collect());
             }
-            if assegnati == 0 {
+            if lista.len() >= 1 << 16 {
+                return None;
+            }
+            let nuova = (lista.len() * 2).max(TESTA + assegnati + 8);
+            lista.resize(nuova, 0);
+        }
+    }
+
+    /// L'ora di nascita di un processo aperto (FILETIME in 100 ns): confronta padre e figlio contro i PID ridati.
+    /// Basso (rilettura avversaria, 19/12/2026): `None` se Windows non la dice; prima valeva 0, e un padre «nato a 0» passava sempre.
+    unsafe fn nascita(h: HANDLE) -> Option<u64> {
+        let mut t = [core::mem::zeroed::<FILETIME>(); 4];
+        let [a, b, c, d] = &mut t;
+        if GetProcessTimes(h, a, b, c, d) == 0 {
+            return None;
+        }
+        let v = (u64::from(t[0].dwHighDateTime) << 32) | u64::from(t[0].dwLowDateTime);
+        (v != 0).then_some(v)
+    }
+
+    /// Adesso, nella stessa unità di `nascita` (FILETIME: 100 ns dal 1601).
+    fn adesso() -> u64 {
+        let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        116_444_736_000_000_000 + d.as_secs() * 10_000_000 + u64::from(d.subsec_nanos()) / 100
+    }
+
+    /// Il percorso dell'eseguibile, in minuscolo (`QueryFullProcessImageNameW`, forma Win32). `None` se non si legge.
+    unsafe fn percorso(h: HANDLE) -> Option<String> {
+        let mut b = [0u16; 1024];
+        let mut n = b.len() as u32;
+        (QueryFullProcessImageNameW(h, 0, b.as_mut_ptr(), &mut n) != 0).then(|| String::from_utf16_lossy(&b[..(n as usize).min(b.len())]).to_lowercase())
+    }
+
+    /// Un membro del NOSTRO Job, aperto e confermato (`IsProcessInJob`): la maniglia resta aperta finché serve, così il suo PID non
+    /// si ridà a un estraneo, e il PID di una finestra letta DOPO l'apertura è lo stesso processo.
+    struct Membro {
+        pid: u32,
+        h: HANDLE,
+        nato: Option<u64>,
+        exe: Option<String>,
+    }
+    unsafe fn apri_membri(job: HANDLE) -> Option<Vec<Membro>> {
+        let mut fuori = Vec::new();
+        for p in membri_del_job(job)? {
+            let h = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, 0, p);
+            let mut dentro = 0;
+            if !h.is_null() && IsProcessInJob(h, job, &mut dentro) != 0 && dentro != 0 {
+                fuori.push(Membro { pid: p, h, nato: nascita(h), exe: percorso(h) });
+            } else if !h.is_null() {
+                CloseHandle(h);
+            }
+        }
+        Some(fuori)
+    }
+    unsafe fn chiudi_maniglie(membri: &[Membro]) {
+        for m in membri {
+            CloseHandle(m.h);
+        }
+    }
+    unsafe fn fotografia() -> Vec<(u32, u32)> {
+        let mut coppie = Vec::new();
+        let foto = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if valida(foto) {
+            let mut e = core::mem::zeroed::<PROCESSENTRY32W>();
+            e.dwSize = core::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut ok = Process32FirstW(foto, &mut e) != 0;
+            while ok {
+                coppie.push((e.th32ProcessID, e.th32ParentProcessID));
+                ok = Process32NextW(foto, &mut e) != 0;
+            }
+            CloseHandle(foto);
+        }
+        coppie
+    }
+
+    /// Chi si risparmia: un membro nato PRIMA dello Stop, mai la shell del comando, con una finestra VERA; oppure un suo discendente
+    /// nato prima dello Stop con lo STESSO eseguibile, catena per catena (i renderer e la GPU di Chrome sono chrome.exe come lui).
+    /// Un figlio con un altro eseguibile (un `ping -t` sotto una finestra) si chiude. Nascita o percorso illeggibili: si chiude.
+    fn da_risparmiare(m: &[Membro], fin: &[Finestra], padri: &[(u32, u32)], shell: u32, t_stop: u64) -> Vec<bool> {
+        let prima = |i: usize| m[i].pid != shell && m[i].nato.is_some_and(|n| n < t_stop);
+        (0..m.len())
+            .map(|i| {
+                let mut q = i;
+                for _ in 0..64 {
+                    if !prima(q) {
+                        return false;
+                    }
+                    if fin.iter().any(|f| f.pid == m[q].pid) {
+                        return true;
+                    }
+                    let Some(&(_, padre)) = padri.iter().find(|&&(x, _)| x == m[q].pid) else { return false };
+                    let Some(j) = m.iter().position(|x| x.pid == padre && padre != m[q].pid) else { return false };
+                    let nati_in_fila = matches!((m[j].nato, m[q].nato), (Some(a), Some(b)) if a <= b);
+                    if !nati_in_fila || m[j].exe.is_none() || m[j].exe != m[q].exe {
+                        return false;
+                    }
+                    q = j;
+                }
+                false
+            })
+            .collect()
+    }
+
+    /// Tutti i colpi insieme, senza attese fra l'uno e l'altro (medio 2: lo Stop torna atomico).
+    unsafe fn colpisci(membri: &[Membro], salvi: &[bool]) {
+        for (m, &s) in membri.iter().zip(salvi) {
+            // solo nelle prove: un processo che rifiuta di morire (FIN-8)
+            if !s && !guasti::attivo("immortale") {
+                TerminateProcess(m.h, 1);
+            }
+        }
+    }
+
+    /// Una stringa JSON di soli caratteri ASCII (il resto in `\uXXXX`): la riga non si spezza mai a metà di un carattere.
+    pub(crate) fn json(s: &str) -> String {
+        let mut o = String::from("\"");
+        for c in s.chars() {
+            match c {
+                '"' => o.push_str("\\\""),
+                '\\' => o.push_str("\\\\"),
+                ' '..='~' => o.push(c),
+                _ => c.encode_utf16(&mut [0u16; 2]).iter().for_each(|u| o.push_str(&format!("\\u{u:04x}"))),
+            }
+        }
+        o.push('"');
+        o
+    }
+
+    /// L'esito di uno Stop che ha guardato le finestre: `risparmiate` sono le righe JSON delle app lasciate vive, `sfondo` quanti loro
+    /// figli senza finestra restano (M2: la riga li conta), `minimizzate` gli eseguibili chiusi con una finestra minimizzata (M1).
+    /// `sacrificate`: perché si è chiuso tutto, finestre comprese (`colpi`, o `appoggio` se «muore con me» non si accende).
+    pub(crate) struct Esito {
+        chiuso: bool,
+        sacrificate: Option<&'static str>,
+        risparmiate: Vec<String>,
+        sfondo: usize,
+        minimizzate: Vec<String>,
+    }
+    impl Esito {
+        /// La risposta a «ferma» (medio 3, giro 3).
+        pub(crate) fn riga(&self) -> String {
+            let mut o = format!("{{\"ferma\":{}", self.chiuso);
+            if let Some(m) = self.sacrificate {
+                o += &format!(",\"sacrificate\":true,\"motivo\":{}", json(m));
+            }
+            if !self.risparmiate.is_empty() {
+                o += &format!(",\"risparmiate\":[{}],\"sfondo\":{}", self.risparmiate.join(","), self.sfondo);
+            }
+            if !self.minimizzate.is_empty() {
+                o += &format!(",\"minimizzate\":[{}]", self.minimizzate.iter().map(|e| json(e)).collect::<Vec<_>>().join(","));
+            }
+            o + "}"
+        }
+    }
+    unsafe fn chiudi_tutto(job: HANDLE) -> bool {
+        TerminateJobObject(job, 1) != 0 || chiudi_membri_del_job(job)
+    }
+    unsafe fn sacrifica(job: HANDLE, motivo: &'static str) -> Esito {
+        Esito { chiuso: chiudi_tutto(job), sacrificate: Some(motivo), risparmiate: Vec::new(), sfondo: 0, minimizzate: Vec::new() }
+    }
+    /// Nessuna app da risparmiare: lo Stop di prima (`None`), o il Job intero con la riga delle minimizzate chiuse (M1).
+    unsafe fn chiudi_coi_minimizzati(job: HANDLE, minimizzate: Vec<String>) -> Option<Esito> {
+        (!minimizzate.is_empty()).then(|| Esito { chiuso: chiudi_tutto(job), sacrificate: None, risparmiate: Vec::new(), sfondo: 0, minimizzate })
+    }
+    /// B1 (rilettura 2, 19/12/2026): «morti» sull'INSIEME dei PID, non sul numero: ogni PID rimasto nel Job è un risparmiato. Prima un
+    /// risparmiato uscito da solo e un nato intanto davano lo stesso numero, e il nato sopravviveva allo Stop.
+    pub(crate) fn solo_tenuti(nel_job: &[u32], tenuti: &[u32]) -> bool {
+        nel_job.iter().all(|p| tenuti.contains(p))
+    }
+    fn nome_exe(m: &Membro) -> &str {
+        m.exe.as_deref().unwrap_or("").rsplit('\\').next().unwrap_or("")
+    }
+
+    /// ⛔ «Risparmia le finestre» (owner 19/12/2026, riga 155, PC 0.2.10), curato dopo la rilettura avversaria ROSSA (19/12/2026).
+    /// Stop chiude il comando ma NON le app con una finestra VERA (`finestre_vere`) aperte prima dello Stop: la persona non perde
+    /// schede né lavoro. Mai la shell del comando. Il resto si chiude, figli senza finestra compresi, salvo quelli con lo stesso
+    /// eseguibile dell'app (`da_risparmiare`).
+    /// I 3 secondi: si guarda all'arrivo dello Stop e di nuovo `VISIBILE_DA_MS` dopo; vale solo una finestra vera tutte e due le volte
+    /// (stessa finestra, stesso processo). Niente fili né user32 mentre il comando gira (velocità V1): costa 3 s solo allo Stop di un
+    /// comando che ha aperto finestre. Al primo sguardo si chiude subito tutto ciò che non è candidato.
+    /// ⛔ Atomico (medio 2): «muore con me» (KILL_ON_JOB_CLOSE) si RIACCENDE all'inizio, così un lanciatore chiuso a metà chiude tutto;
+    /// se Windows rifiuta (B5, giro 3) si chiude TUTTO subito e la risposta dice `sacrificate` col motivo `appoggio`. I colpi partono
+    /// tutti insieme, poi un'attesa unica (`ATTESA_COLPI_MS`); se nel Job resta un PID che non è dei risparmiati (un processo che non
+    /// muore, uno nato intanto) `TerminateJobObject` chiude tutto e la risposta dice `sacrificate`. «Muore con me» si toglie SOLO
+    /// quando restano soli i risparmiati, e dopo si ricontrolla una volta (B1).
+    /// `None`: nessuna app con finestra vera né minimizzata (lo Stop di prima, il Job intero), o elenchi illeggibili al primo sguardo.
+    unsafe fn ferma_risparmiando_le_finestre(job: HANDLE, shell: u32) -> Option<Esito> {
+        let (t_stop, inizio) = (adesso(), Instant::now());
+        let riacceso = {
+            let _a = APPOGGIO.lock().unwrap_or_else(|e| e.into_inner());
+            FERMA_IN_CORSO.store(true, Ordering::SeqCst); // da qui il filo principale non toglie più l'appoggio (`sgancia`)
+            // solo nelle prove: Windows che rifiuta di riaccendere «muore con me» (FIN-18)
+            let ok = !guasti::attivo("riaccendi") && muore_con_me(job, true);
+            if ok {
+                SGANCIATO.store(false, Ordering::SeqCst);
+            }
+            ok
+        };
+        if !riacceso {
+            return Some(sacrifica(job, "appoggio"));
+        }
+        let membri = apri_membri(job)?;
+        let Some((prime, min_prime)) = finestre_vere() else {
+            chiudi_maniglie(&membri);
+            return None;
+        };
+        // M1: gli eseguibili (mai la shell) con una finestra minimizzata al primo sguardo: se si chiudono, la risposta lo dice
+        let minimizzati: Vec<(u32, String)> =
+            membri.iter().filter(|m| m.pid != shell && min_prime.contains(&m.pid)).map(|m| (m.pid, nome_exe(m).to_string())).collect();
+        let dire = |tenuti: &[u32]| {
+            let mut v: Vec<String> = minimizzati.iter().filter(|(p, _)| !tenuti.contains(p)).map(|(_, e)| e.clone()).collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        let salvi = da_risparmiare(&membri, &prime, &fotografia(), shell, t_stop);
+        if !salvi.contains(&true) {
+            chiudi_maniglie(&membri);
+            return chiudi_coi_minimizzati(job, dire(&[]));
+        }
+        colpisci(&membri, &salvi);
+        chiudi_maniglie(&membri);
+        if let Some(resto) = Duration::from_millis(VISIBILE_DA_MS).checked_sub(inizio.elapsed()) {
+            std::thread::sleep(resto);
+        }
+        let Some(membri) = apri_membri(job) else { return Some(sacrifica(job, "colpi")) };
+        let seconde: Vec<Finestra> = finestre_vere()
+            .map(|(f, _)| f)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|f| prime.iter().any(|p| p.h == f.h && p.pid == f.pid))
+            .collect();
+        let salvi = da_risparmiare(&membri, &seconde, &fotografia(), shell, t_stop);
+        let tenuti: Vec<u32> = membri.iter().zip(&salvi).filter(|&(_, &s)| s).map(|(m, _)| m.pid).collect();
+        if tenuti.is_empty() {
+            chiudi_maniglie(&membri);
+            return chiudi_coi_minimizzati(job, dire(&[]));
+        }
+        colpisci(&membri, &salvi);
+        // le maniglie dei membri restano aperte fino all'ultimo controllo: i PID dei risparmiati non si ridanno intanto
+        let soli = || membri_del_job(job).is_some_and(|v| solo_tenuti(&v, &tenuti));
+        let fine = Instant::now() + Duration::from_millis(ATTESA_COLPI_MS);
+        let mut morti = soli();
+        while !morti && Instant::now() < fine {
+            std::thread::sleep(Duration::from_millis(10));
+            morti = soli();
+        }
+        let mut risparmiate = Vec::new();
+        for m in membri.iter().filter(|m| tenuti.contains(&m.pid)) {
+            if let Some(f) = seconde.iter().find(|f| f.pid == m.pid) {
+                let cartella = m.exe.as_deref().and_then(|e| e.rsplit_once('\\')).map_or("", |(c, _)| c);
+                risparmiate.push(format!(
+                    "{{\"pid\":{},\"exe\":{},\"cartella\":{},\"titolo\":{}}}",
+                    m.pid,
+                    json(nome_exe(m)),
+                    json(cartella),
+                    json(&f.titolo)
+                ));
+            }
+        }
+        let sfondo = tenuti.len() - risparmiate.len();
+        let esito = if !morti {
+            sacrifica(job, "colpi")
+        } else {
+            let tolto = {
+                let _a = APPOGGIO.lock().unwrap_or_else(|e| e.into_inner());
+                togli_appoggio(job) // il solo posto che lo toglie (LANC-16), qui sotto il lucchetto dell'appoggio
+            };
+            if !tolto {
+                sacrifica(job, "appoggio") // con l'appoggio acceso le finestre morirebbero col lanciatore: si dice adesso
+            } else if !soli() {
+                sacrifica(job, "colpi") // B1: un nato fra l'ultimo sguardo e l'appoggio tolto sopravviverebbe allo Stop
+            } else {
+                Esito { chiuso: true, sacrificate: None, risparmiate, sfondo, minimizzate: dire(&tenuti) }
+            }
+        };
+        chiudi_maniglie(&membri);
+        Some(esito)
+    }
+
+    /// ⛔ Il terzo ripiego di «ferma» (cura unica dei gialli, 13/11/2026): né `TerminateJobObject` né «muore con me» riescono. Si legge
+    /// l'elenco dei PID del Job (`JobObjectBasicProcessIdList`: «the process identifier list for a job object», documentazione letta il
+    /// 13/11/2026) e ogni PID si apre e si colpisce SOLO se `IsProcessInJob` dice che quella maniglia è nel NOSTRO Job: un numero
+    /// ridato a un estraneo fra l'elenco e `OpenProcess` non è nel Job e non si tocca. Come Codex (`codex-rs/utils/pty/src/win/job.rs:314`:
+    /// «A listed PID can be reused before OpenProcess. Only signal confirmed job members.»), con un nuovo giro per i figli nati intanto
+    /// (`:288-289`). Questo processo non è nel suo Job (è nel Job del node): non si colpisce mai da solo. Vero se il Job resta vuoto.
+    unsafe fn chiudi_membri_del_job(job: HANDLE) -> bool {
+        for _giro in 0..20 {
+            let Some(mut pid) = membri_del_job(job) else { return false };
+            if pid.is_empty() {
                 return true;
             }
-            let mut pid: Vec<u32> = lista[TESTA..TESTA + nella_lista].iter().map(|&p| p as u32).collect();
             pid.extend(guasti::falso_membro()); // solo nelle prove: un numero ridato a un estraneo fra l'elenco e OpenProcess
             for p in pid {
                 let h = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, 0, p);
@@ -430,14 +1003,37 @@ mod win {
     /// chiude prima la shell e poi i presi) e il filo principale vede l'albero vuoto o la shell uscita ed esce col processo intero: la
     /// risposta non arrivava al nucleo (1 volta su 5 col terzo ripiego) e, senza Job, i presi non ancora chiusi potevano restare.
     /// Prima di uscire il filo principale aspetta che «ferma» abbia finito, al massimo `ATTESA_FERMA_MS`.
-    static FERMA_IN_CORSO: AtomicBool = AtomicBool::new(false);
+    /// Basso 1 (19/12/2026): un lucchetto, non più un segno: il filo principale lo prende e lo TIENE fino all'uscita, così nessun
+    /// «ferma» comincia dopo di lui; uno già cominciato finisce prima (al massimo `ATTESA_FERMA_MS`).
+    static FERMA: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    static FERMA_PRESO: AtomicBool = AtomicBool::new(false);
+    /// Bassi (rilettura avversaria, 19/12/2026): l'attesa si fa UNA volta (senza Job prima erano 15 s e poi altri 15), e un lucchetto
+    /// avvelenato vale «preso» (prima l'attesa girava a vuoto fino al tetto).
+    static ATTESA_FATTA: AtomicBool = AtomicBool::new(false);
     const ATTESA_FERMA_MS: u64 = 15_000;
     fn aspetta_ferma() {
+        if ATTESA_FATTA.swap(true, Ordering::SeqCst) {
+            return;
+        }
         let inizio = Instant::now();
-        while FERMA_IN_CORSO.load(Ordering::SeqCst) && inizio.elapsed() < Duration::from_millis(ATTESA_FERMA_MS) {
-            std::thread::sleep(Duration::from_millis(2));
+        while !FERMA_PRESO.load(Ordering::SeqCst) && inizio.elapsed() < Duration::from_millis(ATTESA_FERMA_MS) {
+            match FERMA.try_lock() {
+                Ok(preso) => {
+                    core::mem::forget(preso); // tenuto fino a ExitProcess
+                    FERMA_PRESO.store(true, Ordering::SeqCst);
+                }
+                Err(std::sync::TryLockError::Poisoned(e)) => {
+                    core::mem::forget(e.into_inner());
+                    FERMA_PRESO.store(true, Ordering::SeqCst);
+                }
+                Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(2)),
+            }
         }
     }
+    /// Lo Stop e lo sgancio all'uscita della shell non si incrociano: chi tocca «muore con me» lo prende. Dall'inizio di uno Stop
+    /// (`FERMA_IN_CORSO`) l'appoggio lo decide solo lo Stop: si toglie quando i non risparmiati sono morti davvero (medio 2).
+    static APPOGGIO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    static FERMA_IN_CORSO: AtomicBool = AtomicBool::new(false);
     fn esci_dopo_ferma(codice: u32) -> ! {
         aspetta_ferma();
         unsafe { ExitProcess(codice) }
@@ -451,9 +1047,15 @@ mod win {
     /// shell (i programmi che il comando lascia accesi sopravvivono, come in Codex) o quando il nucleo manda il comando in sottofondo
     /// (riga `sfondo`: resta adottabile dopo un riavvio). Se Windows non lo toglie, una riga al nucleo (giro 3).
     unsafe fn sgancia(job: HANDLE, appoggio: bool, canale: &Canale) {
-        if appoggio && !SGANCIATO.swap(true, Ordering::SeqCst) && !muore_con_me(job, false) {
+        if appoggio && !togli_appoggio(job) {
             canale.scrivi(RIGA_SGANCIO_RIFIUTATO);
         }
+    }
+
+    /// Il solo posto che toglie l'appoggio, una volta: da `sgancia` e dallo Stop che risparmia le finestre (19/12/2026). Vero se è
+    /// già tolto o se Windows lo toglie adesso.
+    unsafe fn togli_appoggio(job: HANDLE) -> bool {
+        SGANCIATO.swap(true, Ordering::SeqCst) || muore_con_me(job, false)
     }
 
     /// ⛔ Senza Job (Windows l'ha rifiutato; cura dei gialli, 13/11/2026: prima lo Stop chiudeva solo la shell, e i suoi figli restavano
@@ -464,12 +1066,6 @@ mod win {
     /// muore fra la fotografia e `OpenProcess` col numero ridato a un processo nato DOPO la shell passerebbe il controllo della nascita.
     /// Vero se nessuno resta vivo. Un processo nato dopo la fotografia sotto un padre già chiuso resta (come `taskkill /T`).
     unsafe fn chiudi_albero_senza_job(shell: HANDLE) -> bool {
-        let nascita = |h: HANDLE| -> u64 {
-            let mut t = [core::mem::zeroed::<FILETIME>(); 4];
-            let [a, b, c, d] = &mut t;
-            GetProcessTimes(h, a, b, c, d);
-            (u64::from(t[0].dwHighDateTime) << 32) | u64::from(t[0].dwLowDateTime)
-        };
         let mut coppie: Vec<(u32, u32)> = Vec::new();
         let foto = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if valida(foto) {
@@ -486,7 +1082,7 @@ mod win {
             coppie.push((estraneo, GetProcessId(shell))); // solo nelle prove: un numero ridato, figlio della shell nella fotografia
         }
         let mut presi: Vec<HANDLE> = Vec::new();
-        let mut coda = vec![(GetProcessId(shell), nascita(shell))];
+        let mut coda = vec![(GetProcessId(shell), nascita(shell).unwrap_or(0))];
         while let Some((padre, nato)) = coda.pop() {
             for &(pid, ppid) in &coppie {
                 if ppid != padre || pid == padre || pid == 0 {
@@ -496,7 +1092,7 @@ mod win {
                 if h.is_null() {
                     continue;
                 }
-                let n = nascita(h);
+                let n = nascita(h).unwrap_or(0); // illeggibile: vale 0, nato prima del padre, non si prende (come prima)
                 if n < nato {
                     CloseHandle(h); // nato prima del padre: un PID riusato, non è suo
                     continue;
@@ -628,10 +1224,25 @@ mod win {
                 CloseHandle(h);
             }
 
-            WaitForSingleObject(pi.hProcess, INFINITE);
+            // basso 2 (revisione d'attacco, 19/12/2026): la porta riceve un messaggio per ogni processo che nasce o esce, e nessuno li
+            // leggeva finché la shell girava (una coda che cresce con ogni comando lungo). Si legge una volta al secondo; un «albero
+            // vuoto» letto qui si tiene.
+            let mut gia_vuoto = false;
+            if job.is_none() {
+                WaitForSingleObject(pi.hProcess, INFINITE);
+            }
+            while WaitForSingleObject(pi.hProcess, 1_000) != WAIT_OBJECT_0 {
+                let (mut tipo, mut chiave, mut sovrapposto) = (0u32, 0usize, null_mut::<OVERLAPPED>());
+                while GetQueuedCompletionStatus(porta, &mut tipo, &mut chiave, &mut sovrapposto, 0) != 0 {
+                    gia_vuoto |= tipo == MSG_ALBERO_VUOTO;
+                }
+            }
             // strada Codex: uscita la shell, i programmi che il comando ha lasciato accesi sopravvivono al lanciatore (`preserve_descendants`)
             if let Some(j) = job {
-                sgancia(j, appoggio, &canale);
+                let _a = APPOGGIO.lock().unwrap_or_else(|e| e.into_inner());
+                if !FERMA_IN_CORSO.load(Ordering::SeqCst) {
+                    sgancia(j, appoggio, &canale);
+                }
             }
             let mut codice = 0u32;
             GetExitCodeProcess(pi.hProcess, &mut codice);
@@ -640,11 +1251,23 @@ mod win {
                 canale.scrivi(&format!("{{\"uscita\":{codice},\"albero\":\"vuoto\"}}"));
                 esci_dopo_ferma(codice);
             }
+            // basso 2: «delivery to the completion port is not guaranteed» (documentazione di JOBOBJECT_ASSOCIATE_COMPLETION_PORT,
+            // letta il 19/12/2026). Prima un messaggio perso lasciava il lanciatore ad aspettare per sempre: ora al massimo 1 s a giro,
+            // e il conto dei processi attivi del Job dice se è vuoto anche senza il messaggio.
+            let vuoto_ora = || -> bool {
+                let mut conti = core::mem::zeroed::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>();
+                let dimensione = core::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32;
+                let letto = QueryInformationJobObject(job.unwrap_or(null_mut()), JobObjectBasicAccountingInformation,
+                    &mut conti as *mut _ as *mut c_void, dimensione, null_mut()) != 0;
+                letto && conti.ActiveProcesses == 0
+            };
             let aspetta_vuoto = |ms: u32| -> bool {
                 let mut tipo = 0u32;
                 let mut chiave = 0usize;
                 let mut sovrapposto: *mut OVERLAPPED = null_mut();
-                GetQueuedCompletionStatus(porta, &mut tipo, &mut chiave, &mut sovrapposto, ms) != 0 && tipo == MSG_ALBERO_VUOTO
+                gia_vuoto
+                    || (GetQueuedCompletionStatus(porta, &mut tipo, &mut chiave, &mut sovrapposto, ms.min(1_000)) != 0 && tipo == MSG_ALBERO_VUOTO)
+                    || vuoto_ora()
             };
             let inizio = Instant::now();
             let mut vuoto = false;
@@ -680,7 +1303,7 @@ fn main() {
 
 #[cfg(all(test, windows))]
 mod prove {
-    use super::win::{leggi_riga, maniglia_del_runtime_c, riga_avvio, RIGA_SGANCIO_RIFIUTATO};
+    use super::win::{leggi_riga, maniglia_del_runtime_c, riga_avvio, solo_tenuti, RIGA_SGANCIO_RIFIUTATO};
     fn w(s: &str) -> Vec<u16> {
         s.encode_utf16().collect()
     }
@@ -731,5 +1354,13 @@ mod prove {
             assert_eq!(maniglia_del_runtime_c(b.as_ptr(), b.len(), 5), None, "oltre n");
             assert_eq!(maniglia_del_runtime_c(b.as_ptr(), b.len() - 1, 3), None, "blocco corto");
         }
+    }
+    /// B1 (rilettura 2, 19/12/2026): stesso NUMERO di processi ma un PID diverso (un risparmiato uscito, un nato intanto) non è «morti».
+    #[test]
+    fn morti_sull_insieme_dei_pid_non_sul_numero() {
+        assert!(solo_tenuti(&[5, 7], &[5, 7]));
+        assert!(solo_tenuti(&[7], &[5, 7]), "un risparmiato uscito da solo va bene");
+        assert!(!solo_tenuti(&[5, 9], &[5, 7]), "stesso numero, un PID estraneo: non morti");
+        assert!(!solo_tenuti(&[5, 7, 9], &[5, 7]));
     }
 }

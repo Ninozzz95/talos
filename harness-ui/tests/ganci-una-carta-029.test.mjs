@@ -89,6 +89,10 @@ for (const [permessi, livello] of LIVELLI) {
     const comando = 'git -c core.fsmonitor=./talos-gancio-assente status';
     const esito = await giro(cartella, [comando], permessi, true);
     assert.equal(esito.livello, livello);
+    if (livello === 'accesso-pieno') { // owner 20/12/2026: la 46 non chiede più in Accesso pieno, la critica del pavimento resta
+      assert.deepEqual(esito.per(comando).map((a) => [a.ganciDiGit === true, Boolean(a.cancellazioneCritica)]), [[false, true]]);
+      return;
+    }
     // fsmonitor runs a program: second card since round 4
     assert.equal(esito.per(comando).length, 2, permessi);
     assert.equal(esito.per(comando)[0].ganciDiGit, true);
@@ -116,7 +120,9 @@ for (const [permessi] of LIVELLI.slice(0, 2)) {
   });
 }
 
-for (const [permessi] of LIVELLI) {
+/* In Accesso pieno (owner 20/12/2026: niente carta della 46, quella critica resta) la stessa coppia è solo VALUTATA, mai eseguita:
+   «GIT-SHELL comando misto con una cancellazione critica» in accesso-pieno-senza-carta-git.test.mjs. */
+for (const [permessi] of LIVELLI.slice(0, 2)) {
   test(`029, ${permessi}: ganci + cancellazione della cartella del progetto, la carta critica specifica arriva ancora; col no niente gira`, { skip: !gitPresente && 'git assente' }, async () => {
     const cartella = progetto();
     writeFileSync(join(cartella, 'tieni.txt'), 'x');
@@ -160,8 +166,8 @@ for (const [permessi] of LIVELLI.slice(0, 2)) {
   });
 }
 
-/* 3. Il no: una carta sola e niente gira. */
-for (const [permessi] of LIVELLI) {
+/* 3. Il no: una carta sola e niente gira. In Accesso pieno la 46 non chiede più (owner 20/12/2026): accesso-pieno-senza-carta-git.test.mjs. */
+for (const [permessi] of LIVELLI.slice(0, 2)) {
   test(`029, ${permessi}: col no alla carta della 46 niente gira e nessuna seconda carta`, { skip: !gitPresente && 'git assente' }, async () => {
     const cartella = progetto();
     const config = readFileSync(join(cartella, '.git', 'config'), 'utf8');

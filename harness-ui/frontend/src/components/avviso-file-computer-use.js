@@ -11,6 +11,7 @@
  * riusa lo stesso id per tutto il giro e rimanda solo se il contenuto cambia, C5).
  */
 import { t } from './lingua.js';
+import { aggiornaRigaAvvisoSenzaCarta, leggiAvvisoSenzaCarta, testiAvvisoSenzaCarta } from './avviso-senza-carta.js'; // owner 20/12/2026: la riga sorella, stessa porta
 
 export const EVENTO_FILE_COMPUTER_USE = 'talos.file-computer-use-ripristinati';
 /* le copie che il server tiene per file (COPIE_PER_FILE in src/computer-use/file-approvati.mjs); vale se l'evento non dice `max` */
@@ -25,6 +26,8 @@ const elenco = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' 
 
 /** Il valore dell'evento, ridotto ai casi; `null` se non è questo evento o non ha un id. */
 export function leggiAvvisoFileComputerUse(evento) {
+  const senzaCarta = leggiAvvisoSenzaCarta(evento);
+  if (senzaCarta) return senzaCarta;
   if (!evento || evento.type !== 'CUSTOM' || evento.name !== EVENTO_FILE_COMPUTER_USE) return null;
   const v = evento.value;
   if (!v || typeof v !== 'object' || typeof v.idAvviso !== 'string' || !v.idAvviso) return null;
@@ -50,6 +53,7 @@ export function leggiAvvisoFileComputerUse(evento) {
 
 /** Le parole della riga e dei dettagli, senza DOM (servono anche all'esportazione della conversazione). */
 export function testiAvvisoFileComputerUse(valore) {
+  if (valore?.senzaCarta === true) return testiAvvisoSenzaCarta(valore);
   const v = valore ?? {};
   let riga;
   if (v.chiusi) riga = t('chat.computerUseFiles.rowLocked');
@@ -79,8 +83,9 @@ function riempiDettagli(doc, dettagli, testi, valore) {
 }
 
 /** La riga nella conversazione: una per (chat, avviso); se c'è già si aggiorna al posto suo. */
-export function aggiornaRigaAvvisoFileComputerUse(container, valore, { sessionId, document: doc = container?.ownerDocument ?? globalThis.document, inserisci = null } = {}) {
+export function aggiornaRigaAvvisoFileComputerUse(container, valore, { sessionId, document: doc = container?.ownerDocument ?? globalThis.document, inserisci = null, annulla = null } = {}) {
   if (!container || !sessionId || !valore) return null;
+  if (valore.senzaCarta === true) return aggiornaRigaAvvisoSenzaCarta(container, valore, { sessionId, document: doc, inserisci, annulla });
   const chiave = `${sessionId}|${valore.idAvviso}`;
   const testi = testiAvvisoFileComputerUse(valore);
   for (const nodo of container.querySelectorAll('[data-avviso-file-computer-use]')) {

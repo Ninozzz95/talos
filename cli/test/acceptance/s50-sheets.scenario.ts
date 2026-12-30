@@ -25,15 +25,15 @@ test('s50 · /busy: the sheet as the mockup draws it; ↓ Enter chooses; the ✕
   try{
   await toComposer(t);
   await t.submit('/busy');
-  const sheet=await t.waitFor('the busy sheet',x=>x.text.includes('── While TALOS works, Enter… your choice for this project'),{timeout:10_000});
-  for(const row of [' › ● Queues the message','     sent when the turn ends; see and edit it in /queue','   ○ Steers the turn',' ↑/↓ move   enter use   esc close'])
+  const sheet=await t.waitFor('the busy sheet',x=>x.text.includes('── Messages while TALOS is working Applies to messages you send with Enter.'),{timeout:10_000});
+  for(const row of [' › ● Read as soon as the current step ends','     the same choice as in the TALOS app on this computer','   ○ Read when the work is done',' ↑/↓ move   enter use   esc close'])
     assert.ok(sheet.lines.some(line=>line.startsWith(row)),`the sheet shows «${row}»\n${sheet.text}`);
   t.press('down');t.press('enter');
-  await t.waitFor('chosen',x=>x.text.includes('While busy, Enter steers the turn')&&!x.text.includes('── While TALOS works'),{timeout:5_000});
+  await t.waitFor('chosen',x=>x.text.includes('Messages while TALOS is working: read when the work is done')&&!x.text.includes('── Messages while'),{timeout:5_000});
   await t.submit('/busy');
-  await t.waitFor('the sheet again, on its first row, with steer in use',x=>x.lines.some(line=>line.startsWith('   ● Steers the turn')),{timeout:10_000});
+  await t.waitFor('the sheet again, on its first row, with the end in use',x=>x.lines.some(line=>line.startsWith('   ● Read when the work is done')),{timeout:10_000});
   click(' ✕',1);
-  await t.waitFor('the ✕ closed it',x=>!x.text.includes('── While TALOS works'),{timeout:5_000});
+  await t.waitFor('the ✕ closed it',x=>!x.text.includes('── Messages while'),{timeout:5_000});
   }finally{await t.close();}
 });
 

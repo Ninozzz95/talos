@@ -1,3 +1,4 @@
+import { scordaCarta } from './carte-aperte-durante-il-lavoro.js';
 import { t, tn } from './lingua.js';
 
 /*
@@ -79,6 +80,7 @@ export function creaRigaPianoSostituito({ document = globalThis.document, card, 
   const stato = card.querySelector('.talos-plan-artifact__state');
   if (stato && card.hasAttribute('data-approvabile')) stato.textContent = t('chat.plan.superseded.state', { n: revisioneNuova });
   card.removeAttribute('data-approvabile');
+  scordaCarta(card); // riga 316: il piano sostituito non si sceglie più, la nota se ne va
   contenitore.append(card);
   apri.addEventListener('click', () => {
     const aperta = contenitore.hidden;

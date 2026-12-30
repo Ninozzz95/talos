@@ -31,7 +31,7 @@ async function compose(h:Hermetic,endpoints:Record<string,string>){
   const {createEnvironmentKeyConsent}=await import('../../src/provider/environment-keys.ts');
   writeProviderRuntime(h.paths,endpoints);
   createEnvironmentKeyConsent({dataRoot:h.paths.dataRoot,registry:REGISTRY,env:{}}).chooseProvider('openrouter');
-  return await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'openrouter:vendor/live-model-a',env:{...process.env},environmentKeys:'consent',keyring:fakeKeyring()} as any) as any;
+  return h.closeAtEnd(await composeTalosRuntime({repoRoot:REPO_ROOT,projectRoot:h.project,paths:h.paths,model:'openrouter:vendor/live-model-a',env:{...process.env},environmentKeys:'consent',keyring:fakeKeyring()} as any) as any);
 }
 
 test('RED 2: /provider shows a provider whose only key is benched as benched, with cause and until when, and a send is refused naming it with no request',async()=>hermetic(async h=>{

@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { talosLavora, verificaPermessoScrittura } from '../src/kernel/talosHarness.mjs'
 import { createSessionRegistry } from '../src/session-registry.mjs'
 import { attendiScritture } from '../src/session-store.mjs'
+import { FLUSSI_PER_IL_NUCLEO } from '../src/workflow/flussi-per-il-nucleo.mjs'
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs'
 
 const CON_TEMPO = { timeout: 60_000 }
@@ -66,7 +67,7 @@ async function corsaDelNucleo(cartella, compito, consensi, risposta) {
   const o = ospite()
   const c = carte(consensi, risposta)
   await talosLavora({ cartella, task: { consegna: compito.nome }, modello: 'm', chiave: 'k', fetchDiRete: rete(chiama(compito.programma), CONCLUSO),
-    strumentiEstesi: ['workflow_run', 'workflow_guide'], onFlussoFn: o.fn, chiediApprovazioneFn: c.fn, consensiSessione: consensi })
+    strumentiEstesi: ['workflow_run', 'workflow_guide'], flussiFn: FLUSSI_PER_IL_NUCLEO, onFlussoFn: o.fn, chiediApprovazioneFn: c.fn, consensiSessione: consensi })
   return { carte: c.viste.length, fermate: c.viste.length - (risposta === 'no' ? 0 : c.viste.length), avvii: o.avvii.length }
 }
 

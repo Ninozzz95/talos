@@ -16,6 +16,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { copiaConGliImport } from '../../tests/aiuto/copia-con-import.mjs';
+
 const modulo = () => import('../scripts/lanciatore-nel-pacchetto.mjs');
 const costruttore = () => import('../../scripts/costruisci-lanciatore.mjs');
 const HARNESS = fileURLToPath(new URL('../../', import.meta.url));
@@ -112,10 +114,7 @@ test('LNP-06 build locale con l impronta FISSATA nel riferimento: come iroh, l e
 /** Le risorse di un'app impacchettata, finte ma col nucleo VERO: `resources/harness-ui/src/kernel/lanciatore-windows.mjs`. */
 async function risorseFinte(t, b, { manifestLanciatore } = {}) {
   const risorse = join(b.dir, 'resources');
-  for (const file of ['src/kernel/lanciatore-windows.mjs', 'src/taskkill-di-sistema.mjs']) {
-    mkdirSync(join(risorse, 'harness-ui', file, '..'), { recursive: true });
-    copyFileSync(join(HARNESS, file), join(risorse, 'harness-ui', file));
-  }
+  copiaConGliImport({ radice: join(HARNESS, 'src'), ingresso: 'kernel/lanciatore-windows.mjs', destinazione: join(risorse, 'harness-ui', 'src') });
   const { copiaLanciatore } = await modulo();
   const lanciatore = manifestLanciatore ?? await copiaLanciatore({ ambiente: rilascio(b), native: b.native, destinazione: join(risorse, 'harness-ui', 'native') });
   writeFileSync(join(risorse, 'MANIFEST.json'), JSON.stringify({ schema: 'talos.desktop.package.v1', lanciatore, files: [] }));

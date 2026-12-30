@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { eseguiCompito, EVENTI, durataDelVolo } from '../src/computer-use/ciclo.mjs';
+import { DURATA_VOLO_MS } from '../src/computer-use/volo-del-cursore.mjs';
 import { PIENO_PRIMA_159 } from './computer-use-pieno-prima-159.mjs';
 import { creaOspiteComputerUse, NOME_COMPUTER_USE } from './freno-finto-029.mjs';
 import { conPrimoPiano } from './aiutante-primo-piano-finto.mjs'; // cure of 27/11: the task window in front, the screen redrawn
@@ -32,20 +33,16 @@ function porte({ risposte = [], guarda = () => schermo(), agisci = () => ({ esit
 const conFette = (extra = {}) => ({ attendi: async function (ms) { this.fette?.push?.(ms); }, ...extra });
 const annunci = (p) => p.eventi.filter((e) => e.nome === EVENTI.annuncio).map((e) => e.dati);
 
-test('CUR-01: durataDelVolo è pura: 850 senza un punto prima, 250 sul posto, cresce con la distanza fino a 850, 0 col moto ridotto', () => {
-  assert.equal(durataDelVolo(null, { x: 10, y: 10 }), 850, 'prima azione: origine ignota');
-  assert.equal(durataDelVolo({ x: 10, y: 10 }, { x: 10, y: 10 }), 250);
-  assert.equal(durataDelVolo({ x: 0, y: 0 }, { x: 100, y: 0 }), 370, '250 + 12·√100');
-  assert.equal(durataDelVolo({ x: 0, y: 0 }, { x: 0, y: 2500 }), 850, 'tetto');
-  let prima = 0;
-  for (const d of [0, 1, 4, 25, 100, 400, 900, 1600, 2500, 10_000]) {
-    const v = durataDelVolo({ x: 0, y: 0 }, { x: d, y: 0 });
-    assert.ok(v >= prima && v >= 250 && v <= 850, `monotona e dentro 250-850 a ${d}`); prima = v;
-  }
+/* owner 19/12: volo corto. Il volo dura circa 150 ms con o senza un punto prima (prima: da 250 a 850 secondo la distanza); 0 col moto ridotto. */
+test('CUR-01: durataDelVolo è pura: 150 con o senza un punto prima, a ogni distanza, 0 col moto ridotto', () => {
+  assert.equal(DURATA_VOLO_MS, 150);
+  assert.equal(durataDelVolo(null, { x: 10, y: 10 }), 150, 'prima azione: origine ignota');
+  assert.equal(durataDelVolo({ x: 10, y: 10 }, { x: 10, y: 10 }), 150);
+  for (const d of [0, 1, 4, 25, 100, 400, 900, 1600, 2500, 10_000]) assert.equal(durataDelVolo({ x: 0, y: 0 }, { x: d, y: 0 }), 150, `a ${d} px`);
   assert.equal(durataDelVolo({ x: 0, y: 0 }, { x: 900, y: 0 }, { ridotto: true }), 0);
   assert.equal(durataDelVolo(null, null, { ridotto: true }), 0);
-  assert.equal(durataDelVolo({ x: Number.NaN, y: 0 }, { x: 1, y: 1 }), 850, 'origine rotta = ignota');
-  assert.equal(durataDelVolo({ x: 0, y: 0 }, { x: 'a', y: 1 }), 850);
+  assert.equal(durataDelVolo({ x: Number.NaN, y: 0 }, { x: 1, y: 1 }), 150, 'origine rotta = ignota');
+  assert.equal(durataDelVolo({ x: 0, y: 0 }, { x: 'a', y: 1 }), 150);
 });
 
 test('CUR-02: i nomi degli eventi nuovi', () => {
@@ -63,11 +60,11 @@ test('CUR-03: l\'annuncio arriva dopo il passo «annuncio» e prima di agire, co
   assert.equal(a.length, 2);
   assert.deepEqual(a[0].finestra, FINESTRA);
   assert.deepEqual(a[0].punto, { x: 20, y: 15 });
-  assert.equal(a[0].durata, 850, 'la prima azione parte da un punto ignoto');
+  assert.equal(a[0].durata, 150, 'la prima azione parte da un punto ignoto (owner 19/12: volo corto)');
   assert.deepEqual(a[1].punto, { x: 120, y: 15 });
-  assert.equal(a[1].durata, 370, '100 px dal punto prima');
+  assert.equal(a[1].durata, 150, '100 px dal punto prima: volo corto anche qui');
   for (const x of a) { assert.equal(x.modo, 'sottofondo'); assert.ok(Number.isFinite(x.t0)); }
-  assert.equal(p.fette.reduce((s, v) => s + v, 0), 850 + 370, 'l\'attesa è la durata annunciata');
+  assert.equal(p.fette.reduce((s, v) => s + v, 0), 150 + 150, 'l\'attesa è la durata annunciata');
   assert.ok(p.fette.every((v) => v > 0 && v <= 50), 'a fette corte: lo Stop si sente entro 50 ms');
   const nomi = p.eventi.map((e) => (e.nome === EVENTI.passo ? `passo-${e.dati.fase}` : e.nome));
   const i = nomi.indexOf(EVENTI.annuncio);
@@ -80,7 +77,8 @@ test('CUR-04: tempo vero: il clic parte non prima di t0+durata', async () => {
   const r = await eseguiCompito({ testoDellaPersona: 'vai avanti', politica: PIENO, porte: p.porte });
   assert.equal(r.outcome, 'unverified');
   const ann = p.eventi.find((e) => e.nome === EVENTI.annuncio);
-  assert.ok(p.eseguite[0].quando - ann.quando >= 840, `attesa misurata ${p.eseguite[0].quando - ann.quando} ms`);
+  assert.ok(p.eseguite[0].quando - ann.quando >= 140, // owner 19/12: volo corto, 150 ms
+    `attesa misurata ${p.eseguite[0].quando - ann.quando} ms`);
 });
 
 test('CUR-05: lo Stop durante il volo annulla il clic', async () => {
@@ -106,11 +104,11 @@ test('CUR-05c: il tempo del passo scade durante l\'ULTIMA fetta del volo ⇒ l\'
   const fette = [];
   const p = porte({ risposte: [{ azioni: [{ tipo: 'premi', ref: 'b1' }] }],
     attendi: (ms, segnale) => { fette.push(ms);
-      if (fette.length < 17 || segnale?.aborted) return undefined;
+      if (fette.length < 3 || segnale?.aborted) return undefined;
       return new Promise((ok) => segnale.addEventListener('abort', ok, { once: true })); } });
   const r = await eseguiCompito({ testoDellaPersona: 'vai avanti', politica: PIENO, porte: p.porte, limiti: { msPerPasso: 100, msAnnullamento: 500 } });
   await new Promise((ok) => setTimeout(ok, 20));
-  assert.equal(fette.length, 17, 'il volo di 850 ms sono 17 fette: il tempo scade nell\'ultima');
+  assert.equal(fette.length, 3, 'owner 19/12, volo corto: il volo di 150 ms sono 3 fette, il tempo scade nell\'ultima');
   assert.equal(p.eseguite.length, 0, 'nessun clic fantasma dopo un passo chiuso «fermato»');
   assert.equal(r.esito, 'fermato'); assert.equal(r.motivo, 'tempo');
 });
@@ -138,7 +136,7 @@ test('CUR-05d: l\'attesa di serie toglie il suo ascoltatore di abort a ogni fett
     p.porte.agisci = (azione, bersaglio, segnale) => { alClic.push(vivi.get(segnale)?.length ?? 0); return vera(azione, bersaglio, segnale); };
     const r = await eseguiCompito({ testoDellaPersona: 'vai avanti', politica: PIENO, porte: p.porte });
     assert.equal(r.outcome, 'unverified');
-    assert.equal(annunci(p)[0].durata, 850, '17 fette di serie, senza la porta attendi');
+    assert.equal(annunci(p)[0].durata, 150, '3 fette di serie, senza la porta attendi (owner 19/12: volo corto)');
   } finally { P.addEventListener = add; P.removeEventListener = rem; }
   assert.deepEqual(alClic, [0], `ascoltatori di abort rimasti sul segnale del passo al clic: ${alClic}`);
 });
@@ -184,7 +182,7 @@ test('CUR-07: moto ridotto (vero o funzione vera) ⇒ durata 0 e nessuna attesa;
     const p = porte({ risposte: [{ azioni: [{ tipo: 'premi', ref: 'b1' }] }, { fine: { riuscito: true } }], motoRidotto });
     Object.assign(p.porte, conFette()); p.porte.fette = p.fette;
     await eseguiCompito({ testoDellaPersona: 'x', politica: PIENO, porte: p.porte });
-    assert.equal(annunci(p)[0].durata, 850, String(motoRidotto));
+    assert.equal(annunci(p)[0].durata, 150, String(motoRidotto)); // owner 19/12: volo corto
   }
 });
 
@@ -249,7 +247,8 @@ test('CUR-11: dall\'attrezzo: la finestra letta dall\'aiutante arriva nell\'annu
   assert.equal(lento.length, 1);
   assert.deepEqual(lento[0].finestra, { x: 0, y: 0, w: 1280, h: 720 });
   assert.deepEqual(lento[0].punto, { x: 610, y: 360 });
-  assert.equal(lento[0].durata, 850); assert.equal(lento[0].modo, 'preso'); assert.equal(lento[0].toolCallId, 'call-1'); // cure of 27/11: the PC host acts in front
+  assert.equal(lento[0].durata, 150); // owner 19/12: volo corto
+  assert.equal(lento[0].modo, 'preso'); assert.equal(lento[0].toolCallId, 'call-1'); // cure of 27/11: the PC host acts in front
   const ridotto = await giro({ motoRidotto: true });
   assert.equal(ridotto[0].durata, 0);
   for (const bordi of [{ x: 0, y: 0, width: 0, height: 720 }, { x: 0, y: 0, width: 1280, height: 0 }]) {
@@ -287,9 +286,9 @@ test('CUR-11b: dall\'attrezzo, la porta del moto ridotto in forma di funzione: v
     return eventi.filter((e) => e.nome === EVENTI.annuncio).map((e) => e.dati.durata);
   };
   assert.deepEqual(await durata(() => true), [0], 'la funzione vera: niente volo');
-  assert.deepEqual(await durata(() => false), [850]);
-  assert.deepEqual(await durata(() => 'true'), [850], 'solo il vero true');
-  assert.deepEqual(await durata(() => { throw new Error('porta rotta'); }), [850], 'una porta che lancia vale «no», il compito va avanti');
+  assert.deepEqual(await durata(() => false), [150]); // owner 19/12: volo corto
+  assert.deepEqual(await durata(() => 'true'), [150], 'solo il vero true');
+  assert.deepEqual(await durata(() => { throw new Error('porta rotta'); }), [150], 'una porta che lancia vale «no», il compito va avanti');
 });
 
 /*

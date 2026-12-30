@@ -46,7 +46,7 @@ test('OSPITE-01 — crea: l\'anteprima normalizza SENZA scrivere e chiede la car
   const fatto = await ospite('automation_create', CREA, { fase: 'esegui' })
   assert.equal(fatto.ok, true)
   const [voce] = await store.elenca()
-  assert.deepEqual(voce.origine, { tipo: 'chat', sessionId: 'sess-chat' })
+  assert.deepEqual(voce.origine, { tipo: 'chat', sessionId: 'sess-chat', daDispositivo: true }, 'this host does not say who steers: it counts as a device')
   assert.match(fatto.testo, /^Automation "Dipendenze" created \(id [0-9a-f-]+\)\. It is on and runs every day at 09:00: next run \d{4}-\d{2}-\d{2} 09:00 \(/u)
 })
 
@@ -84,7 +84,7 @@ test('OSPITE-03 — modifica (carta col prima e dopo), pausa (senza carta), ripr
   assert.equal(run.carta, true)
   assert.equal(run.azione.contesto, 'Solo il ramo main.')
   assert.match((await ospite('automation_run', { id, contesto: 'Solo il ramo main.' }, { fase: 'esegui' })).testo, /started in the background/u)
-  assert.deepEqual(chiamate[0], ['esegui', id, { contesto: 'Solo il ramo main.' }])
+  assert.deepEqual(chiamate[0], ['esegui', id, { contesto: 'Solo il ramo main.', avviataDa: true }], 'this host does not say who steers: a device starts it')
   scheduler.occupato = true
   assert.match((await ospite('automation_run', { id }, { fase: 'esegui' })).messaggio, /still going: wait for it, or stop it/u)
   assert.equal((await ospite('automation_stop', { id }, { fase: 'anteprima' })).carta, false)

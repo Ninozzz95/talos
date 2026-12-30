@@ -15,6 +15,7 @@ import { saveChatFile, MAX_CHAT_FILE_BYTES } from '../src/chat-file-upload.mjs';
 import { createHttpApp } from '../src/http-app.mjs';
 import { createSessionRegistry } from '../src/session-registry.mjs';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
+import { skipWithoutUploadHelper } from './aiuto/upload-helper.mjs';
 
 const withWorkspace = async (run) => {
   const rootDir = mkdtempSync(join(tmpdir(), 'talos-chat-files-'));
@@ -57,7 +58,7 @@ const costruisci = () => {
 const sha256Di = (percorso) => createHash('sha256').update(readFileSync(percorso)).digest('hex');
 const digestNelLock = () => readFileSync(LOCK, 'utf8').trim().split(/\s+/u)[0];
 
-test('CHAT-FILES-BYTES: copied binary bytes survive without UTF-8 decoding', async () => withWorkspace(async (rootDir) => {
+test('CHAT-FILES-BYTES: copied binary bytes survive without UTF-8 decoding', { skip: skipWithoutUploadHelper() }, async () => withWorkspace(async (rootDir) => {
   const bytes = Buffer.from([0, 0xff, 0x80, 0x50, 0x4b, 0, 10]);
   const result = await upload(rootDir, 'dati.zip', bytes);
   assert.deepEqual(result, { tipo: 'file', nome: 'dati.zip', percorso: 'allegati/dati.zip', bytes: bytes.length,
@@ -66,7 +67,7 @@ test('CHAT-FILES-BYTES: copied binary bytes survive without UTF-8 decoding', asy
   assert.deepEqual(readFileSync(join(rootDir, result.percorso)), bytes);
 }));
 
-test('CHAT-FILES-ASSOLUTO: BUG-20 — the receipt carries the ABSOLUTE path, resolvable from any session root', async () => withWorkspace(async (rootDir) => {
+test('CHAT-FILES-ASSOLUTO: BUG-20 — the receipt carries the ABSOLUTE path, resolvable from any session root', { skip: skipWithoutUploadHelper() }, async () => withWorkspace(async (rootDir) => {
   const bytes = Buffer.from('contenuto vero');
   const result = await upload(rootDir, 'nota.md', bytes);
   assert.equal(result.percorso, 'allegati/nota.md');
@@ -75,13 +76,13 @@ test('CHAT-FILES-ASSOLUTO: BUG-20 — the receipt carries the ABSOLUTE path, res
   assert.deepEqual(readFileSync(result.assoluto), bytes, 'l\'assoluto deve APRIRE davvero il file, non essere una stringa decorativa');
 }));
 
-test('CHAT-FILES-COLLISION: concurrent uploads get distinct paths and never overwrite', async () => withWorkspace(async (rootDir) => {
+test('CHAT-FILES-COLLISION: concurrent uploads get distinct paths and never overwrite', { skip: skipWithoutUploadHelper() }, async () => withWorkspace(async (rootDir) => {
   const results = await Promise.all([upload(rootDir, 'report.pdf', Buffer.from('one')), upload(rootDir, 'report.pdf', Buffer.from('two'))]);
   assert.deepEqual(new Set(results.map((value) => value.percorso)), new Set(['allegati/report.pdf', 'allegati/report-2.pdf']));
   assert.deepEqual(new Set(results.map((value) => readFileSync(join(rootDir, value.percorso), 'utf8'))), new Set(['one', 'two']));
 }));
 
-test('CHAT-FILES-LIMIT: count bytes while streaming and remove incomplete file', async () => withWorkspace(async (rootDir) => {
+test('CHAT-FILES-LIMIT: count bytes while streaming and remove incomplete file', { skip: skipWithoutUploadHelper() }, async () => withWorkspace(async (rootDir) => {
   const source = Readable.from([Buffer.alloc(MAX_CHAT_FILE_BYTES, 1), Buffer.from([2])]);
   await assert.rejects(saveChatFile({ rootDir, name: 'big.bin', source }), (error) => error.code === 'PAYLOAD_LIMIT');
   assert.equal(existsSync(join(rootDir, 'allegati/big.bin')), false);
@@ -89,7 +90,7 @@ test('CHAT-FILES-LIMIT: count bytes while streaming and remove incomplete file',
 }));
 
 /* Decision 298 (owner 06/11): a chat attachment may be up to 100 MiB, so a 60 MiB file goes through the real helper whole. */
-test('CHAT-FILES-100MIB: a 60 MiB attachment is saved whole by the real helper', async () => withWorkspace(async (rootDir) => {
+test('CHAT-FILES-100MIB: a 60 MiB attachment is saved whole by the real helper', { skip: skipWithoutUploadHelper() }, async () => withWorkspace(async (rootDir) => {
   const bytes = Buffer.alloc(60 * 1024 * 1024, 7);
   const result = await saveChatFile({ rootDir, name: 'video.mp4', source: Readable.from([bytes]) });
   assert.equal(result.percorso, 'allegati/video.mp4');
@@ -103,7 +104,7 @@ test('CHAT-FILES-NAME: paths, device names and invalid Windows names are refused
   assert.equal(existsSync(join(rootDir, 'allegati')), false);
 }));
 
-test('CHAT-FILES-SYMLINK: an attachments link outside the workspace is refused', async (t) => {
+test('CHAT-FILES-SYMLINK: an attachments link outside the workspace is refused', { skip: skipWithoutUploadHelper() }, async (t) => {
   await withWorkspace(async (rootDir) => withWorkspace(async (outside) => {
     try { symlinkSync(outside, join(rootDir, 'allegati'), 'junction'); }
     catch (error) { if (error.code === 'EPERM') return t.skip('junction creation unavailable'); throw error; }
@@ -112,7 +113,7 @@ test('CHAT-FILES-SYMLINK: an attachments link outside the workspace is refused',
   }));
 });
 
-test('CHAT-FILES-DIRECTORY-SWAP: replacing the checked attachments directory cannot publish outside', async () => {
+test('CHAT-FILES-DIRECTORY-SWAP: replacing the checked attachments directory cannot publish outside', { skip: skipWithoutUploadHelper() }, async () => {
   await withWorkspace(async (rootDir) => withWorkspace(async (outside) => {
     const attachments = join(rootDir, 'allegati');
     let attempted = false;
@@ -133,7 +134,7 @@ test('CHAT-FILES-DIRECTORY-SWAP: replacing the checked attachments directory can
   }));
 });
 
-test('CHAT-FILES-ABORT: a failed stream leaves no published file', async () => withWorkspace(async (rootDir) => {
+test('CHAT-FILES-ABORT: a failed stream leaves no published file', { skip: skipWithoutUploadHelper() }, async () => withWorkspace(async (rootDir) => {
   async function* interrupted() { yield Buffer.from('partial'); throw new Error('client disconnected'); }
   await assert.rejects(saveChatFile({ rootDir, name: 'partial.bin', source: interrupted() }), /client disconnected/u);
   assert.equal(existsSync(join(rootDir, 'allegati/partial.bin')), false);
@@ -150,7 +151,7 @@ test('CHAT-FILES-HELPER-MISSING: no path-based fallback is used', async () => wi
  * Tester 02/11/2026, poi decisioni 43 e 47: il primo messaggio di una chat nuova non ha ancora una sessione. Il file va nei dati di TALOS,
  * senza cartella né sessione, e la cartella del progetto non si tocca. Senza i dati nessuna scrittura, mai un ripiego nel progetto.
  */
-test('CHAT-FILES-NEW-CHAT: the file goes to the TALOS data, with no folder and no session, and the project stays untouched', async () => withWorkspace(async (rootDir) => {
+test('CHAT-FILES-NEW-CHAT: the file goes to the TALOS data, with no folder and no session, and the project stays untouched', { skip: skipWithoutUploadHelper() }, async () => withWorkspace(async (rootDir) => {
   const workspace = join(rootDir, 'progetto');
   mkdirSync(workspace);
   const registry = createSessionRegistry({ cartellaStore: join(rootDir, 'sessioni'), modello: 'test/model', chiave: 'test',

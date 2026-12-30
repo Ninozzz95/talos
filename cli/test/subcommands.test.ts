@@ -14,7 +14,7 @@ test('P9-JSON-AFTER-SUBCOMMAND: routed config list emits machine-readable JSON w
 test('router maps bad usage to stable exit 2',async()=>{const f=await fixture(),x=io();const code=await runSubcommand({command:'subcommand',interactive:false,outputFormat:'text',verbose:false,color:false,positionals:['config','set']} as any,{io:x.api,repoRoot:f.root,paths:f.paths});assert.equal(code,2);assert.match(x.err.join(''),/CONFIG_SET_REQUIRES_PATH_VALUE/u);});
 test('project trust status trust and revoke are available before runtime creation',async()=>{const f=await fixture(),x=io();const project=await mkdtemp(join(tmpdir(),'talos-project-command-'));await mkdir(join(project,'.talos-cli'),{recursive:true});await writeFile(join(project,'.talos-cli','config.json'),'{}\n');const base={command:'subcommand',interactive:false,outputFormat:'json',verbose:false,color:false,project,positionals:[]} as any;let runtimeCalls=0;const deps={io:x.api,repoRoot:f.root,paths:f.paths,createRuntimeContext:async()=>{runtimeCalls++;throw new Error('runtime must not start');}};
   assert.equal(await runSubcommand({...base,positionals:['project','status']},deps),0);assert.equal(JSON.parse(x.out.pop()).trusted,false);
-  assert.equal(await runSubcommand({...base,positionals:['project','trust']},deps),0);assert.equal(JSON.parse(x.out.pop()).trusted,true);
+  assert.equal(await runSubcommand({...base,positionals:['project','trust']},{...deps,io:{...deps.io,stdinIsTTY:true,stdoutIsTTY:true,readLine:async()=>'y'}}),0);assert.equal(JSON.parse(x.out.pop()).trusted,true);
   assert.equal(await runSubcommand({...base,positionals:['project','revoke']},deps),0);assert.equal(JSON.parse(x.out.pop()).trusted,false);assert.equal(runtimeCalls,0);
 });
 

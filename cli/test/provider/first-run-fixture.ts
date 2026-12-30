@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {ensureCliPaths,resolveCliPaths,type CliPaths} from '../../src/paths.ts';
+import {removeTemp,withCleanup} from '../support/remove-temp.ts';
 
 export const REPO_ROOT=fileURLToPath(new URL('../../../',import.meta.url));
 export const SECRET_NAME=/^(?:.*(?:api[-_]?key|authorization|password|secret|token).*)$/iu;
@@ -28,7 +29,8 @@ export const CHR=(code:number)=>String.fromCodePoint(code);
 export const ESC=CHR(0x1b);
 export const KEYS={enter:'\r',down:`${ESC}[B`,up:`${ESC}[A`,right:`${ESC}[C`,backspace:CHR(0x7f),killStart:CHR(0x15)};
 
-export type Hermetic={root:string;appdata:string;local:string;project:string;paths:CliPaths;network:{blocked:string[];allowedPaths:string[];otherSchemes:string[];localEngines:string[]}};
+/** `closeAtEnd` gives back the context it takes, and closes its runtime before the folder is removed: an open runtime holds SQLite files. */
+export type Hermetic={root:string;appdata:string;local:string;project:string;paths:CliPaths;network:{blocked:string[];allowedPaths:string[];otherSchemes:string[];localEngines:string[]};closeAtEnd<T>(context:T):T};
 
 /* The loopback ports a server of this process listens on now, wherever it was started (these fixtures, a test's own server, an
    in-process kernel). Recorded once per process by wrapping `net.Server.prototype.listen`; a closed server leaves the set. */
@@ -99,15 +101,17 @@ export async function hermetic<T>(fn:(h:Hermetic)=>Promise<T>,{processEnv={},fir
   const paths=resolveCliPaths(process.env,process.platform,root);
   await ensureCliPaths(paths);
   if(!firstLaunch){const {bootPlan}=await import('../../src/tui/launch-state.ts');bootPlan({dataRoot:paths.dataRoot,version:'0.0.0-fixture'});}
-  try{return await fn({root,appdata,local,project,paths,network});}
-  finally{
+  const contexts:any[]=[];const closeAtEnd=<C>(context:C):C=>{contexts.push(context);return context;};
+  return withCleanup(()=>fn({root,appdata,local,project,paths,network,closeAtEnd}),async()=>{
+    const closed=await Promise.allSettled(contexts.map(async context=>context.runtime.close()));
     await settle(root).catch(()=>{});
     globalThis.fetch=realFetch;
     // Restored in reverse: on win32 `process.env` names are case-insensitive, so an override spelled `OpenRouter_Api_Key`
     // must be removed BEFORE the saved `OPENROUTER_API_KEY` comes back, or its removal would take the restored value with it.
     for(const [name,value] of [...saved].reverse()){if(value===undefined)delete process.env[name];else process.env[name]=value;}
-    fs.rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:50});
-  }
+    // Row 125: last, and waited for. Whatever holds the folder, fetch and the environment are already back.
+    await withCleanup(()=>{for(const one of closed)if(one.status==='rejected')throw one.reason;},()=>removeTemp(root));
+  });
 }
 
 export function fakeKeyring(){

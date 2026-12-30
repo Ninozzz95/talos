@@ -101,11 +101,12 @@ export async function modulesNamedByTheCli({cliRoot=CLI_ROOT,vendorRoot=join(cli
    files name is not followed. After the review of 0.6.3 (14/10/2026): by their path below the vendored root, not their file name —
    a kernel module of the same name elsewhere would have lost its Worker or asset from the bundle, silently (K11). */
 const DESKTOP_SERVER_ONLY=new Set(['harness-ui/src/kernel-di-serie-desktop.mjs','harness-ui/src/kernel-di-serie-desktop.avvio.mjs']);
-/* 18/11/2026 (0.6.16 on the core of desktop 0.2.3, bb6d3799a): the workflow program sandbox (`workflow/recinto.mjs`, its Worker
-   `recinto-lavoratore.mjs` on quickjs-emscripten) is imported by nothing in harness-ui/src, context-engine/src or the desktop's
-   server.mjs at bb6d3799a, only by its tests (through `workflow/esegui-programma.mjs`, itself imported by nobody). Followed, its
-   `new URL` made the Worker an entry and `npm run build` stopped on «Could not resolve "quickjs-emscripten"». Not followed: the
-   package stays without the sandbox, as 0.6.16 was before this core. When the kernel imports it, this line goes. */
+/* 18/11/2026, rewritten 20/12/2026 (KERNEL-BOUNDARY, core of 0.2.10): the workflow program sandbox (`workflow/recinto.mjs`, its
+   Worker `recinto-lavoratore.mjs` on quickjs-emscripten) is the DESKTOP's. The kernel imports nothing from `workflow/`: a host that
+   runs programs gives it `onFlussoFn` and `flussiFn` (`workflow/flussi-per-il-nucleo.mjs`), and the CLI gives neither, so
+   `workflow_run` is not offered here. Only the desktop's registry reaches the sandbox, through dynamic imports taken when a program
+   runs. Followed, its `new URL` made the Worker an entry and `npm run build` stopped on «Could not resolve "quickjs-emscripten"».
+   This line goes the day the CLI itself runs workflow programs. */
 const NOT_LOADED_BY_THE_KERNEL=new Set(['harness-ui/src/workflow/recinto.mjs']);
 export async function pathReferencesOf({vendorRoot}){
   const entries=new Set(),assets=new Set();

@@ -40,12 +40,18 @@ export function descendantsOf(rows:readonly SessionRow[],rootId:string):Descenda
   return found;
 }
 
-export function createDescendantApprovals({runtime,secretValues=[],intervalMs=500,onRequired,onResolved,onQuestion,onQuestionResolved,onError=()=>{}}:{
+export function createDescendantApprovals({runtime,secretValues=[],intervalMs=500,onRequired,onResolved,onOvertaken,onRepeated,onLeftOpen,onQuestion,onQuestionResolved,onError=()=>{}}:{
   runtime:Pick<CliRuntime,'listSessions'|'subscribe'>;
   secretValues?:readonly string[];
   intervalMs?:number;
   onRequired:(origin:DescendantOrigin,event:ApprovalRequired)=>void;
   onResolved:(origin:DescendantOrigin,requestId:string)=>void;
+  /** Row 316: other work was done while this request waited; told from the replay too, before the request itself is handed over. */
+  onOvertaken?:(origin:DescendantOrigin,requestId:string)=>void;
+  /** S5: this request is asked a second time; told from the replay too. */
+  onRepeated?:(origin:DescendantOrigin,requestId:string)=>void;
+  /** T8: a message was read while these permissions waited: they stay open, and take «once» or «no» from now on. */
+  onLeftOpen?:(origin:DescendantOrigin,requestIds:readonly string[])=>void;
   onQuestion?:(origin:DescendantOrigin,event:QuestionRequired)=>void;
   onQuestionResolved?:(origin:DescendantOrigin,requestId:string)=>void;
   onError?:(error:unknown)=>void;
@@ -64,6 +70,9 @@ export function createDescendantApprovals({runtime,secretValues=[],intervalMs=50
     let replaying=true;const waiting=new Map<string,ApprovalRequired>();const asking=new Map<string,QuestionRequired>();
     const handle=(event:TuiEvent)=>{
       if(event.type==='approval.required'){if(replaying)waiting.set(event.requestId,event);else onRequired(origin,event);}
+      else if(event.type==='approval.overtaken')onOvertaken?.(origin,event.requestId);
+      else if(event.type==='approval.repeated')onRepeated?.(origin,event.requestId);
+      else if(event.type==='queue.delivered'){if(event.openPermissions)onLeftOpen?.(origin,event.openPermissions);}
       else if(event.type==='approval.resolved'){if(replaying)waiting.delete(event.requestId);else onResolved(origin,event.requestId);}
       else if(event.type==='question.required'){if(replaying)asking.set(event.requestId,event);else onQuestion?.(origin,event);}
       else if(event.type==='question.resolved'){if(replaying)asking.delete(event.requestId);else onQuestionResolved?.(origin,event.requestId);}

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { rendiNonLeggibile } from './aiuto/file-non-leggibile.mjs';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
 import { MAX_DEVICE_FILE_BYTES } from '../src/chat-file-upload.mjs';
 import { CODICI, codifica, creaLettore } from '../src/remoto/filo.mjs';
@@ -667,6 +668,26 @@ test('B8-08 (debito del blocco 8) dopo un riavvio un `end` ripetuto ridà lo ste
   /* un file del ricordo rovinato non ferma l'avvio */
   writeFileSync(join(b.cartellaDati, 'completati.json'), '{ rotto');
   assert.doesNotThrow(() => b.crea());
+});
+
+test('ROVINATI-E5: the finished transfers busy only at start are read again before the next write, and nothing is lost', async (t) => {
+  const b = bancoImmagini(t);
+  const manda = async (f, nome) => {
+    const i = await f.inizia({ dispositivoId: 'dI', immagine: true, nome, dimensione: PNG_MINIMO.length, sha256: sha(PNG_MINIMO) });
+    await f.pezzo({ dispositivoId: 'dI', trasferimentoId: i.trasferimentoId, da: 0, dati: b64u(PNG_MINIMO) });
+    await f.fine({ dispositivoId: 'dI', trasferimentoId: i.trasferimentoId });
+    return i.trasferimentoId;
+  };
+  const finiti = [await manda(b.file, 'a.png')];
+  const ridai = rendiNonLeggibile(join(b.cartellaDati, 'completati.json'));
+  let f;
+  try {
+    f = b.crea({ avvisa: () => {}, salvaImmagine: async () => ({ id: 'a'.repeat(64), mimeType: 'image/png', byte: 48 }) });
+    finiti.push(await manda(f, 'b.png'));
+  } finally { ridai(); }
+  finiti.push(await manda(f, 'c.png'));
+  const { completati } = JSON.parse(readFileSync(join(b.cartellaDati, 'completati.json'), 'utf8'));
+  assert.deepEqual(completati.map((v) => v.k.split('\0')[1]).sort(), finiti.sort());
 });
 
 test('B8-02 (B8-7) un\'immagine vuota dice «vuota», non «oltre 5 MiB»', async (t) => {

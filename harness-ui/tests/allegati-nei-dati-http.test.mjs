@@ -13,6 +13,7 @@ import { creaArchivioAllegati } from '../src/allegati-dati.mjs';
 import { createHttpApp } from '../src/http-app.mjs';
 import { createSessionRegistry } from '../src/session-registry.mjs';
 import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
+import { skipWithoutUploadHelper } from './aiuto/upload-helper.mjs';
 
 const TOKEN = 'test-chat-file-token';
 
@@ -71,7 +72,7 @@ async function banco(t, { conStore = false, clock } = {}) {
 }
 const chip = (data) => ({ tipo: 'file', nome: data.nome, percorso: data.percorso, allegatoId: data.allegatoId });
 
-test('HTTP-01: si carica senza sessione né cartella, nel posto dei dati; progetto e git non si toccano; la ricevuta non dice il PC', async (t) => {
+test('HTTP-01: si carica senza sessione né cartella, nel posto dei dati; progetto e git non si toccano; la ricevuta non dice il PC', { skip: skipWithoutUploadHelper() }, async (t) => {
   const b = await banco(t);
   const { status, data } = await b.carica();
   assert.equal(status, 201);
@@ -81,7 +82,7 @@ test('HTTP-01: si carica senza sessione né cartella, nel posto dei dati; proget
   assert.ok(existsSync(join(b.radice, 'dati', 'allegati', data.allegatoId, 'allegati', 'nota.txt')));
 });
 
-test('HTTP-02: l invio lega, il nucleo riceve il nome corto e il percorso vero; il chip legge per riferimento', async (t) => {
+test('HTTP-02: l invio lega, il nucleo riceve il nome corto e il percorso vero; il chip legge per riferimento', { skip: skipWithoutUploadHelper() }, async (t) => {
   const b = await banco(t);
   const { data } = await b.carica();
   const { status, data: nata } = await b.avvia(`Leggi questo\n\nAttachments:\n- ${data.percorso}`, [chip(data)]);
@@ -96,7 +97,7 @@ test('HTTP-02: l invio lega, il nucleo riceve il nome corto e il percorso vero; 
   assert.equal(letto.headers.get('x-content-type-options'), 'nosniff');
 });
 
-test('HTTP-02b: il PDF si apre in linea con la sua CSP; un file che non è un PDF no', async (t) => {
+test('HTTP-02b: il PDF si apre in linea con la sua CSP; un file che non è un PDF no', { skip: skipWithoutUploadHelper() }, async (t) => {
   const b = await banco(t);
   const pdf = (await b.carica('a.pdf', Buffer.from('%PDF-1.7 x'))).data;
   const testo = (await b.carica('b.txt', Buffer.from('ciao'))).data;
@@ -109,7 +110,7 @@ test('HTTP-02b: il PDF si apre in linea con la sua CSP; un file che non è un PD
   assert.equal((await b.leggi(nata.sessionId, `${testo.allegatoId}/anteprima`)).status, 404);
 });
 
-test('HTTP-03: al contrario, il legame non nasce dal testo: un riferimento scritto o incollato non lega niente', async (t) => {
+test('HTTP-03: al contrario, il legame non nasce dal testo: un riferimento scritto o incollato non lega niente', { skip: skipWithoutUploadHelper() }, async (t) => {
   const b = await banco(t);
   const { data } = await b.carica();
   const { data: nata } = await b.avvia(`Leggi ${data.percorso}`);
@@ -118,7 +119,7 @@ test('HTTP-03: al contrario, il legame non nasce dal testo: un riferimento scrit
   assert.deepEqual(b.archivioAllegati.legamiDi(data.allegatoId), []);
 });
 
-test('HTTP-04: al contrario, l allegato di un altra chat ferma l invio prima che parta e non si legge da lì', async (t) => {
+test('HTTP-04: al contrario, l allegato di un altra chat ferma l invio prima che parta e non si legge da lì', { skip: skipWithoutUploadHelper() }, async (t) => {
   const b = await banco(t);
   const { data } = await b.carica();
   const { data: prima } = await b.avvia('uno', [chip(data)]);
@@ -135,7 +136,7 @@ test('HTTP-04: al contrario, l allegato di un altra chat ferma l invio prima che
   assert.equal(coda.status, 409);
 });
 
-test('HTTP-05: un messaggio accodato lega l allegato alla sua chat, e una seconda chat non ne vede niente', async (t) => {
+test('HTTP-05: un messaggio accodato lega l allegato alla sua chat, e una seconda chat non ne vede niente', { skip: skipWithoutUploadHelper() }, async (t) => {
   const b = await banco(t);
   const { data } = await b.carica();
   const { data: prima } = await b.avvia('uno');
@@ -148,7 +149,7 @@ test('HTTP-05: un messaggio accodato lega l allegato alla sua chat, e una second
   assert.equal((await b.leggi(seconda.sessionId, data.allegatoId)).status, 409);
 });
 
-test('HTTP-06: una fork eredita, una cancellazione porta via il file solo con l ultima chat che lo usa', async (t) => {
+test('HTTP-06: una fork eredita, una cancellazione porta via il file solo con l ultima chat che lo usa', { skip: skipWithoutUploadHelper() }, async (t) => {
   const b = await banco(t);
   const { data } = await b.carica();
   const { data: prima } = await b.avvia('uno', [chip(data)]);
@@ -171,7 +172,7 @@ test('HTTP-06: una fork eredita, una cancellazione porta via il file solo con l 
 });
 
 /* Revisione del blocco dati, BD4: dopo la partenza del messaggio nessun errore degli allegati fa cadere il server o rimanda un invio riuscito */
-test('HTTP-07 (BD4): una fork con l archivio rotto non fa cadere il server', async (t) => {
+test('HTTP-07 (BD4): una fork con l archivio rotto non fa cadere il server', { skip: skipWithoutUploadHelper() }, async (t) => {
   const b = await banco(t);
   const { data } = await b.carica();
   const { data: prima } = await b.avvia('uno', [chip(data)]);
@@ -189,7 +190,7 @@ test('HTTP-07 (BD4): una fork con l archivio rotto non fa cadere il server', asy
   assert.equal(b.archivioAllegati.legamiDi(data.allegatoId).length, 1);
 });
 
-test('HTTP-08 (BD4): un legame che non si scrive non trasforma un invio partito in un errore', async (t) => {
+test('HTTP-08 (BD4): un legame che non si scrive non trasforma un invio partito in un errore', { skip: skipWithoutUploadHelper() }, async (t) => {
   const b = await banco(t);
   const { data } = await b.carica();
   b.archivioAllegati.lega = async () => { throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); };
@@ -198,7 +199,7 @@ test('HTTP-08 (BD4): un legame che non si scrive non trasforma un invio partito 
   assert.equal(b.finte.ingressi.length, 1);
 });
 
-test('HTTP-09 (BD6): all avvio un legame verso una chat sparita si scioglie e il file se ne va; quello di una chat vera resta', async (t) => {
+test('HTTP-09 (BD6): all avvio un legame verso una chat sparita si scioglie e il file se ne va; quello di una chat vera resta', { skip: skipWithoutUploadHelper() }, async (t) => {
   let adesso = 1_000_000;
   const b = await banco(t, { conStore: true, clock: () => adesso });
   await b.sessionRegistry.ripristina();
@@ -213,7 +214,7 @@ test('HTTP-09 (BD6): all avvio un legame verso una chat sparita si scioglie e il
   assert.deepEqual(b.archivioAllegati.legamiDi(vero.allegatoId), [nata.sessionId]);
 });
 
-test('HTTP-10 (BD6): al contrario, se una sessione non si è letta non si scioglie niente', async (t) => {
+test('HTTP-10 (BD6): al contrario, se una sessione non si è letta non si scioglie niente', { skip: skipWithoutUploadHelper() }, async (t) => {
   let adesso = 1_000_000;
   const b = await banco(t, { conStore: true, clock: () => adesso });
   mkdirSync(join(b.radice, 'sessioni'), { recursive: true });
@@ -226,7 +227,7 @@ test('HTTP-10 (BD6): al contrario, se una sessione non si è letta non si sciogl
   assert.ok(existsSync(b.archivioAllegati.percorsoDi(data.allegatoId)));
 });
 
-test('HTTP-11 (BD7): subito dopo una fork il suo invio può portare l allegato ereditato, senza aspettare l eredità', async (t) => {
+test('HTTP-11 (BD7): subito dopo una fork il suo invio può portare l allegato ereditato, senza aspettare l eredità', { skip: skipWithoutUploadHelper() }, async (t) => {
   const b = await banco(t);
   const { data } = await b.carica();
   const { data: prima } = await b.avvia('uno', [chip(data)]);
@@ -236,7 +237,7 @@ test('HTTP-11 (BD7): subito dopo una fork il suo invio può portare l allegato e
   assert.equal(await b.sessionRegistry.controllaAllegati(fork.sessionId, [data.allegatoId]), null);
 });
 
-test('HTTP-12 (BD21): la rotta vecchia con la sessione non c è più: niente scrive nel progetto da qui', async (t) => {
+test('HTTP-12 (BD21): la rotta vecchia con la sessione non c è più: niente scrive nel progetto da qui', { skip: skipWithoutUploadHelper() }, async (t) => {
   const b = await banco(t);
   const { data: nata } = await b.avvia('uno');
   const r = await b.caricaInSessione(nata.sessionId);

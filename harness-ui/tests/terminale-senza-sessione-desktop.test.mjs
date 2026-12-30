@@ -83,7 +83,7 @@ function apriVistaVera({ sessioneId, terminalId, origine, presenti }) {
   const fatti = { caricate: 0, attivate: [], scollegate: 0, dimenticato: false };
   const corpo = `${fino('  function riprendiTerminaleSenzaSessione(avvia, valido) {', '  function riprendiTerminaleSenzaSessione(avvia, valido) {')}
 ${fino('  function apriVistaTerminaleReale() {', '  function apriVistaTerminaleReale() {')}`;
-  const apri = new Function('statoTerminale', '$', 'window', 'state', 'tr', 'scollegaTerminaleReale', 'aggiornaSchedeAgente', 'renderizzaSchedeTerminale', 'caricaSchedeTerminale', 'attivaSchedaTerminale', 'contaShellTerminale', 'apiGet', 'ricordaIdStandalone',
+  const apri = new Function('statoTerminale', '$', 'window', 'state', 'tr', 'scollegaTerminaleReale', 'aggiornaSchedeAgente', 'renderizzaSchedeTerminale', 'caricaSchedeTerminale', 'attivaSchedaTerminale', 'contaShellTerminale', 'apiGet', 'ricordaIdStandalone', 'xterm',
     `${corpo}; return apriVistaTerminaleReale;`)(
     () => t, () => ({}), { Terminal: function Terminal() {}, FitAddon: function FitAddon() {} },
     { realSession: { id: sessioneId }, view: 'terminal' }, (k) => k,
@@ -93,6 +93,7 @@ ${fino('  function apriVistaTerminaleReale() {', '  function apriVistaTerminaleR
     (stato = t) => stato.ordine.length,
     async () => ({ items: presenti }),
     (id) => { if (id === null) fatti.dimenticato = true; },
+    { disponibile: () => true }, // the terminal scripts are already loaded: loading on demand has its own tests (p9-avvio-xterm)
   );
   return { apri, fatti, t };
 }

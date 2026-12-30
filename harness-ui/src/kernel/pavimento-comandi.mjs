@@ -2484,9 +2484,10 @@ const RE_GIT_CHIAVE_INNOCUA = new RegExp('^(?:' + [
 const RE_PAGER_SICURO = /^(?:|cat|true|false|more|less(?:\s+-[FRSXKMNi]+)*|delta|diff-so-fancy|bat)$/u
 const RE_EDITOR_SICURO = /^(?:|true|false|:|cat|vim?|nvim|nano|micro|gedit|emacs(?:\s+-nw)?|code(?:-insiders)?(?:\s+(?:--wait|-w))?|subl(?:\s+-[nw])*|notepad(?:\+\+)?(?:\.exe)?)$/u
 const RE_SSH_SICURO = /^ssh(?:\s+(?:-[46CqvT]+|-i\s*[\w.~\/:\\-]+|-p\s*\d+|-l\s*[\w.-]+|-o\s*(?:StrictHostKeyChecking|IdentitiesOnly|BatchMode|ConnectTimeout|IdentityFile|Port|User|ServerAliveInterval|ServerAliveCountMax|LogLevel|Compression)=[\w.~\/:\\-]+))*$/iu
+const RE_FSMONITOR_SPENTO = /^(?:false|no|off|0)$/i // 0.2.10: solo il valore che lo SPEGNE, intero e senza trim (per git « false» è un programma); niente `u`, che con `i` ammette «falſe»
 const RE_CREDENZIALI_SICURE = /^(?:|manager(?:-core)?|store|cache(?:\s+--timeout[= ]\d+)?|osxkeychain|libsecret|wincred)$/u
-// G16b: un alias passa solo come forma intera di una lista chiusa; gli argomenti dati all'alias si accodano, quindi
-// niente sottocomandi che eseguono (fetch, push, rebase, grep, difftool) e niente opzioni --ou... (log --output=FILE).
+// G16b: un alias (senza `!` è un comando di git) passa solo come forma intera di una lista chiusa, così `alias.x=-c core.pager=... log` chiede; gli argomenti
+// dati all'alias si accodano, quindi niente sottocomandi che eseguono (fetch, push, rebase, grep, difftool) e niente opzioni --ou... (log --output=FILE).
 const RE_ALIAS_SICURO = /^(?:status|st|log|diff|show|branch|checkout|switch|commit|add|stash|blame|restore|tag)(?: (?:-[a-zA-Z]+|--(?!ou)[a-z][a-z-]*))*$/u
 function coppiaGitSicura(chiave, valore) {
     const k = chiave.toLowerCase(), v = valore.trim()
@@ -2494,8 +2495,8 @@ function coppiaGitSicura(chiave, valore) {
     if (k === 'core.pager' || /^pager\.[\w-]+$/u.test(k)) return RE_PAGER_SICURO.test(v)
     if (k === 'core.editor' || k === 'sequence.editor') return RE_EDITOR_SICURO.test(v)
     if (k === 'core.sshcommand') return RE_SSH_SICURO.test(v)
+    if (k === 'core.fsmonitor') return RE_FSMONITOR_SPENTO.test(valore)
     if (k === 'credential.helper') return RE_CREDENZIALI_SICURE.test(v)
-    // Un alias senza `!` è un comando di git: si rilegge con le stesse regole (`alias.x=-c core.pager=... log`).
     if (/^alias\.[^.]+$/u.test(k)) return RE_ALIAS_SICURO.test(v)
     return false
 }
@@ -2511,11 +2512,10 @@ const RE_AMBIENTE_INNOCUO = new RegExp('^(?:' + [
     String.raw`PATH=(?:/usr/local/bin|/usr/bin|/bin|/usr/sbin|/sbin)(?::(?:/usr/local/bin|/usr/bin|/bin|/usr/sbin|/sbin))*`,
     String.raw`(?:PYTHONPATH|NODE_PATH)=(?!.*\.\.)[\w.-]+(?:\/[\w.-]+)*(?:[:;][\w.-]+(?:\/[\w.-]+)*)*`,
 ].join('|') + ')$', 'u')
-// G17 (R1): LISTA CHIUSA IN POSITIVO. Un'assegnazione (davanti al comando, con env, export, set, setx, o da sola) passa
-// solo se il nome e' in questa lista e il valore e' letterale di una classe stretta (niente spazi, apici, $, backtick,
-// ; & | < >), oppure come forma intera di RE_AMBIENTE_INNOCUO. Ogni altro nome chiede (VIMINIT, EXINIT, HOME, PERL5DB,
-// LUA_INIT, OPENSSL_CONF...). I nomi sono maiuscoli esatti: «viminit=» su Windows chiede. RE_AMBIENTE_PERICOLOSO resta
-// come doppia difesa: per quei nomi vale solo RE_AMBIENTE_INNOCUO.
+// G17 (R1): LISTA CHIUSA IN POSITIVO. Un'assegnazione (davanti al comando, con env, export, set, setx, o da sola) passa solo se il nome e' in questa
+// lista e il valore e' letterale di una classe stretta (niente spazi, apici, $, backtick, ; & | < >), oppure come forma intera di RE_AMBIENTE_INNOCUO.
+// Ogni altro nome chiede (VIMINIT, EXINIT, HOME, PERL5DB, LUA_INIT, OPENSSL_CONF...). I nomi sono maiuscoli esatti: «viminit=» su Windows chiede.
+// RE_AMBIENTE_PERICOLOSO resta come doppia difesa: per quei nomi vale solo RE_AMBIENTE_INNOCUO.
 const RE_AMBIENTE_NOME_VALORE = new RegExp('^(?:' + [
     String.raw`(?:NODE_ENV|CI|FORCE_COLOR|NO_COLOR|PORT|HOST|LOG_LEVEL|VERBOSE|COLUMNS|LINES|RUST_BACKTRACE|CARGO_TERM_COLOR)=[A-Za-z0-9._,:/-]*`,
     // Locale e terminale: senza barra (un nome con «/» e' un percorso di file per glibc e ncurses).

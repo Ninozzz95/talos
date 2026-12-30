@@ -100,6 +100,37 @@ export function conServizio(usage, servizio) {
   };
 }
 
+const breve = (v) => {
+  const f = (x) => new Intl.NumberFormat(localeUI(), { maximumFractionDigits: 1 }).format(x);
+  return v >= 999_950 ? `${f(v / 1e6)}M` : v >= 999.95 ? `${f(v / 1e3)}k` : f(v);
+};
+const misurato = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+const tokenDi = (u) => (misurato(u?.prompt_tokens) && misurato(u?.completion_tokens) ? u.prompt_tokens + u.completion_tokens : null);
+const tokenDiscendenti = (d) => (misurato(d?.prompt) ? d.prompt : 0) + (misurato(d?.completion) ? d.completion : 0);
+
+/** Riga 89: «Di cui 48k di 3 sotto-agenti»; vuoto senza sotto-agenti o senza token loro. Le stesse parole in piede, Bacheca e pannello. */
+export function titoloDiscendenti(d) {
+  const token = tokenDiscendenti(d);
+  if (!Number.isSafeInteger(d?.numero) || d.numero <= 0 || token === 0) return '';
+  return tn('consumo.agenti.diCuiOne', 'consumo.agenti.diCuiMany', d.numero, { token: breve(token) });
+}
+
+/**
+ * Riga 89 (owner, 12/2026) — il totale della conversazione coi sotto-agenti a ogni profondità, da una riga di `GET /api/v1/sessions`.
+ * Piede e Bacheca leggono da qui e dicono lo stesso numero. ⛔ `usageDellaSessione` resta il consumo PROPRIO: Costi e Progetti sommano le
+ * righe, e coi discendenti dentro conterebbero due volte le figlie. `vivo` è il consumo proprio che il piede conosce adesso: durante un
+ * giro è più nuovo della riga, e vale il maggiore dei due, così il numero non scende. Una riga senza `discendenti` si legge come prima.
+ * @returns {{token:number|null, titolo:string}}
+ */
+export function consumoComplessivo(riga, vivo) {
+  const nellElenco = tokenDi(usageDellaSessione(riga));
+  const d = riga?.discendenti;
+  if (!d || typeof d !== 'object') return { token: vivo === undefined ? nellElenco : vivo, titolo: '' };
+  const proprio = nellElenco === null ? vivo ?? null : Math.max(nellElenco, vivo ?? 0);
+  const sotto = tokenDiscendenti(d);
+  return { token: proprio === null && sotto === 0 ? null : (proprio ?? 0) + sotto, titolo: titoloDiscendenti(d) };
+}
+
 /**
  * ⛔ 14/09, giro vero della coda — i giri della SESSIONE: quelli col consumo misurato (`usageSessione.giri`) più le chiamate
  * partite e poi fermate (`giriFermati`, dal server), che sono giri veri senza consumo dichiarato. Misurato sul registro del
