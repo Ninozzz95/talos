@@ -12,7 +12,7 @@
  * (`provider-registry.mjs` al commit: il segno `telefono` di ogni record e `ID_DESTINAZIONE_CHAT`), coi nomi tradotti del dizionario
  * `server`. Sta qui e non in un file suo perché l'eccezione di `scripts/kernel-r4` resta di questi file (LANE-01b).
  *
- * `--area percorsi-segreti` scrive `percorsi-segreti-r4.json`: l'elenco dei percorsi segreti del nucleo (`path-policy.mjs`), che nel
+ * `--area percorsi-segreti` scrive `percorsi-segreti-r4.json`: l'elenco dei percorsi segreti del nucleo (`percorsi-segreti.mjs`), che nel
  * WebView non si carica perché usa `node:fs`. Lo legge `src/lib/harness/r4/percorsoSegretoR4.ts`.
  */
 import { createHash } from 'node:crypto'
@@ -40,7 +40,7 @@ export const PERCORSO_REGOLE_ERRORI = 'harness-ui/frontend/src/components/errori
 /** Il registro dei fornitori di r4: il telefono ne legge il segno `telefono` (riga 281). */
 export const PERCORSO_REGISTRO_FORNITORI = 'harness-ui/src/provider-registry.mjs'
 export const SCHEMA_FORNITORI_R4 = 'talos.mobile.fornitori-r4.v1'
-export const PERCORSO_PERCORSI_SEGRETI = 'harness-ui/src/path-policy.mjs'
+export const PERCORSO_PERCORSI_SEGRETI = 'harness-ui/src/percorsi-segreti.mjs'
 export const SCHEMA_PERCORSI_SEGRETI_R4 = 'talos.mobile.percorsi-segreti-r4.v1'
 
 const AREE = {

@@ -18,7 +18,7 @@ import { createProviderCredentialStore } from '../src/provider-credential-store.
 import { avviaSessione } from '../src/agent-service.mjs';
 import { idRiassuntoValido, nuovoIdRiassunto, valoreConsumoDiServizio } from '../src/kernel/consumo-di-servizio.mjs';
 import { creaRecord } from '../src/kernel/compattazione-desktop.mjs';
-import { rimuoviCartellaDiProva } from './aiuto/rimuovi-cartella-di-prova.mjs';
+import { rimuoviCartellaDiProva, rimuoviCartellaDiProvaQuandoLibera } from './aiuto/rimuovi-cartella-di-prova.mjs';
 
 const base = { scopo: 'riassunto', esito: 'completato', inPrimoPiano: true, usage: { prompt_tokens: 10, completion_tokens: 2 } };
 
@@ -45,7 +45,7 @@ async function giroConCompattazione(t, riassunto) {
   process.env[VARIABILE_TETTO_TOKEN] = '4000';
   t.after(() => { if (prima === undefined) delete process.env[VARIABILE_TETTO_TOKEN]; else process.env[VARIABILE_TETTO_TOKEN] = prima; });
   const cartella = mkdtempSync(join(tmpdir(), 'talos-rias-id-'));
-  t.after(() => rimuoviCartellaDiProva(cartella));
+  t.after(() => rimuoviCartellaDiProvaQuandoLibera(cartella));
   for (let i = 1; i <= 12; i += 1) writeFileSync(join(cartella, `f${i}.txt`), `${'riga del file '.repeat(60)}\n`);
   const storia = (coppie) => Array.from({ length: coppie }, (_, i) => [
     { role: 'user', content: `Domanda ${i}: ${'parola '.repeat(60)}` }, { role: 'assistant', content: `Risposta ${i}: ${'parola '.repeat(60)}` }]).flat();

@@ -58,7 +58,8 @@ test('RICHIESTA-INTERA-01 oltre la soglia, finché la richiesta entra: le sue us
   assert.equal(preparata.errore, undefined);
   assert.equal(uscite(preparata.messages, 'p').filter(tocca).length, 0, 'tutti e sei i dati arrivano al modello');
   assert.equal(uscite(preparata.messages, 'p').filter((m) => /CODE:/u.test(m.content)).length, 6);
-  await new Promise((r) => setTimeout(r, 30));
+  // the summary starts in the background: on a slow machine it can take more than a moment
+  for (const fine = Date.now() + 10_000; richieste.length < 1 && Date.now() < fine;) await new Promise((r) => setTimeout(r, 10));
   assert.ok(richieste.length >= 1, 'il riassunto è partito: la soglia non si ignora');
   assert.ok(preparata.job, 'e la richiesta ne porta il lavoro');
 });

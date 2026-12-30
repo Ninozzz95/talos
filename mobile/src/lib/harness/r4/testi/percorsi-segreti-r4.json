@@ -1,9 +1,9 @@
 {
   "schema": "talos.mobile.percorsi-segreti-r4.v1",
   "origine": {
-    "commit": "ba5c9387974cb5e6a70121588179ba5cdf740f6d",
-    "percorso": "harness-ui/src/path-policy.mjs",
-    "sha256": "a756ab1907aaa874bbf29d612e2c12405de68de70956360cc0e8959d17edfc0b"
+    "commit": "daf6e8a4b09da3c8ffa23a862c21dfdace985a98",
+    "percorso": "harness-ui/src/percorsi-segreti.mjs",
+    "sha256": "da722c77d13b306c9ef742c6e200084f01c71abc3782d0d4e59c2feea41c2aa6"
   },
   "elenco": {
     "cartelle": [

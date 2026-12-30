@@ -54,7 +54,8 @@ test('T4-M3 — file rotto, a metà o con un valore ignoto: resta l’ultimo val
   for (let i = 0; i < 50; i += 1) assert.equal(una.valore(), 'fine');
   assert.equal(avvisi.length, 1);
   assert.equal(letture(), 2, 'un file rotto non si rilegge finché non cambia');
-  writeFileSync(file, '{"messageDuringRun":"domani"}');
+  /* lungo diverso da «subito»: due scritture sul posto nello stesso scatto d'orologio hanno uguali data, ctime e inode; i due valori veri sono lunghi diversi */
+  writeFileSync(file, '{"messageDuringRun":"domattina"}');
   assert.equal(una.valore(), 'fine');
   assert.equal(avvisi.length, 2);
   writeFileSync(file, '{"messageDuringRun":"subito"}');
