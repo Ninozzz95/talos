@@ -82,7 +82,7 @@ async function banco(t) {
       preparedIdentity: ammesso.preparedIdentity });
   };
   const aspetta = async (n) => {
-    for (let i = 0; i < 400 && giri.length < n; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+    for (let i = 0; i < 2_000 && giri.length < n; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
     assert.ok(giri.length >= n, `${n} turns expected`);
     return giri[n - 1].input;
   };
@@ -107,7 +107,7 @@ test('F-014-ACCESS: un passo dipendente legge dal CAS soltanto il predecessore p
   const second = esegui('seconda');
   const input = await aspetta(3);
   let created;
-  for (let i = 0; i < 400 && !created; i += 1) {
+  for (let i = 0; i < 2_000 && !created; i += 1) {
     created = (await readEvents(store, { runId: avviato.runId })).find((e) => e.type === 'agent_session_created' && e.nodeId === 'seconda');
     if (!created) await new Promise((resolve) => setTimeout(resolve, 5));
   }

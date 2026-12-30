@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
+import fs from 'node:fs';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -184,6 +185,36 @@ function motoreFinto() {
   };
 }
 
+/* ---------- le scritture ancora in volo ---------- */
+
+/* Su un disco lento i file tacciono anche mentre una scrittura è in corso: si contano le operazioni aperte (un file aperto vale fino
+   alla sua chiusura), e la quiete comincia solo quando non ce n è più nessuna (GitHub, 30/12). */
+let inVolo = 0;
+const discoVero = {};
+function contaLeScritture() {
+  for (const [nome, vera] of Object.entries(fs.promises)) {
+    if (typeof vera !== 'function' || nome === 'watch') continue;
+    discoVero[nome] = vera;
+    fs.promises[nome] = async (...argomenti) => {
+      inVolo += 1;
+      let tenuto = false;
+      try {
+        const esito = await vera.apply(fs.promises, argomenti);
+        if (nome === 'open') {
+          tenuto = true;
+          esito.once('close', () => { inVolo -= 1; });
+        }
+        return esito;
+      } finally { if (!tenuto) inVolo -= 1; }
+    };
+  }
+  syncBuiltinESMExports();
+}
+function smettiDiContare() {
+  Object.assign(fs.promises, discoVero);
+  syncBuiltinESMExports();
+}
+
 /* ---------- il banco: un registro nuovo con le sue cartelle ---------- */
 
 let numeroBanco = 0;
@@ -260,24 +291,35 @@ function pesoDi(cartella) {
   return alberoDi(cartella).filter((p) => !p.endsWith('/')).map((p) => { try { return `${p}:${statSync(join(cartella, p)).size}`; } catch { return p; } }).join('|');
 }
 
-/* Aspetta che eventi e file smettano di muoversi: cinque giri uguali di fila. Conta i giri, perché l orologio è fermo. */
+/* Aspetta che eventi e file smettano di muoversi: cinque giri uguali di fila, senza scritture in volo. Conta i giri, perché l orologio è fermo. */
 async function quiete(banco, registro, ids = []) {
   let prima = null;
   let uguali = 0;
-  for (let i = 0; i < 400 && uguali < 5; i += 1) {
+  for (let i = 0; i < 2_000 && uguali < 5; i += 1) {
     await aspetta(6);
     const ora = `${pesoDi(banco.base)}#${ids.map((id) => registro.esporta(id)?.eventi.length ?? '-').join(',')}`;
-    uguali = ora === prima ? uguali + 1 : 0;
+    uguali = ora === prima && inVolo === 0 ? uguali + 1 : 0;
     prima = ora;
   }
 }
 
+/* Un disco lento può tacere più di cinque giri prima di scrivere: qui si aspetta la riga attesa, poi la quiete.
+   Senza, il conto di partenza è corto e le righe di prima finiscono addosso al metodo in prova (GitHub, 30/12). */
+async function rigaSulDisco(banco, id, tipo) {
+  for (let i = 0; i < 2_000; i += 1) {
+    if (banco.righe(id)?.some((r) => (r.tipo ?? r.type) === tipo)) return;
+    await aspetta(6);
+  }
+  assert.fail(`la riga ${tipo} non è mai arrivata sul disco`);
+}
+
+/* «In attesa» vuol dire che il metodo aspetta qualcuno, non il disco: finché una scrittura è in volo il tempo non scade. */
 async function conTetto(fn, ms) {
   let timer;
   try {
     return await Promise.race([
       (async () => ({ esito: await fn() }))().catch((errore) => ({ errore })),
-      new Promise((ok) => { timer = setTimeout(() => ok({ inAttesa: true }), ms); }),
+      new Promise((ok) => { let giri = 0; const scade = () => { giri += 1; if (inVolo > 0 && giri < 200) timer = setTimeout(scade, 50); else ok({ inAttesa: true }); }; timer = setTimeout(scade, ms); }),
     ]);
   } finally { clearTimeout(timer); }
 }
@@ -782,6 +824,7 @@ async function fotoDiOgniMetodo(modulo, stato) {
       if (stato !== 'ignota') {
         id = registro.avvia('task-vero').sessionId;
         if (stato === 'conclusa') motore.giri[0].concludi();
+        await rigaSulDisco(banco, id, stato === 'conclusa' ? 'RunFinished' : 'RunStarted');
         await quiete(banco, registro, [id]);
       }
       n.valore(id);
@@ -851,6 +894,7 @@ test('ORO-REGISTRO il registro delle sessioni si comporta come nella fotografia 
   const modulo = await import(pathToFileURL(PERCORSO_MODULO).href);
   mock.timers.enable({ apis: ['Date'], now: ADESSO });
   spegniProcessiERete();
+  contaLeScritture();
   const zitti = ['log', 'warn', 'error', 'info'].map((k) => [k, console[k]]);
   for (const [k] of zitti) console[k] = () => {};
   try {
@@ -881,6 +925,7 @@ test('ORO-REGISTRO il registro delle sessioni si comporta come nella fotografia 
   } finally {
     for (const [k, fn] of zitti) console[k] = fn;
     riaccendi();
+    smettiDiContare();
     mock.timers.reset();
     rimuoviCartellaDiProva(RADICE);
   }

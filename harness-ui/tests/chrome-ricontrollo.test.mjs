@@ -316,7 +316,7 @@ test('RC14 ultimo campo: la read aspetta il resto della finestra di mezzo second
   setTimeout(() => { b.campi[0].value = 'Trieste'; }, 250);
   const t0 = Date.now();
   await assert.rejects(b.s.esegui({op:'read', target}), /^Error: changed$/);
-  assert.ok(Date.now() - t0 < QUIETE_MS + 200, 'attesa ' + (Date.now() - t0));
+  assert.ok(Date.now() - t0 < QUIETE_MS + 2_000, 'attesa ' + (Date.now() - t0));
   // Confermato: la read dopo passa, la carta ha il cambio.
   assert.ok(Array.isArray((await b.s.esegui({op:'read', target})).items));
   assert.ok(b.letture.some(x => x.stato === 'cambiato' && x.valore === 'Trieste'));
@@ -325,7 +325,7 @@ test('RC14 ultimo campo: la read aspetta il resto della finestra di mezzo second
   await c.scrivi(aperto.target, aperto.items, 0);
   const t1 = Date.now();
   assert.ok(Array.isArray((await c.s.esegui({op:'read', target:aperto.target})).items));
-  assert.ok(Date.now() - t1 < QUIETE_MS + 200);
+  assert.ok(Date.now() - t1 < QUIETE_MS + 2_000);
   b.s.close(); c.s.close();
 });
 

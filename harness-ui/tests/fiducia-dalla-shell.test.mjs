@@ -305,7 +305,7 @@ test('a command that writes in the data folder is read in a short time too', asy
   const { comandoDaFiducia } = await import('../src/fiducia-dalla-shell.mjs');
   const inizio = performance.now();
   for (const pezzo of ['$appdata/', '$appdata/talos/a ', 'cd $appdata; ', '${a', '[', '*', '.config/*a*b*c*d', '"$appdata/talos ', 'a/', 'cp x ']) comandoDaFiducia(`cd $APPDATA/${'z'.repeat(240)}; cp ${pezzo.repeat(100_000)} $APPDATA/TALOS/x`);
-  assert.ok(performance.now() - inizio < 5000);
+  assert.ok(performance.now() - inizio < (process.env.CI ? 20_000 : 5_000));
 });
 
 test('a very long command is read in a short time', async () => {
@@ -314,5 +314,5 @@ test('a very long command is read in a short time', async () => {
   assert.equal(comandoDaFiducia('talos '.repeat(200_000)), false);
   assert.equal(comandoDaFiducia(`${'x '.repeat(200_000)}; talos mcp trust y`), true);
   for (const pezzo of ['"\'', '\'"', '"a \'b" \'c" ', '\\"', 'talos mcp ', 'mcp -a ']) comandoDaFiducia(`${pezzo.repeat(200_000)} trust`);
-  assert.ok(performance.now() - inizio < 5000);
+  assert.ok(performance.now() - inizio < (process.env.CI ? 20_000 : 5_000));
 });

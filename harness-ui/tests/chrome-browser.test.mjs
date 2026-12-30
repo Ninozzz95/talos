@@ -37,7 +37,7 @@ test('CF01 Chrome for Testing, AX, pagina ostile, chat e reload', {timeout:90000
     args:['--lang=it','--disable-extensions-except='+ext,'--load-extension='+ext,'--disable-background-networking','--no-first-run']
   });
   t.after(()=>browser.close());
-  const worker = browser.serviceWorkers()[0] ?? await browser.waitForEvent('serviceworker',{timeout:10000});
+  const worker = browser.serviceWorkers()[0] ?? await browser.waitForEvent('serviceworker',{timeout:40000});
   const base = new URL('/',worker.url()).href;
   const panel = await browser.newPage();
   panel.setDefaultTimeout(5000);
@@ -274,21 +274,21 @@ test('CF01 Chrome for Testing, AX, pagina ostile, chat e reload', {timeout:90000
   t.diagnostic('Chrome '+browser.browser()?.version()+' · '+root);
 });
 
-test('CF02 pannello nativo aperto da sidePanel, stato offline in inglese', {timeout:30000}, async t=>{
+test('CF02 pannello nativo aperto da sidePanel, stato offline in inglese', {timeout:120000}, async t=>{
   const dir = join(root,'en');
   await preparaEstensione(dir);
   const ctx = await chromium.launchPersistentContext(join(root,'profile-en'),{
     executablePath:chromium.executablePath(),headless:true,locale:'en-US',
     args:['--lang=en-US','--load-extension='+dir,'--disable-extensions-except='+dir,'--disable-background-networking']});
   t.after(()=>ctx.close());
-  const worker = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker',{timeout:8000});
+  const worker = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker',{timeout:40000});
   const panel = ctx.pages()[0];
   await panel.goto(new URL('/pannello.html',worker.url()).href);
   await panel.getByText('Connect TALOS',{exact:true}).click();
-  await panel.getByText('TALOS is closed',{exact:true}).waitFor({timeout:4000});
+  await panel.getByText('TALOS is closed',{exact:true}).waitFor({timeout:20000});
   await panel.evaluate(async()=>chrome.sidePanel.open({windowId:(await chrome.windows.getCurrent()).id}));
   await panel.waitForFunction(async()=> (await chrome.runtime.getContexts({contextTypes:['SIDE_PANEL']}))
-    .some(c=>c.documentUrl===location.href),null,{timeout:5000});
+    .some(c=>c.documentUrl===location.href),null,{timeout:20000});
 });
 async function bancoScheda(t, pages) {
   const dir = join(root,'r3');
@@ -305,7 +305,7 @@ async function bancoScheda(t, pages) {
     executablePath:chromium.executablePath(),headless:true,locale:'it-IT',viewport:{width:1024,height:800},
     args:['--lang=it','--disable-extensions-except='+dir,'--load-extension='+dir,'--disable-background-networking','--no-first-run']});
   t.after(()=>browser.close());
-  const worker = browser.serviceWorkers()[0] ?? await browser.waitForEvent('serviceworker',{timeout:10000});
+  const worker = browser.serviceWorkers()[0] ?? await browser.waitForEvent('serviceworker',{timeout:40000});
   const page = browser.pages()[0], panel = await browser.newPage();
   panel.setDefaultTimeout(15000);
   await panel.goto(new URL('/pannello.html',worker.url()).href);

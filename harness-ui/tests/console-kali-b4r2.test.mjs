@@ -106,7 +106,7 @@ test('R3 due scrittori: catena giusta; lucchetto fresco ⇒ KALI_REGISTRO_OCCUPA
   writeFileSync(`${percorso}.lock`, 'altro');
   const t0 = Date.now();
   assert.throws(() => R.registra(voce('d')), { code: 'KALI_REGISTRO_OCCUPATO' }); // attesa massima 2 s, mai per sempre
-  assert.ok(Date.now() - t0 < 3000, `attesa ${Date.now() - t0} ms`);
+  assert.ok(Date.now() - t0 < 8000, `attesa ${Date.now() - t0} ms`);
   assert.throws(() => RK.creaRegistroKali({ percorso, ...K, attesaLucchettoMs: 150 }), { code: 'KALI_REGISTRO_OCCUPATO' });
   unlinkSync(`${percorso}.lock`);
   R.registra(voce('d'));

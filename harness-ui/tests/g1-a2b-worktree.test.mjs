@@ -432,7 +432,7 @@ test('G1A2B-W-19 — continue on a child whose worktree was kept «to merge»: i
   assert.equal(orch.snapshotFiglio(b.childId).worktree.stato, 'attivo')
   sessioni.get(b.childId).conclusa = true
   await riprese[0].onConclusioneFn({ ok: true, esito: { detto: 'fatto ancora', comeFinita: 'concluso' } })
-  assert.ok(await finche(() => consegne.length === consegnePrima + 1, 3_000), 'the continued turn is delivered on its own')
+  assert.ok(await finche(() => consegne.length === consegnePrima + 1), 'the continued turn is delivered on its own')
   assert.equal(consegne.at(-1).childId, b.childId)
   assert.equal(consegne.at(-1).risultato.gruppo, undefined, 'the group was delivered already: no group on a continue')
 })
